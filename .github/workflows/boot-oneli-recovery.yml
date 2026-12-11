@@ -1,0 +1,453 @@
+name: Oneli RAM diagnostic recovery from pinned source
+
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-recovery.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: boot-recovery-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  recover-ram-diagnostic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      GH_TOKEN: ${{ github.token }}
+      REDUCED_LOCALVERSION: -oneli-reduced1
+      KERNEL_PIN: 7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce
+      REDUCED_CONFIG_SHA256: 97ee634780847771163608e353e0086eceee6347ccd42a4d9d87d04f967981be
+      ACCEPTED_CONFIG_SHA256: e10f77e9c982a4c3c81c94e69922ad8ae623b71e99df88e40c415e5a6fc0b273
+      ACCEPTED_DTB_SHA256: 70d5c7b08ddda1c0974ac85e95bb1328528bb533c344a0681b5e95b88cd17435
+    steps:
+      - name: Checkout immutable reviewed BOOT project
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: cc8caae0dd7c7f2bb030cd167e69f366aec876d4
+          persist-credentials: false
+
+      - name: Checkout immutable accepted radio kernel
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: Drzet/linux
+          ref: 7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce
+          path: kernel-src
+          persist-credentials: false
+
+      - name: Match pinned GCC pahole and packaging utilities
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            make bc bison flex libssl-dev libelf-dev libncurses-dev \
+            python3 perl rsync cpio kmod zstd xz-utils dwarves file time curl qemu-system-arm ipxe-qemu
+          mkdir -p evidence release accepted-release reduced-evidence installed
+          {
+            printf 'source=%s\nproject=%s\nrequested_LOCALVERSION=%s\n' \
+              "$KERNEL_PIN" "$GITHUB_SHA" "$REDUCED_LOCALVERSION"
+            aarch64-linux-gnu-gcc --version | head -1
+            aarch64-linux-gnu-ld --version | head -1
+            pahole --version
+            make --version | head -1
+            python3 --version
+            zstd --version
+          } > evidence/toolchain.txt
+          test "$(git -C kernel-src rev-parse HEAD)" = "$KERNEL_PIN"
+
+      - name: Reconstruct original broad configuration and exact DTB, then reduce Kconfig
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p accepted-release/release reduced-evidence
+          test "$(git -C kernel-src rev-parse HEAD)" = "$KERNEL_PIN"
+          (
+            cd kernel-src
+            make O=out defconfig
+            scripts/kconfig/merge_config.sh -m -O out out/.config arch/arm64/configs/razr-oneli-wireless.config
+            make O=out olddefconfig
+            cp out/.config ../accepted-release/release/kernel.config
+          )
+          printf '%s  %s\n' "$ACCEPTED_CONFIG_SHA256" accepted-release/release/kernel.config | sha256sum -c -
+          make -C kernel-src O=out -j4 qcom/sm8475-motorola-oneli.dtb
+          cp kernel-src/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/sm8475-motorola-oneli.dtb
+          printf '%s  %s\n' "$ACCEPTED_DTB_SHA256" release/sm8475-motorola-oneli.dtb | sha256sum -c -
+          make -s -C kernel-src O=out kernelrelease > accepted-release/release/kernel.release
+          (
+            cd kernel-src
+            scripts/kconfig/merge_config.sh -m -O out ../accepted-release/release/kernel.config ../configs/oneli-reduced-platforms.config
+            make O=out olddefconfig
+            cp out/.config ../reduced-evidence/reduced.config
+          )
+          printf '%s  %s\n' "$REDUCED_CONFIG_SHA256" reduced-evidence/reduced.config | sha256sum -c -
+          cp reduced-evidence/reduced.config evidence/reviewed-reduced.config
+          cp accepted-release/release/kernel.config evidence/reconstructed-broad.config
+          printf '%s\n' "DTB and both configs match historical accepted SHA256 values." > evidence/immutable-inputs.txt
+
+      - name: Cheap Kconfig and required consumers gate before expensive work
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p kernel-src/out
+          cp reduced-evidence/reduced.config kernel-src/out/.config
+          make -C kernel-src O=out olddefconfig \
+            2>&1 | tee evidence/olddefconfig.log
+          cmp kernel-src/out/.config reduced-evidence/reduced.config
+          cp kernel-src/out/.config release/kernel.config
+          python3 -m py_compile scripts/check-oneli-reduced-config.py
+          python3 scripts/check-oneli-reduced-config.py \
+            --accepted accepted-release/release/kernel.config \
+            --candidate kernel-src/out/.config \
+            --radio-fragment kernel-src/arch/arm64/configs/razr-oneli-wireless.config \
+            --qemu-fragment configs/oneli-combined-qemu-virt.config \
+            --reductions configs/oneli-reduced-platforms.config \
+            --evidence evidence 2>&1 | tee evidence/contract.log
+          test "$(sha256sum release/kernel.config | cut -d' ' -f1)" = \
+            "$REDUCED_CONFIG_SHA256"
+          make -s -C kernel-src O=out \
+            LOCALVERSION="$REDUCED_LOCALVERSION" kernelrelease \
+            | tee release/kernel.release
+          test -s release/kernel.release
+          test "$(cat release/kernel.release)" != \
+            "$(cat accepted-release/release/kernel.release)"
+          grep -F -- "$REDUCED_LOCALVERSION" release/kernel.release
+          printf '%s\n' \
+            "old_kernelrelease=$(cat accepted-release/release/kernel.release)" \
+            "new_kernelrelease=$(cat release/kernel.release)" \
+            "invocation=make O=out LOCALVERSION=$REDUCED_LOCALVERSION -j4 Image modules" \
+            > evidence/release-separation.txt
+          echo ONELI_REDUCED_PREBUILD_INPUTS_AND_CONTRACT_PASS \
+            | tee evidence/prebuild-result.txt
+
+      - name: Compile ONE full ARM64 Image and modules tree with ordinary MODPOST
+        shell: bash
+        run: |
+          set -euo pipefail
+          start="$(date +%s)"
+          /usr/bin/time -f 'elapsed_seconds=%e\nmax_rss_kb=%M' \
+            -o evidence/compile-resource.txt \
+            make -C kernel-src O=out LOCALVERSION="$REDUCED_LOCALVERSION" \
+            -j4 Image modules 2>&1 | tee evidence/arm64-image-modules.log
+          end="$(date +%s)"
+          printf 'start_unix=%s\nend_unix=%s\nwall_seconds=%s\n' \
+            "$start" "$end" "$((end-start))" > evidence/compile-timing.txt
+          test -s kernel-src/out/arch/arm64/boot/Image
+          test -s kernel-src/out/Module.symvers
+          test -s kernel-src/out/vmlinux
+          for sym in devm_regulator_bulk_get pci_pwrctrl_create_devices devm_pwrseq_get; do
+            awk -F '\t' -v name="$sym" \
+              '$2 == name && $3 == "vmlinux" && $4 == "EXPORT_SYMBOL_GPL" {found=1} END {exit !found}' \
+              kernel-src/out/Module.symvers || {
+              echo "Missing built-in GPL provider in Module.symvers: $sym" >&2
+              exit 1
+            }
+          done
+          file kernel-src/out/vmlinux kernel-src/out/arch/arm64/boot/Image \
+            | tee evidence/image-file-types.txt
+          file kernel-src/out/drivers/net/wireless/ath/ath11k/ath11k_pci.ko \
+               kernel-src/out/drivers/bluetooth/hci_uart.ko \
+               kernel-src/out/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.ko \
+            | tee evidence/radio-module-file-types.txt
+          test "$(grep -c 'ARM aarch64' evidence/radio-module-file-types.txt)" -eq 3
+          cp kernel-src/out/arch/arm64/boot/Image release/Image
+          cp kernel-src/out/Module.symvers release/Module.symvers
+          cp kernel-src/out/System.map release/System.map
+          test "$(make -s -C kernel-src O=out \
+            LOCALVERSION="$REDUCED_LOCALVERSION" kernelrelease)" = \
+            "$(cat release/kernel.release)"
+          wc -c release/Image release/Module.symvers release/System.map \
+            | tee evidence/build-outputs-sizes.txt
+          touch evidence/build-success.marker
+
+      - name: Install, close dependency chains and package matching modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C kernel-src O=out LOCALVERSION="$REDUCED_LOCALVERSION" \
+            -j4 INSTALL_MOD_PATH="$GITHUB_WORKSPACE/installed" \
+            INSTALL_MOD_STRIP=1 modules_install 2>&1 \
+            | tee evidence/modules-install.log
+          release_name="$(cat release/kernel.release)"
+          dir="installed/lib/modules/$release_name"
+          test -s "$dir/modules.dep"
+          test -s "$dir/modules.alias"
+          test ! -e "installed/lib/modules/$(cat accepted-release/release/kernel.release)"
+          (cd installed && find lib/modules -type f -name '*.ko*' -print0 \
+            | LC_ALL=C sort -z | xargs -0 -r sha256sum) \
+            > release/module-sha256.txt
+          test -s release/module-sha256.txt
+          modprobe --dirname installed --set-version "$release_name" \
+            --show-depends pci-pwrctrl-pwrseq \
+            | tee evidence/pcie-prepower-load-order.txt
+          modprobe --dirname installed --set-version "$release_name" \
+            --show-depends ath11k_pci \
+            | tee evidence/ath11k-load-order.txt
+          modprobe --dirname installed --set-version "$release_name" \
+            --show-depends hci_uart \
+            | tee evidence/hci-uart-load-order.txt
+          for mod in pci-pwrctrl-pwrseq ath11k_pci hci_uart; do
+            find "$dir" -type f -name "$mod.ko*" -print -quit \
+              | grep -q .
+          done
+          find "$dir" -type f -name '*.ko*' | wc -l \
+            | tee evidence/installed-module-count.txt
+          du -sb "$dir" | tee evidence/installed-modules-size.txt
+          test "$(wc -l < release/module-sha256.txt)" -gt 0
+          printf '%s\n' \
+            "Kbuild release: $release_name" \
+            'Built in: Qualcomm RPMh, PCIe host/QMP PHY and WCN6855 PMU/pwrseq.' \
+            'Early initramfs: explicitly load matching pci-pwrctrl-pwrseq.ko before PCI host enumeration; root port defers until pre-power child binds.' \
+            'Later: normal modprobe/udev firmware selection for ath11k_pci and Bluetooth hci_uart/QCA dependencies.' \
+            'Host dependency enumeration is not hardware module execution.' \
+            > release/radio-load-contract.txt
+          tar -I 'zstd -T0 -7' -cf release/radio-modules.tar.zst \
+            -C installed lib/modules
+          test -s release/radio-modules.tar.zst
+
+      - name: Final release manifest and complete identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            "kernel_source=$KERNEL_PIN" \
+            "project_workflow=$GITHUB_SHA" \
+            "kernel_release=$(cat release/kernel.release)" \
+            "LOCALVERSION=$REDUCED_LOCALVERSION" \
+            "reduced_config_sha256=$REDUCED_CONFIG_SHA256" \
+            "reused_accepted_dtb_sha256=$ACCEPTED_DTB_SHA256" \
+            'reduced_config_origin=reconstructed_exact_sha256_match' \
+            'dtb_origin=recompiled_exact_sha256_match' \
+            'scope=recovery ARM64 Image/modules/MODPOST, DTB build and modules_install/depmod; no handset boot' \
+            'historical_accepted_radio_release_unchanged=true' \
+            > release/source-identity.txt
+          (cd release && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd release && sha256sum -c SHA256SUMS)
+          sha256sum release/Image release/radio-modules.tar.zst \
+            release/sm8475-motorola-oneli.dtb release/kernel.config \
+            | tee evidence/release-core-sha256.txt
+          wc -c release/Image release/radio-modules.tar.zst \
+            | tee evidence/release-core-sizes.txt
+          echo ONELI_REDUCED_ARM64_IMAGE_MODULES_PACKAGE_PASS \
+            | tee evidence/result.txt
+
+      - name: Preserve compiled outputs if packaging fails after successful build
+        if: failure()
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [ -f evidence/build-success.marker ]; then
+            if [ -d installed/lib/modules ]; then
+              tar -I 'zstd -T0 -3' -cf evidence/recovery-installed-modules.tar.zst \
+                -C installed lib/modules || true
+            else
+              find kernel-src/out -type f \( -name '*.ko' -o \
+                -name 'Module.symvers' -o -name 'System.map' -o \
+                -name 'Image' -o -name 'modules.order' \) -print0 \
+                | tar --null -cf - -T - | zstd -T0 -3 \
+                -o evidence/recovery-compiled-modules.tar.zst || true
+            fi
+            cp -n kernel-src/out/arch/arm64/boot/Image release/Image 2>/dev/null || true
+            cp -n kernel-src/out/Module.symvers release/Module.symvers 2>/dev/null || true
+          fi
+
+      - name: Preserve rebuilt producer immediately
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-recovered-producer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release/
+            evidence/
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: Checkout exact tested Userspace early-loader source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c1b8f0aafde4133553308316dcc38f9620308873
+          path: pinned-userspace
+          persist-credentials: false
+
+      - name: Checkout exact tested AOSP packing tools
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: pinned-aosp
+          persist-credentials: false
+
+      - name: Recreate native early initramfs with matching rebuilt modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p busybox-root modules-unpacked
+          curl -fLsS --retry 3 'https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_arm64.deb' -o busybox.deb
+          printf '%s  %s\n' c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c busybox.deb | sha256sum -c -
+          dpkg-deb -x busybox.deb busybox-root
+          readelf -h busybox-root/usr/bin/busybox | grep -F AArch64
+          if readelf -l busybox-root/usr/bin/busybox | grep -q INTERP; then exit 1; fi
+          tar --zstd -xf release/radio-modules.tar.zst -C modules-unpacked
+          (
+            cd pinned-userspace
+            python3 - <<'PY'
+          import importlib.util, json, os, sys
+          from pathlib import Path
+          root=Path(os.environ["GITHUB_WORKSPACE"])
+          spec=importlib.util.spec_from_file_location("consumer","scripts/consume-reduced-radio.py")
+          consumer=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(consumer)
+          historical=dict(consumer.CHECKS)
+          # The old binary checksums identify deleted artifacts, not a new build.
+          # Keep exact config/DTB and all manifest, ABI, module inventory, dependency,
+          # vermagic and ELF checks. Only bind the two newly compiled binary digests.
+          for name in ("Image","radio-modules.tar.zst"):
+              consumer.CHECKS[name]=consumer.sha(root/"release"/name)
+          sys.argv=["consume-reduced-radio.py","--release",str(root/"release"),
+                    "--installed",str(root/"modules-unpacked"),"--busybox",
+                    str(root/"busybox-root/usr/bin/busybox"),"--output",str(root/"reduced-early")]
+          consumer.main()
+          p=root/"reduced-early/radio-inputs.json"
+          meta=json.loads(p.read_text())
+          meta["historical_source_run"]=meta.pop("source_run")
+          meta["historical_source_artifact"]=meta.pop("source_artifact")
+          meta["source_run"]=int(os.environ["GITHUB_RUN_ID"])
+          meta["source_artifact"]=None
+          p.write_text(json.dumps(meta,indent=2,sort_keys=True)+"\n")
+          assert meta["init_sha256"]=="4c179db5152439988d957cf542676dc98f2f766ada3a880b9977dad6ae76f323"
+          comparison={n:{"historical":v,"rebuilt":consumer.CHECKS[n],
+                         "byte_identical":v==consumer.CHECKS[n]} for n,v in historical.items()}
+          (root/"evidence/recovery-producer-comparison.json").write_text(json.dumps(comparison,indent=2)+"\n")
+          print(json.dumps(comparison,indent=2))
+          PY
+          )
+          gzip -t reduced-early/radio-early.cpio.gz
+
+      - name: Repeat accepted diskless QEMU test with the newly compiled payloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout --signal=TERM --kill-after=10s 140s qemu-system-aarch64 -L /usr/lib/ipxe/qemu \
+            -machine virt -cpu cortex-a57 -m 1024 -smp 2 -accel tcg -nodefaults \
+            -nographic -serial stdio -monitor none -no-reboot \
+            -kernel release/Image -initrd reduced-early/radio-early.cpio.gz \
+            -append 'console=ttyAMA0,115200 rdinit=/init razr.radio_qemu_shutdown=1' \
+            > evidence/early-qemu-serial.log 2>&1 || { tail -n 100 evidence/early-qemu-serial.log; exit 1; }
+          for marker in RADIO_EARLY_PID1=1 \
+            "RADIO_EARLY_RELEASE=$(cat release/kernel.release)" \
+            'RADIO_EARLY_INSMOD_OK=kernel/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.ko' \
+            RADIO_EARLY_READY_V1 RADIO_EARLY_QEMU_SHUTDOWN 'reboot: Power down'; do
+            grep -aFq "$marker" evidence/early-qemu-serial.log || { tail -n 120 evidence/early-qemu-serial.log; exit 1; }
+          done
+          if grep -aFq RADIO_EARLY_INSMOD_FAILED evidence/early-qemu-serial.log; then exit 1; fi
+          echo RAZR_RECOVERED_EARLY_QEMU_PASS
+
+      - name: Assemble unsigned RAM-trial candidate and independently verify v2 structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p recovered unpacked
+          python3 - <<'PY'
+          import hashlib,json,os,struct,subprocess,sys
+          from pathlib import Path
+          sys.path.insert(0,"scripts")
+          import package_oneli_native_v2_ram_diag as pkg
+          base=pkg.accepted
+          sha=lambda b:hashlib.sha256(b).hexdigest()
+          release=Path("release")
+          early=Path("reduced-early")
+          base.check_release_manifest(release)
+          image=(release/"Image").read_bytes()
+          dtb=base.read(release/"sm8475-motorola-oneli.dtb",base.DTB_SHA)
+          base.read(release/"kernel.config",base.CONFIG_SHA)
+          assert image[56:60]==b"ARM\x64"
+          offset,size,flags=struct.unpack_from("<QQQ",image,8)
+          assert offset==0 and size>=len(image) and flags==0xa
+          historical={"Image":base.IMAGE_SHA,"radio-modules.tar.zst":base.MODULES_SHA,
+                      "radio-early.cpio.gz":base.EARLY_GZIP_SHA,"radio-early.cpio":base.EARLY_CPIO_SHA,
+                      "boot-image":"5176f3d442fc7c307d80ac23c2e87659d6d5975a594a6ee8388331046f4a8e31"}
+          base.IMAGE_SHA=sha(image)
+          base.MODULES_SHA=sha((release/"radio-modules.tar.zst").read_bytes())
+          base.EARLY_GZIP_SHA=sha((early/"radio-early.cpio.gz").read_bytes())
+          base.EARLY_CPIO_SHA=sha((early/"radio-early.cpio").read_bytes())
+          base.SOURCE_ARTIFACT=None
+          ramdisk,members,module_sha=base.verify_early(early)
+          module=Path("modules-unpacked/lib/modules")/base.RELEASE/"kernel/drivers/pci/pwrctrl/pci-pwrctrl-pwrseq.ko"
+          assert sha(module.read_bytes())==module_sha and members==19
+          header=json.loads(Path(pkg.HEADER_INPUTS).read_text())
+          pkg.check_recipe(header)
+          out=Path("recovered/oneli-recovered-radio-diag-boot-v2.RAM-TRIAL.UNSIGNED.img")
+          tool=[sys.executable,"pinned-aosp/mkbootimg.py","--header_version","2","--pagesize","4096",
+                "--base","0","--kernel_offset",hex(header["kernel_addr"]),
+                "--ramdisk_offset",hex(header["ramdisk_addr"]),"--tags_offset",hex(header["tags_addr"]),
+                "--dtb_offset",hex(header["dtb_addr"]),"--board","oneli","--cmdline",pkg.CMDLINE]
+          def pack(k,r,d,o):
+              subprocess.run(tool+["--kernel",str(k),"--ramdisk",str(r),"--dtb",str(d),"--output",str(o)],check=True)
+          pack(release/"Image",early/"radio-early.cpio.gz",release/"sm8475-motorola-oneli.dtb",out)
+          blob=out.read_bytes()
+          parsed=pkg.parse_v2(blob,image,ramdisk,dtb,header)
+          with open("recovered/aosp-unpack.txt","w") as f:
+              subprocess.run([sys.executable,"pinned-aosp/unpack_bootimg.py","--boot_img",str(out),"--out","unpacked"],check=True,stdout=f)
+          for name,payload in (("kernel",image),("ramdisk",ramdisk),("dtb",dtb)):
+              assert (Path("unpacked")/name).read_bytes()==payload
+          assert {p.name for p in Path("unpacked").iterdir()}=={"kernel","ramdisk","dtb"}
+          pack("unpacked/kernel","unpacked/ramdisk","unpacked/dtb","unpacked/roundtrip.img")
+          assert Path("unpacked/roundtrip.img").read_bytes()==blob
+          current={"Image":base.IMAGE_SHA,"radio-modules.tar.zst":base.MODULES_SHA,
+                   "radio-early.cpio.gz":base.EARLY_GZIP_SHA,"radio-early.cpio":base.EARLY_CPIO_SHA,
+                   "boot-image":sha(blob)}
+          comparison={n:{"historical":v,"rebuilt":current[n],"byte_identical":v==current[n]}
+                      for n,v in historical.items()}
+          report={"status":"RECOVERED_HOST_VALIDATED_RAM_TRIAL_ONLY_NOT_FLASH_APPROVED",
+                  "source_kernel":base.KERNEL,"boot_source":"cc8caae0dd7c7f2bb030cd167e69f366aec876d4",
+                  "userspace_source":"c1b8f0aafde4133553308316dcc38f9620308873",
+                  "packaging_tool_source":"7209a7164f1772db43f92928012c86a00f6202ff",
+                  "workflow_commit":os.environ["GITHUB_SHA"],"workflow_run":os.environ["GITHUB_RUN_ID"],
+                  "kernel_release":base.RELEASE,"config_sha256":base.CONFIG_SHA,"dtb_sha256":base.DTB_SHA,
+                  "historical_hash_comparison":comparison,"early_module_sha256":module_sha,
+                  "arm64_image_runtime_bytes":size,"image_header":parsed,"diskless_qemu":"PASS",
+                  "independent_aosp_unpack":"PASS","independent_aosp_repack":"PASS_BYTE_IDENTICAL",
+                  "physical_device_tested":False,"flash_approved":False}
+          Path("recovered/recovery-validation.json").write_text(json.dumps(report,indent=2,sort_keys=True)+"\n")
+          print(json.dumps(report,indent=2))
+          PY
+          cp evidence/early-qemu-serial.log recovered/
+          cp evidence/toolchain.txt recovered/
+          tar -I 'zstd -T0 -7' -cf recovered/rebuilt-producer-and-initramfs.tar.zst release reduced-early
+          (cd recovered && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+
+      - name: Preserve final recovery evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-recovery-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            recovered/
+            evidence/
+            reduced-early/
+          retention-days: 90
+          if-no-files-found: warn
+
+      - name: Publish a new persistent prerelease without modifying earlier releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="oneli-ram-recovery-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf '%s\n' \
+            'Recovered from pinned accepted sources. Exact original broad/reduced configs and DTB required; regenerated binary differences recorded in recovery-validation.json.' \
+            'Diskless QEMU, module ABI and independent Android v2 pack/unpack/roundtrip passed.' \
+            'Unsigned, hardware untested, RAM trial only. NOT approved to flash. Not a replacement for the historical release.' \
+            'Full Debian rootfs not rebuilt; this is the native diskless diagnostic.' > "$RUNNER_TEMP/recovery-notes.txt"
+          gh release create "$tag" recovered/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --title "Oneli recovered RAM diagnostic $GITHUB_RUN_ID" \
+            --notes-file "$RUNNER_TEMP/recovery-notes.txt"
+
