@@ -22,6 +22,7 @@ jobs:
       ARCH: arm64
       CROSS_COMPILE: aarch64-linux-gnu-
       GH_TOKEN: ${{ github.token }}
+      RUSTUP_TOOLCHAIN: '1.99.0'
       REDUCED_LOCALVERSION: -oneli-reduced1
       KERNEL_PIN: 7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce
       REDUCED_CONFIG_SHA256: 97ee634780847771163608e353e0086eceee6347ccd42a4d9d87d04f967981be
@@ -64,6 +65,17 @@ jobs:
           } > evidence/toolchain.txt
           test "$(git -C kernel-src rev-parse HEAD)" = "$KERNEL_PIN"
 
+      - name: Restore Rust version from the historical Ubuntu runner image
+        shell: bash
+        run: |
+          set -euo pipefail
+          # October runner ubuntu24/20261012.334 shipped Rust 1.99.0.
+          # init/Kconfig probes rustc and its LLVM version even when using GCC.
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustc --version --verbose | tee evidence/rustc-version.txt
+          test "$(rustc --version | cut -d' ' -f2)" = "$RUSTUP_TOOLCHAIN"
+          dpkg-query -W gcc-13-aarch64-linux-gnu binutils-aarch64-linux-gnu pahole > evidence/toolchain-packages.txt
+
       - name: Reconstruct original broad configuration and exact DTB, then reduce Kconfig
         shell: bash
         run: |
@@ -77,6 +89,9 @@ jobs:
             make O=out olddefconfig
             cp out/.config ../accepted-release/release/kernel.config
           )
+          cp accepted-release/release/kernel.config evidence/reconstructed-broad.config
+          sha256sum evidence/reconstructed-broad.config | tee evidence/reconstructed-broad.sha256
+          grep -E '^CONFIG_(CC_VERSION_TEXT|GCC_VERSION|AS_VERSION|LD_VERSION|RUSTC[^=]*|RUST_IS_AVAILABLE|PAHOLE_VERSION)=' evidence/reconstructed-broad.config | tee evidence/kconfig-tool-probes.txt
           printf '%s  %s\n' "$ACCEPTED_CONFIG_SHA256" accepted-release/release/kernel.config | sha256sum -c -
           make -C kernel-src O=out -j4 qcom/sm8475-motorola-oneli.dtb
           cp kernel-src/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/sm8475-motorola-oneli.dtb
@@ -88,6 +103,8 @@ jobs:
             make O=out olddefconfig
             cp out/.config ../reduced-evidence/reduced.config
           )
+          cp reduced-evidence/reduced.config evidence/reconstructed-reduced.config
+          sha256sum evidence/reconstructed-reduced.config | tee evidence/reconstructed-reduced.sha256
           printf '%s  %s\n' "$REDUCED_CONFIG_SHA256" reduced-evidence/reduced.config | sha256sum -c -
           cp reduced-evidence/reduced.config evidence/reviewed-reduced.config
           cp accepted-release/release/kernel.config evidence/reconstructed-broad.config
