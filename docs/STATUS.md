@@ -1,18 +1,18 @@
 # Oneli project status · 12 December 2026
 
-**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Check live device tree and driver binding before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Test 8 supports an enabled stock USB layout without bound drivers. Evaluate delivery of the reviewed USB graph. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
-## Round 33 · Test 8 provisional timing, USB identities pending
+## Round 33 · Test 8 stock USB layout timing accepted
 
-Owner excerpt on Acer USB 1-1: device 64 disconnected at 23:28:33, new high-speed device 65 at 23:30:11 on 12 December. Interval 98 s. The two lines omit fastboot and Android descriptors, intervening log context and the boot console. Retain Round 33 pending review of the existing log. No repeat.
+Acer USB 1-1 on 12 December. Device 64 disconnected 23:28:33. Device 65 appeared 23:30:11 as Android 22b8:2e81, motorola razr 2022, matching earlier handset serial. Recalculated interval 98 s. No intervening event shown. Device 64 descriptors, fastboot console and checksum line were not supplied. Accept for offline planning. No repeat requested.
 
-[INFERRED] If the expected fastboot-to-Android transition is confirmed, 98 s matches STOCK_UNBOUND (75 s plus 23 s). Reviewed e8e8b787: enabled stock USB wrapper and child with neither driver bound at both observations. Missing platform devices and present unbound devices share this result. This does not identify the entire tree or establish why binding failed.
+[INFERRED] Exact match for STOCK_UNBOUND (75 s plus 23 s). Reviewed e8e8b787: enabled stock USB wrapper and child with neither driver bound at both observations. Missing platform devices and present unbound devices share this result. This identifies the sampled USB topology only. Consistent with Round 20 driver mismatch and Test 7 empty UDC. No proof of a specific probe failure or of the complete firmware tree. Follow the [USB Round 23 vendor-wrapper decision](https://github.com/Drzet/razr2022_nuc/blob/6f87f7c98bac6012f7fd4421632585d80eb144b3/docs/handoffs/2026-10-13-usb-tenth-round.md). No compatible-only change or serial work yet.
 
 ## Round 32 · Test 8 accepted for one temporary trial
 
 Base ed3f861f1c0069976587f220d551c02ece49e753. Acer reported pack, verify, independent AOSP unpack and manifest comparison PASS. Coordinator reviewed the supplied manifest SHA-256 ee8e3c0e1860fd296042a52eed4072c262270ba18610332e591da2e155279b97. Inputs, tools and kernel section match Test 7. Only init differs among 21 archive members, executable 0755, matching corrected Round 31 artifact. Legacy LZ4 ramdisk 368744 bytes at 36507648, v4, zero signature and no trailing padding.
 
-Owner-local test8/oneli-v4.PRIVATE.UNSIGNED.img, 36880384 bytes, reported SHA-256 2d5202bb33152718c30074ad570505f3638e3ef3055911b7c6f2023cb21f2195. Verify locally before boot. Handset result pending.
+Owner-local test8/oneli-v4.PRIVATE.UNSIGNED.img, 36880384 bytes, reported SHA-256 2d5202bb33152718c30074ad570505f3638e3ef3055911b7c6f2023cb21f2195. Verify locally before boot. See Round 33.
 
 ## Round 31 · Corrected Test 8 observer accepted offline
 
