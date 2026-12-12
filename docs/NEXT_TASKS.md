@@ -1,5 +1,7 @@
-# Round 26 · Test 6 timing observation
+# Round 27 · Test 7 offline USB controller observation
 
-Owner only. One temporary fastboot boot of the exact Round 25 candidate after local SHA-256 check. Preserve installed vendor_boot and current slot. No flashing or partition changes. Agents paused, Round 22 suspended.
+**Userspace only**, razr/userspace. Read current main rules and canonical handoff. Preserve Test 6 and reuse the exact-release PID 1 at 4dd5df246f6b2f0fe6e42a48ea41b663431f9572. Implement a separate static AArch64 PID 1 following the [USB observation contract](https://github.com/Drzet/razr2022_nuc/blob/6f87f7c98bac6012f7fd4421632585d80eb144b3/docs/handoffs/2026-10-13-usb-tenth-round.md) opening Round 23 section. Test 6 supports proceeding. No kernel, DT, vendor or gadget changes.
 
-Capture continuous host USB timestamps from fastboot disconnect through Android enumeration on the same port. Return fastboot output and USB events. Stop after one attempt or any mismatch. Use the provisional timing interpretation in STATUS. Record unexpected events or no return as inconclusive. No serial work until review.
+Adopt the six samples at 0–5 s on verified read-only sysfs, exact mainline release gate and total monotonic reboot deadlines from PID 1 start. 15 s indeterminate, 45 s verified always empty, 75 s stable single resolved controller, 105 s other release or uname failure. Ensure blocked observation cannot hold PID 1 past its deadline. Keep failure reasons distinct internally, no false positive on error or timeout. Preserve interrupted sleep and reboot retry. [INFERRED] Provisional host intervals 38/68/98/128 s ±5 s. Extra events, missed windows and retry ambiguity are inconclusive.
+
+Run normal and sanitizer mock tests including classification, mount safety, deadline and failure paths. Reuse existing cross-build and QEMU tests, no real reboot. Commit source, tests and canonical handoff. Report commit, verified artifact ID, ZIP and init hashes and test evidence or precise blocker. Stop before image packaging. All other agents paused. No handset commands. Round 22 suspended.

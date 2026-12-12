@@ -1,12 +1,18 @@
 # Oneli project status · 12 December 2026
 
-**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. First identify the running kernel, then establish bidirectional USB serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Check USB device controller registration before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+
+## Round 26 · Test 6 timing accepted
+
+Owner host log on USB 1-1: Fastboot oneli S 22b8:2e80 device 60 present 21:52:35, disconnected 21:53:05. Android motorola razr 2022 22b8:2e81 device 61 at 21:54:08. Same serial, no intervening enumeration in supplied excerpt. Interval 63 s. Earlier device 59 disconnect excluded. Fastboot command output and local pre-boot checksum line were not supplied.
+
+[INFERRED] Exact match for the predeclared mainline branch (40 + 23 s), 30 s longer than Test 5, as programmed. Strong evidence mainline reached the diagnostic PID 1. Accept for planning the controller observation. No direct uname transcript, USB gadget evidence or Debian boot claim. No repeat requested.
 
 ## Round 25 · Test 6 accepted for one owner-run temporary trial
 
 Base d6fc3b020ec5087d102f3fc518436b9864b27aa4. Acer reported pack, verify, independent AOSP unpack and manifest comparison PASS. Coordinator reviewed the supplied manifest (SHA-256 1ba798931e3b251240bb6c92b6c8bba04c184181951477de7c18820b12d61c0d), without access to the private image. All three input pins, four scripts and AOSP unpacker match. Test 5 kernel section unchanged. Only init differs among 21 archive members, executable 0755, matching Round 23 artifact. Legacy LZ4 ramdisk 357317 bytes at 36507648, v4, zero signature and no trailing padding.
 
-Candidate test6/oneli-v4.PRIVATE.UNSIGNED.img, 36868096 bytes, SHA-256 400fbf68894eb0f983c0eff290dda8af2811d18a6d61852d8a0e35f27f10d3a3. Handset result pending.
+Candidate test6/oneli-v4.PRIVATE.UNSIGNED.img, 36868096 bytes, SHA-256 400fbf68894eb0f983c0eff290dda8af2811d18a6d61852d8a0e35f27f10d3a3. See Round 26.
 
 ## Round 24 · Acer baseline accepted for Test 5 template packaging
 
@@ -35,7 +41,7 @@ Owner-reported on physical oneli XT2251-1, firmware U2SLS34.1-42-14-11, active s
 | 4B | Stock kernel, 10 s PID 1 | 20:31:07 | 20:31:40 | 33 s |
 | 5 | Mainline candidate, 10 s PID 1 | 20:35:53 | 20:36:26 | 33 s |
 
-The coordinator recalculated all four intervals. Changing only the stock diagnostic delay by 20 s shifted the observed interval by 20 s. This supports execution of the custom PID 1 on stock. [INFERRED] Test 5 strongly supports mainline reaching PID 1. Its one 33 s interval cannot identify the running kernel independently. No repeat of this unconditional timing test. Android re-enumeration does not establish a diagnostic USB gadget. The Round 20 stock-tree driver mismatch remains relevant to USB. The delivered device tree and cause of the earlier v2 return to fastboot remain unknown. Several inputs changed between v2 and v4.
+The coordinator recalculated the four earlier intervals. Changing only the stock diagnostic delay by 20 s shifted the observed interval by 20 s. This supports execution of the custom PID 1 on stock. [INFERRED] Test 5 strongly supports mainline reaching PID 1. Its one 33 s interval cannot identify the running kernel independently. No repeat of this unconditional timing test. Android re-enumeration does not establish a diagnostic USB gadget. The Round 20 stock-tree driver mismatch remains relevant to USB. The delivered device tree and cause of the earlier v2 return to fastboot remain unknown. Several inputs changed between v2 and v4.
 
 ### Preserve this configuration
 
