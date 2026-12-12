@@ -2,6 +2,14 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 12 · Standalone tree decision
+
+[Boot 2cfa9cc9](https://github.com/Drzet/razr2022_nuc/commit/2cfa9cc953b0d96dd501c80a32c2ab20047b4a83) accepted. Coordinator reran the committed tests with the full parser against the original producer and Round 9 archives. All 39 compatibility cases, 25 observed-input cases and 16 collector fixtures passed. Both metadata output hashes match the handoff. The collector correction was tested on host shells only.
+
+Do not build an ID-only variant. On the ranked path, the default four PMIC entries do not provide the sixteen exact model comparisons required to skip the stock overlay. The single exposed Android value cannot establish the ordered model data. No supported full tuple was established. The actual temporary boot path and failure stage remain unknown.
+
+The Nothing Phone 2 recipe is a lead only. Our earlier paired v4 build required a separate generated vendor_boot. Single-download delivery of the Linux board tree remains the decision point.
+
 ## Round 11 · Stock Android identification on the physical handset
 
 [Boot b127ed69](https://github.com/Drzet/razr2022_nuc/commit/b127ed69925a6259c4d32f64e4704f17e2ce3559) supplied the field list. The original interactive line produced ten fc errors. [INFERRED] The r helper collided with the shell alias. The owner succeeded with direct loops without that helper. Use the corrected approach for future reads.
