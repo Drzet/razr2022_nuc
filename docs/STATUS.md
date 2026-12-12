@@ -2,11 +2,17 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 7 · Device tree and RAM
+
+[Boot 8ee8e466](https://github.com/Drzet/razr2022_nuc/commit/8ee8e466dd97e93f42d1b4f6e1c83ddeabdb7164) accepted. Coordinator verified that the generic v2 image contains the 108326-byte producer DTB once at offset 37568512, with no qcom,msm-id or qcom,board-id and a zero size in /memory@a0000000/reg. This describes the offline input. The final tree passed to Linux remains unknown.
+
+The Qualcomm comparator can accept one raw tree without IDs on one path and can supply RAM from firmware. Neither behaviour is established on this Motorola path. The recovered reference contains calls to 0x67ef0 and 0x73820 but lacks their bodies. [INFERRED] These are the selection and update stages respectively. Neither suspected defect justifies changing the candidate or repeating the trial. Round 8 targets those missing routines.
+
 ## Round 6 · October evidence restored
 
 [Boot d5974e0b](https://github.com/Drzet/razr2022_nuc/commit/d5974e0bcad44c732622a1b026b328912ed6d38c) accepted. [Run 48982327444](https://github.com/Drzet/razr2022_nuc/actions/runs/48982327444) succeeded. [Artifact 16620660881](https://github.com/Drzet/razr2022_nuc/actions/runs/48982327444/artifacts/16620660881) expires 2027-03-12. Coordinator independently checked the separately saved github-actions-artifact-16620660881.zip, 447810 bytes, SHA-256 `b93d6e49794460d07dae71c26d14127dee961bd12ab1bc15ae3523a7c479927d`. CRC and five manifest entries passed. All four analysis files matched the October report hashes. New provenance is expected. No regeneration needed.
 
-In the public reference the load/auth return and length check precede a success-side response call, which precedes the separate Linux loading routine. [INFERRED] This likely corresponds to the observed OKAY, but the literal response and live handset path are unverified. Later failure remains possible before kernel entry. The reason for the return is unresolved. The next review focuses on DT selection and memory description.
+In the public reference the load/auth return and length check precede a success-side response call, which precedes the separate Linux loading routine. [INFERRED] This likely corresponds to the observed OKAY, but the literal response and live handset path are unverified. Later failure remains possible before kernel entry. The reason for the return is unresolved. Round 7 reviewed DT selection and memory description.
 
 ## Round 5 · loader review
 

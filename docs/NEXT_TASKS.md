@@ -1,13 +1,11 @@
-# Round 7 · oneli device-tree compatibility · 12 December 2026
+# Round 8 · Motorola device-tree handling · 12 December 2026
 
-**Boot only — active.** Read [status](STATUS.md), [rules](../AGENTS.md) and [workflow](WORKFLOW.md) on the same coordinator main revision. Use razr/boot from [d5974e0b](https://github.com/Drzet/razr2022_nuc/blob/d5974e0bcad44c732622a1b026b328912ed6d38c/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Verify the current tip before editing. Update the canonical handoff only.
+**Boot only — active.** Read [rules](../AGENTS.md), [workflow](WORKFLOW.md) and [status](STATUS.md) at the same main revision. Confirm razr/boot tip [8ee8e466](https://github.com/Drzet/razr2022_nuc/blob/8ee8e466dd97e93f42d1b4f6e1c83ddeabdb7164/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). All other agents paused.
 
-## Decision needed before another trial
+## Resolve two gaps in the public oneli reference
 
-Can the observed firmware select the single embedded v2 oneli DTB and populate usable RAM? Determine whether there is an actionable incompatibility or a missing observation. No further work on the literal OKAY string.
+1. Reuse the Round 6 pinned inspector, reference PE SHA-256 `5e6db9577a35ec5a5e9c848e271e13048b9ba71a47311d64f0a29b78500eb3ca`, Round 7 input geometry and existing evidence. Check retained sources first. If missing, one bounded automatic static extraction job is authorized using the existing pinned source and read-only workflow on razr/boot. Limit changes to the existing analyzer, focused tests, workflow and canonical handoff. Preserve historical checks and outputs, validate bounds and identity failures locally, retain new derived evidence with manifest and provenance. No firmware payload in outputs or git.
+2. Follow 0x66128 → 0x67ef0 and 0x692a4 → 0x73820 in the reference. Verify roles first. Trace only relevant helpers for v2 single-FDT selection, DTBO condition and fallback, then memory-node lookup, bank replacement and error handling. Apply the verified candidate fields. Identify any conditions that still depend on runtime firmware inputs.
+3. Give a source-linked decision for each stage with instruction offsets, branch conditions and consequences. Distinguish reference behaviour from the live unit. If a mismatch is proven, propose the smallest offline test. Otherwise name one feasible discriminating observation without UART, or explain exactly what remains inaccessible. No repeat comparator survey.
 
-1. Reuse [recovered evidence](https://github.com/Drzet/razr2022_nuc/actions/runs/48982327444/artifacts/16620660881), [actual producer DTB](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302/artifacts/16613391660), existing October reviews and stock board sources. Verify input hashes. Distinguish the raw single-DTB path from table or appended DTBs, base selection from overlay matching and bootloader fixups from kernel defaults.
-2. Check whether missing Qualcomm board/MSM identification fields actually preclude selection on this path and whether the zero-sized memory node is populated or superseded before use. Compare a documented successful related-device path only if relevant. Separate direct Motorola evidence, comparator behaviour and unknowns. Do not copy guessed IDs, overlays or physical RAM ranges.
-3. Return a decision for each question with sources. If unresolved, identify the smallest missing observation and how each possible result would change our next experiment. Do not repeat earlier general analysis. If a concrete incompatibility is demonstrated, specify a minimal offline validation plan and preserve the original candidate unchanged.
-
-Report the main and handoff SHAs and stop. No fresh firmware retrieval, disassembly run, CI, rebuild, device commands or security changes. Other agents paused. The coordinator will review any owner-supplied previous-boot log independently.
+Monitor any run to completion, verify artifacts and report SHAs, run link, hashes and unresolved conditions in the canonical handoff. Stop there. No kernel build, image changes, guessed IDs or RAM ranges, device commands or security changes.
