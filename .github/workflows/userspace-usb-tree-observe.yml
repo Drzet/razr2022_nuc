@@ -1,0 +1,78 @@
+name: Userspace Round 30 live USB tree observation PID1
+on:
+  push:
+    branches: [razr/userspace]
+    paths:
+      - 'userspace/usb-tree-observe/**'
+      - 'tests/userspace/test_usb_tree_observe.c'
+      - '.github/workflows/userspace-usb-tree-observe.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-usb-tree-observe-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Host mock gates (no real reboot)
+        run: |
+          set -euo pipefail
+          mkdir -p delivery
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          printf '%s\n' "$GITHUB_SHA" > delivery/tested-sha.txt
+          sha256sum userspace/usb-tree-observe/init.c userspace/usb-tree-observe/tree.h userspace/usb-tree-observe/Makefile tests/userspace/test_usb_tree_observe.c | tee delivery/source-sha256.txt
+          cc --version > delivery/host-compiler.txt
+          make -C userspace/usb-tree-observe host-test 2>&1 | tee delivery/host-test.log
+          make -C userspace/usb-tree-observe sanitizer-test 2>&1 | tee delivery/sanitizer-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/host-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/sanitizer-test.log
+      - name: Install cross compiler and QEMU user mode
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user
+          dpkg-query -W gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu qemu-user > delivery/packages.txt
+          aarch64-linux-gnu-gcc --version > delivery/cross-compiler.txt
+          aarch64-linux-gnu-readelf --version > delivery/readelf-version.txt
+          qemu-aarch64 --version > delivery/qemu-version.txt
+      - name: Build standalone static ARM64 init and repeat
+        run: |
+          set -euo pipefail
+          make -C userspace/usb-tree-observe all
+          make -C userspace/usb-tree-observe OUT=out-repeat all
+          cmp userspace/usb-tree-observe/out/init userspace/usb-tree-observe/out-repeat/init
+          cp userspace/usb-tree-observe/out/init.elf.txt delivery/
+          echo USB_TREE_OBSERVE_REPEAT_BUILD_PASS
+      - name: Run all ARM64 mock tests
+        run: |
+          set -euo pipefail
+          make -C userspace/usb-tree-observe arm-test 2>&1 | tee delivery/arm-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/host-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/arm-test.log
+          cp userspace/usb-tree-observe/out/init delivery/init
+          chmod 0755 delivery/init
+          (cd delivery; sha256sum init > SHA256SUMS; sha256sum -c SHA256SUMS)
+          stat -c '%s bytes' delivery/init
+          cat delivery/SHA256SUMS delivery/packages.txt delivery/cross-compiler.txt
+      - name: Upload standalone executable and test evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-usb-tree-observe-pid1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: delivery/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Preserve failed evidence only
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-usb-tree-observe-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            delivery/
+            !delivery/init
+          if-no-files-found: warn
