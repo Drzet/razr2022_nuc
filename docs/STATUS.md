@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 17 · Early memory protection remains unproven
+
+[Boot 8bcc7960](https://github.com/Drzet/razr2022_nuc/commit/8bcc7960e6216ce8c8deb76babfdbd103752d8b4) accepted for source review. Coordinator checked the pinned U-Boot startup order, previous-stage data helper and Qualcomm configuration. Early writes and relocation precede LMB protection. The later helper saves the initrd start only. This does not establish whether the external tree also contains an end. The measured Linux inputs total 37,670,383 bytes before FIT and loader overhead. The proposed control-tree embedding is unsuitable as supplied.
+
+A comparable placement replay needs a measured loader layout and a matching temporary v4 handoff. Neither is available yet. The owner's earlier attempt used v2. No U-Boot execution or memory collision on the phone has been observed. Hold image packaging and handset testing.
+
 ## Round 16 · Conditional FIT location on the host
 
 [Boot f88f04f8](https://github.com/Drzet/razr2022_nuc/commit/f88f04f8dc65d7f242a8203889f0954e4ae64721) accepted for host scope. Coordinator reproduced baseline, adapted and locate modes with clean pinned U-Boot, normally and under ASan/UBSan with leak detection disabled. All six exited 0. Output was byte-identical per pair and matched the reported hashes. Locator stdout SHA-256 ad286820bfd97b863481ae6835c5ec49d83dc375679b7c28811dc2fe62a9211d.
