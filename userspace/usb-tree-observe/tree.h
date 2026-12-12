@@ -150,12 +150,10 @@ static int address(int fd,const struct ancestor *parent,uint64_t id,bool relevan
     return hits?1:0;
 }
 
-static bool walk(int fd,const struct ancestor *parent,bool enabled,unsigned depth,struct scan *s)
+static bool walk(int fd,const struct ancestor *parent,unsigned depth,struct scan *s)
 {
     if(depth>MAX_DEPTH || ++s->entries>MAX_SCAN) return false;
-    int avail=availability(fd,s->mount);
-    if(avail<0) return false;
-    enabled=enabled&&avail;
+    struct ancestor here={fd,parent};
     unsigned char b[PROP_MAX+1];size_t n;
     int r=property(fd,"compatible",s->mount,b,&n);
     if(r<0) return false;
@@ -168,6 +166,14 @@ static bool walk(int fd,const struct ancestor *parent,bool enabled,unsigned dept
             if(k<0||s->snapshot.nodes[k].found) return false;
             struct node *node=&s->snapshot.nodes[k];
             if(!parent||!identity(fd,&node->id)||!identity(parent->fd,&node->parent)) return false;
+            /* Only status on a selected USB node or its ancestors affects
+             * availability. Validate the entire chain even if disabled. */
+            bool enabled=true;
+            for(const struct ancestor *a=&here;a;a=a->parent) {
+                int avail=availability(a->fd,s->mount);
+                if(avail<0) return false;
+                if(!avail) enabled=false;
+            }
             node->found=true;node->enabled=enabled;
         }
     }
@@ -175,7 +181,7 @@ static bool walk(int fd,const struct ancestor *parent,bool enabled,unsigned dept
     if(copy<0) return false;
     DIR *d=fdopendir(copy);
     if(!d){close(copy);return false;}
-    bool ok=true;struct ancestor here={fd,parent};
+    bool ok=true;
     for(;;) {
         errno=0;struct dirent *e=readdir(d);
         if(!e){if(errno)ok=false;break;}
@@ -187,7 +193,7 @@ static bool walk(int fd,const struct ancestor *parent,bool enabled,unsigned dept
         if(!S_ISDIR(st.st_mode)){ok=false;break;}
         int child=checked_dir(fd,e->d_name,s->mount,false);
         if(child<0){ok=false;break;}
-        ok=walk(child,&here,enabled,depth+1,s);close(child);
+        ok=walk(child,&here,depth+1,s);close(child);
         if(!ok)break;
     }
     if(closedir(d))ok=false;
@@ -293,7 +299,7 @@ static enum result snapshot(int sys,uint64_t id,struct snapshot *out)
     struct scan s={.mount=id};
     int base=chain(sys,id,of,3);
     if(base<0)return EXPORT_FAILED;
-    bool ok=walk(base,NULL,true,0,&s);close(base);
+    bool ok=walk(base,NULL,0,&s);close(base);
     if(!ok)return TREE_CONFLICT;
     struct node *w=&s.snapshot.nodes[WRAPPER],*c=&s.snapshot.nodes[CHILD],*i=&s.snapshot.nodes[INTEGRATED];
     if(w->found&&c->found&&!i->found&&same_id(w->id,c->parent))s.snapshot.layout=STOCK_LAYOUT;

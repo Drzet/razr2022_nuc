@@ -29,8 +29,8 @@ jobs:
           cc --version > delivery/host-compiler.txt
           make -C userspace/usb-tree-observe host-test 2>&1 | tee delivery/host-test.log
           make -C userspace/usb-tree-observe sanitizer-test 2>&1 | tee delivery/sanitizer-test.log
-          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/host-test.log
-          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/sanitizer-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=90' delivery/host-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=90' delivery/sanitizer-test.log
       - name: Install cross compiler and QEMU user mode
         run: |
           set -euo pipefail
@@ -52,8 +52,8 @@ jobs:
         run: |
           set -euo pipefail
           make -C userspace/usb-tree-observe arm-test 2>&1 | tee delivery/arm-test.log
-          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/host-test.log
-          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=81' delivery/arm-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=90' delivery/host-test.log
+          grep -Fx 'USB_TREE_OBSERVE_TEST_PASS cases=90' delivery/arm-test.log
           cp userspace/usb-tree-observe/out/init delivery/init
           chmod 0755 delivery/init
           (cd delivery; sha256sum init > SHA256SUMS; sha256sum -c SHA256SUMS)

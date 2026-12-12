@@ -297,6 +297,15 @@ int main(void)
     setup(false);mount_fail=true;prep_case("mount-failure",SYS_MOUNT_FAILED,1);
     setup(false);bad_post_mount=true;prep_case("postmount-verification-failure",SYS_VERIFY_FAILED,1);
     setup(true);stock();tree_case("stock-both-missing",STOCK_UNBOUND);
+    setup(true);stock();mk(BUS "/key_swap");STR(BUS "/key_swap","compatible","mmi,key_swap");STR(BUS "/key_swap","status","disable");tree_case("stock-unrelated-key-swap",STOCK_UNBOUND);
+    setup(true);stock();STR(W,"status","disable");tree_case("stock-invalid-wrapper-status",TREE_CONFLICT);
+    setup(true);stock();STR(C,"status","disable");tree_case("stock-invalid-child-status",TREE_CONFLICT);
+    setup(true);stock();STR(BUS,"status","disable");tree_case("stock-invalid-ancestor-status",TREE_CONFLICT);
+    setup(true);stock();STR(W,"status","disabled");STR(BUS,"status","disable");tree_case("stock-invalid-above-disabled-wrapper",TREE_CONFLICT);
+    setup(true);integrated();mk(BUS "/key_swap");STR(BUS "/key_swap","compatible","mmi,key_swap");STR(BUS "/key_swap","status","disable");tree_case("integrated-unrelated-key-swap",INTEGRATED_UNBOUND);
+    setup(true);integrated();STR(I,"status","disable");tree_case("integrated-invalid-target-status",TREE_CONFLICT);
+    setup(true);integrated();STR(BUS,"status","disable");tree_case("integrated-invalid-ancestor-status",TREE_CONFLICT);
+    setup(true);integrated();STR(BUS,"status","disabled");STR(BASE,"status","disable");tree_case("integrated-invalid-above-disabled-ancestor",TREE_CONFLICT);
     setup(true);stock();device("not-address-a",W,NULL);device("not-address-b",C,NULL);tree_case("stock-both-unbound-resolved-aliases",STOCK_UNBOUND);
     setup(true);stock();device("a",W,"dwc3-qcom-legacy");device("b",C,"dwc3");tree_case("stock-both-bound",DRIVER_BOUND);
     setup(true);stock();device("a",W,"dwc3-qcom-legacy");tree_case("stock-wrapper-only-bound",TREE_CONFLICT);
