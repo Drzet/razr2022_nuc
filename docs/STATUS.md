@@ -2,6 +2,16 @@
 
 The owner has the handset. UART is inaccessible. Native Linux execution on the phone remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 2 review · 12 December 2026
+
+[Round 2 scope](https://github.com/Drzet/razr2022_nuc/blob/9e5c213d4525af470817866b77c0455d5175bce7/docs/NEXT_TASKS.md) complete. Accepted for implementation and offline validation. No integrated USB kernel or physical result yet.
+
+- [USB 196f368f](https://github.com/Drzet/razr2022_nuc/commit/196f368fc0b1d261a0a964ef7dfb4d382275ee21). Verified the four-line [clock patch](https://github.com/torvalds/linux/commit/0645645582ee82e834e4039cf069671c8eb411af) and the existing single source clock in sm8475.dtsi. Select the parented eUSB gate plus paired PHY reference change. Existing clock framework handles sequencing. No new driver required for this decision.
+- [Power a963ed40](https://github.com/Drzet/razr2022_nuc/commit/a963ed4077cac414651e417e76a4a578f2850a02). Accept the fixed board constraints for the diagnostic source candidate. The pinned BOB table starts at 3000000 µV with 32000 µV steps. Selector 10 gives 3320000 µV. [INFERRED] This floor provides nominal margin over the 3080000 µV L2B selector. Actual dropout and behaviour under combined load remain unverified.
+- [Boot b9166dab](https://github.com/Drzet/razr2022_nuc/commit/b9166dab80d85261f6045538e72985991cf728d1). [Run 48960688966](https://github.com/Drzet/razr2022_nuc/actions/runs/48960688966) remains **FAILED**. The historical snapshot conflicted with runner binutils-common and libelf1t64. The separate December diagnostic preflight passed. No full compilation attempted.
+
+Coordinator downloaded [artifact 16611311698](https://github.com/Drzet/razr2022_nuc/actions/runs/48960688966/artifacts/16611311698), verified ZIP SHA-256 `c7ba96c1f1ad0b0005ba4b185148ad8dbb87a9cad90a22b335a5057bd576c026` and compared the reduced config directly with the verified 1 December package. Exactly one byte differs at position 171 in CONFIG_CC_VERSION_TEXT (24.04.1 to 24.04.2). All feature selections match. Accept snapshot `20261211T214512Z`, GCC `13.3.0-6ubuntu2~24.04.2cross1`, binutils `2.42-4ubuntu2.11`, Rust 1.99.0 and pahole 1.25 for the new diagnostic. Baseline broad SHA-256 `b4c8afae1dbed6c626b0ad4e687744cde098e0c5a25355dab4b697875f7e1b63`, reduced `4a4faf9c58b0a4e79ed96d63e9ded892fe6e48ec1c2a475a013cb7ef0516d227`. These precede intentional USB changes. Keep prior acceptance identities unchanged.
+
 ## Round 1 review · 12 December 2026
 
 All four deliveries satisfy the [round 1 scope](https://github.com/Drzet/razr2022_nuc/blob/0def800719b788bd8307aca53f0d5098a282abae/docs/NEXT_TASKS.md). Acceptance is limited to the evidence below. USB serial is the primary target. No integrated USB image exists yet.
