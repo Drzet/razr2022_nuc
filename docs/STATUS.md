@@ -2,9 +2,26 @@
 
 The owner has the handset. UART is inaccessible. Native Linux execution on the phone remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 4 · private USB2 RAM candidate verified offline
+
+[Assignment](https://github.com/Drzet/razr2022_nuc/commit/a80a7f9b05a1d4a2be2ab7de9c5213238b8afc7b) complete. The owner has the private output. No native Linux execution or live USB transcript yet.
+
+- [Userspace delivery 648b1587](https://github.com/Drzet/razr2022_nuc/commit/648b15872b34bde68811618f737bfe530284b661), [run 48969089937](https://github.com/Drzet/razr2022_nuc/actions/runs/48969089937) passed. Artifact 16613834667 SHA-256 `b8f35c4fea09f1cd056cc46941ab49ec13a875341a64271a0f69cfab3a42489d`. Coordinator reran 18 host fixtures and checked the recorded QEMU shutdown, hold and no-controller results. No-controller fallback is intentional. QEMU did not exercise the physical USB path.
+- [Boot delivery 3da4a2c8](https://github.com/Drzet/razr2022_nuc/commit/3da4a2c84c54b528680bb3f403c0307b3783887a), [run 48971669317](https://github.com/Drzet/razr2022_nuc/actions/runs/48971669317) passed. Use corrected finalizer 16615796015 SHA-256 `5ca7699736c10cfcf641a66638b27939e29eb36f14e55388832896e4563d1260`. Earlier bundle 16615093814 superseded. The generic CI image has USB diagnostics disabled.
+- Coordinator verified all 21 bundle manifest entries and both input ZIPs, ran the finalizer fixtures and private AOSP pack/unpack/repack, then separately compared embedded kernel, ramdisk and DTB with the pinned inputs. The 29-member archive includes the matching modules. Only the command-line field differs from the generic image. The private output is unsigned, output-only and uses a shared, non-unique testing identity for this isolated bench only. No redistribution, sale, manufacture or publication.
+- Private `oneli-usb2diag1.PRIVATE.RAM-TRIAL.UNSIGNED.img` is 37,679,104 bytes, SHA-256 `571f1bc9b40f6a2901e7d00a6e970f6f909ca74384b25e212fbec3a3ab416500`. No interactive shell or QEMU shutdown argument. Actual USB current and charging behaviour remain unmeasured. The 2 mA declaration does not establish either.
+
+### Owner-reported bootloader observations · 12 December
+
+Redacted summary only. Product and board oneli, XT2251-1 PVT, UEFI/ABL c66ed235df0, Android 14 U2SLS34.1-42-14-11. Bootloader fastboot (is-userspace no), securestate flashing_unlocked, secure yes, verity enforcing, download maximum 805306368 bytes. Download capacity is sufficient. Loader acceptance of this unsigned v2 image remains unknown.
+
+Active slot A is successful and bootable. Slot B reports both successful and unbootable. Preserve the flags as observed and do not assume B can boot. Owner reported stock Android returned. A forced restart from a stalled Linux payload remains untested.
+
+Primary display `csot_nt37701A_667_1080x2400_dsc_cmd_v2`, secondary `boe_269_800x600_cmd`. The loader identifies both command-mode panels. This resolves the reported panel names only. Framebuffer address, ownership, stride and live scanout across handoff remain unknown.
+
 ## Round 3 review · 12 December 2026
 
-**Kernel and modules accepted for packaging. No new Android boot image or handset test yet.** The [Boot handoff](https://github.com/Drzet/razr2022_nuc/commit/97f8fe2e9bfd88c09b4ed165d99505c96a814abb) captured a running job. [Corrected run 48963434302](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302) completed successfully, including DT validation, Image, modules, MODPOST and installation. The earlier failed DT parse was corrected by ordering status before node deletion. Do not rebuild.
+**Kernel and modules accepted for packaging in Round 3.** The [Boot handoff](https://github.com/Drzet/razr2022_nuc/commit/97f8fe2e9bfd88c09b4ed165d99505c96a814abb) captured a running job. [Corrected run 48963434302](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302) completed successfully, including DT validation, Image, modules, MODPOST and installation. The earlier failed DT parse was corrected by ordering status before node deletion. Do not rebuild.
 
 | Input | Verified identity |
 | --- | --- |
