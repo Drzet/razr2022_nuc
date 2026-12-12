@@ -1,5 +1,5 @@
-# Round 32 · Acer offline Test 8 packaging
+# Round 33 · Test 8 live USB tree and driver observation
 
-Owner-local only. Implementation agents paused. Use oneli-test8.pyz SHA-256 978c946cd2ab480a2b08896a4902dd2d8801836897ab19e9527dd30fdd21b89b with the three original matched inputs. Pinned Boot 5577916b, AOSP unpacker, Test 5 template and corrected Round 31 init only. Preserve Test 7. Fresh test8 directory. Return manifest and summary or first error. Keep images private.
+Owner only. One temporary fastboot boot of the Round 32 candidate after local SHA-256 check. Preserve installed vendor_boot and current slot. No flashing or partition changes. Implementation agents paused.
 
-Coordinator to compare with Test 7 and accepted pins, including input hashes, kernel, init, non-init records, layout, independent verification and candidate hash. Stop before any handset trial. No device commands or new builds.
+Capture continuous USB timestamps on the Acer from fastboot disconnect through Android enumeration. Return fastboot output and USB events. Stop after one attempt or any mismatch. Apply Round 31 windows and ambiguity criteria in STATUS. A bound driver result alone cannot establish USB serial or identify which of the two layouts was observed. No additional device actions before review.

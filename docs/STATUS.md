@@ -2,6 +2,12 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Check live device tree and driver binding before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 32 · Test 8 accepted for one temporary trial
+
+Base ed3f861f1c0069976587f220d551c02ece49e753. Acer reported pack, verify, independent AOSP unpack and manifest comparison PASS. Coordinator reviewed the supplied manifest SHA-256 ee8e3c0e1860fd296042a52eed4072c262270ba18610332e591da2e155279b97. Inputs, tools and kernel section match Test 7. Only init differs among 21 archive members, executable 0755, matching corrected Round 31 artifact. Legacy LZ4 ramdisk 368744 bytes at 36507648, v4, zero signature and no trailing padding.
+
+Owner-local test8/oneli-v4.PRIVATE.UNSIGNED.img, 36880384 bytes, reported SHA-256 2d5202bb33152718c30074ad570505f3638e3ef3055911b7c6f2023cb21f2195. Verify locally before boot. Handset result pending.
+
 ## Round 31 · Corrected Test 8 observer accepted offline
 
 Base 5ca2e829251b6f5ae5a995fe529e94f77d1b4b03. Userspace e8e8b787fa4c7222f691f843b7ee471374698257, handoff cf91e230c99a3a6208091f1bfba73a0db1bc5f97. Coordinator verified [artifact 16642144250](https://github.com/Drzet/razr2022_nuc/actions/runs/49036146859/artifacts/16642144250) ZIP SHA-256 816386a9dbad271e61abb64742fe8ec9cff170555fa69692b54d28599c105e04, all four source hashes, tested SHA and static AArch64 init SHA-256 d58b9ced4602ecec2f0e3ab871b680c59971d261615d7eb3098faa914b32f8e8. Supersedes Round 30. Availability checks cover selected nodes and every ancestor. Stock and integrated key_swap regressions passed. Local normal and sanitizer tests passed 90/90 each. ARM64 QEMU log reports 90 passes. Synthetic packaging with producer Image and corrected init passed verification, independent unpack, manifest comparison and overwrite refusal. Live traversal and bindings untested.
