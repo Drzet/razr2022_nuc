@@ -2,9 +2,28 @@
 
 The owner has the handset. UART is inaccessible. Native Linux execution on the phone remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 3 review · 12 December 2026
+
+**Kernel and modules accepted for packaging. No new Android boot image or handset test yet.** The [Boot handoff](https://github.com/Drzet/razr2022_nuc/commit/97f8fe2e9bfd88c09b4ed165d99505c96a814abb) captured a running job. [Corrected run 48963434302](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302) completed successfully, including DT validation, Image, modules, MODPOST and installation. The earlier failed DT parse was corrected by ordering status before node deletion. Do not rebuild.
+
+| Input | Verified identity |
+| --- | --- |
+| [Kernel](https://github.com/Drzet/linux/commit/8358090d0078139dcb5ac47d66a441232abd3822) | `8358090d0078139dcb5ac47d66a441232abd3822` |
+| Tested workflow | `c21cb59e17a0fc32184101455663ccafd04745fc` |
+| Release | `7.3.0-rc6-oneli-usb2diag1-g8358090d0078` |
+| [ZIP 16613391660](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302/artifacts/16613391660) · 44,661,310 bytes | `b7e9e2ceb7f9ab827d8a3781302cd37294cf38c6043246f0a2bd29fd4526f7a1` |
+| Image · 36,502,016 bytes | `d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297` |
+| DTB | `a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2` |
+| kernel.config | `f7b1895f306b55a92c65449120ec9dbcd561b54a0667d68a1e2cdbcdded8ccfc` |
+| radio-modules.tar.zst | `e1ed2be277cae0152eb3ccf0b1d807884622ad65479920ffa54aace7967c8a24` |
+
+Coordinator independently verified the ZIP, 10 release checksums, ARM64 Image header (runtime size 37,224,448 bytes), all 1,175 module hashes, inventory, AArch64 ELF and vermagic release strings. Config diff against the reproduced baseline contains only the four planned m to y transport changes. Resolved DTS shows peripheral DWC3, enabled HS PHY and PTN link. CI load order is libcomposite, u_serial, usb_f_acm. PCI pre-power remains separate. These checks do not prove physical clocks, supplies or enumeration.
+
+[Userspace review 1f08e6ba](https://github.com/Drzet/razr2022_nuc/commit/1f08e6ba0e458aaec9a818d550f55ffe763c1e48) accepted for design only. Select the [Microsoft IAD parent](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/usb-interface-association-descriptor) EF/02/01 with one ACM function and the shared [private test policy](https://pid.codes/1209/0001/) under the restrictions in the round 4 queue. CONFIG_USB_GADGET_VBUS_DRAW=2 is a descriptor input, not a measured current. Verify actual power behaviour separately. Windows binding remains untested.
+
 ## Round 2 review · 12 December 2026
 
-[Round 2 scope](https://github.com/Drzet/razr2022_nuc/blob/9e5c213d4525af470817866b77c0455d5175bce7/docs/NEXT_TASKS.md) complete. Accepted for implementation and offline validation. No integrated USB kernel or physical result yet.
+[Round 2 scope](https://github.com/Drzet/razr2022_nuc/blob/9e5c213d4525af470817866b77c0455d5175bce7/docs/NEXT_TASKS.md) complete. Accepted for implementation and offline validation. At that review integration was pending.
 
 - [USB 196f368f](https://github.com/Drzet/razr2022_nuc/commit/196f368fc0b1d261a0a964ef7dfb4d382275ee21). Verified the four-line [clock patch](https://github.com/torvalds/linux/commit/0645645582ee82e834e4039cf069671c8eb411af) and the existing single source clock in sm8475.dtsi. Select the parented eUSB gate plus paired PHY reference change. Existing clock framework handles sequencing. No new driver required for this decision.
 - [Power a963ed40](https://github.com/Drzet/razr2022_nuc/commit/a963ed4077cac414651e417e76a4a578f2850a02). Accept the fixed board constraints for the diagnostic source candidate. The pinned BOB table starts at 3000000 µV with 32000 µV steps. Selector 10 gives 3320000 µV. [INFERRED] This floor provides nominal margin over the 3080000 µV L2B selector. Actual dropout and behaviour under combined load remain unverified.
@@ -14,7 +33,7 @@ Coordinator downloaded [artifact 16611311698](https://github.com/Drzet/razr2022_
 
 ## Round 1 review · 12 December 2026
 
-All four deliveries satisfy the [round 1 scope](https://github.com/Drzet/razr2022_nuc/blob/0def800719b788bd8307aca53f0d5098a282abae/docs/NEXT_TASKS.md). Acceptance is limited to the evidence below. USB serial is the primary target. No integrated USB image exists yet.
+All four deliveries satisfy the [round 1 scope](https://github.com/Drzet/razr2022_nuc/blob/0def800719b788bd8307aca53f0d5098a282abae/docs/NEXT_TASKS.md). Acceptance is limited to the evidence below. USB serial is the primary target. At that review the payload was a prototype.
 
 - [usb 5cab6dde](https://github.com/Drzet/razr2022_nuc/commit/5cab6ddea58debfcb1449141afc491c87ac68505) — Fixed peripheral mode is supported in the controller code. The pinned GCC has distinct eUSB and USB gates. The PHY consumes a rate-bearing reference. Gate ownership and L5B, L10C and BOB parent votes remain open. [INFERRED] Physical attachment and repeater behaviour need handset validation.
 - [boot edc79fc7](https://github.com/Drzet/razr2022_nuc/commit/edc79fc7a16108933618b9a96c30589f81d05ba1) — The preflight design preserves historical checks and separates future configuration changes. Availability of the exact signed Ubuntu package set remains unproven. No recovery rerun.
