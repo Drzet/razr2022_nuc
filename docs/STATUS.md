@@ -2,6 +2,12 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Check live device tree and driver binding before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 31 · Corrected Test 8 observer accepted offline
+
+Base 5ca2e829251b6f5ae5a995fe529e94f77d1b4b03. Userspace e8e8b787fa4c7222f691f843b7ee471374698257, handoff cf91e230c99a3a6208091f1bfba73a0db1bc5f97. Coordinator verified [artifact 16642144250](https://github.com/Drzet/razr2022_nuc/actions/runs/49036146859/artifacts/16642144250) ZIP SHA-256 816386a9dbad271e61abb64742fe8ec9cff170555fa69692b54d28599c105e04, all four source hashes, tested SHA and static AArch64 init SHA-256 d58b9ced4602ecec2f0e3ab871b680c59971d261615d7eb3098faa914b32f8e8. Supersedes Round 30. Availability checks cover selected nodes and every ancestor. Stock and integrated key_swap regressions passed. Local normal and sanitizer tests passed 90/90 each. ARM64 QEMU log reports 90 passes. Synthetic packaging with producer Image and corrected init passed verification, independent unpack, manifest comparison and overwrite refusal. Live traversal and bindings untested.
+
+[INFERRED] Provisional host intervals ±5 s: 38 unknown, 68 disabled, 98 stock unbound, 128 integrated unbound, 158 relevant drivers bound, 188 release mismatch or uname failure. Incomplete scans, errors or unstable classifications yield unknown. Extra USB events, changed overhead, retry ambiguity or missed windows are inconclusive.
+
 ## Round 30 · Test 8 packaging held after stock overlay regression
 
 Main 80a193355f877153badf17c3cd0f1bc705d1035d. Userspace b9f04465f86774ae2a9bfb54dee6c98e30a54688, handoff 9adb24a50e579c815429443ad16f654883e95056. Coordinator checked artifact 16643195482, ZIP ca118fd6e5e181df24a9e39b547e64ff65acf7c30971c45785c193d128934ff9, static AArch64 init 8e74320137879855b8a65c499626f6459e56c86454ba0d09122fc2f747954d5a, tested SHA and all four source hashes. Local normal and sanitizer passes 81/81 each. CI ARM64 mock log also passes 81.

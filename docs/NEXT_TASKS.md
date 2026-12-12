@@ -1,7 +1,5 @@
-# Round 31 · Correct Test 8 before packaging
+# Round 32 · Acer offline Test 8 packaging
 
-Userspace only on razr/userspace, base 9adb24a50e579c815429443ad16f654883e95056. Preserve the [Round 30 contract](https://github.com/Drzet/razr2022_nuc/blob/80a193355f877153badf17c3cd0f1bc705d1035d/docs/NEXT_TASKS.md) and timing. See STATUS for the reproduced regression.
+Owner-local only. Implementation agents paused. Use oneli-test8.pyz SHA-256 978c946cd2ab480a2b08896a4902dd2d8801836897ab19e9527dd30fdd21b89b with the three original matched inputs. Pinned Boot 5577916b, AOSP unpacker, Test 5 template and corrected Round 31 init only. Preserve Test 7. Fresh test8 directory. Return manifest and summary or first error. Keep images private.
 
-In userspace/usb-tree-observe/tree.h move availability evaluation out of unconditional walk entry. Once a target is identified check it and every ancestor via existing open ancestor fds, including above disabled nodes. Preserve strict errors there. Keep complete traversal, address, compatible, ambiguity and binding checks. No global spelling exception or path whitelist. Update README and canonical handoff.
-
-Add regressions: stock fixture with unrelated sibling compatible mmi,key_swap and status "disable" must retain STOCK_UNBOUND. Same invalid value on target or ancestor must remain unknown. Check integrated layout too. Retain all original cases. Rerun normal, sanitizer and ARM64 QEMU mock tests. Verify new CI artifact against source, ZIP and init hashes. Commit and report SHA and artifact ID. Stop before packaging. No device actions, kernel changes or other agents.
+Coordinator to compare with Test 7 and accepted pins, including input hashes, kernel, init, non-init records, layout, independent verification and candidate hash. Stop before any handset trial. No device commands or new builds.
