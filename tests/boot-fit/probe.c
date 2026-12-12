@@ -43,7 +43,7 @@ struct abuf { int unused; };
 struct fdt_resource { u64 start, end; };
 struct bank { u64 start, size; } prevbl_ddr_banks[24];
 struct bd_info { struct bank bi_dram[24]; } bd;
-static struct { struct bd_info *bd; u64 ram_base, ram_size; } state={&bd}, *gd=&state;
+static struct { struct bd_info *bd; u64 ram_base, ram_size, ram_top; } state={&bd}, *gd=&state;
 enum { QCOM_BOOT_SOURCE_ANDROID, QCOM_BOOT_SOURCE_XBL } qcom_boot_source;
 #define qcom_psci_fixup(x) ((void)0)
 #define get_prev_bl_fdt_addr() firmware
@@ -59,20 +59,40 @@ static void put_unaligned_be64(u64 v, void *p)
     memcpy(p,&x,8);
 }
 
-enum { CAP=16384, PREFIX=512, LMB_NOOVERWRITE=4, LMB_NOMAP=2, LMB_MEM_ALLOC_ADDR=0 };
+enum { CAP=16384, PREFIX=512 };
+#ifdef ADAPTED
+typedef uint16_t u16;
+#define BIT(n) (1U<<(n))
+#define ALIGN_DOWN(x,a) ((x)&~((a)-1))
+#define fallthrough __attribute__((fallthrough))
+#define opt_EFI_LOADER 0
+#define opt_LMB_ARCH_MEM_MAP 0
+#define efi_map_update_notify(...) (-1)
+#define lmb_arch_add_memory() abort()
+#include <allocator.h>
+static bool enforce;
+#else
+enum { LMB_NOOVERWRITE=4, LMB_NOMAP=2, LMB_MEM_ALLOC_ADDR=0 };
+#endif
 static _Alignas(8) u8 firmware[CAP], board[CAP], out[CAP], outer[CAP+PREFIX], invalid[CAP];
 static const u64 rsv=0x81200000, nomap=0x91200000, span=0x2000;
 static const u64 base=0x82000000, dest=0x92000000;
 static const char inner[]="only-inner-initrd";
 static int requests;
-// Observe actual upstream requests. This does not allocate or emulate an LMB.
-static long lmb_alloc_mem(int mode, int align, u64 *addr, u64 size, u32 flags)
+// Baseline only observes requests. The second case forwards them to upstream.
+static long observe_request(int mode, int align, u64 *addr, u64 size, u32 flags)
 {
     if (*addr==rsv && size==span && flags==LMB_NOOVERWRITE) requests |= 1;
     if (*addr==nomap && size==span && flags==LMB_NOMAP) requests |= 2;
+#ifdef ADAPTED
+    if (enforce)
+        return lmb_alloc_mem(mode,align,addr,size,flags);
+#endif
     return 0;
 }
+#define lmb_alloc_mem observe_request
 #include <upstream.h>
+#undef lmb_alloc_mem
 
 #define ok(x) assert((x)==0)
 #define strprop(t,n,k,v) ok(fdt_setprop_string(t,n,k,v))
@@ -194,6 +214,9 @@ static bool refs(void *t)
     return dev>=0 && path && id && fdt_path_offset(t,path)==dev &&
            fdt_node_offset_by_phandle(t,fdt32_to_cpu(*id))==dev;
 }
+#ifdef ADAPTED
+#include "adapted.h"
+#endif
 int main(void)
 {
     void *fit=outer+PREFIX;  // Supplied by fixture, no magic search.
@@ -246,10 +269,10 @@ int main(void)
     ok(fdt_node_check_compatible(out,fdt_path_offset(out,"/linux-console"),"test,new"));
     assert(fdt_path_offset(out,"/fw-console")==-FDT_ERR_NOTFOUND);
     int size;
-    const fdt64_t *reg=fdt_getprop(out,fdt_path_offset(out,"/memory"),"reg",&size);
+    const u8 *reg=fdt_getprop(out,fdt_path_offset(out,"/memory"),"reg",&size);
     assert(reg && size==32);
     const u64 expected[]={0x80000000,0x4000000,0x90000000,0x4000000};
-    for (int i=0;i<4;i++) assert(fdt64_to_cpu(reg[i])==expected[i]);
+    for (int i=0;i<4;i++) assert(get_unaligned_be64(reg+8*i)==expected[i]);
     int c=fdt_path_offset(out,"/chosen");
     assert(refs(out) && !strcmp(fdt_getprop(out,c,"bootargs",NULL),"rdinit=/init"));
     assert(inner_bounds(out));
@@ -271,5 +294,8 @@ int main(void)
     ok(fdt_initrd(invalid,bound(firmware,"linux,initrd-start"),bound(firmware,"linux,initrd-end")));
     assert(!inner_bounds(invalid));
     puts("controls: upstream rejects zero RAM; oracle catches lost reservation, stale phandle and outer bounds");
+#ifdef ADAPTED
+    adapted_case();
+#endif
     return 0;
 }

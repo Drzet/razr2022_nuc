@@ -1,5 +1,34 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 15 — host preservation of firmware exclusions (2026-12-12)
+
+**PASS for the bounded host adaptation. HOLD for target use.** External firmware reservations actually blocked fixed-address allocations in the pinned native LMB code. The distinct Linux output retained them together with its own reservations. A separate range control exposed an important limitation below.
+
+Coordinator [37abed4462a043a3073328199bf108b604a14aed](https://github.com/Drzet/razr2022_nuc/commit/37abed4462a043a3073328199bf108b604a14aed), BOOT parent ea471c2fb7b24d5599c4e1d9f267b8d6b0e03be2. Reviewed the four pinned coordination files, diff and canonical handoff. Only this handoff and tests/boot-fit/{run.py,probe.c,adapted.h} changed. No CI, firmware extraction, production changes, target/phone build or device operations.
+
+### Reproduction and results
+
+Use the clean adjacent [U-Boot v2025.10](https://github.com/u-boot/u-boot/tree/e50b1e8715011def8aff1588081a2649a2c6cd47) checkout from Round 14. Python 3.12.16 and Debian GCC 14.2.0. From project root:
+
+~~~sh
+python3 tests/boot-fit/run.py ../ub
+ASAN_OPTIONS=detect_leaks=0 SANITIZE=1 python3 tests/boot-fit/run.py ../ub
+python3 tests/boot-fit/run.py ../ub --adapted
+ASAN_OPTIONS=detect_leaks=0 SANITIZE=1 python3 tests/boot-fit/run.py ../ub --adapted
+~~~
+
+All four final runs exited 0. Normal and ASan/UBSan stdout compared byte-for-byte identical within each pair. Default baseline SHA-256 `34b0217d4d4600a28636083850ab703951d2b4198111507ebd21e575626e2a40` reproduces Round 14, including expected losses. Adapted mode runs baseline first then the separate positive case, SHA-256 `a91664c8eec2cc6cef4ce49705d6d6db776d94805823de1c41a79f61131adfb4`. Initial UBSan caught an unaligned 64-bit property read in the new oracle. Both memory checks now use memcpy-based big-endian reads. No final sanitizer diagnostics. Leak detection remains off due to the prior ptrace limitation.
+
+### Requests, enforcement and handoff
+
+- Reused [test/lib/lmb.c](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/test/lib/lmb.c) fixed-address test pattern. The runner extracts unchanged GPL-2.0+ functions from lib/lmb.c, lib/alist.c and include/alist.h plus pinned type and flag definitions. The host observer forwards actual reservation calls only in the positive case. lmb_setup(true) and lmb_add_memory use the two banks read by Snapdragon code. No EFI notification, platform-specific memory mapper or U-Boot self-reservation. No full sandbox or board initialization.
+- Before simulated placement, external control via board_fdt_blob_setup and lmb_reserve_common requested **2/2** firmware exclusions. Verified two used entries with NOOVERWRITE at 0x81200000 and NOMAP at 0x91200000. The selected Linux tree also supplied its existing 0x80800000 header reservation and 0x90800000 static no-map. All four synthetic ranges are 0x2000 bytes. The real lmb_alloc_mem → _lmb_alloc_addr → lmb_reserve path returned -EEXIST inside each and for a partial overlap. A request wholly in the gap and one extending past the first bank end returned -EINVAL. The supplied inner destination 0x92000000 succeeded once and rejected repeat allocation.
+- **Boundary control on an isolated map:** upstream accepted [0x8ffff000, 0x90001000), starting in the hole and ending inside bank two. The fixed-address path checks overlap and end membership. The fixture checks complete containment in one bank before positive placement and rejects this case with -ERANGE. Do not rely on the allocator alone for that check. This result is limited to the tested revision and path.
+- Project code in [adapted.h](../../tests/boot-fit/adapted.h) stages a narrowly allowlisted libfdt fixup after upstream chosen/ARM/board fixups. It imports one header tuple, one static no-map register tuple and only test,runtime from chosen. It preserves Linux devices, bootargs, stdout path, phandle 42, its two reservations, both discontiguous 64 MiB banks and their hole. Upstream fdt_initrd supplies exact inner bounds and a fifth reservation. A repeat transfer was byte-identical. An exact repeated source header produced no duplicate. A fresh LMB with the same banks replayed reservations solely from the output and blocked all five placements.
+- Original controls retained. Independent fixture checks reject absent input/output exclusions, missing no-map attribute, overlapping header, zero/overflow/gap/crossing or conflicting ranges, missing marker, stale console phandle and stale initrd end. These are project checks. The fixed schema rejects unknown ranges even when disjoint. It does not reconcile arbitrary firmware trees, dynamic allocations or aliases.
+
+**Stop at host evidence.** FIT offset +512, inner destination and board-specific synthetic ranges are supplied. No actual payload movement, automatic FIT discovery, early relocation protection, MMU enforcement, Linux execution or handset entry established. Retain the single-bank check for future host work. Resolve the trustworthy FIT extent and early placement contract before any target decision.
+
 ## BOOT Round 14 — upstream host handoff probe (2026-12-12)
 
 **Hold the unmodified U-Boot route.** The selected Linux tree acquired both RAM banks, but neither firmware exclusion nor the required synthetic runtime marker. The inner initrd passed only with supplied location and bounds. Passing tests reproduce these gaps. No target build or phone trial recommended.
