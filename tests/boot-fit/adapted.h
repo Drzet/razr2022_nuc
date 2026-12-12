@@ -193,7 +193,7 @@ static void negative_cases(void)
     puts("adapted controls: missing exclusions/marker, overlap, invalid ranges, stale reference/bounds rejected");
 }
 
-static void adapted_case(void)
+static void local_tree(void)
 {
     // New Linux FIT with existing local exclusions, independent of baseline.
     tree(board,false);
@@ -207,8 +207,10 @@ static void adapted_case(void)
     ok(fdt_setprop(board,n,"reg",range,16));
     ok(fdt_setprop_empty(board,n,"no-map"));
     ok(fdt_pack(board));
-    bundle(outer+PREFIX);
-    tree(firmware,true);
+}
+
+static void *external_control(void)
+{
     memset(prevbl_ddr_banks,0,sizeof(prevbl_ddr_banks));
     memset(&bd,0,sizeof(bd));
     memset(invalid,0,CAP);
@@ -218,6 +220,11 @@ static void adapted_case(void)
     qcom_configure_bi_dram();
     assert(source_ok(firmware));
 
+    return control;
+}
+
+static void handoff_case(void *control, void *fit, size_t extent, size_t protect)
+{
     // Check both crossing directions. This separate map is discarded before
     // the positive case, which requires complete containment for every input.
     ok(lmb_setup(true));
@@ -237,8 +244,9 @@ static void adapted_case(void)
     assert(lmb_is_reserved_flags(nomap,LMB_NOMAP));
     puts("adapted requests: external firmware 2/2; upstream LMB flags verified");
 
-    void *fit=outer+PREFIX;
-    ok(fit_check_format(fit,fdt_totalsize(fit)));
+    if (protect) ok(checked_place(bound(control,"linux,initrd-start"),protect));
+    assert(fdt_totalsize(fit)==extent);
+    ok(fit_check_format(fit,extent));
     int conf=fit_conf_get_node(fit,NULL);
     assert(conf>=0);
     size_t len;
@@ -248,7 +256,7 @@ static void adapted_case(void)
     ok(fdt_open_into(out,out,CAP));
     assert(compatible_output(out));
     boot_fdt_add_mem_rsv_regions(out);
-    assert(lmb.used_mem.count==4);
+    assert(lmb.used_mem.count==4+(protect!=0));
     rejected_placements();
     data=payload(fit,conf,"ramdisk",&len);
     assert(len==sizeof(inner) && !memcmp(data,inner,len));
@@ -277,4 +285,13 @@ static void adapted_case(void)
     enforce=false;
     puts("final tree replay: all four exclusions and inner initrd protected");
     negative_cases();
+}
+
+static void adapted_case(void)
+{
+    local_tree();
+    memset(outer,0xa5,PREFIX);
+    bundle(outer+PREFIX);
+    tree(firmware,true);
+    handoff_case(external_control(),outer+PREFIX,fdt_totalsize(outer+PREFIX),0);
 }

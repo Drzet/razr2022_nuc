@@ -107,7 +107,7 @@ static void cells(void *t, int n)
     ok(fdt_setprop_u32(t,n,"#address-cells",2));
     ok(fdt_setprop_u32(t,n,"#size-cells",2));
 }
-static void tree(void *t, bool fw)
+static void build_tree(void *t, bool fw, u64 end)
 {
     ok(fdt_create_empty_tree(t,CAP));
     cells(t,0);
@@ -129,7 +129,7 @@ static void tree(void *t, bool fw)
     if (fw) {
         strprop(t,n,"test,runtime","keep");
         ok(fdt_setprop_u64(t,n,"linux,initrd-start",base));
-        ok(fdt_setprop_u64(t,n,"linux,initrd-end",base+PREFIX+fdt_totalsize(outer+PREFIX)));
+        ok(fdt_setprop_u64(t,n,"linux,initrd-end",end));
         ok(fdt_add_mem_rsv(t,rsv,span));
         n=add(t,0,"reserved-memory");
         cells(t,n);
@@ -140,6 +140,10 @@ static void tree(void *t, bool fw)
         ok(fdt_setprop_empty(t,n,"no-map"));
     }
     ok(fdt_pack(t));
+}
+static void tree(void *t, bool fw)
+{
+    build_tree(t,fw,fw ? base+PREFIX+fdt_totalsize(outer+PREFIX) : 0);
 }
 static void image(void *t, const char *name, const char *type, const void *data, int len)
 {
@@ -153,7 +157,7 @@ static void image(void *t, const char *name, const char *type, const void *data,
 // Inline subimages like test/py/tests/test_fit.py. No executable payload.
 static void bundle(void *t)
 {
-    memset(outer,0xa5,PREFIX);
+
     ok(fdt_create_empty_tree(t,CAP));
     strprop(t,0,"description","host fixture");
     ok(fdt_setprop_u32(t,0,"timestamp",1));
@@ -217,10 +221,17 @@ static bool refs(void *t)
 #ifdef ADAPTED
 #include "adapted.h"
 #endif
+#ifdef LOCATE
+#include "locate.h"
+#endif
 int main(void)
 {
+#ifdef LOCATE
+    return location_cases();
+#endif
     void *fit=outer+PREFIX;  // Supplied by fixture, no magic search.
     tree(board,false);
+    memset(outer,0xa5,PREFIX);
     bundle(fit);
     tree(firmware,true);
     assert(fit_check_format(outer,sizeof(outer))==-ENOEXEC);

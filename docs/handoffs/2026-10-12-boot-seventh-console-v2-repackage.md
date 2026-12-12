@@ -1,5 +1,45 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 16 — bounded FIT location (2026-12-12)
+
+**Conditional host PASS. HOLD real placement.** No FIT offset supplied to the new reader. First unresolved dependency is an entry-time contract for the external FDT and the entire readable, protected outer initrd interval on the actual temporary path. A start pointer alone cannot bound the search. No retained proof of both chosen properties, byte-preserving generic delivery or source survival through early relocation.
+
+Coordinator [d1aafbad5ae10ad0d585f11676b80fc978cec986](https://github.com/Drzet/razr2022_nuc/commit/d1aafbad5ae10ad0d585f11676b80fc978cec986), BOOT parent 89f6f6b54c9d0cea0073a6c48d2038f7e79556f3. Reviewed four pinned coordination files, diff and handoff. Only this handoff and tests/boot-fit/{run.py,probe.c,adapted.h,locate.h} changed. Host evidence only. No CI, firmware acquisition, disassembly, phone image, target build or device operations.
+
+### Available evidence and missing inputs
+
+- **Offline oneli pair** [31d75a7](https://github.com/Drzet/razr2022_nuc/commit/31d75a7d784e6ed7d6d107ef2b8d2e808da13a48), [cddb2bf](https://github.com/Drzet/razr2022_nuc/commit/cddb2bf99f3893865ddbd9498bb35697fa33f45d), artifact 12338654148. The generated v4 partner had one empty 48-byte compressed platform fragment and zero bootconfig. The generic component was a gzip archive. These are file observations only. A single download does not supply that partner. Stock fragment selection, recovery contribution and effective prefix length remain unknown.
+- **Format versus placement.** [Pinned AOSP pack/unpack](https://github.com/ntherning/mkbootimg/tree/7209a7164f1772db43f92928012c86a00f6202ff) records byte counts and page-aligns file sections. The vendor fragment table describes vendor slices. File padding cannot establish a RAM offset. [Android vendor boot](https://source.android.com/docs/core/architecture/partitions/vendor-boot-partitions) places selected vendor bytes before generic. [U-Boot comparator](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/boot/image-android.c) uses aligned section offsets but android_image_get_ramdisk copies actual vendor then generic sizes and optional bootconfig with trailer. That routine requires image headers. No header pointer assumed at payload entry. Prefix and suffix are opaque in this test, including any padding or bootconfig.
+- **Reference Motorola** [placement review](https://github.com/Drzet/razr2022_nuc/blob/5a8d6ab606c825dbe776db43955c44214f7c64e3/docs/oneli_mbm_kernel_load_address_contract_2026-10-15.md) 0x677f4–0x6784c rounds combined generic/vendor/recovery sizes for placement. Round 8 below records pointer/size arguments at 0x692a4. Neither establishes the actual chosen end, subcomponent offsets or contents at entry. [U-Boot save_prev_bl_data.c](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/arch/arm/lib/save_prev_bl_data.c) saves x0. qcom_defconfig enables saving linux,initrd-start (64/32-bit) as prevbl_initrd_start_addr. This helper exports no end. Source review only.
+
+### Conditional contract and measured coverage
+
+- [Host reader](../../tests/boot-fit/locate.h) receives a validated synthetic external tree, an independently bounded accessible byte mapping (address and capacity), and a compiled manifest. Requires 64-bit chosen start and exclusive end within one bank and the mapping. Assumes immutable bytes. The entire generic component is one known inline FIT. Build-time length **1301**, SHA-256 `9341ba7abcc0e94c9297f86328179c1ef19f3c5512d78db1e861d7ae13948306`, measured on the packed fixture before composition and fixed in source. No digest derived from incoming bytes as the expected value. This identifies bytes, not provenance or authentication. Any different build requires its own trusted pair.
+- Project code limits the span to 16384 bytes and at most 32 complete magic-prefiltered windows. It checks every eligible byte position, hashes exactly the manifest length with OpenSSL, rejects ambiguity or budget exhaustion, and copies a unique match to aligned storage. No candidate-provided lengths drive the scan. Pinned U-Boot fit_check_format, default configuration, indexed property and image data functions then consume only that slice. No external-data FIT support.
+- Synthetic base 0x82000000. Prefix/suffix/outer lengths 0/0/1301, 48/37/1386 and 4099/257/5657 all passed. Last case includes a preceding Linux FDT and a structurally valid same-length FIT with changed timestamp. Tails are opaque test bytes, not verified Android trailers. Decoy-only, missing, duplicate, corrupt, truncated, too many candidates, missing/wrong-width/reversed bounds, mapping mismatch and bank crossing failed closed. Identical copies outside either declared boundary were ignored.
+- For each positive case the shared Round 15 path protected the supplied outer interval in the host LMB before inner placement, matched Linux tree bytes and the exact 18-byte inner payload (including NUL), used the selected length for allocation and fdt_initrd at supplied 0x92000000, and passed exclusion, reference, bank, replay and negative checks. The outer span is temporary. No physical movement or proof of pre-read protection. Retain the independent complete-bank guard. [INFERRED] Real use also requires disjoint source, loader, FDT, scratch and destination lifetimes before the first relocation write.
+
+### Reproduce
+
+Clean adjacent U-Boot e50b1e8715011def8aff1588081a2649a2c6cd47 as in Round 14. Python 3.12.16, GCC 14.2.0, OpenSSL 3.5.10 headers and libcrypto for --locate only. Run from repository root.
+
+~~~sh
+python3 tests/boot-fit/run.py ../ub
+ASAN_OPTIONS=detect_leaks=0 SANITIZE=1 python3 tests/boot-fit/run.py ../ub
+python3 tests/boot-fit/run.py ../ub --adapted
+ASAN_OPTIONS=detect_leaks=0 SANITIZE=1 python3 tests/boot-fit/run.py ../ub --adapted
+python3 tests/boot-fit/run.py ../ub --locate
+ASAN_OPTIONS=detect_leaks=0 SANITIZE=1 python3 tests/boot-fit/run.py ../ub --locate
+~~~
+
+All six exited 0, no ASan/UBSan diagnostics. Leak detection disabled as in Round 14. Normal and sanitized stdout compared byte-identical per mode. SHA-256 for both runs of each mode
+
+- baseline `34b0217d4d4600a28636083850ab703951d2b4198111507ebd21e575626e2a40`
+- adapted `a91664c8eec2cc6cef4ce49705d6d6db776d94805823de1c41a79f61131adfb4`
+- locate `ad286820bfd97b863481ae6835c5ec49d83dc375679b7c28811dc2fe62a9211d`
+
+Stop at host evidence. No hardware decision follows from a successful synthetic search.
+
 ## BOOT Round 15 — host preservation of firmware exclusions (2026-12-12)
 
 **PASS for the bounded host adaptation. HOLD for target use.** External firmware reservations actually blocked fixed-address allocations in the pinned native LMB code. The distinct Linux output retained them together with its own reservations. A separate range control exposed an important limitation below.

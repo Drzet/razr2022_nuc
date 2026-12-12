@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""python3 tests/boot-fit/run.py /path/to/u-boot [--adapted] (native CC, no target build)."""
+"""python3 tests/boot-fit/run.py /path/to/u-boot [--adapted | --locate] (native CC, no target build)."""
 from pathlib import Path
 import os
 import re
@@ -8,9 +8,10 @@ import sys
 import tempfile
 
 pin = 'e50b1e8715011def8aff1588081a2649a2c6cd47'
-if len(sys.argv) not in (2, 3) or (len(sys.argv)==3 and sys.argv[2]!='--adapted'):
+if len(sys.argv) not in (2, 3) or (len(sys.argv)==3 and sys.argv[2] not in ('--adapted', '--locate')):
     sys.exit(__doc__)
 adapted = len(sys.argv)==3
+locate = adapted and sys.argv[2]=="--locate"
 root = Path(sys.argv[1]).resolve()
 here = Path(__file__).resolve().parent
 lib = root / 'scripts/dtc/libfdt'
@@ -81,9 +82,10 @@ with tempfile.TemporaryDirectory() as work:
                     print(line, file=out)
             emit(out, allocator)
     exe = tmp / 'probe'
-    sp.run([os.environ.get('CC', 'cc'), *(['-DADAPTED'] if adapted else []), '-std=gnu11', '-O2', '-fno-strict-aliasing',
+    sp.run([os.environ.get('CC', 'cc'), *(['-DADAPTED'] if adapted else []), *(['-DLOCATE'] if locate else []),
+            '-std=gnu11', '-O2', '-fno-strict-aliasing',
             *(['-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-no-pie']
               if os.environ.get('SANITIZE') == '1' else []),
             '-Werror=implicit-function-declaration', '-I', tmp, '-I', lib,
-            here / 'probe.c', *sorted(lib.glob('*.c')), '-o', exe], check=True)
+            here / 'probe.c', *sorted(lib.glob('*.c')), *(['-lcrypto'] if locate else []), '-o', exe], check=True)
     sp.run([exe], check=True)
