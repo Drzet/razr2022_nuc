@@ -2,6 +2,12 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Check live device tree and driver binding before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 30 · Test 8 packaging held after stock overlay regression
+
+Main 80a193355f877153badf17c3cd0f1bc705d1035d. Userspace b9f04465f86774ae2a9bfb54dee6c98e30a54688, handoff 9adb24a50e579c815429443ad16f654883e95056. Coordinator checked artifact 16643195482, ZIP ca118fd6e5e181df24a9e39b547e64ff65acf7c30971c45785c193d128934ff9, static AArch64 init 8e74320137879855b8a65c499626f6459e56c86454ba0d09122fc2f747954d5a, tested SHA and all four source hashes. Local normal and sanitizer passes 81/81 each. CI ARM64 mock log also passes 81.
+
+Stock six-FDT JSON SHA-256 1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465. All four standalone overlays including PVT contain /fragment@56/__overlay__/key_swap compatible mmi,key_swap with status "disable". Live composition is unverified. tree.h walk checks availability on every visited node. Reproduced in a separate fixture with an unrelated key_swap sibling: STOCK_UNBOUND becomes TREE_CONFLICT (unknown) in both normal and sanitizer runs. A scratch prototype checking status only on identified target nodes and their ancestors passed 83 cases twice, including key_swap and invalid ancestor. No branch source changed, no candidate accepted. Preserve Test 7.
+
 ## Round 29 · Test 7 empty UDC timing accepted
 
 Owner Acer log, USB 1-1 on 12 December. Fastboot 22b8:2e80 device 62 appeared 22:23:09 and disconnected 22:23:48. Device 63 appeared 22:24:56 with Android ID 22b8:2e81. Elapsed 68 s, no intervening event in the excerpt. Return serial, checksum line and fastboot console output not supplied.
