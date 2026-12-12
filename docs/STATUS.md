@@ -2,6 +2,14 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 19 · Direct stock-tree USB blocker confirmed offline
+
+[Boot 3c9acf3c](https://github.com/Drzet/razr2022_nuc/commit/3c9acf3c52f3b805d0f6c8c23db4bd93dbf792a4) accepted for source review. No trial with unchanged inputs. Coordinator verified the diagnostic kernel config SHA-256 f7b1895f306b55a92c65449120ec9dbcd561b54a0667d68a1e2cdbcdded8ccfc. Basic interrupt, timer and PSCI drivers are built in. Actual entry and RAM handoff remain unknown. Display output is unproven. Vendor and generic ramdisk compression, PID1 provenance and storage isolation remain separate blockers.
+
+**The October export is preserved in git.** Use [six-tree metadata](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz) even though Actions artifact 11734430639 expired. Coordinator verified uncompressed SHA-256 1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465. Both October live DT archives contain zero regular files.
+
+Base 0 usb0 points to /soc/ssusb@a600000 with only qcom,dwc-usb3-msm. PVT overlay 3 targets it at fragments 23 and 50. Neither adds a compatible or status override. The nested snps,dwc3 child does not resolve wrapper discovery. The pinned Qualcomm drivers match qcom,snps-dwc3 or qcom,dwc3 and the wrapper is outside the default OF bus matches. This is a reference metadata comparison, no live temporary tree or proven reason for the earlier v2 return. USB owns the next review.
+
 ## Round 18 · Reference loader measured, U-Boot route on hold
 
 [Boot 348e911d](https://github.com/Drzet/razr2022_nuc/commit/348e911d8b096e1b94fea5f9a2f51bc9aec48a8b) accepted for reference layout only. Coordinator verified oneli-round18-reference-evidence.zip SHA-256 2166dec4372f8aae11a74a9e08b6d17b5c59fd089b7fc06675cee3514b7bf19e, CRC and all 22 manifest entries. The saved map and header report agree on image size 0x285d60. The reference is qcom_defconfig with DragonBoard 845c defaults. The archive contains text reports, no ELF. No independent rebuild claimed.
