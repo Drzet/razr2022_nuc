@@ -1,5 +1,43 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 23 — deterministic v4 host packaging (2026-12-12)
+
+[Coordinator 21cee93fcd009bc681191b55023ecc87c6317bd1](https://github.com/Drzet/razr2022_nuc/blob/21cee93fcd009bc681191b55023ecc87c6317bd1/docs/NEXT_TASKS.md), same-revision rules, workflow and [hardware evidence](https://github.com/Drzet/razr2022_nuc/blob/21cee93fcd009bc681191b55023ecc87c6317bd1/docs/STATUS.md), Boot parent 7f3fd5854422744943eeca322ca42789b51f0457. Round 22 suspended. Only this handoff and the following files change (SHA-256).
+
+- [Host CLI](../../scripts/package_oneli_v4.py) `7856999ee76b21a07fa862a3f15f5ad56ed04f2b8c8f387f6b5041d066dd6e1e`
+- [Archive handling](../../scripts/oneli_v4_ramdisk.py) `69f58509f9eb2e30fb63886a0dff5e4116cefd079c5804dd4f49f9bbd53eaa0c`
+- [Fixtures](../../tests/test_package_oneli_v4.py) `93e652f78cb84df954d86bb1330127f6ce4c2507ecc121c82ba5040003978a60`
+
+**Recommendation.** Review the Acer audit before selecting any candidate. Default pack uses the verified stock header, unmodified vendor partner as a read-only check, and the exact Test 5 kernel and archive as the template. This retains the owner's ordering and metadata even if their cpio pass changed timestamps or inode numbers. Audit flags path, header/name and non-init payload differences. Unexpected child paths or non-init payload changes block default packing. Review metadata differences separately. No inferred device-tree choice, kernel identity at runtime or hardware result.
+
+### Acer, local only
+
+Run from this project revision on Mint with Python 3, liblz4.so.1 and libarchive.so.13 for tests. INPUTS denotes the existing directory containing boot.img, vendor_boot.img and mainline-diag10.img as regular files. Set AOSP to an existing checkout of [ntherning/mkbootimg at 7209a716](https://github.com/ntherning/mkbootimg/tree/7209a7164f1772db43f92928012c86a00f6202ff). The standalone Apache-2.0 unpack_bootimg.py is checked by SHA-256 `a9d260978a63bd06a24b6347e7dee8a28ff96639793caea15dff6aa491316308`. No network access required.
+
+```bash
+python3 -B scripts/package_oneli_v4.py audit --inputs "$INPUTS"
+ONELI_AOSP_MKBOOTIMG="$AOSP" python3 -B tests/test_package_oneli_v4.py -v
+```
+
+Audit emits JSON on stdout. Exit 1 means missing comparisons, 2 means invalid input. Inspect sections by name for exact offsets, hashes and unpadded lengths, generic.init_sha256 and members for init identity. The observed 303104-byte space includes padding. The owner's actual length and init hash remain unknown here. The vendor report covers table, bootconfig and DTB plus section identities. Vendor archive contents remain owner-reported.
+
+Only after separate review, INIT is the standalone static AArch64 ET_EXEC from Userspace, INIT_SHA256 its independently approved digest, OUT a fresh private directory path with an existing parent. These commands are offline syntax only.
+
+```bash
+python3 -B scripts/package_oneli_v4.py pack --inputs "$INPUTS" --init "$INIT" --init-sha256 "$INIT_SHA256" --aosp "$AOSP" --out "$OUT"
+python3 -B scripts/package_oneli_v4.py verify --inputs "$INPUTS" --init "$INIT" --init-sha256 "$INIT_SHA256" --aosp "$AOSP" --candidate "$OUT/oneli-v4.PRIVATE.UNSIGNED.img"
+```
+
+Compare verify JSON to OUT/manifest.json in the same tool environment. For separate stock reconstruction only, adding `--image "$IMAGE"` to both commands selects the original stock archive and standalone pinned producer Image. Test 5 then becomes an optional comparison. No automatic fallback. Do not substitute reconstruction for the reviewed Test 5 path.
+
+### Scope and validation
+
+Reuses oneli_boot_v4_layout.py and Round 4 pins. In-memory newc editing preserves record bytes except init size, body and alignment, with final archive padding recalculated. Only regular single-link files and directories are supported. Links, special files, traversal, duplicates, malformed bounds, second archives and nonzero trailer data fail closed. No archive paths extracted to disk. ELF checks require a file-backed executable entry, no interpreter or dynamic segment. No semantic PID 1 validation. Generic raw newc or gzip can be inspected alongside legacy LZ4. Output uses independent 8 MiB legacy blocks, LZ4_compress_default, 4096-byte v4 alignment and zero signature. Only lengths and signature size change in the stock header. Exact kernel pin and checked end boundary exclude added DTB, signature or AVB tail. Fresh directory and exclusive files only. No vendor output.
+
+Python 3.12.16, liblz4 1.10.0, libarchive 3.7.4. **9 focused tests, 5 existing layout tests, 1 existing independent AOSP test passed.** Repeated images and manifests byte-identical. Pinned AOSP independently recovered only kernel and ramdisk with exact bytes. libarchive independently decoded legacy LZ4 and newc payloads. Negative cases include wrong pinned inputs, release, unpacker, init and ELF, changed non-init content, unsafe archives, header, signature, padding, truncation, appended data and output reuse. No CLI pin override.
+
+Producer 16613391660 release/Image independently rehashed `d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297` (36502016 bytes), banner and kernel.release match `7.3.0-rc6-oneli-usb2diag1-g8358090d0078`. Additional temporary host pack/verify with that Image and synthetic stock pair and ELF passed at ramdisk offset 36507648. All three owner files reported absent. No owner hash reproduction claimed. Matching the original requires exact original inputs and archive/compression recipe. No firmware fetch, Userspace integration, kernel build, image publication or device work. Stop for coordinator review.
+
 ## BOOT Round 21 — direct ARM64 linked tree (2026-12-12)
 
 **NO-GO for replaying an existing Linux selector offline.** The pinned direct entry takes one physical FDT. No reviewed path selects a linked board tree and reconciles firmware data before its first use. The smallest missing capability is a bounded, allocation-free early adapter with one agreed runtime-data policy and one persistent result for both early and later readers. Linking the DTB alone cannot activate this. Stop at interface review.
