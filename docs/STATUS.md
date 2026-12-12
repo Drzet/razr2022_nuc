@@ -2,6 +2,17 @@
 
 The owner has the handset. UART is inaccessible. Native Linux execution on the phone remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 1 review · 12 December 2026
+
+All four deliveries satisfy the [round 1 scope](https://github.com/Drzet/razr2022_nuc/blob/0def800719b788bd8307aca53f0d5098a282abae/docs/NEXT_TASKS.md). Acceptance is limited to the evidence below. USB serial is the primary target. No integrated USB image exists yet.
+
+- [usb 5cab6dde](https://github.com/Drzet/razr2022_nuc/commit/5cab6ddea58debfcb1449141afc491c87ac68505) — Fixed peripheral mode is supported in the controller code. The pinned GCC has distinct eUSB and USB gates. The PHY consumes a rate-bearing reference. Gate ownership and L5B, L10C and BOB parent votes remain open. [INFERRED] Physical attachment and repeater behaviour need handset validation.
+- [boot edc79fc7](https://github.com/Drzet/razr2022_nuc/commit/edc79fc7a16108933618b9a96c30589f81d05ba1) — The preflight design preserves historical checks and separates future configuration changes. Availability of the exact signed Ubuntu package set remains unproven. No recovery rerun.
+- [userspace 30ca68eb](https://github.com/Drzet/razr2022_nuc/commit/30ca68eb49d4347395672aaca555d87c1a713af4) — Opt-in ACM prototype accepted for host scope. Coordinator reran all 12 fixtures successfully and staged a derivative from the December ramdisk, config, module archive and digest list. Host modinfo was absent, so a temporary readelf adapter extracted vermagic from .modinfo. The archive passed structural checks with libcomposite, u_serial and usb_f_acm in that order. No ARM64 execution, hardware enumeration or live serial transcript. Transport modules are outside this closure.
+- [display-earlycon 4909839c](https://github.com/Drzet/razr2022_nuc/commit/4909839c7d2069d0a5c0844c610de6e84174f98a) — The agent found command-mode DSI definitions for both screens. [INFERRED] A static logo can persist without the panel reading changed RAM. The supplied DT lacks a usable simple-framebuffer handoff. Neither screen is cleared for writes.
+
+December config has I2C_QCOM_GENI, QCOM_GPI_DMA, PHY_NXP_PTN3222 and PHY_SNPS_EUSB2 modular. The proposed next kernel should build the transport chain in and verify the resolved config. The ACM payload alone cannot activate a disabled controller. Success requires a fresh host serial transcript with RAZR_USB_ACM_READY_V1, the expected Linux release and kernel output.
+
 ## Available diskless diagnostic
 
 The owner holds `oneli-ram-trial-v2-2026-12-01.zip` outside Git. The October GitHub artifacts for the broad kernel, reduced config, reduced modules and v2 trial were absent when checked. Do not use an October image checksum for the December rebuild.

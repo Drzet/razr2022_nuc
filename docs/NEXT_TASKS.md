@@ -1,56 +1,46 @@
-# Oneli assignments · 12 December 2026
+# Oneli round 2 · 12 December 2026
 
-**Goal** — obtain a Linux-specific boot signal without UART. Prioritise USB2 CDC ACM. Independently establish whether the internal display can show earlier kernel messages. No handset action or release is assigned.
+**Active now: USB, Power and Boot.** Resolve the USB2 clock and rail decisions while testing the build inputs independently. Userspace and Display are paused. No handset commands, full kernel build, image packaging, release or change to Drzet/linux in this round.
 
-Read [rules](../AGENTS.md), [status](STATUS.md) and [workflow](WORKFLOW.md) at the same main revision. Use the project branches below. Each link opens the exact pre-cleanup handoff. Continue from the current branch tip after verifying the listed ancestor and reviewing intervening changes. The coordinator's routing commits change documentation only. Edit the current handoff in place, preserving prior evidence.
+Read [rules](../AGENTS.md), [status and round 1 results](STATUS.md) and [workflow](WORKFLOW.md) on the same coordinator main revision. Use the exact project inputs below. Check branch tips before editing and reconcile any intervening changes without resetting. Links open the canonical handoffs. Update yours in place on your project branch, retaining historical evidence. Prior assignments are closed.
 
 | Owner | Project branch | Input and handoff |
 | --- | --- | --- |
-| USB | `razr/usb` | [3c949fed](https://github.com/Drzet/razr2022_nuc/blob/3c949fed4e79c8aea081a193b6fa6b9d89dbaed5/docs/handoffs/2026-10-13-usb-tenth-round.md) |
-| Display | `razr/display-earlycon` | [cd98f2a8](https://github.com/Drzet/razr2022_nuc/blob/cd98f2a8f61a3d2b465548f4c552f9ac159326db/docs/handoffs/2026-10-17-display-earlycon.md) |
-| Userspace | `razr/userspace` | [b82a4f1b](https://github.com/Drzet/razr2022_nuc/blob/b82a4f1b32a0be81bf8f47a82a32d7dcdea435f1/docs/handoffs/2026-10-11-userspace-debian.md) |
-| Boot | `razr/boot` | [5c83754b](https://github.com/Drzet/razr2022_nuc/blob/5c83754b334fc0e91abace06ac475e89c91dc3b5/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) |
-| Power | `razr/power` | [b8e85bbe](https://github.com/Drzet/razr2022_nuc/blob/b8e85bbe4936814d29ac1db770e2b286c69e9dca/docs/handoffs/2026-10-12-power-fifth-review.md) |
+| USB | `razr/usb` | [5cab6dde](https://github.com/Drzet/razr2022_nuc/blob/5cab6ddea58debfcb1449141afc491c87ac68505/docs/handoffs/2026-10-13-usb-tenth-round.md) |
+| Display | `razr/display-earlycon` | [4909839c](https://github.com/Drzet/razr2022_nuc/blob/4909839c7d2069d0a5c0844c610de6e84174f98a/docs/handoffs/2026-10-17-display-earlycon.md) |
+| Userspace | `razr/userspace` | [30ca68eb](https://github.com/Drzet/razr2022_nuc/blob/30ca68eb49d4347395672aaca555d87c1a713af4/docs/handoffs/2026-10-11-userspace-debian.md) |
+| Boot | `razr/boot` | [edc79fc7](https://github.com/Drzet/razr2022_nuc/blob/edc79fc7a16108933618b9a96c30589f81d05ba1/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) |
+| Power | `razr/power` | [f75a3e9f](https://github.com/Drzet/razr2022_nuc/blob/f75a3e9fb6199c19b484a3b4d7205c158bc284df/docs/handoffs/2026-10-12-power-fifth-review.md) |
 
-## Shared inputs and boundaries
+## Fixed references
 
-- Use [kernel 7f3865ee](https://github.com/Drzet/linux/tree/7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce) and its [oneli board source](https://github.com/Drzet/linux/blob/7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts) as the common reference. The December diskless build is the comparison point. Do not depend on expired CI downloads.
-- This round allows one implementation stream in Userspace and three independent reviews of fixed inputs. Their only common interface is the Linux configfs ACM function and a device-mode USB controller. Userspace can test against fixtures. USB and Display report separate hardware requirements. Boot checks build reproducibility without consuming unfinished work.
-- No Drzet/linux changes, shared DTS edits, workflow changes, full builds, publication, CI reruns or device operations this round. Normal focused automatic tests remain enabled. No dependency on USB3, DP or a Debian rootfs unless demonstrated.
-- Deliver one commit or a coherent series on your own project branch. Record inputs, exact changes, checks, limitations, remaining decisions and your main revision. Report the delivery SHA to the coordinator. Stop at the named deliverable or a specific blocker. Historical tasks are closed.
+Use [Drzet/linux 7f3865ee](https://github.com/Drzet/linux/tree/7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce), [PTN/SNPS candidate 1e526827](https://github.com/Drzet/linux/tree/1e5268277f6d4c25cde2f3e2b3f00439107e087a) and the December USB handoff linked above. Target fixed peripheral USB2 CDC ACM. Keep transport providers built in for the proposed diagnostic unless evidence requires otherwise. Keep the existing matching gadget module approach. Preserve GPIO91 ownership, radio constraints and PCI pre-power loading. No USB3, DP or GLINK expansion.
 
-## USB — active · USB2 peripheral requirements
+## USB — active · resolve the reference clock
 
-Use the [PTN3222 review](USB_REVIEW_2026-10-14.md), [accepted driver](https://github.com/Drzet/linux/tree/1e5268277f6d4c25cde2f3e2b3f00439107e087a) and [connector review](COORDINATOR_EQS_AUDIT_REVIEW_2026-10-22.md). Trace the minimum path through DWC3, HS PHY, repeater, I²C, supplies, clocks, reset and VBUS sensing. Check whether fixed peripheral mode works without GLINK role switching. Preserve GPIO91 ownership. Do not assume PS5169 or SBU is required for USB2.
+On `razr/usb`, own the clock decision for Boot. Deliver a source-backed design in the handoff only. Check current upstream and pending fixes, related Qualcomm users, SM8475 clock topology, vendor sequencing and the exact PTN/SNPS delta. Determine whether GCC_EUSB3_0_CLKREF_EN is already managed elsewhere and whether Linux needs an explicit vote. Distinguish the DWC3 gate GCC_USB3_0_CLKREF_EN.
 
-Deliver a source-backed table for Boot with exact nodes, properties, driver commits, built-in or module dependencies, probe order and unresolved physical assumptions. Define what Userspace should observe under /sys/class/udc and how to distinguish no controller from failed enumeration. Send only specific unresolved rail questions to the coordinator. Handoff only.
+Compare a parented gate with a compatible-specific extra gate in the PHY driver and binding. Select the least invasive supported approach, or name the exact missing evidence. Give Boot the affected paths, clock specifiers, rate source, ownership, enable order, rollback, suspend/resume and old-DT compatibility. Include a focused validation plan for a zero or unexpected reference rate and failed gate enable. Do not rely on firmware retention, add an unconsumed DT clock or touch EUD registers.
 
-## Display — active · internal framebuffer evidence
+## Power — active · resolve the two USB supply questions
 
-Start from [tested earlycon](https://github.com/Drzet/linux/tree/0739fea79154fd43658c86533e2f254ebb8a52f2) and [stock capture](oneli_stock_android14_adb_hardware_capture_2026-10-11.md). Compare bootloader handoff evidence with the existing parser. Separate inner and cover panels. Account for physical base, reserved extent, ownership, stride, dimensions, format and uninterrupted scanout. A splash reservation alone is insufficient.
+On `razr/power`, update the Power handoff only. Trace the pinned regulator core, RPMh constraints, vendor active requests, selector rounding and all enabled consumers. Include the difference between a permitted range and the voltage actually requested.
 
-Deliver a supported, unknown or incompatible verdict for each field, with sources. For gaps, give the smallest read-only stock Android observation procedure, privileges required and what each result could establish. Identify what still requires observation at Linux entry. Handoff only. No guessed framebuffer writes, panel enablement or repeat renderer tests.
+1. For L5B (880000 µV) and L10C (1200000 µV), decide whether fixed board constraints are safe or the PHY must vote explicitly. Check S11B and S12B headroom, shared users, probe order, failure rollback and release.
+2. For L2B at the previously accepted 3.080 V selector, determine whether oneli_bobc requires a constraint or active vote. Show evidence for required headroom and the impact on existing consumers. Keep variable B_PLUS unmodeled. Do not reopen selector acceptance.
 
-## Userspace — active · diagnostic serial prototype
+Give Boot one decision per rail with exact source references, arithmetic, affected properties or consumer changes and any real blocker. Label physical assumptions. No unrelated charging review.
 
-Reuse [the reduced consumer](https://github.com/Drzet/razr2022_nuc/blob/c1b8f0aafde4133553308316dcc38f9620308873/scripts/consume-reduced-radio.py) and resident init. Add an opt-in prototype and focused fixtures under scripts/ and tests/ on your project branch. Preserve the default payload, existing markers, module check and QEMU shutdown path. Use configurable test inputs for USB identity and controller selection. Do not invent a VID/PID or hard-code a board controller name.
+## Boot — active · implement and run a cheap preflight
 
-Resolve matching gadget module dependencies, set up one configfs ACM function and bound controller discovery. Keep PID 1 alive without a host. Send a distinct Linux readiness marker, release, buffered kernel log and continuing output on connection. Specify how to request a separate opt-in interactive console for bench use. Keep shell access off by default.
+On `razr/boot`, implement the preflight from edc79fc7 as the only tooling change this round. Reuse existing checks. Leave `boot-oneli-recovery.yml` untouched because pushing it launches the full recovery job. Use a separate narrowly path-filtered automatic preflight and helper if necessary, with read-only permissions, pinned actions, finite timeout, scoped concurrency and always-uploaded diagnostics. Check syntax and local fixtures before pushing. Run once for the tested change, inspect the result and report the run and evidence. Avoid duplicate builds or trigger experiments.
 
-Deliver tests for successful setup, absent or ambiguous controller, missing modules, bind failure and host disconnect/reconnect. Record which results are mocked. Supply Boot with the initramfs file list, required kernel options and expected serial transcript. No hardware or real enumeration claim from fixtures.
+- Resolve and verify signed Ubuntu package inputs, Rust 1.99.0 and tool probes, BusyBox digest and ARM64 static ELF, exact kernel, packaging and Userspace inputs identified in the handoff. Confirm the new Userspace files at 30ca68eb are available separately. No dependency on an expired artifact.
+- Test historical broad and reduced Kconfig hashes and the existing contract checker when exact inputs resolve. Save actual configs, hashes and logs before assertions. No Image, modules, rootfs or QEMU. Never rewrite version strings or relax historical hashes.
+- If historical packages cannot be retrieved, retain precise evidence. Separately identify a reproducible available toolchain for the new diagnostic with its own identity and configuration delta. Historical byte reproduction is not a prerequisite for a separately reviewed new build. No silent fallback.
 
-## Boot — active · reproducibility review only
+## Delivery and next decision
 
-Compare [recovery workflow](https://github.com/Drzet/razr2022_nuc/blob/5c83754b334fc0e91abace06ac475e89c91dc3b5/.github/workflows/boot-oneli-recovery.yml) with the [December findings](STATUS.md). Verify a reproducible package source for the exact cross-compiler and Rust toolchain or document the missing dependency. Check remaining pinned downloads, config probes, module ABI checks and artifact retention before proposing compilation.
+Record main SHA, inputs, paths, results, uncertainties and delivery SHA in the return message. Stop at delivery or a specific blocker. Coordinator reviews all three results before assigning kernel changes, shared DTS integration to Boot, diagnostic identity, USB VID/PID provenance and a single gated build. No invented identifiers. No shell by default.
 
-Deliver a minimal fix plan and cheap preflight checks in the Boot handoff. Preserve historical hashes, distinguish an intentional new diagnostic configuration from an exact rebuild, and identify a way to retain failed configs before assertions. Never edit compiler strings to pass validation. No workflow push or build. Boot retains exclusive ownership of future shared DTS and packaging integration.
-
-## Power — waiting
-
-No work until the coordinator records a specific USB supply question here. Then restrict review to the named rail, existing consumers, voltage and sequence. Do not reopen unrelated power or charging work.
-
-## Coordinator — integration decision
-
-Review delivered SHAs and reconcile USB dependencies with Userspace. Resolve any Power questions, then assign exact kernel and project bases for Boot integration and a single gated diagnostic build. Decide display activation independently from evidence. A later handset test needs a verified return to stock and separate authorization. Fastboot acceptance alone cannot establish Linux execution.
-
-DP, GPU acceleration, wireless, VPU, battery and charging remain paused.
+Userspace 30ca68eb is retained for integration. Display 4909839c awaits evidence of a usable live framebuffer. DP, GPU acceleration, wireless, VPU, battery and charging stay paused.
