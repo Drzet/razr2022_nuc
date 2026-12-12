@@ -2,7 +2,13 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. First identify the running kernel, then establish bidirectional USB serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
-## Round 23 · Offline integration passed, Acer input audit pending
+## Round 24 · Acer baseline accepted for Test 5 template packaging
+
+Owner summary against main 9af4c3dd0954dd1ddf26e746785ee7826c6e1461: boot.img, vendor_boot.img and mainline-diag10.img matched. Stock header compared. Release 7.3.0-rc6-oneli-usb2diag1-g8358090d0078, Image SHA-256 d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297, ramdisk offset 36507648, length 300049, Test 5 init SHA-256 a34a8e7b32c6864455907c16abb8df819bf12e874e7acbf22239610739056da6.
+
+Zero path and non-init payload differences. The 19 differing non-init CPIO headers relative to stock remain unclassified. Boot 5577916b uses the matched Test 5 archive by default. Its replace function preserves every other record verbatim and verify compares the complete decompressed result with the expected replacement. Accept those existing differences only for this controlled comparison. No claim of stock metadata equivalence or permission to reconstruct from stock. No candidate or handset trial accepted.
+
+## Round 23 · Offline integration passed
 
 - [Boot 5577916b](https://github.com/Drzet/razr2022_nuc/commit/5577916b9d09d0291271f1c78b8378ce4f3c8e76). Coordinator reproduced nine packaging, five layout and one independent unpack test with AOSP 7209a716. The default route uses Test 5 as the archive template and checks both original stock partners.
 - [Userspace 4dd5df24](https://github.com/Drzet/razr2022_nuc/commit/4dd5df246f6b2f0fe6e42a48ea41b663431f9572). Reviewed [build 0312ef83](https://github.com/Drzet/razr2022_nuc/actions/runs/49025143213) and [artifact 16637838768](https://github.com/Drzet/razr2022_nuc/actions/runs/49025143213/artifacts/16637838768). ZIP SHA-256 `439a5ae7df5e11ddfe55b0f3ee6ca6878a15593cb04a6a933cd53e65ab372d4c`. Verified static AArch64 init, 532320 bytes, SHA-256 `2537fa56ca34b32df7def2d5e75d7cb4538a0b023fb85f1e8a125fe0a35eb0fc`. Coordinator reran 20 mocked cases normally and with ASan/UBSan, and checked the CI ARM test log. No real reboot or handset execution.
