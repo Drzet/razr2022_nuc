@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Invoke from repository root with make -C userspace/udc-observe <target>.
+CROSS_CC ?= aarch64-linux-gnu-gcc
+CROSS_READELF ?= aarch64-linux-gnu-readelf
+QEMU ?= qemu-aarch64
+OUT ?= out
+FLAGS = -std=c11 -Os -Wall -Wextra -Werror -fno-ident
+STATIC_FLAGS = -static -Wl,--build-id=none
+WRAPS = -Wl,--wrap=getpid,--wrap=uname,--wrap=clock_gettime,--wrap=clock_nanosleep,--wrap=nanosleep,--wrap=reboot,--wrap=pause,--wrap=fstatfs,--wrap=statx,--wrap=mount,--wrap=readdir,--wrap=open,--wrap=pipe2,--wrap=fork,--wrap=poll,--wrap=read,--wrap=kill,--wrap=waitpid
+TEST = ../../tests/userspace/test_udc_observe.c
+
+.PHONY: all host-test sanitizer-test arm-test verify clean
+all: $(OUT)/init verify
+
+$(OUT):
+	mkdir -p $@
+
+$(OUT)/init: init.c | $(OUT)
+	$(CROSS_CC) $(FLAGS) $(STATIC_FLAGS) -s -o $@ $<
+
+verify: $(OUT)/init
+	$(CROSS_READELF) -h -l -d $< > $(OUT)/init.elf.txt
+	grep -E 'Machine:.*AArch64' $(OUT)/init.elf.txt
+	grep -E 'Class:.*ELF64' $(OUT)/init.elf.txt
+	! grep -E 'INTERP|NEEDED|DYNAMIC' $(OUT)/init.elf.txt
+
+$(OUT)/host-test: $(TEST) init.c | $(OUT)
+	$(CC) $(FLAGS) -o $@ $(TEST) $(WRAPS)
+
+host-test: $(OUT)/host-test
+	./$(OUT)/host-test
+
+$(OUT)/sanitizer-test: $(TEST) init.c | $(OUT)
+	$(CC) $(FLAGS) -O1 -g -fno-pie -no-pie -fsanitize=address,undefined -fno-omit-frame-pointer -o $@ $(TEST) $(WRAPS)
+
+sanitizer-test: $(OUT)/sanitizer-test
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 ./$(OUT)/sanitizer-test
+
+$(OUT)/arm-test: $(TEST) init.c | $(OUT)
+	$(CROSS_CC) $(FLAGS) $(STATIC_FLAGS) -o $@ $(TEST) $(WRAPS)
+
+arm-test: $(OUT)/arm-test
+	$(QEMU) ./$(OUT)/arm-test
+
+clean:
+	rm -rf -- $(OUT)
