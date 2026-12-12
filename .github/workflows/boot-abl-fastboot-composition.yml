@@ -5,6 +5,7 @@ on:
     branches: [razr/boot]
     paths:
       - 'scripts/analyze-oneli-abl-fastboot-composition.py'
+      - 'tests/scripts/test-oneli-abl-round9.py'
       - '.github/workflows/boot-abl-fastboot-composition.yml'
   workflow_dispatch:
 
@@ -23,6 +24,11 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Test targeted mapped literal resolution before acquisition
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/analyze-oneli-abl-fastboot-composition.py tests/scripts/test-oneli-abl-round9.py
+          python3 tests/scripts/test-oneli-abl-round9.py
       - name: Reuse pinned public firmware research acquisition helper
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -104,6 +110,31 @@ jobs:
           88ad1d4a21153dec42d5c4283b3160534c424d3e27afc40726916a7f8588ade2  abl-component-source-callgraph.json
           SHA256
           echo OCTOBER_CONTENT_HASHES_MATCH_4_OF_4
+          sha256sum --strict -c - <<'SHA256'
+          0a941048578ebfe4e2c30e224b19ec7302945682007abc927d9e2d25725b2624  abl-dt-selection-ram-disassembly.txt
+          d6a21349150edb65f9ec8baa7b89b8b2d58ba4c80413df38da8593e79e9383d2  abl-dt-selection-ram-index.json
+          SHA256
+          echo ROUND8_CONTENT_HASHES_MATCH_2_OF_2
+      - name: Validate targeted evidence and report partial coverage
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("evidence")
+          r=json.loads((p/"abl-round9-targeted-index.json").read_text())
+          assert r["pe_sha256"]=="5e6db9577a35ec5a5e9c848e271e13048b9ba71a47311d64f0a29b78500eb3ca"
+          assert r["hardware_execution"] is False and r["source_bytes_retained"] is False
+          assert len(r["functions"])<=48 and r["instruction_instances"]<=16000
+          assert r["instruction_instances"]==sum(x["count"] for x in r["functions"].values())
+          assert r["reference_count"]==sum(y["kind"]=="literal" for x in r["functions"].values() for y in x["references"])
+          assert (p/"abl-round9-targeted-disassembly.txt").stat().st_size>1000
+          print("ROUND9_GAPS",r["missing_targets"],r["incomplete_required"],r["budget_skipped"])
+          assert not r["zero_reference_coverage"]
+          assert all(r["literal_addresses"].get(k) for k in ("0xdfddc","0xdacfe"))
+          assert all(k in r["functions"] for k in r["required"]), r["missing_targets"]
+          print("ROUND9_ARTIFACT_COVERAGE_CHECK_PASS (not semantic or hardware proof)")
+          PY
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
