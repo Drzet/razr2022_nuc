@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 20 · Unchanged stock-tree USB route closed
+
+[USB b339e24e](https://github.com/Drzet/razr2022_nuc/commit/b339e24e0a15c9a0ddb01d1312f0b717ac4d67ba) accepted. Coordinator ran the committed Node syntax check and both full CLI modes. Stock output SHA-256 09c4bf85aa1511d3cfc1cc958cd14a1fe3b081f20eb7fb4b11ee0e8a258c49c1 and producer output ab2c844a5c4e525ba0dc194e7e466cb8a88cdcfad852cf157cb18f28352ffa89 match the handoff. Three controls passed per mode.
+
+All nine stock reference predicates failed, spanning controller population and layout, PHY, repeater, I2C, clocks, RPMh, pin control and regulators. A wrapper alias alone cannot deliver the chain. The existing diagnostic tree passed the selected structural checks with 22 built-in settings and four gadget module settings. No driver probe or live USB activity was tested. The earlier v2 return to fastboot remains unexplained. Preserve the existing candidate and pause USB.
+
 ## Round 19 · Direct stock-tree USB blocker confirmed offline
 
 [Boot 3c9acf3c](https://github.com/Drzet/razr2022_nuc/commit/3c9acf3c52f3b805d0f6c8c23db4bd93dbf792a4) accepted for source review. No trial with unchanged inputs. Coordinator verified the diagnostic kernel config SHA-256 f7b1895f306b55a92c65449120ec9dbcd561b54a0667d68a1e2cdbcdded8ccfc. Basic interrupt, timer and PSCI drivers are built in. Actual entry and RAM handoff remain unknown. Display output is unproven. Vendor and generic ramdisk compression, PID1 provenance and storage isolation remain separate blockers.
