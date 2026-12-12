@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 13 · Appending a tree is insufficient
+
+[Boot b6f1f972](https://github.com/Drzet/razr2022_nuc/commit/b6f1f972d823feba3b4bf184e8423e81f4cd265f) accepted for source review. The Nothing Phone 2 recipe as supplied does not establish a working v4 route. The pinned packer concatenates bytes but only explicitly requests header version 2 for that setting. Our earlier v4 pair carried the tree in a separate vendor_boot. The reviewed Motorola v4 path selects from the vendor buffer and Linux uses the tree passed at entry. No component was shown to select the appended tree. Do not repackage on this basis.
+
+[INFERRED] A temporary U-Boot payload could select a separate Linux tree from a FIT bundle. Its ability to preserve the firmware memory map, reservations and chosen data requires testing. Entry on oneli, platform support, relocation and access to a complete FIT remain unproven. No handset experiment selected.
+
 ## Round 12 · Standalone tree decision
 
 [Boot 2cfa9cc9](https://github.com/Drzet/razr2022_nuc/commit/2cfa9cc953b0d96dd501c80a32c2ab20047b4a83) accepted. Coordinator reran the committed tests with the full parser against the original producer and Round 9 archives. All 39 compatibility cases, 25 observed-input cases and 16 collector fixtures passed. Both metadata output hashes match the handoff. The collector correction was tested on host shells only.
