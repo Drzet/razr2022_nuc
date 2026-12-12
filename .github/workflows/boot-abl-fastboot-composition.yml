@@ -68,19 +68,37 @@ jobs:
                 graph["reported_function_instances"],
                 graph["reported_instruction_instances"])
           PY
+      - name: Preserve generated evidence and manifest before comparison
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
           {
             echo "research_ref=5a8d6ab606c825dbe776db43955c44214f7c64e3"
             echo "boot_project_ref=$GITHUB_SHA"
             echo "firmware_sha256=bcb596054b276aa3e314412e32b274be8c33b4d93dde9550f55f9a7376496ab3"
+            echo "expected_linuxloader_pe_sha256=5e6db9577a35ec5a5e9c848e271e13048b9ba71a47311d64f0a29b78500eb3ca"
             echo "kind=FOCUSED_READONLY_DISASSEMBLY_NO_KERNEL_BUILD_NO_DEVICE"
             python3 --version
           } > evidence/identity.txt
           (cd evidence && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
            | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - name: Verify recovered files against October content identities
+        run: |
+          set -euo pipefail
+          cd evidence
+          sha256sum --strict -c SHA256SUMS
+          sha256sum --strict -c - <<'SHA256'
+          6f534f4f65ae2aa8bc58aa7ab032f6ef077a60899fdbd9b742ad2e407f167599  abl-focused-fastboot-load-disassembly.txt
+          a2e5e64e1c06ffc28d6b95c3392b04aa8b6a2ecf4b2668f43416fd78d578b204  abl-focused-fastboot-call-index.json
+          9f19e2758d056311c6ea1a16f009bdb0ce486517748dc462cbbc3bb6d620ddee  abl-component-source-reachable-disassembly.txt
+          88ad1d4a21153dec42d5c4283b3160534c424d3e27afc40726916a7f8588ade2  abl-component-source-callgraph.json
+          SHA256
+          echo OCTOBER_CONTENT_HASHES_MATCH_4_OF_4
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: oneli-abl-fastboot-composition-${{ github.run_id }}
           path: evidence/
-          retention-days: 30
+          retention-days: 90
           if-no-files-found: warn
