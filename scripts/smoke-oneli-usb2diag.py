@@ -14,9 +14,10 @@ def run(mode, image, ramdisk, logs):
              # Synthetic, non-allocated fixture values, never bound to USB:
              "no-controller": "razr.usb_diag=1 razr.usb_vid=0x1111 razr.usb_pid=0x2222"}[mode]
     cmd = ["qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a57",
-           "-smp", "2", "-m", "1024", "-nographic", "-monitor", "none",
+           "-smp", "2", "-m", "1024", "-accel", "tcg", "-nodefaults",
+           "-nographic", "-serial", "stdio", "-monitor", "none",
            "-no-reboot", "-kernel", str(image), "-initrd", str(ramdisk),
-           "-append", "console=ttyAMA0 rdinit=/init " + extra]
+           "-append", "console=ttyAMA0,115200 rdinit=/init " + extra]
     (logs / (mode + ".command.json")).write_text(json.dumps(cmd) + "\n")
     log = logs / (mode + ".log")
     with log.open("wb") as stream:

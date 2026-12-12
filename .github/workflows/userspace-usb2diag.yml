@@ -60,6 +60,7 @@ jobs:
           python3 scripts/smoke-oneli-usb2diag.py --image work/release/Image --ramdisk candidate/radio-usb-acm.cpio.gz --logs evidence 2>&1 | tee evidence/qemu.log
           cp work/busybox-{applets,timeout}.txt evidence/
           (cd candidate; sha256sum radio-usb-acm.cpio radio-usb-acm.cpio.gz usb-acm-inputs.json > SHA256SUMS; sha256sum -c SHA256SUMS)
+          cat candidate/usb-acm-inputs.json candidate/SHA256SUMS
           mv candidate delivery
       - name: Preserve evidence
         if: always()
