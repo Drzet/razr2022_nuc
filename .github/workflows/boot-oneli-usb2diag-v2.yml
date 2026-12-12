@@ -1,0 +1,94 @@
+name: Oneli USB2 v2 offline packaging
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'scripts/package_oneli_usb2diag_v2.py'
+      - 'scripts/oneli-usb2diag-finalizer.README.md'
+      - '.github/workflows/boot-oneli-usb2diag-v2.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-usb2diag-v2-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Initialise evidence and syntax checks
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          printf 'project_commit=%s\n' "$GITHUB_SHA" > evidence/source-identity.txt
+          python3 --version >> evidence/source-identity.txt
+          python3 -m py_compile scripts/package_oneli_usb2diag_v2.py scripts/package_oneli_native_v2_ram_diag.py scripts/package_oneli_reduced_native_diag.py scripts/build_oneli_native_host_candidate.py scripts/oneli_boot_v4_layout.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: pinned-aosp
+          persist-credentials: false
+      - name: Positive and negative v2 parser fixtures (no private image)
+        run: |
+          set -euo pipefail
+          test "$(git -C pinned-aosp rev-parse HEAD)" = 7209a7164f1772db43f92928012c86a00f6202ff
+          git -C pinned-aosp rev-parse HEAD >> evidence/source-identity.txt
+          python3 scripts/package_oneli_usb2diag_v2.py --aosp pinned-aosp --self-test | tee evidence/fixtures.log
+      - name: Download exact original ZIP bytes and verify identities
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p inputs
+          command -v zstd || { sudo apt-get update; sudo apt-get install -y --no-install-recommends zstd; }
+          zstd --version >> evidence/source-identity.txt
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16613391660/zip' -o inputs/producer.zip
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16613834667/zip' -o inputs/userspace.zip
+          printf '%s  %s\n' b7e9e2ceb7f9ab827d8a3781302cd37294cf38c6043246f0a2bd29fd4526f7a1 inputs/producer.zip b8f35c4fea09f1cd056cc46941ab49ec13a875341a64271a0f69cfab3a42489d inputs/userspace.zip | sha256sum -c - | tee evidence/input-zip-check.log
+      - name: Verify actual inputs and package USB-disabled generic image
+        run: |
+          set -euo pipefail
+          python3 scripts/package_oneli_usb2diag_v2.py --producer inputs/producer.zip --userspace inputs/userspace.zip --aosp pinned-aosp --output generic | tee evidence/package.log
+          (cd generic; sha256sum -c SHA256SUMS)
+      - name: Assemble offline finalizer bundle, no ID-bearing image
+        run: |
+          set -euo pipefail
+          mkdir -p bundle/{scripts,configs,pinned-aosp,inputs,evidence}
+          cp scripts/{package_oneli_usb2diag_v2,package_oneli_native_v2_ram_diag,package_oneli_reduced_native_diag,build_oneli_native_host_candidate,oneli_boot_v4_layout}.py bundle/scripts/
+          cp configs/oneli-native-host-header-inputs-v1.json bundle/configs/
+          cp scripts/oneli-usb2diag-finalizer.README.md bundle/README.md
+          git -C pinned-aosp archive 7209a7164f1772db43f92928012c86a00f6202ff | tar -xf - -C bundle/pinned-aosp
+          cp -a inputs/. bundle/inputs/
+          cp -a generic bundle/
+          cp -a evidence/. bundle/evidence/
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          r=json.loads(Path('bundle/generic/offline-v2-validation.json').read_text())
+          assert r['usb_diag_enabled'] is False and r['private_bench_only'] is False
+          assert r['v2_header']['command_line']=='console=ttyMSM0,115200n8 loglevel=8 printk.time=1 rdinit=/init'
+          assert r['v2_aosp_repack']=='PASS_BYTE_IDENTICAL' and r['flash_approved'] is False
+          assert len(list(Path('bundle/generic').glob('*.img')))==1
+          PY
+          (cd bundle; find . -type f ! -path './SHA256SUMS' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - name: Upload generic image and reproducible offline finalizer
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-usb2diag-v2-offline-finalizer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: bundle/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Preserve packaging failure logs only
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-usb2diag-v2-failed-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
