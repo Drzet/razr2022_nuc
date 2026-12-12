@@ -1,5 +1,50 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 35 — shared GCC ownership (2026-12-12)
+
+**NO-GO for an in-place mainline GCC substitution with unchanged consumers.** There is a concrete UFS PHY contract mismatch even under the favourable source-derived widths. The stock export also cannot certify an exhaustive conversion. UART and UFS host IDs alone would give a false positive.
+
+[Assignment](https://github.com/Drzet/razr2022_nuc/blob/fad395e5ee68975d9efdde865f3fb70c63f53672/docs/NEXT_TASKS.md), rules, workflow and status at fad395e5ee68975d9efdde865f3fb70c63f53672. Parent [Round 34](https://github.com/Drzet/razr2022_nuc/blob/48f4d3d14aa31a55698f4c80c914b4ba1b05cbfb/tests/test_usb_delivery_r34.py), [recovered research](https://github.com/Drzet/razr2022_nuc/blob/40ccc05a3a92bff08f824de3418de4bd389e911e/docs/research/RESEARCH_RECOVERY_2026-12-12.md). Reused the Round 34 parser, export class, reference resolution and input pins. Only this handoff and [ownership test](../../tests/test_gcc_ownership_r35.py) change. No merger, builds, CI, packaging or device operations. Preserve temporary v4, installed vendor_boot and Test 8. Round 22 remains suspended.
+
+### Results
+
+Base 0 plus represented PVT 3 changes, including 94 fragment targets and 9 local / 36 external clock, reset or domain fixup slots. Applied projected property precedence and ancestor status. Fragment 77 replaces the DP clocks, so GCC 175 and 179 count once each. Separate handle namespaces throughout. Full output identifies path, property, index, label, ID, origin, availability and both binding names per incoming reference.
+
+| Projected status | Consumers | Clocks | Resets | Direct GCC power-domains |
+|---|---:|---:|---:|---:|
+| Available | 48 | 115 | 9 | 0 |
+| Disabled or unavailable | 39 | 125 | 2 | 0 |
+
+Of 251 references, 224 have matching comparator names and populated driver slots. **27 clock references have no mainline output**, 26 on available nodes. Status is a property observation, not evidence of probe. IDs 0/1/3/4/5/6/7 occur once each, 15 eleven times, 27 three times and 181 six times. The last three are AHB gates enabled inside [probe](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/clk/qcom/gcc-sm8450.c#L3466). Enabling a gate does not supply a [clock lookup](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/clk/qcom/common.c#L244). Even the diagnostic tree references those three holes from camera, display and video clock controllers. No inference of physical failure.
+
+- UART 0x99c000 uses 100/134/135 and 0x894000 uses 130/138/139. UFS host 0x1d84000 uses GCC 151/10/150/166/154/164/160/162 and reset 25. These match by slot and name only.
+- PVT fragments 18 and 19 enable the UFS PHY and host. **/soc/ufsphy_mem@1d80000** consumes GCC 4/5/6 for RX0/RX1/TX0. These constants exist in the [header](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/include/dt-bindings/clock/qcom,gcc-sm8450.h#L14) but lack entries in the [output array](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/clk/qcom/gcc-sm8450.c#L3151). In the producer, GCC instead takes these three inputs from /soc@0/phy@1d80000 indices 0/1/2. Preserving the numeric tuples cannot preserve the provider relationship. Do not enable storage as a workaround.
+- [Common schema](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/Documentation/devicetree/bindings/clock/qcom,gcc.yaml) and [SoC schema](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/Documentation/devicetree/bindings/clock/qcom,gcc-sm8450.yaml) require one register range, one cell each for clocks/resets/domains, and at least bi_tcxo and sleep_clk. The producer names all nine parents. Stock names the first two via RPMh and sleep. Optional inputs alone are not the blocker. Diagnostic traversal lists 152 incoming tuples including assigned clocks. [SM8475 probe](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/clk/qcom/gcc-sm8450.c#L3430) adjusts UFS sources, enables ICE memory and installs PLL2/3. The test checks populated table entries rather than accepting a header maximum.
+- Both GCCs cover [0x100000,0x2f4200). Four [mainline GDSCR offsets](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/clk/qcom/gcc-sm8450.c#L3119) land exactly on stock regulator-style GDSCs for PCIe0/1, UFS and USB at 0x17b004, 0x19d004, 0x187004 and 0x149004. Six supply edges include two self proxies, both PCIe consumers, USB and PVT 19 UFS vdd-hba-supply. Zero direct domain edges does not mean zero domain users. The vote syscon at 0x162128 and CVP qcom,gcc-reg 0x110000 + 0x40000 also require disposition. The raw rmtfs_sharedmem@0 range intersects numerically only; final placement is unknown. No simultaneous register access established.
+
+### Evidence limit and next decision
+
+First missing evidence at the provider is **#clock-cells and #reset-cells**. The selected export omits both. [Motorola Cape](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape.dtsi#L454) includes [Waipio clock definitions](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/waipio-clock.dtsi#L25) with one cell each and [overrides compatible](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape.dtsi#L3123). [INFERRED] Used those widths, zero-cell fixed clocks/AOSS and PSCI domains, and one-cell remaining represented clock/reset providers, checked against tuple boundaries, retained widths, names and fixups. LLCC perfmon has a trailing zero slot with no GCC edge. A missing stock #power-domain-cells is not assumed to be one. [Waipio header comparator](https://github.com/LineageOS/android_kernel_motorola_sm8475/blob/184ff4a8832098cbaee92eeb183acb1cb4c99637/include/dt-bindings/clock/qcom,gcc-waipio.h) supplies comparison names only, not proof of the installed build.
+
+Concrete omissions extend beyond widths. [DebugCC source](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/waipio-clock.dtsi#L116) has qcom,gcc pointing to clock_gcc, missing from exported /soc/clock-controller@0. PVT 79 targets GCC and its external fixup identifies SE19 I2C at qcom,critical-devices byte 0, yet the payload property is absent from the export. A fixup cannot recover remaining bytes. These omissions prohibit a lossless ownership claim.
+
+**Smallest next action:** obtain a focused lossless GCC reference export from the already-held matching stock base 0 and PVT 3 offline. Include the provider's complete properties before/after fragment 79, DebugCC qcom,gcc, all typed incoming tuples with supplier widths, status and fixups, and the four domain and vote aliases. Require coverage against all original property names, including vendor references. No phone capture or new firmware fetch needed for this reference check. This settles the missing evidence only. Any subsequent plan still needs a reviewed disposition for UFS PHY 4/5/6 and the other unmapped clocks and shared register owners before substitution.
+
+### Reproduction
+
+Python 3.12.16. PRODUCER is [16613391660](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302/artifacts/16613391660), STOCK the retained [six-FDT export](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz), gzip or plain JSON. KERNEL, MOTO and LINEAGE are local source roots at the linked revisions. Alternatively supply a single folder containing the seven files named in FILES, verified by Git blob IDs. Tested with that flat layout. No source download by the test.
+
+```bash
+python3 -B tests/test_gcc_ownership_r35.py "$PRODUCER" "$STOCK" "$KERNEL" "$MOTO" "$LINEAGE"
+python3 -B tests/test_gcc_ownership_r35.py "$PRODUCER" "$STOCK" "$KERNEL" "$MOTO" "$LINEAGE" --full | sha256sum
+```
+
+Complete accounting control passed with 27 explicitly held edges. Seven expected failures passed for missing UART, overlapping GCC owners, forced unmapped IDs, dangling handle, truncated tuple, changed chosen and invalid provider width. Whole represented base/PVT state matched before and after the scratch controls, including protected data, unrelated providers and controller identities. No unavailable chosen, initrd, bootargs or reservation contents were synthesized. Round 34 summary rerun matched 2128915e. SHA-256 values follow.
+
+- Test `fb60724163f9616132d3c5b7e65df78d790c03bf5399e9e0483eabc10539307d`
+- Summary `6907691fbd77139b316c022ecec122d9aef33b9e86a5c8b7597c8cdb9b1a0bea`
+- Full `bae044599c733e802d14beb6a0f0e8a0707d8eb7ca00ec5ecdf967a59d362cda`
+
 ## BOOT Round 34 — targeted USB delivery, offline (2026-12-12)
 
 **NO-GO for a USB-only graft on the retained firmware base.** A linked description can reach Linux before platform creation in principle. The integrated controller cannot own its reviewed resources independently of the rest of this board. First decisive boundary is GCC, even after retiring the vendor wrapper and child and fixing address encoding. No tested implementation is ready for hardware.
