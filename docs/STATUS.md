@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 10 · Chip and board IDs alone are insufficient
+
+[Boot e94b64de](https://github.com/Drzet/razr2022_nuc/commit/e94b64dee93f3a6ae4502d1de03ed03b388496f1) accepted for offline metadata tests. Coordinator ran the committed test with the full repository parser against original producer 16613391660 and Round 9 archive 16622505267. All 39 cases passed and stdout SHA-256 matched `9c461d234e423152b5d35f86664331a6e8901e2356cfe7fe25c7dfecb52b0b63`.
+
+For the reference ranked path, SoC eligibility does not establish a full match. The supplied tree lacks root PMIC metadata required for the full match and lacks the fsa4480 and reserved_memory symbols referenced by stock overlays. The synthetic positive test establishes no physical tuple. Live selection and kernel execution remain unknown. Preserve the trial image. No ID-only patch or stock overlay application.
+
 ## Round 9 · Conditional device-tree mismatch
 
 [Boot ea82dc77](https://github.com/Drzet/razr2022_nuc/commit/ea82dc775aafe89f3198f658fa20126e13c04af4) accepted for reference behaviour. The first job failed before acquisition on analyzer syntax. [Corrected run](https://github.com/Drzet/razr2022_nuc/actions/runs/48987089370) succeeded. Coordinator verified [artifact 16622505267](https://github.com/Drzet/razr2022_nuc/actions/runs/48987089370/artifacts/16622505267) SHA-256 `49b39e47379f84286075988c990dac0c6e280c85133464f7f95574b08dbdfd21`, CRC, all nine manifest entries, six unchanged Round 8 analysis files and relevant property names. The producer DTB lacks qcom,msm-id.
