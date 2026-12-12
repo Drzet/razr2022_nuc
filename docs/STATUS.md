@@ -2,7 +2,13 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
-## Round 15 · Host memory reservation test passed
+## Round 16 · Conditional FIT location on the host
+
+[Boot f88f04f8](https://github.com/Drzet/razr2022_nuc/commit/f88f04f8dc65d7f242a8203889f0954e4ae64721) accepted for host scope. Coordinator reproduced baseline, adapted and locate modes with clean pinned U-Boot, normally and under ASan/UBSan with leak detection disabled. All six exited 0. Output was byte-identical per pair and matched the reported hashes. Locator stdout SHA-256 ad286820bfd97b863481ae6835c5ec49d83dc375679b7c28811dc2fe62a9211d.
+
+The reader found a unique pinned 1301-byte inline FIT without a supplied offset in three synthetic layouts. It still required a validated tree, independently accessible mapping, 64-bit bounds, immutable data and expected length and digest. Its 16 KiB test limit cannot accommodate our real kernel. No evidence yet that the phone supplies and preserves the needed range. Early relocation and actual payload placement remain open.
+
+## Round 14 · Host memory reservation test passed
 
 [Boot 89f6f6b5](https://github.com/Drzet/razr2022_nuc/commit/89f6f6b54c9d0cea0073a6c48d2038f7e79556f3) accepted for the synthetic host case only. Coordinator reproduced the unchanged baseline and adapted probe with pinned U-Boot v2025.10, normally and under ASan/UBSan with leak detection disabled. All four exited 0, each pair byte-identical. Baseline stdout matched Round 14 and adapted SHA-256 was a91664c8eec2cc6cef4ce49705d6d6db776d94805823de1c41a79f61131adfb4.
 
