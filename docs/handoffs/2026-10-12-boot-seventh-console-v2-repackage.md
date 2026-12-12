@@ -1,5 +1,35 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 14 — upstream host handoff probe (2026-12-12)
+
+**Hold the unmodified U-Boot route.** The selected Linux tree acquired both RAM banks, but neither firmware exclusion nor the required synthetic runtime marker. The inner initrd passed only with supplied location and bounds. Passing tests reproduce these gaps. No target build or phone trial recommended.
+
+Coordinator [1d2407e565354130d6120aef92647a5080c1d14d](https://github.com/Drzet/razr2022_nuc/commit/1d2407e565354130d6120aef92647a5080c1d14d), BOOT parent b6f1f972d823feba3b4bf184e8423e81f4cd265f. Reviewed four pinned coordination files, coordinator diff and branch handoff. Changes limited to this handoff and [runner](../../tests/boot-fit/run.py) / [native fixture](../../tests/boot-fit/probe.c). No firmware, CI, disassembly, kernel/phone image, device or persistent changes.
+
+### Reproduce from repository root
+
+Use a clean adjacent [U-Boot v2025.10](https://github.com/u-boot/u-boot/tree/e50b1e8715011def8aff1588081a2649a2c6cd47) checkout. The runner checks HEAD and input cleanliness, extracts complete upstream functions unchanged into a temporary translation unit and links the same tree's scripts/dtc/libfdt. GPL-2.0-or-later fixture, upstream notices retained in source tree. No downloaded test dependency beyond this checkout.
+
+~~~sh
+git clone --depth=1 --branch v2025.10 https://github.com/u-boot/u-boot.git ../ub
+python3 tests/boot-fit/run.py ../ub
+ASAN_OPTIONS=detect_leaks=0 SANITIZE=1 python3 tests/boot-fit/run.py ../ub
+~~~
+
+Both local runs exited 0 with identical stdout SHA-256 34b0217d4d4600a28636083850ab703951d2b4198111507ebd21e575626e2a40 (Python 3.12.16, Debian GCC 14.2.0). ASan and UBSan clean with leak detection disabled because LeakSanitizer failed under ptrace. Initial adapter compile needed phys_size_t and __maybe_unused. No upstream source modified. Reviewed upstream test/py/tests/test_fit.py for inline FIT configurations and alternate ramdisks. Full sandbox suite not run (no bison, flex or dtc). This is a focused native C test, no Python simulation of transfer.
+
+### What ran
+
+- **Control tree versus RAM.** arch/arm/mach-snapdragon/board.c board_fdt_blob_setup, qcom_parse_memory, ddr_bank_cmp and qcom_configure_bi_dram. Synthetic internal Linux placeholder has zero size, which the reader rejects with -ENODATA. With a valid internal tree and external firmware, the reader falls back to external RAM but retains internal control (-EEXIST). With no valid internal tree the external tree becomes control. Both obtain the two bank starts. A host pointer stands in for the previous stage and PSCI is stubbed.
+- **Before payload allocation.** lib/lmb.c lmb_reserve_common calls boot/image-fdt.c boot_fdt_add_mem_rsv_regions and boot_fdt_reserve_region using actual lib/fdtdec.c resource and status readers, flat addresses. An LMB spy sees **0/2** required requests for internal control and **2/2** for external control (memreserve 0x81200000 NOOVERWRITE, reserved-memory 0x91200000 NOMAP, each 0x2000). Scanning the separately selected Linux tree yields neither. Only requests observed. U-Boot self-reservation stubbed. Source-only lmb_init uses gd->fdt_blob at PHASE_BOARD_R after relocation. No proof of allocator enforcement, early relocation safety or Snapdragon carve_out_reserved_memory MMU behaviour.
+- **FIT.** boot/image-fit.c fit_check_format with full structure check rejects the 512-byte vendor prefix at offset zero and a missing FIT (both -ENOEXEC). The fixture **supplies** +512. No automatic discovery. fit_conf_get_node selects default normal over decoy, fit_conf_get_prop_node_index with fit_image_get_node and fit_image_get_data selects the exact Linux FDT and inner ramdisk bytes. Synthetic inline data only, no executable. Source-only boot_get_fdt → boot_get_fdt_fit → fit_image_load expects a supplied address. No full bootm, authentication, decompression or relocation tested.
+- **Would-be Linux tree.** Aligned writable copy of that selected FDT, no manual firmware property transfer. Ran fdt_chosen, ARM arch/arm/lib/bootm-fdt.c arch_fixup_fdt with fdt_fixup_memory_banks enabled, Snapdragon of_fixup.c ft_board_setup (empty hook), fdt_initrd in image_setup_libfdt order. Host uses 24 slots, empty environment, RNG and stdout rewrite disabled. Outer chosen begins at synthetic 0x82000000. Simulated inner relocation to 0x92000000. libfdt full check, Linux compatible/device, exact sorted 64 MiB banks at 0x80000000 and 0x90000000 with intervening hole, Linux bootargs, stdout path, local phandle 42 and inner bounds plus reservation all passed. **Firmware memreserve, no-map node and chosen test,runtime absent.** This marker is a fixture requirement, not an assertion about actual Motorola properties. Full image_setup_libfdt and ARM64 jump not executed. arch/arm/lib/bootm.c passes ft_addr as x0 on the ARM64 path.
+- **Negative controls.** Upstream rejected missing FIT and all-zero RAM size as above. The fixture independently detected deleting the firmware reservation while keeping no-map, substituting firmware phandle 7 and writing stale outer bounds. fdt_initrd accepted those stale bounds. Upstream success alone would miss the error.
+
+### Decision boundary
+
+First unprovided packaging input is a trustworthy FIT extent inside the combined vendor/generic ramdisk. A supplied offset only isolates downstream behaviour. Separately, with internal control the first missing protection is firmware exclusions before allocation. External control solicits both reservations but does not propagate them to Linux. [INFERRED] Smallest next host investigation is a bounded component-range contract and reuse of the external reservation walker before allocation, then a targeted board fixup for the distinct Linux tree. Reconcile both reservation representations, conflicts and no-map before placement, carry only required chosen values with Linux-local references, and bind initrd bounds to actual selected data. Reuse the same oracles and require positive preservation before considering a port. No adaptation implemented. Motorola entry, platform support, early placement, actual firmware data and complete FIT access remain unverified. Stop here.
+
 ## BOOT Round 13 — one temporary download (2026-12-12)
 
 **Ruled out as supplied.** Do not repackage the diagnostic as Pong-style v4 plus an appended DTB. The pinned recipe lacks its tree producer and does not request v4 from the packer. Even granting both, the reviewed Motorola v4 path and our Linux entry code provide no consumer for that suffix. Whether another single-download design works on this phone remains unresolved. Preserve the trial.
