@@ -1,12 +1,18 @@
 # Oneli project status · 12 December 2026
 
-**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Check USB device controller registration before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Check live device tree and driver binding before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+
+## Round 29 · Test 7 empty UDC timing accepted
+
+Owner Acer log, USB 1-1 on 12 December. Fastboot 22b8:2e80 device 62 appeared 22:23:09 and disconnected 22:23:48. Device 63 appeared 22:24:56 with Android ID 22b8:2e81. Elapsed 68 s, no intervening event in the excerpt. Return serial, checksum line and fastboot console output not supplied.
+
+[INFERRED] Exact match to 45 s EMPTY plus 23 s observed overhead. Reviewed 579c1b39: this branch requires exact mainline release, verified sysfs and six successful empty /sys/class/udc reads at 0–5 s. A missing class or read failure uses a different delay. Accept as timing evidence only. Later registration remains possible. No conclusion yet about delivered device tree, probe failure, cable or PHY. Producer config has CONFIG_OF_KOBJ=y, CONFIG_SYSFS=y and CONFIG_USB_DWC3_QCOM=y. Hold ACM and kernel changes pending live observation.
 
 ## Round 28 · Test 7 accepted for one temporary trial
 
 Base 06d9bcdc13764ca4a471a6d01c5d0010a728ff0b. Acer reported pack, verify, independent AOSP unpack and manifest comparison PASS. Coordinator reviewed supplied manifest SHA-256 c1a3cacd8e11a86f06f1321dc288896eb3a87c525620d9b037afea7fc7609668 against Test 6 and producer pins. Same inputs, tools and kernel section. Only init differs among 21 archive members, executable 0755, matching Round 27 artifact. Legacy LZ4 ramdisk 364626 bytes at 36507648, v4, zero signature and no trailing padding.
 
-Owner-local test7/oneli-v4.PRIVATE.UNSIGNED.img, 36876288 bytes, reported SHA-256 a0aa84aa631ca9e65ad14f23976df2553d4613fc4040f374a4019db464eed7ca. Recheck locally before boot. Handset result pending.
+Owner-local test7/oneli-v4.PRIVATE.UNSIGNED.img, 36876288 bytes, reported SHA-256 a0aa84aa631ca9e65ad14f23976df2553d4613fc4040f374a4019db464eed7ca. Recheck locally before boot. See Round 29.
 
 ## Round 27 · Test 7 read-only UDC observer accepted offline
 
