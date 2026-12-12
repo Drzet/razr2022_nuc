@@ -179,6 +179,16 @@ ssize_t __wrap_read(int fd,void *buf,size_t len)
     if(!fake_ipc)return __real_read(fd,buf,len);
     assert(len==1);if(read_fail){errno=EIO;return -1;}*(unsigned char*)buf=reported;return 1;
 }
+/* Fortified libc may route these calls through checked aliases. Keep the
+ * same mock behavior while checking the supplied object size. */
+int __wrap___poll_chk(struct pollfd *p,nfds_t n,int ms,size_t size)
+{
+    assert(n<=size/sizeof(*p));return __wrap_poll(p,n,ms);
+}
+ssize_t __wrap___read_chk(int fd,void *buf,size_t len,size_t size)
+{
+    assert(len<=size);return __wrap_read(fd,buf,len);
+}
 int __real_kill(pid_t,int);
 int __wrap_kill(pid_t p,int sig){++kills;assert(sig==SIGKILL);if(fake_ipc){assert(p==12345);return 0;}return __real_kill(p,sig);}
 pid_t __real_waitpid(pid_t,int*,int);
@@ -236,7 +246,7 @@ int main(void)
     setup(false);foreign=true;prep_case("foreign-mount-rejected",SYS_UNSAFE,0);
     setup(false);nonram=true;prep_case("nonram-root-rejected",SYS_UNSAFE,0);
     setup(false);bad_id=true;prep_case("unknown-mount-id-rejected",SYS_UNSAFE,0);
-    setup(false);rm("/sys",true);link_at("/sys","/tmp");prep_case("symlink-mountpoint-rejected",SYS_UNSAFE,0);
+    setup(false);rm("/sys",true);link_at("/sys",".");prep_case("symlink-mountpoint-rejected",SYS_UNSAFE,0);
     setup(false);rm("/sys",true);prep_case("missing-mountpoint",SYS_UNSAFE,0);
     setup(false);link_at("/sys/placeholder","/tmp");prep_case("nonempty-placeholder-rejected",SYS_UNSAFE,0);
     setup(false);mount_fail=true;prep_case("mount-failure",SYS_MOUNT_FAILED,1);

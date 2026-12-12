@@ -237,7 +237,7 @@ static enum result collect(int64_t cutoff, enum result (*worker)(void))
     if (pid == 0) {
         close(fds[0]);
         unsigned char r = worker();
-        (void)write(fds[1], &r, 1);
+        if (write(fds[1], &r, 1) != 1) _exit(1);
         _exit(0);
     }
     close(fds[1]);

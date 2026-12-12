@@ -6,7 +6,7 @@ QEMU ?= qemu-aarch64
 OUT ?= out
 FLAGS = -std=c11 -Os -Wall -Wextra -Werror -fno-ident
 STATIC_FLAGS = -static -Wl,--build-id=none
-WRAPS = -Wl,--wrap=getpid,--wrap=uname,--wrap=clock_gettime,--wrap=clock_nanosleep,--wrap=nanosleep,--wrap=reboot,--wrap=pause,--wrap=fstatfs,--wrap=statx,--wrap=mount,--wrap=readdir,--wrap=open,--wrap=pipe2,--wrap=fork,--wrap=poll,--wrap=read,--wrap=kill,--wrap=waitpid
+WRAPS = -Wl,--wrap=getpid,--wrap=uname,--wrap=clock_gettime,--wrap=clock_nanosleep,--wrap=nanosleep,--wrap=reboot,--wrap=pause,--wrap=fstatfs,--wrap=statx,--wrap=mount,--wrap=readdir,--wrap=open,--wrap=pipe2,--wrap=fork,--wrap=poll,--wrap=read,--wrap=kill,--wrap=waitpid,--wrap=__read_chk,--wrap=__poll_chk
 TEST = ../../tests/userspace/test_udc_observe.c
 
 .PHONY: all host-test sanitizer-test arm-test verify clean
