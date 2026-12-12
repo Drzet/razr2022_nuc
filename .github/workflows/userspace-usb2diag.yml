@@ -1,0 +1,79 @@
+name: Userspace matching USB2 ACM archive
+on:
+  push:
+    branches: [razr/userspace]
+    paths:
+      - '.github/workflows/userspace-usb2diag.yml'
+      - 'scripts/oneli-usb-acm.sh'
+      - 'scripts/stage-oneli-usb-acm.py'
+      - 'scripts/consume-oneli-usb2diag.py'
+      - 'scripts/smoke-oneli-usb2diag.py'
+      - 'scripts/package-radio-development.py'
+      - 'scripts/build-native-diag.py'
+      - 'tests/userspace/test_usb_acm.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: userspace-usb2diag-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  archive:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Cheap syntax and host fixture gates
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sh -n scripts/oneli-usb-acm.sh
+          python3 -m py_compile scripts/{stage-oneli-usb-acm,consume-oneli-usb2diag,smoke-oneli-usb2diag,package-radio-development,build-native-diag}.py tests/userspace/test_usb_acm.py
+          python3 -m unittest discover -s tests/userspace -p test_usb_acm.py -v 2>&1 | tee evidence/host-fixtures.log
+      - name: Install consumer tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kmod zstd qemu-user qemu-system-arm
+          dpkg-query -W kmod zstd qemu-user qemu-system-arm > evidence/host-packages.txt
+          qemu-system-aarch64 --version >> evidence/host-packages.txt
+          qemu-aarch64 --version >> evidence/host-packages.txt
+      - name: Download exact producer ZIP and pinned ARM64 BusyBox
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16613391660/zip' -o producer.zip
+          printf '%s  %s\n' b7e9e2ceb7f9ab827d8a3781302cd37294cf38c6043246f0a2bd29fd4526f7a1 producer.zip | sha256sum -c -
+          curl -fLsS --retry 2 'https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_arm64.deb' -o busybox.deb
+          printf '%s  %s\n' c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c busybox.deb | sha256sum -c -
+      - name: Verify producer, build matching archive and test real ARM64 applets
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 scripts/consume-oneli-usb2diag.py --producer producer.zip --busybox-deb busybox.deb --work work --output candidate --tested-sha "$GITHUB_SHA" 2>&1 | tee evidence/stage.log
+      - name: Diskless QEMU shutdown, hold and bounded no-controller
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke-oneli-usb2diag.py --image work/release/Image --ramdisk candidate/radio-usb-acm.cpio.gz --logs evidence 2>&1 | tee evidence/qemu.log
+          cp work/busybox-{applets,timeout}.txt evidence/
+          (cd candidate; sha256sum radio-usb-acm.cpio radio-usb-acm.cpio.gz usb-acm-inputs.json > SHA256SUMS; sha256sum -c SHA256SUMS)
+          mv candidate delivery
+      - name: Preserve evidence
+        if: always()
+        run: |
+          mkdir -p delivery/evidence
+          if test -d evidence; then cp -a evidence/. delivery/evidence/; fi
+          for file in work/busybox-{applets,timeout}.txt; do
+            if test -f "$file"; then cp "$file" delivery/evidence/; fi
+          done
+      - name: Upload single generic payload and evidence (no private ID-bearing image)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-usb2diag-userspace-${{ github.run_id }}-${{ github.run_attempt }}
+          path: delivery/
+          retention-days: 90
+          if-no-files-found: error

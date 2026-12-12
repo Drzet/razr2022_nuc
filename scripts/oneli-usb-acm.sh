@@ -57,8 +57,18 @@ discover() {
     done
     fail UDC_ABSENT
 }
+write_attr() {
+    attr=$1; value=$2
+    printf '%s\n' "$value" > "$g/$attr" || { fail "ATTR_WRITE_FAILED=$attr"; return 1; }
+    IFS= read -r actual < "$g/$attr" && [ "$actual" = "$value" ] || {
+        fail "ATTR_READBACK_FAILED=$attr"; return 1;
+    }
+}
 setup() {
     hexid "$vid" && hexid "$pid" || { fail IDENTITY_REQUIRED; return 1; }
+    # Kernel descriptor show functions use lower-case 0xNN/0xNNNN.
+    vid=$(printf '%s' "$vid" | "$BB" tr A-F a-f) || return 1
+    pid=$(printf '%s' "$pid" | "$BB" tr A-F a-f) || return 1
     load_modules || { fail MODULES_FAILED; return 1; }
     discover || return 1
     cfg="$ROOT/sys/kernel/config"
@@ -67,8 +77,15 @@ setup() {
     g="$cfg/usb_gadget/oneli_diag"
     # Never take over an existing gadget or controller binding.
     "$BB" mkdir "$g" || { fail GADGET_CREATE_FAILED; return 1; }
-    printf '%s\n' "$vid" > "$g/idVendor" &&
-    printf '%s\n' "$pid" > "$g/idProduct" &&
+    write_attr idVendor "$vid" || return 1
+    write_attr idProduct "$pid" || return 1
+    write_attr bDeviceClass 0xef || return 1
+    write_attr bDeviceSubClass 0x02 || return 1
+    write_attr bDeviceProtocol 0x01 || return 1
+    write_attr max_speed high-speed || return 1
+    # Inherit the selected producer's configfs power declarations; do not
+    # modify charging or physical power policy here.
+
     "$BB" mkdir "$g/strings/0x409" &&
     printf '%s\n' 'Oneli Linux diagnostic' > "$g/strings/0x409/product" &&
     "$BB" mkdir "$g/configs/c.1" &&
@@ -87,24 +104,13 @@ cycle() {
     if [ "$state" = configured ] && [ -e "$tty" ]; then
         # Bound the tty open/write as well as the log reader. Repeat the marker
         # and buffered log for hosts opening the port late or reconnecting.
-        duration=15
-        [ "$shell_mode" = 0 ] || duration=60
-        "$BB" timeout -k 2 "$duration" "$BB" sh "$SELF" session "$tty" "$shell_mode" || :
+        "$BB" timeout -k 2 15 "$BB" sh "$SELF" session "$tty" || :
     fi
 }
 session() {
     exec 3<> "$1" || return 1
-    if [ "$2" = 1 ]; then
-        "$BB" stty sane <&3 || return 1
-    else
-        "$BB" stty raw -echo <&3 || return 1
-    fi
+    "$BB" stty raw -echo <&3 || return 1
     printf 'RAZR_USB_ACM_READY_V1\nRAZR_USB_ACM_RELEASE=%s\n' "$("$BB" uname -r)" >&3 || return 1
-    if [ "$2" = 1 ]; then
-        "$BB" dmesg >&3 || :
-        printf 'RAZR_USB_ACM_UNAUTHENTICATED_ROOT_SHELL\n' >&3
-        exec "$BB" sh -i <&3 >&3 2>&3
-    fi
     printf 'RAZR_USB_ACM_KMSG_BEGIN\n' >&3 || return 1
     # Opening /dev/kmsg starts at the oldest retained record, then follows.
     exec "$BB" cat "$ROOT/dev/kmsg" >&3
@@ -112,7 +118,10 @@ session() {
 run() {
     options "$("$BB" cat "$ROOT/proc/cmdline")"
     [ "$enabled" = 1 ] || return 0
-    setup || return 1
+    [ "$shell_mode" = 0 ] || { fail SHELL_DISABLED; return 1; }
+    [ -c "$ROOT/dev/kmsg" ] || { fail KMSG_DEVICE_ABSENT; return 1; }
+    log KMSG_DEVICE_PRESENT
+    setup || { log RESIDENT_HOLD_FALLBACK; return 1; }
     while :; do cycle; "$BB" sleep 1; done
 }
 case ${1-} in
