@@ -106,10 +106,21 @@ static void run(const struct scenario *s)
     active = s;
     pid_calls = uname_calls = sleeps = reboots = pauses = 0;
     expected = (struct timespec){ .tv_sec = s->delay, .tv_nsec = 0 };
-    int result = setjmp(finish);
-    if (result == 0) {
+    int result;
+    switch (setjmp(finish)) {
+    case 0:
         assert(diag_main() == 2);
         result = RETURNED;
+        break;
+    case REBOOTED:
+        result = REBOOTED;
+        break;
+    case HELD:
+        result = HELD;
+        break;
+    default:
+        assert(0 && "unexpected mock terminal result");
+        return;
     }
     assert(result == (int)s->end);
     assert(pid_calls == 1);
