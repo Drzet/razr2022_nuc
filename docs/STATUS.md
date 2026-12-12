@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 14 · U-Boot host probe reproduced
+
+[Boot ea471c2f](https://github.com/Drzet/razr2022_nuc/commit/ea471c2fb7b24d5599c4e1d9f267b8d6b0e03be2) accepted as a demonstration of gaps. Coordinator reran the committed native probe with clean U-Boot e50b1e8715011def8aff1588081a2649a2c6cd47 normally and under ASan/UBSan with leak detection disabled. Both exited 0 with stdout SHA-256 34b0217d4d4600a28636083850ab703951d2b4198111507ebd21e575626e2a40.
+
+Selected upstream functions preserved the Linux tree identity, two synthetic banks and the gap between them. The firmware control tree requested both exclusions, the internal control tree neither. The Linux output lost both exclusions and a synthetic chosen marker. Requests were observed with a spy. Allocator enforcement, early relocation, MMU handling and handset entry remain untested. The test supplied the FIT offset and inner initrd bounds. No automatic discovery demonstrated. Hold all target work.
+
 ## Round 13 · Appending a tree is insufficient
 
 [Boot b6f1f972](https://github.com/Drzet/razr2022_nuc/commit/b6f1f972d823feba3b4bf184e8423e81f4cd265f) accepted for source review. The Nothing Phone 2 recipe as supplied does not establish a working v4 route. The pinned packer concatenates bytes but only explicitly requests header version 2 for that setting. Our earlier v4 pair carried the tree in a separate vendor_boot. The reviewed Motorola v4 path selects from the vendor buffer and Linux uses the tree passed at entry. No component was shown to select the appended tree. Do not repackage on this basis.
