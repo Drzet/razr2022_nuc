@@ -62,7 +62,10 @@ jobs:
           cp scripts/{package_oneli_usb2diag_v2,package_oneli_native_v2_ram_diag,package_oneli_reduced_native_diag,build_oneli_native_host_candidate,oneli_boot_v4_layout}.py bundle/scripts/
           cp configs/oneli-native-host-header-inputs-v1.json bundle/configs/
           cp scripts/oneli-usb2diag-finalizer.README.md bundle/README.md
-          git -C pinned-aosp archive 7209a7164f1772db43f92928012c86a00f6202ff | tar -xf - -C bundle/pinned-aosp
+          # Package only the pinned runtime source files, not unrelated hidden files or test keys.
+          git -C pinned-aosp archive 7209a7164f1772db43f92928012c86a00f6202ff mkbootimg.py unpack_bootimg.py gki/generate_gki_certificate.py | tar -xf - -C bundle/pinned-aosp
+          cp /usr/share/common-licenses/Apache-2.0 bundle/pinned-aosp/LICENSE.Apache-2.0
+          test -z "$(find bundle -mindepth 1 -name '.*' -print -quit)"
           cp -a inputs/. bundle/inputs/
           cp -a generic bundle/
           cp -a evidence/. bundle/evidence/
