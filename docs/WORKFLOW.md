@@ -1,6 +1,6 @@
 # Development and integration policy
 
-Current policy, 2026-10-17. Replaces accumulated round-specific instructions. Only [NEXT_TASKS](NEXT_TASKS.md) selects work; [STATUS](STATUS.md) records acceptance. Historical reports remain evidence.
+Coordination updated 2026-12-12. Use the latest Drzet/razr2022_nuc main for rules, assignments, status and this policy. The branch handoff records evidence only. Replaces accumulated round-specific instructions. Only [NEXT_TASKS](NEXT_TASKS.md) selects work; [STATUS](STATUS.md) records acceptance. Historical reports remain evidence.
 
 ## Stable project boundaries
 
@@ -19,7 +19,7 @@ Upstream baseline: `a5ebb76233b79db01e82e061173cb73c6d2b5c6b`. Accepted integrat
 
 ## Concurrency and resources
 
-Default is one implementation stream. An exception in NEXT_TASKS must identify independent inputs/interfaces/files and why parallel work is useful. A second agent may perform a bounded independent review; it must not duplicate implementation. No generic round for every subsystem.
+Default is one implementation stream. An exception in NEXT_TASKS must identify independent inputs/interfaces/files and why parallel work is useful. Independent evidence reviews may run alongside implementation when scoped in NEXT_TASKS. Each reviewer must use separate files and fixed inputs. A reviewer must not duplicate implementation. No generic round for every subsystem.
 
 Coordinator alone owns shared policy/status/queue and acceptance. Boot alone owns shared board/SoC DTS. Interface producer completes a reviewable contract before its consumer proceeds. Parallelism is not a substitute for sequencing.
 

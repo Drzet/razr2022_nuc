@@ -1,25 +1,51 @@
-# Project status
+# Oneli project status · 12 December 2026
 
-Updated 2026-10-22 after [eqs audit review](COORDINATOR_EQS_AUDIT_REVIEW_2026-10-22.md); [v2 package acceptance](COORDINATOR_V2_PACKAGE_REVIEW_2026-10-21.md) unchanged. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md).
+The owner has the handset. UART is inaccessible. Native Linux execution on the phone remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
-**Combined radio kernel 7f3865e is accepted for development source/build scope: Image, DTB, matching modules and dependency records pass. Userspace radio packaging and diskless early-loader QEMU tests are accepted. Prepared Debian rootfs systemd/network/DNS/module smoke now passes. The signed regulatory database correction passes focused QEMU validation with the existing kernel. VPU RESUME adaptation passes source/host/build review and remains disabled. The reduced Image/modules and Debian rootfs pass both early-loader and combined runtime QEMU tests. Isolated earlycon production-path host tests and ARM64 object compilation are accepted; the native boot/vendor_boot bundle now passes offline packaging checks. Boot's component-acquisition findings are accepted for bounded static scope; the self-contained v2 RAM-trial image is now accepted for offline structure. All agents are paused pending a device experiment. Linux has not booted on the phone.**
+## Available diskless diagnostic
 
-| Owner | Reviewed state | Next action |
-| --- | --- | --- |
-| DP | Kernel d28598f; run 38987006218 host/schema and real ARM64 module/modpost PASS | Closure 2f992d1 accepted; paused |
-| Boot | Kernel 7f3865e; run 39050113058 full combined build PASS | V2 delivery cc8caae / run 39642219570 accepted; next milestone is one observed RAM-boot trial |
-| Wireless | Kernel 5d191e2 accepted; final successful result now recorded in handoff | Paused |
-| Power | b8e85bb wireless map/L7E review accepted | Paused; answer concrete integration dependencies |
-| USB | Project 3c949fe; CI 57d4d32 / 305bc34 accepted | Paused |
-| VPU | Kernel daf47c5 / project c0a2ae9 accepted; packet tests and ARM64 build PASS | Paused; disabled/unintegrated |
-| Userspace | Tested c1b8f0a; delivery b82a4f1; run 39237882830 both QEMU guests PASS | Accepted and paused |
-| GPU/display | Kernel 0739fea / project cd98f2a; production scanner/render/remap host tests and ARM64 object PASS | Paused; default disabled, no board activation |
+The owner holds `oneli-ram-trial-v2-2026-12-01.zip` outside Git. The October GitHub artifacts for the broad kernel, reduced config, reduced modules and v2 trial were absent when checked. Do not use an October image checksum for the December rebuild.
+
+| Item | Verified SHA-256 |
+| --- | --- |
+| December ZIP | `394735c2bb527cb5a425bd1ac236935143dd952c475f904621553df32fd79b13` |
+| `oneli-reduced-radio-diag-boot-v2.2026-12-01.RAM-TRIAL.UNSIGNED.img` (37,572,608 bytes) | `5014d5bdf9da636101bc374f65cbcef7e602648f246658352738fc139b43ceaf` |
+| Reduced config | `97ee634780847771163608e353e0086eceee6347ccd42a4d9d87d04f967981be` |
+| Oneli DTB | `70d5c7b08ddda1c0974ac85e95bb1328528bb533c344a0681b5e95b88cd17435` |
+
+Source recorded as Drzet/linux `7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce`, release `7.3.0-rc6-oneli-reduced1-g7f3865ee17c3`. Independent review verified 8 manifest entries, embedded kernel, ramdisk and DTB, v2 layout and ID, all 1,179 module digests and release strings, and the embedded PCI module against the archive. The reduced config and DTB match October. Kernel, ramdisk and image hashes differ. Recorded QEMU logs show module insertion, readiness and separate hold and shutdown tests. No fresh QEMU or handset run was performed during review.
+
+The December payload has no USB console or display logging. The board source disables USB controller, HS PHY and repeater transport. Gadget modules in the separate archive do not provide an active console. The isolated earlycon port requires verified framebuffer ownership and geometry plus evidence of live scanout. No device trial, flash, unlock or slot change is assigned.
+
+## Recovery failures · 11 December
+
+Both GitHub runs stopped at the broad config checksum before kernel compilation. Neither produced a boot image.
+
+- [Run 48879536660](https://github.com/Drzet/razr2022_nuc/actions/runs/48879536660) used GCC package `13.3.0-6ubuntu2~24.04.1cross1`. Both uploads contained only toolchain.txt. [INFERRED] Runner Rust drift may have contributed. The failed config was not retained, so the precise cause remains unknown.
+- [Run 48882251656](https://github.com/Drzet/razr2022_nuc/actions/runs/48882251656) pinned Rust 1.99.0 but installed GCC `13.3.0-6ubuntu2~24.04.2cross1`. Both uploads contained the same six evidence files. The broad config hashed to `b4c8afae1dbed6c626b0ad4e687744cde098e0c5a25355dab4b697875f7e1b63`. Changing only the Ubuntu suffix from 24.04.2 to 24.04.1 in CONFIG_CC_VERSION_TEXT on a diagnostic copy reproduced the accepted `e10f77e9c982a4c3c81c94e69922ad8ae623b71e99df88e40c415e5a6fc0b273`. This isolates the difference. Actual builds must use the intended toolchain.
+
+## October acceptance record
+
+The following results describe their original scope. Historical artifact IDs identify evidence and do not imply current availability. Only the main assignment queue selects new work.
+
+**Combined radio kernel 7f3865e is accepted for development source/build scope: Image, DTB, matching modules and dependency records pass. Userspace radio packaging and diskless early-loader QEMU tests are accepted. Prepared Debian rootfs systemd/network/DNS/module smoke now passes. The signed regulatory database correction passes focused QEMU validation with the existing kernel. VPU RESUME adaptation passes source/host/build review and remains disabled. The reduced Image/modules and Debian rootfs pass both early-loader and combined runtime QEMU tests. Isolated earlycon production-path host tests and ARM64 object compilation are accepted; the native boot/vendor_boot bundle now passes offline packaging checks. Boot's component-acquisition findings are accepted for bounded static scope; the self-contained v2 RAM-trial image is now accepted for offline structure.
+
+| Owner | Reviewed state |
+| --- | --- |
+| DP | Kernel d28598f; run 38987006218 host/schema and real ARM64 module/modpost PASS |
+| Boot | Kernel 7f3865e; run 39050113058 full combined build PASS |
+| Wireless | Kernel 5d191e2 accepted; final successful result now recorded in handoff |
+| Power | b8e85bb wireless map/L7E review accepted |
+| USB | Project 3c949fe; CI 57d4d32 / 305bc34 accepted |
+| VPU | Kernel daf47c5 / project c0a2ae9 accepted; packet tests and ARM64 build PASS |
+| Userspace | Tested c1b8f0a; delivery b82a4f1; run 39237882830 both QEMU guests PASS |
+| GPU/display | Kernel 0739fea / project cd98f2a; production scanner/render/remap host tests and ARM64 object PASS |
 
 Accepted legacy diagnostic integration **2b5acf108ae37040ac1e652e029bb37f5609e886**, [integration manifest](../configs/accepted-integration-2026-10-12.json) and [diagnostic-v2 manifest](../configs/accepted-native-console-v2-2026-10-13.json) unchanged. New radio development build **7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce**, artifact **12109240146**, is accepted for Userspace consumption; it does not replace the packaged diagnostic-v2 release.
 
 ## Eqs audit review — 2026-10-22
 
-[Coordinator assessment](COORDINATOR_EQS_AUDIT_REVIEW_2026-10-22.md): pinned eqs/oneli source comparison corroborates SE18/L8C redriver wiring and AUX GPIO2/71. The WAS7227Q binding and powered SBU driver already exist in accepted d28598f; do not repeat their implementation or tests. PTN BUK identity policy remains accepted. No new native boot, UART-access or display solution was established. Existing candidate and paused agent state are unchanged.
+[Coordinator assessment](COORDINATOR_EQS_AUDIT_REVIEW_2026-10-22.md): pinned eqs/oneli source comparison corroborates SE18/L8C redriver wiring and AUX GPIO2/71. The WAS7227Q binding and powered SBU driver already exist in accepted d28598f; do not repeat their implementation or tests. PTN BUK identity policy remains accepted. No new native boot, UART-access or display solution was established.
 
 ## Remaining work and qualifications
 
@@ -36,6 +62,6 @@ Accepted legacy diagnostic integration **2b5acf108ae37040ac1e652e029bb37f5609e88
 
 Reduced development artifact **12153785196**, release **7.3.0-rc6-oneli-reduced1-g7f3865ee17c3**, is accepted for build/package scope. Image 36,436,480 bytes; 1,179 matching modules. It reuses kernel source 7f3865e and the accepted DTB. QEMU compatibility for this variant now passes with rootfs artifact 12180241062 and early/evidence artifact 12180445735; neither older release is replaced.
 
-Native diagnostic bundle **12338654148**, tested project **31d75a7**, final delivery **cddb2bf**, is accepted for offline structure. It contains our generated boot-v4 and vendor_boot-v4, not stock vendor_boot. Source/log/artifact metadata review is complete; no hardware execution or coordinator byte-level artifact rehash is claimed in this review. The selected experiment candidate is now the self-contained header-v2 image; split-v4 installation is not selected. No rebuild, repackage or lock-state investigation is assigned.
+Native diagnostic bundle **12338654148**, tested project **31d75a7**, final delivery **cddb2bf**, is accepted for offline structure. It contains our generated boot-v4 and vendor_boot-v4, not stock vendor_boot. Source/log/artifact metadata review is complete; no hardware execution or coordinator byte-level artifact rehash is claimed in this review. The selected experiment candidate is now the self-contained header-v2 image; split-v4 installation is not selected.
 
-Component-acquisition delivery **d6b2160** reviewed: static evidence accepted, runtime callback/source behavior still unresolved. Coordinator verified the ZIP and all four member hashes of artifact **12364725668**, inspected the recorded main-function coverage and selected instructions. Run **39638655285** remains FAILED due to a post-analysis assertion; the useful output is accepted without relabeling CI. V2 packaging subsequently passed run **39642219570**, tested **a9b5b0288341820e29772ae96f7f6805c4b2b9fe**, delivery **cc8caae0dd7c7f2bb030cd167e69f366aec876d4**. Coordinator independently verified artifact **12365726243**, six manifest entries and embedded Image/ramdisk/DTB bytes. Candidate SHA256 **5176f3d442fc7c307d80ac23c2e87659d6d5975a594a6ee8388331046f4a8e31**. Next is a separately authorized on-phone RAM trial with observation and stock return; all agents pause. No Motorola boot success is claimed. Stock vendor_boot and all handset partitions remain unchanged; split-v4 installation is not selected.
+Component-acquisition delivery **d6b2160** reviewed: static evidence accepted, runtime callback/source behavior still unresolved. Coordinator verified the ZIP and all four member hashes of artifact **12364725668**, inspected the recorded main-function coverage and selected instructions. Run **39638655285** remains FAILED due to a post-analysis assertion; the useful output is accepted without relabeling CI. V2 packaging subsequently passed run **39642219570**, tested **a9b5b0288341820e29772ae96f7f6805c4b2b9fe**, delivery **cc8caae0dd7c7f2bb030cd167e69f366aec876d4**. Coordinator independently verified artifact **12365726243**, six manifest entries and embedded Image/ramdisk/DTB bytes. October candidate SHA256 **5176f3d442fc7c307d80ac23c2e87659d6d5975a594a6ee8388331046f4a8e31**. No Motorola boot success is claimed. Stock vendor_boot and all handset partitions remain unchanged; split-v4 installation is not selected.
