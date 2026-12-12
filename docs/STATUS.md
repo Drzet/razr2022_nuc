@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 8 · Conditional single-tree support
+
+[Boot 963b8c20](https://github.com/Drzet/razr2022_nuc/commit/963b8c20048b72c4e2c0479b440a5a7cca71983c) accepted for partial static coverage. Coordinator verified [artifact 16621495091](https://github.com/Drzet/razr2022_nuc/actions/runs/48984678404/artifacts/16621495091) SHA-256 `52e299d499ef4eee47ed7f289c7ff72f22ff3aa1c24056a1f5f3dc297e001a2b`, CRC, seven manifest entries, four unchanged Round 6 files and key branch and loop instructions.
+
+The public Motorola v2 calculation lands at the supplied tree. With no valid DTBO table, a single raw FDT can be copied after ranked matching fails. A valid DTBO table instead selects a ranked path without that fallback. Which path ran remains unknown. The update loop can continue after an individual insertion error. [INFERRED] It supplies RAM banks, but exact node lookup and property writes are unresolved. The new extractor recovered zero property references. Passing CI alone cannot close those gaps. No demonstrated candidate defect or confirmed Linux execution.
+
 ## Round 7 · Device tree and RAM
 
 [Boot 8ee8e466](https://github.com/Drzet/razr2022_nuc/commit/8ee8e466dd97e93f42d1b4f6e1c83ddeabdb7164) accepted. Coordinator verified that the generic v2 image contains the 108326-byte producer DTB once at offset 37568512, with no qcom,msm-id or qcom,board-id and a zero size in /memory@a0000000/reg. This describes the offline input. The final tree passed to Linux remains unknown.
