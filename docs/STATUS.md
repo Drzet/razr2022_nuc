@@ -2,13 +2,19 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 6 · October evidence restored
+
+[Boot d5974e0b](https://github.com/Drzet/razr2022_nuc/commit/d5974e0bcad44c732622a1b026b328912ed6d38c) accepted. [Run 48982327444](https://github.com/Drzet/razr2022_nuc/actions/runs/48982327444) succeeded. [Artifact 16620660881](https://github.com/Drzet/razr2022_nuc/actions/runs/48982327444/artifacts/16620660881) expires 2027-03-12. Coordinator independently checked the separately saved github-actions-artifact-16620660881.zip, 447810 bytes, SHA-256 `b93d6e49794460d07dae71c26d14127dee961bd12ab1bc15ae3523a7c479927d`. CRC and five manifest entries passed. All four analysis files matched the October report hashes. New provenance is expected. No regeneration needed.
+
+In the public reference the load/auth return and length check precede a success-side response call, which precedes the separate Linux loading routine. [INFERRED] This likely corresponds to the observed OKAY, but the literal response and live handset path are unverified. Later failure remains possible before kernel entry. The reason for the return is unresolved. The next review focuses on DT selection and memory description.
+
 ## Round 5 · loader review
 
 [Boot 92f92e71](https://github.com/Drzet/razr2022_nuc/commit/92f92e713c75eef623c335811f925fb16d255311) accepted for the limits of existing evidence. The two OKAY responses cannot identify kernel entry. The current DTB needs loader memory fixups and lacks Qualcomm board/MSM IDs. No observed rejection establishes that either caused the return. The unchanged USB path does not locate the failure.
 
 An owner-operated stock Android SYSTEM_LAST_KMSG capture could provide positive evidence if timestamped and attributable to the diagnostic release. Absence is inconclusive. The delivered initramfs lacks the modular ramoops backend, the DTB lacks its node and PSTORE_CONSOLE is disabled.
 
-Coordinator confirmed empty artifact lists and direct HTTP 404 for artifacts 12356911086 and 12364725668. The October 15 inventory and loader-structure ZIPs are different outputs. Both job logs, reports, member hashes and the combined generator remain available. Recovery is scoped to one static job in the [queue](NEXT_TASKS.md).
+Coordinator confirmed empty artifact lists and direct HTTP 404 for artifacts 12356911086 and 12364725668. The October 15 inventory and loader-structure ZIPs are different outputs. Both job logs, reports, member hashes and the combined generator remain available. Recovery completed in Round 6.
 
 ## First RAM trial · 12 December 2026
 
