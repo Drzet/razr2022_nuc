@@ -39,7 +39,7 @@ jobs:
           "$RUNNER_TEMP/abl-tools/bin/pip" install --disable-pip-version-check \
             uefi_firmware==1.16 capstone==5.0.6 pefile==2024.8.26
           echo "$RUNNER_TEMP/abl-tools/bin" >> "$GITHUB_PATH"
-      - name: Trace Motorola fastboot download into image composition
+      - name: Trace Motorola fastboot composition and bounded DT selection/RAM update
         run: |
           set -euo pipefail
           test "$(git -C pinned-research rev-parse HEAD)" = \
@@ -67,6 +67,15 @@ jobs:
           print("COMPONENT_SOURCE_COVERAGE_CHECK_PASS",
                 graph["reported_function_instances"],
                 graph["reported_instruction_instances"])
+          dt=json.loads((out/"abl-dt-selection-ram-index.json").read_text())
+          assert dt["pe_sha256"]=="5e6db9577a35ec5a5e9c848e271e13048b9ba71a47311d64f0a29b78500eb3ca"
+          assert dt["roots"]==["0x67ef0","0x73820"]
+          assert dt["hardware_execution"] is False and dt["source_bytes_retained"] is False
+          assert len(dt["functions"])<=72 and dt["instruction_instances"]<=24000
+          assert dt["instruction_instances"]==sum(x["count"] for x in dt["functions"].values())
+          for seed in dt["roots"]:
+              assert dt["functions"][seed]["count"]>10 and dt["functions"][seed]["return_sites"]
+          print("DT_TRACE_COVERAGE_CHECK_PASS",len(dt["functions"]),dt["instruction_instances"])
           PY
       - name: Preserve generated evidence and manifest before comparison
         if: always()
