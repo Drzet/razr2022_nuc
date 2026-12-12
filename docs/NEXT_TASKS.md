@@ -1,5 +1,5 @@
-# Round 28 · Acer offline Test 7 packaging
+# Round 29 · Test 7 USB controller observation
 
-Owner-local only. Agents paused. Preserve Test 6 and the original three matched inputs. Use oneli-test7.pyz (SHA-256 50701ea619b2b86be5f3f518fec9d818aa067e80f7cbe89d55c8300b511ea34a) with the original oneli directory. Reuse Boot 5577916b and pinned AOSP unpacker with Test 5 template and Round 27 init. Output to fresh test7 directory. Return manifest and summary or first error. Keep images private.
+Owner only. One temporary fastboot boot of the Round 28 candidate after local SHA-256 check. Preserve installed vendor_boot and current slot. No flashing or partition changes. Agents paused.
 
-Coordinator to compare manifest with accepted pins and Test 6, including kernel, init, non-init records, layout, candidate hash and independent unpack. Stop before any hardware trial. No device commands or new builds.
+Capture continuous USB timestamps on the Acer from fastboot disconnect through Android enumeration. Return fastboot output and USB events. Stop after one attempt or any mismatch. Apply Round 27 windows and ambiguity criteria in STATUS. No diagnostic enumeration expected from this observer. No gadget work before review.

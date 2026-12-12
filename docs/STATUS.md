@@ -2,9 +2,15 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Check USB device controller registration before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 28 · Test 7 accepted for one temporary trial
+
+Base 06d9bcdc13764ca4a471a6d01c5d0010a728ff0b. Acer reported pack, verify, independent AOSP unpack and manifest comparison PASS. Coordinator reviewed supplied manifest SHA-256 c1a3cacd8e11a86f06f1321dc288896eb3a87c525620d9b037afea7fc7609668 against Test 6 and producer pins. Same inputs, tools and kernel section. Only init differs among 21 archive members, executable 0755, matching Round 27 artifact. Legacy LZ4 ramdisk 364626 bytes at 36507648, v4, zero signature and no trailing padding.
+
+Owner-local test7/oneli-v4.PRIVATE.UNSIGNED.img, 36876288 bytes, reported SHA-256 a0aa84aa631ca9e65ad14f23976df2553d4613fc4040f374a4019db464eed7ca. Recheck locally before boot. Handset result pending.
+
 ## Round 27 · Test 7 read-only UDC observer accepted offline
 
-Base b4be3a21b623ff679c06f101eec9d95e123ae3a7. Userspace 579c1b394a60f7170aef50d2d31a657a896e2195, handoff e7c0e3a5c38286ce78ad0a10d99415f6fc163b55. Coordinator checked [artifact 16640668758](https://github.com/Drzet/razr2022_nuc/actions/runs/49032328897/artifacts/16640668758) ZIP SHA-256 794eaeaeeb13f7080da2652c48aeebe11bc8dfd3a5b1af5b07896aa9c87f1eb3, tested revision, source hashes and static AArch64 init (597856 bytes, SHA-256 b0b32d426cde8304165b9598546886031cb11bb01c403cba8fff7b795d27b85e). Reran all 58 mock cases normally and with sanitizers. ARM64 QEMU log also reports 58 passes. Producer config includes SYSFS and USB_GADGET. Pinned packer with producer kernel, new init and synthetic archives passed pack, verify, independent unpack, manifest comparison and overwrite refusal. Private candidate pending.
+Base b4be3a21b623ff679c06f101eec9d95e123ae3a7. Userspace 579c1b394a60f7170aef50d2d31a657a896e2195, handoff e7c0e3a5c38286ce78ad0a10d99415f6fc163b55. Coordinator checked [artifact 16640668758](https://github.com/Drzet/razr2022_nuc/actions/runs/49032328897/artifacts/16640668758) ZIP SHA-256 794eaeaeeb13f7080da2652c48aeebe11bc8dfd3a5b1af5b07896aa9c87f1eb3, tested revision, source hashes and static AArch64 init (597856 bytes, SHA-256 b0b32d426cde8304165b9598546886031cb11bb01c403cba8fff7b795d27b85e). Reran all 58 mock cases normally and with sanitizers. ARM64 QEMU log also reports 58 passes. Producer config includes SYSFS and USB_GADGET. Pinned packer with producer kernel, new init and synthetic archives passed pack, verify, independent unpack, manifest comparison and overwrite refusal. See Round 28.
 
 Exact release gate, read-only verified sysfs, six samples at 0–5 s. Total deadlines 15 s indeterminate, 45 s verified empty throughout sampling, 75 s stable single controller, 105 s other release or uname failure. [INFERRED] Corresponding reconnect estimates 38/68/98/128 s ±5 s. Extra events, retry ambiguity, missed windows or no return are inconclusive. Registration alone cannot establish serial connectivity.
 
