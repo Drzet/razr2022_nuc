@@ -1,5 +1,55 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 18 — measured reference layout (2026-12-12)
+
+**PASS for the upstream build and relative layout. HOLD placement and deployment.** The loader-side reference is now measured. No matching temporary-v4 entry record or demonstrated read-only source of that record was found. There is also a material header difference from the Linux candidate.
+
+Coordinator [f625a37f857e43657e839f4e919c105a06e847c5](https://github.com/Drzet/razr2022_nuc/commit/f625a37f857e43657e839f4e919c105a06e847c5), BOOT parent [8bcc7960e6216ce8c8deb76babfdbd103752d8b4](https://github.com/Drzet/razr2022_nuc/commit/8bcc7960e6216ce8c8deb76babfdbd103752d8b4). Reviewed the four pinned coordination files, coordinator diff and branch handoff. Only this handoff, [checker](../../tests/boot-fit/qcom_layout.py) and [compact record](../../tests/boot-fit/qcom_layout.txt) changed. Local offline build only. No CI, modifications to upstream, embedding, firmware work, disassembly, kernel/phone image, distribution of binaries, execution on target or device action.
+
+### Provenance and verification
+
+Clean shallow [v2025.10 qcom_defconfig](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/configs/qcom_defconfig) checkout e50b1e8715011def8aff1588081a2649a2c6cd47. Debian 13 x86-64, cross GCC 14.2.0 (Debian 14.2.0-19), GNU binutils 2.44, Python 3.12.16. Missing cross and host tools extracted privately from Debian packages checked against the signed trixie index. First attempt stopped on missing xxd. Added xxd and resumed same ELF-only target to exit 0. No upstream worktree changes. Reproduction from parent of clean ub and project r18 with cross tools, native compiler, make, flex, bison, m4, xxd, bc and host development dependencies available:
+
+~~~sh
+export ARCH=arm CROSS_COMPILE=aarch64-linux-gnu- SOURCE_DATE_EPOCH=1759777989 LC_ALL=C TZ=UTC
+make -C ub O="$PWD/build" qcom_defconfig
+make -C ub O="$PWD/build" -j8 u-boot
+python3 r18/tests/boot-fit/qcom_layout.py ub build
+python3 r18/tests/boot-fit/qcom_layout.py ub build --negative-tests
+~~~
+
+Reference SHA-256 values (build paths can affect debug information and hashes)
+
+- .config `b0e43cc7b8ec03f3fabb12c75e7e6b9d85f737c2ac00330af10c4cd4168cf10b`
+- u-boot.map `0e9908b8a159cfde85729cbe86ae962300d5fce2bb52714754b7057ce73914b9`
+- ELF `3f5d80e26615dcf4c8314f94dd258e8bdfdc435d9133e9e9f5eb987b2ff6cb90`
+
+Text-only evidence delivered separately as oneli-round18-reference-evidence.zip (261651 bytes, SHA-256 `2166dec4372f8aae11a74a9e08b6d17b5c59fd089b7fc06675cee3514b7bf19e`). CRC and all 22 manifest digests verified. Contains full map, generated config, linker script, offsets, symbol/size, stack-frame and ELF layout reports, logs and tool hashes. No binary payload. The checker uses GNU nm and direct ELF data reads, cross-checks map symbols, generated config, startup constants, section sizes, actual ARM64 header and every main RELA destination. Repeat output matched the compact record byte-for-byte. Seven missing inputs rejected individually plus mismatched BSS map symbol, duplicate relocation symbol, GD alignment mismatch, config divergence and corrupted header magic. Independent readelf/size checks distinguish 4755 main relative records from 18 EFI runtime records.
+
+### Correction and measured ranges
+
+Default control tree **qcom/sdm845-db845c** (DragonBoard 845c), OF_SEPARATE and OF_BOARD enabled. No oneli tree or appended DTB in this ELF. Round 17 described the [header formula](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/arch/arm/cpu/armv8/linux-kernel-image-header-vars.h#L49-L83) without measuring its result. [PIE TEXT_BASE default](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/Kconfig#L657-L660) is zero and the [Snapdragon subtraction base](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/arch/arm/mach-snapdragon/Kconfig#L29-L30) is 0x80000000. Both the actual header and the map halves yield **text_offset 0xffffffff80000000**, image_size 0x285d60 (2,645,344 bytes), flags 0xa. The text offset is a 64-bit bit pattern, not an observed physical address. The [retained Motorola analysis](https://github.com/Drzet/razr2022_nuc/blob/5a8d6ab606c825dbe776db43955c44214f7c64e3/docs/oneli_mbm_kernel_load_address_contract_2026-10-15.md) adds the offset on the uncompressed nonzero-size UEFI path. **Do not carry over Linux's zero-offset placement.** [INFERRED] A 64-bit wrapping addition here would subtract 2 GiB modulo 2^64. No evidence that this case is accepted, placed or reached. Upstream's [compressed Android example](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/doc/board/qualcomm/board.rst#L83-L124) does not validate this raw path.
+
+Use half-open offsets from source entry S and independently chosen relocation base D. ELF link entry 0 is not a physical assumption.
+
+| Region | Relative range | Meaning |
+| --- | --- | --- |
+| Source load | S+[0,0x121b28) | 1,186,600 bytes at ELF file offset 0x10000. Whole ELF 9,918,504 bytes includes non-load data. |
+| Saved x0 | S+[0xfc458,0xfc460) | First reg0 store in the linked image. Pointer only. |
+| Monitor copy | S+[0,0x105d60) → D+[0,0x105d60) | 1,072,480 bytes, exact 16-byte stride. No last-block overrun in this build. |
+| Main relocation records | S+[0x105d60,0x121b28) | 114,120 bytes read through fixups. 4755 × 24. Record target offsets from 0x1060 through 0x105d38. |
+| BSS clear | D+[0x105d60,0x10e1e0) | 33,920 bytes, 8-byte stride. Same starting offset as source RELA, different lifetime. Destination monitor including BSS 1,106,400 bytes. |
+| Early GD | S+[0x283bc0,0x283d60) | Generated GD 416 bytes, already 16-byte aligned. |
+| Early malloc | S+[0x283d60,0x285d60) | 8,192 bytes. Initial SP S+0x285d60, then S+0x283bc0 descending, assuming required page alignment. |
+
+[Startup](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/arch/arm/lib/crt0_64.S#L70-L98), [reserve](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/common/init/board_init.c#L81-L174), [copy](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/arch/arm/lib/relocate_64.S#L24-L78) and [overlay](https://github.com/u-boot/u-boot/blob/e50b1e8715011def8aff1588081a2649a2c6cd47/arch/arm/cpu/armv8/u-boot.lds#L140-L166) explain these offsets. The 1,450,136 bytes between _end and GD are shared headroom for any separate tree, stack and temporary use. Individual compiler frame sizes are not a worst-case stack measurement. The 16 MiB CONFIG_STACK_SIZE used for later LMB protection is not this early headroom. Preprocessing board_f.c with its generated compile flags resolved TOTAL_MALLOC_LEN to 0x10000000 + 0x1f000 = 0x1001f000 bytes, including environment allowance. Heap initialization clears the reserved region before LMB protection. Actual S, D, top-down reserves, FDT storage, early stack low-water, address mappings, live exclusions and full source lifetimes remain runtime-dependent. A port, changed control DT, link flags, toolchain, diagnostic hooks or packaging can alter offsets, storage, header or lifetime. Remeasure the actual candidate and its delivered representation.
+
+### Entry evidence and decision
+
+- [Status and physical observations](https://github.com/Drzet/razr2022_nuc/blob/f625a37f857e43657e839f4e919c105a06e847c5/docs/STATUS.md) cover a v2 transfer and stock identifiers. Fastboot acknowledgements, reported variables and USB path do not capture the final v4 branch registers or chosen data. [Stock ADB record](../oneli_stock_android14_adb_hardware_capture_2026-10-11.md#6-device-tree-availability-and-selinux-constraints) did not establish general tree property access. Even a readable stock FDT describes another boot. The December stock indices do not close this gap.
+- [Retained output review](../oneli_native_loader_output_decision_2026-10-12.md) and Round 5 below establish no readable, attempt-specific firmware log of those fields. A previous-kernel log could identify later execution, not reconstruct an arbitrary entry snapshot. No demonstrated UART-independent read-only interface supplies both bounds before writes. The linked save_prev_bl_data still runs late and exports only start. No new capture requested.
+- **Decision point:** require a matching loader-side record at the final ordinary v4 branch before payload writes, or leave this delivery route on hold. Minimum evidence is attempt and payload identity, actual entry and x0, validated FDT extent and relevant contents including bank and exclusion data, both chosen values with widths/end convention, independently readable complete outer extent and evidence of intact generic bytes. Then compare live intervals with the matching build's first writes, stack and relocation destinations. If no such prior-stage record exists, further generic layout or locator tests cannot establish safe placement. Stop at this reference measurement.
+
 ## BOOT Round 17 — entry data and lifetime before allocation (2026-12-12)
 
 **HOLD a placement-representative host run.** The earliest unresolved dependency is the ordinary temporary v4 ARM64 handoff itself. There is no verified entry snapshot or equivalent contract establishing an accessible external FDT, both outer bounds and the live memory occupied by the loader and inputs before its first writes. A larger synthetic scan could measure lookup cost but could not decide survival. No evidence that an overwrite occurred on the handset. No U-Boot trial is recorded.
