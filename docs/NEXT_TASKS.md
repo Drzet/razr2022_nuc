@@ -1,13 +1,16 @@
-# Round 21 · Can Linux consume the diagnostic board description directly? · 12 December 2026
+# Round 22 · Host test for a single early device tree · 12 December 2026
 
-**Boot only — active. USB and other agents paused.** Read [rules](../AGENTS.md), [workflow](WORKFLOW.md) and [status](STATUS.md) at the same main SHA. Verify razr/boot at [3c9acf3c](https://github.com/Drzet/razr2022_nuc/blob/3c9acf3c52f3b805d0f6c8c23db4bd93dbf792a4/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Read [USB Round 20](https://github.com/Drzet/razr2022_nuc/blob/b339e24e0a15c9a0ddb01d1312f0b717ac4d67ba/docs/handoffs/2026-10-13-usb-tenth-round.md).
+**Boot only — active.** Read [rules](../AGENTS.md), [workflow](WORKFLOW.md) and [status](STATUS.md) at the same main SHA. Verify razr/boot at [7f3fd585](https://github.com/Drzet/razr2022_nuc/blob/7f3fd5854422744943eeca322ca42789b51f0457/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Other agents paused.
 
-## One decision before further prototyping
+## Agreed interface and scope
 
-Assess one direct ARM64 Linux design for a temporary v4 download. Can Linux itself use the reviewed diagnostic DTB linked into its own Image while taking mandatory runtime data from the firmware-supplied FDT? This requires an actual early consumer. Simply appending bytes, retrying stock USB aliases and the separate U-Boot route are already covered.
+Implement one offline proof under tests/ on the project branch. Reuse pinned libfdt routines and existing host fixtures where suitable. No kernel changes. Inputs are a read-only diagnostic template, a bounded synthetic firmware FDT and caller-owned, disjoint, aligned output/scratch buffers with explicit capacities. Use synthetic data for runtime values. Verify the actual ADSP and SPI reference collision against producer 16613391660 and the retained six-tree export at c0a2ae91156f14d9000c9a159cd3178fd31fbb0b. Do not treat either as a live handoff.
 
-1. Check pinned Drzet/linux 8358090d0078139dcb5ac47d66a441232abd3822 and maintained ARM64 mobile implementations for existing embedded-tree selection and runtime fixups. Identify exact source, revision, licensing, activation and limitations. Distinguish ARM32, EFI-only and non-ARM64 precedents. If none fits, report the smallest missing capability without implementing it.
-2. Trace the first FDT consumers including early mapping, chosen/command line, entropy, CPU features, memory, reservations and initrd. Can these consumers see consistent data before any conflicting allocation or probe? Identify firmware data that must be preserved or reconciled, including dynamic or overlapping reservations and local references. Use the Round 19 archived six-tree metadata and producer 16613391660. Do not treat either as the live final tree.
-3. Give a source-linked go/no-go for one offline validation. Name the earliest blocking dependency or a concrete test with a positive case and a falsifying case. Keep the separate compression, PID1 provenance and storage-isolation issues open. Do not claim a successful boot from structural compatibility.
+Return one checked result shared by both simulated consumers or an explicit error with no published output. No heap allocation in the adapter. Keep the fixture schema narrow and reject unsupported inputs. This is a feasibility test, not a production merger.
 
-Commit the canonical handoff only. Report SHA and recommendation. No source modifications outside that handoff, firmware retrieval, disassembly, CI, builds, packaging, device commands or handset trial.
+1. Exercise two disjoint RAM banks, usable limits, valid initrd bounds, static and no-map exclusions and a dynamic pool with constrained placement. Demonstrate how header exclusions are protected before dynamic allocation given the pinned Linux order. Reject a pool restricted to excluded space before allocation. Include an independent check of actual output ranges. Identify any simulated allocator behaviour.
+2. Keep diagnostic devices, aliases and local references. Resolve the ADSP target by verified identity and reject a stale numeric reference. Show consistent bootargs in both views and single consumption of a synthetic seed without exposing it in logs. Specify ownership of writable inputs and any remaining original seed copy.
+3. Include malformed bounds, overlaps, insufficient workspace and wrong-reference controls. Report output and scratch sizes, tests and limits. Keep early ARM64 mapping, lifetime, real entropy and final firmware data explicitly unverified.
+4. Run normal and ASan/UBSan tests locally, record pinned dependencies, exact commands and results in the canonical handoff, commit and report SHA and recommendation. Stop at the first unsupported requirement if the interface needs redesign.
+
+No CI, new firmware retrieval, disassembly, kernel/board edits, boot images, device operations or handset trial.

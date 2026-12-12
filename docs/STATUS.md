@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 21 · An embedded tree needs an early consumer
+
+[Boot 7f3fd585](https://github.com/Drzet/razr2022_nuc/commit/7f3fd5854422744943eeca322ca42789b51f0457) accepted for source review. No existing selector was demonstrated for direct ARM64 entry that combines the diagnostic board description with the firmware runtime data. The coordinator checked the pinned Linux early chosen lookup, saved FDT pointer and reservation order. Dynamic pools are allocated before header reservations are processed. A late tree swap cannot reconcile earlier decisions.
+
+The coordinator verified that stock base 0 phandle 0x96 identifies ADSP memory at 0x85700000. The diagnostic DTB uses 0xb4 for that region and 0x96 for an SPI pin state. References must resolve within their own tree. Round 22 tests a limited host-only interface. Real handoff, safe workspace, ramdisk composition, PID1 provenance, storage isolation and USB output remain open. No target work selected.
+
 ## Round 20 · Unchanged stock-tree USB route closed
 
 [USB b339e24e](https://github.com/Drzet/razr2022_nuc/commit/b339e24e0a15c9a0ddb01d1312f0b717ac4d67ba) accepted. Coordinator ran the committed Node syntax check and both full CLI modes. Stock output SHA-256 09c4bf85aa1511d3cfc1cc958cd14a1fe3b081f20eb7fb4b11ee0e8a258c49c1 and producer output ab2c844a5c4e525ba0dc194e7e466cb8a88cdcfad852cf157cb18f28352ffa89 match the handoff. Three controls passed per mode.
