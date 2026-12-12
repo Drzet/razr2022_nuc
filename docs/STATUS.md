@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 9 · Conditional device-tree mismatch
+
+[Boot ea82dc77](https://github.com/Drzet/razr2022_nuc/commit/ea82dc775aafe89f3198f658fa20126e13c04af4) accepted for reference behaviour. The first job failed before acquisition on analyzer syntax. [Corrected run](https://github.com/Drzet/razr2022_nuc/actions/runs/48987089370) succeeded. Coordinator verified [artifact 16622505267](https://github.com/Drzet/razr2022_nuc/actions/runs/48987089370/artifacts/16622505267) SHA-256 `49b39e47379f84286075988c990dac0c6e280c85133464f7f95574b08dbdfd21`, CRC, all nine manifest entries, six unchanged Round 8 analysis files and relevant property names. The producer DTB lacks qcom,msm-id.
+
+The reference requests a named dtbo even with zero recovery DTBO fields on the ordinary temporary path. A valid table selects ranked matching and the supplied tree fails the required SoC match. The single-tree fallback remains possible without a valid table. The handset branch is unknown. A matching ID alone does not establish compatibility with stock overlays. Memory node naming and cell widths are compatible in the reference. Final RAM contents remain unobserved. Preserve the trial image.
+
 ## Round 8 · Conditional single-tree support
 
 [Boot 963b8c20](https://github.com/Drzet/razr2022_nuc/commit/963b8c20048b72c4e2c0479b440a5a7cca71983c) accepted for partial static coverage. Coordinator verified [artifact 16621495091](https://github.com/Drzet/razr2022_nuc/actions/runs/48984678404/artifacts/16621495091) SHA-256 `52e299d499ef4eee47ed7f289c7ff72f22ff3aa1c24056a1f5f3dc297e001a2b`, CRC, seven manifest entries, four unchanged Round 6 files and key branch and loop instructions.
