@@ -1,0 +1,226 @@
+name: Oneli USB2 diagnostic producer
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-usb2diag.yml'
+      - '.github/scripts/check-oneli-usb2diag.py'
+permissions:
+  contents: read
+concurrency:
+  group: boot-usb2diag-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  producer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      RUSTUP_TOOLCHAIN: 1.99.0-x86_64-unknown-linux-gnu
+      LOCALVERSION: -oneli-usb2diag1
+      KERNEL_PIN: b9655f51ab790299f205bbf966cd5a51714ee580
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Initialise evidence and host checks
+        run: |
+          mkdir -p evidence release
+          printf 'workflow=%s\nrunner=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}" > evidence/run.txt
+          bash -n .github/scripts/oneli-boot-preflight.sh
+          bash .github/scripts/oneli-boot-preflight.sh --self-test
+          python3 -m py_compile .github/scripts/check-oneli-usb2diag.py
+          python3 .github/scripts/check-oneli-usb2diag.py --self-test
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce
+          path: kernel-src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: cc8caae0dd7c7f2bb030cd167e69f366aec876d4
+          path: pinned-boot
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c1b8f0aafde4133553308316dcc38f9620308873
+          path: pinned-userspace
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 30ca68eb49d4347395672aaca555d87c1a713af4
+          path: next-userspace
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: pinned-aosp
+          persist-credentials: false
+      - name: Verify all pinned source inputs and BusyBox
+        run: |
+          set -euo pipefail
+          for item in kernel-src:7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce pinned-boot:cc8caae0dd7c7f2bb030cd167e69f366aec876d4 pinned-userspace:c1b8f0aafde4133553308316dcc38f9620308873 next-userspace:30ca68eb49d4347395672aaca555d87c1a713af4 pinned-aosp:7209a7164f1772db43f92928012c86a00f6202ff; do
+            actual=$(git -C "${item%%:*}" rev-parse HEAD)
+            printf '%s %s\n' "${item%%:*}" "$actual" | tee -a evidence/source-identity.txt
+            test "$actual" = "${item#*:}"
+          done
+          python3 -m py_compile pinned-boot/scripts/package_oneli_native_v2_ram_diag.py pinned-boot/scripts/package_oneli_reduced_native_diag.py pinned-boot/scripts/check-oneli-reduced-config.py pinned-userspace/scripts/consume-reduced-radio.py pinned-userspace/scripts/package-radio-development.py next-userspace/scripts/stage-oneli-usb-acm.py next-userspace/tests/userspace/test_usb_acm.py pinned-aosp/mkbootimg.py pinned-aosp/unpack_bootimg.py
+          (cd pinned-boot; python3 scripts/package_oneli_native_v2_ram_diag.py --help) > evidence/packer-help.txt
+          sh -n next-userspace/scripts/oneli-usb-acm.sh
+          sha256sum next-userspace/scripts/oneli-usb-acm.sh next-userspace/scripts/stage-oneli-usb-acm.py next-userspace/tests/userspace/test_usb_acm.py > evidence/next-userspace-sha256.txt
+          curl -fLsS --retry 2 'https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_arm64.deb' -o busybox.deb
+          sha256sum busybox.deb | tee evidence/busybox.sha256
+          printf '%s  %s\n' c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c busybox.deb | sha256sum -c -
+          dpkg-deb -x busybox.deb busybox-root
+          readelf -h -l busybox-root/usr/bin/busybox > evidence/busybox-elf.txt
+          grep -F AArch64 evidence/busybox-elf.txt
+          if grep -q INTERP evidence/busybox-elf.txt; then exit 1; fi
+          curl -fLsS --retry 2 https://static.rust-lang.org/dist/channel-rust-1.99.0.toml -o evidence/rust-channel.toml
+          curl -fLsS --retry 2 https://static.rust-lang.org/dist/channel-rust-1.99.0.toml.sha256 -o evidence/rust-channel.toml.sha256
+          printf '%s  %s\n' "$(awk 'NR==1 {print $1}' evidence/rust-channel.toml.sha256)" evidence/rust-channel.toml | sha256sum -c -
+      - name: Reproduce accepted December baseline and package digests
+        run: |
+          set -euo pipefail
+          bash .github/scripts/oneli-boot-preflight.sh diagnostic
+          printf '%s  %s\n' b4c8afae1dbed6c626b0ad4e687744cde098e0c5a25355dab4b697875f7e1b63 evidence/diagnostic/broad.config 4a4faf9c58b0a4e79ed96d63e9ded892fe6e48ec1c2a475a013cb7ef0516d227 evidence/diagnostic/reduced.config 3fd7ff0a5e4f107032924fdbb92d28e42b191b1fd1557a3d0507ad80033cd87b evidence/diagnostic/package-sha256.txt | sha256sum -c -
+          grep -Fx 'commit-hash: b940084d7eb6a299eb4bfeb8e34901bc051e7ac4' evidence/diagnostic/rustc.txt
+          rm -rf out-diagnostic
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: b9655f51ab790299f205bbf966cd5a51714ee580
+          path: kernel-src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          path: project-audit
+          persist-credentials: false
+      - name: Resolve USB transport configuration and validate bindings
+        run: |
+          set -euo pipefail
+          test "$(git -C kernel-src rev-parse HEAD)" = "$KERNEL_PIN"
+          test "$(git -C project-audit rev-parse HEAD)" = c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          out="$PWD/out-usb2diag"
+          mkdir -p "$out"
+          cp evidence/diagnostic/reduced.config "$out/.config"
+          (cd kernel-src; scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" arch/arm64/configs/razr-oneli-usb2diag.config) 2>&1 | tee evidence/candidate-merge.log
+          cp "$out/.config" evidence/candidate-merged.config
+          make -C kernel-src O="$out" olddefconfig 2>&1 | tee evidence/candidate-olddefconfig.log
+          cp "$out/.config" release/kernel.config
+          sha256sum release/kernel.config | tee evidence/candidate-config.sha256
+          make -C kernel-src O="$out" olddefconfig 2>&1 | tee evidence/candidate-repeat.log
+          cmp "$out/.config" release/kernel.config
+          make -s -C kernel-src O="$out" kernelrelease | tee release/kernel.release
+          grep -Fx '7.3.0-rc6-oneli-usb2diag1-gb9655f51ab79' release/kernel.release
+          sudo apt-get -o "Dir::Etc::sourcelist=$PWD/evidence/diagnostic/ubuntu.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$RUNNER_TEMP/oneli-lists-diagnostic" -y --no-install-recommends install device-tree-compiler python3-venv python3-dev libyaml-dev
+          python3 -m venv "$RUNNER_TEMP/oneli-dt-venv"
+          "$RUNNER_TEMP/oneli-dt-venv/bin/pip" install 'dtschema==2026.9'
+          export PATH="$RUNNER_TEMP/oneli-dt-venv/bin:$PATH"
+          pip freeze > evidence/schema-toolchain.txt
+          dpkg-query -W >> evidence/installed-packages.txt
+          dtc --version >> evidence/schema-toolchain.txt
+          bindings=kernel-src/Documentation/devicetree/bindings
+          dt-doc-validate -u "$bindings" "$bindings/phy/nxp,ptn3222.yaml" "$bindings/phy/qcom,snps-eusb2-phy.yaml" "$bindings/usb/qcom,snps-dwc3.yaml" "$bindings/regulator/qcom,rpmh-regulator.yaml" 2>&1 | tee evidence/binding-doc.log
+          test ! -s evidence/binding-doc.log
+          make -C kernel-src O="$out" -j4 CHECK_DTBS=y qcom/sm8475-motorola-oneli.dtb 2>&1 | tee evidence/dtb-build.log
+          cp "$out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb" release/
+          dt-validate -m -u "$bindings" -p "$out/Documentation/devicetree/bindings/processed-schema.json" release/sm8475-motorola-oneli.dtb 2>&1 | tee evidence/schema-instance.log
+          test ! -s evidence/schema-instance.log
+          dtc -I dtb -O dts -s -o evidence/resolved.dts release/sm8475-motorola-oneli.dtb 2> evidence/decompile.log
+          python3 .github/scripts/check-oneli-usb2diag.py evidence/diagnostic/reduced.config release/kernel.config release/sm8475-motorola-oneli.dtb kernel-src evidence project-audit/tests/scripts/check-oneli-dtb.py 2>&1 | tee evidence/graph-check.log
+          cmp "$out/.config" release/kernel.config
+          sha256sum release/kernel.config release/sm8475-motorola-oneli.dtb release/kernel.release > evidence/gated-inputs.sha256
+          echo USB2_CHEAP_GATES_PASS > evidence/gates.marker
+      - name: One ARM64 Image and modules build with ordinary MODPOST
+        run: |
+          set -euo pipefail
+          test -s evidence/gates.marker
+          sha256sum -c evidence/gated-inputs.sha256
+          out="$PWD/out-usb2diag"
+          cmp "$out/.config" release/kernel.config
+          /usr/bin/time -f 'elapsed_seconds=%e\nmax_rss_kb=%M' -o evidence/compile-resource.txt make -C kernel-src O="$out" -j4 Image modules 2>&1 | tee evidence/compile.log
+          for file in Module.symvers System.map modules.order arch/arm64/boot/Image; do test -s "$out/$file"; cp "$out/$file" release/; done
+          cmp "$out/.config" release/kernel.config
+          test "$(make -s -C kernel-src O="$out" kernelrelease)" = "$(cat release/kernel.release)"
+          for sym in devm_regulator_bulk_get pci_pwrctrl_create_devices devm_pwrseq_get; do
+            awk -F '\t' -v name="$sym" '$2 == name && $3 == "vmlinux" && $4 == "EXPORT_SYMBOL_GPL" {found=1} END {exit !found}' release/Module.symvers
+          done
+          test -s "$out/vmlinux"
+          file "$out/vmlinux" release/Image | tee evidence/image-files.txt
+          echo IMAGE_MODULES_MODPOST_PASS > evidence/compiled.marker
+      - name: Install matching modules and verify all ELF, vermagic and load order
+        run: |
+          set -euo pipefail
+          out="$PWD/out-usb2diag"
+          make -C kernel-src O="$out" -j4 INSTALL_MOD_PATH="$PWD/installed" INSTALL_MOD_STRIP=1 modules_install 2>&1 | tee evidence/modules-install.log
+          rel=$(cat release/kernel.release)
+          test -s "installed/lib/modules/$rel/modules.dep"
+          test -s "installed/lib/modules/$rel/modules.alias"
+          (cd installed; find lib/modules -type f -name '*.ko' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > release/module-sha256.txt
+          for mod in pci-pwrctrl-pwrseq ath11k_pci hci_uart usb_f_acm; do
+            modprobe --dirname installed --set-version "$rel" --show-depends "$mod" | tee "evidence/$mod-load-order.txt"
+          done
+          python3 - <<'PY'
+          import hashlib, importlib.util, json, subprocess
+          from pathlib import Path
+          rel = Path('release/kernel.release').read_text().strip()
+          root = Path('installed/lib/modules')
+          assert {p.name for p in root.iterdir()} == {rel}
+          target = root / rel
+          files = sorted(target.rglob('*.ko'))
+          manifest = dict((p, h) for h, p in (l.split('  ', 1) for l in Path('release/module-sha256.txt').read_text().splitlines()))
+          assert files and set(manifest) == {str(p.relative_to('installed')) for p in files}
+          abi = set()
+          with Path('evidence/module-vermagic.txt').open('w') as log:
+              for p in files:
+                  data = p.read_bytes()
+                  assert data[:6] == b'\x7fELF\x02\x01' and int.from_bytes(data[18:20], 'little') == 183, p
+                  assert hashlib.sha256(data).hexdigest() == manifest[str(p.relative_to('installed'))], p
+                  magic = subprocess.check_output(['modinfo', '-F', 'vermagic', str(p)], text=True).strip()
+                  assert magic.split()[0] == rel and 'aarch64' in magic.split(), p
+                  abi.add(magic)
+                  print(p.relative_to(target), magic, file=log)
+          assert len(abi) == 1, abi
+          spec = importlib.util.spec_from_file_location('acm', 'next-userspace/scripts/stage-oneli-usb-acm.py')
+          acm = importlib.util.module_from_spec(spec); spec.loader.exec_module(acm)
+          order = acm.closure(Path('release/kernel.config').read_text(), target)
+          assert [Path(p).name for p in order] == ['libcomposite.ko', 'u_serial.ko', 'usb_f_acm.ko'], order
+          pci = [p for p in files if p.name == 'pci-pwrctrl-pwrseq.ko']; assert len(pci) == 1
+          deps = dict(l.split(':', 1) for l in (target / 'modules.dep').read_text().splitlines())
+          assert not deps[str(pci[0].relative_to(target))].strip(), 'PCI early module gained dependency'
+          assert set(deps) == {str(p.relative_to(target)) for p in files}
+          Path('evidence/module-abi.json').write_text(json.dumps(dict(release=rel, count=len(files), vermagic=list(abi), acm_order=order, pci=str(pci[0].relative_to(target))), indent=2)+'\n')
+          PY
+          tar -I 'zstd -T0 -7' -cf release/radio-modules.tar.zst -C installed lib/modules
+          test -s release/radio-modules.tar.zst
+          printf '%s\n' "kernel_source=$KERNEL_PIN" "project_workflow=$GITHUB_SHA" "kernel_release=$rel" "LOCALVERSION=$LOCALVERSION" "reduced_config_sha256=$(sha256sum release/kernel.config | cut -d' ' -f1)" "dtb_sha256=$(sha256sum release/sm8475-motorola-oneli.dtb | cut -d' ' -f1)" 'scope=USB2 producer build only; no native boot or USB enumeration' 'toolchain_snapshot=20261211T214512Z' 'historical_accepted_radio_release_unchanged=true' > release/source-identity.txt
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+          echo USB2_PRODUCER_PASS > evidence/result.txt
+      - name: Preserve partial config and compiled outputs even on failure
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p evidence/partial release
+          out="$PWD/out-usb2diag"
+          for file in .config Module.symvers System.map modules.order arch/arm64/boot/Image arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; do
+            if test -f "$out/$file"; then cp "$out/$file" "evidence/partial/$(basename "$file")"; fi
+          done
+          if test ! -s release/radio-modules.tar.zst && test -d "$out"; then
+            (cd "$out"; find . -type f -name '*.ko' -print0 | tar --null -T - -I 'zstd -T0 -3' -cf "$GITHUB_WORKSPACE/evidence/partial/compiled-modules.tar.zst") || true
+          fi
+          (cd evidence/partial; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > SHA256SUMS)
+      - name: Upload producer and all diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-usb2diag-producer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release/
+            evidence/
+            !evidence/**/*.deb
+          retention-days: 90
+          if-no-files-found: error
