@@ -1,6 +1,46 @@
 # Oneli project status · 12 December 2026
 
-The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. First identify the running kernel, then establish bidirectional USB serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+
+## Hardware results · 12 December 2026
+
+Owner-reported on physical oneli XT2251-1, firmware U2SLS34.1-42-14-11, active slot A. Acer Aspire running Linux Mint, USB cable, ADB and fastboot. No partition modification reported. SYSTEM_LAST_KMSG had no retained entries. Continuous host USB monitoring worked. Times below are the owner's host clock, measured from fastboot disconnect to Android USB enumeration. They include reboot and re-enumeration time.
+
+| Test | Temporary input | Disconnect | Android USB | Interval |
+| --- | --- | --- | --- | ---: |
+| 3 | Original stock v4, Android started | 19:21:16 | 19:21:23 | 7 s |
+| 4A | Stock kernel, 30 s PID 1 | 20:18:09 | 20:19:02 | 53 s |
+| 4B | Stock kernel, 10 s PID 1 | 20:31:07 | 20:31:40 | 33 s |
+| 5 | Mainline candidate, 10 s PID 1 | 20:35:53 | 20:36:26 | 33 s |
+
+The coordinator recalculated all four intervals. Changing only the stock diagnostic delay by 20 s shifted the observed interval by 20 s. This supports execution of the custom PID 1 on stock. [INFERRED] Test 5 strongly supports mainline reaching PID 1. Its one 33 s interval cannot identify the running kernel independently. No repeat of this unconditional timing test. Android re-enumeration does not establish a diagnostic USB gadget. The Round 20 stock-tree driver mismatch remains relevant to USB. The delivered device tree and cause of the earlier v2 return to fastboot remain unknown. Several inputs changed between v2 and v4.
+
+### Preserve this configuration
+
+- Matching stock v4 boot header (1584 bytes), 4096-byte alignment, stock kernel 46,854,172 bytes, generic ramdisk 1,380,093 bytes at offset 46,862,336, original signature 4096 bytes. Original boot image 100,663,296 bytes.
+- Installed stock vendor_boot v4 unchanged. One PLATFORM fragment, 13,335,589 vendor ramdisk bytes, 958,962 DTB bytes, 85 bootconfig bytes. Owner reports module lists and no competing root /init in the vendor ramdisk.
+- Owner retained stock generic directory layout, replaced /init with static ARM64 PID 1, used newc and legacy LZ4, updated component sizes, set boot signature size to zero and omitted old signature and AVB footer. No appended diagnostic DTB. No replacement vendor image, slot change or flashing.
+- PID 1 loops on remaining sleep, checks getpid() == 1, requests RB_AUTOBOOT and pauses if it returns. Reported QEMU userspace timings were 30.080 s and 10.076 s. These do not identify a guest kernel.
+- Test 5 used the uncompressed 36,502,016-byte Image from Round 4. Owner reports a 36,810,752-byte output. [INFERRED] The v4 aligned ramdisk offset is 36,507,648, leaving 303,104 bytes including padding. Determine the actual unpadded length from the header.
+
+### Evidence identities
+
+Owner-local SHA-256 values below. The two stock digests match the [October reference record](https://github.com/Drzet/razr2022_nuc/blob/3c9acf3c52f3b805d0f6c8c23db4bd93dbf792a4/docs/oneli_boot_v4_reference_layout_2026-10-11.md). The private v2 digest matches the Round 4 record. The coordinator did not inspect the owner's local v4 files or raw event logs.
+
+| Owner file | SHA-256 |
+| --- | --- |
+| boot.img | `287b3b5e3c61dec6a40f2b9203942b57533df206b0ed2ef16ecdb6bbe01e305d` |
+| vendor_boot.img | `1c27e22565f6f50919812bfcb5254cea2f3b629d98f5c26a7b54f5ece452036e` |
+| oneli-usb2diag1.PRIVATE.RAM-TRIAL.UNSIGNED.img | `571f1bc9b40f6a2901e7d00a6e970f6f909ca74384b25e212fbec3a3ab416500` |
+| stock-diag30.img | `55f32f1b9866107ee937446a004c4586ac9312d0614af977395539589453ea1a` |
+| Stock diagnostic 10 s | Digest not supplied |
+| mainline-diag10.img | `2f8c5ceeeff440c99303a5139356895043f959729d3b87a0194de7a4c0091009` |
+
+Coordinator independently rehashed [producer 16613391660](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302/artifacts/16613391660) release/Image, SHA-256 `d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297`, and read release `7.3.0-rc6-oneli-usb2diag1-g8358090d0078`. Owner-reported stock release `5.10.233-android12-9-00008-gf5ac1bdc50ed-ab13743812`. Compare the local packaged kernel separately before future use.
+
+## Decision · diagnostic controls supersede Round 22
+
+[Round 22 adapter assignment](https://github.com/Drzet/razr2022_nuc/blob/99fa3f9b7bc05fbe5b73524e97556dc00c3d5ea3/docs/NEXT_TASKS.md) is archived by revision and suspended. Hold U-Boot, embedded trees, hardware rewrites and the v2 route. Earlier sections below are historical. The immediate experiment changes only the diagnostic PID 1 behaviour on the preserved mainline v4 baseline.
 
 ## Round 21 · An embedded tree needs an early consumer
 
@@ -40,7 +80,7 @@ A comparable placement replay needs a measured loader layout and a matching temp
 
 The reader found a unique pinned 1301-byte inline FIT without a supplied offset in three synthetic layouts. It still required a validated tree, independently accessible mapping, 64-bit bounds, immutable data and expected length and digest. Its 16 KiB test limit cannot accommodate our real kernel. No evidence yet that the phone supplies and preserves the needed range. Early relocation and actual payload placement remain open.
 
-## Round 14 · Host memory reservation test passed
+## Round 15 · Host memory reservation test passed
 
 [Boot 89f6f6b5](https://github.com/Drzet/razr2022_nuc/commit/89f6f6b54c9d0cea0073a6c48d2038f7e79556f3) accepted for the synthetic host case only. Coordinator reproduced the unchanged baseline and adapted probe with pinned U-Boot v2025.10, normally and under ASan/UBSan with leak detection disabled. All four exited 0, each pair byte-identical. Baseline stdout matched Round 14 and adapted SHA-256 was a91664c8eec2cc6cef4ce49705d6d6db776d94805823de1c41a79f61131adfb4.
 
