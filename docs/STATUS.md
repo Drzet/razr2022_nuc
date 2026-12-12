@@ -2,6 +2,12 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. First identify the running kernel, then establish bidirectional USB serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 25 · Test 6 accepted for one owner-run temporary trial
+
+Base d6fc3b020ec5087d102f3fc518436b9864b27aa4. Acer reported pack, verify, independent AOSP unpack and manifest comparison PASS. Coordinator reviewed the supplied manifest (SHA-256 1ba798931e3b251240bb6c92b6c8bba04c184181951477de7c18820b12d61c0d), without access to the private image. All three input pins, four scripts and AOSP unpacker match. Test 5 kernel section unchanged. Only init differs among 21 archive members, executable 0755, matching Round 23 artifact. Legacy LZ4 ramdisk 357317 bytes at 36507648, v4, zero signature and no trailing padding.
+
+Candidate test6/oneli-v4.PRIVATE.UNSIGNED.img, 36868096 bytes, SHA-256 400fbf68894eb0f983c0eff290dda8af2811d18a6d61852d8a0e35f27f10d3a3. Handset result pending.
+
 ## Round 24 · Acer baseline accepted for Test 5 template packaging
 
 Owner summary against main 9af4c3dd0954dd1ddf26e746785ee7826c6e1461: boot.img, vendor_boot.img and mainline-diag10.img matched. Stock header compared. Release 7.3.0-rc6-oneli-usb2diag1-g8358090d0078, Image SHA-256 d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297, ramdisk offset 36507648, length 300049, Test 5 init SHA-256 a34a8e7b32c6864455907c16abb8df819bf12e874e7acbf22239610739056da6.

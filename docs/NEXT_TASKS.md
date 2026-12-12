@@ -1,5 +1,5 @@
-# Round 25 · Offline Test 6 packaging and verification
+# Round 26 · Test 6 timing observation
 
-Coordinator to prepare an Acer-local invocation using pinned Boot 5577916b, its pinned AOSP unpacker and the verified init from [artifact 16637838768](https://github.com/Drzet/razr2022_nuc/actions/runs/49025143213/artifacts/16637838768). Verify ZIP and init hashes against [STATUS](STATUS.md). Keep agent work paused and Round 22 suspended.
+Owner only. One temporary fastboot boot of the exact Round 25 candidate after local SHA-256 check. Preserve installed vendor_boot and current slot. No flashing or partition changes. Agents paused, Round 22 suspended.
 
-Use the default mainline-diag10.img template with the original stock pair. No --image override. Keep images private and originals intact. Pack into a fresh directory, run verify on the resulting candidate and compare manifests. Require unchanged kernel and expected raw archive with only init replacement, size and padding adjustments. Review candidate hash, layout, init hash and independent unpack result before any hardware decision. Stop on mismatch. No device commands, repeat of Test 5 or new build.
+Capture continuous host USB timestamps from fastboot disconnect through Android enumeration on the same port. Return fastboot output and USB events. Stop after one attempt or any mismatch. Use the provisional timing interpretation in STATUS. Record unexpected events or no return as inconclusive. No serial work until review.
