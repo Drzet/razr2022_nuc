@@ -2,6 +2,16 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. First identify the running kernel, then establish bidirectional USB serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 23 · Offline integration passed, Acer input audit pending
+
+- [Boot 5577916b](https://github.com/Drzet/razr2022_nuc/commit/5577916b9d09d0291271f1c78b8378ce4f3c8e76). Coordinator reproduced nine packaging, five layout and one independent unpack test with AOSP 7209a716. The default route uses Test 5 as the archive template and checks both original stock partners.
+- [Userspace 4dd5df24](https://github.com/Drzet/razr2022_nuc/commit/4dd5df246f6b2f0fe6e42a48ea41b663431f9572). Reviewed [build 0312ef83](https://github.com/Drzet/razr2022_nuc/actions/runs/49025143213) and [artifact 16637838768](https://github.com/Drzet/razr2022_nuc/actions/runs/49025143213/artifacts/16637838768). ZIP SHA-256 `439a5ae7df5e11ddfe55b0f3ee6ca6878a15593cb04a6a933cd53e65ab372d4c`. Verified static AArch64 init, 532320 bytes, SHA-256 `2537fa56ca34b32df7def2d5e75d7cb4538a0b023fb85f1e8a125fe0a35eb0fc`. Coordinator reran 20 mocked cases normally and with ASan/UBSan, and checked the CI ARM test log. No real reboot or handset execution.
+- [USB 6f87f7c9](https://github.com/Drzet/razr2022_nuc/commit/6f87f7c98bac6012f7fd4421632585d80eb144b3). Read-only UDC observation is a later proposal only. No USB setup in this PID 1.
+
+Coordinator packaged the exact producer Image and exact new init with synthetic stock and Test 5 fixtures. Two runs produced byte-identical images and manifests. Independent AOSP extraction and verification passed. No owner-local image bytes were available for this test. No handset candidate accepted yet.
+
+PID 1 selects 10 s for exact stock, 40 s for exact mainline, 70 s for another release, 100 s for uname failure. [INFERRED] With the observed 23 s overhead, provisional Android reconnect intervals are 33, 63, 93 and 123 s respectively. The 15 s retry, abnormal USB events, changed overhead or lack of a return make interpretation uncertain. Do not equate elapsed time with a literal kernel transcript.
+
 ## Hardware results · 12 December 2026
 
 Owner-reported on physical oneli XT2251-1, firmware U2SLS34.1-42-14-11, active slot A. Acer Aspire running Linux Mint, USB cable, ADB and fastboot. No partition modification reported. SYSTEM_LAST_KMSG had no retained entries. Continuous host USB monitoring worked. Times below are the owner's host clock, measured from fastboot disconnect to Android USB enumeration. They include reboot and re-enumeration time.
