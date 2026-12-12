@@ -2,6 +2,12 @@
 
 **The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Check USB device controller registration before serial. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 27 · Test 7 read-only UDC observer accepted offline
+
+Base b4be3a21b623ff679c06f101eec9d95e123ae3a7. Userspace 579c1b394a60f7170aef50d2d31a657a896e2195, handoff e7c0e3a5c38286ce78ad0a10d99415f6fc163b55. Coordinator checked [artifact 16640668758](https://github.com/Drzet/razr2022_nuc/actions/runs/49032328897/artifacts/16640668758) ZIP SHA-256 794eaeaeeb13f7080da2652c48aeebe11bc8dfd3a5b1af5b07896aa9c87f1eb3, tested revision, source hashes and static AArch64 init (597856 bytes, SHA-256 b0b32d426cde8304165b9598546886031cb11bb01c403cba8fff7b795d27b85e). Reran all 58 mock cases normally and with sanitizers. ARM64 QEMU log also reports 58 passes. Producer config includes SYSFS and USB_GADGET. Pinned packer with producer kernel, new init and synthetic archives passed pack, verify, independent unpack, manifest comparison and overwrite refusal. Private candidate pending.
+
+Exact release gate, read-only verified sysfs, six samples at 0–5 s. Total deadlines 15 s indeterminate, 45 s verified empty throughout sampling, 75 s stable single controller, 105 s other release or uname failure. [INFERRED] Corresponding reconnect estimates 38/68/98/128 s ±5 s. Extra events, retry ambiguity, missed windows or no return are inconclusive. Registration alone cannot establish serial connectivity.
+
 ## Round 26 · Test 6 timing accepted
 
 Owner host log on USB 1-1: Fastboot oneli S 22b8:2e80 device 60 present 21:52:35, disconnected 21:53:05. Android motorola razr 2022 22b8:2e81 device 61 at 21:54:08. Same serial, no intervening enumeration in supplied excerpt. Interval 63 s. Earlier device 59 disconnect excluded. Fastboot command output and local pre-boot checksum line were not supplied.
