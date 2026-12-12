@@ -19,7 +19,7 @@ jobs:
       CROSS_COMPILE: aarch64-linux-gnu-
       RUSTUP_TOOLCHAIN: 1.99.0-x86_64-unknown-linux-gnu
       LOCALVERSION: -oneli-usb2diag1
-      KERNEL_PIN: b9655f51ab790299f205bbf966cd5a51714ee580
+      KERNEL_PIN: 8358090d0078139dcb5ac47d66a441232abd3822
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -91,7 +91,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Drzet/linux
-          ref: b9655f51ab790299f205bbf966cd5a51714ee580
+          ref: 8358090d0078139dcb5ac47d66a441232abd3822
           path: kernel-src
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -115,7 +115,7 @@ jobs:
           make -C kernel-src O="$out" olddefconfig 2>&1 | tee evidence/candidate-repeat.log
           cmp "$out/.config" release/kernel.config
           make -s -C kernel-src O="$out" kernelrelease | tee release/kernel.release
-          grep -Fx '7.3.0-rc6-oneli-usb2diag1-gb9655f51ab79' release/kernel.release
+          grep -Fx '7.3.0-rc6-oneli-usb2diag1-g8358090d0078' release/kernel.release
           sudo apt-get -o "Dir::Etc::sourcelist=$PWD/evidence/diagnostic/ubuntu.sources" -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$RUNNER_TEMP/oneli-lists-diagnostic" -y --no-install-recommends install device-tree-compiler python3-venv python3-dev libyaml-dev
           python3 -m venv "$RUNNER_TEMP/oneli-dt-venv"
           "$RUNNER_TEMP/oneli-dt-venv/bin/pip" install 'dtschema==2026.9'
