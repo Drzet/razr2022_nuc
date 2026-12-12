@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 15 · Host memory reservation test passed
+
+[Boot 89f6f6b5](https://github.com/Drzet/razr2022_nuc/commit/89f6f6b54c9d0cea0073a6c48d2038f7e79556f3) accepted for the synthetic host case only. Coordinator reproduced the unchanged baseline and adapted probe with pinned U-Boot v2025.10, normally and under ASan/UBSan with leak detection disabled. All four exited 0, each pair byte-identical. Baseline stdout matched Round 14 and adapted SHA-256 was a91664c8eec2cc6cef4ce49705d6d6db776d94805823de1c41a79f61131adfb4.
+
+Upstream allocation routines blocked both firmware and both Linux exclusions. The project fixture kept all four in the Linux tree and replay protected those plus the inner initrd. Keep independent whole-range containment within a single RAM bank. The fixture accepts only a fixed synthetic schema. The FIT offset and destination are still supplied. Early relocation, real firmware layout, payload transfer and hardware entry remain unverified. No handset trial selected.
+
 ## Round 14 · U-Boot host probe reproduced
 
 [Boot ea471c2f](https://github.com/Drzet/razr2022_nuc/commit/ea471c2fb7b24d5599c4e1d9f267b8d6b0e03be2) accepted as a demonstration of gaps. Coordinator reran the committed native probe with clean U-Boot e50b1e8715011def8aff1588081a2649a2c6cd47 normally and under ASan/UBSan with leak detection disabled. Both exited 0 with stdout SHA-256 34b0217d4d4600a28636083850ab703951d2b4198111507ebd21e575626e2a40.
