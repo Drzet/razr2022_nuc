@@ -1,13 +1,12 @@
-# Round 5 · first RAM trial follow-up · 12 December 2026
+# Round 6 · recover the October loader evidence · 12 December 2026
 
-**Boot only — active.** Read [status](STATUS.md), [rules](../AGENTS.md) and [workflow](WORKFLOW.md) on current main. Work on Drzet/razr2022_nuc razr/boot from [3da4a2c8](https://github.com/Drzet/razr2022_nuc/blob/3da4a2c84c54b528680bb3f403c0307b3783887a/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Verify tip before editing. Update that handoff only.
+**Boot only — active.** Read [status](STATUS.md), [rules](../AGENTS.md) and [workflow](WORKFLOW.md) on the same coordinator main revision. Work on razr/boot from [92f92e71](https://github.com/Drzet/razr2022_nuc/blob/92f92e713c75eef623c335811f925fb16d255311/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Verify the tip before editing. The Round 5 no-rerun scope is closed.
 
-## Determine what the fastboot acknowledgement establishes
+## One read-only recovery run
 
-Use the owner observations in STATUS and the prior [component review](https://github.com/Drzet/razr2022_nuc/blob/3da4a2c84c54b528680bb3f403c0307b3783887a/docs/oneli-reduced-native-diag-launch-decision-2026-10-21.md). Compare the recorded firmware version with the existing reference. Distinguish matching build labels from confirmed binary identity.
+1. Reuse the current corrected [composition workflow](https://github.com/Drzet/razr2022_nuc/blob/92f92e713c75eef623c335811f925fb16d255311/.github/workflows/boot-abl-fastboot-composition.yml) and existing pinned inspector. The current analyzer already emits both sets. Do not retry expired jobs or reimplement the analysis. Keep the bounded public reference acquisition and both firmware hashes. No whole firmware download, binary export or firmware modification.
+2. In one workflow change, raise artifact retention from 30 to 90 days subject to repository limits and add a check of the four historical content hashes from the [October review](https://github.com/Drzet/razr2022_nuc/blob/3da4a2c84c54b528680bb3f403c0307b3783887a/docs/oneli-reduced-native-diag-launch-decision-2026-10-21.md). Preserve evidence and manifest before comparison. Test workflow syntax and checksum handling locally. Let the existing automatic path filter run once. Monitor through completion.
+3. Download the new ZIP, verify its digest and members, compare the two assembly text files, focused call index and component graph individually. A new job identity and ZIP digest are expected. Explain differences without relaxing assertions. Return the run, artifact ID, digest and verified file list to the coordinator for separate durable preservation. Keep a compact evidence summary and provenance in the canonical handoff so the decision survives artifact expiry.
+4. Use only recovered evidence to revisit the Round 5 question. Identify which loader stages are established before and after the protocol acknowledgement. If the recorded windows lack the necessary evidence, specify exactly what is missing. Do not claim execution on the handset from a static reference. No speculative image changes.
 
-1. From existing evidence and documented loader behaviour, determine which image checks are known to precede the host Booting OKAY and which can still fail afterwards. Focus on the downloaded v2 payload, device-tree selection and handoff. Do not repeat the general address survey.
-2. Check whether the documented return to fastboot can distinguish a loader fallback from a reset after kernel entry. Separate facts from hypotheses. The elapsed time, brief animation and USB path do not identify the executing stage.
-3. Recommend one discriminating observation for a future owner-operated session, with expected outcomes and limitations. Prefer existing stock-side read-only evidence where available. If no discriminator is supported, identify the exact gap. No speculative repackaging.
-
-Commit the evidence and recommendation with source references, current main revision and limitations. Report the SHA. Stop there. No builds, CI reruns, handset actions, partition or security changes. All other owners paused pending review.
+Stop at verified delivery or a precise acquisition or coverage blocker. Report the tested and delivery commits. All other owners paused. No kernel compilation, package rebuild, security changes or device operations.

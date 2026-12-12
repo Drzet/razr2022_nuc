@@ -2,6 +2,14 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 5 · loader review
+
+[Boot 92f92e71](https://github.com/Drzet/razr2022_nuc/commit/92f92e713c75eef623c335811f925fb16d255311) accepted for the limits of existing evidence. The two OKAY responses cannot identify kernel entry. The current DTB needs loader memory fixups and lacks Qualcomm board/MSM IDs. No observed rejection establishes that either caused the return. The unchanged USB path does not locate the failure.
+
+An owner-operated stock Android SYSTEM_LAST_KMSG capture could provide positive evidence if timestamped and attributable to the diagnostic release. Absence is inconclusive. The delivered initramfs lacks the modular ramoops backend, the DTB lacks its node and PSTORE_CONSOLE is disabled.
+
+Coordinator confirmed empty artifact lists and direct HTTP 404 for artifacts 12356911086 and 12364725668. The October 15 inventory and loader-structure ZIPs are different outputs. Both job logs, reports, member hashes and the combined generator remain available. Recovery is scoped to one static job in the [queue](NEXT_TASKS.md).
+
 ## First RAM trial · 12 December 2026
 
 Owner-reported oneli trial using the Round 4 private filename from Termux. Host transfer 36,796 KiB OKAY in 0.846 s, Booting OKAY in 10.405 s, total 11.289 s. Transfer size matches the candidate. No independent host-side digest was supplied for this attempt.
