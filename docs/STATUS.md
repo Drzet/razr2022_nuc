@@ -1,6 +1,16 @@
 # Oneli project status · 12 December 2026
 
-The owner has the handset. UART is inaccessible. Native Linux execution on the phone remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+
+## First RAM trial · 12 December 2026
+
+Owner-reported oneli trial using the Round 4 private filename from Termux. Host transfer 36,796 KiB OKAY in 0.846 s, Booting OKAY in 10.405 s, total 11.289 s. Transfer size matches the candidate. No independent host-side digest was supplied for this attempt.
+
+The handset displayed the unlocked warning, briefly showed an animation, then returned to fastboot without operator intervention. No diagnostic serial transcript or confirmed ACM enumeration was reported. This does not exclude transient USB activity. The same host USB path was reported and cannot establish reset history.
+
+Before the explicit stock reboot, reason had changed from “Volume down key pressed” to “Reboot mode set to fastboot”. The separate boot-reason variable was unsupported. Slot A remained active and bootable. Slot B remained marked unbootable. Both successful flags, both retry counts (6), and enforcing verity were unchanged. The owner then issued a normal fastboot reboot and confirmed Android started.
+
+**Outcome** — stock return confirmed. The resident diagnostic was not observed. Neither the final loader stage nor the cause of the return is established. No evidence yet warrants a USB driver change or another identical trial.
 
 ## Round 4 · private USB2 RAM candidate verified offline
 
