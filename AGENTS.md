@@ -1,15 +1,11 @@
-# Project coordination rules
+# Boot working branch
 
-- Read `docs/STATUS.md`, `docs/NEXT_TASKS.md`, `docs/WORKFLOW.md` and the relevant investigation before changing project decisions or subsystem status.
-- Use the hardware database in `docs/` as the primary structured evidence source; consult newer focused investigations for unresolved additions. Preserve evidence provenance and qualify inferred hardware claims with `[INFERRED]`.
-- Keep kernel source, device trees, bindings and driver changes in `Drzet/linux`. Do not duplicate them here or import whole Android source trees.
-- Do not invent GPIOs, firmware names, configuration symbols, build parameters or successful test results. Record missing inputs explicitly.
-- Keep researched, implemented, build-tested and hardware-tested evidence separate. A merge or upstream driver match does not prove operation on this phone.
-- Use `docs/templates/subsystem-handoff.md` for subsystem handoffs. Record exact commits, dependencies, shared files and results.
-- Coordinate changes to shared board/SoC device trees and configuration before integration. Preserve concurrent work; do not overwrite another subsystem's updates.
-- Record baseline selections and changes in `configs/baseline.json` and `docs/WORKFLOW.md`. The initial null fields mean no baseline has been selected.
-- Keep proprietary firmware binaries and generated images out of this repository. Track provenance, filenames and hashes instead.
+Read the current **Drzet/razr2022_nuc main** documents before acting. Resolve main once and use the same revision for all four.
 
-- A brief stock Android ADB session was captured on 2026-10-11; read `docs/oneli_stock_android14_adb_hardware_capture_2026-10-11.md` for observed board/build identity and its limits. The phone was then disconnected; do not assume ongoing access or native validation. Continue source audits, public stock-firmware inspection, compilation, schema checks and suitable generic emulation. Label physical runtime tests deferred; do not call a public reference image the installed firmware.
+[Rules](https://github.com/Drzet/razr2022_nuc/blob/main/AGENTS.md) · [Assignments](https://github.com/Drzet/razr2022_nuc/blob/main/docs/NEXT_TASKS.md) · [Status](https://github.com/Drzet/razr2022_nuc/blob/main/docs/STATUS.md) · [Workflow](https://github.com/Drzet/razr2022_nuc/blob/main/docs/WORKFLOW.md)
 
-- Coordinator owns aggregate `docs/STATUS.md` and `docs/NEXT_TASKS.md`. Subsystem agents update their own handoffs/results on assigned branches and propose coordination changes; do not overwrite aggregate status from stale branches. Read coordinator main for the latest assignments and dependency gates.
+Only the Boot assignment in main's docs/NEXT_TASKS.md defines work here. If absent, paused or blocked, do not start implementation. If main cannot be read, report the access problem. Never substitute an older queue or follow an old handoff's instructions.
+
+Read and update [the Boot handoff](docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) on `razr/boot`. Preserve earlier results. Verify the assigned base and any newer commits before editing. Do not reset, force push, merge whole branches or edit coordinator documents. Record the main revision used and check for changed assignments before delivery.
+
+[Previous branch rules for historical reference](https://github.com/Drzet/razr2022_nuc/blob/5c83754b334fc0e91abace06ac475e89c91dc3b5/AGENTS.md)
