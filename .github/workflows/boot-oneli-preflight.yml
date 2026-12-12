@@ -1,0 +1,103 @@
+name: Oneli BOOT configuration preflight
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-preflight.yml'
+      - '.github/scripts/oneli-boot-preflight.sh'
+permissions:
+  contents: read
+concurrency:
+  group: boot-preflight-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Initialise evidence and host checks
+        run: |
+          mkdir -p evidence
+          printf 'workflow=%s\nrunner=%s\n' "$GITHUB_SHA" "${ImageVersion:-unknown}" > evidence/run.txt
+          bash -n .github/scripts/oneli-boot-preflight.sh
+          bash .github/scripts/oneli-boot-preflight.sh --self-test
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce
+          path: kernel-src
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: cc8caae0dd7c7f2bb030cd167e69f366aec876d4
+          path: pinned-boot
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c1b8f0aafde4133553308316dcc38f9620308873
+          path: pinned-userspace
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 30ca68eb49d4347395672aaca555d87c1a713af4
+          path: next-userspace
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: pinned-aosp
+          persist-credentials: false
+      - name: Verify all pinned source inputs and BusyBox
+        run: |
+          set -euo pipefail
+          for item in kernel-src:7f3865ee17c37146e183a45cd8ff2b6c59d0e9ce pinned-boot:cc8caae0dd7c7f2bb030cd167e69f366aec876d4 pinned-userspace:c1b8f0aafde4133553308316dcc38f9620308873 next-userspace:30ca68eb49d4347395672aaca555d87c1a713af4 pinned-aosp:7209a7164f1772db43f92928012c86a00f6202ff; do
+            actual=$(git -C "${item%%:*}" rev-parse HEAD)
+            printf '%s %s\n' "${item%%:*}" "$actual" | tee -a evidence/source-identity.txt
+            test "$actual" = "${item#*:}"
+          done
+          python3 -m py_compile pinned-boot/scripts/package_oneli_native_v2_ram_diag.py pinned-boot/scripts/package_oneli_reduced_native_diag.py pinned-boot/scripts/check-oneli-reduced-config.py pinned-userspace/scripts/consume-reduced-radio.py pinned-userspace/scripts/package-radio-development.py next-userspace/scripts/stage-oneli-usb-acm.py next-userspace/tests/userspace/test_usb_acm.py pinned-aosp/mkbootimg.py pinned-aosp/unpack_bootimg.py
+          (cd pinned-boot; python3 scripts/package_oneli_native_v2_ram_diag.py --help) > evidence/packer-help.txt
+          sh -n next-userspace/scripts/oneli-usb-acm.sh
+          sha256sum next-userspace/scripts/oneli-usb-acm.sh next-userspace/scripts/stage-oneli-usb-acm.py next-userspace/tests/userspace/test_usb_acm.py > evidence/next-userspace-sha256.txt
+          curl -fLsS --retry 2 'https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6%2Bb9_arm64.deb' -o busybox.deb
+          sha256sum busybox.deb | tee evidence/busybox.sha256
+          printf '%s  %s\n' c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c busybox.deb | sha256sum -c -
+          dpkg-deb -x busybox.deb busybox-root
+          readelf -h -l busybox-root/usr/bin/busybox > evidence/busybox-elf.txt
+          grep -F AArch64 evidence/busybox-elf.txt
+          if grep -q INTERP evidence/busybox-elf.txt; then exit 1; fi
+          curl -fLsS --retry 2 https://static.rust-lang.org/dist/channel-rust-1.99.0.toml -o evidence/rust-channel.toml
+          curl -fLsS --retry 2 https://static.rust-lang.org/dist/channel-rust-1.99.0.toml.sha256 -o evidence/rust-channel.toml.sha256
+          printf '%s  %s\n' "$(awk 'NR==1 {print $1}' evidence/rust-channel.toml.sha256)" evidence/rust-channel.toml | sha256sum -c -
+      - name: Historical exact config preflight
+        id: historical
+        continue-on-error: true
+        run: bash .github/scripts/oneli-boot-preflight.sh historical
+      - name: Separate December toolchain preflight if historical failed
+        id: diagnostic
+        if: steps.historical.outcome == 'failure'
+        continue-on-error: true
+        run: bash .github/scripts/oneli-boot-preflight.sh diagnostic
+      - name: Report disposition without relabeling historical failure
+        if: always()
+        env:
+          HISTORICAL: ${{ steps.historical.outcome }}
+          DIAGNOSTIC: ${{ steps.diagnostic.outcome }}
+        run: |
+          mkdir -p evidence
+          printf 'historical=%s\ndiagnostic=%s\n' "$HISTORICAL" "$DIAGNOSTIC" | tee evidence/disposition.txt
+          test "$HISTORICAL" = success
+      - name: Preserve all configuration and package diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-boot-preflight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            !evidence/**/*.deb
+          retention-days: 90
+          if-no-files-found: error
