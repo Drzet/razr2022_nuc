@@ -65,7 +65,20 @@ def main():
                 assert run.stderr == "" and "PRIVATE_SERIAL" not in run.stdout
                 assert [tuple(s.split("\t")) for s in calls.read_text().splitlines()] == EXPECTED_CALLS
                 print(shell[0], name, "PASS")
-    print("8/8 fixture runs PASS; exact 10 allowlisted reads per run")
+                # Simulate the pasted command in an interactive shell with
+                # a pre-existing r alias. Prove the alias really expands.
+                calls.write_text("")
+                env.update(PS1="", PS2="", HISTFILE="/dev/null", ENV="/dev/null")
+                interactive = (["bash", "--noprofile", "--norc", "--posix", "-i"]
+                               if shell[0] == "bash" else ["dash", "-i"])
+                pasted = "alias r='echo ALIAS_ACTIVE'\nr\n" + line + "exit\n"
+                run = subprocess.run(interactive, input=pasted, env=env, text=True,
+                                     capture_output=True, check=True, timeout=10)
+                assert run.stdout.splitlines() == ["ALIAS_ACTIVE"] + [f"{k}={expected[k]}" for k in FIELDS], (shell, name, run.stdout, run.stderr)
+                assert "PRIVATE_SERIAL" not in run.stdout + run.stderr
+                assert [tuple(s.split("\t")) for s in calls.read_text().splitlines()] == EXPECTED_CALLS
+                print(shell[0], name, "interactive r alias PASS")
+    print("16/16 fixture runs PASS; exact 10 allowlisted reads per run")
 
 
 if __name__ == "__main__":
