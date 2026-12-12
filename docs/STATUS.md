@@ -2,6 +2,12 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 18 · Reference loader measured, U-Boot route on hold
+
+[Boot 348e911d](https://github.com/Drzet/razr2022_nuc/commit/348e911d8b096e1b94fea5f9a2f51bc9aec48a8b) accepted for reference layout only. Coordinator verified oneli-round18-reference-evidence.zip SHA-256 2166dec4372f8aae11a74a9e08b6d17b5c59fd089b7fc06675cee3514b7bf19e, CRC and all 22 manifest entries. The saved map and header report agree on image size 0x285d60. The reference is qcom_defconfig with DragonBoard 845c defaults. The archive contains text reports, no ELF. No independent rebuild claimed.
+
+The reported ARM64 text offset 0xffffffff80000000 differs from the verified zero offset in our diagnostic Linux Image. Neither a real placement address nor a collision follows from that field. No matching temporary v4 entry data or read-only observation of the complete handoff is established. Hold U-Boot placement and delivery. The earlier physical attempt was v2. Next assess a direct Linux diagnostic using the firmware-supplied tree.
+
 ## Round 17 · Early memory protection remains unproven
 
 [Boot 8bcc7960](https://github.com/Drzet/razr2022_nuc/commit/8bcc7960e6216ce8c8deb76babfdbd103752d8b4) accepted for source review. Coordinator checked the pinned U-Boot startup order, previous-stage data helper and Qualcomm configuration. Early writes and relocation precede LMB protection. The later helper saves the initrd start only. This does not establish whether the external tree also contains an end. The measured Linux inputs total 37,670,383 bytes before FIT and loader overhead. The proposed control-tree embedding is unsuitable as supplied.
