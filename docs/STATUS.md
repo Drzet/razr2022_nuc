@@ -2,6 +2,18 @@
 
 The owner has the handset. UART is inaccessible. The first temporary boot request returned to fastboot. Stock Android recovery was confirmed. Execution of our kernel remains unverified. The immediate objective is a Linux-specific signal through USB serial or the internal display. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
+## Round 11 · Stock Android identification on the physical handset
+
+[Boot b127ed69](https://github.com/Drzet/razr2022_nuc/commit/b127ed69925a6259c4d32f64e4704f17e2ce3559) supplied the field list. The original interactive line produced ten fc errors. [INFERRED] The r helper collided with the shell alias. The owner succeeded with direct loops without that helper. Use the corrected approach for future reads.
+
+Owner-reported stock Android values on 12 December 2026
+
+- soc_id 530, revision 1.0, hw_platform MTP, platform_version 65536, platform_subtype_id 0. platform_oem_variant_id file absent, value unknown.
+- pmic_model 65583 (0x1002f), pmic_die_revision 131072 (0x20000). These describe the exposed entry only.
+- dtb_idx 0, dtbo_idx 3. Earlier hardware revision PVT 0xc000.
+
+Coordinator reproduced all 39 Round 10 cases and applied the SoC predicate to 530. Reference base 0 passes and base 1 fails. The reference PVT list includes 530 and overlay 3 has board pair 0x45/0xc000. [INFERRED] The reported indices align with this reference ordering. Stock boot does not establish the temporary path, complete PMIC match or failure stage. The supplied tree still lacks the stock overlay targets.
+
 ## Round 10 · Chip and board IDs alone are insufficient
 
 [Boot e94b64de](https://github.com/Drzet/razr2022_nuc/commit/e94b64dee93f3a6ae4502d1de03ed03b388496f1) accepted for offline metadata tests. Coordinator ran the committed test with the full repository parser against original producer 16613391660 and Round 9 archive 16622505267. All 39 cases passed and stdout SHA-256 matched `9c461d234e423152b5d35f86664331a6e8901e2356cfe7fe25c7dfecb52b0b63`.
