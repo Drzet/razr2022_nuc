@@ -336,9 +336,19 @@ def oracle(raw,template,fw,reservations,source,source_len):
 
 def run_tests(args):
     with zipfile.ZipFile(args.producer) as z:
-        native=z.read("release/sm8475-motorola-oneli.dtb")
-    check(hashlib.file_digest(args.producer.open("rb"),"sha256").hexdigest()==ZIP_SHA and
-          digest(native)==DTB,"pinned native input")
+        historical=z.read("release/sm8475-motorola-oneli.dtb")
+    expected_zip = ("a4231e635c71232791d3898369442ffb40e17b35aef7beb5f809d9ee183ec279"
+                    if args.candidate_dtb else ZIP_SHA)
+    with args.producer.open("rb") as stream:
+        check(hashlib.file_digest(stream,"sha256").hexdigest()==expected_zip and
+              digest(historical)==DTB,"pinned historical native input")
+    native=historical
+    if args.candidate_dtb:
+        native=args.candidate_dtb.read_bytes()
+        check(digest(native)=="4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065",
+              "exact accepted compiled GPIO7 candidate")
+        check(native!=historical,"candidate must not be historical DTB")
+        print("PASS historical and approved GPIO7 DTB identities",flush=True)
     template=dt["parse_fdt"](native)
     rows,projection=evidence(args.stock,args.kernel)
     args.evidence.mkdir(exist_ok=True,parents=True)
@@ -451,5 +461,6 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     for name in ("kernel","producer","stock","probe","evidence","report"):
         p.add_argument(name,type=lambda s:Path(s).resolve())
+    p.add_argument("--candidate-dtb",type=lambda s:Path(s).resolve())
     run_tests(p.parse_args())
 if __name__=="__main__":main()
