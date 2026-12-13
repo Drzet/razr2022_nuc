@@ -1,5 +1,30 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 38 · privileged ARM64 handoff · 2026-12-13
+
+**BLOCKED before setup; privileged boundary NOT RUN / NOT VERIFIED.** Assignment [52c02d30](https://github.com/Drzet/razr2022_nuc/blob/52c02d30a5f324de97b720318f93f30de95c19cc/docs/NEXT_TASKS.md). Read AGENTS, STATUS, WORKFLOW and queue at that revision. Verified project parent 6e05b24362b8bbabe69031de383a1388805c799d and isolated kernel head 58b422e28cb2d8e95ea11ab3a65ac751d00794d2. Main and both branch heads rechecked before delivery. No kernel changes; preserve producer 8358090d and the working temporary v4 path.
+
+### Reproducible first setup blocker
+
+Local execution environment: no mounted project checkout or build artifact in /mnt/data. Ran the following commands once:
+```bash
+command -v qemu-system-aarch64
+command -v aarch64-linux-gnu-gcc
+git ls-remote https://github.com/Drzet/linux.git refs/heads/razr/oneli-fdt-adapter-pi
+```
+Both command lookups had no output; Git failed with exit 128, `fatal: unable to access 'https://github.com/Drzet/linux.git/': Could not resolve host: github.com`. GitHub connector read/write is available. Inspected the Boot branch workflow inventory and existing ARM64 baseline and USB2 v2 packaging workflows; neither validates the selected PI kernel against an emulator-native profile. No workflow dispatch action is available through the connector. A dedicated CI workflow with an isolated emulator profile could provide a fallback, but no such validated profile/run exists in this session. Per Round 38 stop at the first mandatory setup blocker; do not commit an untested kernel profile or trigger unrelated builds.
+
+### Reuse and remaining test boundary
+
+- Reuse Round 37 tests/boot-single/pi_link.py (section placement and pointer order), pi_run.py and the Round 36 host/sanitizer regression harness. The checker presently authenticates the native template hash/size; adapt its expected template identity only for the isolated emulator profile, preserving its lifetime and disassembly checks.
+- Reuse Userspace scripts/smoke-oneli-usb2diag.py (blob f40874e10a8cb2de3ec877d553537aeaca9cea6f) for direct QEMU virt / cortex-a57 boot, minimal init and bounded serial observation, and scripts/smoke-qemu.sh (blob 3f701d397e9c67032f34b71429e6d175e6b35b04) for the existing serial harness and finite timeout. Neither has run this PI selector with an emulator-specific tree.
+- Source inspection of 58b422e2 confirms oneli-fdt-template.S embeds the native sm8475-motorola-oneli.dtb, and oneli-fdt-test.h enforces the 983-byte packed synthetic input, closed paths, fixed native reservation addresses, two banks and bootargs allowlist. Do not use the linked native template on QEMU virt. Select and pin the emulator version/machine, obtain its actual generated tree and memory placements, and adapt only the test profile on an isolated child branch. Both cases must use one linked kernel; fallback must carry a valid emulator DTB, not a malformed or native handset tree. Preserve actual PI transaction and pointer propagation and original option-off behavior.
+- No new execution evidence: no emulator boot, Image build, changed-code host/sanitizer rerun, serial transcript, selected/saved/fixmap pointer comparison, memblock/exclusion or initrd proof, post-init observation or seed-retirement proof. Round 37's previously accepted results remain unchanged, not counted as Round 38 results.
+- Real firmware extent/backing and ownership, original seed retirement, reservations and real input grammar remain gated.
+
+**Smallest remedy:** resume the same Round 38 assignment in a network-enabled build environment with an ARM64 cross toolchain, QEMU system emulator and matching existing checkouts/inputs, or provide an equivalent focused CI runner. First obtain the actual emulator-native tree and placements, then implement the isolated test profile and perform the two bounded privileged runs. No new firmware download, no device action, no packaging, no storage changes. No further round self-assigned.
+
+
 ## BOOT Round 37 · ARM64 PI adapter integration · 2026-12-13
 
 **PASS for the isolated synthetic compile, link and selector proof. Production integration remains gated.** Kernel branch `razr/oneli-fdt-adapter-pi` at [58b422e28cb2d8e95ea11ab3a65ac751d00794d2](https://github.com/Drzet/linux/commit/58b422e28cb2d8e95ea11ab3a65ac751d00794d2), direct parent 8358090d0078139dcb5ac47d66a441232abd3822. Project parent c2935c9bb921ab65aee9f6caa6f9e6b961b81ce6. Assignment, rules, workflow and status pinned to [26a95e3](https://github.com/Drzet/razr2022_nuc/blob/26a95e3cce8089b772f7149e9339270e23b16b69/docs/NEXT_TASKS.md). Reused the Round 36 transaction and independent oracle, Round 21 boot analysis, producer 16613391660 and the six-tree export. The only selectable grammar is the bounded synthetic fixture. The opt-in Kconfig switch defaults off. [Kernel changes](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/pi/oneli-fdt-test.h)
