@@ -2,6 +2,12 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## GPIO7 decision
+
+13 December · Owner-authorised temporary coordination. **USB active for isolated implementation and tests.** Supersedes the R50 GPIO7 development hold. Boot owns shared DTS integration. No hardware trial authorised. [Assignment](NEXT_TASKS.md) · [Previous status](https://github.com/Drzet/razr2022_nuc/blob/e9d63ecac0b408482e7ed96f0d973eabc12c2a4f/docs/STATUS.md).
+
+[INFERRED] Use comparable BUK reset protection as a working assumption for the R49 pad configuration. [NXP identifies BUKZ as custom](https://community.nxp.com/t5/Other-NXP-Products/Inquiry-about-PTN3222/td-p/1575013). [CUK 1.2](https://www.nxp.com/docs/en/data-sheet/PTN3222_CUK.pdf), [DUK 1.1](https://www.nxp.com/docs/en/data-sheet/PTN3222DUK.pdf), [EUK 1.1](https://www.nxp.com/docs/en/data-sheet/PTN3222EUK.pdf) and [HUK 2.0](https://www.nxp.com/docs/en/data-sheet/PTN3222HUK.pdf) list RST_N absolute maximum 2.4 V, recommended maximum 1.98 V and ≤1 µA backpower current with each rail grounded separately (DEV-CUR-PRIO1-021/024). These tests do not establish simultaneous power loss or BUK limits. [Motorola source trace](https://github.com/Drzet/razr2022_nuc/blob/9186798746d5cc8c895fca7280a26dd2ee4af20e/docs/handoffs/2026-10-13-usb-tenth-round.md#L1-L49) requests high before its own supply votes. Actual pad voltage, rail state and timing remain unknown. Reassess on contrary evidence. Preserve hardware and recovery review.
+
 ## Round 53 closed · Synthetic inputs accepted
 
 [Boot](https://github.com/Drzet/razr2022_nuc/blob/3bc758b1ef3354e8eb492db361c96f3c4879104d/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) · [CI 49146683393](https://github.com/Drzet/razr2022_nuc/actions/runs/49146683393) passed at 0d283f93d50132bd6d34cf25ad84f88dfde77cbb. Four compiled fragments and 12 negative checks passed. The old 2 GiB virt profile cannot cover the required high memory. The synthetic layout needs at least 3384 MiB backing from 0x40000000. Actual placement, kernel configuration and OF/CMA execution remain unverified. [Previous status](https://github.com/Drzet/razr2022_nuc/blob/b6c6c8e40ef9ee6652c407655ac3713266430518/docs/STATUS.md).
@@ -18,7 +24,7 @@
 
 [Boot](https://github.com/Drzet/razr2022_nuc/commit/75f90670b22009c93941127dfbfcb87f3760a13a) identified an ordering risk. [INFERRED] A dynamic reserved-memory pool can claim a header-only exclusion before it is reserved. The adapter previously mirrored uncovered spans. The static Round 49 projection alone cannot establish runtime safety. Test the order on a host before selecting a direct-tree policy.
 
-[USB](https://github.com/Drzet/razr2022_nuc/commit/9186798746d5cc8c895fca7280a26dd2ee4af20e) traced cached pad values through pre-probe pin control and active-low driver acquisition. [INFERRED] A retained high may deassert reset before rail votes. Physical levels and off-rail tolerance remain unknown. Hold the GPIO7 DTS change pending electrical evidence. No guessed forced level. No new builds or hardware results. See [current assignments](NEXT_TASKS.md).
+[USB](https://github.com/Drzet/razr2022_nuc/commit/9186798746d5cc8c895fca7280a26dd2ee4af20e) traced cached pad values through pre-probe pin control and active-low driver acquisition. [INFERRED] A retained high may deassert reset before rail votes. Physical levels and off-rail tolerance remain unknown. The original GPIO7 hold is superseded above. No guessed forced level. No new builds or hardware results. See [current assignments](NEXT_TASKS.md).
 
 ## Round 49 closed · Host evidence accepted
 
