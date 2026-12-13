@@ -30,7 +30,8 @@ SHIM = r'''
 #define PTR_ERR(p) ((long)(intptr_t)(p))
 #define IS_ERR(p) ((uintptr_t)(p) >= (uintptr_t)-4095)
 #define PTR_ERR_OR_ZERO(p) (IS_ERR(p) ? PTR_ERR(p) : 0)
-#define dev_err(...) ((void)0)
+static int error_logs;
+#define dev_err(...) (++error_logs, (void)0)
 #define dev_dbg(...) ((void)0)
 #define dev_err_probe(d, e, ...) (e)
 enum phy_mode { PHY_MODE_INVALID, PHY_MODE_USB_HOST, PHY_MODE_USB_DEVICE,
@@ -39,7 +40,7 @@ struct device_node { const char *profile; bool present, malformed, supply[2]; };
 struct device { struct device_node *of_node; };
 struct i2c_client { struct device dev; };
 struct phy { void *data; };
-struct gpio_desc { int value; };
+struct gpio_desc { int value, raw; };
 struct regulator { int index, votes, min_uv, max_uv; };
 struct regulator_bulk_data {
     const char *supply; int init_load_uA; struct regulator *consumer;
@@ -55,7 +56,8 @@ enum { F_NONE, F_ALLOC, F_GPIO, F_REGULATORS, F_REGMAP, F_ACTION,
        F_PHY, F_PROVIDER };
 static int provider_fault, provider_errno, operation, fail_at, fail_also;
 static int writes, reads, disable_fail, clear_fail, bulk_calls;
-static bool no_gpio, startup_wait;
+static bool no_gpio, startup_wait, write_before_gpio_error;
+static int release_fail, assertion_fail;
 static struct gpio_desc gpio;
 static struct regulator rails[2];
 static struct regmap map;
@@ -99,12 +101,22 @@ static struct gpio_desc *devm_gpiod_get_optional(struct device *d,
                                                 const char *key, int flags) {
     if (provider_fault == F_GPIO) return ERR_PTR(provider_errno);
     if (no_gpio) return NULL;
-    gpio.value = flags; return &gpio;
+    gpio.value = flags; gpio.raw = !flags; return &gpio;
 }
-static void gpiod_set_value_cansleep(struct gpio_desc *g, int value) {
-    if (!g) return;
-    g->value = value; event(value ? 91 : 90);
+/* K's setter returns an errno. Model both no write and a partial write
+ * before an error; neither establishes successful assertion/release. */
+static int gpiod_set_value_cansleep(struct gpio_desc *g, int value) {
+    if (!g) return 0;
+    int *fail = value ? &assertion_fail : &release_fail;
+    event(value ? 91 : 90);
     startup_wait = false;
+    if (*fail) {
+        --*fail;
+        if (write_before_gpio_error) { g->value = value; g->raw = !value; }
+        return value ? -EREMOTEIO : -ETIMEDOUT;
+    }
+    g->value = value; g->raw = !value;
+    return 0;
 }
 static int devm_regulator_bulk_get_const(struct device *d, int n,
         const struct regulator_bulk_data *s, struct regulator_bulk_data **out) {
@@ -156,13 +168,13 @@ static void usleep_range(int min, int max) {
 static int regmap_read(struct regmap *m, unsigned int reg, unsigned int *value) {
     int e;
     assert(rails[0].votes == 1 && rails[1].votes == 1);
-    assert(!gpio.value && startup_wait);
+    assert(!gpio.value && gpio.raw == 1 && startup_wait);
     reads++; event(100 + reg); e = fault(); if (e) return e;
     *value = m->values[reg]; return 0;
 }
 static int regmap_write(struct regmap *m, unsigned int reg, unsigned int value) {
     int e;
-    assert(rails[0].votes == 1 && rails[1].votes == 1 && !gpio.value);
+    assert(rails[0].votes == 1 && rails[1].votes == 1 && !gpio.value && gpio.raw == 1);
     assert(reads >= 4); writes++; event(200 + reg);
     e = fault(); if (e) return e;
     m->values[reg] = value; return 0;
@@ -196,10 +208,11 @@ static void fresh(bool profile) {
     node = (struct device_node){ .profile = "motorola,oneli", .present = profile,
                                  .supply = {true, true} };
     client.dev.of_node = &node; test_phy.data = NULL;
-    gpio.value = 1; startup_wait = false;
+    gpio.value = 1; gpio.raw = 0; startup_wait = false;
     provider_fault = F_NONE; provider_errno = -EPROBE_DEFER;
     fail_at = fail_also = operation = writes = reads = nevents = bulk_calls = 0;
     disable_fail = clear_fail = identity_warnings = 0; no_gpio = false;
+    release_fail = assertion_fail = error_logs = 0; write_before_gpio_error = false;
     identity_message[0] = 0;
     map.values[0x13] = 0xa2; map.values[0x14] = 0x22;
     map.values[0x15] = 0x32; map.values[0x16] = 0x02;
@@ -212,7 +225,7 @@ static struct ptn3222 *probe(void) {
 }
 static void off(void) {
     assert(!rails[0].votes && !rails[1].votes);
-    assert(!rails[0].min_uv && !rails[1].min_uv && gpio.value == 1);
+    assert(!rails[0].min_uv && !rails[1].min_uv && gpio.value == 1 && gpio.raw == 0);
 }
 static void profile(unsigned int tx) {
     assert(map.values[6] == 0x40 && map.values[7] == 0x22 && map.values[8] == tx);
@@ -343,10 +356,79 @@ static void probe_faults(void) {
     fresh(true); no_gpio = true;
     assert(ptn3222_probe(&client) == -EINVAL); off();
 }
+static void reset_faults(void) {
+    struct ptn3222 *p;
+    for (int partial = 0; partial <= 1; partial++) {
+        fresh(true); p = probe(); release_fail = 1;
+        write_before_gpio_error = partial;
+        assert(ptn3222_init(&test_phy) == -ETIMEDOUT);
+        assert(!reads && !writes && !p->initialized && !p->faulted && error_logs);
+        off();
+        assert(ptn3222_init(&test_phy) == 0);
+        assert(ptn3222_exit(&test_phy) == 0); off();
+
+        fresh(true); p = probe(); release_fail = 1; assertion_fail = 2;
+        write_before_gpio_error = partial;
+        assert(ptn3222_init(&test_phy) == -ETIMEDOUT);
+        assert(!reads && !writes && !p->initialized && p->faulted && error_logs == 2);
+        assert(rails[0].votes == 1 && rails[1].votes == 1);
+        int before = nevents;
+        assert(ptn3222_init(&test_phy) == -EREMOTEIO);
+        assert(nevents == before + 1 && events[before] == 91);
+        assert(p->faulted && !reads && !writes && rails[0].votes == 1 && rails[1].votes == 1);
+        assert(ptn3222_set_mode(&test_phy, PHY_MODE_USB_HOST, 0) == -EIO);
+        assert(ptn3222_init(&test_phy) == 0);
+        assert(ptn3222_exit(&test_phy) == 0); off();
+
+        fresh(true); p = probe(); fail_at = 5; assertion_fail = 1;
+        write_before_gpio_error = partial;
+        assert(ptn3222_init(&test_phy) == -EIO);
+        assert(reads == 1 && !writes && p->faulted && !p->initialized);
+        assert(rails[0].votes == 1 && rails[1].votes == 1 && error_logs);
+        assert(ptn3222_init(&test_phy) == 0);
+        assert(ptn3222_exit(&test_phy) == 0); off();
+
+        fresh(true); p = probe(); assert(ptn3222_init(&test_phy) == 0);
+        assertion_fail = 1; write_before_gpio_error = partial; nevents = 0;
+        assert(ptn3222_exit(&test_phy) == -EREMOTEIO);
+        assert(nevents == 1 && events[0] == 91 && error_logs);
+        assert(p->faulted && !p->initialized && rails[0].votes == 1 && rails[1].votes == 1);
+        assert(ptn3222_exit(&test_phy) == 0); off();
+        assert(!p->faulted);
+    }
+    /* Partial rail setup plus reset failure: no extra regulator reference. */
+    fresh(true); p = probe(); fail_at = 4; assertion_fail = 1;
+    assert(ptn3222_init(&test_phy) == -EIO && p->faulted);
+    assert(rails[0].votes == 0 && rails[1].votes == 1 && rails[0].min_uv == 3075000);
+    assert(ptn3222_init(&test_phy) == 0 && ptn3222_exit(&test_phy) == 0); off();
+
+    fresh(true); p = probe(); release_fail = 1; disable_fail = 1;
+    assert(ptn3222_init(&test_phy) == -ETIMEDOUT && p->faulted && error_logs == 2);
+    assert(ptn3222_init(&test_phy) == 0 && ptn3222_exit(&test_phy) == 0); off();
+
+    fresh(true); p = probe(); assert(ptn3222_init(&test_phy) == 0);
+    fail_at = operation + 3; fail_also = operation + 4; assertion_fail = 1;
+    assert(ptn3222_set_mode(&test_phy, PHY_MODE_USB_HOST, 0) == -EIO);
+    assert(p->faulted && !p->initialized && rails[0].votes == 1 && rails[1].votes == 1);
+    assert(ptn3222_exit(&test_phy) == 0); off();
+
+    /* Final devres cleanup cannot retain a retryable consumer lifetime. */
+    fresh(true); p = probe(); assert(ptn3222_init(&test_phy) == 0);
+    assertion_fail = 1; cleanup_action(cleanup_data);
+    assert(p->faulted && !p->initialized && error_logs == 2);
+    assert(!rails[0].votes && !rails[1].votes && !rails[0].min_uv && !rails[1].min_uv);
+
+    /* Existing generic policy remains unchanged, including setter errors. */
+    fresh(false); p = probe(); release_fail = 1;
+    assert(ptn3222_init(&test_phy) == 0 && !reads && !writes);
+    assertion_fail = 1;
+    assert(ptn3222_exit(&test_phy) == 0 && bulk_calls == 2);
+    assert(!rails[0].votes && !rails[1].votes && !p->initialized);
+}
 int main(int argc, char **argv) {
     identity_policy();
     if (argc == 1 || strcmp(argv[1], "identity-only")) {
-        successful_paths(); init_faults(); mode_faults(); probe_faults();
+        successful_paths(); init_faults(); mode_faults(); probe_faults(); reset_faults();
     }
     free(allocated); printf("PASS: %d production-driver scenarios\n", scenarios);
     return 0;
