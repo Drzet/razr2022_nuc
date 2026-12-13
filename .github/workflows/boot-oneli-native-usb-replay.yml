@@ -1,0 +1,114 @@
+name: Native Oneli USB retained-link verification
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-native-usb-replay.yml'
+permissions:
+  contents: read
+  actions: read
+# Serialize behind the exact combined build, never cancel or rebuild it.
+concurrency:
+  group: boot-pi-native-r39-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CROSS_COMPILE: aarch64-linux-gnu-
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check exact build inputs and checker-only delta
+        run: |
+          set -euo pipefail
+          mkdir -p replay retained build
+          test "$(git rev-parse HEAD^)" = a930af73d0528863d959771f08154207c33c220b
+          test "$(git rev-parse HEAD^^)" = c9d1f2077c6a57b5acb7ba386bead7f0ac4666a6
+          printf '%s\n' '.github/workflows/boot-oneli-native-usb-replay.yml' 'tests/boot-single/native_stack.py' | sort > replay/expected-delta.txt
+          git diff --name-only HEAD^^ HEAD | sort | diff -u replay/expected-delta.txt -
+          python3 -m py_compile tests/boot-single/native_stack.py tests/boot-single/native_link.py
+          python3 tests/boot-single/native_stack.py --selftest | tee replay/stack-selftest.log
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binutils-aarch64-linux-gnu zstd unzip
+          aarch64-linux-gnu-readelf --version > replay/binutils.txt
+      - name: Download exact completed build and verify archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api=https://api.github.com/repos/Drzet/razr2022_nuc/actions
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/49163468781" -o replay/run.json
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/runs/49163468781/artifacts" -o replay/artifacts.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          run=json.loads(Path('replay/run.json').read_text())
+          assert run['head_sha']=='c9d1f2077c6a57b5acb7ba386bead7f0ac4666a6'
+          assert run['status']=='completed' and run['conclusion'] in ('success','failure')
+          arts=[a for a in json.loads(Path('replay/artifacts.json').read_text())['artifacts'] if a['name']=='oneli-native-usb-49163468781-1' and not a['expired']]
+          assert len(arts)==1 and arts[0]['digest'].startswith('sha256:')
+          a=arts[0]
+          Path('replay/artifact-id.txt').write_text(str(a['id'])+'\n')
+          Path('replay/archive-sha256.txt').write_text(a['digest'].split(':',1)[1]+'  build.zip\n')
+          PY
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "$api/artifacts/$(cat replay/artifact-id.txt)/zip" -o build.zip
+          sha256sum -c replay/archive-sha256.txt
+          unzip -tq build.zip
+          unzip -q build.zip -d retained
+          (cd retained/release; sha256sum -c SHA256SUMS) | tee replay/release-hashes.log
+          grep -Fx 'project=c9d1f2077c6a57b5acb7ba386bead7f0ac4666a6' retained/release/source-identity.txt
+          grep -Fx 'kernel=01ace3b60993646b34e4dc3d38fd857834621a49' retained/release/source-identity.txt
+          grep -Fx 'coordinator=00609cca2026b3a461af80d0f6aa7eacc5017b38' retained/release/source-identity.txt
+          test ! -s retained/evidence/config-semantic-delta.txt
+          cmp retained/release/kernel.config retained/evidence/kernel.config
+          echo '4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065  retained/release/sm8475-motorola-oneli.dtb' | sha256sum -c -
+          cmp retained/evidence/normal.log retained/evidence/sanitize.log
+          grep -F 'PASS native transaction 59 generated runtime controls' retained/evidence/normal.log
+          zstd -q -d retained/evidence/vmlinux.zst -o build/vmlinux
+          sha256sum -c retained/evidence/vmlinux-sha256.txt
+          mkdir -p build/arch/arm64/kernel/pi build/arch/arm64/lib
+          cp retained/evidence/stack-records/pi/*.su build/arch/arm64/kernel/pi/
+          cp retained/evidence/stack-records/lib/*.su build/arch/arm64/lib/
+      - name: Verify native built-ins and exact modules
+        run: |
+          set -euo pipefail
+          cfg=retained/release/kernel.config
+          for sym in PHY_NXP_PTN3222 PHY_SNPS_EUSB2 USB_DWC3 USB_DWC3_QCOM USB_DWC3_DUAL_ROLE USB_GADGET I2C I2C_QCOM_GENI REGMAP_I2C QCOM_GENI_SE DMA_ENGINE QCOM_GPI_DMA GPIOLIB PINCTRL_QCOM_SPMI_PMIC PINCTRL_SM8450 SPMI SPMI_MSM_PMIC_ARB MFD_SPMI_PMIC REGULATOR REGULATOR_QCOM_RPMH QCOM_RPMH QCOM_COMMAND_DB SM_GCC_8450 QCOM_RPMHPD INTERCONNECT_QCOM_SM8450; do
+            grep -Fx "CONFIG_${sym}=y" "$cfg" || exit 1
+          done > replay/usb-config.txt
+          grep -E '^(CONFIG_(USB_(LIBCOMPOSITE|F_ACM|U_SERIAL|CONFIGFS|CONFIGFS_ACM)|CONFIGFS_FS)=|# CONFIG_USB_G_SERIAL is not set)' "$cfg" > replay/gadget-config.txt
+          for path in drivers/phy/phy-nxp-ptn3222 drivers/phy/phy-snps-eusb2 drivers/usb/dwc3/dwc3 drivers/usb/dwc3/dwc3-qcom drivers/i2c/busses/i2c-qcom-geni drivers/dma/qcom/gpi drivers/pinctrl/qcom/pinctrl-spmi-gpio drivers/pinctrl/qcom/pinctrl-sm8450 drivers/spmi/spmi-pmic-arb drivers/regulator/qcom-rpmh-regulator drivers/clk/qcom/gcc-sm8450; do
+            grep -Fx "kernel/$path.ko" retained/release/modules.builtin || exit 1
+          done > replay/builtin-paths.txt
+          aarch64-linux-gnu-nm -n build/vmlinux > replay/vmlinux-nm.txt
+          for sym in ptn3222_probe ptn3222_init ptn3222_driver_init snps_eusb2_hsphy_probe dwc3_probe dwc3_qcom_probe geni_i2c_probe gpi_probe pmic_gpio_probe spmi_pmic_arb_probe rpmh_regulator_probe; do
+            grep -E " [tT] ${sym}$" replay/vmlinux-nm.txt || exit 1
+            grep -E " [tT] ${sym}$" retained/release/System.map || exit 1
+          done > replay/builtin-symbols.txt
+          grep -E ' __initcall__kmod_phy_nxp_ptn3222__.*ptn3222_driver_init6$' retained/release/System.map | tee replay/ptn-initcall.txt
+          if grep -E '(^|/)phy-nxp-ptn3222\.ko$' retained/release/modules.order; then exit 1; fi
+          tar --zstd -tf retained/release/modules.tar.zst > replay/module-members.txt
+          if grep -E '(^|/)phy-nxp-ptn3222\.ko(\..*)?$' replay/module-members.txt; then exit 1; fi
+          rel=$(cat retained/release/kernel.release)
+          for module in function/u_serial function/usb_f_acm libcomposite; do
+            grep -Fx "lib/modules/$rel/kernel/drivers/usb/gadget/$module.ko" replay/module-members.txt || exit 1
+          done
+          echo 'PASS exact built-in linkage and modular ACM/configfs payload'
+      - name: Verify embedded template, backing and complete stack closure
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --template retained/release/sm8475-motorola-oneli.dtb --capacity 262144 2>&1 | tee replay/link.log
+          python3 tests/boot-single/native_stack.py build --evidence replay 2>&1 | tee replay/stack.log
+          echo 'PASS retained native kernel; no rebuild' | tee replay/result.txt
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-native-usb-link-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: replay/
+          retention-days: 90
+          if-no-files-found: error
