@@ -2,6 +2,10 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 52 closed · Source review accepted
+
+[Boot review](https://github.com/Drzet/razr2022_nuc/blob/7d833b99978240b693b64c5d220c92d0f73f19ac/docs/boot/round52-reservation-policy.md). DTS alone cannot enforce the required checks. A header reservation applied before fixed no-map handling can obstruct that protection. Require fixed exclusions first, checked header protection next, then dynamic allocation. Registration alone cannot prove activation. CMA failure can release pages. No implementation or execution claimed. Keep direct hardware boot on hold.
+
 ## Round 51 closed · Host differential accepted
 
 [Boot results](https://github.com/Drzet/razr2022_nuc/blob/920f3a17044492ea902e4b5f135fda5682d5dbca/tests/boot-single/round51-results.json) · [CI 49143692696](https://github.com/Drzet/razr2022_nuc/actions/runs/49143692696) passed at 6ca32506056c1d7f783519ab6a4e4cc526402cf7. Across five synthetic cases and 70 requests, late protection let demura_heap_region take the 40 MiB header span in both layouts. Early protection rejected no-fit and allowed all 14 pools with alternate space. Injected CMA setup failure correctly blocked acceptance. Require protection before allocation and rejection on allocation or registration failure. Real memblock, modeled FDT traversal and CMA setup. No proof of live placement or ownership.
