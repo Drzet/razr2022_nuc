@@ -4,6 +4,8 @@ Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Ge
 
 ## Start here
 
+- [Resume on a different machine](docs/PORTABILITY.md) · [Stock recovery and native boot assessment](docs/RECOVERY.md)
+
 - [Project status](docs/STATUS.md) and [current assignments](docs/NEXT_TASKS.md)
 - [Cleanup and retained/retired work](docs/CLEANUP_2026-10-13.md)
 - [Repository architecture and integration workflow](docs/WORKFLOW.md)
