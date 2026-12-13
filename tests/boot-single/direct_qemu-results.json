@@ -1,0 +1,321 @@
+[
+  {
+    "activations": 14,
+    "allocations": 14,
+    "case": "baseline",
+    "evidence_run": 49148594232,
+    "host_terminated_after_stop": false,
+    "input_sha256": "62b6a734e30cf68a57212b87f31205bfdbf4630fcb6152c049942e2466c4f565",
+    "outcome": "success",
+    "qemu_exit": 0,
+    "registrations": 14,
+    "reused_without_boot": true,
+    "serial_sha256": "a0b869bccfa9fcefcd9e705c5f3b07a241869d54078765e2ccdfc924fc7ee955",
+    "spans": {
+      "adsp_heap_region": [
+        "0xea400000",
+        "0xc00000"
+      ],
+      "audio_cma_region": [
+        "0xe5800000",
+        "0x1c00000"
+      ],
+      "cdsp_eva_region": [
+        "0xea000000",
+        "0x400000"
+      ],
+      "cnss_wlan_region": [
+        "0xd1c00000",
+        "0x2000000"
+      ],
+      "demura_heap_region": [
+        "0x110000000",
+        "0x2800000"
+      ],
+      "linux,cma": [
+        "0xec000000",
+        "0x2000000"
+      ],
+      "mem_dump_region": [
+        "0xce400000",
+        "0x3000000"
+      ],
+      "non_secure_display_region": [
+        "0xd5c00000",
+        "0xa400000"
+      ],
+      "qseecom_region": [
+        "0xe7400000",
+        "0x1400000"
+      ],
+      "qseecom_ta_region": [
+        "0xd3c00000",
+        "0x2000000"
+      ],
+      "sdsp_region": [
+        "0xd1400000",
+        "0x800000"
+      ],
+      "sp_region": [
+        "0xee000000",
+        "0x1000000"
+      ],
+      "user_contig_region": [
+        "0xeb000000",
+        "0x1000000"
+      ],
+      "va_md_mem_region": [
+        "0x112800000",
+        "0x1000000"
+      ]
+    },
+    "stop": []
+  },
+  {
+    "activations": 14,
+    "allocations": 14,
+    "case": "alternate-fit",
+    "evidence_run": 49148594232,
+    "host_terminated_after_stop": false,
+    "input_sha256": "63683de201d0d0a3b87017a427463c8d0811c03a78846b57a84c76350d17f4f6",
+    "outcome": "success",
+    "qemu_exit": 0,
+    "registrations": 14,
+    "reused_without_boot": true,
+    "serial_sha256": "f23095b2247021e5a5875e1601c38181f46063a828fbb30ec2f48369f70f3401",
+    "spans": {
+      "adsp_heap_region": [
+        "0xea400000",
+        "0xc00000"
+      ],
+      "audio_cma_region": [
+        "0xe5800000",
+        "0x1c00000"
+      ],
+      "cdsp_eva_region": [
+        "0xea000000",
+        "0x400000"
+      ],
+      "cnss_wlan_region": [
+        "0xd1c00000",
+        "0x2000000"
+      ],
+      "demura_heap_region": [
+        "0x100000000",
+        "0x2800000"
+      ],
+      "linux,cma": [
+        "0xec000000",
+        "0x2000000"
+      ],
+      "mem_dump_region": [
+        "0xce400000",
+        "0x3000000"
+      ],
+      "non_secure_display_region": [
+        "0xd5c00000",
+        "0xa400000"
+      ],
+      "qseecom_region": [
+        "0xe7400000",
+        "0x1400000"
+      ],
+      "qseecom_ta_region": [
+        "0xd3c00000",
+        "0x2000000"
+      ],
+      "sdsp_region": [
+        "0xd1400000",
+        "0x800000"
+      ],
+      "sp_region": [
+        "0xee000000",
+        "0x1000000"
+      ],
+      "user_contig_region": [
+        "0xeb000000",
+        "0x1000000"
+      ],
+      "va_md_mem_region": [
+        "0x112800000",
+        "0x1000000"
+      ]
+    },
+    "stop": []
+  },
+  {
+    "activations": 0,
+    "allocations": 6,
+    "case": "no-alternate-fit",
+    "evidence_run": 49148594232,
+    "host_terminated_after_stop": true,
+    "input_sha256": "b4030eed042983bb3dbfde9d5c19dc6ef49cc03f6287026ecf08b4a87755ca44",
+    "outcome": "intentional-stop",
+    "qemu_exit": null,
+    "registrations": 6,
+    "reused_without_boot": true,
+    "serial_sha256": "9f1da83ea19b08264001336cf318d1955da81849ad959c837cf5bf445c4bb426",
+    "spans": {
+      "linux,cma": [
+        "0xec000000",
+        "0x2000000"
+      ],
+      "non_secure_display_region": [
+        "0xd5c00000",
+        "0xa400000"
+      ],
+      "qseecom_region": [
+        "0xe7400000",
+        "0x1400000"
+      ],
+      "sp_region": [
+        "0xee000000",
+        "0x1000000"
+      ],
+      "user_contig_region": [
+        "0xeb000000",
+        "0x1000000"
+      ],
+      "va_md_mem_region": [
+        "0x112800000",
+        "0x1000000"
+      ]
+    },
+    "stop": [
+      [
+        "allocation",
+        "demura_heap_region",
+        "-12"
+      ]
+    ]
+  },
+  {
+    "activations": 0,
+    "allocations": 0,
+    "case": "partial-overlap",
+    "evidence_run": 49149319465,
+    "host_terminated_after_stop": true,
+    "input_sha256": "f0f0603d1e7748f1c0d3ed627cac804f7a7be50dd01d9343eb3e7fa7622c6845",
+    "outcome": "intentional-stop",
+    "qemu_exit": 0,
+    "registrations": 0,
+    "reused_without_boot": false,
+    "serial_sha256": "c7417277e4b2a75a69ac3efef585de2b294abb1e97b4fb4cb9d0c53cbc3407b0",
+    "spans": {},
+    "stop": [
+      [
+        "partial-overlap",
+        "header",
+        "-22"
+      ]
+    ]
+  },
+  {
+    "activations": 0,
+    "allocations": 2,
+    "case": "registration-fail",
+    "evidence_run": 49149319465,
+    "host_terminated_after_stop": true,
+    "input_sha256": "faa4438a92387ac494dc2e13067920ec746c7724d346607916d98da48dc73c10",
+    "outcome": "intentional-stop",
+    "qemu_exit": 0,
+    "registrations": 1,
+    "reused_without_boot": false,
+    "serial_sha256": "69956f428aa793381e037fd48ff4889ee5344166074148f3aa6433b4f38d7c22",
+    "spans": {
+      "linux,cma": [
+        "0xec000000",
+        "0x2000000"
+      ],
+      "sp_region": [
+        "0xee000000",
+        "0x1000000"
+      ]
+    },
+    "stop": [
+      [
+        "registration",
+        "linux,cma",
+        "-5"
+      ]
+    ]
+  },
+  {
+    "activations": 1,
+    "allocations": 14,
+    "case": "activation-fail",
+    "evidence_run": 49149319465,
+    "host_terminated_after_stop": false,
+    "input_sha256": "c68fcf84a28963beedb69b8b1c459d77dcaee141929ac080cad4925734ce0c6e",
+    "outcome": "intentional-stop",
+    "qemu_exit": 0,
+    "registrations": 14,
+    "reused_without_boot": false,
+    "serial_sha256": "8dd90efef65f82779753a9bb0068305ef7e90ab9363471a3ccd60ea18afd0a75",
+    "spans": {
+      "adsp_heap_region": [
+        "0xea400000",
+        "0xc00000"
+      ],
+      "audio_cma_region": [
+        "0xe5800000",
+        "0x1c00000"
+      ],
+      "cdsp_eva_region": [
+        "0xea000000",
+        "0x400000"
+      ],
+      "cnss_wlan_region": [
+        "0xd1c00000",
+        "0x2000000"
+      ],
+      "demura_heap_region": [
+        "0x100000000",
+        "0x2800000"
+      ],
+      "linux,cma": [
+        "0xec000000",
+        "0x2000000"
+      ],
+      "mem_dump_region": [
+        "0xce400000",
+        "0x3000000"
+      ],
+      "non_secure_display_region": [
+        "0xd5c00000",
+        "0xa400000"
+      ],
+      "qseecom_region": [
+        "0xe7400000",
+        "0x1400000"
+      ],
+      "qseecom_ta_region": [
+        "0xd3c00000",
+        "0x2000000"
+      ],
+      "sdsp_region": [
+        "0xd1400000",
+        "0x800000"
+      ],
+      "sp_region": [
+        "0xee000000",
+        "0x1000000"
+      ],
+      "user_contig_region": [
+        "0xeb000000",
+        "0x1000000"
+      ],
+      "va_md_mem_region": [
+        "0x112800000",
+        "0x1000000"
+      ]
+    },
+    "stop": [
+      [
+        "activation",
+        "linux,cma",
+        "-22"
+      ]
+    ]
+  }
+]
