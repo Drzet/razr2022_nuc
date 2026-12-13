@@ -2,6 +2,10 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 49 producer accepted · Consumers active
+
+[CI 49106553061](https://github.com/Drzet/razr2022_nuc/actions/runs/49106553061) passed at 5c5d07ef677c5c1327937346a9c6edac78f343c2. The [producer summary](https://github.com/Drzet/razr2022_nuc/blob/e9a7ffd3b1218411c50aba01c00b3a393a56c25c/tests/boot-single/round49-summary.json) at e9a7ffd3b1218411c50aba01c00b3a393a56c25c reports 22 passing host cases. Coordinator verified run head, conclusion, summary SHA-256, marker bytes, controller and GPIO paths, coverage and absence of runtime claims. The USB predicate now runs on serialized and recomposed fixture bytes with the GPIO7 projection. All 35 fixed spans and 34 no-map ranges remain covered. This establishes host fixture consistency only. No kernel changes, deployable image, runtime memory proof, physical USB or recovery result. [Consumer assignments](NEXT_TASKS.md).
+
 ## Round 48 accepted · Separate host tests only
 
 [Boot 59acd946](https://github.com/Drzet/razr2022_nuc/commit/59acd9465ae8f726a63b11fdea4770ddb6410173) · [USB 6e0bf288](https://github.com/Drzet/razr2022_nuc/commit/6e0bf288420a49d8fc9f96488dae34538520f342) · [Userspace 25668893](https://github.com/Drzet/razr2022_nuc/commit/2566889319cdc2aae021d5fc805ba75c2529321c)
