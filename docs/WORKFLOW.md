@@ -8,7 +8,11 @@ Coordination updated 2026-12-13. Use the latest Drzet/razr2022_nuc main for rule
 
 Upstream baseline: `a5ebb76233b79db01e82e061173cb73c6d2b5c6b`. Accepted integration: `2b5acf108ae37040ac1e652e029bb37f5609e886` for source/build/QEMU scope only. Preserve [integration record](../configs/accepted-integration-2026-10-12.json) and [diagnostic v2 record](../configs/accepted-native-console-v2-2026-10-13.json). Do not change baseline or replace tested commits silently.
 
+In `Drzet/linux`, `razr/vpu` and `razr/vpu-upstream` are frozen historical branches; the sole canonical VPU candidate is `razr/vpu-provenance-v5`; it remains disabled and unintegrated. In this coordinator repository, `razr/vpu` remains the evidence branch. Preserve tested history.
+
 ## Native boot and recovery
+
+UART remains inaccessible. Establish ADB and Fastboot access per host only for assigned device work.
 
 First objective is an interactive USB ACM shell in a RAM-only initramfs on mainline. Capture kernel identity, live board marker, controller binding and logs. Confirm repeatability before NCM/SSH, read-only UFS and persistent Debian. No dual-boot requirement. Leave B untouched. Preserve the proven temporary diagnostic as fallback.
 
@@ -37,7 +41,7 @@ Use focused schema/object/host tests during development. Full Image/modules/modp
 
 ## Durable records
 
-One STATUS, one NEXT_TASKS, one canonical handoff per subsystem. Link exact revision evidence rather than creating overlapping reports. Historical decisions live in dated reviews or archive and do not grant work. [Cleanup disposition](CLEANUP_2026-10-13.md) records active/frozen branches and retained work.
+Replace current summaries and link the previous commit. Keep historical detail out of startup reads. One STATUS, one NEXT_TASKS, one canonical handoff per subsystem. Link exact revision evidence rather than creating overlapping reports. Historical decisions live in dated reviews or archive and do not grant work. [Cleanup disposition](CLEANUP_2026-10-13.md) records active/frozen branches and retained work.
 
 Keep authored patch provenance, source and integration SHAs, configurations, relevant tool versions, logs and required binary artifacts. No proprietary firmware or generated image payloads in git. Use firmware manifests. Preserve the existing build-record schema; do not create another parallel schema without a demonstrated consumer need.
 

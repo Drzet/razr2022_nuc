@@ -1,31 +1,8 @@
-# Subsystem handoff: <name>
+# Subsystem · Round · Outcome
 
-- Date and originating chat:
-- Repository / branch / exact commit:
-- Upstream baseline SHA:
-- Required board-support and other subsystem SHAs:
-- Evidence stage: researched / implemented / build-tested / hardware-tested (specify separately)
+Replace this summary each round. Aim for 200 words. Link detailed evidence and the previous revision by commit. Keep logs out of the summary.
 
-## Scope and reuse
-
-- Assigned deliverable and stop condition:
-- Exact producer inputs and file owner; dependencies ready or blocked:
-- Closest existing implementation, revision/series, search date and coverage limits:
-- Reuse/adaptation decision and smallest justified new delta:
-- Canonical prior handoff/results reused (do not duplicate):
-
-## Changes and provenance
-
-Describe the problem, resulting behavior, source/patchset revisions and commits supplied. Mark inferred findings `[INFERRED]`.
-
-## Shared files and integration
-
-List shared device-tree/configuration/binding files touched, required integration order and known conflicts. Record original and integration SHAs if cherry-picked.
-
-## Validation
-
-Link exact build records and hardware results. State what passed, failed or was not tested. Include device revision/firmware where relevant.
-
-## Blockers and next test
-
-State missing evidence, unresolved choices and the next test with its acceptance criterion.
+- Decision and remaining blocker. Label assumptions [INFERRED].
+- Exact tested SHA, inputs, dependencies, reuse sources and changed paths.
+- Portable commands and results or linked evidence. Separate inspection, build, host, emulation and hardware.
+- Stop condition and unresolved questions. Only main docs/NEXT_TASKS.md assigns work.
