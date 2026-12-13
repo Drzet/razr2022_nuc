@@ -1,0 +1,191 @@
+{
+  "deployable_images": false,
+  "inputs": {
+    "coordinator": "85b44173b1e23281aa18240953bd3296fdda34ca",
+    "dtb_sha256": "a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2",
+    "fdtoverlay_sha256": "9b10d3ee6dd1724951b4aad1ecb78d4bd1a1b1fba07dfae0fe4fb70fff4218e6",
+    "kernel_comparison": "87a3382fb72119e68536469e615ea9bc8d94f3e0",
+    "mkdtboimg_ref": "a64ae44a1b04346271632e3779799f3a17dc3d9a",
+    "mkdtboimg_sha256": "04011264802cc566cb994b71344fd20e6f58363293e4ce80757b8176a165d7be",
+    "pvt3_git_blob": "daf106300b923a55f9d7c03cde0af7c2508e44c1",
+    "usb_parser_prefix_sha256": "26b45adbd1b65c97447b91d02366fdfe4dd1c389ae916bd7b99784eb720b942c",
+    "usb_parser_ref": "c35c4249bdd6b6353446f12505a4d2c7e693a5a8",
+    "usb_ref": "6e0bf288420a49d8fc9f96488dae34538520f342",
+    "usb_test_sha256": "d2e14ae5f106d061202c5df2a8b4a9ee689a54a1dbf30f0296b0e38d9572c29c"
+  },
+  "markers": {
+    "oneli,native-base": {
+      "bytes": 23,
+      "bytes_hex": "726f756e6434372d6e61746976652d626173652d763100"
+    },
+    "oneli,native-overlay": {
+      "bytes": 20,
+      "bytes_hex": "726f756e6434372d7076742d633030302d763100"
+    }
+  },
+  "runtime": {
+    "acm": null,
+    "driver_binding": null,
+    "firmware_reservations": "unresolved",
+    "kernel_release": null,
+    "overlay_selection": null,
+    "pmic_selection": null,
+    "ram": null,
+    "udc": null
+  },
+  "scope": "host-only serialized synthetic pair; not OEM selection or runtime",
+  "serialized": {
+    "base_sha256": "969f52cd9eaae1c2fae7fb5ec934118c4e45fb9203112e54986058a666dd2081",
+    "composed_sha256": "d1578c42463283bda049666541d8a5e304943923bc85169fb86117d52aa4320e",
+    "nodes": 925,
+    "overlay_sha256": "a097edae2a1737cfb7df32d5ae4468329c1bedf6dfdc809a537b53c45da44db3",
+    "preexisting_reference_errors": 0,
+    "static_ranges": 42,
+    "stock_fixed_covered": 35,
+    "stock_nomap_covered": 34,
+    "table_bytes": 351,
+    "typed_edges": 971,
+    "vendor_bytes": 126976
+  },
+  "tests": {
+    "cases": [
+      {
+        "name": "serialized-pair-usb-ownership",
+        "outcome": "pass"
+      },
+      {
+        "name": "deterministic-repeat",
+        "outcome": "pass"
+      },
+      {
+        "name": "round48-base-gap",
+        "outcome": "expected-rejection",
+        "reason": "missing reset pinctrl"
+      },
+      {
+        "name": "missing-pin-link",
+        "outcome": "expected-rejection",
+        "reason": "missing reset pinctrl"
+      },
+      {
+        "name": "wrong-reset-provider",
+        "outcome": "expected-rejection",
+        "reason": "wrong reset provider"
+      },
+      {
+        "name": "wrong-pinctrl-owner",
+        "outcome": "expected-rejection",
+        "reason": "wrong pinctrl provider"
+      },
+      {
+        "name": "wrong-reset-polarity",
+        "outcome": "expected-rejection",
+        "reason": "wrong reset polarity"
+      },
+      {
+        "name": "disabled-provider",
+        "outcome": "expected-rejection",
+        "reason": "inactive/missing /soc@0/spmi@c400000/pmic@2/gpio@8800"
+      },
+      {
+        "name": "disabled-pin-state",
+        "outcome": "expected-rejection",
+        "reason": "disabled reset pinctrl"
+      },
+      {
+        "name": "forced-reset-level",
+        "outcome": "expected-rejection",
+        "reason": "unexpected reset pad property/child"
+      },
+      {
+        "name": "wrong-hs-link",
+        "outcome": "expected-rejection",
+        "reason": "wrong link phys /soc@0/phy@88e3000"
+      },
+      {
+        "name": "competing-gpio-owner",
+        "outcome": "expected-rejection",
+        "reason": "conflicting GPIO consumer"
+      },
+      {
+        "name": "competing-pinctrl-owner",
+        "outcome": "expected-rejection",
+        "reason": "conflicting pinctrl consumer"
+      },
+      {
+        "name": "competing-gpio-hog",
+        "outcome": "expected-rejection",
+        "reason": "conflicting GPIO hog"
+      },
+      {
+        "name": "lost-exclusion-splash_region",
+        "outcome": "expected-rejection",
+        "reason": "missing/altered exclusion"
+      },
+      {
+        "name": "lost-exclusion-mmi_annotate_mem_region",
+        "outcome": "expected-rejection",
+        "reason": "missing/altered exclusion"
+      },
+      {
+        "name": "lost-exclusion-ramoops_mem",
+        "outcome": "expected-rejection",
+        "reason": "missing/altered exclusion"
+      },
+      {
+        "name": "crossed-board-overlay",
+        "outcome": "expected-rejection",
+        "reason": "overlay selection not unique"
+      },
+      {
+        "name": "crossed-marker-overlay",
+        "outcome": "expected-rejection",
+        "reason": "overlay marker provenance"
+      },
+      {
+        "name": "crossed-base-marker",
+        "outcome": "expected-rejection",
+        "reason": "base marker provenance"
+      },
+      {
+        "name": "unrelated-graph-change",
+        "outcome": "expected-rejection",
+        "reason": "base graph changed beyond planned delta"
+      },
+      {
+        "name": "original-and-positive-result-preserved",
+        "outcome": "pass"
+      }
+    ],
+    "passed": 22
+  },
+  "usb": {
+    "controller_compatible_hex": "71636f6d2c736d383435302d647763330071636f6d2c736e70732d6477633300",
+    "controller_dr_mode_hex": "7065726970686572616c00",
+    "controller_path": "/soc@0/usb@a600000",
+    "driver_active_low": true,
+    "hs_phy_path": "/soc@0/phy@88e3000",
+    "pinctrl_0_cells": [
+      296
+    ],
+    "repeater_path": "/soc@0/geniqup@9c0000/i2c@994000/phy@4f",
+    "reset_gpios_cells": [
+      124,
+      7,
+      1
+    ],
+    "reset_owner_path": "/soc@0/geniqup@9c0000/i2c@994000/phy@4f",
+    "reset_provider_path": "/soc@0/spmi@c400000/pmic@2/gpio@8800",
+    "reset_state_path": "/soc@0/spmi@c400000/pmic@2/gpio@8800/eusb2-reset-n-state",
+    "state_properties_hex": {
+      "bias-disable": "",
+      "function": "6e6f726d616c00",
+      "input-enable": "",
+      "output-enable": "",
+      "phandle": "00000128",
+      "pins": "6770696f3700",
+      "power-source": "00000001",
+      "qcom,drive-strength": "00000002"
+    }
+  }
+}
