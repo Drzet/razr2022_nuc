@@ -1,6 +1,6 @@
-# Parallel milestones · Boot and USB
+# Boot milestone · USB offline review closed
 
-[USB assignment](#usb-ptn3222-reset-and-gpio7-validation) · [Previous queue](https://github.com/Drzet/razr2022_nuc/blob/e9d63ecac0b408482e7ed96f0d973eabc12c2a4f/docs/NEXT_TASKS.md)
+[Previous queue](https://github.com/Drzet/razr2022_nuc/blob/f9431096a69879d28a6f4453c5702e28d054dd95/docs/NEXT_TASKS.md) · [USB acceptance](STATUS.md#usb-offline-acceptance)
 
 ## Boot · Demonstrate protected direct boot memory handling in ARM64 QEMU
 
@@ -16,23 +16,8 @@ Boot owns the complete emulator milestone. Continue through implementation, vali
 
 Show baseline and alternate-fit reaching an observable post-activation success point with all 14 required pools and independent interval and attribute checks. Show rejection at the correct stage for exhaustion, partial overlap, injected registration failure and activation failure before unsafe release or use. Distinguish intentional stops from timeouts. Record exact sources, configs, commands, CI runs and decisive logs. Fix in-scope failures independently. If blocked, preserve partial progress and state the smallest external decision needed. No emulator result clears the hardware hold.
 
-## USB PTN3222 reset and GPIO7 validation
-
-**Active independently of Boot.** The owner has downgraded the GPIO7 hold. Use the [decision and evidence](STATUS.md#gpio7-decision) as the working assumption. No BUK datasheet or new measurement is required to complete this offline milestone. Deliver one tested driver correction and a reproducible GPIO7 candidate for Boot to integrate.
-
-- Pin this main revision and follow AGENTS.md and [WORKFLOW](WORKFLOW.md). Start Drzet/razr2022_nuc razr/usb at [b83b075a433d418da282d5085a0919a541df25e1](https://github.com/Drzet/razr2022_nuc/blob/b83b075a433d418da282d5085a0919a541df25e1/docs/handoffs/2026-10-13-usb-tenth-round.md). Read [R50 lines 1–49](https://github.com/Drzet/razr2022_nuc/blob/9186798746d5cc8c895fca7280a26dd2ee4af20e/docs/handoffs/2026-10-13-usb-tenth-round.md#L1-L49). Reuse [R49 producer](https://github.com/Drzet/razr2022_nuc/blob/e9a7ffd3b1218411c50aba01c00b3a393a56c25c/tests/boot-single/round49-summary.json) unchanged. Check only relevant upstream, pending, mobile and vendor deltas. Record pins, licences and gaps.
-- Create isolated Drzet/linux razr/usb-ptn3222-reset from 87a3382fb72119e68536469e615ea9bc8d94f3e0. Own only drivers/phy/phy-nxp-ptn3222.c there. On razr/usb own tests/usb/, docs/usb/, the canonical handoff and, if needed, a path-filtered .github/workflows/usb-ptn3222-reset.yml. Reuse scoped CI first. Boot retains all shared DTS and integration ownership.
-- Fix the ignored GPIO setter results on the Oneli path, including release, abort and exit. Prevent I²C access after failed release. Preserve the primary error, report cleanup failures and keep state accurate for retry. Address failed assertion before rail shutdown explicitly. Preserve generic behaviour, active-low polarity, rail order, voltages, timing, ID policy and tuning.
-- Reproduce the R49 default pinctrl link for PM8350C GPIO7 on a disposable build copy of the pinned Oneli DTS using the existing R48/R49 work. Supply Boot the exact reproducible transformation and readback. No shared DTS edits, forced level, GPIO hog or speculative rail changes.
-
-### USB acceptance
-
-1. Extend tests/usb/ptn3222/test_driver.py with actual setter return semantics. Exercise normal operation, acquisition and release errors, failed assertion during abort/exit, rail and I²C failures, cleanup and retry. Check raw active-low levels, vote order, no false success and generic regressions. Test both inherited output values through the relevant SPMI programming paths, including invalid VIN and write failures. Distinguish mocked evidence from hardware.
-2. Run cheap checks first, then scoped automatic ARM64 driver object and temporary board DTB builds. Validate the actual compiled instance against relevant pinned schemas and read back the GPIO provider, pin, flags, default state, supplies, repeater, PHY and peripheral controller chain. Include negative controls. Report existing diagnostics separately. No full Image, combined candidate or phone packaging.
-3. Own debugging and fixes through completion without interim approvals. Recheck main and branch heads. Replace [the canonical handoff](https://github.com/Drzet/razr2022_nuc/blob/b83b075a433d418da282d5085a0919a541df25e1/docs/handoffs/2026-10-13-usb-tenth-round.md) once with exact SHAs, commands, hashes, CI evidence, remaining uncertainties and Boot integration instructions, or a concrete external blocker with preserved progress. Summarise what changed, what remains unknown and any owner decision. Stop.
-
-No handset access, firmware retrieval, merges, promotion, changes to Boot fixtures, shared contracts or other subsystems. No claim of electrical validation or enumeration.
-
 ## Other owners
+
+USB complete and paused at [a3a998ad](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/handoffs/2026-10-13-usb-tenth-round.md). [Driver](https://github.com/Drzet/linux/commit/145af22a10b050f163cd941d600a2d8e6e294e07) and [GPIO7 procedure](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/usb/ptn3222-reset-validation.md) accepted for future Boot integration review. No integration, promotion or device work assigned. Boot's emulator scope is unchanged.
 
 Userspace paused at [2462f43961b97e556376b0cf46f1a26cd1791f6f](https://github.com/Drzet/razr2022_nuc/blob/2462f43961b97e556376b0cf46f1a26cd1791f6f/docs/handoffs/2026-10-11-userspace-debian.md). Coordinator retains the hardware hold including actual loader fixups, DDR and secure ownership, rollback and recovery. No review or test authorizes a handset operation.

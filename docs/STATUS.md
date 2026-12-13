@@ -2,9 +2,15 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## USB offline acceptance
+
+13 December · [Handoff](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/handoffs/2026-10-13-usb-tenth-round.md) and [validation](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/usb/ptn3222-reset-validation.md) accepted against [assignment](https://github.com/Drzet/razr2022_nuc/blob/f9431096a69879d28a6f4453c5702e28d054dd95/docs/NEXT_TASKS.md). Reviewed [driver 145af22a](https://github.com/Drzet/linux/commit/145af22a10b050f163cd941d600a2d8e6e294e07), branch diffs, checker and CI logs. Failed reset release blocks I²C. Retryable assertion failure retains supply votes. Final teardown still attempts ordered power-off if assertion fails.
+
+[Initial run](https://github.com/Drzet/razr2022_nuc/actions/runs/49160803879) failed at the multiline diagnostic checker after 57 driver and 132 mocked SPMI scenarios, ARM64 object and disposable DTB compilation and five graph negatives passed. [Corrected evidence replay](https://github.com/Drzet/razr2022_nuc/actions/runs/49161360976) passed four schema checks and both expected rejections without rebuilding. USB paused. Boot owns future integration. No combined kernel, electrical verification or handset enumeration. No owner decision required for this closure.
+
 ## GPIO7 decision
 
-13 December · Owner-authorised temporary coordination. **USB active for isolated implementation and tests.** Supersedes the R50 GPIO7 development hold. Boot owns shared DTS integration. No hardware trial authorised. [Assignment](NEXT_TASKS.md) · [Previous status](https://github.com/Drzet/razr2022_nuc/blob/e9d63ecac0b408482e7ed96f0d973eabc12c2a4f/docs/STATUS.md).
+13 December · Owner-authorised temporary coordination. Isolated USB work now complete. Supersedes the R50 GPIO7 development hold. Boot owns shared DTS integration. No hardware trial authorised. [Assignment](https://github.com/Drzet/razr2022_nuc/blob/f9431096a69879d28a6f4453c5702e28d054dd95/docs/NEXT_TASKS.md) · [Previous status](https://github.com/Drzet/razr2022_nuc/blob/e9d63ecac0b408482e7ed96f0d973eabc12c2a4f/docs/STATUS.md).
 
 [INFERRED] Use comparable BUK reset protection as a working assumption for the R49 pad configuration. [NXP identifies BUKZ as custom](https://community.nxp.com/t5/Other-NXP-Products/Inquiry-about-PTN3222/td-p/1575013). [CUK 1.2](https://www.nxp.com/docs/en/data-sheet/PTN3222_CUK.pdf), [DUK 1.1](https://www.nxp.com/docs/en/data-sheet/PTN3222DUK.pdf), [EUK 1.1](https://www.nxp.com/docs/en/data-sheet/PTN3222EUK.pdf) and [HUK 2.0](https://www.nxp.com/docs/en/data-sheet/PTN3222HUK.pdf) list RST_N absolute maximum 2.4 V, recommended maximum 1.98 V and ≤1 µA backpower current with each rail grounded separately (DEV-CUR-PRIO1-021/024). These tests do not establish simultaneous power loss or BUK limits. [Motorola source trace](https://github.com/Drzet/razr2022_nuc/blob/9186798746d5cc8c895fca7280a26dd2ee4af20e/docs/handoffs/2026-10-13-usb-tenth-round.md#L1-L49) requests high before its own supply votes. Actual pad voltage, rail state and timing remain unknown. Reassess on contrary evidence. Preserve hardware and recovery review.
 
