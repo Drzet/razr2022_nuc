@@ -106,14 +106,14 @@ def evidence(stock, kernel):
         rows[path]=d
     for name in ("adsp_region@85700000","video_region@9fd00000","xbl_ramdump_region@80640000"):
         check(RM+"/"+name in rows,"required stock identity "+name)
-    check(len(rows)>=25,"insufficient evidenced common reservations")
+    check(len(rows)==32 and not absent,"all 32 source-backed stock static identities")
     overlay=[]
     for origin,(_,dest) in paths.items():
         n=pvt.nodes[origin]
         if dest.startswith(RM+"/") and n.get("reg_cells"):
             overlay.append((dest,n["reg_cells"],status.get(dest,"absent")))
     # Historical PVT evidence, verify exact projected reg values.
-    for a,z in ((0xae000000,0x60000),(0xb8000000,0x2b00000)):
+    for a,z in ((0xadfff000,0x1000),(0xae000000,0x60000),(0xb8000000,0x2b00000)):
         matches=[(path,reg,st) for path,reg,st in overlay if reg==[0,a,0,z]]
         check(matches,"PVT reservation reg")
     # Property names not retained for all nodes, especially size/alignment,
@@ -155,7 +155,8 @@ def fixture(rows):
     nodes.update(copy.deepcopy(rows))
     # Reg values are observed in PVT metadata; the simple exclusion
     # encoding here is a generated test fixture, not an asserted raw node.
-    nodes[RM+"/ramoops_region"]={"reg":num(0xae000000,0x60000),
+    nodes[RM+"/mmi_annotate_mem_region"]={"reg":num(0xadfff000,0x1000),"no-map":b""}
+    nodes[RM+"/ramoops_mem"]={"reg":num(0xae000000,0x60000),
         "compatible":string("ramoops"),"pmsg-size":cells(0x20000)}
     nodes[RM+"/splash_region"]={"reg":num(0xb8000000,0x2b00000),"no-map":b""}
     # Exact standard pool constraints from pinned Cape source.
@@ -165,6 +166,16 @@ def fixture(rows):
     nodes[RM+"/va_md_mem_region"]={"compatible":string("shared-dma-pool"),
         "alloc-ranges":num(0x100000000,0xfffffffeffffffff),
         "reusable":b"","size":num(0x1000000)}
+    # Other standard pool requests from Cape and cape-reserved-memory.
+    for name,size in (("sp_region",0x1000000),("user_contig_region",0x1000000),
+        ("qseecom_region",0x1400000),("non_secure_display_region",0xa400000),
+        ("demura_heap_region",0x2800000),("qseecom_ta_region",0x1000000),
+        ("cnss_wlan_region",0x2000000),("audio_cma_region",0x1c00000),
+        ("adsp_heap_region",0xc00000),("sdsp_region",0x800000),
+        ("cdsp_eva_region",0x400000)):
+        window=(0x100000000,0xfffffffeffffffff) if name=="demura_heap_region" else (0,0xffffffff)
+        nodes[RM+"/"+name]={"compatible":string("shared-dma-pool"),
+            "alloc-ranges":num(*window),"reusable":b"","alignment":num(0x400000),"size":num(size)}
     nodes[RM+"/qheebsp_reserved_region@e0000000"]={"no-map":b""}
     return nodes
 
@@ -283,16 +294,24 @@ def run_tests(args):
     case("old-rmtfs-overlaps-video",8,lambda n:n.update({RM+"/rmtfs_region@9fd00000":{
         "reg":num(0x9fd00000,0x280000),"no-map":b""}}))
     case("old-adsp-overlap",8,lambda n:n[RM+"/adsp_region@85700000"].update(reg=num(0x85e00000,0x2100000)))
-    case("header-partial-overlap",8,reservations=[(0x80700000,0x80810000)])
-    case("vendor-memory-label",9,lambda n:n[RM+"/qheebsp_reserved_region@e0000000"].update({"gunyah-label":cells(0x11)}))
+    case("header-continuous-covered",1,reservations=[HEADER,(0x80700000,0x80810000)])
+    case("header-partial-overlap",8,reservations=[(0x808e0000,0x80910000)])
+    case("source-block-nomap",7,source=0x808f8000)
+    case("image-pvt-ramoops",8,image=(0xae000000,0xae060000))
+    case("vendor-memory-label",9,lambda n:n.update({RM+"/trust_ui_vm_vblk0_ring@e55fc000":{
+        "no-map":b"","gunyah-label":cells(0x11)}}))
     case("unknown-reservation-reference",9,lambda n:n[RM+"/adsp_region@85700000"].update({"memory-region":cells(0x96)}))
     case("ddr-vendor-runtime",9,lambda n:n["/ddr-regions"].update({"vendor-memory":cells(1)}))
     case("extra-chosen",9,lambda n:n.update({"/chosen@0":{}}))
     case("duplicate-cma",9,lambda n:n[RM+"/va_md_mem_region"].update({"linux,cma-default":b""}))
-    case("pool-only-header",10,lambda n:n[RM+"/linux,cma"].update(size=num(0x400000),
-        **{"alloc-ranges":num(HEADER[0],HEADER[1]-HEADER[0])}))
+    blocked=(0x100800000,0x100c00000)
+    pool_edit=lambda n:n[RM+"/linux,cma"].update(size=num(0x400000),
+        **{"alloc-ranges":spans(blocked)})
+    case("pool-window-without-header",1,pool_edit)
+    case("pool-only-header",10,pool_edit,reservations=[HEADER,blocked])
     case("pool-overflow",10,lambda n:n[RM+"/linux,cma"].update(**{"alloc-ranges":num(0x100000000,0xffffffffffffffff)}))
     case("small-output",11,os=len(native))
+    case("missing-source-page",7,source=SOURCE,source_end=SOURCE+PAGE)
     case("small-scratch",11,ss=32*1024)
     case("no-scratch-workspace",2,ss=8*1024,valid=0)
     with tempfile.TemporaryDirectory() as d:
@@ -307,7 +326,7 @@ def run_tests(args):
             extent=len(raw)-(1 if opt.get("corrupt")=="truncate" else 0)
             source=opt.get("source",SOURCE)
             image=opt.get("image",IMAGE)
-            src_end=source+((len(raw)+PAGE-1)&~(PAGE-1))
+            src_end=opt.get("source_end",source+((len(raw)+PAGE-1)&~(PAGE-1)))
             (d/"firmware").write_bytes(raw)
             cmd=[str(args.probe),str(d/"template"),str(d/"firmware"),str(d/"out"),
                  str(expected),str(opt.get("valid",1)),hex(image[0]),hex(image[1]),

@@ -22,7 +22,7 @@ def main():
                 check(parts[1].isdigit(),"non-static frame "+name)
                 check(parts[2] in ("static","dynamic,bounded"),"unbounded frame "+name)
                 frames[name]=max(frames.get(name,0),int(parts[1]))
-    code=sp.check_output(["aarch64-linux-gnu-objdump","-d",str(base/"vmlinux")],text=True)
+    code=sp.check_output(["aarch64-linux-gnu-objdump","-d","-j",".init.text","-j",".idmap.text",str(base/"vmlinux")],text=True)
     graph={}
     cur=None
     for line in code.splitlines():
