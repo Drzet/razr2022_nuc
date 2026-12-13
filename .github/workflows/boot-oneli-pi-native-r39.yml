@@ -1,4 +1,4 @@
-name: Round 41 native Oneli firmware candidate
+name: Native Oneli USB integration
 on:
   push:
     branches: [razr/boot]
@@ -23,7 +23,7 @@ jobs:
       TZ: UTC
       KBUILD_BUILD_TIMESTAMP: Sun Dec 13 00:00:00 UTC 2026
       KBUILD_BUILD_USER: ci
-      KBUILD_BUILD_HOST: round41
+      KBUILD_BUILD_HOST: usb-integration
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -38,8 +38,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Drzet/linux
-          ref: 87a3382fb72119e68536469e615ea9bc8d94f3e0
+          ref: 01ace3b60993646b34e4dc3d38fd857834621a49
           path: kernel
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -61,56 +62,71 @@ jobs:
           sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e
+          path: usb
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          path: usb-parser
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e9a7ffd3b1218411c50aba01c00b3a393a56c25c
+          path: usb-producer
+          persist-credentials: false
       - name: Install compiler and native build dependencies
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler dwarves
           dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev > evidence/packages.txt
           aarch64-linux-gnu-gcc --version > evidence/compiler.txt
           git -C kernel rev-parse HEAD | tee evidence/kernel-sha.txt
-          test "$(cat evidence/kernel-sha.txt)" = 87a3382fb72119e68536469e615ea9bc8d94f3e0
+          test "$(cat evidence/kernel-sha.txt)" = 01ace3b60993646b34e4dc3d38fd857834621a49
           test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
           test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          test "$(git -C usb rev-parse HEAD)" = a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e
+          test "$(git -C usb-parser rev-parse HEAD)" = c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          test "$(git -C usb-producer rev-parse HEAD)" = e9a7ffd3b1218411c50aba01c00b3a393a56c25c
+          python3 -m venv /tmp/usb-schema
+          /tmp/usb-schema/bin/pip install 'dtschema==2026.9' 'jsonschema==4.26.0' 'pylibfdt==1.7.2.post2' 'ruamel.yaml==0.19.1'
+          /tmp/usb-schema/bin/pip freeze > evidence/schema-versions.txt
+          echo /tmp/usb-schema/bin >> "$GITHUB_PATH"
+          dtc --version > evidence/dtc.txt
+          python3 -m py_compile usb/tests/usb/ptn3222/*.py
       - name: Exact existing producer and retained metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16613391660/zip' -o work/producer.zip
-          echo 'b7e9e2ceb7f9ab827d8a3781302cd37294cf38c6043246f0a2bd29fd4526f7a1  work/producer.zip' | sha256sum -c -
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16652458123/zip' -o work/producer.zip
+          echo 'a4231e635c71232791d3898369442ffb40e17b35aef7beb5f809d9ee183ec279  work/producer.zip' | sha256sum -c -
           unzip -p work/producer.zip release/kernel.config > work/producer.config
+          echo '419b2603ab45a0d318482925a39a4ad6071b10e30bb8c33d7991a57612271aa3  work/producer.config' | sha256sum -c -
           unzip -p work/producer.zip release/sm8475-motorola-oneli.dtb > work/native.dtb
           echo 'a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2  work/native.dtb' | sha256sum -c -
           gzip -dc retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz | sha256sum | tee evidence/stock-sha.txt
           grep -q '^1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465 ' evidence/stock-sha.txt
           test "$(git -C composed rev-parse HEAD)" = 6826cea0ba7b824df454936af2fa1aa8c51481ea
           test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
-      - name: Native transaction host and sanitizer gate
+      - name: Reproduce reviewed source transformation and resolve native configuration
         run: |
           set -euo pipefail
-          lib=kernel/scripts/dtc/libfdt
-          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
-          for mode in normal sanitize; do
-            flags=()
-            if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
-            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
-            python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/probe evidence composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json 2>&1 | tee "evidence/$mode.log"
-          done
-          cmp evidence/normal.log evidence/sanitize.log
-          sha256sum evidence/normal.log evidence/sanitize.log evidence/stock-projection.json > evidence/host-sha256.txt
-          # Missing-file owner-local check must refuse before any extraction.
-          set +e
-          python3 scripts/check-oneli-native-firmware.py --vendor-boot work/missing-vendor --dtbo work/missing-dtbo --aosp work/missing-aosp --dtc dtc > evidence/owner-missing.log 2>&1
-          rc=$?
-          set -e
-          test "$rc" != 0
-          grep -F 'missing existing stock files:' evidence/owner-missing.log
-      - name: Resolve native producer configuration and focused PI build
-        run: |
-          set -euo pipefail
+          dts=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          test "$(git -C kernel rev-parse HEAD^)" = 145af22a10b050f163cd941d600a2d8e6e294e07
+          test "$(git -C kernel rev-parse HEAD^^)" = 87a3382fb72119e68536469e615ea9bc8d94f3e0
+          test "$(git -C kernel diff --name-only HEAD^ HEAD)" = "$dts"
+          git -C kernel diff --check HEAD^ HEAD
+          mkdir -p "work/disposable/$(dirname "$dts")"
+          git -C kernel show "HEAD^:$dts" > "work/disposable/$dts"
+          python3 usb/tests/usb/ptn3222/gpio7_candidate.py prepare work/disposable evidence
+          cmp "work/disposable/$dts" "kernel/$dts"
+          echo "b1fa8f956052cd8f80f039ee59df4f0332c9201095d193baf57a6554c3aa0402  kernel/$dts" | sha256sum -c -
+          echo '776df3e6b1314e405486f06c29b2c25bbf212cf3c8ad6170c6c6dc4655e2d731  kernel/drivers/phy/phy-nxp-ptn3222.c' | sha256sum -c -
           cp work/producer.config build/.config
-          kernel/scripts/config --file build/.config -e ARM64_ONELI_FDT_TEST
           make -C kernel O="$PWD/build" olddefconfig
           for sym in ARM64_4K_PAGES ARM64_ONELI_FDT_TEST RANDOMIZE_BASE DMA_CMA OF_EARLY_FLATTREE SYSFS; do grep -Fx "CONFIG_${sym}=y" build/.config; done
           grep -Fx 'CONFIG_PAGE_BLOCK_MAX_ORDER=10' build/.config
@@ -123,8 +139,66 @@ jobs:
           grep -Fx 'CONFIG_CMDLINE=""' build/.config
           cp build/.config evidence/kernel.config
           diff -u work/producer.config build/.config > evidence/config-delta.txt || test "$?" = 1
+          kernel/scripts/diffconfig work/producer.config build/.config | tee evidence/config-semantic-delta.txt
+          test ! -s evidence/config-semantic-delta.txt
+          for sym in PHY_NXP_PTN3222 PHY_SNPS_EUSB2 USB_DWC3 USB_DWC3_QCOM USB_DWC3_DUAL_ROLE USB_GADGET I2C I2C_QCOM_GENI REGMAP_I2C QCOM_GENI_SE DMA_ENGINE QCOM_GPI_DMA GPIOLIB PINCTRL_QCOM_SPMI_PMIC PINCTRL_SM8450 SPMI SPMI_MSM_PMIC_ARB MFD_SPMI_PMIC REGULATOR REGULATOR_QCOM_RPMH QCOM_RPMH QCOM_COMMAND_DB SM_GCC_8450 QCOM_RPMHPD INTERCONNECT_QCOM_SM8450; do grep -Fx "CONFIG_${sym}=y" build/.config; done | tee evidence/usb-config.txt
+          grep -E '^(CONFIG_(USB_(LIBCOMPOSITE|F_ACM|U_SERIAL|CONFIGFS|CONFIGFS_ACM)|CONFIGFS_FS)=|# CONFIG_USB_G_SERIAL is not set)' build/.config | tee evidence/gadget-config.txt
+          sha256sum work/producer.config build/.config | tee evidence/config-hashes.txt
+      - name: Validate bindings and compile the single combined DTB
+        run: |
+          set -euo pipefail
+          (cd kernel; dt-doc-validate -u Documentation/devicetree/bindings Documentation/devicetree/bindings/phy/nxp,ptn3222.yaml Documentation/devicetree/bindings/pinctrl/qcom,pmic-gpio.yaml Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml) 2>&1 | tee evidence/binding-doc.log
+          make -C kernel O="$PWD/build" -j"$(nproc)" CHECK_DTBS=y qcom/sm8475-motorola-oneli.dtb 2>&1 | tee evidence/dtb-build.log
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb work/candidate.dtb
+          echo '4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065  work/candidate.dtb' | sha256sum -c -
+      - name: Read back compiled GPIO7 ownership and USB chain
+        run: |
+          set -euo pipefail
+          dtb=build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          python3 usb/tests/usb/ptn3222/gpio7_candidate.py verify "$dtb" evidence --parser usb-parser/tests/scripts/check-oneli-dtb.py --summary usb-producer/tests/boot-single/round49-summary.json
+      - name: Validate compiled instance and negative schema controls
+        run: |
+          set -euo pipefail
+          dtb=build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          schema=build/Documentation/devicetree/bindings/processed-schema.json
+          test -s "$schema"
+          dt-validate -m -s "$schema" "$dtb" > evidence/all-schema.log 2>&1
+          for id in nxp,ptn3222 qcom,pmic-gpio qcom,snps-eusb2-phy qcom,snps-dwc3; do
+            dt-validate -l "$id" -s "$schema" "$dtb" > "evidence/schema-$id.log" 2>&1
+            cat "evidence/schema-$id.log"
+          done
+          cp "$dtb" /tmp/bad-ptn.dtb
+          fdtput -t x /tmp/bad-ptn.dtb /soc@0/geniqup@9c0000/i2c@994000/phy@4f '#phy-cells' 1
+          dt-validate -l nxp,ptn3222 -s "$schema" /tmp/bad-ptn.dtb > evidence/negative-ptn.log 2>&1
+          cp "$dtb" /tmp/bad-gpio.dtb
+          fdtput -t x /tmp/bad-gpio.dtb /soc@0/spmi@c400000/pmic@2/gpio@8800/eusb2-reset-n-state qcom,drive-strength 63
+          dt-validate -l qcom,pmic-gpio -s "$schema" /tmp/bad-gpio.dtb > evidence/negative-gpio.log 2>&1
+          python3 usb/tests/usb/ptn3222/check_schema_logs.py evidence
+      - name: Native transaction host and sanitizer gate
+        run: |
+          set -euo pipefail
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          for mode in normal sanitize; do
+            flags=()
+            if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
+            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
+            python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/probe evidence composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json --candidate-dtb work/candidate.dtb 2>&1 | tee "evidence/$mode.log"
+          done
+          cmp evidence/normal.log evidence/sanitize.log
+          sha256sum evidence/normal.log evidence/sanitize.log evidence/stock-projection.json > evidence/host-sha256.txt
+          # Missing-file owner-local check must refuse before any extraction.
+          set +e
+          python3 scripts/check-oneli-native-firmware.py --vendor-boot work/missing-vendor --dtbo work/missing-dtbo --aosp work/missing-aosp --dtc dtc > evidence/owner-missing.log 2>&1
+          rc=$?
+          set -e
+          test "$rc" != 0
+          grep -F 'missing existing stock files:' evidence/owner-missing.log
+      - name: Focused native PI compilation after all cheap gates
+        run: |
+          set -euo pipefail
           make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage arch/arm64/kernel/pi/ arch/arm64/kernel/head.o arch/arm64/kernel/setup.o 2>&1 | tee evidence/pi-build.log
-          cmp work/native.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cmp work/candidate.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
       - name: Single combined native Image and modules build
         run: |
           set -euo pipefail
@@ -133,12 +207,14 @@ jobs:
         if: success()
         run: |
           set -euo pipefail
-          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order release/
+          cmp work/candidate.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order build/modules.builtin build/modules.builtin.modinfo release/
           cp build/.config release/kernel.config
           cp build/include/config/kernel.release release/kernel.release
           cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
-          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "87a3382fb72119e68536469e615ea9bc8d94f3e0" "6826cea0ba7b824df454936af2fa1aa8c51481ea" > release/source-identity.txt
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "01ace3b60993646b34e4dc3d38fd857834621a49" "6826cea0ba7b824df454936af2fa1aa8c51481ea" > release/source-identity.txt
           sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
+          zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
           mkdir -p evidence/stack-records/pi evidence/stack-records/lib
           cp build/arch/arm64/kernel/pi/*.su evidence/stack-records/pi/
           find build/arch/arm64/lib -maxdepth 1 -name '*.su' -exec cp {} evidence/stack-records/lib/ \;
@@ -149,10 +225,52 @@ jobs:
           tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
           (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
           cat release/kernel.release
+      - name: Verify native USB built-in linkage
+        run: |
+          set -euo pipefail
+          for path in drivers/phy/phy-nxp-ptn3222 drivers/phy/phy-snps-eusb2 drivers/usb/dwc3/dwc3 drivers/usb/dwc3/dwc3-qcom drivers/i2c/busses/i2c-qcom-geni drivers/dma/qcom/gpi drivers/pinctrl/qcom/pinctrl-spmi-gpio drivers/pinctrl/qcom/pinctrl-sm8450 drivers/spmi/spmi-pmic-arb drivers/regulator/qcom-rpmh-regulator drivers/clk/qcom/gcc-sm8450; do grep -Fx "kernel/$path.ko" release/modules.builtin; done | tee evidence/builtin-paths.txt
+          for sym in ptn3222_probe ptn3222_init ptn3222_driver_init snps_eusb2_hsphy_probe dwc3_probe dwc3_qcom_probe geni_i2c_probe gpi_probe pmic_gpio_probe spmi_pmic_arb_probe rpmh_regulator_probe; do
+            grep -E " [tT] ${sym}$" evidence/vmlinux-nm.txt
+            grep -E " [tT] ${sym}$" release/System.map
+          done | tee evidence/builtin-symbols.txt
+          grep -E ' __initcall__kmod_phy_nxp_ptn3222__.*ptn3222_driver_init6
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
+          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
+      - name: Preserve candidate and bounded evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-native-usb-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
+          retention-days: 90
+          if-no-files-found: error
+ release/System.map | tee evidence/ptn-initcall.txt
+          ! grep -E '(^|/)phy-nxp-ptn3222\.ko
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
+          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
+      - name: Preserve candidate and bounded evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: round41-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
+          retention-days: 90
+          if-no-files-found: error
+ release/modules.order
+          ! find work/modules -name 'phy-nxp-ptn3222.ko*' | grep .
+          echo 'PASS PTN3222 and USB provider built-in linkage'
       - name: Linked backing and conservative stack checks
         run: |
           set -euo pipefail
-          python3 tests/boot-single/native_link.py build/vmlinux --capacity 262144 2>&1 | tee evidence/link.log
+          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
           python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
       - name: Preserve candidate and bounded evidence
         if: always()
