@@ -1,12 +1,20 @@
 # Development and integration policy
 
-Coordination updated 2026-12-12. Use the latest Drzet/razr2022_nuc main for rules, assignments, status and this policy. The branch handoff records evidence only. Replaces accumulated round-specific instructions. Only [NEXT_TASKS](NEXT_TASKS.md) selects work; [STATUS](STATUS.md) records acceptance. Historical reports remain evidence.
+Coordination updated 2026-12-13. Use the latest Drzet/razr2022_nuc main for rules, assignments, status and this policy. The branch handoff records evidence only. Replaces accumulated round-specific instructions. Only [NEXT_TASKS](NEXT_TASKS.md) selects work; [STATUS](STATUS.md) records acceptance. Historical reports remain evidence.
 
 ## Stable project boundaries
 
 `Drzet/linux` is the kernel source of truth. This repository contains evidence, build/configuration tooling, firmware inventories and results. Debian remains the userspace target; reuse AOSP image tools and existing Linux/mobile tooling rather than creating parallel frameworks.
 
 Upstream baseline: `a5ebb76233b79db01e82e061173cb73c6d2b5c6b`. Accepted integration: `2b5acf108ae37040ac1e652e029bb37f5609e886` for source/build/QEMU scope only. Preserve [integration record](../configs/accepted-integration-2026-10-12.json) and [diagnostic v2 record](../configs/accepted-native-console-v2-2026-10-13.json). Do not change baseline or replace tested commits silently.
+
+## Native boot and recovery
+
+First objective is an interactive USB ACM shell in a RAM-only initramfs on mainline. Capture kernel identity, live board marker, controller binding and logs. Confirm repeatability before NCM/SSH, read-only UFS and persistent Debian. No dual-boot requirement. Leave B untouched. Preserve the proven temporary diagnostic as fallback.
+
+Evaluate A's boot chain with a Motorola-compatible native vendor_boot and overlay strategy. Compare temporary kernel iteration with a matched persistent boot set. A normal reboot with a mixed Android/Linux set is a hazard. Require a reviewed Fastboot return path, exact change and restore list, independently verified stock inputs, memory and board review, user data safeguards and explicit owner approval for the specific device operation. Never rely on automatic slot fallback. Do not copy Xiaomi erase or wipe steps. Exclude bootloader, identity, calibration, security firmware, super and userdata from diagnostic writes. No change to verification policy by implication.
+
+For every delivery, document a clean-host path from GitHub with immutable inputs, retrieval or build commands, hashes, tools and validation. Private stock inputs require a verified source and a separate owner-controlled backup for offline use. An artifact ID alone is insufficient. Keep hardware access distinct from CI.
 
 ## Task lifecycle
 
@@ -19,7 +27,7 @@ Upstream baseline: `a5ebb76233b79db01e82e061173cb73c6d2b5c6b`. Accepted integrat
 
 ## Concurrency and resources
 
-Default is one implementation stream. An exception in NEXT_TASKS must identify independent inputs/interfaces/files and why parallel work is useful. Independent evidence reviews may run alongside implementation when scoped in NEXT_TASKS. Each reviewer must use separate files and fixed inputs. A reviewer must not duplicate implementation. No generic round for every subsystem.
+Run the independent assignments in NEXT_TASKS concurrently. Each uses fixed inputs and separate files. Coordinate shared implementation through explicit producer and consumer contracts. Avoid duplicate builds.
 
 Coordinator alone owns shared policy/status/queue and acceptance. Boot alone owns shared board/SoC DTS. Interface producer completes a reviewable contract before its consumer proceeds. Parallelism is not a substitute for sequencing.
 

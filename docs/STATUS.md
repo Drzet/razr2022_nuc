@@ -1,6 +1,14 @@
-# Oneli project status · 12 December 2026
+# Oneli project status · 13 December 2026
 
-**The new experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Test 8 supports an enabled stock USB layout without bound drivers. Evaluate delivery of the reviewed USB graph. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
+**Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
+
+The temporary Acer demonstrated ADB and bootloader Fastboot. A completed Android startup on U2SLS34.1-42-14-11. Snapshot status was none. Activating B cleared both status flags and set retries to seven. Owner observed looping. At manual interception B remained selected with zero retries and unbootable=no. Selecting A manually restored Android, confirmed by ADB slot suffix and boot completion. No images flashed. Failure stage and automatic fallback unknown. Separate boot partitions coexist with shared super extents. Do not retry B.
+
+[Round 46](https://github.com/Drzet/razr2022_nuc/commit/f41dea7d71c1b78aed882f063584025e94bc3b7b) reviewed. No source-proven safe correction. Retain the proposed reason diagnostic as fallback only. Test 9 timing is indirect evidence. Earlier scopes and handset permissions below are historical.
+
+## Previous evidence through Round 46
+
+**The previous experimental baseline is the owner's temporary v4 timed-reboot diagnostic with installed stock vendor_boot unchanged. Round 22 is suspended.** Preserve the tested kernel. Test 6 supports mainline PID 1. Test 7 supports an empty USB device controller class. Test 8 supports an enabled stock USB layout without bound drivers. Evaluate delivery of the reviewed USB graph. UART remains inaccessible. [Current assignments](NEXT_TASKS.md) · [Workflow](WORKFLOW.md)
 
 
 **Round 40 input recovery:** owner confirmed /home/tiko/oneli/vendor_boot.img matches 1c27e22565f6f50919812bfcb5254cea2f3b629d98f5c26a7b54f5ece452036e. Local searches found no dtbo.img or matching archive. Coordinator recovered the prior successful bounded ZIP64 method from [October reference](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-boot-dtbo.md), script scripts/inspect-oneli-stock-ranges.py at c0a2ae91156f14d9000c9a159cd3178fd31fbb0b. Narrow exception to no firmware re-fetch: owner-local retrieval of only dtbo.img via existing bounded metadata/member functions from the same reference URL, CRC and exact SHA-256 daf02eb24af55cf4c20569db51b5bca70f0550d035846672ef3054f0c0484bd0, 24117248 bytes, no overwrite. No full archive download, other members, device operations, or firmware publication. Current mirror availability not verified. All other Round 40 scopes unchanged.
