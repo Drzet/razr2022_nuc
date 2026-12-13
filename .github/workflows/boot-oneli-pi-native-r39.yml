@@ -1,4 +1,4 @@
-name: Round 39 native Oneli firmware adapter
+name: Round 41 native Oneli firmware candidate
 on:
   push:
     branches: [razr/boot]
@@ -23,7 +23,7 @@ jobs:
       TZ: UTC
       KBUILD_BUILD_TIMESTAMP: Sun Dec 13 00:00:00 UTC 2026
       KBUILD_BUILD_USER: ci
-      KBUILD_BUILD_HOST: round39
+      KBUILD_BUILD_HOST: round41
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -31,13 +31,14 @@ jobs:
       - name: Syntax and evidence directory
         run: |
           set -euo pipefail
-          mkdir -p evidence work build
+          mkdir -p evidence work build release
+          python3 tests/boot-single/native_stack.py --selftest | tee evidence/stack-selftest.log
           python3 -m py_compile tests/boot-single/native_run.py tests/boot-single/native_stack.py tests/boot-single/native_link.py scripts/check-oneli-native-firmware.py
           echo "$GITHUB_SHA" > evidence/project-sha.txt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Drzet/linux
-          ref: c9bccca263d203cc9679b87164b49748d2abd30a
+          ref: 87a3382fb72119e68536469e615ea9bc8d94f3e0
           path: kernel
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -53,15 +54,22 @@ jobs:
           sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          path: composed
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - name: Install compiler and native build dependencies
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd
           dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev > evidence/packages.txt
           aarch64-linux-gnu-gcc --version > evidence/compiler.txt
           git -C kernel rev-parse HEAD | tee evidence/kernel-sha.txt
-          test "$(cat evidence/kernel-sha.txt)" = c9bccca263d203cc9679b87164b49748d2abd30a
+          test "$(cat evidence/kernel-sha.txt)" = 87a3382fb72119e68536469e615ea9bc8d94f3e0
           test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
           test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
       - name: Exact existing producer and retained metadata
@@ -76,6 +84,8 @@ jobs:
           echo 'a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2  work/native.dtb' | sha256sum -c -
           gzip -dc retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz | sha256sum | tee evidence/stock-sha.txt
           grep -q '^1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465 ' evidence/stock-sha.txt
+          test "$(git -C composed rev-parse HEAD)" = 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
       - name: Native transaction host and sanitizer gate
         run: |
           set -euo pipefail
@@ -85,7 +95,7 @@ jobs:
             flags=()
             if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
             gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
-            python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/probe evidence 2>&1 | tee "evidence/$mode.log"
+            python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/probe evidence composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json 2>&1 | tee "evidence/$mode.log"
           done
           cmp evidence/normal.log evidence/sanitize.log
           sha256sum evidence/normal.log evidence/sanitize.log evidence/stock-projection.json > evidence/host-sha256.txt
@@ -104,27 +114,53 @@ jobs:
           make -C kernel O="$PWD/build" olddefconfig
           for sym in ARM64_4K_PAGES ARM64_ONELI_FDT_TEST RANDOMIZE_BASE DMA_CMA OF_EARLY_FLATTREE SYSFS; do grep -Fx "CONFIG_${sym}=y" build/.config; done
           grep -Fx 'CONFIG_PAGE_BLOCK_MAX_ORDER=10' build/.config
+          grep -Fx 'CONFIG_HUGETLB_PAGE=y' build/.config
+          ! grep -Fx 'CONFIG_HUGETLB_PAGE_SIZE_VARIABLE=y' build/.config
+          # With 4 KiB pages and HUGETLB_PAGE, pageblock_order is min(PMD_SHIFT-PAGE_SHIFT,10)=9.
+          # Host controls use 2 MiB; kernel uses CMA_MIN_ALIGNMENT_BYTES directly.
+          echo 'CMA minimum: 2097152 bytes (fixed pageblock order 9)' > evidence/cma-alignment.txt
           grep -Fx '# CONFIG_BOOT_CONFIG is not set' build/.config
           grep -Fx 'CONFIG_CMDLINE=""' build/.config
           cp build/.config evidence/kernel.config
           diff -u work/producer.config build/.config > evidence/config-delta.txt || test "$?" = 1
           make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage arch/arm64/kernel/pi/ arch/arm64/kernel/head.o arch/arm64/kernel/setup.o 2>&1 | tee evidence/pi-build.log
           cmp work/native.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
-      - name: Native vmlinux link and backing/stack checks
+      - name: Single combined native Image and modules build
         run: |
           set -euo pipefail
-          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage vmlinux 2>&1 | tee evidence/build.log
-          python3 tests/boot-single/native_link.py build/vmlinux --capacity 262144 | tee evidence/link.log
-          python3 tests/boot-single/native_stack.py build | tee evidence/stack.log
-          sha256sum build/vmlinux build/.config build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb > evidence/build-sha256.txt
-          cp build/System.map evidence/System.map
-          mkdir evidence/stack-records
-          cp build/arch/arm64/kernel/pi/*.su evidence/stack-records/
-      - name: Preserve bounded evidence, no firmware bytes or boot image
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage Image modules 2>&1 | tee evidence/build.log
+      - name: Preserve candidate and exact build records before checks
+        if: success()
+        run: |
+          set -euo pipefail
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order release/
+          cp build/.config release/kernel.config
+          cp build/include/config/kernel.release release/kernel.release
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "87a3382fb72119e68536469e615ea9bc8d94f3e0" "6826cea0ba7b824df454936af2fa1aa8c51481ea" > release/source-identity.txt
+          sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
+          mkdir -p evidence/stack-records/pi evidence/stack-records/lib
+          cp build/arch/arm64/kernel/pi/*.su evidence/stack-records/pi/
+          find build/arch/arm64/lib -maxdepth 1 -name '*.su' -exec cp {} evidence/stack-records/lib/ \;
+          aarch64-linux-gnu-readelf -Ws build/vmlinux > evidence/vmlinux-symbols.txt
+          aarch64-linux-gnu-nm -n build/vmlinux > evidence/vmlinux-nm.txt
+          # Preserve all modules for exact release, no strip/rebuild of Image.
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/modules" INSTALL_MOD_STRIP=1 modules_install
+          tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+          cat release/kernel.release
+      - name: Linked backing and conservative stack checks
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --capacity 262144 2>&1 | tee evidence/link.log
+          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
+      - name: Preserve candidate and bounded evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: round39-native-${{ github.run_id }}-${{ github.run_attempt }}
-          path: evidence/
+          name: round41-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
           retention-days: 90
           if-no-files-found: error

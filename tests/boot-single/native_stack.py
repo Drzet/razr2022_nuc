@@ -1,66 +1,202 @@
 #!/usr/bin/env python3
-"""Bounded conservative static PI call-stack budget, using GCC .su records."""
+"""Conservative adapter stack bound, based on linked AArch64 instructions.
+
+Use sized ELF FUNC symbols, not objdump display names. Resolve assembly
+aliases by address, follow direct call/tail edges and reject indirect control
+flow, recursion, unknown targets and missing C frame evidence. Zero frames
+are proved from linked SP-free leaf/tail-wrapper code, not assumed.
+The unchanged baseline's other early_map_kernel calls are outside the
+adapter subtotal; the early_map_kernel frame itself is charged in full.
+"""
 import argparse
+from collections import defaultdict
+import json
+import os
 from pathlib import Path
 import re
 import subprocess as sp
 
-from run import check
-
-def main():
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("build",type=Path)
-    a=p.parse_args()
-    base=a.build
-    frames={}
-    for folder in (base/"arch/arm64/kernel/pi",base/"arch/arm64/lib"):
-        for path in folder.glob("*.su"):
-            for line in path.read_text().splitlines():
+CROSS=os.environ.get("CROSS_COMPILE","aarch64-linux-gnu-")
+def need(ok,msg):
+    if not ok: raise ValueError(msg)
+def tool(name,*args):
+    return sp.check_output([CROSS+name,*map(str,args)],text=True)
+def symbols(vmlinux):
+    entries=defaultdict(list)
+    for line in tool("readelf","-Ws",vmlinux).splitlines():
+        m=re.match(r"\s*\d+:\s+([0-9a-f]+)\s+(\d+)\s+FUNC\s+\S+\s+\S+\s+(\d+)\s+(\S+)",line)
+        if m and int(m[2]):
+            entries[int(m[1],16)].append((m[4],int(m[2])))
+    return entries
+def frames(build):
+    records=defaultdict(list)
+    for folder in (build/"arch/arm64/kernel/pi",build/"arch/arm64/lib"):
+        for p in sorted(folder.glob("*.su")):
+            for line in p.read_text().splitlines():
                 parts=line.split("\t")
                 if len(parts)!=3:continue
                 name=parts[0].rsplit(":",1)[-1]
-                check(parts[1].isdigit(),"non-static frame "+name)
-                check(parts[2] in ("static","dynamic,bounded"),"unbounded frame "+name)
-                frames[name]=max(frames.get(name,0),int(parts[1]))
-    code=sp.check_output(["aarch64-linux-gnu-objdump","-d","-j",".init.text","-j",".idmap.text",str(base/"vmlinux")],text=True)
-    graph={}
-    cur=None
+                records[name].append((int(parts[1]),parts[2],p.name))
+    return records
+def instructions(code):
+    result={}
     for line in code.splitlines():
-        m=re.match(r"^[0-9a-f]+ <([^>]+)>:$",line)
+        m=re.match(r"\s*([0-9a-f]+):\s+[0-9a-f]{8}\s+([a-z0-9_.]+)\s*(.*?)\s*$",line)
         if m:
-            cur=m[1];graph.setdefault(cur,set());continue
-        if cur:
-            m=re.search(r"\b(?:bl|b)\s+[0-9a-f]+ <([^>]+)>",line)
-            if m and "+" not in m[1] and m[1]!=cur:
-                graph[cur].add(m[1])
-    # Existing direct branch graph has recursion through alias-path lookup,
-    # which the native adapter calls only with absolute paths. Treat the
-    # known libfdt absolute-path self edge as nonrecursive; flag others.
-    def local(name):
-        return name.removeprefix("__pi_")
-    def frame(name):
-        n=local(name)
-        return frames.get(n,frames.get(n.split(".")[0],0))
-    def depth(name,seen):
-        if name in seen:
-            if "fdt_path_offset" in name:
-                return 0
-            raise ValueError("recursive PI branch "+name)
-        total=frame(name)
-        edges=graph.get(name,set())
-        values=[]
-        for dest in edges:
-            if dest.startswith("__pi_"):
-                values.append(depth(dest,seen|{name}))
-            elif dest in ("memcpy","memset","memcmp","memchr","strlen","strnlen","strcmp","strncmp","strrchr","strchr"):
-                values.append(frame(dest))
+            result[int(m[1],16)]=(m[2],m[3].split("//",1)[0].strip())
+    return result
+def analyze_body(start,size,code):
+    ins=instructions(code)
+    end=start+size
+    need(start in ins,"missing code at "+hex(start))
+    # Examine only reachable instructions. Branches inside a symbol are
+    # control flow, not recursive calls (BL inside is always rejected).
+    todo=[start];seen=set();edges=set();sp_used=False;returns=0;calls=0
+    while todo:
+        pc=todo.pop()
+        if pc in seen:continue
+        need(pc in ins and start<=pc<end,"fell outside function "+hex(pc))
+        seen.add(pc)
+        op,args=ins[pc]
+        need(op not in (".inst",".word","udf","brk","hlt","svc","hvc","smc","eret","drps"),
+             "unrecognized/trapping instruction "+op+" "+hex(pc))
+        # AArch64 SP is explicitly printed as sp/wsp by GNU objdump.
+        sp_used |= bool(re.search(r"\b(?:sp|wsp)\b",args))
+        if op in ("ret","retaa","retab"):
+            need(not args or args=="x30","nonstandard return "+args)
+            returns+=1
+            continue
+        need(not (op in ("br","blr") or op.startswith(("bra","blra"))),"indirect branch "+hex(pc))
+        if op=="bl" or op=="b" or op.startswith("b.") or op in ("cbz","cbnz","tbz","tbnz"):
+            # Last operand is numeric address followed by optional symbol.
+            target_text=args.rsplit(",",1)[-1].strip()
+            m=re.match(r"^([0-9a-f]+)(?:\s|$)",target_text)
+            need(m,"unparsed branch "+hex(pc)+" "+args)
+            target=int(m[1],16)
+            if op=="bl":
+                need(not start<=target<end,"local/recursive BL "+hex(pc))
+                calls+=1;edges.add(target);todo.append(pc+4)
+            elif start<=target<end:
+                todo.append(target)
+                if op!="b":todo.append(pc+4)
             else:
-                # PI direct-call closure must not reach unexpected kernel code.
-                raise ValueError("unexpected call "+name+" -> "+dest)
-        return total+max(values,default=0)
-    root="__pi_oneli_fdt_test_select"
-    check(root in graph and frame(root)>0 and frame("__pi_early_map_kernel")>0,"stack records")
-    budget=frame("__pi_early_map_kernel")+depth(root,set())
-    print("native adapter conservative static subtotal",budget,"/4096 bytes")
-    check(budget<=4096,"early stack overflow budget")
+                edges.add(target)
+                if op!="b":todo.append(pc+4)
+            continue
+        todo.append(pc+4)
+    need(returns or edges,"no proven return or tail edge "+hex(start))
+    return edges,sp_used,calls,len(seen)
+
+class Analyzer:
+    def __init__(self,syms,records,read):
+        self.syms=syms;self.records=records;self.read=read
+        self.done={};self.active=set()
+    def walk(self,start):
+        need(start not in self.active,"recursive call closure "+hex(start))
+        if start in self.done:return self.done[start]["bound"]
+        need(start in self.syms,"target is not a sized ELF function "+hex(start))
+        aliases=self.syms[start]
+        sizes={s for _,s in aliases}
+        need(len(sizes)==1,"inconsistent function alias sizes "+str(aliases))
+        size=sizes.pop()
+        names=[n for n,_ in aliases]
+        rec=[]
+        for n in names:
+            # GCC emits the pre-objcopy name. Match exact compiler clone
+            # suffix or GCC's original function record conservatively.
+            local=n.removeprefix("__pi_")
+            for key in (local,re.sub(r"\.(?:isra|constprop|part)\.\d+(?:\.cold)?$","",local)):
+                rec.extend(self.records.get(key,[]))
+        code=self.read(start,size)
+        edges,sp_used,calls,visited=analyze_body(start,size,code)
+        if rec:
+            need(all(kind in ("static","dynamic,bounded") for _,kind,_ in rec),
+                 "unbounded stack frame "+str(names))
+            frame=max(n for n,_,_ in rec)
+            need(frame>0 or not sp_used,"zero compiler frame with SP reference "+str(names))
+            proof="GCC -fstack-usage"
+        else:
+            # No compiler records is acceptable ONLY for actual SP-free
+            # leaf/assembly tail-wrapper instructions. No BL to other code.
+            need(not sp_used and not calls,"missing frame record "+str(names))
+            frame=0;proof="linked SP-free leaf/tail wrapper"
+        self.active.add(start)
+        child=max((self.walk(x) for x in sorted(edges)),default=0)
+        self.active.remove(start)
+        self.done[start]={"address":hex(start),"aliases":names,"size":size,"frame":frame,
+            "proof":proof,"records":sorted(set(rec)),"targets":[hex(x) for x in sorted(edges)],
+            "instructions":visited,"bound":frame+child}
+        return frame+child
+def selftest():
+    def code(rows):return "\n".join(f"{p:x}: d503201f {i}" for p,i in rows)
+    # Same-address memcpy aliases resolve without name allowlisting.
+    s={0x100:[("__pi_root",12)],0x200:[("__memcpy",8),("__pi_memcpy",8)],
+       0x300:[("__pi_memcpy_generic",4)]}
+    r={"root":[(32,"static","root.su")]}
+    c={0x100:code([(0x100,"stp x29, x30, [sp, #-32]!"),(0x104,"bl 200 <__memcpy>"),(0x108,"ret")]),
+       0x200:code([(0x200,"b 300 <__pi_memcpy_generic>"),(0x204,"ret")]),
+       0x300:code([(0x300,"ret")])}
+    def run():return Analyzer(s,r,lambda a,z:c[a]).walk(0x100)
+    need(run()==32,"alias/tail control")
+    def fails(edit,why):
+        old=c[0x300];c[0x300]=code([(0x300,edit)])
+        try:
+            run()
+        except ValueError as e:need(why in str(e),str(e))
+        else:raise ValueError("expected failure "+why)
+        finally:c[0x300]=old
+    fails("br x0","indirect branch")
+    fails("b 100 <__pi_root>","recursive")
+    fails("b 400","not a sized ELF function")
+    fails("str x0, [sp]","fell outside function")
+    c[0x300]=code([(0x300,"ret x0")])
+    try:run()
+    except ValueError as e:need("nonstandard return" in str(e),str(e))
+    else:raise ValueError("missing return control")
+    c[0x300]=code([(0x300,"ret")])
+    c[0x200]=code([(0x200,"stp x0, x1, [sp, #-16]!"),(0x204,"ret")])
+    try:run()
+    except ValueError as e:need("missing frame record" in str(e),str(e))
+    else:raise ValueError("missing frame control")
+    print("PASS stack analyzer alias/tail and six rejection controls")
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("build",type=Path,nargs="?")
+    p.add_argument("--evidence",type=Path)
+    p.add_argument("--selftest",action="store_true")
+    a=p.parse_args()
+    if a.selftest:selftest();return
+    need(a.build and a.evidence,"build and evidence required")
+    base=a.build;v=base/"vmlinux";syms=symbols(v);records=frames(base)
+    byname={name:addr for addr,ls in syms.items() for name,_ in ls}
+    a.evidence.mkdir(exist_ok=True,parents=True)
+    dis=a.evidence/"stack-disassembly.txt"
+    def read(addr,size):
+        code=tool("objdump","-d",f"--start-address={addr:#x}",f"--stop-address={addr+size:#x}",v)
+        with dis.open("a") as f:f.write(code)
+        return code
+    # Check actual caller frame, not other unchanged baseline branches.
+    caller=byname["__pi_early_map_kernel"]
+    caller_records=records.get("early_map_kernel",[])
+    need(caller_records and all(t=="static" for _,t,_ in caller_records),"missing caller frame")
+    caller_frame=max(n for n,_,_ in caller_records)
+    need(caller_frame>0,"caller frame")
+    roots=["__pi_oneli_fdt_test_can_map","__pi_oneli_fdt_test_select","__pi_oneli_fdt_test_input_valid"]
+    code=read(caller,max(z for _,z in syms[caller]))
+    # Caller actually reaches each root and the link checker separately
+    # verifies ordering, saved pointer and boot-stack initialization.
+    for name in roots:
+        need(any(op=="bl" and re.match(r"^"+f"{byname[name]:x}"+r"(?:\s|$)",arg)
+                 for op,arg in instructions(code).values()),"missing call "+name)
+    analyzer=Analyzer(syms,records,read)
+    root_bounds={name:analyzer.walk(byname[name]) for name in roots}
+    names={n:int(x,16) for x,_,n in re.findall(r"^([0-9a-f]+) (\w) (\S+)$",tool("nm","-n",v),re.M)}
+    capacity=names["early_init_stack"]-names["__pi_init_pg_end"]
+    bound=caller_frame+max(root_bounds.values())
+    result={"scope":"changed adapter closure including full early_map_kernel caller frame",
+            "caller_frame":caller_frame,"roots":root_bounds,"bound":bound,"capacity":capacity,
+            "functions":list(analyzer.done.values())}
+    (a.evidence/"stack-analysis.json").write_text(json.dumps(result,indent=2)+"\n")
+    print("native adapter conservative static subtotal",bound,"/",capacity,"bytes")
+    need(capacity==4096 and bound<=capacity,"early stack overflow budget")
 if __name__=="__main__":main()

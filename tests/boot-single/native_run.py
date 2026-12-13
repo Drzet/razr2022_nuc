@@ -179,6 +179,67 @@ def fixture(rows):
     nodes[RM+"/qheebsp_reserved_region@e0000000"]={"no-map":b""}
     return nodes
 
+def recovered_fixture(rows, report):
+    # Reuse the old runtime fixture only for generated root/chosen/RAM
+    # and unrelated peripheral data. Replace the entire reservation set
+    # with all recovered property names, lengths and reported cell values.
+    data=json.loads(report.read_text())
+    check(data["sha256"]=="9fa210471b442d9cc2be41ae9480114ccb3e27e9f82742672ee000cafd42d6a1"
+          and data["bytes"]==662242 and not data["header_reservations"],"composed report identity")
+    check(data["memory"]==[{"path":"/memory","properties":{"device_type":7,"reg":16},
+                           "cells":{"reg":[0,0,0,0]}}],"offline memory placeholder")
+    check(data["chosen_property_lengths"]=={"bootargs":417,"phandle":4,"stdout-path":35},
+          "offline chosen lengths")
+    nodes={p:n for p,n in fixture(rows).items() if p!=RM and not p.startswith(RM+"/")}
+    # Unknown VALUES in this sanitized report are not recovered bytes.
+    # Gunyah label values below come from pinned Cape source. Other
+    # unreported non-allocation metadata values are explicit fixtures.
+    unknown={"label":string("fixture-splash-tag"),"console-size":cells(0x10000),
+             "record-size":cells(0x10000)}
+    labels={"trust_ui_vm_vblk0_ring@e55fc000":0x11,
+            "trust_ui_vm_swiotlb@e5600000":0x12}
+    counts=[0,0,0]
+    requests=[]
+    for row in data["reserved_memory"]:
+        p=row["path"]
+        check(row["status"]=="okay" and (p==RM or p.startswith(RM+"/")),"report path/status")
+        d={}
+        for k,length in row["properties"].items():
+            if k in row["cells"]:v=cells(*row["cells"][k])
+            elif k=="compatible":v=string(*row["compatible"])
+            elif length==0:v=b""
+            elif k=="gunyah-label":v=cells(labels[p.rsplit("/",1)[1]])
+            elif k in unknown:v=unknown[k]
+            else:raise ValueError("unrecovered property: "+p+" "+k)
+            check(len(v)==length,"reported property length "+p+" "+k)
+            d[k]=v
+        check(("no-map" in d)==row["no_map"] and ("reusable" in d)==row["reusable"],
+              "reported flags "+p)
+        nodes[p]=d
+        if p==RM:continue
+        if "reg" in d:counts[0]+=1
+        elif "size" in d:
+            counts[1]+=1
+            size=struct.unpack(">Q",d["size"])[0]
+            align=max(2<<20,struct.unpack(">Q",d.get("alignment",num(0)))[0])
+            check(size%(2<<20)==0 and align>=2<<20 and align&(align-1)==0,"CMA request")
+            requests.append({"path":p,"size":size,"effective_alignment":align,
+                             "alloc_ranges":row["cells"]["alloc-ranges"]})
+        else:counts[2]+=1
+    check(counts==[35,14,5],"all 54 recovered child definitions")
+    check(sum(r["size"] for r in requests)==468<<20,"aggregate CMA request")
+    for p,d in rows.items():
+        check(nodes[p]["reg"]==d["reg"] and nodes[p]["no-map"]==d["no-map"],
+              "historical identity versus composition "+p)
+    check(nodes[RM+"/mem_dump_region"]["size"]==num(0x3000000) and
+          nodes[RM+"/mem_dump_region"]["alignment"]==num(0x400000) and
+          nodes[RM+"/mem_dump_region"]["alloc-ranges"]==num(0,0x1ffffffff),
+          "recovered mem_dump_region")
+    return nodes,{"counts":counts,"requests":requests,"unknown_value_scope":
+        ["label string fixture","ramoops record/console-size fixtures",
+         "gunyah-label values from pinned Cape source, not report",
+         "generated root/chosen/RAM/placement; no final FDT"]}
+
 def oracle(raw,template,fw,reservations,source,source_len):
     out=dt["parse_fdt"](raw)
     # No stock peripheral graph and no changes to any original native
@@ -222,23 +283,49 @@ def oracle(raw,template,fw,reservations,source,source_len):
             fixed.append((a,b,p))
     fixed.sort()
     check(all(b<=c for (_,b,_),(c,_,_) in zip(fixed,fixed[1:])),"overlapping exclusions")
-    def covered(a,b):
-        for x,y,_ in fixed:
-            if x<=a<y:
+    def covered(a,b,nomap=False):
+        for x,y,p in fixed:
+            if x<=a<y and (not nomap or "no-map" in out[p].props):
                 a=y
                 if a>=b: return True
         return False
     for p,n in fw.items():
         if p.startswith(RM+"/") and "reg" in n:
             a,b=intervals(n["reg"])[0]
-            check(covered(a,b),"lost stock exclusion "+p)
+            check(covered(a,b,"no-map" in n),"lost stock exclusion/flag "+p)
+            if p==RM+"/splash_region":
+                match=[out[q].props for x,y,q in fixed if (x,y)==(a,b)]
+                check(len(match)==1 and ("no-map" in match[0])==("no-map" in n) and
+                      "label" not in match[0],"splash exclusion/metadata")
     for a,b in reservations:
         check(covered(a,b),"header mirror lost")
     check(covered(source,source+((source_len+PAGE-1)&~(PAGE-1))),"source ownership")
+    keys={"size","compatible","reusable","alloc-ranges","alignment","linux,cma-default"}
+    expected_pools=[p for p,n in fw.items() if p.startswith(RM+"/") and "size" in n and "reg" not in n]
+    actual_pools=[p for p,n in out.items() if p.startswith(RM+"/") and "size" in n.props and "reg" not in n.props]
+    check(expected_pools==actual_pools,"pool allocation order")
+    for p in expected_pools:
+        check(out[p].props=={k:v for k,v in fw[p].items() if k in keys},
+              "dynamic request lost/changed "+p)
     for p,n in fw.items():
-        if p.startswith(RM+"/") and "size" in n and "reg" not in n:
-            check(p in out and all(out[p].props[k]==n[k] for k in
-                ("size","compatible","reusable","alloc-ranges") if k in n),"dynamic request lost")
+        if p.startswith(RM+"/") and "reg" not in n and "size" not in n:
+            check(p not in out,"unallocated placeholder imported "+p)
+    # Exact union of all static exclusions: original native spans,
+    # explicit firmware ranges, source pages and mirrored header ranges.
+    def union(ranges):
+        result=[]
+        for a,b in sorted(ranges):
+            if result and a<=result[-1][1]:
+                result[-1]=(result[-1][0],max(result[-1][1],b))
+            else:result.append((a,b))
+        return result
+    expected=[r for p,n in template.items() if p.startswith(RM+"/") and "reg" in n.props
+              for r in intervals(n.props["reg"])]
+    expected += [r for p,n in fw.items() if p.startswith(RM+"/") and "reg" in n
+                 for r in intervals(n["reg"])]
+    expected += [(source,source+((source_len+PAGE-1)&~(PAGE-1)))]
+    expected += [(a&~(PAGE-1),(b+PAGE-1)&~(PAGE-1)) for a,b in reservations]
+    check(union(expected)==union((a,b) for a,b,_ in fixed),"exact exclusion union")
     offset=struct.unpack_from(">I",raw,16)[0]
     tuples=[]
     while True:
@@ -256,7 +343,9 @@ def run_tests(args):
     rows,projection=evidence(args.stock,args.kernel)
     args.evidence.mkdir(exist_ok=True,parents=True)
     (args.evidence/"stock-projection.json").write_text(json.dumps(projection,indent=2)+"\n")
-    base=fixture(rows)
+    base,coverage=recovered_fixture(rows,args.report)
+    (args.evidence/"recovered-coverage.json").write_text(json.dumps(coverage,indent=2)+"\n")
+    print("PASS recovered 54 children: 35 fixed, 14 dynamic (468 MiB), 5 unallocated",flush=True)
     cases=[]
     def case(name,expected,edit=None,**kw):
         n=copy.deepcopy(base)
@@ -299,7 +388,23 @@ def run_tests(args):
     case("source-block-nomap",7,source=0x808f8000)
     case("image-pvt-ramoops",8,image=(0xae000000,0xae060000))
     case("vendor-memory-label",9,lambda n:n.update({RM+"/trust_ui_vm_vblk0_ring@e55fc000":{
-        "no-map":b"","gunyah-label":cells(0x11)}}))
+        "no-map":b"","gunyah-label":cells(0x99)}}))
+    case("splash-label-wrong-span",9,lambda n:n[RM+"/splash_region"].update(reg=num(0xb8000000,0x2a00000)))
+    case("splash-label-bad-length",9,lambda n:n[RM+"/splash_region"].update(label=string("bad")))
+    case("splash-label-bad-string",9,lambda n:n[RM+"/splash_region"].update(label=b"x"*19))
+    case("splash-label-other-node",9,lambda n:n[RM+"/mmi_annotate_mem_region"].update(label=string("fixture-splash-tag")))
+    case("splash-nomap-preserved",1,lambda n:n[RM+"/splash_region"].update({"no-map":b""}))
+    case("labelled-placeholder-allocated",9,lambda n:n[RM+"/trust_ui_vm_vblk0_ring@e55fc000"].update(reg=num(0xe55fc000,0x4000)))
+    case("unlabelled-placeholder-allocated",9,lambda n:(n[RM+"/trust_ui_vm_vblk0_ring@e55fc000"].pop("gunyah-label"),
+         n[RM+"/trust_ui_vm_vblk0_ring@e55fc000"].update(reg=num(0xe55fc000,0x4000))))
+    case("labelled-placeholder-dynamic",9,lambda n:n[RM+"/trust_ui_vm_swiotlb@e5600000"].update(size=num(0x100000)))
+    case("wrong-second-label",9,lambda n:n[RM+"/trust_ui_vm_swiotlb@e5600000"].update({"gunyah-label":cells(0x11)}))
+    case("label-wrong-node",9,lambda n:n[RM+"/qheebsp_reserved_region@e0000000"].update({"gunyah-label":cells(0x11)}))
+    case("labelled-placeholder-no-nomap",9,lambda n:n[RM+"/trust_ui_vm_swiotlb@e5600000"].pop("no-map"))
+    case("memdump-insufficient-window",10,lambda n:n[RM+"/mem_dump_region"].update({"alloc-ranges":num(0x100800000,0x200000)}))
+    case("memdump-invalid-alignment",10,lambda n:n[RM+"/mem_dump_region"].update(alignment=num(0x300000)))
+    case("actual-cma-min-alignment",1,lambda n:n[RM+"/va_md_mem_region"].update(size=num(0x200000),
+        **{"alloc-ranges":num(0x100a00000,0x200000)}))
     case("unknown-reservation-reference",9,lambda n:n[RM+"/adsp_region@85700000"].update({"memory-region":cells(0x96)}))
     case("ddr-vendor-runtime",9,lambda n:n["/ddr-regions"].update({"vendor-memory":cells(1)}))
     case("extra-chosen",9,lambda n:n.update({"/chosen@0":{}}))
@@ -344,7 +449,7 @@ def run_tests(args):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    for name in ("kernel","producer","stock","probe","evidence"):
+    for name in ("kernel","producer","stock","probe","evidence","report"):
         p.add_argument(name,type=lambda s:Path(s).resolve())
     run_tests(p.parse_args())
 if __name__=="__main__":main()

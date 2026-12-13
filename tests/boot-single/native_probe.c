@@ -36,7 +36,7 @@ int main(int argc,char **argv)
 	struct placement p={
 		.image={num(argv[6]),num(argv[7])},
 		.source={num(argv[8]),num(argv[9])},
-		.limit=1ULL<<48,.cma_align=4ULL<<20,
+		.limit=1ULL<<48,.cma_align=2ULL<<20,
 	};
 	size_t os=num(argv[10]), ss=num(argv[11]), extent=num(argv[12]);
 	assert(os<=sizeof(out) && ss<=sizeof(scratch) && extent<=sn);
