@@ -21,13 +21,34 @@ def need(ok,msg):
     if not ok: raise ValueError(msg)
 def tool(name,*args):
     return sp.check_output([CROSS+name,*map(str,args)],text=True)
-def symbols(vmlinux):
+def parse_symbols(raw):
     entries=defaultdict(list)
-    for line in tool("readelf","-Ws",vmlinux).splitlines():
-        m=re.match(r"\s*\d+:\s+([0-9a-f]+)\s+(\d+)\s+FUNC\s+\S+\s+\S+\s+(\d+)\s+(\S+)",line)
+    owners={}
+    source=None
+    for line in raw.splitlines():
+        file=re.match(r"\s*\d+:\s+[0-9a-f]+\s+\d+\s+FILE\s+LOCAL\s+\S+\s+ABS\s+(\S+)",line)
+        if file:
+            source=file[1]
+            continue
+        m=re.match(r"\s*\d+:\s+([0-9a-f]+)\s+(\d+)\s+FUNC\s+(\S+)\s+\S+\s+(\d+)\s+(\S+)",line)
         if m and int(m[2]):
-            entries[int(m[1],16)].append((m[4],int(m[2])))
-    return entries
+            addr,name=int(m[1],16),m[5]
+            entries[addr].append((name,int(m[2])))
+            # GNU ld keeps local symbols grouped by their STT_FILE.
+            # PI objcopy prefixes both names, and the PI Makefile maps
+            # libfdt source objects to lib-*.su.
+            if m[3]=="LOCAL" and name.startswith("__pi_") and source and source.startswith("__pi_") and source.endswith(".c"):
+                stem=source.removeprefix("__pi_").removesuffix(".c")
+                if stem in ("fdt","fdt_ro","fdt_rw","fdt_wip","fdt_addresses"):
+                    stem="lib-"+stem
+                key=(addr,name)
+                owner=stem+".su"
+                need(key not in owners or owners[key]==owner,"ambiguous ELF source owner "+name)
+                owners[key]=owner
+    return entries,owners
+
+def symbols(vmlinux):
+    return parse_symbols(tool("readelf","-Ws",vmlinux))
 def frames(build):
     records=defaultdict(list)
     for folder in (build/"arch/arm64/kernel/pi",build/"arch/arm64/lib"):
@@ -87,7 +108,7 @@ def analyze_body(start,size,code):
     need(returns or edges,"no proven return or tail edge "+hex(start))
     return edges,sp_used,calls,len(seen)
 
-def resolve_frames(names, records):
+def resolve_frames(names, records, owners=None):
     """Match exact names, then GCC .su clone names without numeric suffix.
     Never borrow from a different numbered clone or ambiguous source record.
     """
@@ -99,8 +120,9 @@ def resolve_frames(names, records):
         if match:
             keys.append(match[1]+(match[2] or ""))
             keys.append(match[1].rsplit(".",1)[0])
+        owner=(owners or {}).get(name)
         for key in keys:
-            candidates=set(records.get(key,[]))
+            candidates=[rec for rec in records.get(key,[]) if not owner or rec[2]==owner]
             if candidates:
                 need(len(candidates)==1,"ambiguous frame record "+local)
                 found.update(candidates)
@@ -109,8 +131,8 @@ def resolve_frames(names, records):
     return sorted(found)
 
 class Analyzer:
-    def __init__(self,syms,records,read):
-        self.syms=syms;self.records=records;self.read=read
+    def __init__(self,syms,records,read,owners=None):
+        self.syms=syms;self.records=records;self.read=read;self.owners=owners or {}
         self.done={};self.active=set()
     def walk(self,start):
         need(start not in self.active,"recursive call closure "+hex(start))
@@ -121,7 +143,7 @@ class Analyzer:
         need(len(sizes)==1,"inconsistent function alias sizes "+str(aliases))
         size=sizes.pop()
         names=[n for n,_ in aliases]
-        rec=resolve_frames(names,self.records)
+        rec=resolve_frames(names,self.records,{n:self.owners.get((start,n)) for n in names})
         code=self.read(start,size)
         edges,sp_used,calls,visited=analyze_body(start,size,code)
         if rec:
@@ -181,7 +203,22 @@ def selftest():
     try:resolve_frames(["__pi_adapt.constprop.0"],{"adapt.constprop":clone+[(16,"static","other.su")]})
     except ValueError as e:need("ambiguous frame" in str(e),str(e))
     else:raise ValueError("ambiguous clone accepted")
-    print("PASS stack analyzer alias/tail, six rejection controls and clone controls")
+    # Actual R41 duplicate fdt32_ld symbols belong to distinct PI objects.
+    sample="""1: 0000000000000000 0 FILE LOCAL DEFAULT ABS __pi_fdt.c
+2: 0000000000000100 12 FUNC LOCAL DEFAULT 16 __pi_fdt32_ld
+3: 0000000000000000 0 FILE LOCAL DEFAULT ABS __pi_fdt_ro.c
+4: 0000000000000200 12 FUNC LOCAL DEFAULT 16 __pi_fdt32_ld
+"""
+    entries,owners=parse_symbols(sample)
+    dup={"fdt32_ld":[(0,"static","lib-fdt.su"),(0,"static","lib-fdt_ro.su")]}
+    for addr,source in ((0x100,"lib-fdt.su"),(0x200,"lib-fdt_ro.su")):
+        need(entries[addr]==[("__pi_fdt32_ld",12)],"ELF local function identity")
+        need(resolve_frames(["__pi_fdt32_ld"],dup,{"__pi_fdt32_ld":owners[(addr,"__pi_fdt32_ld")]})==[(0,"static",source)],"ELF owner mapping")
+    try:resolve_frames(["__pi_fdt32_ld"],dup)
+    except ValueError as e:need("ambiguous frame" in str(e),str(e))
+    else:raise ValueError("ambiguous ownerless frame accepted")
+    need(resolve_frames(["__pi_fdt32_ld"],dup,{"__pi_fdt32_ld":"wrong.su"})==[],"wrong owner accepted")
+    print("PASS stack analyzer alias/tail, rejection, clone and ELF owner controls")
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("build",type=Path,nargs="?")
@@ -190,7 +227,7 @@ def main():
     a=p.parse_args()
     if a.selftest:selftest();return
     need(a.build and a.evidence,"build and evidence required")
-    base=a.build;v=base/"vmlinux";syms=symbols(v);records=frames(base)
+    base=a.build;v=base/"vmlinux";syms,owners=symbols(v);records=frames(base)
     byname={name:addr for addr,ls in syms.items() for name,_ in ls}
     a.evidence.mkdir(exist_ok=True,parents=True)
     dis=a.evidence/"stack-disassembly.txt"
@@ -211,7 +248,7 @@ def main():
     for name in roots:
         need(any(op=="bl" and re.match(r"^"+f"{byname[name]:x}"+r"(?:\s|$)",arg)
                  for op,arg in instructions(code).values()),"missing call "+name)
-    analyzer=Analyzer(syms,records,read)
+    analyzer=Analyzer(syms,records,read,owners)
     root_bounds={name:analyzer.walk(byname[name]) for name in roots}
     names={n:int(x,16) for x,_,n in re.findall(r"^([0-9a-f]+) (\w) (\S+)$",tool("nm","-n",v),re.M)}
     capacity=names["early_init_stack"]-names["__pi_init_pg_end"]
