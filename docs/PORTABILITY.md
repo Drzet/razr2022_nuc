@@ -2,6 +2,14 @@
 
 Start from [Drzet/razr2022_nuc](https://github.com/Drzet/razr2022_nuc) main, read AGENTS.md, STATUS, WORKFLOW and NEXT_TASKS and retain that commit ID. No Acer paths, chat uploads, Android device or existing local checkout are needed for the current offline assessment. Do not copy ADB keys between machines. Use a private directory outside the repository for stock data.
 
+## Coordinator restart on Raspberry Pi 5
+
+Read the current queue and status first. Check boot 5, USB 3 and Userspace 4 for existing activity and compare branch heads, canonical handoffs and Actions before sending anything. The direct QEMU milestone follows Round 53. If it is already assigned, let Boot continue. If finished, verify the evidence against the queue and accept or return only specific gaps. If a chat is inaccessible, use GitHub for progress and avoid duplicate dispatch. See [milestone ownership](WORKFLOW.md#milestone-ownership).
+
+Use GitHub Actions for builds and emulation. The Pi is the coordination host. Skip the recovery kit and x86-64 tools below for coordination. No phone connection or firmware is needed.
+
+Local schedules do not transfer. Ensure only one coordinator is active. On resumption restore a single 15-minute check in the new coordinator chat. Check usage first and defer for usage only at an observed 6% or less remaining in either window. Never spend reset credits. Monitor for completed milestones and external blockers, avoid duplicate work and notify only on material changes. Stop on completion or owner request. Keep handset operations on hold.
+
 ## Recovery kit
 
 Linux with Python 3.11+ and standard library, HTTPS access and at least 6 GiB free. From the repository root, use a fresh work directory.
