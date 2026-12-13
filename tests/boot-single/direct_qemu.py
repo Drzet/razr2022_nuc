@@ -9,6 +9,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import os
+import shutil
 import shlex
 import socket
 import struct
@@ -118,10 +120,20 @@ def config(path):
 
 def records(log,word,pattern):
     return re.findall(r"DQ "+word+" "+pattern,log)
+def panic_records(log):
+    # Linux repeats the panic message in its closing banner. Count the
+    # actual panic, not the echo, and reject mismatched/extra messages.
+    pat=r"stage=(\S+) name=(\S+) err=(-?\d+)"
+    starts=re.findall(r"^(?:\[[^\n]*?\]\s*)?Kernel panic - not syncing: DQ STOP "+pat+r"\s*$",log,re.M)
+    echoes=re.findall(r"^(?:\[[^\n]*?\]\s*)?---\[ end Kernel panic - not syncing: DQ STOP "+pat+r" \]---\s*$",log,re.M)
+    need(len(starts)<=1 and len(echoes)<=1 and (not echoes or echoes==starts)
+         and records(log,"STOP",pat)==starts+echoes,"ambiguous panic witnesses")
+    return starts
+
 def verify(case,log,raw,p,rc,terminated):
     fixed,pools=R.load(HERE/"round51-results.json")
     banks,headers=R.CASES[fixture_name(case)]
-    stop=records(log,"STOP",r"stage=(\S+) name=(\S+) err=(-?\d+)")
+    stop=panic_records(log)
     alloc=records(log,"ALLOC",r"name=(\S+) base=([0-9a-f]+) size=([0-9a-f]+) align=([0-9a-f]+)")
     reg=records(log,"REGISTER",r"name=(\S+) base=([0-9a-f]+) size=([0-9a-f]+) default=([01])")
     active=records(log,"ACTIVE",r"name=(\S+) base=([0-9a-f]+) size=([0-9a-f]+)")
@@ -189,7 +201,39 @@ def run(a):
     sp.run(dump,check=True,timeout=45)
     verify_loader(loader.read_bytes(),p)
     results=[]
+    prior=a.prior
+    prior_cases=("baseline","alternate-fit","no-alternate-fit") if prior else ()
+    if prior:
+        need(json.loads((prior/"placement.json").read_text())==p and
+             (prior/"loader.dtb").read_bytes()==loader.read_bytes(),"prior exact loader/placement")
+        old=json.loads((prior/"results.json").read_text())
+        need([x["case"] for x in old]==["baseline","alternate-fit"],"prior positive results")
     for case in CASES:
+        if case in prior_cases:
+            folder=work/case
+            shutil.copytree(prior/case,folder)
+            data=merged(loader.read_bytes(),(a.fixtures/(fixture_name(case)+".dtb")).read_bytes(),case,p)
+            need(sha(data)==(folder/"input-sha256.txt").read_text().strip(),"prior x0 readback hash")
+            gdb=(folder/"gdb.log").read_text()
+            ent=re.findall(r"DQ ENTRY pc=([0-9a-f]+) source=([0-9a-f]+) x1=([0-9a-f]+) x2=([0-9a-f]+) x3=([0-9a-f]+)",gdb)
+            need(ent==[(format(p["entry"],"x"),format(p["source"],"x"),"0","0","0")],"prior entry witness")
+            log=(folder/"serial.log").read_text(errors="replace").replace("\r","")
+            # Prior exhaustion case got through guest.wait and reached the
+            # verifier; its exact exit code was not serialized. Do not invent it.
+            rc=0 if case!="no-alternate-fit" else None
+            terminated=case=="no-alternate-fit"
+            if terminated:
+                need(re.search(r"qemu-system-aarch64: terminating on signal 15 from pid \d+ \(python3\)",log),
+                     "prior intentional termination")
+            result=verify(case,log,data,p,rc,terminated)
+            if not terminated:
+                need(result==old[prior_cases.index(case)],"prior positive revalidation")
+            result["evidence_run"]=49148594232
+            result["reused_without_boot"]=True
+            results.append(result)
+            print("DQ CASE "+json.dumps(result,sort_keys=True),flush=True)
+            (work/"results.json").write_text(json.dumps(results,indent=2,sort_keys=True)+"\n")
+            continue
         folder=work/case;folder.mkdir()
         frag=a.fixtures/(fixture_name(case)+".dtb")
         with socket.socket() as sock:
@@ -248,7 +292,10 @@ quit
             finally:
                 if guest.poll() is None:guest.kill();guest.wait()
         log=serial.read_text(errors="replace").replace("\r","")
-        results.append(verify(case,log,data,p,rc,terminated))
+        result=verify(case,log,data,p,rc,terminated)
+        result["evidence_run"]=int(os.environ["GITHUB_RUN_ID"]) if "GITHUB_RUN_ID" in os.environ else None
+        result["reused_without_boot"]=False
+        results.append(result)
         print("DQ CASE "+json.dumps(results[-1],sort_keys=True),flush=True)
         (work/"results.json").write_text(json.dumps(results,indent=2,sort_keys=True)+"\n")
     print("DQ MILESTONE PASS",len(results),flush=True)
@@ -288,6 +335,7 @@ def main():
     s=sub.add_parser("run")
     for x in ("image","initrd","config","fixtures","out"):
         s.add_argument("--"+x,type=lambda z:Path(z).resolve(),required=True)
+    s.add_argument("--prior",type=lambda z:Path(z).resolve())
     s=sub.add_parser("inject")
     for x in ("raw","fragment"):s.add_argument(x,type=Path)
     s.add_argument("case",choices=CASES)

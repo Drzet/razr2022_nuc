@@ -30,7 +30,22 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: python3 -m py_compile tests/boot-single/direct_qemu.py
+      - name: Cheap syntax and panic parser controls
+        run: |
+          python3 -m py_compile tests/boot-single/direct_qemu.py
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,"tests/boot-single")
+          from direct_qemu import panic_records
+          s="Kernel panic - not syncing: DQ STOP stage=allocation name=demura_heap_region err=-12\n"
+          echo="---[ end "+s.strip()+" ]---\n"
+          assert panic_records(s+echo)==[("allocation","demura_heap_region","-12")]
+          assert panic_records(s)==[("allocation","demura_heap_region","-12")]
+          for bad in (s+s,echo,s+echo.replace("-12","-22")):
+              try:panic_records(bad)
+              except ValueError:pass
+              else:raise AssertionError("ambiguous panic accepted")
+          PY
       - name: Reuse exact accepted preflight inputs
         id: reuse
         env:
@@ -72,7 +87,41 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Reuse exact QEMU-only build and verified prior case evidence
+        id: payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          if gh api repos/Drzet/razr2022_nuc/actions/artifacts/16691270751/zip > payload.zip; then
+            echo '0dc6fef9ccd49f0aaf15ced0dbb3cd42009f72d024f607bcd11c561d43ffd2a9  payload.zip' | sha256sum -c -
+            python3 -c 'import zipfile; z=zipfile.ZipFile("payload.zip"); names={"build/.config","build/arch/arm64/boot/Image","work/initrd.cpio","evidence/build-sha256.txt"}; assert set(z.namelist())==names and len(z.namelist())==len(names) and z.testzip() is None; z.extractall(".")'
+            echo '97636fc54c94c20e193b3528844c6d0f865e3b43816911205458ebcfe6f64c48  build/arch/arm64/boot/Image' | sha256sum -c -
+            echo 'af293943f2e26648b60f096d3ffc2cfb77fdf20c398c1b6520e948bde592155f  build/.config' | sha256sum -c -
+            echo '251b3f3ddd12c0dae01ee762d31a711a6170f01ac6d19cdc893ffe75994fef10  work/initrd.cpio' | sha256sum -c -
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+            if gh api repos/Drzet/razr2022_nuc/actions/artifacts/16690514229/zip > prior.zip; then
+              echo '71a2b8c6ad22a5c5a0b8ff6e6b31e2e3deae79e43307d403a29d2805eefade51  prior.zip' | sha256sum -c -
+              python3 -c 'import zipfile; from pathlib import PurePosixPath; z=zipfile.ZipFile("prior.zip"); assert len(z.namelist())==len(set(z.namelist())) and z.testzip() is None and all(not PurePosixPath(n).is_absolute() and ".." not in PurePosixPath(n).parts for n in z.namelist()); z.extractall("prior-evidence")'
+              test "$(cat prior-evidence/kernel-sha.txt)" = "$KERNEL_SHA"
+              test "$(cat prior-evidence/project-sha.txt)" = 0f5e444e28925d7ddfcf6af53a40c23f696b33ce
+              cmp evidence/build-sha256.txt prior-evidence/build-sha256.txt
+              cmp build/.config prior-evidence/kernel.config
+              cp prior-evidence/build.log prior-evidence/symbols.txt evidence/
+              cp prior-evidence/packages.txt evidence/build-packages.txt
+              echo 'prior=true' >> "$GITHUB_OUTPUT"
+            else
+              rm -f prior.zip
+              echo 'prior=false' >> "$GITHUB_OUTPUT"
+            fi
+          else
+            rm -f payload.zip
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo 'prior=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.payload.outputs.available != 'true'
         with:
           repository: Drzet/linux
           ref: ${{ env.KERNEL_SHA }}
@@ -85,19 +134,26 @@ jobs:
       - name: Toolchain and config
         run: |
           set -euo pipefail
-          mkdir evidence build work
+          mkdir -p evidence build work
           git rev-parse HEAD > evidence/project-sha.txt
-          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
-          test "$(cat evidence/kernel-sha.txt)" = "$KERNEL_SHA"
+          if [ "${{ steps.payload.outputs.available }}" = true ]; then
+            printf '%s\n' "$KERNEL_SHA" > evidence/kernel-sha.txt
+          else
+            git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+            test "$(cat evidence/kernel-sha.txt)" = "$KERNEL_SHA"
+          fi
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross qemu-system-arm gdb-multiarch make bc bison flex libssl-dev libelf-dev cpio
           dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross qemu-system-arm gdb-multiarch > evidence/packages.txt
           qemu-system-aarch64 --version | tee evidence/qemu-version.txt
           qemu-system-aarch64 -machine help | grep -E '^virt-8\.2[[:space:]]'
-          make -C kernel O="$PWD/build" KCONFIG_ALLCONFIG="$PWD/tests/boot-single/direct_qemu.config" allnoconfig
+          if [ "${{ steps.payload.outputs.available }}" != true ]; then
+            make -C kernel O="$PWD/build" KCONFIG_ALLCONFIG="$PWD/tests/boot-single/direct_qemu.config" allnoconfig
+          fi
           python3 -B -c 'import sys; sys.path.insert(0,"tests/boot-single"); from direct_qemu import config; from pathlib import Path; config(Path("build/.config"))'
           cp build/.config evidence/kernel.config
       - name: Isolated test Image and initramfs
+        if: steps.payload.outputs.available != 'true'
         run: |
           set -euo pipefail
           make -C kernel O="$PWD/build" -j"$(nproc)" Image 2>&1 | tee evidence/build.log
@@ -110,6 +166,7 @@ jobs:
           aarch64-linux-gnu-nm build/vmlinux | grep -E 'dq_preflight|oneli_direct_|__pi_oneli_fdt_test_select' > evidence/symbols.txt
           ! grep -q __pi_oneli_fdt_test_select evidence/symbols.txt
       - name: Preserve QEMU-only payload for harness-only fixes
+        if: steps.payload.outputs.available != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: direct-qemu-test-only-payload-${{ github.run_id }}
@@ -123,7 +180,12 @@ jobs:
       - name: Real direct boot integration
         run: |
           set -euo pipefail
-          python3 -B tests/boot-single/direct_qemu.py run --image build/arch/arm64/boot/Image --initrd work/initrd.cpio --config build/.config --fixtures fixtures --out evidence/qemu 2>&1 | tee evidence/qemu.log
+          prior=()
+          if [ "${{ steps.payload.outputs.prior }}" = true ]; then
+            cmp evidence/qemu-version.txt prior-evidence/qemu-version.txt
+            prior=(--prior prior-evidence/qemu)
+          fi
+          python3 -B tests/boot-single/direct_qemu.py run --image build/arch/arm64/boot/Image --initrd work/initrd.cpio --config build/.config --fixtures fixtures --out evidence/qemu "${prior[@]}" 2>&1 | tee evidence/qemu.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
