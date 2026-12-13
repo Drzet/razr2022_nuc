@@ -295,6 +295,9 @@ int main(void)
     setup(true);LINE("v1 1 1\n");char near[sizeof(((struct utsname *)0)->release)];strcpy(near,EXPECTED_RELEASE);
     size_t last=strlen(near)-1;near[last]=near[last]=='x'?'y':'x';release=near;live_case("near-release",OTHER_RELEASE);assert(!opens);
     setup(true);LINE("v1 1 1\n");release="unrelated";live_case("wrong-release",OTHER_RELEASE);assert(!opens);
+    if(strcmp(EXPECTED_RELEASE,"oneli-round40-fixture-not-a-kernel")){
+        setup(true);LINE("v1 1 1\n");release="oneli-round40-fixture-not-a-kernel";live_case("round40-fixture-release-rejected",OTHER_RELEASE);assert(!opens);
+    }
     setup(true);LINE("v1 1 1\n");uname_fail=true;live_case("uname-failure",UNAME_FAILED);assert(!opens);
     setup(true);LINE("v1 1 1\n");unterminated=true;live_case("unterminated-release",OTHER_RELEASE);assert(!opens);
 

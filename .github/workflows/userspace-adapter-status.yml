@@ -1,4 +1,4 @@
-name: Userspace Round 40 native adapter status (fixture release) PID1
+name: Userspace Round 42 native adapter status (actual release) PID1
 on:
   push:
     branches: [razr/userspace]
@@ -8,6 +8,7 @@ on:
       - '.github/workflows/userspace-adapter-status.yml'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: userspace-adapter-status-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -19,24 +20,34 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Verify pinned producer and extract release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p delivery
+          curl --fail --location --silent --show-error --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/16652458123/zip" -o producer.zip
+          python3 userspace/adapter-status/verify-producer.py producer.zip producer 2>&1 | tee delivery/producer-check.log
+          grep -Fx ROUND42_PRODUCER_PASS delivery/producer-check.log
+          cp -r producer delivery/producer
       - name: Host mock gates (no real reboot)
         run: |
           set -euo pipefail
           mkdir -p delivery
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           printf '%s\n' "$GITHUB_SHA" > delivery/tested-sha.txt
-          sha256sum userspace/adapter-status/init.c userspace/adapter-status/Makefile userspace/adapter-status/configure-release.py userspace/adapter-status/fixture-release.txt tests/userspace/test_adapter_status.c | tee delivery/source-sha256.txt
+          sha256sum userspace/adapter-status/init.c userspace/adapter-status/Makefile userspace/adapter-status/configure-release.py userspace/adapter-status/fixture-release.txt userspace/adapter-status/verify-producer.py tests/userspace/test_adapter_status.c | tee delivery/source-sha256.txt
           mkdir -p delivery/source
-          cp --parents userspace/adapter-status/init.c userspace/adapter-status/Makefile userspace/adapter-status/configure-release.py userspace/adapter-status/fixture-release.txt tests/userspace/test_adapter_status.c delivery/source/
+          cp --parents userspace/adapter-status/init.c userspace/adapter-status/Makefile userspace/adapter-status/configure-release.py userspace/adapter-status/fixture-release.txt userspace/adapter-status/verify-producer.py tests/userspace/test_adapter_status.c delivery/source/
           make -C userspace/adapter-status release-test 2>&1 | tee delivery/release-test.log
           grep -Fx RELEASE_INPUT_TEST_PASS delivery/release-test.log
           if make -C userspace/adapter-status OUT=out-no-release host-test > delivery/missing-release.log 2>&1; then exit 1; fi
           grep -F 'RELEASE_FILE required' delivery/missing-release.log
           cc --version > delivery/host-compiler.txt
-          make -C userspace/adapter-status RELEASE_FILE=fixture-release.txt host-test 2>&1 | tee delivery/host-test.log
-          make -C userspace/adapter-status RELEASE_FILE=fixture-release.txt sanitizer-test 2>&1 | tee delivery/sanitizer-test.log
-          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=118' delivery/host-test.log
-          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=118' delivery/sanitizer-test.log
+          make -C userspace/adapter-status RELEASE_FILE="$GITHUB_WORKSPACE/producer/kernel.release" host-test 2>&1 | tee delivery/host-test.log
+          make -C userspace/adapter-status RELEASE_FILE="$GITHUB_WORKSPACE/producer/kernel.release" sanitizer-test 2>&1 | tee delivery/sanitizer-test.log
+          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=119' delivery/host-test.log
+          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=119' delivery/sanitizer-test.log
       - name: Install cross compiler and QEMU user mode
         run: |
           set -euo pipefail
@@ -49,29 +60,30 @@ jobs:
       - name: Build standalone static ARM64 init and repeat
         run: |
           set -euo pipefail
-          make -C userspace/adapter-status RELEASE_FILE=fixture-release.txt all
-          make -C userspace/adapter-status RELEASE_FILE=fixture-release.txt OUT=out-repeat all
+          make -C userspace/adapter-status RELEASE_FILE="$GITHUB_WORKSPACE/producer/kernel.release" all
+          make -C userspace/adapter-status RELEASE_FILE="$GITHUB_WORKSPACE/producer/kernel.release" OUT=out-repeat all
           cmp userspace/adapter-status/out/init userspace/adapter-status/out-repeat/init
-          cmp userspace/adapter-status/out/expected-release.txt userspace/adapter-status/fixture-release.txt
+          cmp userspace/adapter-status/out/expected-release.txt producer/kernel.release
           cmp userspace/adapter-status/out/expected-release.h userspace/adapter-status/out-repeat/expected-release.h
           cp userspace/adapter-status/out/init.elf.txt userspace/adapter-status/out/expected-release.h userspace/adapter-status/out/expected-release.txt delivery/
+          python3 -c 'from pathlib import Path; data=Path("userspace/adapter-status/out/init").read_bytes(); release=Path("producer/kernel.release").read_bytes(); assert release[:-1]+b"\x00" in data; assert b"oneli-round40-fixture-not-a-kernel\x00" not in data'
           echo ADAPTER_STATUS_REPEAT_BUILD_PASS
       - name: Run all ARM64 mock tests
         run: |
           set -euo pipefail
-          make -C userspace/adapter-status RELEASE_FILE=fixture-release.txt arm-test 2>&1 | tee delivery/arm-test.log
-          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=118' delivery/host-test.log
-          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=118' delivery/arm-test.log
+          make -C userspace/adapter-status RELEASE_FILE="$GITHUB_WORKSPACE/producer/kernel.release" arm-test 2>&1 | tee delivery/arm-test.log
+          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=119' delivery/host-test.log
+          grep -Fx 'ADAPTER_STATUS_TEST_PASS cases=119' delivery/arm-test.log
           cp userspace/adapter-status/out/init delivery/init
           chmod 0755 delivery/init
-          (cd delivery; sha256sum init expected-release.h expected-release.txt > SHA256SUMS; sha256sum -c SHA256SUMS; cd source; sha256sum -c ../source-sha256.txt)
+          (cd delivery; sha256sum init expected-release.h expected-release.txt producer/kernel.release producer/source-identity.txt producer/SHA256SUMS producer/producer-zip-sha256.txt > SHA256SUMS; sha256sum -c SHA256SUMS; cd source; sha256sum -c ../source-sha256.txt)
           stat -c '%s bytes' delivery/init
           cat delivery/SHA256SUMS delivery/packages.txt delivery/cross-compiler.txt
       - name: Upload standalone executable and test evidence
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: oneli-adapter-status-fixture-pid1-${{ github.run_id }}-${{ github.run_attempt }}
+          name: oneli-adapter-status-native-pid1-${{ github.run_id }}-${{ github.run_attempt }}
           path: delivery/
           retention-days: 90
           if-no-files-found: error
@@ -79,7 +91,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: oneli-adapter-status-fixture-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          name: oneli-adapter-status-native-failure-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             delivery/
             !delivery/init
