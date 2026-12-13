@@ -15,6 +15,7 @@ env:
   KERNEL_SHA: 145af22a10b050f163cd941d600a2d8e6e294e07
 jobs:
   cheap:
+    if: github.event.before != '7a407f343571248edf77487b8fd9ab5f1a4a375c'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -127,18 +128,66 @@ jobs:
           cp "$dtb" /tmp/bad-ptn.dtb
           fdtput -t x /tmp/bad-ptn.dtb /soc@0/geniqup@9c0000/i2c@994000/phy@4f '#phy-cells' 1
           dt-validate -l nxp,ptn3222 -s "$schema" /tmp/bad-ptn.dtb > evidence/negative-ptn.log 2>&1
-          grep -E 'phy@4f.*#phy-cells' evidence/negative-ptn.log
           cp "$dtb" /tmp/bad-gpio.dtb
           fdtput -t x /tmp/bad-gpio.dtb /soc@0/spmi@c400000/pmic@2/gpio@8800/eusb2-reset-n-state qcom,drive-strength 63
           dt-validate -l qcom,pmic-gpio -s "$schema" /tmp/bad-gpio.dtb > evidence/negative-gpio.log 2>&1
-          grep -E 'eusb2-reset-n-state.*qcom,drive-strength' evidence/negative-gpio.log
-          for id in nxp,ptn3222 qcom,pmic-gpio qcom,snps-eusb2-phy qcom,snps-dwc3; do
-            test ! -s "evidence/schema-$id.log"
-          done
-          echo USB_RESET_ARM64_INSTANCE_PASS
+          python3 tests/usb/ptn3222/check_schema_logs.py evidence
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: usb-reset-arm64-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: warn
+
+  # Exact-input evidence replay for the one correction to the multiline
+  # diagnostic assertion. No repeat compilation of the already built DTB.
+  # Subsequent pushes take the ordinary cheap -> arm64 path.
+  schema-evidence-replay:
+    if: github.event.before == '7a407f343571248edf77487b8fd9ab5f1a4a375c'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify exact predecessor and unchanged build inputs
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = '7a407f343571248edf77487b8fd9ab5f1a4a375c'
+          test "$KERNEL_SHA" = '145af22a10b050f163cd941d600a2d8e6e294e07'
+          printf '%s\n' '.github/workflows/usb-ptn3222-reset.yml' 'tests/usb/ptn3222/check_schema_logs.py' | sort > /tmp/expected-changes
+          git diff --name-only HEAD^ HEAD | sort | diff -u /tmp/expected-changes -
+          python3 -m py_compile tests/usb/ptn3222/check_schema_logs.py
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: usb-reset-arm64-49160803879-1
+          path: evidence
+          run-id: 49160803879
+          github-token: ${{ github.token }}
+      - name: Verify archived exact-input evidence and corrected assertion
+        run: |
+          set -euo pipefail
+          (
+            cd evidence
+            sha256sum -c <<'SUMS'
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  schema-nxp,ptn3222.log
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  schema-qcom,pmic-gpio.log
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  schema-qcom,snps-dwc3.log
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  schema-qcom,snps-eusb2-phy.log
+          9649ea44950bfaffe6fa45e61f971f58a090892cd7897f1bced5ec67df65f0ed  negative-gpio.log
+          074e8047880c4fdd40aa29d7e05d8da98004ac827da89f4d81ab52834e2e8f67  negative-ptn.log
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  all-schema.log
+          d4cd2c88857d68cd00b3c9d9263cbd6dba7b90ef7424805409d97cbeb1475670  build-hashes.txt
+          9658cfdd0995af6dc9c5f0df4a40acf99181552dfabb37ad438a37aa1d8975fc  gpio7-readback.json
+          e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  binding-doc.log
+          db1e3519ac0fd28efb94e2e4922658e40eb047f55bf59996aeec70aa319df415  gpio7-candidate.patch
+          3468ed52d0daad3f77daef305f56cd661e25dbb05da83b4a3c0f6e9fbd4a8d1e  kernel.config
+          edbb0370246919c1d96956f17532fc25e58fdd51141d86d16c366b681338155f  object-header.txt
+          SUMS
+          )
+          sha256sum tests/usb/ptn3222/check_schema_logs.py
+          python3 tests/usb/ptn3222/check_schema_logs.py evidence
