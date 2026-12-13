@@ -1,0 +1,327 @@
+{
+  "backing": [
+    "0x40000000",
+    "0x113800000"
+  ],
+  "cases": {
+    "alternate-fit": {
+      "banks": [
+        [
+          "0x40000000",
+          "0xef000000"
+        ],
+        [
+          "0x100000000",
+          "0x102800000"
+        ],
+        [
+          "0x110000000",
+          "0x113800000"
+        ]
+      ],
+      "bytes": 5486,
+      "dtb_sha256": "e89f27b0879914691f7c281876acdc2560c0f05e712ff14f54defb589024a4ac",
+      "dts_sha256": "2f267566a23b96b6e8fcc6e282deed022534f6dea3beae3e46659698b41739f3",
+      "fixed": 42,
+      "geometric_witness": {
+        "adsp_heap_region": [
+          "0x75400000",
+          "0x76000000"
+        ],
+        "audio_cma_region": [
+          "0x73800000",
+          "0x75400000"
+        ],
+        "cdsp_eva_region": [
+          "0x76800000",
+          "0x76c00000"
+        ],
+        "cnss_wlan_region": [
+          "0x71800000",
+          "0x73800000"
+        ],
+        "demura_heap_region": [
+          "0x100000000",
+          "0x102800000"
+        ],
+        "linux,cma": [
+          "0x61000000",
+          "0x63000000"
+        ],
+        "mem_dump_region": [
+          "0x76c00000",
+          "0x79c00000"
+        ],
+        "non_secure_display_region": [
+          "0x65400000",
+          "0x6f800000"
+        ],
+        "qseecom_region": [
+          "0x64000000",
+          "0x65400000"
+        ],
+        "qseecom_ta_region": [
+          "0x6f800000",
+          "0x71800000"
+        ],
+        "sdsp_region": [
+          "0x76000000",
+          "0x76800000"
+        ],
+        "sp_region": [
+          "0x60000000",
+          "0x61000000"
+        ],
+        "user_contig_region": [
+          "0x63000000",
+          "0x64000000"
+        ],
+        "va_md_mem_region": [
+          "0x112800000",
+          "0x113800000"
+        ]
+      },
+      "header_entries": 2,
+      "headers": [
+        [
+          "0x110000000",
+          "0x112800000"
+        ],
+        [
+          "0x80000000",
+          "0x80600000"
+        ]
+      ],
+      "high_available_bytes": 58720256,
+      "high_required_bytes": 58720256,
+      "nodes": 59,
+      "pools": 14,
+      "readback": "pass"
+    },
+    "baseline": {
+      "banks": [
+        [
+          "0x40000000",
+          "0xef000000"
+        ],
+        [
+          "0x110000000",
+          "0x113800000"
+        ]
+      ],
+      "bytes": 5438,
+      "dtb_sha256": "7dc2b99994767143bd9f19e9fc8d99eec663932a799f13da1b1682b027dba73c",
+      "dts_sha256": "1871a39b6d713a8d3a456b673d658c913f23f24b39ae2d622b32deed02b3bcfb",
+      "fixed": 42,
+      "geometric_witness": {
+        "adsp_heap_region": [
+          "0x75400000",
+          "0x76000000"
+        ],
+        "audio_cma_region": [
+          "0x73800000",
+          "0x75400000"
+        ],
+        "cdsp_eva_region": [
+          "0x76800000",
+          "0x76c00000"
+        ],
+        "cnss_wlan_region": [
+          "0x71800000",
+          "0x73800000"
+        ],
+        "demura_heap_region": [
+          "0x110000000",
+          "0x112800000"
+        ],
+        "linux,cma": [
+          "0x61000000",
+          "0x63000000"
+        ],
+        "mem_dump_region": [
+          "0x76c00000",
+          "0x79c00000"
+        ],
+        "non_secure_display_region": [
+          "0x65400000",
+          "0x6f800000"
+        ],
+        "qseecom_region": [
+          "0x64000000",
+          "0x65400000"
+        ],
+        "qseecom_ta_region": [
+          "0x6f800000",
+          "0x71800000"
+        ],
+        "sdsp_region": [
+          "0x76000000",
+          "0x76800000"
+        ],
+        "sp_region": [
+          "0x60000000",
+          "0x61000000"
+        ],
+        "user_contig_region": [
+          "0x63000000",
+          "0x64000000"
+        ],
+        "va_md_mem_region": [
+          "0x112800000",
+          "0x113800000"
+        ]
+      },
+      "header_entries": 0,
+      "headers": [],
+      "high_available_bytes": 58720256,
+      "high_required_bytes": 58720256,
+      "nodes": 59,
+      "pools": 14,
+      "readback": "pass"
+    },
+    "no-alternate-fit": {
+      "banks": [
+        [
+          "0x40000000",
+          "0xef000000"
+        ],
+        [
+          "0x110000000",
+          "0x113800000"
+        ]
+      ],
+      "bytes": 5470,
+      "dtb_sha256": "aa777b989481353f3652505dc5a71e6a8a80f77723c06d8b7de62fba70edacec",
+      "dts_sha256": "745e019b25be9940429ad1f0ff3d2891d5812ca148320b3b79d2d6d407cf7cb9",
+      "fixed": 42,
+      "geometric_witness": {},
+      "header_entries": 2,
+      "headers": [
+        [
+          "0x110000000",
+          "0x112800000"
+        ],
+        [
+          "0x80000000",
+          "0x80600000"
+        ]
+      ],
+      "high_available_bytes": 16777216,
+      "high_required_bytes": 58720256,
+      "nodes": 59,
+      "pools": 14,
+      "readback": "pass"
+    },
+    "partial-overlap": {
+      "banks": [
+        [
+          "0x40000000",
+          "0xef000000"
+        ],
+        [
+          "0x100000000",
+          "0x102800000"
+        ],
+        [
+          "0x110000000",
+          "0x113800000"
+        ]
+      ],
+      "bytes": 5486,
+      "dtb_sha256": "f49d20726e2d76e09dc5c676b10451ac23ff38e304061486c5a942d66453d2dc",
+      "dts_sha256": "3093f151f5e5106c872131c44b6d925ddc403f8c1c9cd627b0259a2a3b94083e",
+      "fixed": 42,
+      "geometric_witness": {},
+      "header_entries": 2,
+      "headers": [
+        [
+          "0x110000000",
+          "0x112800000"
+        ],
+        [
+          "0x85100000",
+          "0x85300000"
+        ]
+      ],
+      "high_available_bytes": 58720256,
+      "high_required_bytes": 58720256,
+      "nodes": 59,
+      "pools": 14,
+      "readback": "pass"
+    }
+  },
+  "dtc": "2d10aa2afe35527728db30b35ec491ecb6959e5c",
+  "fault_injection_reuse": "alternate-fit",
+  "future_config": {
+    "CMA": true,
+    "CMA_AREAS_minimum_free": 14,
+    "DMA_CMA": true,
+    "OF_RESERVED_MEM": true,
+    "actual_config_verified": false,
+    "adapter_substitution": false,
+    "effective_cma_alignment": 2097152
+  },
+  "kernel": "87a3382fb72119e68536469e615ea9bc8d94f3e0",
+  "kernel_execution": false,
+  "loader_envelope": [
+    "0x40000000",
+    "0x60000000"
+  ],
+  "mutations": [
+    {
+      "expected_rejection": "header entries",
+      "name": "lost-header"
+    },
+    {
+      "expected_rejection": "header entries",
+      "name": "changed-duplicate"
+    },
+    {
+      "expected_rejection": "property mismatch /reserved-memory/hyp_mem",
+      "name": "lost-nomap"
+    },
+    {
+      "expected_rejection": "property mismatch /reserved-memory/sp_region",
+      "name": "wrong-size"
+    },
+    {
+      "expected_rejection": "property mismatch /reserved-memory/sp_region",
+      "name": "wrong-alignment"
+    },
+    {
+      "expected_rejection": "property mismatch /reserved-memory/sp_region",
+      "name": "wrong-window"
+    },
+    {
+      "expected_rejection": "property mismatch /reserved-memory/sp_region",
+      "name": "missing-reusable"
+    },
+    {
+      "expected_rejection": "property mismatch /reserved-memory/linux,cma",
+      "name": "missing-default"
+    },
+    {
+      "expected_rejection": "property mismatch /",
+      "name": "stale-marker"
+    },
+    {
+      "expected_rejection": "fixed/pool child order",
+      "name": "swapped-pool-order"
+    },
+    {
+      "expected_rejection": "property mismatch /memory@40000000",
+      "name": "lost-alternate-bank"
+    },
+    {
+      "expected_rejection": "header entries",
+      "name": "crossed-partial-header"
+    }
+  ],
+  "old_virt_ram_mib": 2048,
+  "passed": 16,
+  "qemu_source": "1600b9f46b1bd08b00fe86c46ef6dbb48cbe10d6",
+  "required_virt_ram_mib": 3384,
+  "round51_git_blob": "f676b2d28632733a1296c0cd5356b059bacb86c1",
+  "runtime_ownership": null,
+  "scope": "host encoding/geometry only; no QEMU or allocator/CMA execution"
+}
