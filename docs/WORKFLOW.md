@@ -37,7 +37,13 @@ Keep authored patch provenance, source and integration SHAs, configurations, rel
 
 Owner authorization covers routine task selection, review, queue/status maintenance and posting project instructions. Coordinator completes these together; a recommendation in chat is not an assignment until recorded in NEXT_TASKS. Subsystem agents still stop at their deliverable and do not activate queued work themselves. GitHub comments publish instructions but do not launch or directly control another chat.
 
-Test local Git access once per session when needed. If unavailable, use available GitHub connector operations and focused CI; do not repeatedly clone or re-check access. Report the exact failed operation and fallback outcome if execution remains blocked. Reuse existing objects/checkouts in an isolated worktree where available. Failed ref leases require inspecting the actual current head; they are not evidence of another writer by themselves. Preserve tested history and use expected-head updates.
+**Default development infrastructure (owner decision 2026-12-13): GitHub connector + GitHub Actions CI.** Use the connector first for repository reads, history, branch/ref inspection, commits, artifact retrieval and CI evidence in both project repositories. Use existing scoped CI for required cross-compilation, ARM64/QEMU emulation and other validation that needs unavailable local tooling. Reuse pinned inputs, existing workflows and exact-input artifacts before commissioning new runs.
+
+Local Git DNS failures and absent ARM64 cross-compilers/emulators in agent sandboxes are known environmental limitations with established workarounds, not project blockers. Do not test local Git connectivity, probe for these tools, attempt installation, or repeat clone attempts merely because a new session or agent starts. Local execution is optional for cheap checks and artifact inspection when suitable tools or existing checkouts are available; it is not a prerequisite for progress. Use isolated worktrees when relevant.
+
+Do not repeat known environmental limitations or successful routine workarounds in handoffs or user reports. If the default infrastructure cannot complete a required operation, report the exact failed connector/CI operation, its effect on the deliverable, and the smallest actionable remedy. Record actual validation scope, tested SHAs, run/artifact IDs and evidence accurately; never imply that CI execution is local or hardware execution. This policy does not relax validation gates, authorize duplicate builds or change automatic CI scope.
+
+Failed ref leases require inspecting the actual current head; they are not evidence of another writer by themselves. Preserve tested history and use expected-head updates.
 
 ## Automatic CI policy — user decision 2026-10-17
 
