@@ -1,5 +1,9 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 43 · accepted native temporary v4 packaging
+
+Assignment aaeb42cdbd848daf4e866de38b15576ea7711521. Fixed producer 87a3382fb72119e68536469e615ea9bc8d94f3e0 artifact 16652458123 and actual-release consumer 34738cd0963c9adb653ed0d96f08b5f31605cdd9 artifact 16666361769. Both exact ZIPs downloaded and SHA/CRC checked. Reuse Round 23 packer/ramdisk/layout/AOSP unpack and Round 24 accepted template (21 members, 19 pre-existing non-init header differences, no path or payload delta). Distinct historical template Image/release pin and new candidate Image/release pin; internal native replacement option cannot select stock reconstruction. New standalone zipapp bundles accepted Image and PID1, verifies both manifests, source IDs, consumer release and producer binding; no proprietary files. Fresh private output only, repeat independent verification of saved candidate and sanitized manifest. CI host tests/bundle only; no kernel or PID1 compilation, firmware fetch or device operations. Delivery pending focused tests.
+
 ## BOOT Round 41 · recovered static policy and native build · 2026-12-13
 
 Assignment 6826cea0ba7b824df454936af2fa1aa8c51481ea; native kernel 87a3382fb72119e68536469e615ea9bc8d94f3e0 (parent c9bccca2). Reuse sanitized composed report at main (blob daf106300b923a55f9d7c03cde0af7c2508e44c1), previous 45 native transaction cases, actual native producer 16613391660, Round 38 privileged handoff. No new firmware download or owner task. All 54 reported definitions reconstructed from reported cell values/flags/property lengths for the test fixture; label contents and ramoops record/console sizes not exported and explicitly generated, Gunyah 0x11/0x12 from pinned Cape source. All actual physical/runtime chosen values remain unknown; fixture banks/placement not observations.

@@ -58,9 +58,9 @@ def check_kernel(kernel):
     require(b"Linux version " + RELEASE.encode() + b" " in kernel, "wrong kernel release")
 
 
-def check_unsigned(data, stock, parts):
+def check_unsigned(data, stock, parts, *, kernel_check=None, release=None):
     report, kernel, ramdisk, raw = parts
-    check_kernel(kernel)
+    (kernel_check or check_kernel)(kernel)
     require(data[:PAGE] == header(stock, kernel, ramdisk), "changed header or signature")
     require(ramdisk.startswith(rd.MAGIC), "expected legacy LZ4")
     require(not report["trailing_partition_padding"], "unexpected trailer")
@@ -68,7 +68,7 @@ def check_unsigned(data, stock, parts):
         end = section["offset"] + section["bytes"]
         require(not any(data[end:layout.align(end, PAGE)]), "nonzero section padding")
     rd.static_init(rd.parse(raw)[0]["init"].payload(raw))
-    report["release"] = RELEASE
+    report["release"] = RELEASE if release is None else release
 
 
 def audit(folder, stock_template=False):
@@ -131,16 +131,20 @@ def independent(aosp, data, kernel, ramdisk):
                 "AOSP independent extraction mismatch")
 
 
-def verify(data, stock, kernel, expected_raw, aosp):
+def verify(data, stock, kernel, expected_raw, aosp, *, kernel_check=None, release=None):
     report, actual, ramdisk, raw = parts = split(data)
-    check_unsigned(data, stock, parts)
+    check_unsigned(data, stock, parts, kernel_check=kernel_check, release=release)
     require(actual == kernel and raw == expected_raw, "kernel or newc content changed")
     require(ramdisk == rd.compress(expected_raw), "noncanonical compression")
     independent(aosp, data, kernel, ramdisk)
     return report
 
 
-def process(args):
+def process(args, *, native=None):
+    # Round 43 caller provides an independently pinned replacement, never
+    # mutates the historical Image/release constants or selects stock recipe.
+    require(native is None or (args.command in ("pack","verify") and not args.image),
+            "native replacement requires the exact Test 5 archive")
     reports, stock, kernel, template = audit(args.inputs, bool(getattr(args, "image", None)))
     missing = [k for k, v in reports.items() if v["status"] == "absent"]
     if args.command == "audit":
@@ -154,17 +158,25 @@ def process(args):
     if not args.image:
         require(not reports[TEST5]["stock_path_delta"] and not reports[TEST5]["other_content_delta"],
                 "stock/Test 5 archive paths or non-init payloads differ, review audit")
+    if native is not None:
+        native.check_template(reports[TEST5])
+        kernel = native.kernel
+        native.check_kernel(kernel)
     init = read(args.init, 16 << 20)
     require(sha(init) == args.init_sha256, "replacement init SHA-256 mismatch")
     require(sha(init) != reports.get(TEST5, {}).get("generic", {}).get("init_sha256"),
             "refusing unchanged Test 5 init")
+    if native is not None:
+        native.check_init(init)
     raw = rd.replace(template, init)
     if args.command == "pack":
         ramdisk = rd.compress(raw)
         data = header(stock, kernel, ramdisk) + padded(kernel, PAGE) + padded(ramdisk, PAGE)
     else:
         data = read(args.candidate)
-    report = verify(data, stock, kernel, raw, args.aosp)
+    report = verify(data, stock, kernel, raw, args.aosp,
+                    kernel_check=native.check_kernel if native else None,
+                    release=native.release if native else None)
     manifest = dict(inputs=reports, init_sha256=sha(init), output=report,
                     template=STOCK if args.image else TEST5, independent_unpack="pass",
                     tools=dict(python=platform.python_version(), implementation=platform.python_implementation(),
@@ -174,6 +186,16 @@ def process(args):
                                scripts={p.name: sha(p.read_bytes()) for p in
                                         [Path(__file__), Path(layout.__file__), Path(rd.__file__),
                                          Path(__file__).with_name("package_oneli_usb2diag_v2.py")]}))
+    if native is not None:
+        # Keep hashes and structural metadata but omit raw command lines.
+        for item in [*reports.values(), report]:
+            item.pop("cmdline", None)
+        manifest["accepted_inputs"] = native.identity()
+        manifest["template_release"] = RELEASE
+        manifest["template_image_sha256"] = IMAGE
+        manifest["private_unsigned"] = True
+        manifest["runtime_validated"] = False
+        manifest["tools"]["scripts"][Path(native.__class__.__module__.replace(".", "/")).name + ".py"] = native.tool_sha
     if args.command == "pack":
         args.out.mkdir(mode=0o700, exist_ok=False)
         with (args.out / OUTPUT).open("xb") as f:

@@ -1,0 +1,72 @@
+name: Round 43 accepted native temporary v4 packaging
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-native-package-r43.yml'
+      - 'scripts/package_oneli_native_r43.py'
+      - 'scripts/bundle-oneli-native-r43.py'
+      - 'tests/test_package_oneli_native_r43.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-native-package-r43-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - name: Fetch accepted nonproprietary artifacts only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir work evidence
+          for pair in 16652458123:kernel 16666361769:userspace; do
+            curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/${pair%:*}/zip" -o "work/${pair#*:}.zip"
+          done
+          test "$(git -C aosp rev-parse HEAD)" = 7209a7164f1772db43f92928012c86a00f6202ff
+          git rev-parse HEAD > evidence/project-sha.txt
+      - name: Verify producers and build deterministic zipapp
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/package_oneli_v4.py scripts/package_oneli_native_r43.py scripts/bundle-oneli-native-r43.py tests/test_package_oneli_native_r43.py
+          for dest in evidence/oneli-native-r43.pyz work/repeat.pyz; do
+            python3 scripts/bundle-oneli-native-r43.py --kernel work/kernel.zip --userspace work/userspace.zip --aosp aosp --out "$dest"
+          done
+          cmp evidence/oneli-native-r43.pyz work/repeat.pyz
+          sha256sum evidence/oneli-native-r43.pyz > evidence/bundle-sha256.txt
+          python3 -m zipfile -t evidence/oneli-native-r43.pyz
+          python3 -m zipfile -e evidence/oneli-native-r43.pyz work/extracted
+      - name: Original and native packaging tests
+        env:
+          ONELI_AOSP_MKBOOTIMG: ${{ github.workspace }}/aosp
+          ONELI_R43_PAYLOAD: ${{ github.workspace }}/work/extracted/payload
+        run: |
+          set -euo pipefail
+          python3 -B tests/test_oneli_boot_v4_layout.py -v 2>&1 | tee evidence/layout-tests.log
+          python3 -B tests/test_package_oneli_v4.py -v 2>&1 | tee evidence/legacy-tests.log
+          python3 -B tests/test_package_oneli_native_r43.py -v 2>&1 | tee evidence/native-tests.log
+          python3 evidence/oneli-native-r43.pyz --help > evidence/help.txt
+          if python3 evidence/oneli-native-r43.pyz --inputs work/absent --out work/forbidden > evidence/missing.log 2>&1; then exit 1; fi
+          grep -F 'missing baseline' evidence/missing.log
+          test ! -e work/forbidden
+          if python3 scripts/bundle-oneli-native-r43.py --kernel work/userspace.zip --userspace work/kernel.zip --aosp aosp --out work/swapped.pyz > evidence/swapped.log 2>&1; then exit 1; fi
+          grep -F 'accepted ZIP SHA-256 mismatch' evidence/swapped.log
+          test ! -e work/swapped.pyz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: round43-native-v4-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
