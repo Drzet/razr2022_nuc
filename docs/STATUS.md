@@ -2,6 +2,10 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 53 closed · Synthetic inputs accepted
+
+[Boot](https://github.com/Drzet/razr2022_nuc/blob/3bc758b1ef3354e8eb492db361c96f3c4879104d/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) · [CI 49146683393](https://github.com/Drzet/razr2022_nuc/actions/runs/49146683393) passed at 0d283f93d50132bd6d34cf25ad84f88dfde77cbb. Four compiled fragments and 12 negative checks passed. The old 2 GiB virt profile cannot cover the required high memory. The synthetic layout needs at least 3384 MiB backing from 0x40000000. Actual placement, kernel configuration and OF/CMA execution remain unverified. [Previous status](https://github.com/Drzet/razr2022_nuc/blob/b6c6c8e40ef9ee6652c407655ac3713266430518/docs/STATUS.md).
+
 ## Round 52 closed · Source review accepted
 
 [Boot review](https://github.com/Drzet/razr2022_nuc/blob/7d833b99978240b693b64c5d220c92d0f73f19ac/docs/boot/round52-reservation-policy.md). DTS alone cannot enforce the required checks. A header reservation applied before fixed no-map handling can obstruct that protection. Require fixed exclusions first, checked header protection next, then dynamic allocation. Registration alone cannot prove activation. CMA failure can release pages. No implementation or execution claimed. Keep direct hardware boot on hold.
