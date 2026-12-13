@@ -1,0 +1,71 @@
+name: Round 51 host memblock ordering differential
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'tests/boot-single/round51_memblock.c'
+      - 'tests/boot-single/round51_memblock.py'
+      - '.github/workflows/boot-round51-memblock.yml'
+permissions:
+  contents: read
+concurrency:
+  group: boot-round51-memblock-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Cheap syntax check
+        run: python3 -m py_compile tests/boot-single/round51_memblock.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: da9d43da7a9eae1c9c61cef172a2d265946c81f1
+          path: coordinator
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 87a3382fb72119e68536469e615ea9bc8d94f3e0
+          path: kernel
+          sparse-checkout: |
+            /include/
+            /arch/x86/include/
+            /arch/arm64/boot/dts/qcom/sm8450.dtsi
+            /arch/arm64/boot/dts/qcom/sm8475.dtsi
+            /arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+            /tools/include/
+            /tools/arch/x86/include/
+            /tools/lib/
+            /tools/testing/memblock/
+            /tools/testing/selftests/kselftest.h
+            /mm/memblock.c
+            /drivers/of/of_reserved_mem.c
+            /drivers/of/fdt.c
+            /kernel/dma/contiguous.c
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Install host simulator dependency
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends liburcu-dev
+      - name: Run new host differential only
+        run: |
+          set -euo pipefail
+          test "$(git -C coordinator rev-parse HEAD)" = da9d43da7a9eae1c9c61cef172a2d265946c81f1
+          test "$(git -C kernel rev-parse HEAD)" = 87a3382fb72119e68536469e615ea9bc8d94f3e0
+          mkdir evidence
+          git rev-parse HEAD > evidence/project-sha.txt
+          cc --version > evidence/compiler.txt
+          python3 --version > evidence/python.txt
+          python3 -B tests/boot-single/round51_memblock.py --kernel kernel --report coordinator/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json --producer tests/boot-single/round49-summary.json --out evidence/run
+          git -C kernel diff --exit-code
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: round51-memblock-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
