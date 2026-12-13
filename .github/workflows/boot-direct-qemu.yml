@@ -14,7 +14,7 @@ concurrency:
   group: boot-direct-qemu-${{ github.ref }}
   cancel-in-progress: true
 env:
-  KERNEL_SHA: 2d84c094ba4dd0409256ba36863e536bd1757f68
+  KERNEL_SHA: c4081069caea85e2e6fe11d26df037267d5d7137
   ARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
   LC_ALL: C
@@ -31,13 +31,29 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m py_compile tests/boot-single/direct_qemu.py
+      - name: Reuse exact accepted preflight inputs
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api repos/Drzet/razr2022_nuc/actions/artifacts/16690192179/zip > fixtures.zip; then
+            echo 'f5c73d64f94e306c7167d0d53993f48f0a5281cf40a1c9b6c17d02bb2915aea8  fixtures.zip' | sha256sum -c -
+            python3 -c 'import zipfile; from pathlib import Path; z=zipfile.ZipFile("fixtures.zip"); names={c+e for c in ("baseline","alternate-fit","no-alternate-fit","partial-overlap") for e in (".dts",".dtb")}; assert set(z.namelist())==names and len(z.namelist())==len(names) and z.testzip() is None; z.extractall("fixtures")'
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            rm -f fixtures.zip
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.reuse.outputs.available != 'true'
         with:
           repository: dgibson/dtc
           ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
           path: dtc
           persist-credentials: false
-      - run: |
+      - if: steps.reuse.outputs.available != 'true'
+        run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends flex bison
           make -C dtc -j2 STATIC_BUILD=1 NO_PYTHON=1 dtc fdtget
@@ -93,6 +109,17 @@ jobs:
           sha256sum build/arch/arm64/boot/Image build/vmlinux build/.config work/init work/initrd.cpio > evidence/build-sha256.txt
           aarch64-linux-gnu-nm build/vmlinux | grep -E 'dq_preflight|oneli_direct_|__pi_oneli_fdt_test_select' > evidence/symbols.txt
           ! grep -q __pi_oneli_fdt_test_select evidence/symbols.txt
+      - name: Preserve QEMU-only payload for harness-only fixes
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: direct-qemu-test-only-payload-${{ github.run_id }}
+          path: |
+            build/arch/arm64/boot/Image
+            build/.config
+            work/initrd.cpio
+            evidence/build-sha256.txt
+          include-hidden-files: true
+          retention-days: 90
       - name: Real direct boot integration
         run: |
           set -euo pipefail
