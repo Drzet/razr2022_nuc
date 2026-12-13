@@ -2,6 +2,12 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 50 closed · Source review only
+
+[Boot](https://github.com/Drzet/razr2022_nuc/commit/75f90670b22009c93941127dfbfcb87f3760a13a) identified an ordering risk. [INFERRED] A dynamic reserved-memory pool can claim a header-only exclusion before it is reserved. The adapter previously mirrored uncovered spans. The static Round 49 projection alone cannot establish runtime safety. Test the order on a host before selecting a direct-tree policy.
+
+[USB](https://github.com/Drzet/razr2022_nuc/commit/9186798746d5cc8c895fca7280a26dd2ee4af20e) traced cached pad values through pre-probe pin control and active-low driver acquisition. [INFERRED] A retained high may deassert reset before rail votes. Physical levels and off-rail tolerance remain unknown. Hold the GPIO7 DTS change pending electrical evidence. No guessed forced level. No new builds or hardware results. See [current assignments](NEXT_TASKS.md).
+
 ## Round 49 closed · Host evidence accepted
 
 [Userspace handoff](https://github.com/Drzet/razr2022_nuc/commit/41c9fc094e1be3828f0940ff75fde550f348ecc4) consumed the exact producer summary. [CI 49108703590](https://github.com/Drzet/razr2022_nuc/actions/runs/49108703590) succeeded at a94bb08e592b66071eebc7d0bdd942f955ae8bba with 17 host checks reported. No runtime readiness inferred. [USB review](https://github.com/Drzet/razr2022_nuc/commit/f8eb4567601a09e091950667ee292e748121037b) accepts the static projection only. [INFERRED] Selecting default pinctrl before PTN3222 probe may expose retained GPIO7 output before reset assertion and rail votes. No observed transition or established harm. Hold the actual DTS change. Do not force a level by guesswork. [Next assignments](NEXT_TASKS.md).
