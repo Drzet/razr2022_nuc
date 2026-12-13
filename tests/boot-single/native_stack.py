@@ -87,6 +87,27 @@ def analyze_body(start,size,code):
     need(returns or edges,"no proven return or tail edge "+hex(start))
     return edges,sp_used,calls,len(seen)
 
+def resolve_frames(names, records):
+    """Match exact names, then GCC .su clone names without numeric suffix.
+    Never borrow from a different numbered clone or ambiguous source record.
+    """
+    found=set()
+    for name in names:
+        local=name.removeprefix("__pi_")
+        keys=[local]
+        match=re.fullmatch(r"(.+\.(?:isra|constprop|part))\.\d+(\.cold)?",local)
+        if match:
+            keys.append(match[1]+(match[2] or ""))
+            keys.append(match[1].rsplit(".",1)[0])
+        for key in keys:
+            candidates=set(records.get(key,[]))
+            if candidates:
+                need(len(candidates)==1,"ambiguous frame record "+local)
+                found.update(candidates)
+                break
+    need(len(found)<=1,"ambiguous alias frame records "+str(names))
+    return sorted(found)
+
 class Analyzer:
     def __init__(self,syms,records,read):
         self.syms=syms;self.records=records;self.read=read
@@ -100,13 +121,7 @@ class Analyzer:
         need(len(sizes)==1,"inconsistent function alias sizes "+str(aliases))
         size=sizes.pop()
         names=[n for n,_ in aliases]
-        rec=[]
-        for n in names:
-            # GCC emits the pre-objcopy name. Match exact compiler clone
-            # suffix or GCC's original function record conservatively.
-            local=n.removeprefix("__pi_")
-            for key in (local,re.sub(r"\.(?:isra|constprop|part)\.\d+(?:\.cold)?$","",local)):
-                rec.extend(self.records.get(key,[]))
+        rec=resolve_frames(names,self.records)
         code=self.read(start,size)
         edges,sp_used,calls,visited=analyze_body(start,size,code)
         if rec:
@@ -158,7 +173,15 @@ def selftest():
     try:run()
     except ValueError as e:need("missing frame record" in str(e),str(e))
     else:raise ValueError("missing frame control")
-    print("PASS stack analyzer alias/tail and six rejection controls")
+    # Actual R41 GCC record: adapt.constprop, linked adapt.constprop.0.
+    clone=[(432,"static","oneli-fdt-test.su")]
+    need(resolve_frames(["__pi_adapt.constprop.0"],{"adapt.constprop":clone})==clone,"clone resolution")
+    need(resolve_frames(["__pi_adapt.constprop.0"],{"adapt.constprop.1":clone})==[],"unrelated clone")
+    need(resolve_frames(["__pi_adapt.constprop.0"],{"adapt.constprop.0":clone,"adapt.constprop":[(16,"static","other.su")]})==clone,"exact clone precedence")
+    try:resolve_frames(["__pi_adapt.constprop.0"],{"adapt.constprop":clone+[(16,"static","other.su")]})
+    except ValueError as e:need("ambiguous frame" in str(e),str(e))
+    else:raise ValueError("ambiguous clone accepted")
+    print("PASS stack analyzer alias/tail, six rejection controls and clone controls")
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("build",type=Path,nargs="?")
