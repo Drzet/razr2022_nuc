@@ -1,6 +1,14 @@
-# Native USB integration closed · Await next assignment
+# Stock Android retention comparison · Owner-operated
 
-Boot, USB and Userspace paused. [Coordinator acceptance and diagnostic review](STATUS.md) supersede the pending CI state in the [Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/9f6ce20e5c7824be035b5e00d3b9b3c783354ee5/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). [Previous assignment](https://github.com/Drzet/razr2022_nuc/blob/00609cca2026b3a461af80d0f6aa7eacc5017b38/docs/NEXT_TASKS.md). Preserve the accepted offline candidate. No rebuild, promotion, packaging, firmware retrieval or handset action assigned.
+[Previous queue](https://github.com/Drzet/razr2022_nuc/blob/cb0f8b1d050ce328842c42c1f174a0792bab0fd3/docs/NEXT_TASKS.md) · [N1 review](STATUS.md) · [Recovery](RECOVERY.md)
+
+One stock-to-stock comparison on the known Oneli build and slot A. Owner runs [oneli-retention.py](../scripts/oneli-retention.py) on Mint with Python 3 and ADB after saving work and connecting only the unlocked, authorised Oneli. No agent device access. Type REBOOT only to consent to one ordinary Android restart after baseline capture. Unlock Android after restart. Stop on mismatch, access failure or timeout. No automatic retries or recovery changes.
+
+The script compares SYSTEM_LAST_KMSG records and checks console-ramoops file visibility. It retains private logs under the owner's home directory. Report only the terminal summary, never raw logs or identifiers. A fresh kernel log with previous shutdown evidence supports retention on this path. Empty, stale or inaccessible records are inconclusive. Review evidence before choosing N1. No proof of custom reset retention.
+
+Host validation used mocked ADB for fresh, empty, unchanged, denied, wrong slot, cancellation, multiple devices and timeout. No handset result yet. Android 14 [DropBox output reference](https://github.com/aosp-mirror/platform_frameworks_base/blob/299fe6f5d6fc6f1af7c3411dcf4e5efdf7217368/services/core/java/com/android/server/DropBoxManagerService.java#L644-L778). Script SHA256 b927b755d9621f0c256c0a945044ddc48b9324b4c13321b5653226f87c10094a.
+
+Boot, USB and Userspace remain paused. No custom image, Fastboot, root, firmware download, flash, slot changes, rebuild or promotion. Preserve the accepted candidate. Leave B untouched.
 
 ## Coordinator follow-up
 
