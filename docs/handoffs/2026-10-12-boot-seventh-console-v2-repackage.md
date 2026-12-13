@@ -2,7 +2,7 @@
 
 ## BOOT Round 38 · privileged ARM64 handoff · 2026-12-13
 
-**BLOCKED before setup; privileged boundary NOT RUN / NOT VERIFIED.** Assignment [52c02d30](https://github.com/Drzet/razr2022_nuc/blob/52c02d30a5f324de97b720318f93f30de95c19cc/docs/NEXT_TASKS.md). Read AGENTS, STATUS, WORKFLOW and queue at that revision. Verified project parent 6e05b24362b8bbabe69031de383a1388805c799d and isolated kernel head 58b422e28cb2d8e95ea11ab3a65ac751d00794d2. Main and both branch heads rechecked before delivery. No kernel changes; preserve producer 8358090d and the working temporary v4 path.
+**Privileged boundary NOT RUN / NOT VERIFIED; CI route remains available.** Assignment [52c02d30](https://github.com/Drzet/razr2022_nuc/blob/52c02d30a5f324de97b720318f93f30de95c19cc/docs/NEXT_TASKS.md). Read AGENTS, STATUS, WORKFLOW and queue at that revision. Verified project parent 6e05b24362b8bbabe69031de383a1388805c799d and isolated kernel head 58b422e28cb2d8e95ea11ab3a65ac751d00794d2. Main and both branch heads rechecked before delivery. No kernel changes; preserve producer 8358090d and the working temporary v4 path.
 
 ### Reproducible first setup blocker
 
@@ -12,7 +12,7 @@ command -v qemu-system-aarch64
 command -v aarch64-linux-gnu-gcc
 git ls-remote https://github.com/Drzet/linux.git refs/heads/razr/oneli-fdt-adapter-pi
 ```
-Both command lookups had no output; Git failed with exit 128, `fatal: unable to access 'https://github.com/Drzet/linux.git/': Could not resolve host: github.com`. GitHub connector read/write is available. Inspected the Boot branch workflow inventory and existing ARM64 baseline and USB2 v2 packaging workflows; neither validates the selected PI kernel against an emulator-native profile. No workflow dispatch action is available through the connector. A dedicated CI workflow with an isolated emulator profile could provide a fallback, but no such validated profile/run exists in this session. Per Round 38 stop at the first mandatory setup blocker; do not commit an untested kernel profile or trigger unrelated builds.
+Both command lookups had no output; Git failed with exit 128, `fatal: unable to access 'https://github.com/Drzet/linux.git/': Could not resolve host: github.com`. GitHub connector read/write is available. Inspected the Boot branch workflow inventory and existing ARM64 baseline and USB2 v2 packaging workflows; neither validates the selected PI kernel against an emulator-native profile. No workflow dispatch action is available through the connector. Local tool absence is not a project-level blocker. The owner corrected the earlier recommendation to migrate to Work mode. Independently checked `.github/workflows/arm64-baseline.yml` at project 6e05b243 (Ubuntu 24.04 ARM64 cross compiler installation) and `.github/workflows/userspace-usb2diag.yml` on razr/userspace (blob 1dfd50f45fb072207f3a8993060f6156433cc84d; Ubuntu 24.04 installs qemu-system-arm and runs the existing system-emulation smoke harness). The workflow policy explicitly authorises automatic CI. A dedicated push-triggered, branch/path-scoped Round 38 CI workflow can provide the execution environment without manual dispatch or Work mode. No Round 38 workflow/profile or run has been created yet.
 
 ### Reuse and remaining test boundary
 
@@ -22,7 +22,7 @@ Both command lookups had no output; Git failed with exit 128, `fatal: unable to 
 - No new execution evidence: no emulator boot, Image build, changed-code host/sanitizer rerun, serial transcript, selected/saved/fixmap pointer comparison, memblock/exclusion or initrd proof, post-init observation or seed-retirement proof. Round 37's previously accepted results remain unchanged, not counted as Round 38 results.
 - Real firmware extent/backing and ownership, original seed retirement, reservations and real input grammar remain gated.
 
-**Smallest remedy:** resume the same Round 38 assignment in a network-enabled build environment with an ARM64 cross toolchain, QEMU system emulator and matching existing checkouts/inputs, or provide an equivalent focused CI runner. First obtain the actual emulator-native tree and placements, then implement the isolated test profile and perform the two bounded privileged runs. No new firmware download, no device action, no packaging, no storage changes. No further round self-assigned.
+**Smallest next action:** execute the same Round 38 assignment using a dedicated branch/path-scoped GitHub Actions workflow on Ubuntu 24.04, with the existing pinned checkout/upload actions, ARM64 cross toolchain and qemu-system-arm. Gate the isolated build on emulator-profile and host/sanitizer checks, run both privileged cases on the same linked kernel, and preserve evidence. Work mode is not required. First obtain the actual emulator-native tree and placements, then implement the isolated test profile and perform the two bounded privileged runs. No new firmware download, no device action, no packaging, no storage changes. No further round self-assigned.
 
 
 ## BOOT Round 37 · ARM64 PI adapter integration · 2026-12-13
