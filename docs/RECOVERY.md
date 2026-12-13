@@ -6,9 +6,11 @@
 
 ## What the recovery package establishes
 
-The [pinned inventory](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-reference-manifest.md) identifies an XT2251-1 RETEU Android 14 package under RETGB. Both XML recipes identify oneli_g, CID 0x0032, U2SLS34.1-42-14-11 and e37c37-31202. The recorded handset build and bootloader suffix agree. ADB previously exposed product oneli_ge. Confirm handset channel, CID, SKU and software compatibility before treating the package as interchangeable. Neither a directory name nor a hash authenticates the vendor signing key.
+The [pinned inventory](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-reference-manifest.md) identifies an XT2251-1 RETEU Android 14 package under RETGB. Both XML recipes identify oneli_g, CID 0x0032, U2SLS34.1-42-14-11 and e37c37-31202. The recorded handset build and bootloader suffix agree. The package info fingerprint uses oneli_g. A separately authorized read-only live check confirmed XT2251-1, carrier retgb, completed Android on A and product oneli_ge with the same build and incremental version. The system fingerprint matches the package system fingerprint (oneli_g/msi). Android did not expose a numeric CID through the queried properties. Neither a directory name nor a hash authenticates the vendor signing key.
 
-[Archive verification procedure](PORTABILITY.md). The package is 4,353,164,507 bytes with SHA-256 `620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c`. Both XML SHA-256 values match the [prior range record](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-boot-dtbo.md). The package vbmeta rollback index is 30. The handset's stored indexes have not been compared. The offline checks verify file integrity and three salted [AVB](https://android.googlesource.com/platform/external/avb/+/master/README.md) descriptors. They do not predict unlocked bootloader policy.
+**Full archive verified on 13 December.** All 35 members passed ZIP CRC. Both XML recipes matched MD5 for all 28 flash entries each, including 16 super chunks. A clean extraction reproduced all three previously pinned image hashes. [Member SHA-256 inventory](boot/evidence/round47-inventory.json) · [Verification procedure](PORTABILITY.md).
+
+The package is 4,353,164,507 bytes with SHA-256 `620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c`. Both XML SHA-256 values match the [prior range record](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-boot-dtbo.md). The package vbmeta rollback index is 30. The handset's stored indexes have not been compared. The offline checks verify file integrity and three salted [AVB](https://android.googlesource.com/platform/external/avb/+/master/README.md) descriptors. They do not predict unlocked bootloader policy.
 
 | Image | Both slots, bytes per GPT and Fastboot | Stock file bytes | AVB hash coverage, bytes |
 |---|---:|---:|---:|
@@ -19,6 +21,15 @@ The [pinned inventory](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14
 The DTBO size difference is present within one stock package. Its GPT contains 6,144 sectors of 4,096 bytes per DTBO partition. Both XML recipes reference the same 23 MiB image (MD5 `fff11d61fada54bcbb5cfc47dc1823c8`). The AVB footer at file end gives the same original length as vbmeta. Preserve the exact bytes. No basis to resize or relocate the footer. The treatment of the final 1 MiB by the device flasher remains untested.
 
 **Neither XML is a minimal recovery procedure.** Both replace GPT, bootloader, radio, verification metadata, recovery and shared super among other partitions, and erase carrier and other state. flashfile also erases userdata and metadata. servicefile omits those two erases but cannot guarantee data preservation. The XML contains unsuffixed names. Never execute it as a slot-specific script.
+
+## Live A versus the archive
+
+The pinned vbmeta image has one chain descriptor for vbmeta_system, which has no further chains. Per [AOSP AVB digest calculation](https://android.googlesource.com/platform/external/avb/+/master/avbtool.py#2690), SHA-256 covers 5,056 + 2,368 bytes of AVB structures in order, excluding partition padding. The [offline computation](../scripts/oneli_vbmeta.py) and the approved 13 December ADB read of ro.boot.vbmeta.hash_alg, size and digest agreed exactly.
+
+- Combined length 7,424 bytes
+- SHA-256 `9fd6870b79ac2e5a9280e8f9186ec76423496d1192c742e4d6f7fc30e1278e7a`
+
+This ties the stock boot, vendor_boot and dtbo descriptors to the verification metadata reported by A. The different product labels do not imply different AVB metadata here. Orange boot state means this is not an authenticated measurement of all installed partition bytes. No readback of B, rollback storage, active firmware contents or bootloader partitions was obtained. No restoration trial was run. Use the exact same-build files as the leading recovery candidates. Keep the broader factory XML workflows out of a limited trial.
 
 ## Native delivery experiment
 
@@ -59,4 +70,4 @@ Preserve these exclusions in the direct-tree design unless firmware ownership is
 3. Review a direct return to bootloader Fastboot and hardware-key fallback with host detection. Observe mode, product and active slot before any restoration. Restore only approved changed partitions with checked same-build inputs. Stop on any error or unexpected mode. Verify Android slot, build and boot completion after recovery. No reliance on B, no blanket XML, no bootloader, radio, vbmeta, super or userdata changes.
 4. Obtain specific owner approval for the reviewed trial and recovery sequence. Require a time bound, a host capture plan and explicit failure handling. A timeout does not identify a boot stage.
 
-No flash, signing, unlock, slot switch, reset, kernel build or phone access was performed for this assessment. The previous manual B trial is historical evidence.
+Only the owner-approved ADB metadata comparison accessed the phone during this assessment. No reboot, flash, signing, unlock, slot switch, reset or kernel build. The previous manual B trial is historical evidence.

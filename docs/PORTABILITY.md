@@ -20,6 +20,8 @@ For a previously acquired archive or an offline audit, use its actual path. Extr
 ```sh
 python3 scripts/oneli_recovery.py --archive "$work/cache/"*.zip > "$work/recheck.json"
 cmp "$work/inventory.json" "$work/recheck.json"
+cmp "$work/inventory.json" docs/boot/evidence/round47-inventory.json
+python3 scripts/oneli_vbmeta.py "$work/cache/"*.zip
 ```
 
 The audit reads all ZIP entries, checks ZIP CRC and both XML flash lists against member MD5s, records SHA-256 for each member and checks the three AVB payload hashes, GPT and XML pins. The script never invokes Android tools or executes the recipes. See [decision and limits](RECOVERY.md).

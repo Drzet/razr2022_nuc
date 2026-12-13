@@ -2,6 +2,16 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 47 · Recovery candidate verified, hardware hold
+
+[Assessment](RECOVERY.md) · [Clean-host setup](PORTABILITY.md) · [Package inventory](boot/evidence/round47-inventory.json) · [Memory comparison](boot/evidence/round47-spans.json)
+
+Coordinator verified the complete 4,353,164,507-byte archive, 35 CRCs, both XML lists, GPT sizes, three AVB payload hashes and clean extraction. The separate owner-approved read-only ADB comparison found the same 7,424-byte SHA-256 vbmeta chain digest as the package on Android A (XT2251-1 retgb). This supports the package as a recovery candidate despite product label differences. Numeric CID and rollback storage unconfirmed. No restore was attempted. No phone state changes in this assessment.
+
+Host results with pinned inputs at [b1f1ce95](https://github.com/Drzet/razr2022_nuc/commit/b1f1ce957ad068c56fa7775aeabe445c72e6558b) reproduced the Test 9 image digest without the historical template, both v4 payload layouts, the stock PVT composition, the native missing-symbols rejection and a successful path-based marker control. Seven focused tests passed. 32/35 fixed stock spans are covered. Review splash, annotation, ramoops and runtime allocations. Do not copy the Diting erase procedure. No new kernel build or native trial. Boot, USB and Userspace reviews remain assigned.
+
+## Previous slot experiment
+
 The temporary Acer demonstrated ADB and bootloader Fastboot. A completed Android startup on U2SLS34.1-42-14-11. Snapshot status was none. Activating B cleared both status flags and set retries to seven. Owner observed looping. At manual interception B remained selected with zero retries and unbootable=no. Selecting A manually restored Android, confirmed by ADB slot suffix and boot completion. No images flashed. Failure stage and automatic fallback unknown. Separate boot partitions coexist with shared super extents. Do not retry B.
 
 [Round 46](https://github.com/Drzet/razr2022_nuc/commit/f41dea7d71c1b78aed882f063584025e94bc3b7b) reviewed. No source-proven safe correction. Retain the proposed reason diagnostic as fallback only. Test 9 timing is indirect evidence. Earlier scopes and handset permissions below are historical.

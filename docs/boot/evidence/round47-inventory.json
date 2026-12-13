@@ -1,0 +1,247 @@
+{
+  "archive_sha256": "620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c",
+  "avb_payload_bytes": {
+    "boot": 48246784,
+    "dtbo": 913898,
+    "vendor_boot": 14311424
+  },
+  "members": {
+    "BTFM.bin": [
+      1318988,
+      "b627edd333915f7da8e3d97092b6cfb028861055c567eb870c8b8b58a75563cc"
+    ],
+    "ONELI_G_U2SLS34.1-42-14-11_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.info.txt": [
+      891,
+      "54c418658c8c2d075638b0e9544d836582cab707f1189b7d82464bd3a7c0a5a0"
+    ],
+    "boot.img": [
+      100663296,
+      "287b3b5e3c61dec6a40f2b9203942b57533df206b0ed2ef16ecdb6bbe01e305d"
+    ],
+    "bootloader.img": [
+      29116160,
+      "bcb596054b276aa3e314412e32b274be8c33b4d93dde9550f55f9a7376496ab3"
+    ],
+    "cid_template.dat": [
+      44,
+      "e0622885c2ee758d2e5db14a15113801672207142ac73a67fe53053d060b4898"
+    ],
+    "dspso.bin": [
+      67108864,
+      "c13818367214009712cc4a2590d0db325951755be1fc139c4d27ce61a5592a8d"
+    ],
+    "dtbo.img": [
+      24117248,
+      "daf02eb24af55cf4c20569db51b5bca70f0550d035846672ef3054f0c0484bd0"
+    ],
+    "flashfile.xml": [
+      4629,
+      "052aa0ad1bbd772ef203c57fdc22bdb1e4494d8a0b4e79a234f161632745a318"
+    ],
+    "gpt.bin": [
+      211712,
+      "dd97f6d335e53cefe0d5ca0707b980b229f197dd06bead7dc066d3e935baebb4"
+    ],
+    "logo.bin": [
+      4886528,
+      "b293610f8e95ca2a8d296f6b74b3427eeaaeb2065d5b593513fbd2cdf3ec8c4c"
+    ],
+    "radio.img": [
+      203319040,
+      "bcaac550d908ea72f08e9a1782714a46f52d26f20ec11c7e32f97140677769ca"
+    ],
+    "recovery.img": [
+      104857600,
+      "03a1159dc4657d9a7047f595978819b12c5bfa45a327488aeed42ff10dcf4949"
+    ],
+    "regulatory_info_default.png": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "servicefile.xml": [
+      4318,
+      "cf2e39f6c85ce2ae26fb7dd94c58a8287e5c05f7b793d9a48a639fb6e2980085"
+    ],
+    "signing-info.txt": [
+      1773,
+      "ea080a439cd8aae158f379951a34e95de4c961d52c8659dd7d8448fea2f90d8b"
+    ],
+    "slcf_rev_d_default_v1.0.nvm": [
+      0,
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "super.img_sparsechunk.0": [
+      470131040,
+      "f81d44b2b760603790c6c0444f655d508f3bebd8404b5fb374ca1c40fbe528fb"
+    ],
+    "super.img_sparsechunk.1": [
+      536834288,
+      "d316dcd9a52376993bf68ffcc0a2764cbe243f29b4ecc42ce9f8930e2331e3ec"
+    ],
+    "super.img_sparsechunk.10": [
+      512905716,
+      "eb59b47740e2ae20f9dc22c8c3e9136ee61f3564404ff5e739b712eaac0a464a"
+    ],
+    "super.img_sparsechunk.11": [
+      529178964,
+      "507237c5bda974f91dfaeb99aa4c3896f1e1cb59eb30ed1e5bf139ccd3565208"
+    ],
+    "super.img_sparsechunk.12": [
+      480153892,
+      "a8cbe5620563ba2dca98f35e6b3b94ed7ec41aa2c5fc30c1e0944239dc0c5c73"
+    ],
+    "super.img_sparsechunk.13": [
+      536781336,
+      "2d5993dc765a0d0ecc2af65c019c58b1d3df5271bfaff1c43ca1c9a6971fd90f"
+    ],
+    "super.img_sparsechunk.14": [
+      536838356,
+      "29743ca7c30f737824b4cf18a4d83091272fe41ace54e71f136eae03c4600772"
+    ],
+    "super.img_sparsechunk.15": [
+      529531168,
+      "32a83a297369366c014351ba9ffc93ebb5e8910080cb6b6790be954072ee3409"
+    ],
+    "super.img_sparsechunk.2": [
+      489677084,
+      "f0525828864b1f0066380fa3e415956f8e0bf980395db1a7aa5e0f87868771a0"
+    ],
+    "super.img_sparsechunk.3": [
+      516858152,
+      "58917d42432e1af62ca6df23951c9b6bb280deb84d36f84a1a8b38d52bd3bd5c"
+    ],
+    "super.img_sparsechunk.4": [
+      536834288,
+      "ef204fb996177a2d5305a986951e85f35cb4a493437dc2e9d9bb128448ed5bcc"
+    ],
+    "super.img_sparsechunk.5": [
+      536830220,
+      "5808910a6a15aa23c43c70ec37be5743d1060b94899aa3b544870d2b71daa5e6"
+    ],
+    "super.img_sparsechunk.6": [
+      536838412,
+      "aed55866f73c32b22644e4588f98e19781d57f21fd48ea360a66658900dd69d1"
+    ],
+    "super.img_sparsechunk.7": [
+      536854752,
+      "1c98666fab042ad6fef6dea8fcffe79f008e22692b57528433d8877096867ee3"
+    ],
+    "super.img_sparsechunk.8": [
+      500220408,
+      "6557fd0b3a983403200a8e21c5af24f9e4af4c8fcaef72060a508850122eed32"
+    ],
+    "super.img_sparsechunk.9": [
+      491397516,
+      "bb5230b7d4a391e78fc2576e61b7057d78a2078134bd722515984e338bf393a2"
+    ],
+    "vbmeta.img": [
+      8192,
+      "2eab9c3e71dc1a5089337b8d84dbb8cb528a22143cf912f3710d23552a290872"
+    ],
+    "vbmeta_system.img": [
+      4096,
+      "ceda5ff2ba60142132349e78426d2719fce3c8c909cc000490feebaf82740b2f"
+    ],
+    "vendor_boot.img": [
+      100663296,
+      "1c27e22565f6f50919812bfcb5254cea2f3b629d98f5c26a7b54f5ece452036e"
+    ]
+  },
+  "package_rollback_index": 30,
+  "partition_bytes": {
+    "boot_a": 100663296,
+    "boot_b": 100663296,
+    "dtbo_a": 25165824,
+    "dtbo_b": 25165824,
+    "vendor_boot_a": 100663296,
+    "vendor_boot_b": 100663296
+  },
+  "recipes": {
+    "flashfile.xml": {
+      "cid": "0x0032",
+      "erases": [
+        "apdp",
+        "apdpb",
+        "debug_token",
+        "carrier",
+        "userdata",
+        "metadata",
+        "ddr"
+      ],
+      "model": "oneli_g",
+      "version": "oneli_g-user 14 U2SLS34.1-42-14-11 e37c37-31202 release-keys MU-190M8475_DE10_41.2652.01.206R",
+      "writes": [
+        "partition",
+        "bootloader",
+        "vbmeta",
+        "vbmeta_system",
+        "radio",
+        "bluetooth",
+        "dsp",
+        "logo",
+        "boot",
+        "vendor_boot",
+        "dtbo",
+        "recovery",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super"
+      ]
+    },
+    "servicefile.xml": {
+      "cid": "0x0032",
+      "erases": [
+        "apdp",
+        "apdpb",
+        "carrier",
+        "ddr",
+        "debug_token"
+      ],
+      "model": "oneli_g",
+      "version": "oneli_g-user 14 U2SLS34.1-42-14-11 e37c37-31202 release-keys MU-190M8475_DE10_41.2652.01.206R",
+      "writes": [
+        "partition",
+        "bootloader",
+        "vbmeta",
+        "vbmeta_system",
+        "radio",
+        "bluetooth",
+        "dsp",
+        "logo",
+        "boot",
+        "vendor_boot",
+        "dtbo",
+        "recovery",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super",
+        "super"
+      ]
+    }
+  }
+}
