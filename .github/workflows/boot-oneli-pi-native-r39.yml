@@ -1,0 +1,130 @@
+name: Round 39 native Oneli firmware adapter
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-pi-native-r39.yml'
+      - 'tests/boot-single/native*'
+      - 'scripts/check-oneli-native-firmware.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-pi-native-r39-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      LC_ALL: C
+      TZ: UTC
+      KBUILD_BUILD_TIMESTAMP: Sun Dec 13 00:00:00 UTC 2026
+      KBUILD_BUILD_USER: ci
+      KBUILD_BUILD_HOST: round39
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Syntax and evidence directory
+        run: |
+          set -euo pipefail
+          mkdir -p evidence work build
+          python3 -m py_compile tests/boot-single/native_run.py tests/boot-single/native_stack.py tests/boot-single/native_link.py scripts/check-oneli-native-firmware.py
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: c9bccca263d203cc9679b87164b49748d2abd30a
+          path: kernel
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          path: retained
+          sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Install compiler and native build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev > evidence/packages.txt
+          aarch64-linux-gnu-gcc --version > evidence/compiler.txt
+          git -C kernel rev-parse HEAD | tee evidence/kernel-sha.txt
+          test "$(cat evidence/kernel-sha.txt)" = c9bccca263d203cc9679b87164b49748d2abd30a
+          test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+      - name: Exact existing producer and retained metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16613391660/zip' -o work/producer.zip
+          echo 'b7e9e2ceb7f9ab827d8a3781302cd37294cf38c6043246f0a2bd29fd4526f7a1  work/producer.zip' | sha256sum -c -
+          unzip -p work/producer.zip release/kernel.config > work/producer.config
+          unzip -p work/producer.zip release/sm8475-motorola-oneli.dtb > work/native.dtb
+          echo 'a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2  work/native.dtb' | sha256sum -c -
+          gzip -dc retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz | sha256sum | tee evidence/stock-sha.txt
+          grep -q '^1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465 ' evidence/stock-sha.txt
+      - name: Native transaction host and sanitizer gate
+        run: |
+          set -euo pipefail
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          for mode in normal sanitize; do
+            flags=()
+            if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
+            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
+            python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/probe evidence 2>&1 | tee "evidence/$mode.log"
+          done
+          cmp evidence/normal.log evidence/sanitize.log
+          sha256sum evidence/normal.log evidence/sanitize.log evidence/stock-projection.json > evidence/host-sha256.txt
+          # Missing-file owner-local check must refuse before any extraction.
+          set +e
+          python3 scripts/check-oneli-native-firmware.py --vendor-boot work/missing-vendor --dtbo work/missing-dtbo --aosp work/missing-aosp --dtc dtc > evidence/owner-missing.log 2>&1
+          rc=$?
+          set -e
+          test "$rc" != 0
+          grep -F 'missing existing stock files:' evidence/owner-missing.log
+      - name: Resolve native producer configuration and focused PI build
+        run: |
+          set -euo pipefail
+          cp work/producer.config build/.config
+          kernel/scripts/config --file build/.config -e ARM64_ONELI_FDT_TEST
+          make -C kernel O="$PWD/build" olddefconfig
+          for sym in ARM64_4K_PAGES ARM64_ONELI_FDT_TEST RANDOMIZE_BASE DMA_CMA OF_EARLY_FLATTREE SYSFS; do grep -Fx "CONFIG_${sym}=y" build/.config; done
+          grep -Fx 'CONFIG_PAGE_BLOCK_MAX_ORDER=10' build/.config
+          grep -Fx '# CONFIG_BOOT_CONFIG is not set' build/.config
+          grep -Fx 'CONFIG_CMDLINE=""' build/.config
+          cp build/.config evidence/kernel.config
+          diff -u work/producer.config build/.config > evidence/config-delta.txt || test "$?" = 1
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage arch/arm64/kernel/pi/ arch/arm64/kernel/head.o arch/arm64/kernel/setup.o 2>&1 | tee evidence/pi-build.log
+          cmp work/native.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+      - name: Native vmlinux link and backing/stack checks
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage vmlinux 2>&1 | tee evidence/build.log
+          python3 tests/boot-single/native_link.py build/vmlinux --capacity 262144 | tee evidence/link.log
+          python3 tests/boot-single/native_stack.py build | tee evidence/stack.log
+          sha256sum build/vmlinux build/.config build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb > evidence/build-sha256.txt
+          cp build/System.map evidence/System.map
+          mkdir evidence/stack-records
+          cp build/arch/arm64/kernel/pi/*.su evidence/stack-records/
+      - name: Preserve bounded evidence, no firmware bytes or boot image
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: round39-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
