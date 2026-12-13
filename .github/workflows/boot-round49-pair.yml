@@ -1,0 +1,85 @@
+name: Round 49 shared host integration
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'tests/boot-single/round49_pair.py'
+      - '.github/workflows/boot-round49-pair.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-round49-pair-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Cheap syntax check
+        run: python3 -m py_compile tests/boot-single/round49_pair.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 85b44173b1e23281aa18240953bd3296fdda34ca
+          path: coordinator
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6e0bf288420a49d8fc9f96488dae34538520f342
+          path: usb-input
+          sparse-checkout: tests/usb/round48-reset.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          path: usb-parser
+          sparse-checkout: tests/scripts/check-oneli-dtb.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: LineageOS/android_system_libufdt
+          ref: a64ae44a1b04346271632e3779799f3a17dc3d9a
+          path: dt-table
+          persist-credentials: false
+      - name: Verify source pins and retrieve accepted artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir work evidence
+          test "$(git -C coordinator rev-parse HEAD)" = 85b44173b1e23281aa18240953bd3296fdda34ca
+          test "$(git -C usb-input rev-parse HEAD)" = 6e0bf288420a49d8fc9f96488dae34538520f342
+          test "$(git -C usb-parser rev-parse HEAD)" = c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          test "$(git -C dt-table rev-parse HEAD)" = a64ae44a1b04346271632e3779799f3a17dc3d9a
+          test "$(git hash-object tests/boot-single/round48_pair.py)" = 4943d89a658b1fd43047e890deacbe6ca4b138a6
+          git rev-parse HEAD > evidence/project-sha.txt
+          python3 --version > evidence/python-version.txt
+          for pair in 16652458123:kernel 16650735834:tools; do
+            curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/${pair%:*}/zip" -o "work/${pair#*:}.zip"
+          done
+      - name: Integrated serialized graph regression
+        run: |
+          set -euo pipefail
+          args=(--report coordinator/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json --mkdtboimg dt-table/utils/src/mkdtboimg.py --usb-test usb-input/tests/usb/round48-reset.py --usb-parser usb-parser/tests/scripts/check-oneli-dtb.py)
+          python3 -B tests/boot-single/round49_pair.py --kernel-zip work/kernel.zip --tools-zip work/tools.zip "${args[@]}" | tee evidence/results.json
+          # Exercise the portable extracted-input entry point with the same
+          # verified bytes, not a second compilation or a different fixture.
+          unzip -p work/kernel.zip release/sm8475-motorola-oneli.dtb > work/native.dtb
+          unzip -p work/tools.zip oneli-firmware-check.pyz > work/check.pyz
+          unzip -p work/check.pyz dtc/fdtoverlay > work/fdtoverlay
+          python3 -B tests/boot-single/round49_pair.py --dtb work/native.dtb --fdtoverlay work/fdtoverlay "${args[@]}" > work/extracted-results.json
+          cmp evidence/results.json work/extracted-results.json
+          echo 'Extracted-input reproduction: identical summary' | tee evidence/extracted-check.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: round49-pair-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
