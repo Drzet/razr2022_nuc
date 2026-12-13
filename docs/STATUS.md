@@ -2,11 +2,17 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Boot · QEMU accepted, native USB integration assigned
+
+[Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/ede58a5748e3500c5305cb1563c1f0977e1260ba/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) · [Six results](https://github.com/Drzet/razr2022_nuc/blob/ede58a5748e3500c5305cb1563c1f0977e1260ba/tests/boot-single/direct_qemu-results.json) · [Final CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49149319465). Reviewed the recorded outcomes and final CI log. Both synthetic layouts reached PID 1 with 14 activated pools. Exhaustion, overlap, registration and activation failures stopped at the expected stages. Earlier verifier failure corrected with retained evidence. Accepted only for isolated ARM64 QEMU. No handset ownership or recovery evidence.
+
+[Current assignment](NEXT_TASKS.md) selects the [accepted USB driver](https://github.com/Drzet/linux/commit/145af22a10b050f163cd941d600a2d8e6e294e07) and [GPIO7 procedure](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/usb/ptn3222-reset-validation.md) for a combined native build. No promotion or handset test. [Previous status](https://github.com/Drzet/razr2022_nuc/blob/c2d9fcf16ce5da82674e4e98fb254cc627ed59d4/docs/STATUS.md).
+
 ## USB offline acceptance
 
 13 December · [Handoff](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/handoffs/2026-10-13-usb-tenth-round.md) and [validation](https://github.com/Drzet/razr2022_nuc/blob/a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e/docs/usb/ptn3222-reset-validation.md) accepted against [assignment](https://github.com/Drzet/razr2022_nuc/blob/f9431096a69879d28a6f4453c5702e28d054dd95/docs/NEXT_TASKS.md). Reviewed [driver 145af22a](https://github.com/Drzet/linux/commit/145af22a10b050f163cd941d600a2d8e6e294e07), branch diffs, checker and CI logs. Failed reset release blocks I²C. Retryable assertion failure retains supply votes. Final teardown still attempts ordered power-off if assertion fails.
 
-[Initial run](https://github.com/Drzet/razr2022_nuc/actions/runs/49160803879) failed at the multiline diagnostic checker after 57 driver and 132 mocked SPMI scenarios, ARM64 object and disposable DTB compilation and five graph negatives passed. [Corrected evidence replay](https://github.com/Drzet/razr2022_nuc/actions/runs/49161360976) passed four schema checks and both expected rejections without rebuilding. USB paused. Boot owns future integration. No combined kernel, electrical verification or handset enumeration. No owner decision required for this closure.
+[Initial run](https://github.com/Drzet/razr2022_nuc/actions/runs/49160803879) failed at the multiline diagnostic checker after 57 driver and 132 mocked SPMI scenarios, ARM64 object and disposable DTB compilation and five graph negatives passed. [Corrected evidence replay](https://github.com/Drzet/razr2022_nuc/actions/runs/49161360976) passed four schema checks and both expected rejections without rebuilding. USB paused. Boot owns integration. No combined kernel, electrical verification or handset enumeration yet. No owner decision required for this closure.
 
 ## GPIO7 decision
 
