@@ -1,0 +1,747 @@
+{
+  "accepted_inputs": {
+    "image_sha256": "f5ff647bbea02133103d72c0e81220296d6e893438c09f01f6f28825422b71dd",
+    "init_sha256": "c31e90e6a082360f543040aeacb7f981a66257bec2c5c196f67e4a7444b37327",
+    "kernel": "87a3382fb72119e68536469e615ea9bc8d94f3e0",
+    "kernel_artifact": 16652458123,
+    "kernel_zip_sha256": "a4231e635c71232791d3898369442ffb40e17b35aef7beb5f809d9ee183ec279",
+    "project": "749d4adb668eebbef467bf473b148c7db19f88fd",
+    "release": "7.3.0-rc6-g87a3382fb721",
+    "round": 43,
+    "userspace": "34738cd0963c9adb653ed0d96f08b5f31605cdd9",
+    "userspace_artifact": 16666361769,
+    "userspace_tested": "b5d8a35e7f31be2e8cdd81ea4b85fba6a9015409",
+    "userspace_zip_sha256": "3fb7a12262f4941f61603986a1eb5fd0055395e8e7b3a008938a9b4cd60a80f9"
+  },
+  "independent_unpack": "pass",
+  "init_sha256": "c31e90e6a082360f543040aeacb7f981a66257bec2c5c196f67e4a7444b37327",
+  "inputs": {
+    "boot.img": {
+      "bytes": 100663296,
+      "generic": {
+        "bytes": 2527744,
+        "format": "070701/newc",
+        "init_bytes": 2523864,
+        "init_sha256": "a4400f3de64c620d542425c57767a679d73f12b7b6b6111529fe5926fe6d7120",
+        "members": [
+          {
+            "bytes": 0,
+            "header_name_sha256": "d801b922258d8cb05b5fbb216dbe88c05e3964fd2b58fb888f8f8cad7b6847b7",
+            "mode": "0o40755",
+            "path": "debug_ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "7c164688f108ac65843819295c16ed8f2d2482bd6b6fc8f61ed80057fdf6f62b",
+            "mode": "0o40755",
+            "path": "dev",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "a27008bff5398a42112ced7fd7b8b1d5d8ab0f7ecbd9ba0f4c71c4a9b1e33535",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "d5d89ddf1d2baec89c39142921c374bab057ba20e5cd86178e51f498442cec35",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/debug_ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "d7a5625c507737ab6a4c9c027adba51278ad658028dbda5034b1f2091ac63873",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/dev",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "19e5378f04557493162495a1e5bb063cc2dc6ebf714d2319b4db66abfbfcecc9",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/metadata",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "3949a216519f6fb6e82d0872887be904d9f235eb5d0da50b3db01bb94d50eee4",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/mnt",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "ac22b492fe755ed910aabe7820ca554ed6027300a471def17b67205b14c5fb9b",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/proc",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "fcbfac8d9455adf651bee4fd13182bba3c625f312e9e14f13fcbfce236555bc4",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/second_stage_resources",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "49f8489403608b125defb3e5c14764be142099430ab90750cfd2f5cc53c8191e",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/sys",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 2523864,
+            "header_name_sha256": "8077eebb614bd929dbba9b93061a85cb907fa317d5b123b4e56c25286f2e22e0",
+            "mode": "0o100750",
+            "path": "init",
+            "sha256": "a4400f3de64c620d542425c57767a679d73f12b7b6b6111529fe5926fe6d7120"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "1a27c9182a8ef086130b1799891e06af03595df53020aa7d053c46253b44a9c0",
+            "mode": "0o40755",
+            "path": "metadata",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "6c6cbcbce873af6fb9949e8996cd03ac1da67aa9aef5bff92a5493a427791875",
+            "mode": "0o40755",
+            "path": "mnt",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "ea090587cd4cb9a639dbdd243635f862657039fe81137a0124881295d6ab4ff5",
+            "mode": "0o40755",
+            "path": "proc",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "3f9b55357b390609553b62d66fdb1d2a0528ed2c9ac81dce2019a9dee6e027a0",
+            "mode": "0o40755",
+            "path": "second_stage_resources",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "6a8e92ee879e2469e859d5736e3be7ce5e3e1779079584507ed8466d20521327",
+            "mode": "0o40755",
+            "path": "sys",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "991ba6cd2b676ab5933aa0098cc1568c803813a12f1f4c47fb184a4c2ca94bb2",
+            "mode": "0o40755",
+            "path": "system",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "0e7191aded383552fc958c65db9faf8f5cab79272395fb2b5599973c018c52f8",
+            "mode": "0o40755",
+            "path": "system/etc",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "5d199be5a715e8622e0fb3a2362b1a113dbbb41e22141777092c30795e0be780",
+            "mode": "0o40755",
+            "path": "system/etc/ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 916,
+            "header_name_sha256": "10d0e2bb5a27a85a9200acc79328405d99e71f9577cc1aaa0f8ae4c95a1463d6",
+            "mode": "0o100644",
+            "path": "system/etc/ramdisk/build.prop",
+            "sha256": "2a48b4cc9a0e2f1ef73c60a2232a788f21550b9b020e70127743eed8a89e1235"
+          }
+        ],
+        "sha256": "c3b1361d48ba7fe32952328142455157d671b9bdc85368fc69e6bb908fcbbc8b",
+        "trailer_end": 2527496
+      },
+      "header_size": 1584,
+      "kind": "boot",
+      "os_version_raw": 402653593,
+      "page_size": 4096,
+      "reserved_hex": "00000000000000000000000000000000",
+      "sections": [
+        {
+          "bytes": 4096,
+          "compression": null,
+          "name": "header",
+          "offset": 0,
+          "sha256": "d1a0c87a266a99d8593d5e7cf03cf355df9bc823d6415116ff63e034973c7d66"
+        },
+        {
+          "bytes": 46854172,
+          "compression": "unknown (not identified by prefix)",
+          "name": "kernel",
+          "offset": 4096,
+          "sha256": "70664573fb75d3c57140f58dcf4f2777d5d7f5ca9123ce3e13685bc7df65ea0b"
+        },
+        {
+          "bytes": 1380093,
+          "compression": "lz4-legacy",
+          "name": "ramdisk",
+          "offset": 46862336,
+          "sha256": "ad24b08320481911855ce1a0eea5d328763d29054132b62256fa2a2d4db6bc3a"
+        },
+        {
+          "bytes": 4096,
+          "compression": null,
+          "name": "signature",
+          "offset": 48242688,
+          "sha256": "030600e25f969311812014a82fcb3edf10871be255cb59b74452d1e8926cf869"
+        }
+      ],
+      "sha256": "287b3b5e3c61dec6a40f2b9203942b57533df206b0ed2ef16ecdb6bbe01e305d",
+      "status": "matched",
+      "trailing_partition_padding": 52416512,
+      "version": 4
+    },
+    "mainline-diag10.img": {
+      "bytes": 36810752,
+      "generic": {
+        "bytes": 536576,
+        "format": "070701/newc",
+        "init_bytes": 532408,
+        "init_sha256": "a34a8e7b32c6864455907c16abb8df819bf12e874e7acbf22239610739056da6",
+        "members": [
+          {
+            "bytes": 0,
+            "header_name_sha256": "e75763823f496aba66b301dc23aa36ba629fd3ce0b386e4f66d220c96ba1d0b3",
+            "mode": "0o40775",
+            "path": ".",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "e6323b6d13c192047409d9994aa26f2d78f6fc6de7352ef171af771ccbd7122a",
+            "mode": "0o40755",
+            "path": "metadata",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "f89a073fa3b439e2ba79fafa897cacffa1f3567e3788fe1671797154d16199f5",
+            "mode": "0o40755",
+            "path": "proc",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "de9ed7190100fa121304e0437d246c1f6b9ae5f56336b36bc4cbe650b43b3873",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "e10fa743793653bcc37052088fa7c3949362b0d7f35b46277e77a9b985a5fc60",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/metadata",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "3414811db8eee77b01e009fcbaf1b3c3d08d98056ca7f93b1a843ac7afd9682f",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/proc",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "d807008a82dc2073155a72d350ff0ca6abd98c5765971c398a584f9a2fa40e5d",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/mnt",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "883a531c07681a326813f119b210ca8eb8e47af0d52e498c045969a3f3525a0d",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/second_stage_resources",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "6450a85b8dad6e69a04238901473f90320bf627b5affed6d32043429552ec103",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/dev",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "0b78d14491f39add672669c20b7340f5e90ae555c8b6cff42ad51be18ab3e7ec",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/sys",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "016f834c99d74c169370169ecd627dd6660085b13d55a57c326b2a9821c9e696",
+            "mode": "0o40755",
+            "path": "first_stage_ramdisk/debug_ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "1546b7ac8e10ae5f71c1ce0fbad01bcad3903d220598d6824217c4c858b86640",
+            "mode": "0o40755",
+            "path": "mnt",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "864d4746f1c293e728fa55eb5fcc0a17ee5f06aa91f5dad0ff00ce5ce1f17ed0",
+            "mode": "0o40755",
+            "path": "second_stage_resources",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "5617ae3cdf3ae7789f1df47fd36100d9ab35b00c4ba23506adc62a8f0e2d5ffb",
+            "mode": "0o40755",
+            "path": "system",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "9bca5bb7642e381ce0c190a8cfec8275e937cead05576224f84227937de0cad7",
+            "mode": "0o40755",
+            "path": "system/etc",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "77c8038fa4710255fa976b309da7945bdb13735ba0da8b67f8cacfccebff29bc",
+            "mode": "0o40755",
+            "path": "system/etc/ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 916,
+            "header_name_sha256": "3db02df14753b955efef6b28452e22293b480e46a16db357cf3dd189ee23234f",
+            "mode": "0o100644",
+            "path": "system/etc/ramdisk/build.prop",
+            "sha256": "2a48b4cc9a0e2f1ef73c60a2232a788f21550b9b020e70127743eed8a89e1235"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "4edb7df23ab4a47c634211b5a8237fe7b66f52145291dded19d128d8c1a7c4df",
+            "mode": "0o40755",
+            "path": "dev",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "536afb0bdcde15acb96b82a18208f9201815f9dd609b7e761ddc2c638817f6e4",
+            "mode": "0o40755",
+            "path": "sys",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          {
+            "bytes": 532408,
+            "header_name_sha256": "8d86ed74f38370aaaccafe31da3bf2b461141972bf62ea1b2a4bcd87db4048e4",
+            "mode": "0o100755",
+            "path": "init",
+            "sha256": "a34a8e7b32c6864455907c16abb8df819bf12e874e7acbf22239610739056da6"
+          },
+          {
+            "bytes": 0,
+            "header_name_sha256": "f2d538072f832aecb27e8fa866646c592502c12a31aa8f3149d3ae2c83e56399",
+            "mode": "0o40755",
+            "path": "debug_ramdisk",
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          }
+        ],
+        "sha256": "126e74d0bf52a4175db854e91d83e6b56aaf3c511ea666a028a3487191241446",
+        "trailer_end": 536152
+      },
+      "header_size": 1584,
+      "kind": "boot",
+      "os_version_raw": 402653593,
+      "other_content_delta": [],
+      "other_metadata_delta": [
+        "debug_ramdisk",
+        "dev",
+        "first_stage_ramdisk",
+        "first_stage_ramdisk/debug_ramdisk",
+        "first_stage_ramdisk/dev",
+        "first_stage_ramdisk/metadata",
+        "first_stage_ramdisk/mnt",
+        "first_stage_ramdisk/proc",
+        "first_stage_ramdisk/second_stage_resources",
+        "first_stage_ramdisk/sys",
+        "metadata",
+        "mnt",
+        "proc",
+        "second_stage_resources",
+        "sys",
+        "system",
+        "system/etc",
+        "system/etc/ramdisk",
+        "system/etc/ramdisk/build.prop"
+      ],
+      "page_size": 4096,
+      "release": "7.3.0-rc6-oneli-usb2diag1-g8358090d0078",
+      "reserved_hex": "00000000000000000000000000000000",
+      "sections": [
+        {
+          "bytes": 4096,
+          "compression": null,
+          "name": "header",
+          "offset": 0,
+          "sha256": "885db56fcd7d2099a5756259e73e8e5a177e152d70080abc22aabec82d5b701e"
+        },
+        {
+          "bytes": 36502016,
+          "compression": "unknown (not identified by prefix)",
+          "name": "kernel",
+          "offset": 4096,
+          "sha256": "d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297"
+        },
+        {
+          "bytes": 300049,
+          "compression": "lz4-legacy",
+          "name": "ramdisk",
+          "offset": 36507648,
+          "sha256": "fe013b268d87d03ac36e824750f5ca2d0a01bdbd701c4f27cb989f0f5e091427"
+        },
+        {
+          "bytes": 0,
+          "compression": null,
+          "name": "signature",
+          "offset": 36810752,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "sha256": "2f8c5ceeeff440c99303a5139356895043f959729d3b87a0194de7a4c0091009",
+      "status": "matched",
+      "stock_header_compared": true,
+      "stock_path_delta": [],
+      "trailing_partition_padding": 0,
+      "version": 4
+    },
+    "vendor_boot.img": {
+      "bootconfig_keys": [
+        "androidboot.hardware",
+        "androidboot.memcg",
+        "androidboot.usbcontroller"
+      ],
+      "bytes": 100663296,
+      "dtb_addr_raw": 32505856,
+      "dtb_fdt_chunks": [
+        {
+          "bytes": 479481,
+          "relative_offset": 0,
+          "sha256": "8e269672cd9d77da8575bf201c646c966219064cc0f9001bf512e7bf47455652"
+        },
+        {
+          "bytes": 479481,
+          "relative_offset": 479481,
+          "sha256": "b8a243a0ae0569e64dfc85bc5ee15e2eeddf65aa2f4df406c24a8467e739c843"
+        }
+      ],
+      "dtb_unparsed_bytes": 0,
+      "header_size": 2128,
+      "kernel_addr_raw": 32768,
+      "kind": "vendor_boot",
+      "name": "",
+      "page_size": 4096,
+      "ramdisk_addr_raw": 16777216,
+      "ramdisk_table": [
+        {
+          "board_id": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "bytes": 13335589,
+          "index": 0,
+          "name": "",
+          "offset": 0,
+          "type": 1
+        }
+      ],
+      "sections": [
+        {
+          "bytes": 13335589,
+          "compression": "lz4-legacy",
+          "name": "vendor_ramdisk",
+          "offset": 4096,
+          "sha256": "5309c9a46937648872e84b94c2cbd592ad41c0fe2efc6be0319d497056f8986e"
+        },
+        {
+          "bytes": 958962,
+          "compression": null,
+          "name": "dtb_region",
+          "offset": 13340672,
+          "sha256": "88b605e746f829545f3a5ceabc8ac669eee803db1397d32cc7f49ec91fbba71e"
+        },
+        {
+          "bytes": 108,
+          "compression": null,
+          "name": "ramdisk_table",
+          "offset": 14303232,
+          "sha256": "09167730d312f1448a7fd8da5f391320e0260a3cb7247cbf76260f8c37835e2e"
+        },
+        {
+          "bytes": 85,
+          "compression": null,
+          "name": "bootconfig",
+          "offset": 14307328,
+          "sha256": "fbab70e49b81a2c679a7802d8e27712323ed79a2a7116bab037cf29b5198cba6"
+        }
+      ],
+      "sha256": "1c27e22565f6f50919812bfcb5254cea2f3b629d98f5c26a7b54f5ece452036e",
+      "status": "matched",
+      "tags_addr_raw": 256,
+      "trailing_partition_padding": 86351872,
+      "version": 4
+    }
+  },
+  "output": {
+    "bytes": 37462016,
+    "generic": {
+      "bytes": 536064,
+      "format": "070701/newc",
+      "init_bytes": 532320,
+      "init_sha256": "c31e90e6a082360f543040aeacb7f981a66257bec2c5c196f67e4a7444b37327",
+      "members": [
+        {
+          "bytes": 0,
+          "header_name_sha256": "e75763823f496aba66b301dc23aa36ba629fd3ce0b386e4f66d220c96ba1d0b3",
+          "mode": "0o40775",
+          "path": ".",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "e6323b6d13c192047409d9994aa26f2d78f6fc6de7352ef171af771ccbd7122a",
+          "mode": "0o40755",
+          "path": "metadata",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "f89a073fa3b439e2ba79fafa897cacffa1f3567e3788fe1671797154d16199f5",
+          "mode": "0o40755",
+          "path": "proc",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "de9ed7190100fa121304e0437d246c1f6b9ae5f56336b36bc4cbe650b43b3873",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "e10fa743793653bcc37052088fa7c3949362b0d7f35b46277e77a9b985a5fc60",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/metadata",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "3414811db8eee77b01e009fcbaf1b3c3d08d98056ca7f93b1a843ac7afd9682f",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/proc",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "d807008a82dc2073155a72d350ff0ca6abd98c5765971c398a584f9a2fa40e5d",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/mnt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "883a531c07681a326813f119b210ca8eb8e47af0d52e498c045969a3f3525a0d",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/second_stage_resources",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "6450a85b8dad6e69a04238901473f90320bf627b5affed6d32043429552ec103",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/dev",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "0b78d14491f39add672669c20b7340f5e90ae555c8b6cff42ad51be18ab3e7ec",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/sys",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "016f834c99d74c169370169ecd627dd6660085b13d55a57c326b2a9821c9e696",
+          "mode": "0o40755",
+          "path": "first_stage_ramdisk/debug_ramdisk",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "1546b7ac8e10ae5f71c1ce0fbad01bcad3903d220598d6824217c4c858b86640",
+          "mode": "0o40755",
+          "path": "mnt",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "864d4746f1c293e728fa55eb5fcc0a17ee5f06aa91f5dad0ff00ce5ce1f17ed0",
+          "mode": "0o40755",
+          "path": "second_stage_resources",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "5617ae3cdf3ae7789f1df47fd36100d9ab35b00c4ba23506adc62a8f0e2d5ffb",
+          "mode": "0o40755",
+          "path": "system",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "9bca5bb7642e381ce0c190a8cfec8275e937cead05576224f84227937de0cad7",
+          "mode": "0o40755",
+          "path": "system/etc",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "77c8038fa4710255fa976b309da7945bdb13735ba0da8b67f8cacfccebff29bc",
+          "mode": "0o40755",
+          "path": "system/etc/ramdisk",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 916,
+          "header_name_sha256": "3db02df14753b955efef6b28452e22293b480e46a16db357cf3dd189ee23234f",
+          "mode": "0o100644",
+          "path": "system/etc/ramdisk/build.prop",
+          "sha256": "2a48b4cc9a0e2f1ef73c60a2232a788f21550b9b020e70127743eed8a89e1235"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "4edb7df23ab4a47c634211b5a8237fe7b66f52145291dded19d128d8c1a7c4df",
+          "mode": "0o40755",
+          "path": "dev",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "536afb0bdcde15acb96b82a18208f9201815f9dd609b7e761ddc2c638817f6e4",
+          "mode": "0o40755",
+          "path": "sys",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "bytes": 532320,
+          "header_name_sha256": "99fcf79e21496b4a39a1bef43118273662226ffb6195feeb6015822c9cb7834b",
+          "mode": "0o100755",
+          "path": "init",
+          "sha256": "c31e90e6a082360f543040aeacb7f981a66257bec2c5c196f67e4a7444b37327"
+        },
+        {
+          "bytes": 0,
+          "header_name_sha256": "f2d538072f832aecb27e8fa866646c592502c12a31aa8f3149d3ae2c83e56399",
+          "mode": "0o40755",
+          "path": "debug_ramdisk",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "sha256": "ab69564f65174fc41abc72886f87ac5c7beac38fab1edce49c4e3663fcd6f04a",
+      "trailer_end": 536064
+    },
+    "header_size": 1584,
+    "kind": "boot",
+    "os_version_raw": 402653593,
+    "page_size": 4096,
+    "release": "7.3.0-rc6-g87a3382fb721",
+    "reserved_hex": "00000000000000000000000000000000",
+    "sections": [
+      {
+        "bytes": 4096,
+        "compression": null,
+        "name": "header",
+        "offset": 0,
+        "sha256": "77b8e3a32ff194aa15feb9e115c71ceb6983f740302b675435b35f5ad3c0bcdb"
+      },
+      {
+        "bytes": 37091840,
+        "compression": "unknown (not identified by prefix)",
+        "name": "kernel",
+        "offset": 4096,
+        "sha256": "f5ff647bbea02133103d72c0e81220296d6e893438c09f01f6f28825422b71dd"
+      },
+      {
+        "bytes": 364164,
+        "compression": "lz4-legacy",
+        "name": "ramdisk",
+        "offset": 37097472,
+        "sha256": "1b3f9a11577fcecb2c605e08f49fc363e2f5fd07c13f6ccc6e843707fe6b0a8b"
+      },
+      {
+        "bytes": 0,
+        "compression": null,
+        "name": "signature",
+        "offset": 37462016,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "sha256": "7174ac15a9135c1942c5e62305c85deefdf833d8e577aef262f294d220078202",
+    "trailing_partition_padding": 0,
+    "version": 4
+  },
+  "private_unsigned": true,
+  "runtime_validated": false,
+  "template": "mainline-diag10.img",
+  "template_image_sha256": "d610e33560193d9f9bd98cda8a500e683fcb72ec95680d7ff61ff9324050f297",
+  "template_release": "7.3.0-rc6-oneli-usb2diag1-g8358090d0078",
+  "tools": {
+    "aosp_commit": "7209a7164f1772db43f92928012c86a00f6202ff",
+    "block_bytes": 8388608,
+    "codec": "LZ4_compress_default",
+    "implementation": "CPython",
+    "liblz4": "1.9.4",
+    "python": "3.12.3",
+    "scripts": {
+      "oneli_boot_v4_layout.py": "a7d146203d883c1d295bd924fe3812287525cf617d6f5d32e45e5eac20341458",
+      "oneli_v4_ramdisk.py": "69f58509f9eb2e30fb63886a0dff5e4116cefd079c5804dd4f49f9bbd53eaa0c",
+      "package_oneli_native_r43.py": "67b0726b24e2709c68097de43f164a8adb4471771eb0562d9f014bbbf09478bc",
+      "package_oneli_usb2diag_v2.py": "a14c654157708b79d9856e630b0774ba71841ac2dd0fc91f2300746615d1745f",
+      "package_oneli_v4.py": "bd4a1001a096c604dbe39e3880c6985e52d3ca0ea99b7006cb7f81ab4cfb983a"
+    },
+    "unpack_sha256": "a9d260978a63bd06a24b6347e7dee8a28ff96639793caea15dff6aa491316308",
+    "zlib": "1.3"
+  }
+}
