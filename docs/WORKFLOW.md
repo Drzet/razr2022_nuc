@@ -20,6 +20,10 @@ Evaluate A's boot chain with a Motorola-compatible native vendor_boot and overla
 
 For every delivery, document a clean-host path from GitHub with immutable inputs, retrieval or build commands, hashes, tools and validation. Private stock inputs require a verified source and a separate owner-controlled backup for offline use. An artifact ID alone is insufficient. Keep hardware access distinct from CI.
 
+## Milestone ownership
+
+Assign a working capability with explicit boundaries and acceptance evidence. The owner handles research, implementation, tests, debugging and iteration together. Keep intermediate checks in CI or working notes. No coordinator sign-off between those steps. Deliver one verified handoff at the milestone boundary. Escalate only an external blocker, a shared interface or architecture decision, or an action outside scope. The coordinator reviews outcomes, resolves dependencies and assigns independent work when inputs exist. A machine change does not restart an assignment.
+
 ## Task lifecycle
 
 1. **Select/reuse:** define the actual missing function; inspect current mainline, maintainer/pending series, relevant community/mobile projects and vendor code. Record revision/series, closest implementation, licensing, differences and coverage limitations. Reuse, adapt or backport first. New code needs a concrete remaining gap reviewed by coordinator.
