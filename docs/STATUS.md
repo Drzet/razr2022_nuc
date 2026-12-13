@@ -2,6 +2,10 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 49 closed · Host evidence accepted
+
+[Userspace handoff](https://github.com/Drzet/razr2022_nuc/commit/41c9fc094e1be3828f0940ff75fde550f348ecc4) consumed the exact producer summary. [CI 49108703590](https://github.com/Drzet/razr2022_nuc/actions/runs/49108703590) succeeded at a94bb08e592b66071eebc7d0bdd942f955ae8bba with 17 host checks reported. No runtime readiness inferred. [USB review](https://github.com/Drzet/razr2022_nuc/commit/f8eb4567601a09e091950667ee292e748121037b) accepts the static projection only. [INFERRED] Selecting default pinctrl before PTN3222 probe may expose retained GPIO7 output before reset assertion and rail votes. No observed transition or established harm. Hold the actual DTS change. Do not force a level by guesswork. [Next assignments](NEXT_TASKS.md).
+
 ## Round 49 producer accepted · Consumers active
 
 [CI 49106553061](https://github.com/Drzet/razr2022_nuc/actions/runs/49106553061) passed at 5c5d07ef677c5c1327937346a9c6edac78f343c2. The [producer summary](https://github.com/Drzet/razr2022_nuc/blob/e9a7ffd3b1218411c50aba01c00b3a393a56c25c/tests/boot-single/round49-summary.json) at e9a7ffd3b1218411c50aba01c00b3a393a56c25c reports 22 passing host cases. Coordinator verified run head, conclusion, summary SHA-256, marker bytes, controller and GPIO paths, coverage and absence of runtime claims. The USB predicate now runs on serialized and recomposed fixture bytes with the GPIO7 projection. All 35 fixed spans and 34 no-map ranges remain covered. This establishes host fixture consistency only. No kernel changes, deployable image, runtime memory proof, physical USB or recovery result. [Consumer assignments](NEXT_TASKS.md).
