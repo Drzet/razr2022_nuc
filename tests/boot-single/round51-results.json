@@ -1,0 +1,1520 @@
+{
+  "actual_cma_execution": false,
+  "actual_fdt_decode": false,
+  "alternate_only_bank": 2,
+  "cases": {
+    "alternate-early": {
+      "accepted": true,
+      "attempts": [
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xee000000",
+          "direction": "top-down",
+          "eligible_starts": 217,
+          "modeled_setup_rc": 0,
+          "name": "sp_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xec000000",
+          "direction": "top-down",
+          "eligible_starts": 188,
+          "modeled_setup_rc": 0,
+          "name": "linux,cma",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 2097152,
+          "allocator_rc": 0,
+          "base": "0x112800000",
+          "direction": "top-down",
+          "eligible_starts": 14,
+          "modeled_setup_rc": 0,
+          "name": "va_md_mem_region",
+          "size": 16777216,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xeb000000",
+          "direction": "top-down",
+          "eligible_starts": 205,
+          "modeled_setup_rc": 0,
+          "name": "user_contig_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe7400000",
+          "direction": "top-down",
+          "eligible_starts": 194,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_region",
+          "size": 20971520,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd5c00000",
+          "direction": "top-down",
+          "eligible_starts": 88,
+          "modeled_setup_rc": 0,
+          "name": "non_secure_display_region",
+          "size": 171966464,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0x100000000",
+          "direction": "top-down",
+          "eligible_starts": 1,
+          "modeled_setup_rc": 0,
+          "name": "demura_heap_region",
+          "size": 41943040,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd3c00000",
+          "direction": "top-down",
+          "eligible_starts": 133,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_ta_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1c00000",
+          "direction": "top-down",
+          "eligible_starts": 125,
+          "modeled_setup_rc": 0,
+          "name": "cnss_wlan_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe5800000",
+          "direction": "top-down",
+          "eligible_starts": 122,
+          "modeled_setup_rc": 0,
+          "name": "audio_cma_region",
+          "size": 29360128,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea400000",
+          "direction": "top-down",
+          "eligible_starts": 141,
+          "modeled_setup_rc": 0,
+          "name": "adsp_heap_region",
+          "size": 12582912,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1400000",
+          "direction": "top-down",
+          "eligible_starts": 145,
+          "modeled_setup_rc": 0,
+          "name": "sdsp_region",
+          "size": 8388608,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea000000",
+          "direction": "top-down",
+          "eligible_starts": 151,
+          "modeled_setup_rc": 0,
+          "name": "cdsp_eva_region",
+          "size": 4194304,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xce400000",
+          "direction": "top-down",
+          "eligible_starts": 101,
+          "modeled_setup_rc": 0,
+          "name": "mem_dump_region",
+          "size": 50331648,
+          "window": [
+            "0x0",
+            "0x1ffffffff"
+          ]
+        }
+      ],
+      "final_nomap_union": "pass",
+      "final_reservation_union": "pass",
+      "fixed_reservation_calls": 42,
+      "header_collisions": [],
+      "independent_span_checks": "pass",
+      "modeled_setup_failures": [],
+      "no_fit": [],
+      "successful_modeled_registrations": 14,
+      "trace_sha256": "2c645519575bf5c8ae561208567ed4bedff2a4cc19b866dc1d5242da7f3ca5e3"
+    },
+    "alternate-early-setup-fail": {
+      "accepted": false,
+      "attempts": [
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xee000000",
+          "direction": "top-down",
+          "eligible_starts": 217,
+          "modeled_setup_rc": 0,
+          "name": "sp_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xec000000",
+          "direction": "top-down",
+          "eligible_starts": 188,
+          "modeled_setup_rc": -5,
+          "name": "linux,cma",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 2097152,
+          "allocator_rc": 0,
+          "base": "0x112800000",
+          "direction": "top-down",
+          "eligible_starts": 14,
+          "modeled_setup_rc": 0,
+          "name": "va_md_mem_region",
+          "size": 16777216,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xed000000",
+          "direction": "top-down",
+          "eligible_starts": 213,
+          "modeled_setup_rc": 0,
+          "name": "user_contig_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xebc00000",
+          "direction": "top-down",
+          "eligible_starts": 202,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_region",
+          "size": 20971520,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd5c00000",
+          "direction": "top-down",
+          "eligible_starts": 88,
+          "modeled_setup_rc": 0,
+          "name": "non_secure_display_region",
+          "size": 171966464,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0x100000000",
+          "direction": "top-down",
+          "eligible_starts": 1,
+          "modeled_setup_rc": 0,
+          "name": "demura_heap_region",
+          "size": 41943040,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe6800000",
+          "direction": "top-down",
+          "eligible_starts": 138,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_ta_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd3c00000",
+          "direction": "top-down",
+          "eligible_starts": 133,
+          "modeled_setup_rc": 0,
+          "name": "cnss_wlan_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea000000",
+          "direction": "top-down",
+          "eligible_starts": 130,
+          "modeled_setup_rc": 0,
+          "name": "audio_cma_region",
+          "size": 29360128,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe5c00000",
+          "direction": "top-down",
+          "eligible_starts": 149,
+          "modeled_setup_rc": 0,
+          "name": "adsp_heap_region",
+          "size": 12582912,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd3400000",
+          "direction": "top-down",
+          "eligible_starts": 153,
+          "modeled_setup_rc": 0,
+          "name": "sdsp_region",
+          "size": 8388608,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe5800000",
+          "direction": "top-down",
+          "eligible_starts": 159,
+          "modeled_setup_rc": 0,
+          "name": "cdsp_eva_region",
+          "size": 4194304,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd0400000",
+          "direction": "top-down",
+          "eligible_starts": 109,
+          "modeled_setup_rc": 0,
+          "name": "mem_dump_region",
+          "size": 50331648,
+          "window": [
+            "0x0",
+            "0x1ffffffff"
+          ]
+        }
+      ],
+      "final_nomap_union": "pass",
+      "final_reservation_union": "pass",
+      "fixed_reservation_calls": 42,
+      "header_collisions": [],
+      "independent_span_checks": "pass",
+      "modeled_setup_failures": [
+        "linux,cma"
+      ],
+      "no_fit": [],
+      "successful_modeled_registrations": 13,
+      "trace_sha256": "19152d47017fd5bea6ec839b3cbdd9c7143da967338e972ab795c2683e9e56f2"
+    },
+    "alternate-late": {
+      "accepted": false,
+      "attempts": [
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xee000000",
+          "direction": "top-down",
+          "eligible_starts": 217,
+          "modeled_setup_rc": 0,
+          "name": "sp_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xec000000",
+          "direction": "top-down",
+          "eligible_starts": 188,
+          "modeled_setup_rc": 0,
+          "name": "linux,cma",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 2097152,
+          "allocator_rc": 0,
+          "base": "0x112800000",
+          "direction": "top-down",
+          "eligible_starts": 34,
+          "modeled_setup_rc": 0,
+          "name": "va_md_mem_region",
+          "size": 16777216,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xeb000000",
+          "direction": "top-down",
+          "eligible_starts": 205,
+          "modeled_setup_rc": 0,
+          "name": "user_contig_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe7400000",
+          "direction": "top-down",
+          "eligible_starts": 194,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_region",
+          "size": 20971520,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd5c00000",
+          "direction": "top-down",
+          "eligible_starts": 88,
+          "modeled_setup_rc": 0,
+          "name": "non_secure_display_region",
+          "size": 171966464,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0x110000000",
+          "direction": "top-down",
+          "eligible_starts": 2,
+          "modeled_setup_rc": 0,
+          "name": "demura_heap_region",
+          "size": 41943040,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd3c00000",
+          "direction": "top-down",
+          "eligible_starts": 133,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_ta_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1c00000",
+          "direction": "top-down",
+          "eligible_starts": 125,
+          "modeled_setup_rc": 0,
+          "name": "cnss_wlan_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe5800000",
+          "direction": "top-down",
+          "eligible_starts": 122,
+          "modeled_setup_rc": 0,
+          "name": "audio_cma_region",
+          "size": 29360128,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea400000",
+          "direction": "top-down",
+          "eligible_starts": 141,
+          "modeled_setup_rc": 0,
+          "name": "adsp_heap_region",
+          "size": 12582912,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1400000",
+          "direction": "top-down",
+          "eligible_starts": 145,
+          "modeled_setup_rc": 0,
+          "name": "sdsp_region",
+          "size": 8388608,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea000000",
+          "direction": "top-down",
+          "eligible_starts": 151,
+          "modeled_setup_rc": 0,
+          "name": "cdsp_eva_region",
+          "size": 4194304,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xce400000",
+          "direction": "top-down",
+          "eligible_starts": 101,
+          "modeled_setup_rc": 0,
+          "name": "mem_dump_region",
+          "size": 50331648,
+          "window": [
+            "0x0",
+            "0x1ffffffff"
+          ]
+        }
+      ],
+      "final_nomap_union": "pass",
+      "final_reservation_union": "pass",
+      "fixed_reservation_calls": 42,
+      "header_collisions": [
+        "demura_heap_region"
+      ],
+      "independent_span_checks": "pass",
+      "modeled_setup_failures": [],
+      "no_fit": [],
+      "successful_modeled_registrations": 14,
+      "trace_sha256": "1c23c07ff7eccd96ab925a3fe08fadc47197c94e58e238deb0c3e6440c8ed73f"
+    },
+    "competing-early": {
+      "accepted": false,
+      "attempts": [
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xee000000",
+          "direction": "top-down",
+          "eligible_starts": 217,
+          "modeled_setup_rc": 0,
+          "name": "sp_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xec000000",
+          "direction": "top-down",
+          "eligible_starts": 188,
+          "modeled_setup_rc": 0,
+          "name": "linux,cma",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 2097152,
+          "allocator_rc": 0,
+          "base": "0x112800000",
+          "direction": "top-down",
+          "eligible_starts": 1,
+          "modeled_setup_rc": 0,
+          "name": "va_md_mem_region",
+          "size": 16777216,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xeb000000",
+          "direction": "top-down",
+          "eligible_starts": 205,
+          "modeled_setup_rc": 0,
+          "name": "user_contig_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe7400000",
+          "direction": "top-down",
+          "eligible_starts": 194,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_region",
+          "size": 20971520,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd5c00000",
+          "direction": "top-down",
+          "eligible_starts": 88,
+          "modeled_setup_rc": 0,
+          "name": "non_secure_display_region",
+          "size": 171966464,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": -12,
+          "base": "0x0",
+          "direction": "top-down",
+          "eligible_starts": 0,
+          "modeled_setup_rc": null,
+          "name": "demura_heap_region",
+          "size": 41943040,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd3c00000",
+          "direction": "top-down",
+          "eligible_starts": 133,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_ta_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1c00000",
+          "direction": "top-down",
+          "eligible_starts": 125,
+          "modeled_setup_rc": 0,
+          "name": "cnss_wlan_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe5800000",
+          "direction": "top-down",
+          "eligible_starts": 122,
+          "modeled_setup_rc": 0,
+          "name": "audio_cma_region",
+          "size": 29360128,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea400000",
+          "direction": "top-down",
+          "eligible_starts": 141,
+          "modeled_setup_rc": 0,
+          "name": "adsp_heap_region",
+          "size": 12582912,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1400000",
+          "direction": "top-down",
+          "eligible_starts": 145,
+          "modeled_setup_rc": 0,
+          "name": "sdsp_region",
+          "size": 8388608,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea000000",
+          "direction": "top-down",
+          "eligible_starts": 151,
+          "modeled_setup_rc": 0,
+          "name": "cdsp_eva_region",
+          "size": 4194304,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xce400000",
+          "direction": "top-down",
+          "eligible_starts": 101,
+          "modeled_setup_rc": 0,
+          "name": "mem_dump_region",
+          "size": 50331648,
+          "window": [
+            "0x0",
+            "0x1ffffffff"
+          ]
+        }
+      ],
+      "final_nomap_union": "pass",
+      "final_reservation_union": "pass",
+      "fixed_reservation_calls": 42,
+      "header_collisions": [],
+      "independent_span_checks": "pass",
+      "modeled_setup_failures": [],
+      "no_fit": [
+        "demura_heap_region"
+      ],
+      "successful_modeled_registrations": 13,
+      "trace_sha256": "ab497dedc2ff62b6e8d28acbc31a3f0d4478e8ec7b51878749bc5335f5835088"
+    },
+    "competing-late": {
+      "accepted": false,
+      "attempts": [
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xee000000",
+          "direction": "top-down",
+          "eligible_starts": 217,
+          "modeled_setup_rc": 0,
+          "name": "sp_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xec000000",
+          "direction": "top-down",
+          "eligible_starts": 188,
+          "modeled_setup_rc": 0,
+          "name": "linux,cma",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 2097152,
+          "allocator_rc": 0,
+          "base": "0x112800000",
+          "direction": "top-down",
+          "eligible_starts": 21,
+          "modeled_setup_rc": 0,
+          "name": "va_md_mem_region",
+          "size": 16777216,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xeb000000",
+          "direction": "top-down",
+          "eligible_starts": 205,
+          "modeled_setup_rc": 0,
+          "name": "user_contig_region",
+          "size": 16777216,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe7400000",
+          "direction": "top-down",
+          "eligible_starts": 194,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_region",
+          "size": 20971520,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd5c00000",
+          "direction": "top-down",
+          "eligible_starts": 88,
+          "modeled_setup_rc": 0,
+          "name": "non_secure_display_region",
+          "size": 171966464,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0x110000000",
+          "direction": "top-down",
+          "eligible_starts": 1,
+          "modeled_setup_rc": 0,
+          "name": "demura_heap_region",
+          "size": 41943040,
+          "window": [
+            "0x100000000",
+            "0xffffffffffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd3c00000",
+          "direction": "top-down",
+          "eligible_starts": 133,
+          "modeled_setup_rc": 0,
+          "name": "qseecom_ta_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1c00000",
+          "direction": "top-down",
+          "eligible_starts": 125,
+          "modeled_setup_rc": 0,
+          "name": "cnss_wlan_region",
+          "size": 33554432,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xe5800000",
+          "direction": "top-down",
+          "eligible_starts": 122,
+          "modeled_setup_rc": 0,
+          "name": "audio_cma_region",
+          "size": 29360128,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea400000",
+          "direction": "top-down",
+          "eligible_starts": 141,
+          "modeled_setup_rc": 0,
+          "name": "adsp_heap_region",
+          "size": 12582912,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xd1400000",
+          "direction": "top-down",
+          "eligible_starts": 145,
+          "modeled_setup_rc": 0,
+          "name": "sdsp_region",
+          "size": 8388608,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xea000000",
+          "direction": "top-down",
+          "eligible_starts": 151,
+          "modeled_setup_rc": 0,
+          "name": "cdsp_eva_region",
+          "size": 4194304,
+          "window": [
+            "0x0",
+            "0xffffffff"
+          ]
+        },
+        {
+          "alignment": 4194304,
+          "allocator_rc": 0,
+          "base": "0xce400000",
+          "direction": "top-down",
+          "eligible_starts": 101,
+          "modeled_setup_rc": 0,
+          "name": "mem_dump_region",
+          "size": 50331648,
+          "window": [
+            "0x0",
+            "0x1ffffffff"
+          ]
+        }
+      ],
+      "final_nomap_union": "pass",
+      "final_reservation_union": "pass",
+      "fixed_reservation_calls": 42,
+      "header_collisions": [
+        "demura_heap_region"
+      ],
+      "independent_span_checks": "pass",
+      "modeled_setup_failures": [],
+      "no_fit": [],
+      "successful_modeled_registrations": 14,
+      "trace_sha256": "ff10c9618260bd2104e379d99557fc1189a59c209917e3b5cf83d54afc7ebc5b"
+    }
+  },
+  "coordinator": "da9d43da7a9eae1c9c61cef172a2d265946c81f1",
+  "decision": "require pre-allocation protection plus fail-closed gate; hardware hold",
+  "fixed_spans": [
+    [
+      "hyp_mem",
+      "0x80000000",
+      "0x600000",
+      true
+    ],
+    [
+      "xbl_dt_log_mem",
+      "0x80600000",
+      "0x40000",
+      true
+    ],
+    [
+      "xbl_ramdump_mem",
+      "0x80640000",
+      "0x180000",
+      true
+    ],
+    [
+      "xbl_sc_mem",
+      "0x807c0000",
+      "0x40000",
+      true
+    ],
+    [
+      "aop_image_mem",
+      "0x80800000",
+      "0x60000",
+      true
+    ],
+    [
+      "aop_cmd_db_mem",
+      "0x80860000",
+      "0x20000",
+      true
+    ],
+    [
+      "aop_config_mem",
+      "0x80880000",
+      "0x20000",
+      true
+    ],
+    [
+      "tme_crash_dump_mem",
+      "0x808a0000",
+      "0x40000",
+      true
+    ],
+    [
+      "tme_log_mem",
+      "0x808e0000",
+      "0x4000",
+      true
+    ],
+    [
+      "uefi_log_mem",
+      "0x808e4000",
+      "0x10000",
+      true
+    ],
+    [
+      "smem",
+      "0x80900000",
+      "0x200000",
+      true
+    ],
+    [
+      "cpucp_fw_mem",
+      "0x80b00000",
+      "0x100000",
+      true
+    ],
+    [
+      "cdsp_secure_heap",
+      "0x80c00000",
+      "0x4600000",
+      true
+    ],
+    [
+      "slpi_mem",
+      "0x88000000",
+      "0x1900000",
+      true
+    ],
+    [
+      "cdsp_mem",
+      "0x89900000",
+      "0x2000000",
+      true
+    ],
+    [
+      "ipa_fw_mem",
+      "0x8b900000",
+      "0x10000",
+      true
+    ],
+    [
+      "ipa_gsi_mem",
+      "0x8b910000",
+      "0xa000",
+      true
+    ],
+    [
+      "gpu_micro_code_mem",
+      "0x8b91a000",
+      "0x2000",
+      true
+    ],
+    [
+      "spss_region_mem",
+      "0x8ba00000",
+      "0x180000",
+      true
+    ],
+    [
+      "spu_tz_shared_mem",
+      "0x8bb80000",
+      "0x60000",
+      true
+    ],
+    [
+      "spu_modem_shared_mem",
+      "0x8bbe0000",
+      "0x20000",
+      true
+    ],
+    [
+      "mpss_mem",
+      "0x8bc00000",
+      "0x13200000",
+      true
+    ],
+    [
+      "cvp_mem",
+      "0x9ee00000",
+      "0x700000",
+      true
+    ],
+    [
+      "camera_mem",
+      "0x9f500000",
+      "0x800000",
+      true
+    ],
+    [
+      "xbl_sc_mem2",
+      "0xa6e00000",
+      "0x40000",
+      true
+    ],
+    [
+      "global_sync_mem",
+      "0xa6f00000",
+      "0x100000",
+      true
+    ],
+    [
+      "oem_vm_mem",
+      "0xbb000000",
+      "0x5000000",
+      true
+    ],
+    [
+      "qheebsp_reserved_mem",
+      "0xe0000000",
+      "0x600000",
+      true
+    ],
+    [
+      "cpusys_vm_mem",
+      "0xe0600000",
+      "0x400000",
+      true
+    ],
+    [
+      "hyp_reserved_mem",
+      "0xe0a00000",
+      "0x100000",
+      true
+    ],
+    [
+      "trust_ui_vm_mem",
+      "0xe0b00000",
+      "0x4af3000",
+      true
+    ],
+    [
+      "trust_ui_vm_qrtr",
+      "0xe55f3000",
+      "0x9000",
+      true
+    ],
+    [
+      "trust_ui_vm_vblk0_ring",
+      "0xe55fc000",
+      "0x4000",
+      true
+    ],
+    [
+      "trust_ui_vm_swiotlb",
+      "0xe5600000",
+      "0x100000",
+      true
+    ],
+    [
+      "tz_stat_mem",
+      "0xe8800000",
+      "0x100000",
+      true
+    ],
+    [
+      "tags_mem",
+      "0xe8900000",
+      "0x1200000",
+      true
+    ],
+    [
+      "qtee_mem",
+      "0xe9b00000",
+      "0x500000",
+      true
+    ],
+    [
+      "adsp_mem",
+      "0x85700000",
+      "0x2800000",
+      true
+    ],
+    [
+      "video_mem",
+      "0x9fd00000",
+      "0x700000",
+      true
+    ],
+    [
+      "splash_region",
+      "0xb8000000",
+      "0x2b00000",
+      false
+    ],
+    [
+      "mmi_annotate_mem_region",
+      "0xadfff000",
+      "0x1000",
+      true
+    ],
+    [
+      "ramoops_mem",
+      "0xae000000",
+      "0x60000",
+      true
+    ]
+  ],
+  "generated_include_sha256": {
+    "round51_inputs.inc": "472f8df172e77df4605d4062d8b7a8820452f2dd29f19bc7d3baa043a9dec03b",
+    "round51_of.inc": "895080d5b1a847c34a7d07ccaaaa539e686faf010006e5607f3b31dea2d5e5dd",
+    "round51_scan.inc": "81abb3588104bcc3c252469ee1c8a39fb84d8e6ed296cf7b8bc60ef5e6b030e3"
+  },
+  "header": [
+    "0x110000000",
+    "0x112800000"
+  ],
+  "kernel": "87a3382fb72119e68536469e615ea9bc8d94f3e0",
+  "placements": [
+    [
+      "image",
+      "0xa8000000",
+      "0xaa800000"
+    ],
+    [
+      "fdt-backing",
+      "0xab000000",
+      "0xab200000"
+    ],
+    [
+      "initrd",
+      "0xab400000",
+      "0xab600000"
+    ]
+  ],
+  "pool_bytes_total": 490733568,
+  "pool_constraints": [
+    [
+      "sp_region",
+      16777216,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "linux,cma",
+      33554432,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      true,
+      false
+    ],
+    [
+      "va_md_mem_region",
+      16777216,
+      0,
+      "0x100000000",
+      "0xffffffffffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "user_contig_region",
+      16777216,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "qseecom_region",
+      20971520,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "non_secure_display_region",
+      171966464,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "demura_heap_region",
+      41943040,
+      4194304,
+      "0x100000000",
+      "0xffffffffffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "qseecom_ta_region",
+      33554432,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "cnss_wlan_region",
+      33554432,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "audio_cma_region",
+      29360128,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "adsp_heap_region",
+      12582912,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "sdsp_region",
+      8388608,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "cdsp_eva_region",
+      4194304,
+      4194304,
+      "0x0",
+      "0xffffffff",
+      true,
+      false,
+      false
+    ],
+    [
+      "mem_dump_region",
+      50331648,
+      4194304,
+      "0x0",
+      "0x1ffffffff",
+      true,
+      false,
+      false
+    ]
+  ],
+  "pvt3_git_blob": "daf106300b923a55f9d7c03cde0af7c2508e44c1",
+  "round49_git_blob": "78bd1295eda135fed5465f59b36b85b41157536c",
+  "runtime_ownership": null,
+  "scope": "actual pinned memblock + extracted original OF ordering/reserve/range functions; modeled FDT and CMA setup; no live values",
+  "source_sha256": {
+    "arch/arm64/boot/dts/qcom/sm8450.dtsi": "9cf8c6db45d34b935e1370c5e2044f7eedb7eb96cf391824b665b1a479af45d0",
+    "arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts": "51ecc5ca232e9487736205d26958a60e713c9264995f0a2c4d2f79c552a45b76",
+    "arch/arm64/boot/dts/qcom/sm8475.dtsi": "2e3320a140614b4c0d953ee0095dc4bb03f1a799fe9e93d801db6df7e11cc279",
+    "drivers/of/fdt.c": "a1d085707781c1a8356a8ef5bb9c8164e6ad6108dcb59582dfc7f2b348e81ff6",
+    "drivers/of/of_reserved_mem.c": "df750fd2023c11c41991c34cc6f1d40bcd53458c19492f15b23fa0e59e125d50",
+    "kernel/dma/contiguous.c": "9eced20d45f5caab83e3d3248f655d8967c0835fc086e0b713fb8d2a502efd26",
+    "mm/memblock.c": "60ecaa36b83fcc0b34dc2b2fcd25b52f33ab435b8cd799279e8a1f23663adb43",
+    "tools/testing/memblock/Makefile": "bb6e2f0ae1ff7834bb962dd85a1e52e1661d9136bf0dfd3bc887f3ac7e57bd4d"
+  },
+  "static_source_projection": 42,
+  "synthetic_banks": [
+    [
+      "0x80000000",
+      "0xef000000"
+    ],
+    [
+      "0x110000000",
+      "0x113800000"
+    ],
+    [
+      "0x100000000",
+      "0x102800000"
+    ]
+  ]
+}
