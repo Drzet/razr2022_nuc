@@ -2,6 +2,16 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 48 accepted · Separate host tests only
+
+[Boot 59acd946](https://github.com/Drzet/razr2022_nuc/commit/59acd9465ae8f726a63b11fdea4770ddb6410173) · [USB 6e0bf288](https://github.com/Drzet/razr2022_nuc/commit/6e0bf288420a49d8fc9f96488dae34538520f342) · [Userspace 25668893](https://github.com/Drzet/razr2022_nuc/commit/2566889319cdc2aae021d5fc805ba75c2529321c)
+
+- Boot [eb63e1d8](https://github.com/Drzet/razr2022_nuc/commit/eb63e1d811b0ba0d4cfe18504fce6017486e705a), [CI 49105777138](https://github.com/Drzet/razr2022_nuc/actions/runs/49105777138) succeeded. 4 controls and 55 rejection checks. Synthetic serialized vendor/overlay readback covers 35/35 reference fixed spans, 34/34 no-map, 42 active native spans with no overlap. Deliberately invalid ramdisk, no bootable set. This does not change the original DTB.
+- USB [bba103ba](https://github.com/Drzet/razr2022_nuc/commit/bba103bacdc6b7f3e3863c4d2c431a31f2f0fc50), subsystem-reported host results 5 controls and 30 rejection checks. PM8350C GPIO7 reset is active-low but lacks default pinctrl on the accepted DTB. Proposed synthetic fix only. No causal hardware claim.
+- Userspace [da6186f9](https://github.com/Drzet/razr2022_nuc/commit/da6186f938771ab59331e6d8146b772d0e78c6d2), [CI 49105845893](https://github.com/Drzet/razr2022_nuc/actions/runs/49105845893) succeeded. 22 mock methods cover evidence order, challenge and exit handling. No actual PID 1 deployment or proven Fastboot return.
+
+The coordinator verified the three handoff commits and both CI run heads. Separate fixtures have not been integrated. Runtime reservations, bootloader behavior, verified recovery and real USB remain open. No hardware authorization. Use [the current queue](NEXT_TASKS.md). Historical assignments below are closed.
+
 ## Round 47 review accepted · Round 48 offline only
 
 [boot d7d2888c](https://github.com/Drzet/razr2022_nuc/commit/d7d2888c6917eebb48f3d8ba332fb77d932ddf62) · [usb 5ab0e79d](https://github.com/Drzet/razr2022_nuc/commit/5ab0e79d3988b4ca60c22762af523ce7cf91d91a) · [userspace 208f5d0c](https://github.com/Drzet/razr2022_nuc/commit/208f5d0c09ea6a8acc26a31e258b6c6c6efe4d9b)
