@@ -1,0 +1,60 @@
+name: Round 48 synthetic paired container
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'tests/boot-single/round48*'
+      - '.github/workflows/boot-round48-pair.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-round48-pair-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Cheap syntax check
+        run: python3 -m py_compile tests/boot-single/round48_pair.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f9650c4427bb7eed8fc4bce0d8e284d7543edecf
+          path: coordinator
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: LineageOS/android_system_libufdt
+          ref: a64ae44a1b04346271632e3779799f3a17dc3d9a
+          path: dt-table
+          persist-credentials: false
+      - name: Fetch accepted nonproprietary comparison artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir work evidence
+          for pair in 16652458123:kernel 16650735834:tools; do
+            curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/${pair%:*}/zip" -o "work/${pair#*:}.zip"
+          done
+          test "$(git -C coordinator rev-parse HEAD)" = f9650c4427bb7eed8fc4bce0d8e284d7543edecf
+          test "$(git -C dt-table rev-parse HEAD)" = a64ae44a1b04346271632e3779799f3a17dc3d9a
+          git rev-parse HEAD > evidence/project-sha.txt
+          sha256sum dt-table/utils/src/mkdtboimg.py > evidence/mkdtboimg-sha256.txt
+          python3 --version > evidence/python-version.txt
+      - name: Paired fixture readback and negative controls
+        run: |
+          set -euo pipefail
+          python3 -B tests/boot-single/round48_pair.py --kernel-zip work/kernel.zip --tools-zip work/tools.zip --report coordinator/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json --mkdtboimg dt-table/utils/src/mkdtboimg.py | tee evidence/results.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: round48-pair-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
