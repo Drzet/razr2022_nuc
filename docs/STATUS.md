@@ -2,13 +2,19 @@
 
 **Native boot on A is the preferred investigation. No handset changes assigned.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
 
+## Round 47 review accepted · Round 48 offline only
+
+[boot d7d2888c](https://github.com/Drzet/razr2022_nuc/commit/d7d2888c6917eebb48f3d8ba332fb77d932ddf62) · [usb 5ab0e79d](https://github.com/Drzet/razr2022_nuc/commit/5ab0e79d3988b4ca60c22762af523ce7cf91d91a) · [userspace 208f5d0c](https://github.com/Drzet/razr2022_nuc/commit/208f5d0c09ea6a8acc26a31e258b6c6c6efe4d9b)
+
+All three design reviews accepted for offline tests. The recovery candidate matches A's reported verification metadata. Physical rollback remains unproven. Boot's dual markers are selected over the alternate Userspace names. The path-based PVT proposal still needs serialized readback and memory review. USB identifies missing explicit PM8350C GPIO7 pin control as a source gap, not an observed cause. Userspace must distinguish kernel identity, native handoff, UDC binding, gadget readiness, shell response and independently observed Fastboot return. See [current assignments](NEXT_TASKS.md) for the frozen fixture interface. No hardware authorization.
+
 ## Round 47 · Recovery candidate verified, hardware hold
 
 [Assessment](RECOVERY.md) · [Clean-host setup](PORTABILITY.md) · [Package inventory](boot/evidence/round47-inventory.json) · [Memory comparison](boot/evidence/round47-spans.json)
 
 Coordinator verified the complete 4,353,164,507-byte archive, 35 CRCs, both XML lists, GPT sizes, three AVB payload hashes and clean extraction. The separate owner-approved read-only ADB comparison found the same 7,424-byte SHA-256 vbmeta chain digest as the package on Android A (XT2251-1 retgb). This supports the package as a recovery candidate despite product label differences. Numeric CID and rollback storage unconfirmed. No restore was attempted. No phone state changes in this assessment.
 
-Host results with pinned inputs at [b1f1ce95](https://github.com/Drzet/razr2022_nuc/commit/b1f1ce957ad068c56fa7775aeabe445c72e6558b) reproduced the Test 9 image digest without the historical template, both v4 payload layouts, the stock PVT composition, the native missing-symbols rejection and a successful path-based marker control. Seven focused tests passed. 32/35 fixed stock spans are covered. Review splash, annotation, ramoops and runtime allocations. Do not copy the Diting erase procedure. No new kernel build or native trial. Boot, USB and Userspace reviews remain assigned.
+Host results with pinned inputs at [b1f1ce95](https://github.com/Drzet/razr2022_nuc/commit/b1f1ce957ad068c56fa7775aeabe445c72e6558b) reproduced the Test 9 image digest without the historical template, both v4 payload layouts, the stock PVT composition, the native missing-symbols rejection and a successful path-based marker control. Seven focused tests passed. 32/35 fixed stock spans are covered. Review splash, annotation, ramoops and runtime allocations. Do not copy the Diting erase procedure. No new kernel build or native trial. Boot, USB and Userspace reviews are closed above.
 
 ## Previous slot experiment
 
