@@ -1,0 +1,1451 @@
+{
+  "scope": "offline composed stock reference; not final live firmware FDT",
+  "sha256": "9fa210471b442d9cc2be41ae9480114ccb3e27e9f82742672ee000cafd42d6a1",
+  "bytes": 662242,
+  "chosen_property_lengths": {
+    "bootargs": 417,
+    "phandle": 4,
+    "stdout-path": 35
+  },
+  "memory": [
+    {
+      "path": "/memory",
+      "properties": {
+        "device_type": 7,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "reserved_memory": [
+    {
+      "path": "/reserved-memory",
+      "status": "okay",
+      "properties": {
+        "#address-cells": 4,
+        "#size-cells": 4,
+        "phandle": 4,
+        "ranges": 0
+      },
+      "cells": {
+        "#address-cells": [
+          2
+        ],
+        "#size-cells": [
+          2
+        ],
+        "phandle": [
+          589
+        ]
+      },
+      "compatible": [],
+      "no_map": false,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/splash_region",
+      "status": "okay",
+      "properties": {
+        "label": 19,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          3087007744,
+          0,
+          45088768
+        ],
+        "phandle": [
+          1528
+        ]
+      },
+      "compatible": [],
+      "no_map": false,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/mmi_annotate_mem_region",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2919231488,
+          0,
+          4096
+        ],
+        "phandle": [
+          1414
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/ramoops_mem",
+      "status": "okay",
+      "properties": {
+        "compatible": 8,
+        "console-size": 4,
+        "no-map": 0,
+        "record-size": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2919235584,
+          0,
+          393216
+        ]
+      },
+      "compatible": [
+        "ramoops"
+      ],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/hyp_region@80000000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2147483648,
+          0,
+          6291456
+        ],
+        "phandle": [
+          590
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/xbl_dtlog_region@80600000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2153775104,
+          0,
+          262144
+        ],
+        "phandle": [
+          591
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/xbl_ramdump_region@80640000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2154037248,
+          0,
+          1835008
+        ],
+        "phandle": [
+          592
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/aop_image_region@80800000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2155872256,
+          0,
+          393216
+        ],
+        "phandle": [
+          593
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/aop_cmd_db_region@80860000",
+      "status": "okay",
+      "properties": {
+        "compatible": 12,
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2156265472,
+          0,
+          131072
+        ],
+        "phandle": [
+          594
+        ]
+      },
+      "compatible": [
+        "qcom,cmd-db"
+      ],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/aop_config_region@80880000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2156396544,
+          0,
+          131072
+        ],
+        "phandle": [
+          595
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/tme_crash_dump_region@808a0000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2156527616,
+          0,
+          262144
+        ],
+        "phandle": [
+          596
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/tme_log_region@808e0000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2156789760,
+          0,
+          16384
+        ],
+        "phandle": [
+          597
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/uefi_log_region@808e4000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2156806144,
+          0,
+          65536
+        ],
+        "phandle": [
+          598
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/smem_region@80900000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2156920832,
+          0,
+          2097152
+        ],
+        "phandle": [
+          173
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/cpucp_fw_region@80b00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2159017984,
+          0,
+          1048576
+        ],
+        "phandle": [
+          599
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/cdsp_secure_heap_region@80c00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2160066560,
+          0,
+          73400320
+        ],
+        "phandle": [
+          547
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/slpi_region@88000000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2281701376,
+          0,
+          26214400
+        ],
+        "phandle": [
+          178
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/cdsp_region@89900000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2307915776,
+          0,
+          33554432
+        ],
+        "phandle": [
+          153
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/ipa_fw_region@8b900000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2341470208,
+          0,
+          65536
+        ],
+        "phandle": [
+          600
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/ipa_gsi_region@8b910000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2341535744,
+          0,
+          40960
+        ],
+        "phandle": [
+          182
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/gpu_microcode_region@8b91a000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2341576704,
+          0,
+          8192
+        ],
+        "phandle": [
+          555
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/spss_region_region@8ba00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2342518784,
+          0,
+          1572864
+        ],
+        "phandle": [
+          162
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/spu_tz_shared_mem@8bb80000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2344091648,
+          0,
+          393216
+        ],
+        "phandle": [
+          551
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/spu_modem_shared_mem@8bbe0000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2344484864,
+          0,
+          131072
+        ],
+        "phandle": [
+          550
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/mpss_region@8bc00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2344615936,
+          0,
+          320864256
+        ],
+        "phandle": [
+          158
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/cvp_region@9ee00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2665480192,
+          0,
+          7340032
+        ],
+        "phandle": [
+          601
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/camera_region@9f500000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2672820224,
+          0,
+          8388608
+        ],
+        "phandle": [
+          602
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/xbl_sc_region@a6e00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2799697920,
+          0,
+          262144
+        ],
+        "phandle": [
+          603
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/global_sync_region@a6f00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2800746496,
+          0,
+          1048576
+        ],
+        "phandle": [
+          604
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/qheebsp_reserved_region@e0000000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4
+      },
+      "cells": {
+        "phandle": [
+          605
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/cpusys_vm_region@e0600000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          3764387840,
+          0,
+          4194304
+        ],
+        "phandle": [
+          186
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/hyp_reserved_region@e0a00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          3768582144,
+          0,
+          1048576
+        ],
+        "phandle": [
+          606
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/trust_ui_vm_region@e0b00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4
+      },
+      "cells": {
+        "phandle": [
+          185
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/trust_ui_vm_qrtr@e55f3000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4
+      },
+      "cells": {
+        "phandle": [
+          85
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/trust_ui_vm_vblk0_ring@e55fc000",
+      "status": "okay",
+      "properties": {
+        "gunyah-label": 4,
+        "no-map": 0,
+        "phandle": 4
+      },
+      "cells": {
+        "phandle": [
+          86
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/trust_ui_vm_swiotlb@e5600000",
+      "status": "okay",
+      "properties": {
+        "gunyah-label": 4,
+        "no-map": 0,
+        "phandle": 4
+      },
+      "cells": {
+        "phandle": [
+          87
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/tz_stat_region@e8800000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          3900702720,
+          0,
+          1048576
+        ],
+        "phandle": [
+          607
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/tags_region@e8900000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          3901751296,
+          0,
+          18874368
+        ],
+        "phandle": [
+          608
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/qtee_region@e9b00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          3920625664,
+          0,
+          5242880
+        ],
+        "phandle": [
+          609
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/sp_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          16777216
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          549
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/linux,cma",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "linux,cma-default": 0,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          33554432
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          159
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/va_md_mem_region",
+      "status": "okay",
+      "properties": {
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          16777216
+        ],
+        "alloc-ranges": [
+          1,
+          0,
+          4294967294,
+          4294967295
+        ],
+        "phandle": [
+          171
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/user_contig_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          16777216
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          91
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/qseecom_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          20971520
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          89
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/non_secure_display_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          171966464
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          552
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/demura_heap_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          41943040
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          1,
+          0,
+          4294967294,
+          4294967295
+        ],
+        "phandle": [
+          553
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/qseecom_ta_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          33554432
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          90
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/cnss_wlan_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          33554432
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          575
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/audio_cma_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          29360128
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          554
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/adsp_heap_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          12582912
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          188
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/sdsp_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          8388608
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          548
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/cdsp_eva_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          4194304
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          0,
+          4294967295
+        ],
+        "phandle": [
+          610
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/mem_dump_region",
+      "status": "okay",
+      "properties": {
+        "alignment": 8,
+        "alloc-ranges": 16,
+        "compatible": 16,
+        "phandle": 4,
+        "reusable": 0,
+        "size": 8
+      },
+      "cells": {
+        "size": [
+          0,
+          50331648
+        ],
+        "alignment": [
+          0,
+          4194304
+        ],
+        "alloc-ranges": [
+          0,
+          0,
+          1,
+          4294967295
+        ],
+        "phandle": [
+          544
+        ]
+      },
+      "compatible": [
+        "shared-dma-pool"
+      ],
+      "no_map": false,
+      "reusable": true
+    },
+    {
+      "path": "/reserved-memory/adsp_region@85700000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2238709760,
+          0,
+          41943040
+        ],
+        "phandle": [
+          150
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    },
+    {
+      "path": "/reserved-memory/video_region@9fd00000",
+      "status": "okay",
+      "properties": {
+        "no-map": 0,
+        "phandle": 4,
+        "reg": 16
+      },
+      "cells": {
+        "reg": [
+          0,
+          2681208832,
+          0,
+          7340032
+        ],
+        "phandle": [
+          611
+        ]
+      },
+      "compatible": [],
+      "no_map": true,
+      "reusable": false
+    }
+  ],
+  "ddr_nodes": [
+    {
+      "path": "/ddr-regions",
+      "properties": {}
+    }
+  ],
+  "header_reservations": []
+}
