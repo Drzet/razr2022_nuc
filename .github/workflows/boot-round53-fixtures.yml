@@ -1,0 +1,46 @@
+name: Round 53 synthetic reservation FDT host fixtures
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'tests/boot-single/round53_fixtures.py'
+      - '.github/workflows/boot-round53-fixtures.yml'
+permissions:
+  contents: read
+concurrency:
+  group: boot-round53-fixtures-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tests/boot-single/round53_fixtures.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - name: Build only pinned host DT tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flex bison
+          make -C dtc -j2 STATIC_BUILD=1 NO_PYTHON=1 dtc fdtget
+      - name: Verify compiled synthetic fixtures and mutations
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          git rev-parse HEAD > evidence/project-sha.txt
+          dtc/dtc --version > evidence/dtc-version.txt
+          python3 -B tests/boot-single/round53_fixtures.py --tools dtc --out work/fixtures
+          cp work/fixtures/results.json work/fixtures/*.dts evidence/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: round53-fixture-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
