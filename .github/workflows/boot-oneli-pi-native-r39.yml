@@ -212,7 +212,7 @@ jobs:
           cp build/.config release/kernel.config
           cp build/include/config/kernel.release release/kernel.release
           cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
-          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "01ace3b60993646b34e4dc3d38fd857834621a49" "6826cea0ba7b824df454936af2fa1aa8c51481ea" > release/source-identity.txt
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "01ace3b60993646b34e4dc3d38fd857834621a49" "00609cca2026b3a461af80d0f6aa7eacc5017b38" > release/source-identity.txt
           sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
           zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
           mkdir -p evidence/stack-records/pi evidence/stack-records/lib
@@ -233,39 +233,9 @@ jobs:
             grep -E " [tT] ${sym}$" evidence/vmlinux-nm.txt
             grep -E " [tT] ${sym}$" release/System.map
           done | tee evidence/builtin-symbols.txt
-          grep -E ' __initcall__kmod_phy_nxp_ptn3222__.*ptn3222_driver_init6
-        run: |
-          set -euo pipefail
-          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
-          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
-      - name: Preserve candidate and bounded evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: oneli-native-usb-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            evidence/
-            release/
-          retention-days: 90
-          if-no-files-found: error
- release/System.map | tee evidence/ptn-initcall.txt
-          ! grep -E '(^|/)phy-nxp-ptn3222\.ko
-        run: |
-          set -euo pipefail
-          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
-          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
-      - name: Preserve candidate and bounded evidence
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: round41-native-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            evidence/
-            release/
-          retention-days: 90
-          if-no-files-found: error
- release/modules.order
-          ! find work/modules -name 'phy-nxp-ptn3222.ko*' | grep .
+          grep -E ' __initcall__kmod_phy_nxp_ptn3222__.*ptn3222_driver_init6$' release/System.map | tee evidence/ptn-initcall.txt
+          if grep -E '(^|/)phy-nxp-ptn3222\.ko$' release/modules.order; then exit 1; fi
+          if find work/modules -name 'phy-nxp-ptn3222.ko*' | grep .; then exit 1; fi
           echo 'PASS PTN3222 and USB provider built-in linkage'
       - name: Linked backing and conservative stack checks
         run: |
@@ -276,7 +246,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: round41-native-${{ github.run_id }}-${{ github.run_attempt }}
+          name: oneli-native-usb-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             evidence/
             release/
