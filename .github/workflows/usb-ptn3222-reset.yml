@@ -1,0 +1,144 @@
+name: USB PTN3222 reset and GPIO7
+on:
+  push:
+    branches: [razr/usb]
+    paths:
+      - 'tests/usb/ptn3222/**'
+      - 'tests/usb/round48-reset.py'
+      - '.github/workflows/usb-ptn3222-reset.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KERNEL_SHA: 145af22a10b050f163cd941d600a2d8e6e294e07
+jobs:
+  cheap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+          persist-credentials: false
+      - name: Syntax and production source host tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          python3 -m py_compile tests/usb/ptn3222/*.py
+          python3 tests/usb/ptn3222/test_driver.py kernel evidence/ptn 2>&1 | tee evidence/ptn.log
+          python3 tests/usb/ptn3222/test_spmi.py kernel evidence/spmi 2>&1 | tee evidence/spmi.log
+          python3 tests/usb/ptn3222/gpio7_candidate.py prepare kernel evidence
+          git -C kernel diff --check
+          git -C kernel diff --name-only | grep -Fx arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          git -C kernel diff > evidence/candidate-git.diff
+          gcc --version > evidence/host-gcc.txt
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: usb-reset-host-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.log
+            evidence/*.patch
+            evidence/*.diff
+            evidence/*.txt
+            evidence/ptn/host-result.json
+          if-no-files-found: warn
+  arm64:
+    needs: cheap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/razr2022_nuc
+          ref: c35c4249bdd6b6353446f12505a4d2c7e693a5a8
+          path: parser
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/razr2022_nuc
+          ref: e9a7ffd3b1218411c50aba01c00b3a393a56c25c
+          path: producer
+          persist-credentials: false
+      - name: Install scoped build dependencies and validate bindings
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3-venv python3-dev libyaml-dev device-tree-compiler dwarves
+          python3 -m venv /tmp/usb-reset-schema
+          /tmp/usb-reset-schema/bin/pip install 'dtschema==2026.9'
+          echo /tmp/usb-reset-schema/bin >> "$GITHUB_PATH"
+          /tmp/usb-reset-schema/bin/pip freeze > evidence/schema-versions.txt
+          aarch64-linux-gnu-gcc --version > evidence/arm64-gcc.txt
+          dtc --version > evidence/dtc.txt
+          cd kernel
+          /tmp/usb-reset-schema/bin/dt-doc-validate -u Documentation/devicetree/bindings Documentation/devicetree/bindings/phy/nxp,ptn3222.yaml Documentation/devicetree/bindings/pinctrl/qcom,pmic-gpio.yaml Documentation/devicetree/bindings/phy/qcom,snps-eusb2-phy.yaml Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml 2>&1 | tee ../evidence/binding-doc.log
+      - name: Compile driver object and disposable DTB
+        run: |
+          set -euo pipefail
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          python3 tests/usb/ptn3222/gpio7_candidate.py prepare kernel evidence
+          cd kernel
+          make O=out defconfig
+          scripts/config --file out/.config -e I2C -e PHY_NXP_PTN3222
+          make O=out olddefconfig
+          grep -Fx CONFIG_PHY_NXP_PTN3222=y out/.config
+          make O=out -j4 drivers/phy/phy-nxp-ptn3222.o 2>&1 | tee ../evidence/object-build.log
+          aarch64-linux-gnu-readelf -h out/drivers/phy/phy-nxp-ptn3222.o | tee ../evidence/object-header.txt
+          grep -q AArch64 ../evidence/object-header.txt
+          make O=out -j4 CHECK_DTBS=y qcom/sm8475-motorola-oneli.dtb 2>&1 | tee ../evidence/dtb-build.log
+          cp out/.config ../evidence/kernel.config
+          sha256sum out/drivers/phy/phy-nxp-ptn3222.o out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb out/.config > ../evidence/build-hashes.txt
+      - name: Read back compiled GPIO7 ownership and USB chain
+        run: |
+          set -euo pipefail
+          dtb=kernel/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          python3 tests/usb/ptn3222/gpio7_candidate.py verify "$dtb" evidence --parser parser/tests/scripts/check-oneli-dtb.py --summary producer/tests/boot-single/round49-summary.json
+      - name: Validate compiled instance and negative schema controls
+        run: |
+          set -euo pipefail
+          dtb=kernel/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          schema=kernel/out/Documentation/devicetree/bindings/processed-schema.json
+          test -s "$schema"
+          dt-validate -m -s "$schema" "$dtb" > evidence/all-schema.log 2>&1
+          for id in nxp,ptn3222 qcom,pmic-gpio qcom,snps-eusb2-phy qcom,snps-dwc3; do
+            dt-validate -l "$id" -s "$schema" "$dtb" > "evidence/schema-$id.log" 2>&1
+            cat "evidence/schema-$id.log"
+          done
+          cp "$dtb" /tmp/bad-ptn.dtb
+          fdtput -t x /tmp/bad-ptn.dtb /soc@0/geniqup@9c0000/i2c@994000/phy@4f '#phy-cells' 1
+          dt-validate -l nxp,ptn3222 -s "$schema" /tmp/bad-ptn.dtb > evidence/negative-ptn.log 2>&1
+          grep -E 'phy@4f.*#phy-cells' evidence/negative-ptn.log
+          cp "$dtb" /tmp/bad-gpio.dtb
+          fdtput -t x /tmp/bad-gpio.dtb /soc@0/spmi@c400000/pmic@2/gpio@8800/eusb2-reset-n-state qcom,drive-strength 63
+          dt-validate -l qcom,pmic-gpio -s "$schema" /tmp/bad-gpio.dtb > evidence/negative-gpio.log 2>&1
+          grep -E 'eusb2-reset-n-state.*qcom,drive-strength' evidence/negative-gpio.log
+          for id in nxp,ptn3222 qcom,pmic-gpio qcom,snps-eusb2-phy qcom,snps-dwc3; do
+            test ! -s "evidence/schema-$id.log"
+          done
+          echo USB_RESET_ARM64_INSTANCE_PASS
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: usb-reset-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
