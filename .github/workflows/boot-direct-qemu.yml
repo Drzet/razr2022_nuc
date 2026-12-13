@@ -1,0 +1,109 @@
+name: Protected direct ARM64 QEMU memory milestone
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'tests/boot-single/direct_qemu.py'
+      - 'tests/boot-single/direct_qemu.config'
+      - 'tests/boot-single/direct_qemu_init.c'
+      - '.github/workflows/boot-direct-qemu.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-direct-qemu-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KERNEL_SHA: 2d84c094ba4dd0409256ba36863e536bd1757f68
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+  LC_ALL: C
+  TZ: UTC
+  KBUILD_BUILD_TIMESTAMP: Sun Dec 13 00:00:00 UTC 2026
+  KBUILD_BUILD_USER: ci
+  KBUILD_BUILD_HOST: direct-qemu
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tests/boot-single/direct_qemu.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends flex bison
+          make -C dtc -j2 STATIC_BUILD=1 NO_PYTHON=1 dtc fdtget
+          test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          python3 -B tests/boot-single/direct_qemu.py prepare --tools dtc --out fixtures
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: direct-qemu-fixtures-${{ github.run_id }}
+          path: fixtures/
+          retention-days: 90
+  privileged:
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: direct-qemu-fixtures-${{ github.run_id }}
+          path: fixtures
+      - name: Toolchain and config
+        run: |
+          set -euo pipefail
+          mkdir evidence build work
+          git rev-parse HEAD > evidence/project-sha.txt
+          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+          test "$(cat evidence/kernel-sha.txt)" = "$KERNEL_SHA"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross qemu-system-arm gdb-multiarch make bc bison flex libssl-dev libelf-dev cpio
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libc6-dev-arm64-cross qemu-system-arm gdb-multiarch > evidence/packages.txt
+          qemu-system-aarch64 --version | tee evidence/qemu-version.txt
+          qemu-system-aarch64 -machine help | grep -E '^virt-8\.2[[:space:]]'
+          make -C kernel O="$PWD/build" KCONFIG_ALLCONFIG="$PWD/tests/boot-single/direct_qemu.config" allnoconfig
+          python3 -B -c 'import sys; sys.path.insert(0,"tests/boot-single"); from direct_qemu import config; from pathlib import Path; config(Path("build/.config"))'
+          cp build/.config evidence/kernel.config
+      - name: Isolated test Image and initramfs
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" Image 2>&1 | tee evidence/build.log
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/direct_qemu_init.c -o work/init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/init" > work/initramfs.list
+          work/gen_init_cpio -t 0 work/initramfs.list > work/initrd.cpio
+          truncate -s %4096 work/initrd.cpio
+          sha256sum build/arch/arm64/boot/Image build/vmlinux build/.config work/init work/initrd.cpio > evidence/build-sha256.txt
+          aarch64-linux-gnu-nm build/vmlinux | grep -E 'dq_preflight|oneli_direct_|__pi_oneli_fdt_test_select' > evidence/symbols.txt
+          ! grep -q __pi_oneli_fdt_test_select evidence/symbols.txt
+      - name: Real direct boot integration
+        run: |
+          set -euo pipefail
+          python3 -B tests/boot-single/direct_qemu.py run --image build/arch/arm64/boot/Image --initrd work/initrd.cpio --config build/.config --fixtures fixtures --out evidence/qemu 2>&1 | tee evidence/qemu.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: direct-qemu-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            !evidence/qemu/**/raw.bin
+            !evidence/qemu/**/readback.bin
+            !evidence/qemu/**/injected.dtb
+          retention-days: 90
