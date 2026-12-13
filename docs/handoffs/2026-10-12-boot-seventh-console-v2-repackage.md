@@ -1,5 +1,45 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 36 — single-tree adapter host proof (2026-12-13)
+
+**PASS within the synthetic interface. Hold kernel integration.** Two successful handoffs shared one writable result between early and late readers. All 40 invalid cases failed before publication. No conversion of stock peripherals, GCC consumers or board topology. No target build, CI, packaging, firmware fetch or device operations. Preserve temporary v4, installed vendor_boot and Test 8.
+
+[Round 36](https://github.com/Drzet/razr2022_nuc/blob/a36a32e9c040c085068b93c83136e0b8eab98fab/docs/NEXT_TASKS.md), rules, workflow and status at a36a32e9c040c085068b93c83136e0b8eab98fab. Boot parent 725519f1637af8401b9bb7571ec39cf4bfa901cd. Restored [Round 22 interface](https://github.com/Drzet/razr2022_nuc/blob/99fa3f9b7bc05fbe5b73524e97556dc00c3d5ea3/docs/NEXT_TASKS.md). Reused [Round 21 entry analysis](https://github.com/Drzet/razr2022_nuc/blob/7f3fd5854422744943eeca322ca42789b51f0457/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md), [recovery R05](https://github.com/Drzet/razr2022_nuc/blob/40ccc05a3a92bff08f824de3418de4bd389e911e/docs/research/RESEARCH_RECOVERY_2026-12-12.md), Round 15 [staging and range checks](../../tests/boot-fit/adapted.h), [unaligned cells](../../tests/boot-fit/probe.c), Round 34 input pins and compiled-DTB parser. The earlier U-Boot LMB and FIT loader do not run here. The old 0x91200000 example would collide with the real diagnostic modem reservation and is now a negative case.
+
+### Reproduce from repository root
+
+Use a clean [dtc v1.7.2 checkout](https://github.com/dgibson/dtc/tree/2d10aa2afe35527728db30b35ec491ecb6959e5c) at 2d10aa2afe35527728db30b35ec491ecb6959e5c for instrumentable libfdt including fdt_check_full (GPL-2.0-or-later OR BSD-2-Clause). Python 3.12.16 and Debian GCC 14.2.0-19. The local filenames below denote [producer ZIP 16613391660](https://github.com/Drzet/razr2022_nuc/actions/runs/48963434302/artifacts/16613391660) and the [six-FDT export](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz). Used the retained JSON recompressed into stock34.gz. Runner checks uncompressed SHA-256 1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465, ZIP b7e9e2ceb7f9ab827d8a3781302cd37294cf38c6043246f0a2bd29fd4526f7a1 and actual DTB a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2.
+
+```bash
+python3 -B tests/boot-single/run.py ../dtc36 ../16613391660.zip ../stock34.gz > ../normal36
+python3 -B tests/boot-single/run.py ../dtc36 ../16613391660.zip ../stock34.gz --sanitize > ../san36
+cmp ../normal36 ../san36 && sha256sum ../normal36 ../san36
+```
+
+Both exited 0 with byte-identical stdout SHA-256 `255ed7ae46ab0ee9601b09f3e9cfe8027b07102039314a9d6c1ee07d97c23f87`. No ASan or UBSan diagnostic. Initial LeakSanitizer startup failed under ptrace. Final sanitizer runs use detect_leaks=0, halt-on-error and no recovery, instrumenting the C harness and libfdt together. Normal executable has no direct heap allocator imports. Frame diagnostics go to stderr. Only this handoff and [adapter.h](../../tests/boot-single/adapter.h), [probe.c](../../tests/boot-single/probe.c), [run.py](../../tests/boot-single/run.py) changed.
+
+| Measurement | Result |
+|---|---:|
+| Diagnostic template / synthetic firmware bytes | 108326 / 983 |
+| Caller output / scratch capacity bytes | 114688 / 114688 |
+| Packed output bytes / nodes | 108896 / 925 |
+| Normal GCC stage frame bytes | 1504 |
+| Original / resulting static reservation nodes | 39 / 42 |
+
+Capacities are tested sizes, not minima. Frame size excludes callees and makes no ARM64 stack claim. Post-consumption FDT SHA-256 for bootargs variants one and two respectively was `c05f82497d3da3c44d41e2bf12b528a9956eed508e4cb228780204e7ad59c629` and `e53dfaa3e9d9a5daf8baaf8e1ff7b7941fdf7c31c2605c537664631374637dfe`. Temporary outputs are deleted.
+
+### What passed
+
+- Four caller spans are bounded, 8-byte aligned and pairwise disjoint. The caller authenticates the immutable template. The closed synthetic grammar admits one header exclusion, one ordinary static range, one no-map range, an exact ADSP reservation witness and one constrained size request. Extra nodes, properties and conflicting ranges fail closed. Only validated edits reach the staged copy. Full validation and readback precede one copy to output. Failures return a null result of length zero. Input comparisons, untouched output tails, guards, staged scratch clearing, corrupt headers/tokens, truncated inputs, overlapping spans, insufficient capacities, overflow, invalid initrd, unknown reservations and wrong references were exercised.
+- Two synthetic banks [0x80000000,0xf0000000) and [0x100000000,0x110000000) retain their gap. Chosen usable ends are 0xef000000 and 0x108000000 with unchanged starts. Checked each usable range against its bank since [Linux caps the first and adds the second](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/of/fdt.c#L891). Initrd [0x100200000,0x100400000) is page aligned and disjoint. Original memory placeholder renamed to match first bank. No actual Image or physical workspace placement assumed.
+- [Linux order](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/of/fdt.c#L495) scans [static then dynamic reservations](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/drivers/of/of_reserved_mem.c#L331) before header memreserve. Retain the header tuple and mirror it as an ordinary static reg node. Simulated 2 MiB top-down first fit would choose excluded 0x100600000 without the mirror, and chooses 0x100400000 with it. Header-only and initrd-only windows both fail preflight before simulated allocation. Independent Python interval enumeration finds exactly 0x100000000 and 0x100400000 legal. The request remains dynamic. This does not execute memblock or predict placement on the handset.
+- Compared every unaffected diagnostic node and property, aliases, USB and disabled UFS, UFS PHY and SD controller. Base 0 ADSP ID 0x96 resolves to SPI13 CS GPIO51 in the producer. The fixture imports a test reference only after checking source ADSP path, address, length and no-map, then selects the native ADSP node and its local 0xb4 ID. Both the existing remoteproc link and imported reference resolve correctly. A numeric transplant in a throwaway copy resolves to SPI and fails identity checking.
+- The same published pointer supplies identical allowlisted bootargs to both readers. Early consumption clears the synthetic kaslr-seed in place. The second attempt returns false. No seed values emitted. Original firmware and harness comparison copies remain with their owners and contain the synthetic value. The adapter wipes used scratch, never the caller's immutable source. A production owner would need secure retirement of all original copies. Keep output writable through early and late fixups, then permanently backed while OF references it. No actual entropy, RNG fallback, live FDT or production schema validated.
+
+### First integration constraint
+
+[INFERRED] Next decision is a bounded **ARM64 PI mapping and lifetime review**. Prove a safe, disjoint mapped template, scratch and persistent writable output before [the first chosen lookup](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/arch/arm64/kernel/pi/map_kernel.c#L241), accounting for BSS/page-table clearing. The [PI object list](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/arch/arm64/kernel/pi/Makefile#L38) lacks the general libfdt editor and host validation stack. The selected physical pointer must reach both the [PI call](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/arch/arm64/kernel/head.S#L517) and [saved x21](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/arch/arm64/kernel/head.S#L231) for [later fixmap use](https://github.com/Drzet/linux/blob/8358090d0078139dcb5ac47d66a441232abd3822/arch/arm64/kernel/setup.c#L170). A swap immediately before unflattening would miss the first decisions. No hook or lifetime solution implemented.
+
 ## BOOT Round 35 — shared GCC ownership (2026-12-12)
 
 **NO-GO for an in-place mainline GCC substitution with unchanged consumers.** There is a concrete UFS PHY contract mismatch even under the favourable source-derived widths. The stock export also cannot certify an exhaustive conversion. UART and UFS host IDs alone would give a false positive.
