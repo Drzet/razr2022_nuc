@@ -1,3 +1,68 @@
+# USB canonical handoff: Round 48 GPIO7 reset pad regression (2026-12-13)
+
+**PASS at host fixture scope.** The exact accepted native DTB has the previously reported gap: PTN3222 reset-gpios resolves to PM8350C pin7 active-low, but the node has no default pinctrl link. An in-memory corrected graph passes; 30 expected-invalid and five positive/control cases passed. No actual electrical or kernel probe failure established. Native delivery is still the first evidenced pre-UDC blocker. Only a proposed DTS delta goes to Boot.
+
+## Inputs and implementation
+
+Coordinator [f9650c4427bb7eed8fc4bce0d8e284d7543edecf](https://github.com/Drzet/razr2022_nuc/tree/f9650c4427bb7eed8fc4bce0d8e284d7543edecf); AGENTS, STATUS, NEXT_TASKS and WORKFLOW read at that exact revision. Assigned base [5ab0e79d3988b4ca60c22762af523ce7cf91d91a](https://github.com/Drzet/razr2022_nuc/commit/5ab0e79d3988b4ca60c22762af523ce7cf91d91a), canonical Round 47 handoff reviewed. K = [Drzet/linux 87a3382fb72119e68536469e615ea9bc8d94f3e0](https://github.com/Drzet/linux/tree/87a3382fb72119e68536469e615ea9bc8d94f3e0); unchanged native USB graph, and same Motorola/Diting evidence as Round 47. No repeated broad research. Main and assigned branch checked before code and handoff commits.
+
+- Code [bba103bacdc6b7f3e3863c4d2c431a31f2f0fc50](https://github.com/Drzet/razr2022_nuc/commit/bba103bacdc6b7f3e3863c4d2c431a31f2f0fc50), sole test file [tests/usb/round48-reset.py](https://github.com/Drzet/razr2022_nuc/blob/bba103bacdc6b7f3e3863c4d2c431a31f2f0fc50/tests/usb/round48-reset.py), Git blob 8e4037c92b7ecde08d2ff94f567045be5ff3db12, SHA256 d2e14ae5f106d061202c5df2a8b4a9ee689a54a1dbf30f0296b0e38d9572c29c. Exact tested local blob matched connector-created blob and committed readback. The second commit only updates this handoff. No workflow needed for this cheap host test.
+- Reuse the earlier [FDT parser and phandle report](https://github.com/Drzet/razr2022_nuc/blob/c35c4249bdd6b6353446f12505a4d2c7e693a5a8/tests/scripts/check-oneli-dtb.py) at c35c4249bdd6b6353446f12505a4d2c7e693a5a8, blob 4de9c45d48a26a7a8c4bd3b489bad32725275b9d; the used prefix before def memory_report is exactly 6180 bytes SHA256 26b45adbd1b65c97447b91d02366fdfe4dd1c389ae916bd7b99784eb720b942c, independently checked against connector content. Execute only that pinned prefix, not its historical minimal-boot CLI. Reuse earlier graph gate's exact-edge/active-ancestor checks, extend for GPIO phandle widths, hog-local specifiers and pinctrl ownership. No copied parser in Git or new general FDT parser. Local temporary parser file was reconstructed from connector text; unused suffix did not match original full blob, so the exact used prefix alone was verified and executed. Clean-host procedure uses full original file with the same prefix.
+- Existing nonproprietary [producer ZIP 16652458123](https://github.com/Drzet/razr2022_nuc/actions/runs/49056142671/artifacts/16652458123) (run 49056142671), SHA256 a4231e635c71232791d3898369442ffb40e17b35aef7beb5f809d9ee183ec279, CRC of all members passed. Native release/sm8475-motorola-oneli.dtb 108326 bytes SHA256 a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2 verified in test. 921 nodes. Actual baseline reset cells [124,7,1], provider /soc@0/spmi@c400000/pmic@2/gpio@8800 with qcom,pm8350c-gpio and qcom,spmi-gpio, #gpio-cells=2, no children; repeater /soc@0/geniqup@9c0000/i2c@994000/phy@4f, nxp,ptn3222, address 0x4f, motorola,oneli tuning. No graph reference errors. No new firmware, artifact rebuild or device access.
+
+## Host regression results and interpretation
+
+Run on Python 3.13.5, standard library only. Actual commands (clean host with repository history and the already accepted producer ZIP; git show retrieves exact parser source; do not download stock firmware):
+
+~~~sh
+git show c35c4249bdd6b6353446f12505a4d2c7e693a5a8:tests/scripts/check-oneli-dtb.py > /tmp/round48-pinned-parser.py
+python3 -m py_compile tests/usb/round48-reset.py
+python3 tests/usb/round48-reset.py /tmp/round48-pinned-parser.py /path/to/github-actions-artifact-16652458123.zip
+~~~
+
+Local execution used the identical verified prefix from connector and exact test source, no local repository checkout required. Syntax check and full test exit 0. Final deterministic stdout SHA256 03232cf4945ce7e3c9836bf2869dfa000e2d34311ed8de4373f45a5a0abd0f84, ends ROUND48_USB_PASS 35 cases; fixture graph only. No CI run, no compiled kernel or DT, no serialized corrected DTB produced. Actual results:
+
+| Group | Cases | Result |
+|---|---:|---|
+| Immutable baseline | 1 | expected rejection specifically missing reset pinctrl, after valid reset and PHY edges |
+| Corrected synthetic clone | 1 | pass with new single child state and two exact frozen marker properties |
+| Incorrect provider, pin, polarity, specifier length, disabled state/PMIC ancestor, wrong pinctrl provider, missing/default name, pin/source/drive/input, forced level, wrong HS link | 15 | exact expected rejection reasons |
+| Missing, stale, unterminated, repeated value and crossed marker for each of the two frozen properties | 10 | exact marker-specific rejection |
+| Conflicting GPIO consumer, GPIO hog, pinctrl consumer, different state for same pin | 4 | exact conflict rejection |
+| Disabled conflicting consumer/hog/pinctrl consumer, unrelated TLMM pin7 | 4 | pass; only actual active PM8350C claims count |
+
+The fixture uses the parsed exact DTB, then clones/mutates graph objects only. It never writes an output tree. Marker raw bytes must be exactly round47-native-base-v1 NUL and round47-pvt-c000-v1 NUL; no bootargs substitution. Baseline intentionally tests the pad gap without requiring markers, after confirming neither marker already exists. This checks exact property values including duplicate string payload, not serialized duplicate property definitions, provenance or overlay selection; Boot owns those serialized checks. No uname, UDC, gadget or timing emulation in this USB fixture; Userspace owns release/runtime evidence and deadlines. Parser reuse is for trusted pinned DTB, not hardened arbitrary binary ingestion. GPIO scanning covers conventional gpio/gpios and suffixed GPIO references, local hogs and linked pinctrl state descendants, not arbitrary firmware-owned pads, vendor-private encodings, runtime ownership or every possible future binding. The fixture deliberately requires a single direct child state of PM8350C and exact reviewed pad fields, rather than accepting arbitrary equivalent pinctrl layouts. No forced output value, no blanket claim that output-enable guarantees an electrical level during probe.
+
+## Exact proposed board DTS delta for Boot (not applied)
+
+At K arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts, add an explicit header include if needed and a consumer-owned default state. Preserve the existing active-low reset-gpios and everything else. The proposal follows [Motorola cape-pmic-overlay.dtsi](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-pmic-overlay.dtsi#L68-L77) and [Diting 0004](https://github.com/royka1/diting-ubuntu/blob/e6dca265ed0dc253b1ff2880064ba22cd1194d77/kernel/patches/0004-arm64-dts-qcom-Add-Xiaomi-12T-Pro-Redmi-K50-Ultra-di.patch#L508-L516), retaining Motorola input-enable. Constants verified at [K qcom,pmic-gpio.h](https://github.com/Drzet/linux/blob/87a3382fb72119e68536469e615ea9bc8d94f3e0/include/dt-bindings/pinctrl/qcom,pmic-gpio.h#L14-L17). No Xiaomi IDs, extra rail changes or level-forcing properties.
+
+~~~dts
+/* Add explicit include alongside board includes, if not already present. */
+#include <dt-bindings/pinctrl/qcom,pmic-gpio.h>
+
+&pm8350c_gpios {
+	oneli_eusb2_reset_n: eusb2-reset-n-state {
+		pins = "gpio7";
+		function = PMIC_GPIO_FUNC_NORMAL;
+		power-source = <1>;
+		qcom,drive-strength = <PMIC_GPIO_STRENGTH_MED>;
+		bias-disable;
+		input-enable;
+		output-enable;
+	};
+};
+
+&oneli_eusb2_repeater {
+	pinctrl-names = "default";
+	pinctrl-0 = <&oneli_eusb2_reset_n>;
+};
+~~~
+
+Existing reset-gpios = <&pm8350c_gpios 7 GPIO_ACTIVE_LOW> remains. Driver owns reset sequencing; do not add output-high, output-low or GPIO hog. [INFERRED] inherited pad state may already suffice on hardware; no observed failure attributable to this missing link. Review and validate actual compiled/serialized composed candidate and schema when assigned; this synthetic test has not compiled the DTS snippet or proven kernel pinctrl application, physical reset voltage or successful UDC probe. The user-facing hardware gate remains unchanged. No shared DTS edits, builds, deployable files, firmware downloads, handset operations or Work session. Stop.
+
+---
+
 # USB canonical handoff: Round 47 native ACM dependency review (2026-12-13)
 
 **Verdict: native-tree delivery is the first evidenced blocker, before UDC registration and before ACM configuration.** Diting's initial USB2 path is already substantially represented in Oneli's native tree and drivers. Do not import Xiaomi board patches wholesale. One concrete pre-UDC source gap to resolve for the direct native tree is the PM8350C GPIO7 reset pad's explicit default pin configuration; its absence is not a demonstrated cause of the stock-tree failures. Preserve the accepted Oneli reference-clock and rail contracts. No implementation or hardware operation authorized.
