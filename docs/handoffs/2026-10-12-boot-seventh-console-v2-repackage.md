@@ -2,13 +2,54 @@
 
 ## BOOT Round 38 · privileged ARM64 handoff · 2026-12-13
 
-**Execution pending; dedicated CI implementation.** [Assignment 52c02d30](https://github.com/Drzet/razr2022_nuc/blob/52c02d30a5f324de97b720318f93f30de95c19cc/docs/NEXT_TASKS.md). Local Git DNS and tool absence are not project blockers. The owner directed use of existing GitHub Actions infrastructure, verified by prior baseline and userspace workflows. Kernel child branch `razr/oneli-fdt-adapter-virt` at [5f12f5db491a3daffa3cf09dc4eb5f89c5ad658e](https://github.com/Drzet/linux/commit/5f12f5db491a3daffa3cf09dc4eb5f89c5ad658e); preserved original Round 37 branch 58b422e2 and producer 8358090d. No handset commands or image packaging.
+**PASS for the isolated privileged ARM64 selected-tree handoff, including valid-FDT fallback.** [Assignment 52c02d30](https://github.com/Drzet/razr2022_nuc/blob/52c02d30a5f324de97b720318f93f30de95c19cc/docs/NEXT_TASKS.md). Local Git DNS and tool absence are not project blockers. The owner directed use of existing GitHub Actions infrastructure, verified by prior baseline and userspace workflows. Kernel child branch `razr/oneli-fdt-adapter-virt` at [5f12f5db491a3daffa3cf09dc4eb5f89c5ad658e](https://github.com/Drzet/linux/commit/5f12f5db491a3daffa3cf09dc4eb5f89c5ad658e); preserved original Round 37 branch 58b422e2 and producer 8358090d. No handset commands or image packaging.
 
 Reuse actual Round 37 PI selector/stage and link checker, Round 36 independent byte parser and transaction invariants, QEMU direct boot settings from the Userspace smoke harness. The isolated test profile derives the template from a real virt-8.2 / cortex-a57 / 2 GiB / 2 CPU QEMU direct loader dump (no handset tree used), with only synthetic reservation and reference witnesses. QEMU v8.2.0 [virt RAM map](https://github.com/qemu/qemu/blob/v8.2.0/hw/arm/virt.c) and [ARM64 Image / initrd / DTB loading](https://github.com/qemu/qemu/blob/v8.2.0/hw/arm/boot.c) supply source-backed placement checks. The actual loader's PC and x0 must match at a GDB hardware breakpoint at the Image entry; only the bytes of its readable FDT backing are replaced with a bounded test fixture, and readback verifies the write. Neither PC nor register x0 is changed. The valid fallback is a real emulator DTB with a distinct marker, not a malformed tree. Synthetic bank gap, exclusions and pool allocation are test-only within actual virt RAM. Both runs use the same linked test kernel and initrd. Record early chosen/feature/KASLR, original/selected/saved/normal fixmap physical addresses, source seed retirement or unchanged rejected input, actual memblock layout and allocation, and post-init PID1 topology, initrd and consumed seed witnesses. No seeds printed.
 
 [Dedicated workflow](../../.github/workflows/boot-oneli-pi-virt-r38.yml), [profile driver](../../tests/boot-single/virt_profile.py), [changed-profile host controls](../../tests/boot-single/virt_probe.c), [late PID1](../../tests/boot-single/virt_init.c), and [config requests](../../tests/boot-single/virt.config). Existing PI link checker accepts an explicit isolated template and preserves native default identity. Cheap profile and sanitizer checks precede build. CI records actual package versions and hashes. The emulator machine revision is fixed; distro package versions are recorded by the runner, not claimed in advance.
 
-No Round 38 privileged result is yet accepted. Real firmware extent/ownership, production grammar, reservation reconciliation and entropy retirement on the handset remain gated. Do not promote the child branch or repeat physical tests.
+### Executed and independently reviewed
+
+Tested project [808c73bfad4577ec79efae5fa775ff12db2dc41b](https://github.com/Drzet/razr2022_nuc/commit/808c73bfad4577ec79efae5fa775ff12db2dc41b), kernel [5f12f5db491a3daffa3cf09dc4eb5f89c5ad658e](https://github.com/Drzet/linux/commit/5f12f5db491a3daffa3cf09dc4eb5f89c5ad658e). [Run 49048299495](https://github.com/Drzet/razr2022_nuc/actions/runs/49048299495), job 150870958389 completed SUCCESS. [Evidence ZIP 16648422217](https://github.com/Drzet/razr2022_nuc/actions/runs/49048299495/artifacts/16648422217), 41,534 bytes, SHA-256 `a4c0adc3b833a04f4007ac638cf50f80233556a5680335df82bfeab4c978030d`, expires 2027-03-13. Downloaded exact ZIP, independently rehashed against GitHub digest, verified CRC for all 26 members, rehashed resolved config and independently parsed both serial and GDB logs. Build and runtime outputs themselves are CI-generated; Image and vmlinux are not included in the evidence ZIP and their recorded hashes were not independently rehashed. No local rerun of CI claimed.
+
+QEMU 8.2.2 (1:8.2.2+ds-0ubuntu1.20), virt-8.2, Cortex-A57, 2048 MiB, 2 CPUs, TCG, dtb-randomness off. GCC package 4:13.2.0-7ubuntu1, binutils 2.42-4ubuntu2.11, dtc 1.7.0-2build1, GDB 15.1-1ubuntu1~24.04.1. Exact commands, config and delta, toolchain identities and hashes in artifact. Native template not used. Original host and sanitizer proofs unchanged; changed-profile normal and ASan/UBSan controls both passed one publication, valid-tree fallback, four rejection controls and independent output oracle, with byte-identical logs and output DTBs (CI cmp). Link checker passed actual Kbuild, symbol resolution, ordered PI calls, x21 save and permanent backing checks.
+
+| Physical backing (half-open) | Verified range |
+| --- | --- |
+| Image including runtime footprint | 0x40200000–0x40750000 (5,570,560 bytes) |
+| Permanent output within Image | 0x406e6000–0x40702000 (114,688 bytes) |
+| Initrd | 0x48000000–0x480ac000 (704,512 bytes) |
+| Original FDT readable backing witnessed by GDB dump | 0x48200000–0x48400000 |
+
+Actual entry PC 0x40200000 and x0 0x48200000 in both GDB logs. Success input length 1011; fallback 7764. CI verified exact injected prefix and unchanged remaining backing before consuming it; no register or PC changes. Linked template offset 0x3b8000–0x3b9f0a, scratch 0x3ba000–0x3d6000, output 0x4e6000–0x502000, linked early stack 4096 bytes.
+
+| Privileged witness | Success | Valid-FDT fallback |
+| --- | --- | --- |
+| PI selected / saved / fixmap PA | 0x406e6000 | 0x48200000 |
+| Normal OF points to same fixmap | 1 | 1 |
+| Early chosen marker | one | two |
+| Early rodata override | 1 | 0 |
+| Original seed retired by selector | 1 | 0 (normal consumer owns source) |
+| Rejected source unchanged before normal consumers | n/a | 1 (bounded checksum equality; host byte comparison also passed) |
+| Selected seed consumed | 1 | 1 |
+| Gap, secure and ADSP map flags | 0 / 0 / 0 | 1 / 1 / 1 |
+| Header and fixed reservation observations | 1 / 1 | 0 / 0 |
+| Dynamic pool base / length | 0xb0400000 / 0x200000 reserved | absent |
+| Post-init PID1 / normal OF / flat FDT / initrd | PASS | PASS |
+
+Independently checked complete serial memblock regions: success retains banks [0x40000000,0x80000000), [0x80200000,0xc0000000) with exact NOMAP flag 4 spans [0x85700000,0x87f00000) and [0xa1200000,0xa1400000); fallback has the single full 2 GiB bank and no added exclusions. Actual pool allocation avoids both static exclusions and image/source/initrd ranges. Both cases activated two CPUs, freed 688 KiB of initrd and 896 KiB of init memory before late FDT checks, preserved the expected 56 nodes / 221 unchanged properties / topology witness dd37a894ea8f50d4, reached PID1 and powered down cleanly. The success marker includes a test-only rodata override, not a production parameter. No seeds printed. Source checksum equality is a test witness, not a cryptographic proof. The reservation booleans indicate memblock overlap and the pool reports actual base and size; no claims about arbitrary firmware allocations.
+
+| CI-recorded SHA-256 | Value |
+| --- | --- |
+| Image | `6bc50ec849bcd3f0a61bbde3c5d6d65a2b9950cd9bef0f46fab8fc2ee8100346` |
+| vmlinux | `b3b8a47d074b16056c93c5dc8129923ab670e05087ffef8aea406d639c2061e7` |
+| Resolved config (also independently checked) | `73355ed12b225c729bcb0ce9623dfc945d3cdb62b7ed505a9914e50d820c6434` |
+| Emulator template | `3166e21900e4ffe9f22fa5e2b1ba25a64343438c020968110e5d59935e545c5a` |
+| Initrd | `49d5beb213056305a8a7d6e32628b67f3ba648d738a08ed7d3886d02c98d0beb` |
+| Successful serial (independently checked) | `372d8ce787062844c775ceba6042b6ec3889a9d0079481fde28c6bc36cc28219` |
+| Fallback serial (independently checked) | `3953c1894c5664b2558037306dc11905b2b99f4560f6c5955fd5e952b69cd2b0` |
+
+**Stop at Round 38 delivery.** Privileged PI to normal setup pointer continuity, valid rejection, real emulated memory exclusions, and late backing lifetime pass for this isolated profile. No actual oneli firmware grammar, final firmware tree extent/backing and ownership, production reservation reconciliation or real source entropy lifecycle established. No oneli hardware execution implied by QEMU. Preserve Round 37 native branch, production producer and the tested temporary v4 path. Coordinator decides next action.
 
 ## BOOT Round 37 · ARM64 PI adapter integration · 2026-12-13
 
