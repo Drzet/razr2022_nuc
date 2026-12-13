@@ -1,0 +1,85 @@
+name: Round 40 standalone firmware checker
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-firmware-check-r40.yml'
+      - 'scripts/bundle-oneli-firmware-check.py'
+permissions:
+  contents: read
+jobs:
+  checker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - name: Build only pinned host fdtoverlay and bundle
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 -m py_compile scripts/bundle-oneli-firmware-check.py
+          make -C dtc -j"$(nproc)" STATIC_BUILD=1 NO_PYTHON=1 fdtoverlay
+          readelf -h -l -d dtc/fdtoverlay > evidence/fdtoverlay-elf.txt
+          gcc --version > evidence/compiler.txt
+          git rev-parse HEAD > evidence/project-sha.txt
+          python3 scripts/bundle-oneli-firmware-check.py --aosp aosp --dtc dtc --out evidence/oneli-firmware-check.pyz | tee evidence/bundle-sha256.txt
+          python3 -m zipfile -t evidence/oneli-firmware-check.pyz
+      - name: Bundle refusal checks and actual overlay utility smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          cd work
+          bundle=../evidence/oneli-firmware-check.pyz
+          if python3 "$bundle" --vendor-boot vendor_boot.img --dtbo dtbo.img > ../evidence/missing.log 2>&1; then exit 1; fi
+          grep -F 'missing existing stock files:' ../evidence/missing.log
+          printf 'not firmware' > vendor_boot.img
+          printf 'not firmware' > dtbo.img
+          if python3 "$bundle" --vendor-boot vendor_boot.img --dtbo dtbo.img > ../evidence/hash.log 2>&1; then exit 1; fi
+          grep -F 'wrong stock file SHA-256:' ../evidence/hash.log
+          python3 "$bundle" --help > ../evidence/help.txt
+          python3 -m zipfile -e "$bundle" extracted
+          chmod +x extracted/dtc/fdtoverlay
+          # Tool-only fixture: tiny valid base and overlay, no stock data.
+          python3 - <<'PY'
+          import struct
+          from pathlib import Path
+          def cells(*v):return struct.pack('>'+str(len(v))+'I',*v)
+          def pad(b):return b+bytes((-len(b))%4)
+          def node(n,body):return cells(1)+pad(n.encode()+b'\0')+body+cells(2)
+          def prop(off,v):return cells(3,len(v),off)+pad(v)
+          def fdt(body,strings):
+              st=node('',body)+cells(9)
+              return cells(0xd00dfeed,56+len(st)+len(strings),56,56+len(st),40,17,16,0,len(strings),len(st))+bytes(16)+st+strings
+          Path('base').write_bytes(fdt(node('target',prop(0,cells(1))),b'value\0'))
+          Path('overlay').write_bytes(fdt(node('fragment@0',prop(0,b'/target\0')+node('__overlay__',prop(12,cells(2)))),b'target-path\0value\0'))
+          PY
+          extracted/dtc/fdtoverlay -i base -o composed overlay
+          python3 - <<'PY' | tee ../evidence/overlay.log
+          import runpy
+          from pathlib import Path
+          dt=runpy.run_path('extracted/tests/scripts/check-oneli-dtb.py')
+          assert dt['parse_fdt'](Path('composed').read_bytes())['/target'].props['value']==bytes.fromhex('00000002')
+          print('PASS static bundled fdtoverlay and unchanged parser')
+          PY
+          test "$(cat vendor_boot.img)" = 'not firmware'
+          test "$(cat dtbo.img)" = 'not firmware'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: round40-firmware-check-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90

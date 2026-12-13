@@ -1,5 +1,23 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 40 · existing native CI closeout · 2026-12-13
+
+**Native vmlinux link PASS; stack analysis gate FAILED; handset HOLD.** Assignment 7c5c244c60b7577c3647a9852e636c062fb8ecbf reconciled against newer main b5d2377a8c7ff5c37f80798306cb226e1f2590d2, which confirms both matching owner-local images and authorizes standalone checker bundling. Kernel remains c9bccca263d203cc9679b87164b49748d2abd30a. No duplicate kernel build, code change, device action or firmware fetch.
+
+Existing [run 49051320255](https://github.com/Drzet/razr2022_nuc/actions/runs/49051320255), job 150880841730 completed FAILURE at the stack checker, after successful vmlinux link and linked-region checker. Tested project 1e031b95481083c59544a602245d677f71aa08d2. [Evidence ZIP 16649219128](https://github.com/Drzet/razr2022_nuc/actions/runs/49051320255/artifacts/16649219128), 92456 bytes, independently SHA-256 matched `b21841ee337243605fee1bc6f24935c8869b6fa82d7d10048a2cb90e0631b3f3`; all 16 members pass CRC. Normal/sanitizer logs byte-identical, SHA-256 `9977a9b83d6f56aef1ca191ed42590d3711a729933c3e27f0696379047cd516b`, each 45 generated-runtime controls (10 selections, 35 rejections). Resolved config independently hashed `419b2603ab45a0d318482925a39a4ad6071b10e30bb8c33d7991a57612271aa3`. GCC 13.3.0 Ubuntu 13.3.0-6ubuntu2~24.04.2. Build log shows LD vmlinux.o, MODPOST vmlinux.symvers, LD vmlinux.unstripped, OBJCOPY vmlinux and successful make exit. Link checker reports:
+
+| Region (offset from _text) | Range | Bytes |
+| --- | --- | --- |
+| Template | 0x18e8000–0x1902726 | 108326 |
+| Scratch | 0x1903000–0x1943000 | 262144 |
+| Output | 0x231f000–0x235f000 | 262144 |
+| Image footprint | 0–0x2410000 | 37814272 |
+| Early stack capacity | | 4096 |
+
+Link checker PASS for backing, pointer order and AArch64 symbol resolution. Exact failure in native_stack.py line 59: `ValueError: unexpected call __pi_be64 -> __memcpy`. The checker allowlists memcpy but not its internal symbol __memcpy. This is a checker rejection, not a measured stack overflow; no stack subtotal was emitted. Workflow stopped before saving stack .su records, System.map, binary hash or kernel.release. Neither actual stack bound nor exact resolved release can be certified; do not infer release from commit/config. vmlinux bytes not retained; link results are CI records, not independent binary verification. No rerun or code fix authorized. Coordinator must decide recovery/correction of missing evidence; existing ABI unchanged, /sys/firmware/oneli_fdt_status exactly v1 <decimal status> <decimal valid> newline. No change to Userspace assignment.
+
+Both matching stock files now owner-confirmed in ~/oneli. Existing checker and DT parser reused unchanged. Standalone bundle workflow builds only pinned x86_64 static fdtoverlay and bundles pinned AOSP unpacker, checker and parser, verifies embedded bytes and tests missing-file/hash rejection plus small tool-only overlay smoke test. No proprietary data in CI. Bundle validation pending; sanitized composed report still outstanding. Relevant memory semantics (mem_dump_region, flags and dynamic constraints, gunyah-label and RMTFS) cannot be resolved without owner report; final bootloader values remain separate. No trial recommendation.
+
 ## BOOT Round 39 · native firmware-input adapter · 2026-12-13
 
 **Native implementation and focused ARM64 validation PASS; full link gate pending; handset trial HOLD.** Assignment [8f5099b9](https://github.com/Drzet/razr2022_nuc/blob/8f5099b94aaf6b9821e492cba406d7a8e006b4f6/docs/NEXT_TASKS.md). Kernel child [c9bccca263d203cc9679b87164b49748d2abd30a](https://github.com/Drzet/linux/commit/c9bccca263d203cc9679b87164b49748d2abd30a) on razr/oneli-fdt-adapter-native, from preserved Round 37 58b422e2. Reuse R36 transaction / independent parser, R37 PI placement/selector and R38 source-seed retirement and privileged pointer evidence. No repeated virt experiment. Producer 8358090d and working v4/stock vendor_boot unchanged.
