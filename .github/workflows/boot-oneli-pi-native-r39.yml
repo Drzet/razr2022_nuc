@@ -81,7 +81,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler dwarves
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler
+          # R41 used no pahole; keep its resolved tool-dependent configuration.
+          if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
+          if command -v pahole >/dev/null; then echo 'unexpected pahole tool' >&2; exit 1; fi
           dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev > evidence/packages.txt
           aarch64-linux-gnu-gcc --version > evidence/compiler.txt
           git -C kernel rev-parse HEAD | tee evidence/kernel-sha.txt
