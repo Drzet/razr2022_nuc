@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <assert.h>
 #include <stdio.h>
+#ifndef ROUND36_ADAPTER_H
 #include "adapter.h"
+#endif
 
 enum { CAP=112*1024, SMALL=16384 };
 static _Alignas(8) u8 board[CAP], fw[SMALL], out[CAP+16], work[CAP+16];

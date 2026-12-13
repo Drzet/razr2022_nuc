@@ -1,5 +1,59 @@
 # BOOT handoff: seventh-round console-summary v2 one-time host refresh
 
+## BOOT Round 37 · ARM64 PI adapter integration · 2026-12-13
+
+**PASS for the isolated synthetic compile, link and selector proof. Production integration remains gated.** Kernel branch `razr/oneli-fdt-adapter-pi` at [58b422e28cb2d8e95ea11ab3a65ac751d00794d2](https://github.com/Drzet/linux/commit/58b422e28cb2d8e95ea11ab3a65ac751d00794d2), direct parent 8358090d0078139dcb5ac47d66a441232abd3822. Project parent c2935c9bb921ab65aee9f6caa6f9e6b961b81ce6. Assignment, rules, workflow and status pinned to [26a95e3](https://github.com/Drzet/razr2022_nuc/blob/26a95e3cce8089b772f7149e9339270e23b16b69/docs/NEXT_TASKS.md). Reused the Round 36 transaction and independent oracle, Round 21 boot analysis, producer 16613391660 and the six-tree export. The only selectable grammar is the bounded synthetic fixture. The opt-in Kconfig switch defaults off. [Kernel changes](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/pi/oneli-fdt-test.h)
+
+### Compilation and linked evidence
+
+GCC 14.2.0-19, GNU binutils 2.44, Python 3.12.16 and QEMU 10.0.13. Compiled with the actual ARM64 Kbuild PI rules. Added in-tree `fdt_rw`, `fdt_addresses` and `fdt_wip` PI objects. The first link identified `fdt_node_end_offset_` from the last dependency. The completed link resolved it. Each prefixed object passed relacheck. The adapter has init text and read-only constants with PC-relative access. The early call closure uses the PI-prefixed libfdt routines and existing ARM64 string assembly, with neither heap nor instrumentation imports. `nm -u vmlinux` was empty. Option-off focused build omitted the adapter/template objects and selector call. [PI build rules](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/pi/Makefile)
+
+The producer configuration was the input to olddefconfig. The only manual change was `ARM64_ONELI_FDT_TEST=y`. The host toolchain resolved assembler/linker/GCC version and alignment symbols, inline memset support, OpenSSL ML-DSA and RELR capability, plus unavailable Pahole and Rust version/capability symbols. RELR was enabled in the resolved GCC 14/binutils 2.44 configuration. Tests therefore apply to the reported toolchain and config digest. The rebuilt DTB and linked template both match producer SHA-256 a5521a4923e67abc0fd22f4b1b1b622b3cb198590102976dc5a15fcd76103af2, retaining the native topology and disabled storage.
+
+| Region | Linked offset from _text | Size | Backing |
+|---|---|---:|---|
+| Template | 0x1908000–0x1922726 | 108326 | Init read-only section, 8-byte aligned |
+| Scratch | 0x1923000–0x193f000 | 114688 | Init NOBITS, page aligned |
+| Output | 0x1e2f000–0x1e4b000 | 114688 | Permanent writable PROGBITS, page aligned |
+| Complete reserved footprint | 0–0x1f00000 | 32505856 | _text through _end |
+
+The initial ID map covers `__initdata_begin.._end` as writable. Scratch is after the initial ID-map tables, and both buffers precede `__bss_start`. The post-clear transaction stages and scrubs scratch before returning. Output sits after `__init_end` and is in the image reservation made by arm64_memblock_init. Firmware memory and chosen properties are selected only after verifying the complete image and original FDT pages fit within usable memory and are disjoint from each other, initrd, all exclusions and the pool window. Host and QEMU placements are synthetic. [Linker layout](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/vmlinux.lds.S) · [Initial ID map](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/pi/map_range.c#L91)
+
+`map_fdt` supplies the exact capped mapped end. The adapter requires an aligned, readable 983-byte fixture extent within that interval before inspecting the blob and checks its canonical packed layout. The selected physical address is in x0 after the PI call and is copied into x21. Disassembly verifies the selector runs before the first chosen lookup, feature overrides, KASLR and LPA2 remap. It also checks that the x21 store addresses the actual `__fdt_pointer` symbol. LPA2 remaps the image and drops the external FDT ID map after the early consumers. The saved physical address survives relocation and the standard later fixmap maps that backing read-write for the early scans, then read-only. Link evidence establishes addresses and call order. QEMU user mode exercises the exact PI adapter/libfdt objects with synthetic ELF mappings. Full MMU transitions and later fixmap execution remain open. [PI entry](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/pi/map_kernel.c#L241) · [ARM64 handoff](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/head.S#L507) · [Later FDT mapping](https://github.com/Drzet/linux/blob/58b422e28cb2d8e95ea11ab3a65ac751d00794d2/arch/arm64/kernel/setup.c#L170)
+
+GCC `-fstack-usage` produced static frames of 144 bytes for early_map_kernel, 176 for the selector and 1744 for staging. The direct-branch walk through the adapter and libfdt gives a conservative subtotal of 2560 bytes including the early caller, counting tail calls as nested and limiting path lookups to the prototype's absolute paths. PI assembly leaves and inlined load helpers have zero stack frames. The linked early stack is 4096 bytes. No recursive alias lookup is used by this grammar. This is a build-specific static budget.
+
+### Regression and reproducibility
+
+Run the following from the project root with the checked-out matching kernel, dtc v1.7.2 at 2d10aa2afe35527728db30b35ec491ecb6959e5c, producer ZIP and retained metadata. Use absolute paths for BUILD, OFF and STACK and a toolchain exporting `ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-`. Tested with `LC_ALL=C TZ=UTC KBUILD_BUILD_TIMESTAMP='Sun Dec 13 00:00:00 UTC 2026' KBUILD_BUILD_USER=codex KBUILD_BUILD_HOST=round37`.
+
+```bash
+python3 -B tests/boot-single/run.py "$DTC" "$PRODUCER" "$STOCK"
+python3 -B tests/boot-single/run.py "$DTC" "$PRODUCER" "$STOCK" --sanitize
+unzip -p "$PRODUCER" release/kernel.config > "$BUILD/.config"
+"$KERNEL/scripts/config" --file "$BUILD/.config" -e ARM64_ONELI_FDT_TEST
+make -C "$KERNEL" O="$BUILD" olddefconfig
+make -C "$KERNEL" O="$BUILD" -j9 arch/arm64/kernel/pi/ arch/arm64/kernel/head.o
+make -C "$KERNEL" O="$BUILD" -j9 vmlinux
+python3 -B tests/boot-single/pi_link.py "$BUILD/vmlinux"
+python3 -B tests/boot-single/pi_run.py "$KERNEL" "$DTC" "$PRODUCER" "$STOCK"
+python3 -B tests/boot-single/pi_run.py "$KERNEL" "$DTC" "$PRODUCER" "$STOCK" --sanitize
+python3 -B tests/boot-single/pi_run.py "$KERNEL" "$DTC" "$PRODUCER" "$STOCK" --qemu "$BUILD"
+unzip -p "$PRODUCER" release/kernel.config > "$OFF/.config"
+make -C "$KERNEL" O="$OFF" -j9 olddefconfig arch/arm64/kernel/pi/ arch/arm64/kernel/head.o
+cp "$BUILD/.config" "$STACK/.config"
+make -C "$KERNEL" O="$STACK" -j9 KCFLAGS=-fstack-usage arch/arm64/kernel/pi/ arch/arm64/lib/
+```
+
+- Original normal and ASan/UBSan runs each passed two publications and 40 negative cases. Stdout SHA-256 `255ed7ae46ab0ee9601b09f3e9cfe8027b07102039314a9d6c1ee07d97c23f87`.
+- Port normal and ASan/UBSan runs matched those cases and added nine selector fallbacks and one successful selection retained through scratch reuse. Stdout SHA-256 `24b55052515005a4529cd2e52dd33955ab842fb606199021da4c03f6998fd8c3`. Both sanitizer runs used leak detection disabled for the traced environment. The two post-consumption DTBs reproduce Round 36's output hashes. Failure guards and output tails stayed intact.
+- QEMU AArch64 user mode passed two actual selector fallbacks and a publication on the Kbuild objects. It also read the selected bootargs and wrote the seed field. Stdout SHA-256 `9b15f84caeb18f130250d80c81a003eb1fa0f8dc0d225856092cb10f013c7884`. No privileged ARM64 or phone execution.
+- Linked checker stdout SHA-256 `ede55e4ecaa4f4694b69554dc654872025eceabb379de40ed4225621b95e6ae4`. Commit build `vmlinux` SHA-256 `93607ac8b12eb4628bed5475a31536e8c84789e013c0584bc531f36d20e02aaf`, System.map `418ee3c8ec10adef721f64a42b26ca25dbb731f682e41c06b072e6241fa43dcf`, resolved config `5c62b1dd2440b3b978b1a95772b2eb2c02e552466261f6429e871c0c823bf25f`. Final kernel release `7.3.0-rc6-g58b422e28cb2`.
+
+### Gates for the next decision
+
+The source must supply a trustworthy readable extent and ownership for the final firmware FDT. A PI page-table mapping bounds virtual access, while the loader remains responsible for actual physical backing. Real bank limits, load addresses, reservations and allocator interactions require verification from matching inputs. The synthetic exclusion mirror deliberately covers the header-before-dynamic gap and accepts only its narrow schema. A runtime grammar needs explicit handling of real vendor reservations, references and entropy ownership. A successful adaptation wipes scratch and the early seed consumer clears the selected field. The caller still owns the original readable FDT and its seed, requiring a retirement policy before real use. The next verification boundary is a privileged pre-consumer and fixmap handoff test, with actual reservations and entropy lifecycle checked before selection of a device trial.
+
 ## BOOT Round 36 — single-tree adapter host proof (2026-12-13)
 
 **PASS within the synthetic interface. Hold kernel integration.** Two successful handoffs shared one writable result between early and late readers. All 40 invalid cases failed before publication. No conversion of stock peripherals, GCC consumers or board topology. No target build, CI, packaging, firmware fetch or device operations. Preserve temporary v4, installed vendor_boot and Test 8.
