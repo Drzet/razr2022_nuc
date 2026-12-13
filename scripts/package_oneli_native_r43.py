@@ -64,6 +64,7 @@ class Native:
         self.check_kernel(kernel)
         self.check_init(init)
         self.tool_sha=v.sha(Path(__file__).read_bytes())
+        self.tool_name=Path(__file__).name
     @staticmethod
     def check_kernel(kernel):
         require(len(kernel)==37091840 and v.sha(kernel)==IMAGE,"wrong accepted native Image digest or length")
@@ -95,7 +96,7 @@ def extract_accepted(kpath,upath,out):
     with check_archive(kpath,KZIP,47) as k,check_archive(upath,UZIP,28) as u:
         km=manifest(k,"release/SHA256SUMS","release/",9)
         manifest(u,"SHA256SUMS","",7)
-        manifest(u,"source-sha256.txt","",6)
+        manifest(u,"source-sha256.txt","source/",6)
         release=(RELEASE+"\n").encode()
         require(k.read("release/source-identity.txt")==SOURCE_ID and
                 k.read("evidence/kernel-sha.txt")== (KERNEL_SHA+"\n").encode() and

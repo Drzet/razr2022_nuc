@@ -195,7 +195,7 @@ def process(args, *, native=None):
         manifest["template_image_sha256"] = IMAGE
         manifest["private_unsigned"] = True
         manifest["runtime_validated"] = False
-        manifest["tools"]["scripts"][Path(native.__class__.__module__.replace(".", "/")).name + ".py"] = native.tool_sha
+        manifest["tools"]["scripts"][native.tool_name] = native.tool_sha
     if args.command == "pack":
         args.out.mkdir(mode=0o700, exist_ok=False)
         with (args.out / OUTPUT).open("xb") as f:
