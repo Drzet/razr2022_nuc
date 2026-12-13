@@ -1,0 +1,48 @@
+name: Userspace Round 49 pinned producer consumer
+on:
+  push:
+    branches: [razr/userspace]
+    paths:
+      - 'tests/userspace/round49*'
+      - '.github/workflows/userspace-round49.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-round49-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Checkout only the immutable producer summary
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: e9a7ffd3b1218411c50aba01c00b3a393a56c25c
+          path: producer
+          sparse-checkout: tests/boot-single/round49-summary.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify producer and run focused host consumer checks
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C producer rev-parse HEAD)" = e9a7ffd3b1218411c50aba01c00b3a393a56c25c
+          printf '%s\n' "$GITHUB_SHA" > evidence/tested-sha.txt
+          git -C producer rev-parse HEAD > evidence/producer-sha.txt
+          echo '2a0ba9558018ec4ca96f73e8780b095c271d95b109a433bba7030c11f2ba0767  producer/tests/boot-single/round49-summary.json' | sha256sum -c -
+          python3 --version > evidence/python.txt
+          sha256sum tests/userspace/round49*.py tests/userspace/round48_model.py producer/tests/boot-single/round49-summary.json > evidence/source-sha256.txt
+          python3 tests/userspace/round49_test.py --summary producer/tests/boot-single/round49-summary.json 2>&1 | tee evidence/tests.log
+      - name: Upload host evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: userspace-round49-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 90
