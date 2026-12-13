@@ -19,8 +19,11 @@ BANKS = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("vmlinux", type=Path)
+    parser.add_argument("--template", type=Path, help="isolated emulator template; default retains native identity")
     args = parser.parse_args()
     cross = os.environ.get("CROSS_COMPILE", "aarch64-linux-gnu-")
+    template_data = args.template.read_bytes() if args.template else None
+    template_hash = hashlib.sha256(template_data).hexdigest() if template_data is not None else DTB
 
     def tool(name, *options):
         return sp.check_output([cross + name, *options, args.vmlinux], text=True)
@@ -37,6 +40,8 @@ def main():
     image = symbols["_text"]
     intervals = {}
     for section, (name, amount, kind, perms, alignment) in BANKS.items():
+        if name == "template" and template_data is not None:
+            amount = len(template_data)
         typ, address, offset, size, flags, align = sections[section]
         stop = address + size
         symbol = "__pi_oneli_fdt_" + name
@@ -48,7 +53,7 @@ def main():
             with args.vmlinux.open("rb") as elf:
                 elf.seek(offset)
                 data = elf.read(size)
-            check(hashlib.sha256(data).hexdigest() == DTB if name == "template"
+            check(hashlib.sha256(data).hexdigest() == template_hash if name == "template"
                   else data == bytes(size), "section contents")
         print(f"{name} [{address-image:#x}, {stop-image:#x}) {typ} {flags}")
     template, scratch, output = (intervals[key] for key in ("template", "scratch", "output"))
