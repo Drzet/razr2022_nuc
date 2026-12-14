@@ -1,0 +1,106 @@
+name: CHOSEN first-failure host design
+on:
+  push:
+    branches: [razr/boot-chosen-evidence]
+    paths:
+      - '.github/workflows/boot-chosen-evidence.yml'
+      - 'tests/boot-single/chosen_instrument.py'
+      - 'tests/boot-single/chosen_sites.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-chosen-evidence-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Syntax and evidence
+        run: |
+          set -euo pipefail
+          mkdir -p work evidence
+          python3 -m py_compile tests/boot-single/chosen_sites.py tests/boot-single/chosen_instrument.py
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          gcc --version > evidence/compiler.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: f7de4e49f6918286f511c3d980f74737b8cc349c
+          path: kernel
+          sparse-checkout: |
+            arch/arm64/kernel/pi
+            scripts/dtc/libfdt
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          path: retained
+          sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          path: composed
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Exact retained inputs (no build, firmware or private files)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C kernel rev-parse HEAD)" = f7de4e49f6918286f511c3d980f74737b8cc349c
+          test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          test "$(git hash-object kernel/arch/arm64/kernel/pi/oneli-fdt-test.h)" = 9e656166ed32f4e7c2cab49afcaf6dd7f016c90e
+          test "$(git hash-object tests/boot-single/native_probe.c)" = e71358cfa755049b25c443bbaf9133ad55262a16
+          test "$(git hash-object tests/boot-single/native_run.py)" = 048517a7f5e67acf975b85a72625c8f18874c2a7
+          test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16805312634/zip' -o work/retained.zip
+          echo '105c76155d0220c5beb76bf00110dec07ca91a205fcdebf29312a8930f35d2f5  work/retained.zip' | sha256sum -c -
+          unzip -p work/retained.zip release/sm8475-motorola-oneli.dtb > work/template.dtb
+          echo '4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065  work/template.dtb' | sha256sum -c -
+          rm work/retained.zip
+          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+          git -C dtc rev-parse HEAD > evidence/dtc-sha.txt
+          sha256sum tests/boot-single/chosen_sites.py tests/boot-single/chosen_instrument.py tests/boot-single/native_probe.c tests/boot-single/native_run.py kernel/arch/arm64/kernel/pi/oneli-fdt-test.h work/template.dtb > evidence/input-hashes.txt
+      - name: Exact candidate original and instrumented host controls
+        run: |
+          set -euo pipefail
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          mkdir work/instrumented
+          cp kernel/arch/arm64/kernel/pi/oneli-fdt-status.h work/instrumented/
+          python3 tests/boot-single/chosen_instrument.py kernel/arch/arm64/kernel/pi/oneli-fdt-test.h work/instrumented/oneli-fdt-test.h tests/boot-single/native_probe.c work/instrumented/probe.c
+          sha256sum work/instrumented/* > evidence/instrumented-hashes.txt
+          for mode in normal sanitize; do
+            flags=()
+            if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/original
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I work/instrumented work/instrumented/probe.c "${src[@]}" -o work/probe
+            python3 tests/boot-single/chosen_sites.py kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/template.dtb work/original work/probe 2>&1 | tee "evidence/$mode.log"
+          done
+          cmp evidence/normal.log evidence/sanitize.log
+          sha256sum evidence/normal.log evidence/sanitize.log > evidence/log-hashes.txt
+      - name: Preserve only text evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chosen-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
