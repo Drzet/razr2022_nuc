@@ -1,0 +1,38 @@
+[
+  {
+    "case": "identity-fallback",
+    "status": 4,
+    "valid": 1,
+    "reason": 0,
+    "guest_rc": 0,
+    "serial_sha256": "693051d56dbd16f1c35e3ae90c2b52878b898d97bc862d8433cc52eabc196300",
+    "evidence_run": 49291262786,
+    "reused_without_boot": true
+  },
+  {
+    "case": "ddr-keys-fallback",
+    "status": 9,
+    "valid": 1,
+    "reason": 3,
+    "guest_rc": 0,
+    "entry": "0x40200000",
+    "source": "0x48200000",
+    "loader_sha256": "4809bf66be33fd98404bb11139612c2e2e1d0f453e74d94e74cd8cbafb8c9614",
+    "input_sha256": "d33b04cb35814c144814ebedb3c54ccf7faf50ceebc076cda3bd00f282fca1ee",
+    "serial_sha256": "e3ac5a497516f425fcb85224d7877db4f4180ba75bf766ad5e1ea01ec9ef894a",
+    "exact_x0_readback": true
+  },
+  {
+    "case": "mem-offline-fallback",
+    "status": 9,
+    "valid": 1,
+    "reason": 4,
+    "guest_rc": 0,
+    "entry": "0x40200000",
+    "source": "0x48200000",
+    "loader_sha256": "4809bf66be33fd98404bb11139612c2e2e1d0f453e74d94e74cd8cbafb8c9614",
+    "input_sha256": "1f29d6cce556d2bbf791133b6a3318c2bc2d56aeb8add4914de1fc9f52b79c36",
+    "serial_sha256": "9189184e856851f375e761ec0449d29a3965e08b3d002a5faba2b1e226d67bc2",
+    "exact_x0_readback": true
+  }
+]
