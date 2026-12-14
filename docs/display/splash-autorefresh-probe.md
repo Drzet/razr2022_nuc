@@ -55,10 +55,10 @@ Reproduce: apply the patch to 991ea663; `make ARCH=arm64 allnoconfig`; enable `A
 
 1. Coordinator decides whether to fold it into the N1 build. This touches the adapter configuration boundary.
 2. Boot applies the patch on an N1-based branch, enables the option and adds `oneli_splash_probe=1` to the boot image command line.
-3. One category 2 boot (`fastboot boot`, stock `vendor_boot`, nothing flashed), with the owner present and filming the screen.
+3. One category 2 boot (`fastboot boot`, stock `vendor_boot`, nothing flashed), with the owner present. Boot with the phone **open**: watch the inner screen, then check the cover screen, and film both. The stock map has one 43 MiB `splash_region` and no separate cover-screen buffer, so the probe changes whichever screen is refreshed from it. On the cover screen the bands may show as one colour; any change from the logo counts.
 
 **Bands appear:** autorefresh is active; pursue the simplefb earlycon with real format and stride. **No change:** park simplefb; the display needs a native panel driver. **Code ≠ 1:** the live tree differs from the stock report; the code says how.
 
 [INFERRED] If N1 selects the native tree and its splash exclusion is merged or renamed, the reg match fails safely with code 2.
 
-Free prerequisite: during Tests 5–9, did the screen stay lit while PID 1 waited? A dark screen at handoff means the bet is lost before it starts.
+Free prerequisite: during Tests 5–9, did a screen stay lit while PID 1 waited? The owner recalls dark screens, but some tests ran with the phone folded, which normally turns the inner panel off. So that evidence is inconclusive; note both screens, folded state included, on every future boot test.
