@@ -58,6 +58,12 @@ Boot6 delivered the [synthetic method test and protocol](https://github.com/Drze
 
 The historical wrapper is bound to the earlier R43 producer and consumer. The [next offline assignment](NEXT_TASKS.md) adds and tests a narrow immutable N1 identity binding without modifying the shared builder or historical pins. No actual handset image assembly or device operation is authorized.
 
+## N1 packaging identity binding · Accepted for synthetic scope
+
+Verified [Boot6's immutable wrapper and handoff](https://github.com/Drzet/razr2022_nuc/blob/6bc50990b5804f735cb4bba60331dfd58d206b86/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). I independently replayed both pinned suites on the ARM64 coordinator host. All 26 identity and 20 method rejection checks passed, with log hashes matching the originals. Shared builder and historical R43 pins were unchanged.
+
+The next decision is whether to assemble and independently unpack one private offline N1 candidate. Actual positive input verification and packing have not run. The retained [GitHub producer artifact](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024/artifacts/16752336016) is accessible through GitHub but is not verified as a local file on the coordinator host. Device use, calibration payloads and deployment remain on hold.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
