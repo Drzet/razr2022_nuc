@@ -37,7 +37,8 @@ jobs:
           test "$(jq '[.artifacts[]|select(.name=="oneli-loader-fixup-49376733639-1" and .expired==false)]|length' evidence/artifact.json)" = 1
           id="$(jq -r '.artifacts[]|select(.name=="oneli-loader-fixup-49376733639-1")|.id' evidence/artifact.json)"
           digest="$(jq -r '.artifacts[]|select(.name=="oneli-loader-fixup-49376733639-1")|.digest|sub("^sha256:";"")' evidence/artifact.json)"
-          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          test "$id" = 16805312634
+          test "$digest" = 105c76155d0220c5beb76bf00110dec07ca91a205fcdebf29312a8930f35d2f5
           gh api "repos/Drzet/razr2022_nuc/actions/artifacts/$id/zip" > work/candidate.zip
           printf '%s  work/candidate.zip\n' "$digest" | sha256sum -c
           unzip -tq work/candidate.zip
@@ -94,7 +95,7 @@ jobs:
           test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
           gh api repos/Drzet/razr2022_nuc/actions/artifacts/16652458123/zip > work/r41.zip
           echo 'a4231e635c71232791d3898369442ffb40e17b35aef7beb5f809d9ee183ec279  work/r41.zip' | sha256sum -c -
-          mkdir -p work/baseline
+          mkdir -p work/baseline work/host-bin
           for f in oneli-fdt-test.h oneli-fdt-status.h; do
             git -C kernel show "991ea663ec98b8660f43aa2fa790b635dd4b6d2d:arch/arm64/kernel/pi/$f" > "work/baseline/$f"
           done
@@ -109,12 +110,12 @@ jobs:
             if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
             for pair in "work/baseline baseline" "kernel/arch/arm64/kernel/pi candidate"; do
               read -r include name <<< "$pair"
-              gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I "$include" tests/boot-single/native_probe.c "${src[@]}" -o "work/$name"
-              python3 tests/boot-single/native_run.py kernel work/r41.zip "$stock" "work/$name" evidence "$report" --candidate-dtb "$template" | tee "evidence/$name-$mode.log"
-              gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I "$include" tests/boot-single/native_probe.c "${src[@]}" -o "work/$name-reason"
+              gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I "$include" tests/boot-single/native_probe.c "${src[@]}" -o "work/host-bin/$name"
+              python3 tests/boot-single/native_run.py kernel work/r41.zip "$stock" "work/host-bin/$name" evidence "$report" --candidate-dtb "$template" | tee "evidence/$name-$mode.log"
+              gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I "$include" tests/boot-single/native_probe.c "${src[@]}" -o "work/host-bin/$name-reason"
             done
             cmp "evidence/baseline-$mode.log" "evidence/candidate-$mode.log"
-            python3 tests/boot-single/loader_candidate_extra.py kernel "$stock" "$report" "$template" work/baseline-reason work/candidate-reason | tee "evidence/duplicate-$mode.log"
+            python3 tests/boot-single/loader_candidate_extra.py kernel "$stock" "$report" "$template" work/host-bin/baseline-reason work/host-bin/candidate-reason | tee "evidence/duplicate-$mode.log"
           done
           cmp evidence/candidate-normal.log evidence/candidate-sanitize.log
           cmp evidence/duplicate-normal.log evidence/duplicate-sanitize.log
