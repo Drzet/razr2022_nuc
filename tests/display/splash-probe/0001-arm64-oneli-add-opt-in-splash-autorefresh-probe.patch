@@ -1,0 +1,258 @@
+From 3e0412c5dd307ee2543ae37a8da669b30b29e747 Mon Sep 17 00:00:00 2001
+From: Claude <claude@example.invalid>
+Date: Mon, 14 Dec 2026 14:45:00 +0000
+Subject: [PATCH] arm64: oneli: add opt-in splash autorefresh probe
+
+Test-only probe answering whether the Motorola bootloader leaves the
+command-mode panel in autorefresh after handoff. With
+CONFIG_ARM64_ONELI_SPLASH_PROBE=y and oneli_splash_probe=1, fill the
+stock splash reservation [0xb8000000, +0x2b00000) with 1 MiB black and
+white bands and clean it to PoC. Visible bands mean the display
+controller still scans the buffer, so a simplefb early console is viable.
+
+Writes only if exactly one available, driver-less /reserved-memory child
+has that reg, memblock reserves the whole range, every page is linearly
+mapped, and the range misses the kernel image and initrd. Otherwise
+nothing is written. Result: /sys/firmware/oneli_splash_probe and the
+kernel log, stable v1 codes 0-7. Default off; depends on
+ARM64_ONELI_FDT_TEST.
+---
+ arch/arm64/Kconfig                     |  11 ++
+ arch/arm64/kernel/Makefile             |   1 +
+ arch/arm64/kernel/oneli-splash-probe.c | 190 +++++++++++++++++++++++++
+ 3 files changed, 202 insertions(+)
+ create mode 100644 arch/arm64/kernel/oneli-splash-probe.c
+
+diff --git a/arch/arm64/Kconfig b/arch/arm64/Kconfig
+index fa89c4cd6..49e365368 100644
+--- a/arch/arm64/Kconfig
++++ b/arch/arm64/Kconfig
+@@ -1539,6 +1539,17 @@ config ARM64_ONELI_FDT_TEST
+ 	  unsupported inputs without publishing a partial tree. Exposes
+ 	  a nonsecret status under /sys/firmware. Default off.
+ 
++config ARM64_ONELI_SPLASH_PROBE
++	bool "Oneli splash autorefresh probe (experimental, test only)"
++	depends on ARM64_ONELI_FDT_TEST && ARCH_KEEP_MEMBLOCK
++	help
++	  Test whether the display controller keeps scanning the stock
++	  splash buffer after bootloader handoff. Inactive unless the
++	  kernel command line also has oneli_splash_probe=1. Then fills
++	  only the validated stock splash reservation with black and
++	  white bands and reports the outcome under /sys/firmware.
++	  Default off.
++
+ 
+ choice
+ 	prompt "Virtual address space size"
+diff --git a/arch/arm64/kernel/Makefile b/arch/arm64/kernel/Makefile
+index ea6633943..f389647e3 100644
+--- a/arch/arm64/kernel/Makefile
++++ b/arch/arm64/kernel/Makefile
+@@ -62,6 +62,7 @@ obj-$(CONFIG_PARAVIRT)			+= paravirt.o
+ obj-$(CONFIG_RANDOMIZE_BASE)		+= kaslr.o
+ obj-$(CONFIG_HIBERNATION)		+= hibernate.o hibernate-asm.o
+ obj-$(CONFIG_ELF_CORE)			+= elfcore.o
++obj-$(CONFIG_ARM64_ONELI_SPLASH_PROBE)	+= oneli-splash-probe.o
+ obj-$(CONFIG_KEXEC_CORE)		+= machine_kexec.o relocate_kernel.o	\
+ 					   cpu-reset.o
+ obj-$(CONFIG_KEXEC_FILE)		+= machine_kexec_file.o kexec_image.o
+diff --git a/arch/arm64/kernel/oneli-splash-probe.c b/arch/arm64/kernel/oneli-splash-probe.c
+new file mode 100644
+index 000000000..1557da979
+--- /dev/null
++++ b/arch/arm64/kernel/oneli-splash-probe.c
+@@ -0,0 +1,190 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Oneli splash autorefresh probe (experimental, test only).
++ *
++ * Question answered: after the Motorola bootloader hands over, does the
++ * display controller keep re-reading the splash buffer (command-mode panel
++ * left in autorefresh)? If so, a simplefb early console can work.
++ *
++ * With CONFIG_ARM64_ONELI_SPLASH_PROBE=y *and* "oneli_splash_probe=1" on the
++ * command line, fill the stock splash reservation with 1 MiB black/white
++ * bands and clean it to the point of coherency. Visible bands mean
++ * autorefresh is active. No geometry, format, stride or panel knowledge is
++ * needed: every byte of the region changes.
++ *
++ * Writes happen only if the live tree and memblock agree that exactly the
++ * stock range [0xb8000000, +0x2b00000) is a reserved, linearly mapped,
++ * driver-less region. Otherwise nothing is written and the reason is
++ * reported under /sys/firmware/oneli_splash_probe and in the kernel log.
++ */
++#define pr_fmt(fmt) "oneli-splash-probe: " fmt
++
++#include <linux/cache.h>
++#include <linux/init.h>
++#include <linux/initrd.h>
++#include <linux/kobject.h>
++#include <linux/memblock.h>
++#include <linux/of.h>
++#include <linux/sizes.h>
++#include <linux/string.h>
++#include <linux/sysfs.h>
++#include <asm/cacheflush.h>
++#include <asm/memory.h>
++#include <asm/sections.h>
++
++#define SPLASH_BASE	0xb8000000ULL
++#define SPLASH_SIZE	0x2b00000ULL
++#define BAND		SZ_1M
++
++/* Stable v1 result codes. Append only. */
++enum oneli_splash_result {
++	SPLASH_DISABLED = 0,
++	SPLASH_WRITTEN = 1,
++	SPLASH_NO_NODE = 2,
++	SPLASH_DUPLICATE = 3,
++	SPLASH_BAD_PROPERTIES = 4,
++	SPLASH_NOT_RESERVED = 5,
++	SPLASH_NOT_MAPPED = 6,
++	SPLASH_OVERLAP = 7,
++};
++
++static bool probe_enabled __initdata;
++static enum oneli_splash_result result __ro_after_init = SPLASH_DISABLED;
++
++static int __init oneli_splash_probe_param(char *arg)
++{
++	return kstrtobool(arg, &probe_enabled);
++}
++early_param("oneli_splash_probe", oneli_splash_probe_param);
++
++static bool __init ranges_overlap(u64 a, u64 a_end, u64 b, u64 b_end)
++{
++	return a < b_end && b < a_end;
++}
++
++/*
++ * Exactly one available, driver-less /reserved-memory child with this reg.
++ * Returns SPLASH_WRITTEN when this check passes (the write is still pending).
++ */
++static enum oneli_splash_result __init find_node(void)
++{
++	struct device_node *rm, *child;
++	unsigned int matches = 0;
++	bool bad = false;
++	u32 ac, sc;
++
++	rm = of_find_node_by_path("/reserved-memory");
++	if (!rm)
++		return SPLASH_NO_NODE;
++	if (of_property_read_u32(rm, "#address-cells", &ac) ||
++	    of_property_read_u32(rm, "#size-cells", &sc) || ac != 2 || sc != 2) {
++		of_node_put(rm);
++		return SPLASH_BAD_PROPERTIES;
++	}
++	for_each_available_child_of_node(rm, child) {
++		const __be32 *reg;
++		int len;
++
++		reg = of_get_property(child, "reg", &len);
++		if (!reg || len != 16)
++			continue;
++		if (of_read_number(reg, 2) != SPLASH_BASE ||
++		    of_read_number(reg + 2, 2) != SPLASH_SIZE)
++			continue;
++		matches++;
++		if (of_property_present(child, "compatible") ||
++		    of_property_present(child, "no-map") ||
++		    of_property_present(child, "reusable"))
++			bad = true;
++	}
++	of_node_put(rm);
++	if (!matches)
++		return SPLASH_NO_NODE;
++	if (matches > 1)
++		return SPLASH_DUPLICATE;
++	return bad ? SPLASH_BAD_PROPERTIES : SPLASH_WRITTEN;
++}
++
++/* Full coverage by the union of memblock reservations, not intersection. */
++static bool __init fully_reserved(u64 base, u64 end)
++{
++	phys_addr_t start, stop;
++	u64 cursor = base;
++	u64 i;
++
++	for_each_reserved_mem_range(i, &start, &stop) {
++		if (stop <= cursor)
++			continue;
++		if (start > cursor)
++			return false;
++		cursor = stop;
++		if (cursor >= end)
++			return true;
++	}
++	return false;
++}
++
++static bool __init fully_mapped(u64 base, u64 end)
++{
++	u64 pa;
++
++	for (pa = base; pa < end; pa += PAGE_SIZE)
++		if (!memblock_is_map_memory(pa))
++			return false;
++	return true;
++}
++
++static enum oneli_splash_result __init check(void)
++{
++	u64 end = SPLASH_BASE + SPLASH_SIZE;
++	enum oneli_splash_result r = find_node();
++
++	if (r != SPLASH_WRITTEN)
++		return r;
++	if (!fully_reserved(SPLASH_BASE, end))
++		return SPLASH_NOT_RESERVED;
++	if (!fully_mapped(SPLASH_BASE, end))
++		return SPLASH_NOT_MAPPED;
++	if (ranges_overlap(SPLASH_BASE, end, __pa_symbol(_stext), __pa_symbol(_end)))
++		return SPLASH_OVERLAP;
++	if (phys_initrd_size &&
++	    ranges_overlap(SPLASH_BASE, end, phys_initrd_start,
++			   phys_initrd_start + phys_initrd_size))
++		return SPLASH_OVERLAP;
++	return SPLASH_WRITTEN;
++}
++
++static int __init oneli_splash_probe_run(void)
++{
++	unsigned long va, off;
++
++	if (!probe_enabled)
++		return 0;
++	result = check();
++	if (result != SPLASH_WRITTEN) {
++		pr_info("v1 %u skipped\n", result);
++		return 0;
++	}
++	va = (unsigned long)phys_to_virt(SPLASH_BASE);
++	for (off = 0; off < SPLASH_SIZE; off += BAND)
++		memset((void *)(va + off), (off / BAND) & 1 ? 0x00 : 0xff,
++		       min_t(unsigned long, BAND, SPLASH_SIZE - off));
++	dcache_clean_poc(va, va + SPLASH_SIZE);
++	pr_info("v1 %u bands written\n", result);
++	return 0;
++}
++core_initcall(oneli_splash_probe_run);
++
++static ssize_t oneli_splash_probe_show(struct kobject *kobj,
++				       struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "v1 %u\n", result);
++}
++
++static struct kobj_attribute oneli_splash_probe_attr = __ATTR_RO(oneli_splash_probe);
++
++static int __init oneli_splash_probe_sysfs(void)
++{
++	return sysfs_create_file(firmware_kobj, &oneli_splash_probe_attr.attr);
++}
++late_initcall(oneli_splash_probe_sysfs);
+-- 
+2.43.0
+
