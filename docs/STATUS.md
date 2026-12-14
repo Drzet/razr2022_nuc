@@ -34,6 +34,10 @@ Boot6's [storage and restart audit](https://github.com/Drzet/razr2022_nuc/blob/3
 
 Use ordinary restart and the historical stock Android A return for design. Actual N1 handset return remains unverified. Intentional direct Fastboot return is out of scope for this retained kernel. The [next offline assignment](NEXT_TASKS.md) develops and tests the handset-specific consumer without assembling a boot image. Packaging and hardware remain on hold.
 
+## N1 handset diagnostic consumer · Host checks pass, ARM64 verification open
+
+Userspace 4 committed [standalone source and tests](https://github.com/Drzet/razr2022_nuc/commit/4d91f0b53259e737e63c89cc44a09580c79a3c3e) and recorded the result in its [handoff](https://github.com/Drzet/razr2022_nuc/blob/cafc29d68ba8d551359330c432a1f5da545344da/docs/handoffs/2026-10-11-userspace-debian.md). Normal and sanitizer host checks passed. [CI 49308266439](https://github.com/Drzet/razr2022_nuc/actions/runs/49308266439) was cancelled during cross-compiler installation, so the static ARM64 compile, import and ELF checks did not run. Boot image packaging and handset operations remain on hold.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
