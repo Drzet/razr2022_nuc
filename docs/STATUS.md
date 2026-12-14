@@ -26,7 +26,13 @@ The temporary RAM feasibility review has since been accepted below.
 
 Boot6's [feasibility review and recovery matrix](https://github.com/Drzet/razr2022_nuc/blob/a555411ffca1f416e408030932ee01082c2f9ce0/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) is verified at a docs-only commit. Prior temporary v4 boots on stock A support a conditional offline path that retains stock vendor_boot and dtbo. The QEMU diagnostic executable is emulator-only. A handset-specific consumer, private payload verification, automatic storage-write review on both DT paths, restart endpoint, local recovery access and timing calibration remain open.
 
-Commissioned the [read-only storage and restart audit](NEXT_TASKS.md) before payload work. Hardware remains on hold. Historical Android return and manual slot recovery do not establish intentional N1 Fastboot return or forced recovery from a hang. The recovery bounds are proposals and require separate review and owner approval before any trial.
+The read-only storage and restart audit is accepted below. Hardware remains on hold. Historical Android return and manual slot recovery do not establish intentional N1 Fastboot return or forced recovery from a hang. The recovery bounds are proposals and require separate review and owner approval before any trial.
+
+## N1 retained-kernel audit · Accepted for static scope
+
+Boot6's [storage and restart audit](https://github.com/Drzet/razr2022_nuc/blob/36bcb5fe00f0399ccecce28d5396d6f2426cc043/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) reviewed the exact retained build, selected native DT and projected stock fallback. It found no established automatic partition write under the reviewed static conditions with modules withheld. Hibernation resume before PID 1, combined archive contents and effective boot arguments, live fallback MMC/EFI, and SCM state handling still require review. A userspace check cannot rule out a pre-init write.
+
+Use ordinary restart and the historical stock Android A return for design. Actual N1 handset return remains unverified. Intentional direct Fastboot return is out of scope for this retained kernel. The [next offline assignment](NEXT_TASKS.md) develops and tests the handset-specific consumer without assembling a boot image. Packaging and hardware remain on hold.
 
 ## Stock retention comparison · Inconclusive
 
