@@ -70,6 +70,12 @@ The coordinator retrieved retained [artifact 16752336016](https://github.com/Drz
 
 This accepts the artifact for offline format and identity only. No hardware use, image publication, calibration payload or device operation. Actual loader handoff, handset timing, ordinary Android A return and key recovery remain unverified.
 
+## Stock recovery readiness and proposed combined N2 review
+
+The coordinator rehashed the private N1 candidate and confirmed the saved size and hash. The retained recovery copies were previously matched to their pinned hashes. Debian ARM64 Fastboot and its missing library were staged privately and `fastboot --version` passed on the coordinator host, without contacting the handset. Stock A compatibility, current slot and update state, matching USB recovery detection, and the physical-key fallback remain unverified for this run.
+
+The [splash proposal](https://github.com/Drzet/razr2022_nuc/blob/b453e28bc66048574cd7be222afe502869aa4141/docs/display/splash-autorefresh-probe.md) reports seven emulator memory cases. Astra recommends evaluating a combined N2 that retains N1 reason/timing and adds an independent display-probe outcome. The [assigned review](NEXT_TASKS.md) is offline and read-only. Keep N1 unchanged. A dark display alone cannot determine whether the probe wrote, was skipped or failed to become visible. No kernel build or device work is authorized by this review.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
