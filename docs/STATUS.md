@@ -180,6 +180,10 @@ Fastboot departure to matching Android USB return took **401.938 s**, with maxim
 
 Next isolate status observability offline while preserving the verified kernel and all existing images. No further handset operation is authorized by this readout.
 
+## Loader-fixup status discrimination · Offline source accepted
+
+Accepted [Userspace 4’s status-profile handoff](https://github.com/Drzet/razr2022_nuc/blob/d540ac5bfc1b37588f41db82f2033cca0760a251/docs/handoffs/2026-10-11-userspace-debian.md). Independently confirmed [CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49404858448) succeeded and verified the retained text artifact digest. The separate profile keeps the same kernel, release and delay grid. It maps MEMORY to slot 7 and CHOSEN to slot 8, and distinguishes other supported rejection statuses. The earlier slot 14 observation used the legacy reason profile and retains its aggregate interpretation. Local Debian qualification, exact packaging identity and calibration applicability review precede any handset run.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
