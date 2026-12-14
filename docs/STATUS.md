@@ -122,6 +122,12 @@ The owner authorized one temporary RAM boot of the verified N1 diagnostic image 
 
 **[INFERRED]** The interval is 0.292 s below the unique calibrated normal center **141.762 s** for slot **4**. Under the accepted [N1 reason table](https://github.com/Drzet/razr2022_nuc/blob/c227e40a09ef622e883e70f7d503ed2e1fc8fc02/docs/boot/n1-diagnostic.md#frozen-proposed-producer-interface-subject-to-verified-delivery), that is consistent with status 9, first reason **R3**, extra keys in the DDR region. This is timing evidence. No live sysfs record or exact key/value was captured, no USB shell was demonstrated, and the result does not establish that loosening the predicate is safe. The next work is a focused offline source/evidence review.
 
+## N1 R3 evidence review · Accepted for offline evidence scope
+
+[Boot6's independent review](https://github.com/Drzet/razr2022_nuc/blob/8a26877d4f1249a468f89fcbd5b71a89ca19f51c/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) confirmed the unique slot 4 timing match. The exact R3 predicate rejects extra DDR-node properties before the adapter reaches usable RAM, chosen data or reservation validation. The pinned composed stock reference has an empty DDR node. The [pinned Motorola driver](https://github.com/MotorolaMobilityLLC/kernel-msm/blob/9511d6b2dc469e5bd836992e3bdd6d19ace112e0/drivers/soc/qcom/mem-offline.c#L1539-L1624) expects a bounded family of DDR topology records with 40-byte intended records for this cell width. [INFERRED] Loader-populated records are a source-backed candidate, but no live key or value was established.
+
+A scoped search of local retained captures did not find a usable runtime DDR observation. The next [decision](NEXT_TASKS.md) is whether to inspect only property metadata on stock Android A. The N1 image and DDR acceptance policy remain unchanged.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
