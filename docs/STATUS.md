@@ -95,6 +95,15 @@ Verified the [Userspace handoff](https://github.com/Drzet/razr2022_nuc/blob/b5b9
 
 The [next offline assignment](NEXT_TASKS.md) binds these exact controls to the verified private packer. No calibration image or handset run has taken place. The diagnostic image remains unchanged.
 
+## N1 private calibration images · Assembled and independently verified
+
+I reproduced all 45 binding rejection controls on the coordinator ARM64 host, matching the [Boot suite log](https://github.com/Drzet/razr2022_nuc/blob/d7eb27ac51adfda74eac7a166304c1fd1a31070f/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). The two accepted Debian control executables were recreated by exact digest and assembled separately with the same retained kernel and stock inputs. Separately invoked saved-file verification, AOSP unpacking and independent archive comparison passed for both. All 20 non-init records were unchanged. Distinct payloads and manifests remain private.
+
+- 41 s image, 37470208 bytes, SHA-256 `e71ef6825e9249734b16aac1a22b7e306f39690e2ae47e332230490227c3480e`.
+- 379 s image, 37470208 bytes, SHA-256 `e31512a9f4398681de8e388ec6baf6e3afb5e87a100ac919874ff00d544963ed`.
+
+The N1 diagnostic hash remained unchanged. No handset execution has occurred. Stock A rehearsed USB modes were identified on the coordinator host. First calibration execution is ready for a separate owner decision.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
