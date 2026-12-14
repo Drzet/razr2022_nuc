@@ -19,10 +19,11 @@ from native_run import (RM, CH, MEM, IMAGE, SOURCE, PAGE, CAP, HEADER, BANKS,
                         evidence, dt, oracle, check, digest)
 
 DDR = "/ddr-regions"
-REGION_KEYS = tuple("region" + str(i) for i in range(10))
+REGION_KEYS = ("region0", "region1", "region2", "region3")
+# Corrected reviewer writer analysis: four records; vendor reader supports ten.
 CHOSEN_KEY = "mmi,bootconfig"
 TYPE_KEY = "ddr_device_type"
-# Illustrative UNKNOWN keys, not claims about loader spelling or value width.
+# Negative controls only: corrected reviewer analysis reports no rank/HBB writes.
 RANK_UNKNOWN = "ddr_device_rank_ch_FIXTURE"
 HBB_UNKNOWN = "ddr_device_hbb_ch_FIXTURE_rank"
 LIMIT = 1 << 48
@@ -66,7 +67,7 @@ def projection(nodes):
         raise ValueError("ambiguous DDR node")
     extra = set(d) - {"phandle", "linux,phandle", "name"}
     expected = set(REGION_KEYS[:len(extra)])
-    if len(extra) > 10 or extra != expected:
+    if len(extra) > len(REGION_KEYS) or extra != expected:
         raise ValueError("DDR grammar")
     ends = []
     # These banks are explicitly generated, NOT a claim about live DDR.
@@ -82,7 +83,7 @@ def projection(nodes):
         start, size, offset, index, granule = struct.unpack(">5Q", data)
         if (not size or start >= LIMIT or size > LIMIT-start or
                 start % PAGE or size % PAGE or offset >= size or offset % PAGE or
-                index > 0xffffffff or granule > (LIMIT >> 20)):
+                index > 0xff or granule > 0xffffffff or granule > (LIMIT >> 20)):
             raise ValueError("DDR bounds")
         end = start+size
         if not any(a <= start < end <= b for a,b in physical):
@@ -155,6 +156,11 @@ def main():
     # Isolate each existing gate and exercise first-failure order.
     add("baseline",1,0,model=1)
     add("combined",9,3,combined,model=1)
+    add("four-regions",9,3,lambda n:(combined(n),n[DDR].update({
+        "region2":num(BANKS[0][0]+0x4000000,0x2000000,0,32,2),
+        "region3":num(BANKS[0][0]+0x6000000,0x2000000,0,48,2)})),model=1)
+    add("five-regions",9,3,lambda n:n[DDR].update({
+        "region"+str(i):num(BANKS[0][0]+i*0x2000000,0x2000000,0,i*16,2) for i in range(5)}),model="reject")
     add("combined-with-unreviewed-rank-hbb",9,3,
         lambda n:(combined(n),n[MEM].update({RANK_UNKNOWN:cells(1),HBB_UNKNOWN:cells(1)})),model="reject")
     add("chosen-plus-memory",6,0,lambda n:(n[CH].update({CHOSEN_KEY:TEXT}),n[MEM].update({TYPE_KEY:TYPE})),model=1)
@@ -168,11 +174,13 @@ def main():
                    ("zero-size",num(BANKS[0][0],0,0,0,2)),
                    ("wrap",num((1<<64)-PAGE,2*PAGE,0,0,2)),
                    ("offset",num(BANKS[0][0],PAGE,PAGE,0,2)),
-                   ("index",num(BANKS[0][0],0x2000000,0,1<<32,2)),
+                   ("index-over-byte",num(BANKS[0][0],0x2000000,0,256,2)),
+                   ("granule-over-u32",num(BANKS[0][0],0x2000000,0,0,1<<32)),
                    ("granule",num(BANKS[0][0],0x2000000,0,0,3)),
                    ("outside",num(0x40000000,0x2000000,0,0,2))):
         add("DDR-"+name,9,3,lambda n,b=b:n[DDR].update(region0=b),model="reject")
     add("DDR-gap",9,3,lambda n:n[DDR].update(region1=REGION),model="reject")
+    add("DDR-index4",9,3,lambda n:n[DDR].update(region4=REGION),model="reject")
     add("DDR-index10",9,3,lambda n:n[DDR].update(region10=REGION),model="reject")
     add("DDR-noncanonical",9,3,lambda n:n[DDR].update(region00=REGION),model="reject")
     add("DDR-overlap",9,3,lambda n:n[DDR].update(region0=REGION,region1=REGION),model="reject")
@@ -184,6 +192,7 @@ def main():
     for name,b in (("empty",b""),("unterminated",TEXT[:-1]),("embedded-NUL",b"x\0y\0"),
                    ("control-byte",b"x\x01\0"),("oversized",b"x"*TEXT_LIMIT+b"\0")):
         add("chosen-"+name,6,0,lambda n,b=b:n[CH].update({CHOSEN_KEY:b}),model="reject")
+    add("chosen-discard-not-merge",6,0,lambda n:n[CH].update({CHOSEN_KEY:string("mem=256M\nrdinit=/fixture\n")}),model=1)
     add("chosen-mixed",6,0,lambda n:n[CH].update({CHOSEN_KEY:TEXT,"fixture,unknown":b""}),model=6)
     add("chosen-duplicate",6,0,lambda n:n.update({CH:Duplicate(dict(n[CH],**{CHOSEN_KEY:TEXT}),CHOSEN_KEY)}),model="reject")
     for name,b in (("empty",b""),("3bytes",b"\0"*3),("8bytes",num(8)),("unknown-type",cells(9)),
