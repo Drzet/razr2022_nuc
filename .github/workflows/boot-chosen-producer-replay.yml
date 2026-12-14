@@ -1,0 +1,117 @@
+name: CHOSEN site retained producer QEMU
+on:
+  push:
+    branches: [razr/boot-chosen-evidence]
+    paths:
+      - '.github/workflows/boot-chosen-producer-replay.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-chosen-producer-replay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Wait for exact authorized build and verify archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work evidence
+          python3 -m py_compile tests/boot-single/site_qemu.py tests/boot-single/loader_candidate_extra.py
+          # Existing single build only; do not start or retry a kernel build.
+          timeout 3600 gh run watch 49413079472 --repo Drzet/razr2022_nuc --exit-status --interval 30
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49413079472 > evidence/build-run.json
+          jq -e '.head_sha=="c9d6bb9096fc29484169dc2d57b8882b03ebb4d2" and .status=="completed" and .conclusion=="success"' evidence/build-run.json
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49413079472/artifacts > evidence/artifact.json
+          test "$(jq '[.artifacts[]|select(.name=="oneli-chosen-site-49413079472-1" and .expired==false)]|length' evidence/artifact.json)" = 1
+          id="$(jq -r '.artifacts[]|select(.name=="oneli-chosen-site-49413079472-1")|.id' evidence/artifact.json)"
+          digest="$(jq -r '.artifacts[]|select(.name=="oneli-chosen-site-49413079472-1")|.digest|sub("^sha256:";"")' evidence/artifact.json)"
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/Drzet/razr2022_nuc/actions/artifacts/$id/zip" > work/candidate.zip
+          printf '%s  work/candidate.zip\n' "$digest" | sha256sum -c
+          unzip -tq work/candidate.zip
+          unzip -q work/candidate.zip 'release/*' -d work/candidate
+          cd work/candidate/release
+          sha256sum -c SHA256SUMS | tee ../../../evidence/release-check.txt
+          test "$(wc -l < SHA256SUMS)" = 11
+          grep -Fx 'kernel=931a386b0fe03a7cf4120053cd7203ba1095709d' source-identity.txt
+          grep -Fx 'project=c9d6bb9096fc29484169dc2d57b8882b03ebb4d2' source-identity.txt
+          grep -Fx 'coordinator=4f1b296a8b67c85d022d235cab5dca5bdc64379a' source-identity.txt
+          echo '21b39f49d35e781a080e4a0377c6e0901ad861602a030c6ce6e28ad3f41363b6  kernel.config' | sha256sum -c -
+          echo '4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065  sm8475-motorola-oneli.dtb' | sha256sum -c -
+          cp kernel.release source-identity.txt SHA256SUMS ../../../evidence/
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 931a386b0fe03a7cf4120053cd7203ba1095709d
+          path: kernel
+          fetch-depth: 4
+          sparse-checkout: |
+            arch/arm64/kernel/pi
+            scripts/dtc/libfdt
+            usr/gen_init_cpio.c
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          path: retained
+          sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          path: composed
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Compile retained candidate host oracle only
+        run: |
+          set -euo pipefail
+          test "$(git -C kernel rev-parse HEAD)" = 931a386b0fe03a7cf4120053cd7203ba1095709d
+          test "$(git hash-object kernel/arch/arm64/kernel/pi/oneli-fdt-test.h)" = 178b17f6ba15b0479e7ba17832d97d6db6ea1cc3
+          test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
+      - name: Install emulator and synthetic PID1 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm device-tree-compiler gcc-aarch64-linux-gnu libc6-dev-arm64-cross gdb-multiarch
+          qemu-system-aarch64 --version | tee evidence/qemu-version.txt
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/site_qemu_init.c -o work/n1-init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/n1-init" > work/n1-initramfs.list
+          work/gen_init_cpio -t 0 work/n1-initramfs.list > work/n1-initrd.cpio
+          sha256sum work/candidate/release/Image work/n1-init work/n1-initrd.cpio > evidence/qemu-input-sha256.txt
+      - name: Actual candidate PI selection and fallback
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/site_qemu.py run work/candidate/release/Image work/n1-initrd.cpio work/candidate/release/System.map work/candidate/release/kernel.release kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate/release/sm8475-motorola-oneli.dtb work/probe evidence/qemu | tee evidence/qemu.log
+          test "$(grep -c '^PASS QEMU ' evidence/qemu.log)" = 8
+      - name: Retain bounded evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chosen-site-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
