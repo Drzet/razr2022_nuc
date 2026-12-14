@@ -82,7 +82,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler qemu-system-arm libc6-dev-arm64-cross
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler
           # R41 used no pahole; keep its resolved tool-dependent configuration.
           if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
           if command -v pahole >/dev/null; then echo 'unexpected pahole tool' >&2; exit 1; fi
@@ -262,6 +262,8 @@ jobs:
       - name: Same-boot reason retrieval on exact native Image in QEMU
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm libc6-dev-arm64-cross
           qemu-system-aarch64 --version | tee evidence/qemu-version.txt
           aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/n1_qemu_init.c -o work/n1-init
           gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
