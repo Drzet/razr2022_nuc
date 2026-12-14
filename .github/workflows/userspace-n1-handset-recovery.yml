@@ -1,0 +1,119 @@
+name: Userspace N1 handset ARM64 verification recovery
+on:
+  push:
+    branches: [razr/userspace]
+    paths:
+      - '.github/workflows/userspace-n1-handset-recovery.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: userspace-n1-handset-recovery-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  cross:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 4d91f0b53259e737e63c89cc44a09580c79a3c3e
+          persist-credentials: false
+      - name: Verify exact source and reuse retained host and sanitizer checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = 4d91f0b53259e737e63c89cc44a09580c79a3c3e
+          git rev-parse HEAD > evidence/tested-sha.txt
+          printf '%s\n' "$GITHUB_SHA" > evidence/workflow-sha.txt
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49308266439 > "$RUNNER_TEMP/original-run.json"
+          jq -e '.head_sha=="4d91f0b53259e737e63c89cc44a09580c79a3c3e" and .status=="completed" and .conclusion=="cancelled"' "$RUNNER_TEMP/original-run.json"
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49308266439/jobs > "$RUNNER_TEMP/original-jobs.json"
+          jq -e '.jobs[] | select(.id==151718529099) | .steps[] | select(.name=="Verify accepted source pins and host tests") | .conclusion=="success"' "$RUNNER_TEMP/original-jobs.json"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16762503727/zip > "$RUNNER_TEMP/host.zip"
+          echo "94596e072921ad482049b9fbbecd78fbd465521aa4a0bf394e3d12e6ff21db32  $RUNNER_TEMP/host.zip" | sha256sum -c
+          python3 - "$RUNNER_TEMP/host.zip" <<'PY'
+          import hashlib, pathlib, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              names=z.namelist()
+              expected={"tested-sha.txt","source-sha256.txt","host-cc.txt","python.txt","host.log","sanitizer.log"}
+              assert len(names)==6 and set(names)==expected, names
+              assert z.testzip() is None
+              assert z.read("tested-sha.txt")==b"4d91f0b53259e737e63c89cc44a09580c79a3c3e\n"
+              normal=z.read("host.log")
+              assert normal==z.read("sanitizer.log")
+              checks=[line for line in normal.decode().splitlines() if line.startswith("PASS ")]
+              assert len(checks)==len(set(checks))==82
+              assert normal.decode().splitlines()[-1]=="N1_HANDSET_HOST_PASS cases=82"
+              manifest=z.read("source-sha256.txt")
+              paths=set()
+              for line in manifest.decode().splitlines():
+                  digest, path=line.split(maxsplit=1)
+                  assert hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()==digest
+                  paths.add(path)
+              assert paths=={"userspace/n1-handset/init.c","userspace/n1-handset/handset.h","tests/userspace/n1_handset_host.py","tests/userspace/n1_handset_test.c","tests/userspace/n1_consumer.h","tests/userspace/test_adapter_status.c","userspace/adapter-status/init.c","userspace/adapter-status/configure-release.py"}
+              for name in ("source-sha256.txt","host.log","sanitizer.log","host-cc.txt","python.txt"):
+                  pathlib.Path("evidence",name).write_bytes(z.read(name))
+              pathlib.Path("evidence/host-reuse.txt").write_text(
+                  "PASS exact prior host/sanitizer artifact 16762503727, 82/82 each, 8/8 source hashes; no rerun\n"
+                  "archive_sha256=94596e072921ad482049b9fbbecd78fbd465521aa4a0bf394e3d12e6ff21db32\n"
+                  f"host_log_sha256={hashlib.sha256(normal).hexdigest()}\n")
+          PY
+          cat evidence/host-reuse.txt
+      - name: Install same Ubuntu cross toolchain within extended finite budget
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update 2>&1 | tee evidence/apt-update.log
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross 2>&1 | tee evidence/apt-install.log
+          aarch64-linux-gnu-gcc --version > evidence/cross-cc.txt
+          dpkg-query -W gcc-aarch64-linux-gnu gcc-13-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu > evidence/toolchain-packages.txt
+      - name: Compile and inspect static ELF without retaining executable
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '7.3.0-rc6-g991ea663ec98\n' > "$tmp/kernel.release"
+          python3 userspace/adapter-status/configure-release.py "$tmp/kernel.release" "$tmp"
+          cp "$tmp/expected-release.txt" evidence/expected-release.txt
+          aarch64-linux-gnu-gcc -std=c11 -Os -Wall -Wextra -Werror -fno-ident -fno-pie -ffunction-sections -fdata-sections -I"$tmp" -c userspace/n1-handset/init.c -o "$tmp/consumer.o"
+          aarch64-linux-gnu-gcc -static -no-pie -Wl,--gc-sections,--build-id=none -o "$tmp/consumer" "$tmp/consumer.o"
+          aarch64-linux-gnu-readelf -h -l -d "$tmp/consumer" > evidence/elf.txt
+          grep -E 'Machine:.*AArch64' evidence/elf.txt
+          grep -E 'Class:.*ELF64' evidence/elf.txt
+          grep -E 'Type:.*EXEC' evidence/elf.txt
+          ! grep -E 'INTERP|NEEDED|DYNAMIC' evidence/elf.txt
+          aarch64-linux-gnu-nm -u "$tmp/consumer.o" > evidence/app-imports.txt
+          aarch64-linux-gnu-nm --defined-only "$tmp/consumer" > "$tmp/defined.txt"
+          ! grep -E ' [Tt] unused_round42_main$' "$tmp/defined.txt"
+          grep -E ' [Tt] main$' "$tmp/defined.txt" > evidence/entry-symbol.txt
+          python3 - "$tmp/consumer" evidence/app-imports.txt <<'PY'
+          import hashlib, pathlib, sys
+          binary=pathlib.Path(sys.argv[1]).read_bytes()
+          imports={line.split()[-1] for line in pathlib.Path(sys.argv[2]).read_text().splitlines() if line.strip()}
+          allowed=set("""__errno_location __stack_chk_fail __read_chk __poll_chk
+          _exit clock_gettime clock_nanosleep close closedir fdopendir fork fstat fstatfs
+          getpid kill memchr memcmp memcpy memset mount nanosleep open openat pause
+          pipe2 poll read readdir reboot statx strcmp strlen uname waitpid write""".split())
+          required=set("clock_gettime clock_nanosleep mount open openat read reboot uname pipe2 fork poll kill waitpid statx fstatfs nanosleep pause".split())
+          assert not imports-allowed, sorted(imports-allowed)
+          assert required<=imports, sorted(required-imports)
+          assert b"7.3.0-rc6-g991ea663ec98\0" in binary
+          assert b"oneli_fdt_status\0" in binary and b"oneli_fdt_reason\0" in binary
+          for forbidden in (b"N1_QEMU_CASE",b"n1-qemu-mismatched-release",b"N1Q FIXTURE"):
+              assert forbidden not in binary
+          pathlib.Path("evidence/compile-result.txt").write_text(
+              f"PASS static ELF and application import allowlist\nbytes={len(binary)}\nsha256={hashlib.sha256(binary).hexdigest()}\n")
+          PY
+          cat evidence/compile-result.txt
+      - name: Preserve text evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: userspace-n1-handset-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: error
+          retention-days: 90
