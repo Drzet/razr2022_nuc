@@ -140,7 +140,19 @@ Accepted [Userspace 4’s exact release binding](https://github.com/Drzet/razr20
 
 ## Loader-fixup packaging identity · Synthetic accepted
 
-Boot6 delivered the [immutable packaging binding and audit](https://github.com/Drzet/razr2022_nuc/blob/6fbb9089758886f9e23a6859a20c15b8d3e3b007/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Independently confirmed the [CI job](https://github.com/Drzet/razr2022_nuc/actions/runs/49390406942) passed and the retained artifact digest matches. Reproduced all 91 new and 91 historical rejection controls on the coordinator host. All four log digests match CI. The static pre-init audit transfers to the exact reviewed inputs and source delta. Actual loader arguments, live storage and secure firmware behavior remain unresolved at runtime. The scheduled run performed synthetic verification only. Private assembly and separate saved-image verification are the next local stage under [NEXT_TASKS](NEXT_TASKS.md). Preserve N1. Handset operations remain on hold.
+Boot6 delivered the [immutable packaging binding and audit](https://github.com/Drzet/razr2022_nuc/blob/6fbb9089758886f9e23a6859a20c15b8d3e3b007/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Independently confirmed the [CI job](https://github.com/Drzet/razr2022_nuc/actions/runs/49390406942) passed and the retained artifact digest matches. Reproduced all 91 new and 91 historical rejection controls on the coordinator host. All four log digests match CI. The static pre-init audit transfers to the exact reviewed inputs and source delta. Actual loader arguments, live storage and secure firmware behavior remain unresolved at runtime. Preserve N1. Handset operations remain on hold.
+
+## Loader-fixup private images · Assembled and independently verified
+
+The coordinator rehashed the retained producer and all five pinned stock inputs, recreated the three qualified Debian ARM64 init entries, and assembled three private unsigned images for release `7.3.0-rc6-gf7de4e49f691`. Every saved image passed a separate invocation of the immutable wrapper, AOSP unpack, independent libarchive and record comparison, and exact root init and kernel checks. All 20 non-init records, the intended static header arguments and the stock partner inputs were unchanged. Verified the original N1 diagnostic image against its existing SHA-256 once more.
+
+| Image | Bytes | SHA-256 |
+| --- | ---: | --- |
+| Diagnostic | 37470208 | `d15080e5a12abe6ad1ee15dc0461b01c5b431b97db727ed3018d8ebd6783fe72` |
+| 41-second control | 37470208 | `2f54fd1503fe5065cd116e2ae4fba16871e006fdbb26fe1dee71b8a1b205aa64` |
+| 379-second control | 37470208 | `1b19aaf228e22e49dd856a3c38bbd2097d1d2ff8224efa385c11dda14a49a51b` |
+
+The next [queue item](NEXT_TASKS.md) is the release-specific handset readiness review. Calibration, the diagnostic trial, live loader behavior and native USB remain unverified. No handset operations occurred.
 
 ## Stock retention comparison · Inconclusive
 
