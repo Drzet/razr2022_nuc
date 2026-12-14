@@ -1,0 +1,92 @@
+name: Userspace N1 handset source verification
+on:
+  push:
+    branches: [razr/userspace]
+    paths:
+      - 'userspace/n1-handset/**'
+      - 'tests/userspace/n1_handset*'
+      - '.github/workflows/userspace-n1-handset.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-n1-handset-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify accepted source pins and host tests
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > evidence/tested-sha.txt
+          echo '10c07e4e60f5fdac97363ad42065575592fe2999d58d71f01f9c2391f3d10303  tests/userspace/n1_consumer.h' | sha256sum -c -
+          echo '0320c921c8222be1238712c196c2a61b33e0898018c960d10dc37b9c133e8bce  userspace/adapter-status/init.c' | sha256sum -c -
+          echo '80bc3c67a2fc887c2ecc289151b4c4c1e2ad4aa0c2cde79bc903eb9960293d86  tests/userspace/test_adapter_status.c' | sha256sum -c -
+          echo 'fc3f467fac18f97c0cae03947fa587e978a513ba176ad5095cbbd0affb991d0f  userspace/adapter-status/configure-release.py' | sha256sum -c -
+          python3 -m py_compile tests/userspace/n1_handset_host.py
+          cc --version > evidence/host-cc.txt
+          python3 --version > evidence/python.txt
+          sha256sum userspace/n1-handset/*.c userspace/n1-handset/*.h tests/userspace/n1_handset* tests/userspace/n1_consumer.h tests/userspace/test_adapter_status.c userspace/adapter-status/init.c userspace/adapter-status/configure-release.py > evidence/source-sha256.txt
+          python3 tests/userspace/n1_handset_host.py 2>&1 | tee evidence/host.log
+          python3 tests/userspace/n1_handset_host.py --sanitizer 2>&1 | tee evidence/sanitizer.log
+          cmp evidence/host.log evidence/sanitizer.log
+      - name: Install standalone cross compiler only
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          aarch64-linux-gnu-gcc --version > evidence/cross-cc.txt
+      - name: Compile and inspect static ELF without retaining executable
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          printf '7.3.0-rc6-g991ea663ec98\n' > "$tmp/kernel.release"
+          python3 userspace/adapter-status/configure-release.py "$tmp/kernel.release" "$tmp"
+          cp "$tmp/expected-release.txt" evidence/expected-release.txt
+          aarch64-linux-gnu-gcc -std=c11 -Os -Wall -Wextra -Werror -fno-ident -fno-pie -ffunction-sections -fdata-sections -I"$tmp" -c userspace/n1-handset/init.c -o "$tmp/consumer.o"
+          aarch64-linux-gnu-gcc -static -no-pie -Wl,--gc-sections,--build-id=none -o "$tmp/consumer" "$tmp/consumer.o"
+          aarch64-linux-gnu-readelf -h -l -d "$tmp/consumer" > evidence/elf.txt
+          grep -E 'Machine:.*AArch64' evidence/elf.txt
+          grep -E 'Class:.*ELF64' evidence/elf.txt
+          grep -E 'Type:.*EXEC' evidence/elf.txt
+          ! grep -E 'INTERP|NEEDED|DYNAMIC' evidence/elf.txt
+          aarch64-linux-gnu-nm -u "$tmp/consumer.o" > evidence/app-imports.txt
+          aarch64-linux-gnu-nm --defined-only "$tmp/consumer" > "$tmp/defined.txt"
+          ! grep -E ' [Tt] unused_round42_main$' "$tmp/defined.txt"
+          grep -E ' [Tt] main$' "$tmp/defined.txt" > evidence/entry-symbol.txt
+          python3 - "$tmp/consumer" evidence/app-imports.txt <<'PY'
+          import hashlib, pathlib, sys
+          binary=pathlib.Path(sys.argv[1]).read_bytes()
+          imports={line.split()[-1] for line in pathlib.Path(sys.argv[2]).read_text().splitlines() if line.strip()}
+          allowed=set("""__errno_location __stack_chk_fail __read_chk __poll_chk
+          _exit clock_gettime clock_nanosleep close closedir fdopendir fork fstat fstatfs
+          getpid kill memchr memcmp memcpy memset mount nanosleep open openat pause
+          pipe2 poll read readdir reboot statx strcmp strlen uname waitpid write""".split())
+          required=set("clock_gettime clock_nanosleep mount open openat read reboot uname pipe2 fork poll kill waitpid statx fstatfs nanosleep pause".split())
+          assert not imports-allowed, sorted(imports-allowed)
+          assert required<=imports, sorted(required-imports)
+          assert b"7.3.0-rc6-g991ea663ec98\0" in binary
+          assert b"oneli_fdt_status\0" in binary and b"oneli_fdt_reason\0" in binary
+          for forbidden in (b"N1_QEMU_CASE",b"n1-qemu-mismatched-release",b"N1Q FIXTURE"):
+              assert forbidden not in binary
+          pathlib.Path("evidence/compile-result.txt").write_text(
+              f"PASS static ELF and application import allowlist\nbytes={len(binary)}\nsha256={hashlib.sha256(binary).hexdigest()}\n")
+          PY
+          cat evidence/compile-result.txt
+      - name: Preserve text evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: userspace-n1-handset-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+          if-no-files-found: error
+          retention-days: 90
