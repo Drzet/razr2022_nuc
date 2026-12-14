@@ -82,6 +82,10 @@ Boot6's [review](https://github.com/Drzet/razr2022_nuc/blob/b9da36898c070d16cbef
 
 The owner requested that stock hardware qualification proceed. Read-only ADB confirmed the expected SKU, active slot A, completed stock Android boot, expected build and matching AVB digest and metadata. Android did not report snapshot/update status through the available queries. Verify bootloader mode, stock slot and snapshot state during the recovery rehearsal before returning to Android A. No experimental image is involved in this rehearsal.
 
+## Stock A recovery rehearsal · Passed
+
+The owner entered bootloader Fastboot using the hardware keys. The host detected one matching Oneli in the bootloader, with slot A active, successful and bootable, and snapshot status `none`. One ordinary Fastboot reboot returned the same handset to stock Android A. ADB confirmed completed boot, expected build and matching AVB metadata 31.1 seconds after the reboot command. No experimental boot, partition write or slot change was requested. This qualifies the stock recovery path on this host. It leaves hung-kernel key recovery and experimental timing unverified. The [next offline assignment](NEXT_TASKS.md) prepares matched fixed-delay controls for later separate approval.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
