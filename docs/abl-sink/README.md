@@ -110,4 +110,17 @@ All via `fastboot boot` from cat5, slot A, stock `vendor_boot`, nothing flashed.
 
 **Conclusion.** Own-tree delivery through a v2 RAM image is closed on this handset. For temporary boots the tree comes from stock `vendor_boot`, which is the case the N1 adapter handles. The sink remains relevant if our tree is ever placed in a v4 `vendor_boot` (a partition write, category 3): the real stock DTBO already applies only into the sink. Not pursued further without recovery qualification and a coordinator decision.
 
+## Static look at the Motorola loader · 14 December 2026
+
+Owner-supplied `bootloader.img` (SHA-256 `bcb59605…`, matching the October research record). Its `abl.elf` (`904890ff…`) and LinuxLoader PE (`5e6db957…`, module name `MotoBootModule`) both matched that record. Analysed with uefi-firmware-parser and capstone; the files were deleted afterwards. Only addresses and strings are recorded. Addresses are PE RVAs.
+
+- The boot header version is field `+0x3c8` of the boot info structure; the code compares it with 2, 3 and 4.
+- `UpdateBootParamsSizeAndCmdLine` (around `0x65708`) has a version ≤ 2 branch at `0x66ba4`. The `vendor_boot` lookups are only for version 3 (`0x66c84`) and version 4 (`0x66f14`).
+- DTB acquisition (`0x67ef0`): version < 2 uses the appended-DTB route (`0x68028`); version ≥ 2 locates the DTB in the boot image, with a separate version-2 branch at `0x680a8`. It then runs DTBO load (`0x87690`), best-match selection (`0x6c160`), board DTBO, hypervisor overlays and the `user_dtbo` override. Errors include `Error: Device Tree blob not found` and `Error: Dtb overlay failed`.
+- Motorola additions: `get_mbm_fdt` / `Reusing pre-selected fdt @ 0x%x` (`0x20034`, an earlier-stage pre-selected tree), and `MBM FDT doesn't support v3 format!`.
+- **Header v2 support is present in code.** The 14 December rejections therefore come from a later step on that path, which static reading has not identified.
+- Logs: `fastboot oem logdump` exists but returns `command restricted` on this retail unit (owner test). The bootloader's on-screen menu has a **Bootloader logs** item (string table at `0xe93be`); whether it keeps the previous session's log is untested.
+
+Not pursued further: the adapter route covers RAM boots, so finding the exact v2 failure has low value now.
+
 Credit: approach from yzddmr6/xiaomipad-6pro-mainline (MIT License, © 2026 yzddmr6).
