@@ -1,0 +1,69 @@
+name: Loader-fixup synthetic packaging identity
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - 'scripts/package_oneli_loader_fixup.py'
+      - 'tests/test_loader_fixup_packaging.py'
+      - '.github/workflows/boot-loader-fixup-packaging.yml'
+permissions:
+  contents: read
+concurrency:
+  group: loader-fixup-packaging-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LC_ALL: C
+      PYTHONPATH: scripts
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - name: Exact tools and unchanged wrapper pins
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git -C aosp rev-parse HEAD)" = 7209a7164f1772db43f92928012c86a00f6202ff
+          echo 'a9d260978a63bd06a24b6347e7dee8a28ff96639793caea15dff6aa491316308  aosp/unpack_bootimg.py' | sha256sum -c -
+          test "$(git hash-object scripts/package_oneli_n1.py)" = 6374cb35ee12eb7e587bcfabe4a0866bd0417710
+          test "$(git hash-object scripts/package_oneli_n1_calibration.py)" = 1688b94ff733dc638cdcda9f9085663cf2174245
+          test "$(git hash-object scripts/package_oneli_native_r43.py)" = d50a9fc803b31a7fe8adf9fce83c457ef4f0f638
+          test "$(git hash-object scripts/package_oneli_v4.py)" = fce4a45e610aeb0fec9cc4dacb25decb6e894d7d
+          test "$(git hash-object scripts/oneli_v4_ramdisk.py)" = b66fdbc382b9363a6f0add1fedaa5f831ce55e5f
+          test "$(git hash-object scripts/oneli_boot_v4_layout.py)" = cd271098bf9290372323dcd068b53d19de041f6e
+          test "$(git hash-object scripts/package_oneli_usb2diag_v2.py)" = 6f280a035fd7516c769445cf2c30463d9208dcc9
+          test "$(git hash-object tests/test_n1_packaging_method.py)" = 32ee239e01818e005afc7f98f16e201329b89906
+          test "$(git hash-object tests/test_n1_identity_binding.py)" = 69428ca29334598da49025a047eb2284926ffa81
+          test "$(git hash-object tests/test_n1_calibration_binding.py)" = 4129bc93e83e300d665afecb5808a8e939b7b065
+          python3 --version > evidence/python.txt
+          dpkg-query -W 'liblz4-1' 'libarchive13*' > evidence/libraries.txt
+          python3 -c 'import ctypes as c; import platform; import oneli_v4_ramdisk as r; print(platform.machine(),r.lz.LZ4_versionString().decode()); l=c.CDLL("libarchive.so.13"); l.archive_version_string.restype=c.c_char_p; print(l.archive_version_string().decode())' > evidence/runtime.txt
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          sha256sum scripts/package_oneli_loader_fixup.py scripts/package_oneli_n1.py scripts/package_oneli_n1_calibration.py scripts/package_oneli_native_r43.py scripts/package_oneli_v4.py scripts/oneli_v4_ramdisk.py scripts/oneli_boot_v4_layout.py scripts/package_oneli_usb2diag_v2.py tests/test_loader_fixup_packaging.py tests/test_n1_packaging_method.py tests/test_n1_identity_binding.py tests/test_n1_calibration_binding.py aosp/unpack_bootimg.py > evidence/source-sha256.txt
+          python3 -m py_compile scripts/package_oneli_loader_fixup.py tests/test_loader_fixup_packaging.py
+      - name: Synthetic-only new and historical regressions
+        run: |
+          set -euo pipefail
+          python3 -B tests/test_loader_fixup_packaging.py "$PWD/aosp" | tee evidence/loader-fixup.log
+          python3 -B tests/test_n1_packaging_method.py "$PWD/aosp" | tee evidence/n1-method.log
+          python3 -B tests/test_n1_identity_binding.py "$PWD/aosp" | tee evidence/n1-identity.log
+          python3 -B tests/test_n1_calibration_binding.py "$PWD/aosp" | tee evidence/n1-calibration.log
+          sha256sum evidence/*.log > evidence/log-hashes.txt
+      - name: Retain text only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loader-fixup-packaging-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
