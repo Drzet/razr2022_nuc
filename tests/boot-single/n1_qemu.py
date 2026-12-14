@@ -15,12 +15,15 @@ def main():
     a.out.mkdir(parents=True,exist_ok=False)
     # Reuse accepted direct-QEMU machine model; no Oneli hardware emulation.
     opts=["qemu-system-aarch64","-cpu","cortex-a57","-smp","2","-m","1024",
-          "-accel","tcg","-nographic","-monitor","none","-serial","stdio",
+          "-accel","tcg","-nodefaults","-nographic","-monitor","none","-serial","stdio",
           "-no-reboot","-kernel",str(a.image),"-initrd",str(a.initrd),
-          "-append","console=ttyAMA0,115200 rdinit=/init nokaslr panic=-1 loglevel=6"]
+          "-append","console=ttyAMA0,115200 earlycon=pl011,0x9000000 rdinit=/init nokaslr panic=-1 loglevel=7"]
     machine="virt-8.2,dtb-randomness=off"
     loader=a.out/"loader.dtb"
-    sp.run(opts+["-machine",machine+",dumpdtb="+str(loader)],check=True,timeout=30)
+    dump=opts+["-machine",machine+",dumpdtb="+str(loader)]
+    (a.out/"loader.command").write_text(repr(dump)+"\n")
+    with (a.out/"loader.log").open("wb") as log:
+        sp.run(dump,stdout=log,stderr=sp.STDOUT,check=True,timeout=30)
     def run(*args):return sp.check_output(args,text=True)
     cases=(("identity-fallback",4,0),("ddr-keys-fallback",9,3),("mem-offline-fallback",9,4))
     for name,status,reason in cases:
