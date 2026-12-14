@@ -1,10 +1,11 @@
-name: Native Oneli USB integration
+name: Native Oneli N1 diagnostic
 on:
   push:
     branches: [razr/boot]
     paths:
       - '.github/workflows/boot-oneli-pi-native-r39.yml'
       - 'tests/boot-single/native*'
+      - 'tests/boot-single/n1*'
       - 'scripts/check-oneli-native-firmware.py'
 permissions:
   contents: read
@@ -23,7 +24,7 @@ jobs:
       TZ: UTC
       KBUILD_BUILD_TIMESTAMP: Sun Dec 13 00:00:00 UTC 2026
       KBUILD_BUILD_USER: ci
-      KBUILD_BUILD_HOST: usb-integration
+      KBUILD_BUILD_HOST: n1
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -33,14 +34,14 @@ jobs:
           set -euo pipefail
           mkdir -p evidence work build release
           python3 tests/boot-single/native_stack.py --selftest | tee evidence/stack-selftest.log
-          python3 -m py_compile tests/boot-single/native_run.py tests/boot-single/native_stack.py tests/boot-single/native_link.py scripts/check-oneli-native-firmware.py
+          python3 -m py_compile tests/boot-single/n1_*.py tests/boot-single/native_run.py tests/boot-single/native_stack.py tests/boot-single/native_link.py scripts/check-oneli-native-firmware.py
           echo "$GITHUB_SHA" > evidence/project-sha.txt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Drzet/linux
-          ref: 01ace3b60993646b34e4dc3d38fd857834621a49
+          ref: 991ea663ec98b8660f43aa2fa790b635dd4b6d2d
           path: kernel
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -81,14 +82,14 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd python3-venv python3-dev libyaml-dev device-tree-compiler qemu-system-arm libc6-dev-arm64-cross
           # R41 used no pahole; keep its resolved tool-dependent configuration.
           if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
           if command -v pahole >/dev/null; then echo 'unexpected pahole tool' >&2; exit 1; fi
           dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev > evidence/packages.txt
           aarch64-linux-gnu-gcc --version > evidence/compiler.txt
           git -C kernel rev-parse HEAD | tee evidence/kernel-sha.txt
-          test "$(cat evidence/kernel-sha.txt)" = 01ace3b60993646b34e4dc3d38fd857834621a49
+          test "$(cat evidence/kernel-sha.txt)" = 991ea663ec98b8660f43aa2fa790b635dd4b6d2d
           test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
           test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
           test "$(git -C usb rev-parse HEAD)" = a3a998adc35dd7cbfe5bcca1c1f4d9c8acda4d8e
@@ -115,21 +116,23 @@ jobs:
           grep -q '^1a07f09d9ce7c3c4c1bcd4317ef634b28197a93bffe464e1c63f737579063465 ' evidence/stock-sha.txt
           test "$(git -C composed rev-parse HEAD)" = 6826cea0ba7b824df454936af2fa1aa8c51481ea
           test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
-      - name: Reproduce reviewed source transformation and resolve native configuration
+      - name: Verify N1 source boundary and resolve persistence-off configuration
         run: |
           set -euo pipefail
           dts=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-          test "$(git -C kernel rev-parse HEAD^)" = 145af22a10b050f163cd941d600a2d8e6e294e07
-          test "$(git -C kernel rev-parse HEAD^^)" = 87a3382fb72119e68536469e615ea9bc8d94f3e0
-          test "$(git -C kernel diff --name-only HEAD^ HEAD)" = "$dts"
-          git -C kernel diff --check HEAD^ HEAD
-          mkdir -p "work/disposable/$(dirname "$dts")"
-          git -C kernel show "HEAD^:$dts" > "work/disposable/$dts"
-          python3 usb/tests/usb/ptn3222/gpio7_candidate.py prepare work/disposable evidence
-          cmp "work/disposable/$dts" "kernel/$dts"
+          git -C kernel merge-base --is-ancestor 01ace3b60993646b34e4dc3d38fd857834621a49 HEAD
+          git -C kernel diff --check 01ace3b60993646b34e4dc3d38fd857834621a49 HEAD
+          printf '%s\n' arch/arm64/kernel/pi/oneli-fdt-status.h arch/arm64/kernel/pi/oneli-fdt-test.c arch/arm64/kernel/pi/oneli-fdt-test.h arch/arm64/kernel/setup.c arch/arm64/kernel/vmlinux.lds.S | LC_ALL=C sort > work/expected-files.txt
+          git -C kernel diff --name-only 01ace3b60993646b34e4dc3d38fd857834621a49 HEAD | LC_ALL=C sort > evidence/n1-files.txt
+          cmp work/expected-files.txt evidence/n1-files.txt
+          mkdir -p work/baseline
+          for header in oneli-fdt-test.h oneli-fdt-status.h; do
+            git -C kernel show "01ace3b60993646b34e4dc3d38fd857834621a49:arch/arm64/kernel/pi/$header" > "work/baseline/$header"
+          done
           echo "b1fa8f956052cd8f80f039ee59df4f0332c9201095d193baf57a6554c3aa0402  kernel/$dts" | sha256sum -c -
           echo '776df3e6b1314e405486f06c29b2c25bbf212cf3c8ad6170c6c6dc4655e2d731  kernel/drivers/phy/phy-nxp-ptn3222.c' | sha256sum -c -
           cp work/producer.config build/.config
+          kernel/scripts/config --file build/.config --disable PSTORE --disable PSTORE_RAM --disable EFI_VARS_PSTORE
           make -C kernel O="$PWD/build" olddefconfig
           for sym in ARM64_4K_PAGES ARM64_ONELI_FDT_TEST RANDOMIZE_BASE DMA_CMA OF_EARLY_FLATTREE SYSFS; do grep -Fx "CONFIG_${sym}=y" build/.config; done
           grep -Fx 'CONFIG_PAGE_BLOCK_MAX_ORDER=10' build/.config
@@ -143,7 +146,7 @@ jobs:
           cp build/.config evidence/kernel.config
           diff -u work/producer.config build/.config > evidence/config-delta.txt || test "$?" = 1
           kernel/scripts/diffconfig work/producer.config build/.config | tee evidence/config-semantic-delta.txt
-          test ! -s evidence/config-semantic-delta.txt
+          python3 tests/boot-single/n1_config.py work/producer.config build/.config | tee evidence/n1-config.log
           for sym in PHY_NXP_PTN3222 PHY_SNPS_EUSB2 USB_DWC3 USB_DWC3_QCOM USB_DWC3_DUAL_ROLE USB_GADGET I2C I2C_QCOM_GENI REGMAP_I2C QCOM_GENI_SE DMA_ENGINE QCOM_GPI_DMA GPIOLIB PINCTRL_QCOM_SPMI_PMIC PINCTRL_SM8450 SPMI SPMI_MSM_PMIC_ARB MFD_SPMI_PMIC REGULATOR REGULATOR_QCOM_RPMH QCOM_RPMH QCOM_COMMAND_DB SM_GCC_8450 QCOM_RPMHPD INTERCONNECT_QCOM_SM8450; do grep -Fx "CONFIG_${sym}=y" build/.config; done | tee evidence/usb-config.txt
           grep -E '^(CONFIG_(USB_(LIBCOMPOSITE|F_ACM|U_SERIAL|CONFIGFS|CONFIGFS_ACM)|CONFIGFS_FS)=|# CONFIG_USB_G_SERIAL is not set)' build/.config | tee evidence/gadget-config.txt
           sha256sum work/producer.config build/.config | tee evidence/config-hashes.txt
@@ -185,11 +188,16 @@ jobs:
           for mode in normal sanitize; do
             flags=()
             if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
-            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
+            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I work/baseline tests/boot-single/native_probe.c "${src[@]}" -o work/baseline-probe
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
+            python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/baseline-probe evidence composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json --candidate-dtb work/candidate.dtb 2>&1 | tee "evidence/baseline-$mode.log"
             python3 tests/boot-single/native_run.py kernel work/producer.zip retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz work/probe evidence composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json --candidate-dtb work/candidate.dtb 2>&1 | tee "evidence/$mode.log"
+            cmp "evidence/baseline-$mode.log" "evidence/$mode.log"
+            python3 tests/boot-single/n1_reason.py kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/baseline-probe work/probe 2>&1 | tee "evidence/n1-$mode.log"
           done
           cmp evidence/normal.log evidence/sanitize.log
-          sha256sum evidence/normal.log evidence/sanitize.log evidence/stock-projection.json > evidence/host-sha256.txt
+          cmp evidence/n1-normal.log evidence/n1-sanitize.log
+          sha256sum evidence/normal.log evidence/sanitize.log evidence/n1-normal.log evidence/n1-sanitize.log evidence/stock-projection.json > evidence/host-sha256.txt
           # Missing-file owner-local check must refuse before any extraction.
           set +e
           python3 scripts/check-oneli-native-firmware.py --vendor-boot work/missing-vendor --dtbo work/missing-dtbo --aosp work/missing-aosp --dtc dtc > evidence/owner-missing.log 2>&1
@@ -215,7 +223,7 @@ jobs:
           cp build/.config release/kernel.config
           cp build/include/config/kernel.release release/kernel.release
           cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
-          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "01ace3b60993646b34e4dc3d38fd857834621a49" "00609cca2026b3a461af80d0f6aa7eacc5017b38" > release/source-identity.txt
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "991ea663ec98b8660f43aa2fa790b635dd4b6d2d" "0a01ee9bbc250f46617d51e28bfe0ad90bdcfe87" > release/source-identity.txt
           sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
           zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
           mkdir -p evidence/stack-records/pi evidence/stack-records/lib
@@ -245,11 +253,27 @@ jobs:
           set -euo pipefail
           python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
           python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
+      - name: Verify separate reason backing and absence of persistence
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/n1_link.py build/vmlinux release/Image | tee evidence/n1-link.log
+          if grep -E '(^|/)ramoops\.ko$|(^|/)pstore\.ko$' release/modules.order release/modules.builtin; then exit 1; fi
+          if find work/modules -name 'ramoops.ko*' -o -name 'pstore.ko*' | grep .; then exit 1; fi
+      - name: Same-boot reason retrieval on exact native Image in QEMU
+        run: |
+          set -euo pipefail
+          qemu-system-aarch64 --version | tee evidence/qemu-version.txt
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/n1_qemu_init.c -o work/n1-init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/n1-init" > work/n1-initramfs.list
+          work/gen_init_cpio -t 0 work/n1-initramfs.list > work/n1-initrd.cpio
+          sha256sum release/Image work/n1-init work/n1-initrd.cpio | tee evidence/n1-qemu-input-sha256.txt
+          python3 tests/boot-single/n1_qemu.py release/Image work/n1-initrd.cpio evidence/n1-qemu | tee evidence/n1-qemu.log
       - name: Preserve candidate and bounded evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: oneli-native-usb-${{ github.run_id }}-${{ github.run_attempt }}
+          name: oneli-native-n1-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             evidence/
             release/
