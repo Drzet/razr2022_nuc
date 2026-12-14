@@ -172,6 +172,14 @@ Two approved runs at each delay returned to the same stock Android A build with 
 
 For a separately approved diagnostic trial use the release-specific midpoint and **±5 s**. Normal and nominal retry centers are at least 11 s apart, with latest retry upper bound **447.688 s**. Retain the 60 s transfer, 450 s observation and 480 s recovery escalation bounds. Reject unmatched or ambiguous windows and any extra enumeration, reset, retry or manual intervention. Timing classification does not independently identify the executed kernel branch, native peripheral initialization or USB functionality. The diagnostic image hash was rechecked, and the image was never sent to the handset during calibration.
 
+## Loader-fixup handset diagnostic · Clean return, timing candidate slot 14
+
+The owner approved one temporary RAM boot of the verified diagnostic `d15080e5a12abe6ad1ee15dc0461b01c5b431b97db727ed3018d8ebd6783fe72` for release `7.3.0-rc6-gf7de4e49f691`. Read-only checks confirmed the same handset, build, AVB metadata and completed stock A before transition. Real bootloader Fastboot confirmed successful and bootable slot A and snapshot state `none`. Boot was accepted once. There were no intervening USB enumerations, flashes, slot changes, retries or manual recoveries. ADB independently verified the same stock Android A build completed its return.
+
+Fastboot departure to matching Android USB return took **401.938 s**, with maximum USB poll gap **0.029 s**. That is **0.250 s** above the sole matching calibrated normal center **401.688 s** (slot 14). No nominal retry window matched. **[INFERRED]** The exact release's PID 1 maps coherent non-9 rejection statuses to slot 14. The timing supports that group, including possible CHOSEN status 6 or MEMORY status 5, and differs from N1's slot 4 timing consistent with R3. No direct status or reason record was read, and the specific rejection, native selection and native USB remain unverified.
+
+Next isolate status observability offline while preserving the verified kernel and all existing images. No further handset operation is authorized by this readout.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
