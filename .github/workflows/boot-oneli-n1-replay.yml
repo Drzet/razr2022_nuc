@@ -1,4 +1,4 @@
-name: N1 retained Image QEMU replay
+name: N1 retained Image early-entry diagnostic
 on:
   push:
     branches: [razr/boot]
@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-arm device-tree-compiler gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          sudo apt-get install -y --no-install-recommends qemu-system-arm device-tree-compiler gcc-aarch64-linux-gnu libc6-dev-arm64-cross gdb-multiarch
           qemu-system-aarch64 --version | tee replay/qemu-version.txt
           aarch64-linux-gnu-gcc --version | tee replay/compiler.txt
           python3 -m py_compile tests/boot-single/n1_qemu.py
@@ -69,17 +69,19 @@ jobs:
           sha256sum work/candidate/release/Image work/n1-init work/n1-initrd.cpio | tee replay/qemu-input-sha256.txt
           echo '96e3c26f1b8d78956da6f5e45a5dd582f17f8eab7e22d3c7d46e8e5ddf1db93e  work/n1-init' | sha256sum -c
           echo '609f48c4b22b7cbb785747ef73181af2f4e8dfc850b088d1fd492b3d753691a7  work/n1-initrd.cpio' | sha256sum -c
-      - name: Exact retained native Image same-boot QEMU replay
+      - name: Diagnose silent guest with bounded GDB entry and register samples
         run: |
           set -euo pipefail
-          python3 tests/boot-single/n1_qemu.py work/candidate/release/Image work/n1-initrd.cpio replay/qemu | tee replay/qemu.log
-          test "$(grep -c '^PASS QEMU ' replay/qemu.log)" = 3
-          echo 'PASS N1 exact retained native Image, three same-boot cases; no kernel build' | tee replay/result.txt
+          python3 -m py_compile tests/boot-single/replay_n1_debug.py
+          python3 tests/boot-single/replay_n1_debug.py work/candidate/release/Image work/n1-initrd.cpio work/candidate/release/System.map replay/early-debug | tee replay/early-debug.log
+          echo 'DIAGNOSTIC ONLY; no N1 acceptance claimed' > replay/result.txt
       - name: Preserve bounded replay evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: oneli-n1-replay-${{ github.run_id }}-${{ github.run_attempt }}
-          path: replay/
+          path: |
+            replay/
+            !replay/**/monitor.sock
           retention-days: 90
           if-no-files-found: error
