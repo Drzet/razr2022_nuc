@@ -86,6 +86,15 @@ The owner requested that stock hardware qualification proceed. Read-only ADB con
 
 The owner entered bootloader Fastboot using the hardware keys. The host detected one matching Oneli in the bootloader, with slot A active, successful and bootable, and snapshot status `none`. One ordinary Fastboot reboot returned the same handset to stock Android A. ADB confirmed completed boot, expected build and matching AVB metadata 31.1 seconds after the reboot command. No experimental boot, partition write or slot change was requested. This qualifies the stock recovery path on this host. It leaves hung-kernel key recovery and experimental timing unverified. The [next offline assignment](NEXT_TASKS.md) prepares matched fixed-delay controls for later separate approval.
 
+## N1 fixed-delay controls · Accepted for offline host and static scope
+
+Verified the [Userspace handoff](https://github.com/Drzet/razr2022_nuc/blob/b5b979b28bbd25b0e2ff1a4f9ebae883bed477a5/docs/handoffs/2026-10-11-userspace-debian.md), [passing CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49350932999), and [text evidence](https://github.com/Drzet/razr2022_nuc/actions/runs/49350932999/artifacts/16789476588). Using the matched Debian ARM64 toolchain and strong stack protection, I ran the 79 wrapped tests per control natively, with log hashes identical to CI. Two independent static builds per control were repeatable. The two closed literal controls keep exact release/identity and coherent observation gates, ordinary restart, and the single bounded retry. Standalone binaries were deleted.
+
+- 41 s, 712632 bytes, SHA-256 `c61c6be2d6f735d061c9732bf107f9472f06e128ba08896d7b2a5c6c312849f2`.
+- 379 s, 712640 bytes, SHA-256 `f01646feb1d0301982fb0d9c6006f5f22f1b4a35d4b543574b416f71a5844c12`.
+
+The [next offline assignment](NEXT_TASKS.md) binds these exact controls to the verified private packer. No calibration image or handset run has taken place. The diagnostic image remains unchanged.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
