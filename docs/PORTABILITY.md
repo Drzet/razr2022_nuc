@@ -4,7 +4,7 @@ Start from [Drzet/razr2022_nuc](https://github.com/Drzet/razr2022_nuc) main, rea
 
 ## Coordinator restart on Raspberry Pi 5
 
-Read the current queue and status first. Check boot 5, USB 3 and Userspace 4 for existing activity and compare branch heads, canonical handoffs and Actions before sending anything. The direct QEMU milestone follows Round 53. If it is already assigned, let Boot continue. If finished, verify the evidence against the queue and accept or return only specific gaps. If a chat is inaccessible, use GitHub for progress and avoid duplicate dispatch. See [milestone ownership](WORKFLOW.md#milestone-ownership).
+Codex relay (Sol) resumes coordination using the [handover](COORDINATOR_HANDOVER.md) and current queue. Coordinator pi remains advisory. Compare active chats, branch heads, canonical handoffs and Actions before dispatch. A missing reply alone does not establish inactivity. Check Boot6 for N1 progress. The earlier QEMU milestone is accepted.
 
 Use GitHub Actions for builds and emulation. The Pi is the coordination host. Skip the recovery kit and x86-64 tools below for coordination. No phone connection or firmware is needed.
 

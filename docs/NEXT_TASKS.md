@@ -1,6 +1,6 @@
 # Boot · N1 offline diagnostic kernel
 
-Boot alone active. Pin the issuing main SHA, AGENTS.md, [status](STATUS.md), [workflow](WORKFLOW.md) and [previous queue](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md). Stock retention inconclusive. No dependence on Android log recovery.
+Codex relay (Sol) coordinates. Boot6 is the only assigned implementer. [Handover](COORDINATOR_HANDOVER.md) preserves the original N1 scope and bases. Pin the issuing main SHA, AGENTS.md, [status](STATUS.md), [workflow](WORKFLOW.md) and [previous queue](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md). Stock retention inconclusive. No dependence on Android log recovery.
 
 Start Drzet/razr2022_nuc razr/boot at 9f6ce20e5c7824be035b5e00d3b9b3c783354ee5. Read and replace [canonical handoff](https://github.com/Drzet/razr2022_nuc/blob/9f6ce20e5c7824be035b5e00d3b9b3c783354ee5/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Own tests/boot-single/, scoped native CI and docs/boot/ evidence. Create Drzet/linux razr/oneli-n1 from 01ace3b60993646b34e4dc3d38fd857834621a49. Limit kernel changes to Oneli adapter, diagnostic transport, validated board reservation handling and scoped config. Preserve USB integration, accepted artifacts and direct boot work.
 

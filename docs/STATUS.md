@@ -1,5 +1,7 @@
 # Oneli project status · 14 December 2026
 
+[Codex relay (Sol) takes over coordination](COORDINATOR_HANDOVER.md). Coordinator pi advises on blockers, stalls and strategic decisions. N1 delivery was unconfirmed at transfer.
+
 **Boot assigned [offline N1](NEXT_TASKS.md).** First target remains an interactive USB ACM shell in RAM on A.
 
 ## Stock retention comparison · Inconclusive

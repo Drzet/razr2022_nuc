@@ -1,6 +1,10 @@
 # Development and integration policy
 
-Coordination updated 2026-12-13. Use the latest Drzet/razr2022_nuc main for rules, assignments, status and this policy. The branch handoff records evidence only. Replaces accumulated round-specific instructions. Only [NEXT_TASKS](NEXT_TASKS.md) selects work; [STATUS](STATUS.md) records acceptance. Historical reports remain evidence.
+Coordination updated 2026-12-14. Use the latest Drzet/razr2022_nuc main for rules, assignments, status and this policy. The branch handoff records evidence only. Replaces accumulated round-specific instructions. Only [NEXT_TASKS](NEXT_TASKS.md) selects work; [STATUS](STATUS.md) records acceptance. Historical reports remain evidence.
+
+## Coordination roles
+
+Codex relay (Sol) alone maintains main, dispatches work, monitors progress and accepts milestones. Coordinator pi serves as advisor on blockers, stalls and strategic decisions. Sol supplies evidence, records decisions and retains coordination. Advice creates no assignment or additional approval gate. Coordinator pi does not run a second monitor or dispatch parallel work. See the [transfer record](COORDINATOR_HANDOVER.md).
 
 ## Stable project boundaries
 
