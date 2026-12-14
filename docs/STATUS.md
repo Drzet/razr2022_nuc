@@ -14,7 +14,7 @@ Accepted release **7.3.0-rc6-g991ea663ec98**, [candidate 16752336016](https://gi
 
 Userspace 4 delivered [implementation `36d8f6f8`](https://github.com/Drzet/razr2022_nuc/commit/36d8f6f8b0bc4c756915b47a4823cf6d313d7edf) and the [verified handoff](https://github.com/Drzet/razr2022_nuc/blob/a39c4726234c573df5ce8b40bb0572650d78f5fd/docs/handoffs/2026-10-11-userspace-debian.md). The [host CI run](https://github.com/Drzet/razr2022_nuc/actions/runs/49293759544) passed, and the [retained evidence](https://github.com/Drzet/razr2022_nuc/actions/runs/49293759544/artifacts/16754181619) matches the reported digest. The implementation is confined to host fixtures and CI. Its exact-release gate, bounded record reads, status/reason agreement and Round 46 timing mapping were verified against the assigned scope. The handoff records 454 normal and 454 sanitizer checks, including malformed inputs, worker timeouts and timing boundaries. The three accepted producer controls map to slots 14, 4 and 5.
 
-The provisional historical timing overhead and tolerance remain uncalibrated for N1 on the handset. No phone PID 1 or deployable image was produced. The coordinator is reviewing the next offline step and recovery prerequisites. All subsystem agents are paused.
+The provisional historical timing overhead and tolerance remain uncalibrated for N1 on the handset. No phone PID 1 or deployable image was produced. The [next offline assignment](NEXT_TASKS.md) combines the accepted kernel and Userspace consumer in ARM64 QEMU. The review of handset recovery prerequisites continues. Stock pstore readback is optional for this path with persistence disabled.
 
 ## Stock retention comparison · Inconclusive
 
