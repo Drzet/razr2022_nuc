@@ -45,6 +45,14 @@ Can the Motorola loader boot Linux with **our** device tree, applying its own me
 - PID 1 booted in QEMU virt with a real ARM64 kernel reports class A, B and C correctly.
 - **End to end:** real native DTB, kernel Image and probe ramdisk, packed as header v2, then unpacked with matching fields.
 
+**Real stock files (14 Dec, owner-supplied, deleted after the run):** `vendor_boot.img` and `dtbo.img` matched their pinned SHA-256. `prepare` passed on the approved native DTB ([report](evidence/real-stock-prepare-2026-12-14.json)):
+- all **4** DTBO entries apply alone and together, writing only into the sink;
+- **0** target-path fragments, **0** new root nodes, **0** root properties set by overlays;
+- **124** overlay labels, all within the **1445** labels exported from the 2 stock bases;
+- root identity copied from base 0: `compatible`, `model`, `qcom,msm-id` (0x212), `qcom,board-id` (0 0) and Motorola's `channel-id-map`; `chassis-type` removed. Base 1 differs only in `qcom,msm-id` (0x21c). Neither base carries `qcom,pmic-id`.
+
+[INFERRED] Index 0 is right if the handset's SoC ID is 0x212 (530). Zero-risk check on stock Android: `adb shell cat /sys/devices/soc0/soc_id`.
+
 Not established: whether Motorola's loader accepts a header-v2 image with its DTB, which stock overlays it applies (including runtime ones), and whether the real stock DTBO contains target-paths to Motorola-only nodes. `prepare` answers the last point offline with the real files.
 
 ## Owner procedure on cat5 · local files only, nothing committed

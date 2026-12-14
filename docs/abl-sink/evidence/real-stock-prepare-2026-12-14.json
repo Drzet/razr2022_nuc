@@ -1,0 +1,41 @@
+{
+ "tool": "oneli_abl_sink.py prepare v1",
+ "inputs": {
+  "native_dtb_sha256": "4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065",
+  "dtbo_sha256": "daf02eb24af55cf4c20569db51b5bca70f0550d035846672ef3054f0c0484bd0",
+  "stock_bases": 2,
+  "stock_base_index": 0,
+  "dtbo_entries": 4
+ },
+ "symbols": {
+  "from_overlay_fixups": 124,
+  "from_stock_bases": 1445,
+  "union": 1445
+ },
+ "root": {
+  "mirrored_or_changed": [
+   "channel-id-map",
+   "compatible",
+   "model",
+   "qcom,board-id",
+   "qcom,msm-id"
+  ],
+  "removed": [
+   "chassis-type"
+  ],
+  "compatible_mirrored": true
+ },
+ "target_path_fragments": {
+  "root": 0,
+  "real_paths": []
+ },
+ "disabled": [],
+ "verify": {
+  "entries_applied_alone": 4,
+  "cumulative_apply": "ok",
+  "new_root_nodes": [],
+  "root_props_set_by_root_fragments": []
+ },
+ "output_dtb_sha256": "59b6f6af9568503db21dffcffa4a2f1ebac0efd3d5366defe6a8d2d201bc04ba",
+ "output_dtb_bytes": 184903
+}
