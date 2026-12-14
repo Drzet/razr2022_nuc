@@ -4,9 +4,9 @@
 
 First target remains an interactive USB ACM shell in RAM on A.
 
-## Offline N1 · Implementation committed, full CI running
+## Offline N1 · Build passed, QEMU verification open
 
-Boot6 received the [assignment](NEXT_TASKS.md) and committed the same-boot diagnostic at [kernel `991ea663`](https://github.com/Drzet/linux/commit/991ea663ec98b8660f43aa2fa790b635dd4b6d2d). The [current Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/razr/boot/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) records the contract and evidence. Pre-build schema, DTB, host, sanitizer and focused compilation checks passed. The [full ARM64 build](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024) was still running at this review. Linked verification, same-boot QEMU retrieval and independent artifact verification remain open.
+Boot6 received the [assignment](NEXT_TASKS.md) and committed the same-boot diagnostic at [kernel `991ea663`](https://github.com/Drzet/linux/commit/991ea663ec98b8660f43aa2fa790b635dd4b6d2d). The [current Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/razr/boot/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) records the contract and evidence. Pre-build schema, DTB, host, sanitizer and focused compilation checks passed. The [full ARM64 build and linked checks](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024) passed, including USB linkage, stack and reason backing. Same-boot reason retrieval failed in QEMU. GitHub retained [candidate artifact 16752336016](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024/artifacts/16752336016). Boot6 was asked to diagnose the failure and use the retained build for a focused replay if the failure is confined to the test. Independent artifact verification and N1 acceptance remain open.
 
 The candidate exposes the first reason through `/sys/firmware/oneli_fdt_reason` while preserving the existing status ABI and fallback. The ramoops and EFI-variable pstore backends are disabled in this candidate. Userspace waits for the accepted release and interface. The handset rejection site remains unknown.
 
