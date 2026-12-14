@@ -83,16 +83,25 @@ jobs:
           grep -E 'Machine:.*AArch64' evidence/elf.txt
           grep -E 'Class:.*ELF64' evidence/elf.txt
           grep -E 'Type:.*EXEC' evidence/elf.txt
-          ! grep -E 'INTERP|NEEDED|DYNAMIC' evidence/elf.txt
+          if grep -E 'INTERP|NEEDED|DYNAMIC' evidence/elf.txt; then
+            echo 'FAIL forbidden ELF field' >&2
+            exit 1
+          fi
+          echo 'PASS no forbidden ELF fields'
           aarch64-linux-gnu-nm -u "$tmp/consumer.o" > evidence/app-imports.txt
           aarch64-linux-gnu-nm --defined-only "$tmp/consumer" > "$tmp/defined.txt"
-          ! grep -E ' [Tt] unused_round42_main$' "$tmp/defined.txt"
+          if grep -E '[[:space:]]unused_round42_main$' "$tmp/defined.txt"; then
+            echo 'FAIL excluded round42 symbol' >&2
+            exit 1
+          fi
+          echo 'PASS excluded round42 symbol absent'
           grep -E ' [Tt] main$' "$tmp/defined.txt" > evidence/entry-symbol.txt
+          printf '%s\n' 'PASS ELF64 AArch64 ET_EXEC; INTERP/NEEDED/DYNAMIC absent; unused_round42_main absent; main present' > evidence/negative-checks.txt
           python3 - "$tmp/consumer" evidence/app-imports.txt <<'PY'
           import hashlib, pathlib, sys
           binary=pathlib.Path(sys.argv[1]).read_bytes()
           imports={line.split()[-1] for line in pathlib.Path(sys.argv[2]).read_text().splitlines() if line.strip()}
-          allowed=set("""__errno_location __stack_chk_fail __read_chk __poll_chk
+          allowed=set("""__errno_location __stack_chk_fail __stack_chk_guard __read_chk __poll_chk
           _exit clock_gettime clock_nanosleep close closedir fdopendir fork fstat fstatfs
           getpid kill memchr memcmp memcpy memset mount nanosleep open openat pause
           pipe2 poll read readdir reboot statx strcmp strlen uname waitpid write""".split())
@@ -103,8 +112,16 @@ jobs:
           assert b"oneli_fdt_status\0" in binary and b"oneli_fdt_reason\0" in binary
           for forbidden in (b"N1_QEMU_CASE",b"n1-qemu-mismatched-release",b"N1Q FIXTURE"):
               assert forbidden not in binary
+          assert {"__stack_chk_guard","__stack_chk_fail"}<=imports, "stack protection imports absent"
           pathlib.Path("evidence/compile-result.txt").write_text(
-              f"PASS static ELF and application import allowlist\nbytes={len(binary)}\nsha256={hashlib.sha256(binary).hexdigest()}\n")
+              "PASS static ELF and application import allowlist\n"
+              f"actual_imports={len(imports)}\nallowed_imports={len(allowed)}\nrequired_imports={len(required)}\n"
+              f"unexpected_imports={len(imports-allowed)}\nmissing_required_imports={len(required-imports)}\n"
+              "PASS stack protector guard and failure imports present\n"
+              "PASS embedded release 7.3.0-rc6-g991ea663ec98 NUL\n"
+              "PASS embedded oneli_fdt_status and oneli_fdt_reason NUL\n"
+              "PASS all three forbidden emulator markers absent\n"
+              f"bytes={len(binary)}\nsha256={hashlib.sha256(binary).hexdigest()}\n")
           PY
           cat evidence/compile-result.txt
       - name: Preserve text evidence only
