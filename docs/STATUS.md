@@ -64,6 +64,12 @@ Verified [Boot6's immutable wrapper and handoff](https://github.com/Drzet/razr20
 
 Private offline assembly and independent unpack are now the next coordinator tasks, within the existing offline authorization. Actual positive input verification and packing have not run. The retained [GitHub producer artifact](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024/artifacts/16752336016) is accessible through GitHub but is not verified as a local file on the coordinator host. Device use, calibration payloads and deployment remain on hold.
 
+## N1 private offline candidate · Assembled and independently verified
+
+The coordinator retrieved retained [artifact 16752336016](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024/artifacts/16752336016) locally and verified the archive SHA-256. The recreated hardened consumer matched its accepted digest. The [immutable packaging wrapper](https://github.com/Drzet/razr2022_nuc/blob/6bc50990b5804f735cb4bba60331dfd58d206b86/scripts/package_oneli_n1.py) passed pack and a separate saved-file verify. Independent AOSP unpack, raw archive comparison and libarchive agreed. All 20 non-init archive records were unchanged. The private unsigned image is **37470208 bytes**, SHA-256 `c841031d86bcd4fa4e4ae4c719efdb3431e631785304627ae092b7e4d007ff08`. Kernel offset and length are 4096 and 37030400 bytes. Ramdisk offset and length are 37036032 and 433665 bytes. The image, manifest and verification report remain local.
+
+This accepts the artifact for offline format and identity only. No hardware use, image publication, calibration payload or device operation. Actual loader handoff, handset timing, ordinary Android A return and key recovery remain unverified.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
