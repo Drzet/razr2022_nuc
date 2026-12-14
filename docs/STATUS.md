@@ -76,6 +76,12 @@ The coordinator rehashed the private N1 candidate and confirmed the saved size a
 
 The [splash proposal](https://github.com/Drzet/razr2022_nuc/blob/b453e28bc66048574cd7be222afe502869aa4141/docs/display/splash-autorefresh-probe.md) reports seven emulator memory cases. Astra recommends evaluating a combined N2 that retains N1 reason/timing and adds an independent display-probe outcome. The [assigned review](NEXT_TASKS.md) is offline and read-only. Keep N1 unchanged. A dark display alone cannot determine whether the probe wrote, was skipped or failed to become visible. No kernel build or device work is authorized by this review.
 
+## Combined N2 design review · Accepted for offline design scope
+
+Boot6's [review](https://github.com/Drzet/razr2022_nuc/blob/b9da36898c070d16cbeffc024b43704d073f7d65/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) found that the proposed splash probe misses some overlapping reservations and can mistake an anonymous native exclusion for proof of framebuffer ownership. It also found that the secondary probe result is not externally observable on a dark handset without a separate transport. The unchanged patch is not eligible for handset use. Any later implementation must fail closed when ownership is unresolved and preserve the N1 reason and timing contract. The verified N1 image remains unchanged.
+
+The owner requested that stock hardware qualification proceed. Read-only ADB confirmed the expected SKU, active slot A, completed stock Android boot, expected build and matching AVB digest and metadata. Android did not report snapshot/update status through the available queries. Verify bootloader mode, stock slot and snapshot state during the recovery rehearsal before returning to Android A. No experimental image is involved in this rehearsal.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
