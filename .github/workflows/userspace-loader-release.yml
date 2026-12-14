@@ -1,0 +1,84 @@
+name: Userspace loader-fixup exact release binding
+on:
+  push:
+    branches: [razr/userspace-loader-fixup-release]
+    paths:
+      - 'userspace/n1-loader-fixup/**'
+      - 'tests/userspace/loader-release-binding.py'
+      - '.github/workflows/userspace-loader-release.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: userspace-loader-release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify accepted producer identity and replay records
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > evidence/tested-sha.txt
+          python3 -m py_compile tests/userspace/loader-release-binding.py
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49376733639 > "$RUNNER_TEMP/producer.json"
+          jq -e '.head_sha=="2a0c9fa54e7e004afda13a20a5483005043a4c57" and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/producer.json"
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49376733639/artifacts > "$RUNNER_TEMP/artifacts.json"
+          jq -e '.artifacts[] | select(.id==16805312634) | .expired==false and .digest=="sha256:105c76155d0220c5beb76bf00110dec07ca91a205fcdebf29312a8930f35d2f5"' "$RUNNER_TEMP/artifacts.json"
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49383361882 > "$RUNNER_TEMP/replay.json"
+          jq -e '.head_sha=="e2748d0338034fff447f33966cd8842d3893ad6c" and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/replay.json"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16804684513/zip > "$RUNNER_TEMP/replay.zip"
+          python3 tests/userspace/loader-release-binding.py audit --archive "$RUNNER_TEMP/replay.zip" --evidence evidence | tee evidence/producer-audit.log
+          sha256sum userspace/n1-loader-fixup/kernel.release tests/userspace/loader-release-binding.py .github/workflows/userspace-loader-release.yml > evidence/new-source-sha256.txt
+      - name: New-release wrapped host and sanitizer fixtures
+        run: |
+          set -euo pipefail
+          cc --version > evidence/host-cc.txt
+          python3 --version > evidence/python.txt
+          for seconds in 0 41 379; do
+            python3 tests/userspace/loader-release-binding.py fixture --seconds "$seconds" --evidence evidence 2>&1 | tee "evidence/host-$seconds.log"
+            python3 tests/userspace/loader-release-binding.py fixture --seconds "$seconds" --sanitizer --evidence evidence 2>&1 | tee "evidence/sanitizer-$seconds.log"
+            cmp "evidence/host-$seconds.log" "evidence/sanitizer-$seconds.log"
+            if [[ "$seconds" == 0 ]]; then
+              grep -Fx 'N1_HANDSET_HOST_PASS cases=91' evidence/host-0.log
+            else
+              grep -Fx "N1_CALIBRATION_HOST_PASS seconds=$seconds cases=88" "evidence/host-$seconds.log"
+            fi
+          done
+      - name: Install producer-matched cross tools and ARM64 user-mode fixture runner
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update 2>&1 | tee evidence/apt-update.log
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20 2>&1 | tee evidence/apt-install.log
+          dpkg-query -W gcc-aarch64-linux-gnu gcc-13-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu libgcc-13-dev-arm64-cross libc6-arm64-cross linux-libc-dev-arm64-cross qemu-user > evidence/toolchain-packages.txt
+          qemu-aarch64 --version > evidence/qemu-user-version.txt
+      - name: Run ARM64 wrapped fixtures in user mode only
+        run: |
+          set -euo pipefail
+          for seconds in 0 41 379; do
+            python3 tests/userspace/loader-release-binding.py fixture --seconds "$seconds" --cc aarch64-linux-gnu-gcc --static --evidence evidence --runner qemu-aarch64 2>&1 | tee "evidence/arm64-fixture-$seconds.log"
+            cmp "evidence/host-$seconds.log" "evidence/arm64-fixture-$seconds.log"
+          done
+      - name: Compile and inspect each exact-release standalone twice
+        run: |
+          set -euo pipefail
+          python3 tests/userspace/loader-release-binding.py inspect --cc aarch64-linux-gnu-gcc --evidence evidence 2>&1 | tee evidence/standalone.log
+      - name: Preserve text evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: userspace-loader-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.json
+          if-no-files-found: error
+          retention-days: 90
