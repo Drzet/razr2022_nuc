@@ -1,4 +1,4 @@
-name: N1 retained Image early-entry diagnostic
+name: N1 retained Image GDB-injected reason replay
 on:
   push:
     branches: [razr/boot]
@@ -69,19 +69,27 @@ jobs:
           sha256sum work/candidate/release/Image work/n1-init work/n1-initrd.cpio | tee replay/qemu-input-sha256.txt
           echo '96e3c26f1b8d78956da6f5e45a5dd582f17f8eab7e22d3c7d46e8e5ddf1db93e  work/n1-init' | sha256sum -c
           echo '609f48c4b22b7cbb785747ef73181af2f4e8dfc850b088d1fd492b3d753691a7  work/n1-initrd.cpio' | sha256sum -c
-      - name: Diagnose silent guest with bounded GDB entry and register samples
+      - name: Recover and verify the prior successful identity fallback
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          python3 -m py_compile tests/boot-single/replay_n1_debug.py
-          python3 tests/boot-single/replay_n1_debug.py work/candidate/release/Image work/n1-initrd.cpio work/candidate/release/System.map replay/early-debug | tee replay/early-debug.log
-          echo 'DIAGNOSTIC ONLY; no N1 acceptance claimed' > replay/result.txt
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16752797664/zip > work/prior.zip
+          echo '8add4930ad946139ca8644791b1a5ec13913d92c03490a89e3b12755e6e4e74c  work/prior.zip' | sha256sum -c | tee replay/prior-check.txt
+          unzip -tq work/prior.zip
+          unzip -q work/prior.zip -d work/prior
+      - name: Exact retained Image status-9 reason replay on real loader FDT
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tests/boot-single/replay_n1_gdb.py
+          python3 tests/boot-single/replay_n1_gdb.py run work/candidate/release/Image work/n1-initrd.cpio work/candidate/release/System.map work/prior replay/qemu | tee replay/qemu.log
+          test "$(grep -c '^PASS QEMU ' replay/qemu.log)" = 3
+          echo 'PASS N1 exact retained native Image, three same-boot cases; no kernel build' | tee replay/result.txt
       - name: Preserve bounded replay evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: oneli-n1-replay-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            replay/
-            !replay/**/monitor.sock
+          path: replay/
           retention-days: 90
           if-no-files-found: error
