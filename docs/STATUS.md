@@ -196,6 +196,10 @@ Fastboot departure to Android USB return was **245.528 s**, with maximum USB pol
 
 Astra independently recommended this same-kernel status trial, reuse of the existing calibration for a classification-only PID 1 change, and finer first-failure reporting. The combined kernel already supports the reviewed forms of DDR region, `mmi,bootconfig` and DDR type; any new acceptance change needs exact predicate and writer/consumer evidence. UART and splash observability remain separate offline investigations; no access to the pads or splash memory is authorized here.
 
+## CHOSEN predicate reporting · Host design accepted
+
+Accepted Boot6’s [first-failure design](https://github.com/Drzet/razr2022_nuc/blob/1f58e5de7d739f540964264232e5c52b0819fd33/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Independently confirmed [CI passed](https://github.com/Drzet/razr2022_nuc/actions/runs/49410820500) and the retained text artifact digest matches. Boot6 reports 93 original-versus-instrumented controls in each host configuration, all 14 predicate groups distinguished and 12 selected outputs byte-identical. No live predicate or unsafe input was identified. The approved next step is an isolated reporting-only kernel candidate. Existing selector checks, device tree, status/reason ABIs and fallback remain required. No widening or handset run is approved by this design.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
