@@ -1,0 +1,85 @@
+name: N1 retained Image QEMU replay
+on:
+  push:
+    branches: [razr/boot]
+    paths:
+      - '.github/workflows/boot-oneli-n1-replay.yml'
+      - 'tests/boot-single/replay_n1*'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-n1-replay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify retained candidate identity and complete release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p replay work
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49283148024 > replay/build-run.json
+          jq -e '.head_sha=="0a766d154c7b5decedb015c36d6bcb2770397031" and .status=="completed" and .conclusion=="failure"' replay/build-run.json
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16752336016/zip > work/candidate.zip
+          echo 'e7cff0fca1242e4b09e3ce9a1c34ef84d1085be66d1573d3033d933a2b6d5ed8  work/candidate.zip' | sha256sum -c | tee replay/archive-check.txt
+          unzip -tq work/candidate.zip | tee replay/zip-crc.txt
+          unzip -q work/candidate.zip -d work/candidate
+          cd work/candidate/release
+          sha256sum -c SHA256SUMS | tee ../../../replay/release-check.txt
+          test "$(wc -l < SHA256SUMS)" = 11
+          test "$(cat kernel.release)" = 7.3.0-rc6-g991ea663ec98
+          grep -Fx 'kernel=991ea663ec98b8660f43aa2fa790b635dd4b6d2d' source-identity.txt
+          grep -Fx 'project=0a766d154c7b5decedb015c36d6bcb2770397031' source-identity.txt
+          grep -Fx 'coordinator=0a01ee9bbc250f46617d51e28bfe0ad90bdcfe87' source-identity.txt
+          echo 'd7e1baaf4d700f3bde8a800831715713b0dd6a988562eb84130f48be6c36fd3f  Image' | sha256sum -c
+          grep -Fx '# CONFIG_PSTORE_RAM is not set' kernel.config
+          grep -Fx '# CONFIG_EFI_VARS_PSTORE is not set' kernel.config
+          cp SHA256SUMS kernel.release source-identity.txt ../../../replay/
+      - name: Install emulator and test-PID1 build dependencies only
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm device-tree-compiler gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          qemu-system-aarch64 --version | tee replay/qemu-version.txt
+          aarch64-linux-gnu-gcc --version | tee replay/compiler.txt
+          python3 -m py_compile tests/boot-single/n1_qemu.py
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 991ea663ec98b8660f43aa2fa790b635dd4b6d2d
+          path: kernel
+          sparse-checkout: usr/gen_init_cpio.c
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Recreate synthetic emulator initrd; do not compile kernel
+        run: |
+          set -euo pipefail
+          test "$(git -C kernel rev-parse HEAD)" = 991ea663ec98b8660f43aa2fa790b635dd4b6d2d
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/n1_qemu_init.c -o work/n1-init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/n1-init" > work/n1-initramfs.list
+          work/gen_init_cpio -t 0 work/n1-initramfs.list > work/n1-initrd.cpio
+          sha256sum work/candidate/release/Image work/n1-init work/n1-initrd.cpio | tee replay/qemu-input-sha256.txt
+          echo '96e3c26f1b8d78956da6f5e45a5dd582f17f8eab7e22d3c7d46e8e5ddf1db93e  work/n1-init' | sha256sum -c
+          echo '609f48c4b22b7cbb785747ef73181af2f4e8dfc850b088d1fd492b3d753691a7  work/n1-initrd.cpio' | sha256sum -c
+      - name: Exact retained native Image same-boot QEMU replay
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/n1_qemu.py work/candidate/release/Image work/n1-initrd.cpio replay/qemu | tee replay/qemu.log
+          test "$(grep -c '^PASS QEMU ' replay/qemu.log)" = 3
+          echo 'PASS N1 exact retained native Image, three same-boot cases; no kernel build' | tee replay/result.txt
+      - name: Preserve bounded replay evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-n1-replay-${{ github.run_id }}-${{ github.run_attempt }}
+          path: replay/
+          retention-days: 90
+          if-no-files-found: error
