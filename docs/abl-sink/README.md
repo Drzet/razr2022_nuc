@@ -95,4 +95,19 @@ Classes are 60 s apart, well beyond the ±5 s tolerance.
 
 **If class A or B:** the loader hands Linux our own tree with its real memory fixups. For booting on A, that removes the need for the adapter, the status-9 hunt and stock-tree reconciliation, with no `vendor_boot` write. It doesn't replace N1 as evidence, and the coordinator decides what follows.
 
+## Trial results · 14 December 2026, owner-run, category 2
+
+All via `fastboot boot` from cat5, slot A, stock `vendor_boot`, nothing flashed. Elapsed time runs from fastboot disconnect to `adb` seeing Android. N1 kernel `7.3.0-rc6-g991ea663ec98`; images built with this branch.
+
+| Image | Fastboot | Result |
+| --- | --- | --- |
+| prepared tree (sink, stock identity), gzip kernel | Booting OKAY 10.4 s | Android after 24 s |
+| stock vendor_boot trees (control), gzip kernel | Booting OKAY 10.4 s | Android after 22 s |
+| prepared tree, raw kernel (as in Tests 5–9) | Booting OKAY 10.4 s | Android after 22 s |
+| plain `fastboot reboot` (reference) | — | Android after 22 s |
+
+`ro.boot.bootreason=reboot`. PID 1 never ran, and no image differed from a plain reset. [INFERRED] The Motorola loader rejects header-v2 images on `fastboot boot` and reboots, whatever the tree or kernel encoding. The tree and the sink were not exercised. The 12 December v2 trial landed in fastboot instead; the cause of that difference is unknown.
+
+**Conclusion.** Own-tree delivery through a v2 RAM image is closed on this handset. For temporary boots the tree comes from stock `vendor_boot`, which is the case the N1 adapter handles. The sink remains relevant if our tree is ever placed in a v4 `vendor_boot` (a partition write, category 3): the real stock DTBO already applies only into the sink. Not pursued further without recovery qualification and a coordinator decision.
+
 Credit: approach from yzddmr6/xiaomipad-6pro-mainline (MIT License, © 2026 yzddmr6).
