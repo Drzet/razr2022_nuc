@@ -104,6 +104,12 @@ I reproduced all 45 binding rejection controls on the coordinator ARM64 host, ma
 
 The N1 diagnostic hash remained unchanged. No handset execution has occurred. Stock A rehearsed USB modes were identified on the coordinator host. First calibration execution is ready for a separate owner decision.
 
+## N1 first 41-second control · Clean observation
+
+The owner authorized one temporary RAM boot of the verified short control. On the rehearsed handset and host USB path, Fastboot confirmed real bootloader mode, stock A successful and bootable, and snapshot state none. The exact 41-second image `e71ef6825e9249734b16aac1a22b7e306f39690e2ae47e332230490227c3480e` was accepted once. The only observed USB events were Fastboot departure and matching stock Android return. Host monotonic departure-to-USB arrival was **63.816 seconds**, or **22.816 seconds above the nominal control delay**, with maximum USB poll gap **0.056 seconds**. ADB subsequently verified the same handset, stock build, slot A, boot completion and matching AVB metadata. No flashing, slot change, extra event or manual recovery occurred.
+
+This is one control observation. It does not establish timing spread, long-control linearity, uniquely separated retry windows, or the N1 rejection reason. The diagnostic image remained unused; the remaining controls require explicit owner authorization.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
