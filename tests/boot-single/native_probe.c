@@ -28,7 +28,25 @@ static u64 num(const char *s)
 }
 int main(int argc,char **argv)
 {
+	#ifdef N1_REASON_TEST
+	if (argc==2 && !strcmp(argv[1],"--reason-selftest")) {
+		assert(sizeof(struct oneli_fdt_report)==16);
+		for (u64 status=0;status<=12;status++)
+			for (u64 reason=0;reason<=16;reason++)
+				assert(oneli_reason_code(status,reason)==
+				       (status==9?(reason>=1 && reason<=12?reason:13):0));
+		assert(oneli_reason_code(9,~0ULL)==13);
+		enum oneli_fdt_reason reason=ONELI_REASON_NONE;
+		assert(unsupported(&reason,ONELI_REASON_DDR_KEYS)==ONELI_UNSUPPORTED);
+		assert(unsupported(&reason,ONELI_REASON_RAMOOPS_LAYOUT)==ONELI_UNSUPPORTED);
+		assert(reason==ONELI_REASON_DDR_KEYS);
+		puts("PASS v1 status size, reason normalization and first-wins");
+		return 0;
+	}
+	assert(argc==13 || argc==14);
+#else
 	assert(argc==13);
+#endif
 	size_t tn=read_file(argv[1],board,sizeof(board));
 	size_t sn=read_file(argv[2],source,sizeof(source));
 	assert(!fdt_check_full(board,tn));
@@ -70,6 +88,18 @@ int main(int argc,char **argv)
 		 * scratch untouched. Either way source/output are unchanged. */
 		assert(filled(scratch,ss,0) || filled(scratch,ss,0xcc));
 	}
+	#ifdef N1_REASON_TEST
+	if (argc==14) {
+		u64 code=oneli_reason_code(r.status,r.reason);
+		if (code!=num(argv[13])) {
+			fprintf(stderr,"reason=%llu expected=%s\n",
+				(unsigned long long)code,argv[13]);
+			return 1;
+		}
+		assert(r.status==ONELI_UNSUPPORTED || r.reason==ONELI_REASON_NONE);
+		printf("reason=%llu ",(unsigned long long)code);
+	}
+#endif
 	printf("status=%u valid=%u\n",r.status,r.valid);
 	return 0;
 }
