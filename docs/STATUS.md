@@ -1,8 +1,14 @@
 # Oneli project status · 14 December 2026
 
-[Codex relay (Sol) takes over coordination](COORDINATOR_HANDOVER.md). Coordinator pi advises on blockers, stalls and strategic decisions. N1 delivery was unconfirmed at transfer.
+[Codex relay (Sol) takes over coordination](COORDINATOR_HANDOVER.md). Coordinator pi advises on blockers, stalls and strategic decisions.
 
-**Boot assigned [offline N1](NEXT_TASKS.md).** First target remains an interactive USB ACM shell in RAM on A.
+First target remains an interactive USB ACM shell in RAM on A.
+
+## Offline N1 · Implementation committed, full CI running
+
+Boot6 received the [assignment](NEXT_TASKS.md) and committed the same-boot diagnostic at [kernel `991ea663`](https://github.com/Drzet/linux/commit/991ea663ec98b8660f43aa2fa790b635dd4b6d2d). The [current Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/razr/boot/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) records the contract and evidence. Pre-build schema, DTB, host, sanitizer and focused compilation checks passed. The [full ARM64 build](https://github.com/Drzet/razr2022_nuc/actions/runs/49283148024) was still running at this review. Linked verification, same-boot QEMU retrieval and independent artifact verification remain open.
+
+The candidate exposes the first reason through `/sys/firmware/oneli_fdt_reason` while preserving the existing status ABI and fallback. The ramoops and EFI-variable pstore backends are disabled in this candidate. Userspace waits for the accepted release and interface. The handset rejection site remains unknown.
 
 ## Stock retention comparison · Inconclusive
 
@@ -10,7 +16,7 @@ Owner restarted stock Android on A once and unlocked it. Both private captures r
 
 ## Native USB integration accepted · Offline only
 
-13 December · [Assignment](https://github.com/Drzet/razr2022_nuc/blob/00609cca2026b3a461af80d0f6aa7eacc5017b38/docs/NEXT_TASKS.md) · [Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/9f6ce20e5c7824be035b5e00d3b9b3c783354ee5/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) · [Reproduction](https://github.com/Drzet/razr2022_nuc/blob/9f6ce20e5c7824be035b5e00d3b9b3c783354ee5/docs/boot/native-usb-integration.md) · [Previous status](https://github.com/Drzet/razr2022_nuc/blob/00609cca2026b3a461af80d0f6aa7eacc5017b38/docs/STATUS.md). Coordinator closed the pending verification after both jobs finished. No rebuild or promotion.
+13 December · [Assignment](https://github.com/Drzet/razr2022_nuc/blob/00609cca2026b3a461af80d0f6aa7eacc5017b38/docs/NEXT_TASKS.md) · [Reproduction](https://github.com/Drzet/razr2022_nuc/blob/9f6ce20e5c7824be035b5e00d3b9b3c783354ee5/docs/boot/native-usb-integration.md) · [Previous status](https://github.com/Drzet/razr2022_nuc/blob/00609cca2026b3a461af80d0f6aa7eacc5017b38/docs/STATUS.md). Coordinator closed the pending verification after both jobs finished. No rebuild or promotion.
 
 [Kernel 01ace3b60993646b34e4dc3d38fd857834621a49](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49) adds only the approved GPIO7 DTS change over 145af22a. Independently reproduced source hashes. [Build](https://github.com/Drzet/razr2022_nuc/actions/runs/49163468781) at c9d1f2077c6a57b5acb7ba386bead7f0ac4666a6 passed graph/schema checks, 59 native controls in both normal and sanitizer modes, Image/modules, modpost, installation, built-in linkage and template checks. Run failed on ambiguous fdt32_ld stack records. [Replay](https://github.com/Drzet/razr2022_nuc/actions/runs/49164187657) at 62bf70f71650ca889096f7673f5d8453066f2c6d passed on the same binaries using ELF ownership to disambiguate local symbols. Conservative static stack subtotal 1344/4096 bytes.
 
@@ -18,7 +24,7 @@ Independent download of [artifact 16698690747](https://github.com/Drzet/razr2022
 
 ## Outside review · N1
 
-[Claude's 13 December note](https://github.com/Drzet/razr2022_nuc/blob/21e659405dcacc8fe38c40e5be7e0c86a8831084/docs/notes/claude-2026-12-13.md) reviewed. Keep N1 as a separate diagnostic proposal. Compilation was already underway. Verified PSTORE=y, PSTORE_RAM=m, PSTORE_CONSOLE unset. The [adapter](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/arch/arm64/kernel/pi/oneli-fdt-test.h#L710-L738) treats stock ramoops as an exclusion. Adding the same compatible span to the native template would hit overlap rejection. [Fallback population](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/drivers/of/platform.c#L559-L571) can bind a stock node even after adapter rejection. Validate the single live region and layout independently before writes on either path. Capture a bounded sanitised summary and first rejection reason before fallback, with explicit later emission. Keep the existing status ABI. A stock retention comparison would inform readback feasibility, without proving the experimental reset path. The offline N1 assignment supersedes the previous build hold.
+[Claude's 13 December note](https://github.com/Drzet/razr2022_nuc/blob/21e659405dcacc8fe38c40e5be7e0c86a8831084/docs/notes/claude-2026-12-13.md) reviewed. That review informed the separate N1 diagnostic. Verified PSTORE=y, PSTORE_RAM=m, PSTORE_CONSOLE unset. The [adapter](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/arch/arm64/kernel/pi/oneli-fdt-test.h#L710-L738) treats stock ramoops as an exclusion. Adding the same compatible span to the native template would hit overlap rejection. [Fallback population](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/drivers/of/platform.c#L559-L571) can bind a stock node even after adapter rejection. Validate the single live region and layout independently before writes on either path. Capture a bounded sanitised summary and first rejection reason before fallback, with explicit later emission. Keep the existing status ABI. A stock retention comparison would inform readback feasibility, without proving the experimental reset path. The offline N1 assignment supersedes the previous build hold.
 
 ## Hardware hold
 
