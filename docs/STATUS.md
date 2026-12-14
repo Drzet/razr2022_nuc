@@ -154,6 +154,12 @@ The coordinator rehashed the retained producer and all five pinned stock inputs,
 
 The next [queue item](NEXT_TASKS.md) is the release-specific handset readiness review. Calibration, the diagnostic trial, live loader behavior and native USB remain unverified. No handset operations occurred.
 
+## Loader-fixup calibration · First 41-second control passed
+
+The owner authorized one temporary RAM boot of the verified 41-second control for `7.3.0-rc6-gf7de4e49f691`. On the connected Razr, ADB confirmed completed stock Android A with the expected SKU, build and AVB metadata. Before the RAM boot, Fastboot confirmed oneli, real bootloader mode, successful and bootable A, and snapshot state `none`. The exact image `2f54fd1503fe5065cd116e2ae4fba16871e006fdbb26fe1dee71b8a1b205aa64` was accepted once.
+
+The only observed USB events were Fastboot departure and matching Android return. Monotonic departure-to-return was **63.662 s**, **22.662 s** above the nominal control delay, with a maximum USB poll gap of **0.030 s**. ADB verified completed boot on the same stock Android A build with matching AVB metadata. No flash, slot change, retry or manual recovery occurred. This is one short-control observation. Release-specific calibration and the diagnostic trial remain pending.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
