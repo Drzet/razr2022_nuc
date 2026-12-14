@@ -108,7 +108,13 @@ The N1 diagnostic hash remained unchanged. No handset execution has occurred. St
 
 The owner authorized one temporary RAM boot of the verified short control. On the rehearsed handset and host USB path, Fastboot confirmed real bootloader mode, stock A successful and bootable, and snapshot state none. The exact 41-second image `e71ef6825e9249734b16aac1a22b7e306f39690e2ae47e332230490227c3480e` was accepted once. The only observed USB events were Fastboot departure and matching stock Android return. Host monotonic departure-to-USB arrival was **63.816 seconds**, or **22.816 seconds above the nominal control delay**, with maximum USB poll gap **0.056 seconds**. ADB subsequently verified the same handset, stock build, slot A, boot completion and matching AVB metadata. No flashing, slot change, extra event or manual recovery occurred.
 
-This is one control observation. It does not establish timing spread, long-control linearity, uniquely separated retry windows, or the N1 rejection reason. The diagnostic image remained unused; the remaining controls require explicit owner authorization.
+This is one control observation. It does not establish timing spread, long-control linearity, uniquely separated retry windows, or the N1 rejection reason. The diagnostic image remained unused. The completed calibration sequence is recorded below.
+
+## N1 timing controls · Four clean stock Android returns
+
+The approved controls ran twice at each delay on the same host USB path. All four returned to the same stock Android A build with boot completion and AVB metadata verified. Monotonic Fastboot-departure to first matching Android USB arrival: **63.816 s and 63.759 s** (41 s control); **401.647 s and 401.877 s** (379 s control). Observed overhead was **22.647–22.877 s**, midpoint **22.762 s**, maximum USB poll gap **0.066 s**. No intervening USB enumeration, slot/partition operation, or manual recovery was observed. The N1 diagnostic image was not used.
+
+For one separately approved trial on this setup, use the measured midpoint and a conservative **±5 s** operational window. The normal and nominal retry windows remain disjoint (minimum center spacing 11 s). The midpoint plus tolerance is **27.762 s**, within the 30 s budget used for the 450 s observation and 480 s escalation limits. The observed controls do not certify every loader path, retry latency or watchdog signature. Treat out-of-window, ambiguous, extra-event or manually recovered returns as inconclusive. A unique normal window provides timing evidence for a candidate slot, not proof of successful native boot or physical rejection site.
 
 ## Stock retention comparison · Inconclusive
 
