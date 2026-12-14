@@ -289,6 +289,24 @@ class Aosp(Base):
         self.assertEqual(rc, 2)
         self.assertIn('must not carry', text)
 
+    def test_pack_uncompressed_kernel(self):
+        rc, text, out, _ = self.prepare()
+        self.assertEqual(rc, 0, text)
+        kern = self.d / 'Image'
+        img = bytearray(8192)
+        img[56:60] = b'ARMd'
+        kern.write_bytes(bytes(img))
+        rd = self.d / 'rd'
+        rd.write_bytes(b'x')
+        boot = self.d / 'raw.img'
+        rc, text = run_tool('pack', '--kernel', str(kern), '--ramdisk', str(rd), '--dtb', str(out),
+                            '--aosp', AOSP, '--kernel-uncompressed', '--out', str(boot))
+        self.assertEqual(rc, 0, text)
+        u = self.d / 'u'
+        subprocess.run(['python3', '-E', '-s', str(Path(AOSP) / 'unpack_bootimg.py'), '--boot_img', str(boot),
+                        '--out', str(u)], check=True, capture_output=True)
+        self.assertEqual((u / 'kernel').read_bytes(), bytes(img))
+
     def test_pack_rejects_unprepared_dtb(self):
         kern = self.d / 'Image'
         img = bytearray(4096)

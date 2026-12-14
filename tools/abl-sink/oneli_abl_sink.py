@@ -315,10 +315,15 @@ def ramdisk(args):
 def pack(args):
     aosp = Path(args.aosp)
     kernel = Path(args.kernel).read_bytes()
-    if kernel[:2] != b'\x1f\x8b':
-        if kernel[56:60] != b'ARMd':
-            raise Stop('kernel is neither gzip nor an arm64 Image')
+    if kernel[:2] == b'\x1f\x8b':
+        if args.kernel_uncompressed:
+            kernel = gzip.decompress(kernel)
+    elif kernel[56:60] != b'ARMd':
+        raise Stop('kernel is neither gzip nor an arm64 Image')
+    elif not args.kernel_uncompressed:
         kernel = gzip.compress(kernel, compresslevel=9, mtime=0)
+    if args.kernel_uncompressed and kernel[56:60] != b'ARMd':
+        raise Stop('uncompressed kernel is not an arm64 Image')
     dtb = Path(args.dtb).read_bytes()
     if args.control_unprepared_dtb:
         trees = [Fdt.parse(b) for b in split_concatenated(dtb)]
@@ -359,9 +364,10 @@ def pack(args):
     img = Path(args.out).read_bytes()
     manifest = {'tool': 'oneli_abl_sink.py pack v1', 'aosp_mkbootimg': AOSP_COMMIT,
                 'control_unprepared_dtb': bool(args.control_unprepared_dtb),
+                'kernel_uncompressed': bool(args.kernel_uncompressed),
                 'header_version': 2, 'layout': V2,
                 'image_sha256': sha(img), 'image_bytes': len(img),
-                'kernel_gz_sha256': sha(kernel), 'ramdisk_sha256': sha(rd), 'dtb_sha256': sha(dtb)}
+                'kernel_payload_sha256': sha(kernel), 'ramdisk_sha256': sha(rd), 'dtb_sha256': sha(dtb)}
     Path(args.out + '.manifest.json').write_text(json.dumps(manifest, indent=1) + '\n')
     print('PASS pack: header v2, %d bytes, sha256 %s; independent unpack matches'
           % (len(img), sha(img)))
@@ -396,6 +402,8 @@ def main(argv=None):
     k.add_argument('--header-cmdline', help='default: same as the DTB bootargs')
     k.add_argument('--os-version')
     k.add_argument('--os-patch-level')
+    k.add_argument('--kernel-uncompressed', action='store_true',
+                   help='store the raw arm64 Image instead of gzip (as in Tests 5-9)')
     k.add_argument('--control-unprepared-dtb', action='store_true',
                    help='pack a stock (possibly concatenated) DTB as a control; PID 1 then reports class C')
     k.add_argument('--out', required=True)
