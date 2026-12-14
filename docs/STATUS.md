@@ -126,7 +126,13 @@ The owner authorized one temporary RAM boot of the verified N1 diagnostic image 
 
 [Boot6's independent review](https://github.com/Drzet/razr2022_nuc/blob/8a26877d4f1249a468f89fcbd5b71a89ca19f51c/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) confirmed the unique slot 4 timing match. The exact R3 predicate rejects extra DDR-node properties before the adapter reaches usable RAM, chosen data or reservation validation. The pinned composed stock reference has an empty DDR node. The [pinned Motorola driver](https://github.com/MotorolaMobilityLLC/kernel-msm/blob/9511d6b2dc469e5bd836992e3bdd6d19ace112e0/drivers/soc/qcom/mem-offline.c#L1539-L1624) expects a bounded family of DDR topology records with 40-byte intended records for this cell width. [INFERRED] Loader-populated records are a source-backed candidate, but no live key or value was established.
 
-A scoped search of local retained captures did not find a usable runtime DDR observation. The next [decision](NEXT_TASKS.md) is whether to inspect only property metadata on stock Android A. The N1 image and DDR acceptance policy remain unchanged.
+A scoped search of local retained captures did not find a usable runtime DDR observation. Claude’s loader evidence and the next combined offline assignment are recorded below. The N1 image and DDR acceptance policy remain unchanged.
+
+## Loader fixups · One combined compatibility review
+
+[Claude's pinned LinuxLoader note](https://github.com/Drzet/razr2022_nuc/blob/33f723bd2e72ab038dabaa34f67e869d949619aa/docs/notes/claude-2026-12-14.md) reports loader writers for `/ddr-regions` `regionN` records, `/chosen` `mmi,bootconfig`, and `/memory` DDR type and per-channel rank/highest-bank-bit keys. The reviewed binary path looks up `/mem-offline` rather than creating it, consistent with the stock source deletion. Preserve the active-node rejection. The binary references do not establish which conditional writers executed on this specific boot, and no private bootloader bytes, property values or raw addresses move into the repo.
+
+Verified [N1 selector order](https://github.com/Drzet/linux/blob/991ea663ec98b8660f43aa2fa790b635dd4b6d2d/arch/arm64/kernel/pi/oneli-fdt-test.h#L864-L874). After R3, the chosen whitelist would reject `mmi,bootconfig` if present (status 6), then the memory whitelist would reject the DDR metadata if present (status 5). **[INFERRED]** These are credible subsequent gates, not handset outcomes. Boot6 is reviewing all three with host fixtures under [one assignment](NEXT_TASKS.md). No separate stock A read is required to start that offline work.
 
 ## Stock retention comparison · Inconclusive
 
