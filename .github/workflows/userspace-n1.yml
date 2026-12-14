@@ -1,0 +1,52 @@
+name: Userspace N1 offline diagnostic consumer
+on:
+  push:
+    branches: [razr/userspace]
+    paths:
+      - 'tests/userspace/n1_*'
+      - '.github/workflows/userspace-n1.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-n1-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Checkout accepted Boot replay record only
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c227e40a09ef622e883e70f7d503ed2e1fc8fc02
+          path: producer
+          sparse-checkout: tests/boot-single/n1-results.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify pins and run host fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C producer rev-parse HEAD)" = c227e40a09ef622e883e70f7d503ed2e1fc8fc02
+          git rev-parse HEAD > evidence/tested-sha.txt
+          git -C producer rev-parse HEAD > evidence/producer-sha.txt
+          echo '836fe8d396bc56784bf21f7aa5dfa269e1876b8412b74a6d1c674afa56dffcd4  producer/tests/boot-single/n1-results.json' | sha256sum -c -
+          cc --version > evidence/cc.txt
+          python3 --version > evidence/python.txt
+          sha256sum tests/userspace/n1_* tests/userspace/test_adapter_status.c userspace/adapter-status/init.c userspace/adapter-status/configure-release.py producer/tests/boot-single/n1-results.json > evidence/source-sha256.txt
+          python3 userspace/adapter-status/configure-release.py --self-test | tee evidence/release-test.log
+          python3 tests/userspace/n1_host.py --replay producer/tests/boot-single/n1-results.json 2>&1 | tee evidence/host.log
+          python3 tests/userspace/n1_host.py --replay producer/tests/boot-single/n1-results.json --sanitizer 2>&1 | tee evidence/sanitizer.log
+          cmp evidence/host.log evidence/sanitizer.log
+      - name: Upload host evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: userspace-n1-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 90
