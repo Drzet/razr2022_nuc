@@ -194,6 +194,8 @@ Under standing owner permission, the verified private status-profile image `a1ae
 
 Fastboot departure to Android USB return was **245.528 s**, with maximum USB poll gap **0.028 s**. Only normal slot 8 matched, **0.160 s** below its calibrated centre **245.688 s**. No nominal retry window matched. **[INFERRED]** The new status profile maps slot 8 to `6/1` (CHOSEN). The timing distinguishes this from MEMORY for this run. No direct status or loader record was read, the specific predicate within CHOSEN remains unresolved, and subsequent gates and native USB remain unverified.
 
+The owner reports Fastboot displaying `Console [NULL]: null` and identifies `console=null` as a possible loader-appended bootarg. In [the reporting candidate](https://github.com/Drzet/linux/blob/931a386b0fe03a7cf4120053cd7203ba1095709d/arch/arm64/kernel/pi/oneli-fdt-test.h#L543), a plain `console=null` token is not on the forbidden bootargs prefix list (site 6). Site 8 checks the separate stock `stdout-path` property and its DT alias. The screen label does not establish either live value. A site 6 or 8 result identifies that predicate group for narrow follow-up; the literal token alone does not justify a parser or DDR change.
+
 Astra independently recommended this same-kernel status trial, reuse of the existing calibration for a classification-only PID 1 change, and finer first-failure reporting. The combined kernel already supports the reviewed forms of DDR region, `mmi,bootconfig` and DDR type; any new acceptance change needs exact predicate and writer/consumer evidence. UART and splash observability remain separate offline investigations; no access to the pads or splash memory is authorized here.
 
 ## CHOSEN predicate reporting · Host design accepted
