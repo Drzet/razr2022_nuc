@@ -1,7 +1,7 @@
-# Coordinator · Remaining N1 timing calibration
+# Coordinator · One N1 diagnostic trial decision
 
-The first 41-second control returned cleanly to verified stock Android A. See [measured result and image identities](STATUS.md). All subsystem agents are paused. Preserve both private controls and the verified diagnostic image.
+The stock recovery rehearsal and four timing controls passed. See [STATUS](STATUS.md) for measured overhead, bounded normal/retry windows and control limitations. The next decision is a single temporary RAM boot of the verified private N1 diagnostic image, SHA-256 `c841031d86bcd4fa4e4ae4c719efdb3431e631785304627ae092b7e4d007ff08`, on stock A. The owner must specifically authorize this diagnostic trial; prior approval covered calibration only.
 
-The next owner decision is a bounded calibration sequence consisting of one additional 41-second control and two 379-second controls. Keep the same verified handset, cable, port, stock slot A, control image checks, recovery plan and monotonic Fastboot-departure to matching Android-USB-arrival endpoint. Reverify true bootloader, healthy A, snapshot none, and stock Android return each time. Stop the sequence at the first mismatch, failure, unexpected event, timeout or need for recovery. Do not automatically retry a boot. Measure both delay groups and verify stable overhead and disjoint normal/retry windows before proposing a separately authorized diagnostic trial.
+Before an active user-assisted trial, reverify exact image identity, same physical USB path and stock build/AVB, true bootloader, healthy A, snapshot none and the owner’s availability for the already rehearsed physical-key recovery. Use the matched USB departure and fresh Android endpoint, verify stock boot completion, capture unexpected events and apply the recorded 450 s observation and 480 s escalation bounds. No automatic second boot. Decode only a unique clean normal window as a candidate timing slot and retain ambiguity otherwise. The N2 splash design is outside this test.
 
-No device action from the monitor, flashing, slot/partition writes, image publication, merges or promotion. Leave B untouched. Await the owner's explicit approval of the remaining sequence.
+No handset action from the monitor, calibration rerun, persistent flash, slot change, promotion or publication. Leave B untouched.
