@@ -12,6 +12,8 @@ Check current mainline, pending patches, mobile/community projects and vendor co
 
 ## Project boundaries and handset work
 
+**Active owner hold until further notice.** No handset access or reading USB communications, including read-only probes, enumeration and logs. Earlier standing handset-test permission is suspended. Continue development and verification offline. Only the owner can lift this hold.
+
 `Drzet/linux` owns kernel source. This repository holds tooling, inventories and evidence. Target Debian and reuse AOSP image tools and existing Linux/mobile tooling. Preserve upstream baseline `a5ebb76233b79db01e82e061173cb73c6d2b5c6b`, the [accepted integration](../configs/accepted-integration-2026-10-12.json) at `2b5acf108ae37040ac1e652e029bb37f5609e886` (source/build/QEMU scope), and the [diagnostic v2 record](../configs/accepted-native-console-v2-2026-10-13.json). In the kernel repo, `razr/vpu` and `razr/vpu-upstream` are frozen. `razr/vpu-provenance-v5` is the disabled, unintegrated candidate. The coordination repo's `razr/vpu` is the evidence branch.
 
 First demonstrate a repeatable RAM-only USB ACM shell on A with kernel identity, board marker, controller binding and logs. NCM/SSH, read-only UFS and persistent Debian follow. UART is inaccessible. Leave B alone and preserve the temporary diagnostic fallback.
