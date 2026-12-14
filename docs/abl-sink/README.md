@@ -51,7 +51,7 @@ Can the Motorola loader boot Linux with **our** device tree, applying its own me
 - **124** overlay labels, all within the **1445** labels exported from the 2 stock bases;
 - root identity copied from base 0: `compatible`, `model`, `qcom,msm-id` (0x212), `qcom,board-id` (0 0) and Motorola's `channel-id-map`; `chassis-type` removed. Base 1 differs only in `qcom,msm-id` (0x21c). Neither base carries `qcom,pmic-id`.
 
-[INFERRED] Index 0 is right if the handset's SoC ID is 0x212 (530). Zero-risk check on stock Android: `adb shell cat /sys/devices/soc0/soc_id`.
+**Confirmed:** the owner read `/sys/devices/soc0/soc_id` = **530 (0x212)** on stock Android on 14 Dec, matching base 0. Index 0 is the right identity source.
 
 Not established: whether Motorola's loader accepts a header-v2 image with its DTB, which stock overlays it applies (including runtime ones), and whether the real stock DTBO contains target-paths to Motorola-only nodes. `prepare` answers the last point offline with the real files.
 
