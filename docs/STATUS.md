@@ -1,6 +1,10 @@
-# Oneli project status · 13 December 2026
+# Oneli project status · 14 December 2026
 
-**Native boot on A is the preferred investigation. [Owner-operated stock Android retention comparison](NEXT_TASKS.md) pending.** First target is an interactive USB ACM shell in RAM. [Assignments](NEXT_TASKS.md) · [Policy](WORKFLOW.md)
+**Boot assigned [offline N1](NEXT_TASKS.md).** First target remains an interactive USB ACM shell in RAM on A.
+
+## Stock retention comparison · Inconclusive
+
+Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
 
 ## Native USB integration accepted · Offline only
 
@@ -12,7 +16,7 @@ Independent download of [artifact 16698690747](https://github.com/Drzet/razr2022
 
 ## Outside review · N1
 
-[Claude's 13 December note](https://github.com/Drzet/razr2022_nuc/blob/21e659405dcacc8fe38c40e5be7e0c86a8831084/docs/notes/claude-2026-12-13.md) reviewed. Keep N1 as a separate diagnostic proposal. Compilation was already underway. Verified PSTORE=y, PSTORE_RAM=m, PSTORE_CONSOLE unset. The [adapter](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/arch/arm64/kernel/pi/oneli-fdt-test.h#L710-L738) treats stock ramoops as an exclusion. Adding the same compatible span to the native template would hit overlap rejection. [Fallback population](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/drivers/of/platform.c#L559-L571) can bind a stock node even after adapter rejection. Validate the single live region and layout independently before writes on either path. Capture a bounded sanitised summary and first rejection reason before fallback, with explicit later emission. Keep the existing status ABI. A stock retention comparison would inform readback feasibility, without proving the experimental reset path. Only the owner-operated stock comparison is in scope. No new build.
+[Claude's 13 December note](https://github.com/Drzet/razr2022_nuc/blob/21e659405dcacc8fe38c40e5be7e0c86a8831084/docs/notes/claude-2026-12-13.md) reviewed. Keep N1 as a separate diagnostic proposal. Compilation was already underway. Verified PSTORE=y, PSTORE_RAM=m, PSTORE_CONSOLE unset. The [adapter](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/arch/arm64/kernel/pi/oneli-fdt-test.h#L710-L738) treats stock ramoops as an exclusion. Adding the same compatible span to the native template would hit overlap rejection. [Fallback population](https://github.com/Drzet/linux/blob/01ace3b60993646b34e4dc3d38fd857834621a49/drivers/of/platform.c#L559-L571) can bind a stock node even after adapter rejection. Validate the single live region and layout independently before writes on either path. Capture a bounded sanitised summary and first rejection reason before fallback, with explicit later emission. Keep the existing status ABI. A stock retention comparison would inform readback feasibility, without proving the experimental reset path. The offline N1 assignment supersedes the previous build hold.
 
 ## Hardware hold
 
