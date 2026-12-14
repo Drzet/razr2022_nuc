@@ -166,6 +166,12 @@ The owner authorized one temporary RAM boot of the verified 379-second control f
 
 Host monotonic Fastboot departure to matching Android USB return took **401.623 s**, **22.623 s** above the 379-second delay, with maximum USB poll gap **0.050 s**. ADB confirmed completed stock Android A on the same handset and build with matching AVB metadata. No intervening USB enumeration, flash, slot change, retry or manual recovery occurred. The first short and long control observations differ in overhead by **0.039 s**. Obtain one matched repeat of each before accepting timing for the diagnostic trial.
 
+## Loader-fixup calibration · Four clean stock Android returns
+
+Two approved runs at each delay returned to the same stock Android A build with boot completion and AVB metadata verified. The matched repeats took **63.752 s** at 41 s and **401.739 s** at 379 s. Including the first pair, overhead was **22.623–22.752 s**, with rounded midpoint **22.688 s** and maximum USB poll gap **0.057 s**. There were no intervening enumerations, flashes, slot changes, retries or manual recovery. This completes timing calibration for `7.3.0-rc6-gf7de4e49f691` on the reviewed host and USB path.
+
+For a separately approved diagnostic trial use the release-specific midpoint and **±5 s**. Normal and nominal retry centers are at least 11 s apart, with latest retry upper bound **447.688 s**. Retain the 60 s transfer, 450 s observation and 480 s recovery escalation bounds. Reject unmatched or ambiguous windows and any extra enumeration, reset, retry or manual intervention. Timing classification does not independently identify the executed kernel branch, native peripheral initialization or USB functionality. The diagnostic image hash was rechecked, and the image was never sent to the handset during calibration.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
