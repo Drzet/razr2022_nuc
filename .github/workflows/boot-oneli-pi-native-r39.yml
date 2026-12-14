@@ -132,7 +132,7 @@ jobs:
           echo "b1fa8f956052cd8f80f039ee59df4f0332c9201095d193baf57a6554c3aa0402  kernel/$dts" | sha256sum -c -
           echo '776df3e6b1314e405486f06c29b2c25bbf212cf3c8ad6170c6c6dc4655e2d731  kernel/drivers/phy/phy-nxp-ptn3222.c' | sha256sum -c -
           cp work/producer.config build/.config
-          kernel/scripts/config --file build/.config --disable PSTORE --disable PSTORE_RAM --disable EFI_VARS_PSTORE
+          kernel/scripts/config --file build/.config --disable PSTORE_RAM --disable EFI_VARS_PSTORE
           make -C kernel O="$PWD/build" olddefconfig
           for sym in ARM64_4K_PAGES ARM64_ONELI_FDT_TEST RANDOMIZE_BASE DMA_CMA OF_EARLY_FLATTREE SYSFS; do grep -Fx "CONFIG_${sym}=y" build/.config; done
           grep -Fx 'CONFIG_PAGE_BLOCK_MAX_ORDER=10' build/.config
@@ -257,8 +257,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/boot-single/n1_link.py build/vmlinux release/Image | tee evidence/n1-link.log
-          if grep -E '(^|/)ramoops\.ko$|(^|/)pstore\.ko$' release/modules.order release/modules.builtin; then exit 1; fi
-          if find work/modules -name 'ramoops.ko*' -o -name 'pstore.ko*' | grep .; then exit 1; fi
+          if grep -E '(^|/)ramoops\.ko$|(^|/)efi-pstore\.ko$' release/modules.order release/modules.builtin; then exit 1; fi
+          if find work/modules \( -name 'ramoops.ko*' -o -name 'efi-pstore.ko*' \) | grep .; then exit 1; fi
       - name: Same-boot reason retrieval on exact native Image in QEMU
         run: |
           set -euo pipefail

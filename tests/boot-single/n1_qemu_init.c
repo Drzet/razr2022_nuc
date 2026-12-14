@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Synthetic QEMU PID1 only. Never a phone ramdisk. */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,10 +41,23 @@ int main(void)
 	if (strcmp(status,expected))goto fail;
 	snprintf(expected,sizeof(expected),"v1 %u %u %u\n",ss,vv,r);
 	if (strcmp(reason,expected))goto fail;
-	/* No pstore filesystem or RAM backend in this build. */
-	if (!mount("pstore","/pstore","pstore",0,NULL))goto fail;
-	if (errno!=ENODEV)goto fail;
-	if (!access("/sys/module/ramoops",F_OK) || errno!=ENOENT)goto fail;
+	/* The generic core is retained for ACPI APEI; this DT-only test
+	 * must have no registered backend and no records. */
+	char backend[64];
+	if (read_record("/sys/module/pstore/parameters/backend",backend) ||
+	    (strcmp(backend,"(null)\n") && strcmp(backend,"\n")))goto fail;
+	if (mount("pstore","/pstore","pstore",MS_RDONLY,NULL))goto fail;
+	DIR *dir=opendir("/pstore");
+	if (!dir)goto fail;
+	struct dirent *entry;
+	bool empty=true;
+	errno=0;
+	while ((entry=readdir(dir)))
+		if (strcmp(entry->d_name,".") && strcmp(entry->d_name,".."))
+			empty=false;
+	if (errno)empty=false;
+	closedir(dir);
+	if (!empty || !access("/sys/module/ramoops",F_OK) || errno!=ENOENT)goto fail;
 	printf("N1 PID1 status=%u valid=%u reason=%u pstore=unavailable\n",s,v,r);
 	fflush(stdout);
 	sync();

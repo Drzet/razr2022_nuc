@@ -13,7 +13,7 @@ def config(path):
     return d
 old,new=map(config,sys.argv[1:])
 assert old["PSTORE"]=="y" and old["PSTORE_RAM"]=="m"
-assert new.get("PSTORE","n")=="n"
+assert new.get("PSTORE","n")=="y" and new.get("ACPI_APEI","n")=="y"
 allowed={"EFI_VARS_PSTORE","EFI_VARS_PSTORE_DEFAULT_DISABLE",
          "REED_SOLOMON","REED_SOLOMON_ENC8","REED_SOLOMON_DEC8","REED_SOLOMON_TEST",
          "ZLIB_DEFLATE","ZLIB_INFLATE"}
@@ -21,9 +21,9 @@ for name in sorted(old.keys()|new.keys()):
     before=old.get(name,"n"); after=new.get(name,"n")
     if before==after:continue
     print(name,before,"->",after)
-    assert name=="PSTORE" or name.startswith("PSTORE_") or name in allowed, name
+    assert name=="PSTORE_RAM" or name in allowed, name
     assert after=="n",name
-for name in ("PSTORE","PSTORE_RAM","PSTORE_CONSOLE","PSTORE_BLK","PSTORE_PMSG",
+for name in ("PSTORE_RAM","PSTORE_CONSOLE","PSTORE_BLK","PSTORE_PMSG",
              "PSTORE_FTRACE","EFI_VARS_PSTORE"):
     assert new.get(name,"n")=="n",name
-print("PASS persistence disabled; non-persistence semantic configuration unchanged")
+print("PASS RAM and EFI pstore backends disabled; non-persistence semantic configuration unchanged")
