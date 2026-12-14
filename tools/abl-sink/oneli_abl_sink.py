@@ -320,9 +320,15 @@ def pack(args):
             raise Stop('kernel is neither gzip nor an arm64 Image')
         kernel = gzip.compress(kernel, compresslevel=9, mtime=0)
     dtb = Path(args.dtb).read_bytes()
-    root = Fdt.parse(dtb).root
-    if MARKER not in root.props or root.child(SINK) is None:
-        raise Stop('DTB was not produced by prepare')
+    if args.control_unprepared_dtb:
+        trees = [Fdt.parse(b) for b in split_concatenated(dtb)]
+        if any(MARKER in t.root.props for t in trees):
+            raise Stop('control DTB must not carry the sink marker')
+        root = trees[0].root
+    else:
+        root = Fdt.parse(dtb).root
+        if MARKER not in root.props or root.child(SINK) is None:
+            raise Stop('DTB was not produced by prepare')
     rd = Path(args.ramdisk).read_bytes()
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
@@ -330,7 +336,8 @@ def pack(args):
         cmd = [sys.executable, '-E', '-s', str(aosp / 'mkbootimg.py'), '--header_version', '2',
                '--kernel', str(d / 'kernel'), '--ramdisk', args.ramdisk, '--dtb', args.dtb,
                '--cmdline', args.header_cmdline if args.header_cmdline is not None else
-               strings(root.child('chosen').props['bootargs'])[0],
+               (strings(root.child('chosen').props['bootargs'])[0]
+                if root.child('chosen') is not None and 'bootargs' in root.child('chosen').props else ''),
                '--output', args.out]
         for k, v in V2.items():
             cmd += ['--' + k, v]
@@ -351,6 +358,7 @@ def pack(args):
             raise Stop('unpacked header is not version 2')
     img = Path(args.out).read_bytes()
     manifest = {'tool': 'oneli_abl_sink.py pack v1', 'aosp_mkbootimg': AOSP_COMMIT,
+                'control_unprepared_dtb': bool(args.control_unprepared_dtb),
                 'header_version': 2, 'layout': V2,
                 'image_sha256': sha(img), 'image_bytes': len(img),
                 'kernel_gz_sha256': sha(kernel), 'ramdisk_sha256': sha(rd), 'dtb_sha256': sha(dtb)}
@@ -388,6 +396,8 @@ def main(argv=None):
     k.add_argument('--header-cmdline', help='default: same as the DTB bootargs')
     k.add_argument('--os-version')
     k.add_argument('--os-patch-level')
+    k.add_argument('--control-unprepared-dtb', action='store_true',
+                   help='pack a stock (possibly concatenated) DTB as a control; PID 1 then reports class C')
     k.add_argument('--out', required=True)
     args = ap.parse_args(argv)
     if args.cmd == 'prepare' and args.vendor_boot and not args.aosp:

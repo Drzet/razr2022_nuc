@@ -270,6 +270,25 @@ class Aosp(Base):
         self.assertEqual(boot.read_bytes()[:8], b'ANDROID!')
         self.assertEqual(struct.unpack('<I', boot.read_bytes()[40:44])[0], 2)
 
+    def test_pack_control_with_stock_dtbs(self):
+        kern = self.d / 'Image'
+        img = bytearray(4096)
+        img[56:60] = b'ARMd'
+        kern.write_bytes(bytes(img))
+        rd = self.d / 'rd'
+        rd.write_bytes(b'x')
+        boot = self.d / 'control.img'
+        rc, text = run_tool('pack', '--kernel', str(kern), '--ramdisk', str(rd), '--dtb', str(self.basecat),
+                            '--aosp', AOSP, '--control-unprepared-dtb', '--out', str(boot))
+        self.assertEqual(rc, 0, text)
+        rc, text = run_tool('prepare', '--native-dtb', str(self.native), '--vendor-boot-dtb', str(self.basecat),
+                            '--dtbo', str(self.dtbo), '--cmdline', 'x', '--out-dtb', str(self.d / 'p.dtb'),
+                            '--report', str(self.d / 'p.json'))
+        rc, text = run_tool('pack', '--kernel', str(kern), '--ramdisk', str(rd), '--dtb', str(self.d / 'p.dtb'),
+                            '--aosp', AOSP, '--control-unprepared-dtb', '--out', str(boot))
+        self.assertEqual(rc, 2)
+        self.assertIn('must not carry', text)
+
     def test_pack_rejects_unprepared_dtb(self):
         kern = self.d / 'Image'
         img = bytearray(4096)
