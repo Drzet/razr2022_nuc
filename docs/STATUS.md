@@ -160,6 +160,12 @@ The owner authorized one temporary RAM boot of the verified 41-second control fo
 
 The only observed USB events were Fastboot departure and matching Android return. Monotonic departure-to-return was **63.662 s**, **22.662 s** above the nominal control delay, with a maximum USB poll gap of **0.030 s**. ADB verified completed boot on the same stock Android A build with matching AVB metadata. No flash, slot change, retry or manual recovery occurred. This is one short-control observation. Release-specific calibration and the diagnostic trial remain pending.
 
+## Loader-fixup calibration · First 379-second control passed
+
+The owner authorized one temporary RAM boot of the verified 379-second control for `7.3.0-rc6-gf7de4e49f691`. ADB confirmed the matching stock Android A, build and AVB metadata before the transition. Real bootloader Fastboot confirmed oneli, successful and bootable A, and snapshot state `none`. The exact image `1b19aaf228e22e49dd856a3c38bbd2097d1d2ff8224efa385c11dda14a49a51b` was accepted once.
+
+Host monotonic Fastboot departure to matching Android USB return took **401.623 s**, **22.623 s** above the 379-second delay, with maximum USB poll gap **0.050 s**. ADB confirmed completed stock Android A on the same handset and build with matching AVB metadata. No intervening USB enumeration, flash, slot change, retry or manual recovery occurred. The first short and long control observations differ in overhead by **0.039 s**. Obtain one matched repeat of each before accepting timing for the diagnostic trial.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
