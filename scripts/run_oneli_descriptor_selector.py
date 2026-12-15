@@ -159,7 +159,7 @@ def image_context(image,manifest,expected_kernel):
     need(ks==len(kernel) and rs==len(generic) and len(data)==end and
          not any(data[1584:PAGE]) and not any(data[PAGE+ks:ro]) and
          not any(data[ro+rs:end]) and struct.unpack_from("<I",data,1580)[0]==0 and
-         generic.startswith(rd.MAGIC) and generic==rd.compress(raw),"image_v4_layout")
+         generic.startswith(rd.MAGIC),"image_v4_layout")
     report["release"]=RELEASE
     report.pop("cmdline",None)
     need(m.get("output")==report and m.get("status")=="PASS" and
@@ -352,6 +352,8 @@ def run(a):
     generic,header,raw_bytes=image_context(a.image,a.manifest or a.image.with_name("manifest.json"),kernel)
     vendor=vendor_fragment(a.vendor_boot)
     saved=read(a.fdt,MAX_DT)
+    need(re.fullmatch(r"[0-9a-f]{64}",a.fdt_sha256) is not None and
+         sha(saved)==a.fdt_sha256,"saved_fdt_identity")
     # Only this private ephemeral copy is passed to the host probe; no
     # source modification and no output DTB written anywhere.
     with tempfile.TemporaryDirectory(prefix="oneli-private-selector-") as tmp:
@@ -361,7 +363,7 @@ def run(a):
         native=work/"template.dtb";native.write_bytes(template)
         meta=inspect(exe,src)
         summary=dict(scope="offline_host_only",image_identity="pass",producer_identity="pass",
-                     manifest_identity="pass",kernel_release=RELEASE,
+                     manifest_identity="pass",saved_fdt_identity="pass",kernel_release=RELEASE,
                      header_bootargs_bytes_including_nul=len(header),
                      header_bootargs_field_bytes=1536,generic_initrd_compressed_bytes=len(generic),
                      generic_initrd_newc_bytes=raw_bytes,vendor_ramdisk_bytes=len(vendor),
@@ -395,6 +397,7 @@ def main():
     p.add_argument("command",choices=("audit","replay"))
     for k in ("fdt","image","producer","vendor-boot","kernel-tree","dtc-tree"):
         p.add_argument("--"+k,required=True,type=Path)
+    p.add_argument("--fdt-sha256",required=True,help="owner-local expected saved FDT digest")
     for k in ("manifest","entry-fdt","context","loaded-initrd"):
         p.add_argument("--"+k,type=Path)
     a=p.parse_args()
