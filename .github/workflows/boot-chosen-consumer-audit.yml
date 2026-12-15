@@ -1,0 +1,63 @@
+name: CHOSEN bounded source consumer audit
+on:
+  push:
+    branches: [razr/boot-chosen-evidence]
+    paths:
+      - '.github/workflows/boot-chosen-consumer-audit.yml'
+      - 'tests/boot-single/chosen_consumer_audit.py'
+permissions:
+  contents: read
+concurrency:
+  group: chosen-consumer-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 931a386b0fe03a7cf4120053cd7203ba1095709d
+          path: kernel
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MotorolaMobilityLLC/kernel-msm
+          ref: 9511d6b2dc469e5bd836992e3bdd6d19ace112e0
+          path: vendor
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MotorolaMobilityLLC/kernel-devicetree
+          ref: 90fa7be1db5bd47202673d4431408659149a7359
+          path: vendor-dt
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: f9015aac954ee1fbc63bbcffc342f5250960561a
+          path: consumer
+          sparse-checkout: userspace
+          persist-credentials: false
+      - name: Exact source inventory only
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 -m py_compile tests/boot-single/chosen_consumer_audit.py
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          python3 tests/boot-single/chosen_consumer_audit.py | tee evidence/audit.log
+          sha256sum tests/boot-single/chosen_consumer_audit.py > evidence/script-sha256.txt
+          sha256sum evidence/*.tsv evidence/*.json evidence/audit.log > evidence/hashes.txt
+      - name: Retain text only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chosen-consumer-audit-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
