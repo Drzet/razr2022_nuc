@@ -114,7 +114,7 @@ def compile_probe(kernel,dtc,work,revision,header_blob):
         (pi/name).write_bytes(data)
     sources=("fdt.c","fdt_ro.c","fdt_rw.c","fdt_wip.c","fdt_addresses.c","fdt_empty_tree.c","fdt_sw.c")
     for name in (*sources,"fdt.h","libfdt.h","libfdt_env.h","libfdt_internal.h"):
-        (lib/name).write_bytes(git_bytes(kernel,KERNEL,"scripts/dtc/libfdt/"+name))
+        (lib/name).write_bytes(git_bytes(kernel,revision,"scripts/dtc/libfdt/"+name))
     (lib/"fdt_check.c").write_bytes(git_bytes(dtc,DTC,"libfdt/fdt_check.c"))
     src=Path(__file__).resolve().parents[1]/"tests/boot-single/rng512_placement_probe.c"
     exe=work/"probe"
