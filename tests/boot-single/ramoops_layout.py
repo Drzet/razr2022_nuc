@@ -53,7 +53,7 @@ for key in ("record-size","console-size","no-map"):
 add("missing-stock",9,10,edit=lambda n:n.pop(S))
 add("disabled-stock",9,10,edit=patch(status=string("disabled")))
 add("wrong-name",9,10,edit=lambda n:n.update({S+"@ae000000":n.pop(S)}))
-add("wrong-compatible",9,12,edit=patch(compatible=string("fixture,wrong")))
+add("wrong-compatible",8,edit=patch(compatible=string("fixture,wrong")))
 add("duplicate-stock",8,edit=lambda n:n.update({S+"-copy":dict(n[S])}))
 add("duplicate-property",8,edit=lambda n:n.update({S:Duplicate(n[S],"record-size")}))
 add("overlap-stock",8,edit=lambda n:n.update({RM+"/extra@ae010000":{"reg":num(0xae010000,0x1000),"no-map":b""}}))
