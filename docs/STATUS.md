@@ -274,6 +274,12 @@ Accepted [Boot 7’s conditional design](https://github.com/Drzet/razr2022_nuc/b
 
 A matching fixed record would establish native PID 1 plus positive USB communication. It would not prove first ordinary restart cause. Serial close can block up to 15 seconds, and module insertion, configfs bind and teardown can stall in the kernel. An asynchronous parent deadline is necessary but does not establish kernel shutdown neutrality. The next step is an isolated host-only lifecycle/fault fixture; handset execution remains on hold.
 
+## USB witness lifecycle · Host fixture passed, kernel shutdown unverified
+
+Independently verified [Userspace fixture CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49489721739) passed and the [retained text artifact](https://github.com/Drzet/razr2022_nuc/actions/runs/49489721739/artifacts/16856005145) digest matches. The modeled parent preserved the absolute deadline and restart policy across 170 cases per mode, including blocked setup and teardown. No transport ran for fallback or invalid identity in the model. The final Userspace handoff is pending.
+
+Independently traced the exact retained kernel's [TTY close wait](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/usb/gadget/function/u_serial.c#L693), [configfs UDC bind/unbind](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/usb/gadget/configfs.c#L271) and [UDC unbind work synchronization](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/usb/gadget/udc/core.c#L1707). The fixture proves modeled PID 1 behavior, while shared kernel and device shutdown interactions remain unverified. A descriptor-only positive witness could avoid tty open/write/close, but would still need to address UDC bind/unbind and shutdown. No handset operation is queued.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
