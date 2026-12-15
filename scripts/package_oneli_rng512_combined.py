@@ -35,7 +35,7 @@ BOUND_HANDOFF = "5c593dfaf177064a3f1cf0504336795e213e759b"
 BOUND_SOURCE = "f1b7b8b6dabf8f0d4d21e80f15e29f3b7aa66126"
 BOUND_CONTRACT_SHA = "766a715a25d50046c0d7c34fa5f597bfc2e7e8699edfcef3465eb984237473ee"
 DISABLED_INIT = (707224, "75d2882a255bb8a9a40aceb305ba354f99d4225cddcc2499c003245b9eb15063")
-IND_MARKER = b"N1_NATIVE_INDICATOR_25D4C756_V1"
+IND_MARKER = prior.IND_MARKER  # existing milestone ABI, release/module pins distinguish the build
 ROOT = "oneli-descriptor-modules"
 CFG = "oneli-descriptor-cfg"
 IND_SYS = "oneli-indicator-sys"
@@ -170,7 +170,7 @@ def check_init(data,q):
         b"0xffff\n\0", b"0xfffe\n\0", b"/bin/sh", *base.MARKERS, base.RELEASE.encode(),
         n.RELEASE.encode(), base.old_loader.RELEASE.encode(), base.old_site.RELEASE.encode(),
         base.old_status.MARKER, *base.old_loader.MARKERS, *base.old_site.MARKERS,
-        prior.RELEASE.encode(), prior.IND_MARKER,
+        prior.RELEASE.encode(),
         b"N1_QEMU_CASE", b"n1-qemu-mismatched-release", b"N1Q FIXTURE",
     )), "stale or forbidden init marker")
     offset=struct.unpack_from("<Q",data,32)[0]
