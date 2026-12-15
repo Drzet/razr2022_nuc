@@ -1,73 +1,95 @@
-# Boot 7 · LED-kernel status/site timing only · packaging prep PASS / release-bound consumer OPEN
+# Boot 7 · LED-kernel CHOSEN site-only packaging · synthetic PASS; qualified ELF available
 
-15 December 2026. Pinned main 3d29bd466e366c81dd93d031d25cadcde3643ad9; AGENTS/NEXT_TASKS/STATUS read. Queue assigns Boot parallel offline timing-image preparation and Userspace5 observer correction. [Prior combined packaging/qualified enabled build handoff](https://github.com/Drzet/razr2022_nuc/blob/048366cae46cd8270c2be77181b7757e63b41cad/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) retained. No other chat dispatch, kernel build, private data/path access, local Codex, live USB, handset or monitor changes.
+15 December 2026. Pinned main ee8c75ea1883e3dc2ff3515b5458cd79d277e21d; AGENTS/NEXT_TASKS read; main and isolated branch rechecked unchanged. [Prior grouped timing handoff997968b6](https://github.com/Drzet/razr2022_nuc/blob/997968b60a88c265495058944b9e908d4fd90793/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) preserved. Scope offline preparation only; no private inputs, local Codex, kernel build, extra control, monitor changes, USB or handset operations.
 
-## Existing image inventory and producer
+## Deliverables and independent evidence
 
-No verified status/site-only timing image for exact LED release was found in current queue/STATUS, relevant branch heads or accepted handoffs. This is a recorded-evidence finding, not proof of absence on cat5. The prior verified timing profile/control images use kernel781ee925, the two inconclusive combined trials use LED026dc943 and a distinct enabled one/two-pulse/USB worker payload. The fixture-disabled LED consumer still contains LED worker, and cannot serve as the timing-only profile. No old image/init/module substitution.
+Branch razr/boot-led-chosen-site, tested [c660448a71f783a687175369e2189c78bd53281e](https://github.com/Drzet/razr2022_nuc/commit/c660448a71f783a687175369e2189c78bd53281e). Four new files only: [packager](https://github.com/Drzet/razr2022_nuc/blob/c660448a71f783a687175369e2189c78bd53281e/scripts/package_oneli_led_chosen_site.py) blob7ad7ae7a24d15faeff8f123da926fc7038327706, [offline comparison](https://github.com/Drzet/razr2022_nuc/blob/c660448a71f783a687175369e2189c78bd53281e/scripts/oneli_led_chosen_site_timing.py) blob0a3be26671e8fd91c5da2d16f36e3c2cf455d4a6, synthetic suite bloba75ce00f8f44e16f449a5f3318d5c85ff3f0ed7a, workflow blob585210c71bc8ecac86a4e5d5adf5148d04509b41. Prior timing/combined wrappers unchanged and blob-checked. [CI49639037404](https://github.com/Drzet/razr2022_nuc/actions/runs/49639037404), job152880546211 SUCCESS; independent log review: deterministic init-only pack/repeat/independent saved verify, 20 unchanged non-init records, zero additions, AOSP/libarchive/record checks, 22 rejection controls and 900002 decoder comparisons across two explicitly provisional offsets. Prior grouped36, combined64, descriptor76, discard103 and historical regressions PASS. [Text artifact16927165892](https://github.com/Drzet/razr2022_nuc/actions/runs/49639037404/artifacts/16927165892), API11105 bytes SHA256 e7a0c2b22898bdb5da983a64b434f51bba16c8296dcd7e6360e3b42b7393335a; metadata/log checked, not archive rehash. Initial run49638676013 rejected a stale schema in test fixture; fixed without weakening wrapper; intermediate49638811337 PASS. Final tightens exact121 cases to match Userspace's new verifier. Synthetic files only.
 
-Reuse exact [kernel026dc9430077222e734a0edc551b72a85c892fc4](https://github.com/Drzet/linux/commit/026dc9430077222e734a0edc551b72a85c892fc4), release7.3.0-rc6-g026dc9430077, [producer16903051178](https://github.com/Drzet/razr2022_nuc/actions/runs/49582395464/artifacts/16903051178), ZIP84888420 SHA256 a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d. Image37095936 SHA256 d49b4e4c956acc8ddea0bfca776eea068588537f88719821c6e6917e91aa3acb, header(0,37814272,10), native DTB108746 SHA256 a1aa0efbb7502860d7b52b111cd960923ea6d02045ebef13491c0ee6458d8174 at26116096, config fa8dec989096c3b630b7a16184f379eed128ea9d283b2ade7321dbc8dc6cfd01. Existing exact retained producer check PASS run49602496317 and linked/DT/QEMU tuple audit PASS run49619616747, reused unchanged. [QEMU16903041280](https://github.com/Drzet/razr2022_nuc/actions/runs/49582395464/artifacts/16903041280) SHA256 a099128071668c4f3e05128b124cc082a6f60a2059a11921f8b2177d612d11fd. Eleven existing cases; nine fallback virt PID1/powerdown, two selected PI-only. No new download/rebuild/replay needed for unchanged kernel.
+Unchanged kernel026dc9430077222e734a0edc551b72a85c892fc4, release7.3.0-rc6-g026dc9430077, [producer16903051178](https://github.com/Drzet/razr2022_nuc/actions/runs/49582395464/artifacts/16903051178), ZIP84888420 SHA256 a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d, Image37095936 SHA256 d49b4e4c956acc8ddea0bfca776eea068588537f88719821c6e6917e91aa3acb. Reuse previous exact producer and QEMU verification, no new kernel build. Directly checked [ABI header](https://github.com/Drzet/linux/blob/026dc9430077222e734a0edc551b72a85c892fc4/arch/arm64/kernel/pi/oneli-fdt-status.h) blobda76e43dd7ae4ba3f929ccd76fbada47a1bcb23d and actual predicates in oneli-fdt-test.h blob418e263cca5ea7a771d9460019ed345f00bcb422. All14 IDs preserved from reporting release; shape/keys predicates evolved in discard kernel, not byte-identical to original reporting selector. Positive site only coherent fallback CHOSEN6/V1/R0/F1..14. Native selected and non-CHOSEN map slot0, site1 is not SELECTED.
 
-Independently compared both exact kernel commits' blob identities: oneli-fdt-test.c584ba830dc8f05718cbf12f918dc3344993e4fce, oneli-fdt-test.h418e263cca5ea7a771d9460019ed345f00bcb422, oneli-fdt-status.hda76e43dd7ae4ba3f929ccd76fbada47a1bcb23d, map_kernel.c9a679e8d21bdbc6349beb759c242ed961a970782, kernel/reboot.c d177d89fcc33e2f7312f3fcf724d1b5b02c84daf, arm64/process.c581f80e9b9b730041f5653080b8cc0f7b37e4b75 all identical. Native LED device/driver built in as before; keeping PID1 LED/USB inactive does not remove kernel probe/init/shutdown behavior and does not establish physical output initially off.
+## Actual qualified consumer and schema
 
-## Exact consumer delta for Sol assignment (not implemented here)
+[Userspace5 handoff611273f8f1e9ca27118216822f8da6c4b1e45b6f](https://github.com/Drzet/razr2022_nuc/blob/611273f8f1e9ca27118216822f8da6c4b1e45b6f/docs/handoffs/2026-10-11-userspace-debian.md), tested source5cc4ee40ad7a7194a3e8156db58ccb910df40258. Independently read CI49638533226 job152878737802 SUCCESS and actual QUALIFICATION_REPORT log: exact schema/fields/source pins,121 cases each mode, repeat2, 33 imports, static/negative/guard/marker gates PASS, standalone/LED/gadget false. Ordinary retained [artifact16925857035](https://github.com/Drzet/razr2022_nuc/actions/runs/49638533226/artifacts/16925857035), ZIP296028 bytes SHA256 553554ec14545839c93ca1854005944a631dff671d2ec497a2ae6f5d18fcd4d0. profile.elf701808 bytes SHA256 6c0db838bacd8a3c3a8e989edb57b60759b866721888c9f8db37772b11a157fd; qualification-report.json1161 bytes SHA256 f5f63d2fccc56acf50674b87c7b7ef3872a5bddac297922bcac585788502d353. CI log/metadata independently checked, actual retained ZIP/ELF not downloaded here. Owner must hash downloaded bytes. No recompile.
 
-Reuse [accepted grouped profile/control handoff0e4513f4](https://github.com/Drzet/razr2022_nuc/blob/0e4513f4e180c2b28913d2f0bdc1350110bbfcbd/docs/handoffs/2026-10-11-userspace-debian.md), tested source25719f5ed5a4299f24e22ede512649ed2cb8aa76, CI49454360277. Isolate release-rebound source, preserve existing branches/files/images. Production delta **only** userspace/n1-chosen-discard/kernel.release old line 7.3.0-rc6-g781ee925acae -> 7.3.0-rc6-g026dc9430077 LF. Rebound file SHA25692f298b57a65585768c71d5c718e41ed0a27cad75e238771d36ea843ddc14a92; generated expected-release.h SHA256ff94374efd61fe9ff6bc2b62e3806ffb11fe3289154222433b75f88d62bbe43f (same as accepted indicator release header). Unchanged source pins:
-- profile.h aca433077050436655a1a87422a2f9a494361ebc7c3396c8073906e1f4ec426e
-- init.c 3e87919522b1785efd0d70c5409698f3f6cc3ffd651d3f134cf7b764bd0cb580
-- control41.c adb3183a1f3f761f4a07ba0c9d92db33be8dff63008302c46bbb89ca95d4c71d
-- core.h, adapter-status, n1_consumer, handset readers and all shared prior pins unchanged. Retain markers N1_CHOSEN_DISCARD_PROFILE_V1 and N1_CHOSEN_DISCARD_CONTROL_41_SECONDS_V1, disambiguated by exact release+digest.
-- Exact historical wrapped verifier tests/userspace/discard-profile-run.py SHA2561adf8576e5ffb2e0763eccc06e096415f882bfc33022535fa04d717cc7020bdd and discard-profile-test.c SHA2565266a3eb101c9c8de4ff0749eae9a602a57b826adfd85ffab2ae3c7d5ab2f00f. Rebind verifier RELEASE/KERNEL/IMAGE/QEMU archive pins, update expected old release rejection to include781ee925 and adapt audit for the actual new three-member QEMU ZIP (reuse accepted indicator-audit.py's exact tuple/selected/fallback scope check, not old 76-member archive layout). Old parser/model/decoder/grid unchanged. Verify inherited source pins. New source and binary hashes unknown until actual qualification.
-
-No descriptor/indicator headers, init_module, configfs gadget, LED sysfs or added modules. Prior accepted 33 application-object imports (36 allowed,17 required + two guards); exact accepted compile flags -std=c11 -Os -Wall -Wextra -Werror -fno-ident -fno-pie -ffunction-sections -fdata-sections -fstack-protector-strong; generated header include; link -static -no-pie -Wl,--gc-sections,--build-id=none. Reuse pinned Ubuntu24.04 cross-toolchain/specs6d49bdb2e2c3640a12374c76b8ea244d4ceb61b73cca84abd102cb9b7cc36ba8, or separately qualify actual alternative. Minimum new offline consumer controls: exact rebound release and old-release rejection, existing 147 profile/145 control cases per normal/sanitizer/static ARM64 (only requested entry needs build), exact retained eleven tuples through existing reader/mapping, strict repeat/static/import/guard/marker gates. Decoder exhaustive old 450001-point grid remains valid with unchanged logic; verify new release guard. Retain exact tested ordinary ELF and report under updated project policy; no reason to compile/delete/recompile. Sol assigns acceptance; Boot did NOT build/rebind Userspace source. No observer-correction changes.
-
-## Immutable init-only packaging prepared
-
-Branch razr/boot-led-status-timing, tested [561021a534941dcad2eed584aa6ba043ca215c5d](https://github.com/Drzet/razr2022_nuc/commit/561021a534941dcad2eed584aa6ba043ca215c5d), [wrapper](https://github.com/Drzet/razr2022_nuc/blob/561021a534941dcad2eed584aa6ba043ca215c5d/scripts/package_oneli_led_status_timing.py) blobe8763e9d15a0d032984a6372d5156c6af11edf06, [tests](https://github.com/Drzet/razr2022_nuc/blob/561021a534941dcad2eed584aa6ba043ca215c5d/tests/test_led_status_timing_packaging.py) blobf4786237458ee374643a8410f51184ea9c1bb63d, workflow blob7911af69001ea1b4384941e22e3f927078d5c419. Reuse immutable combined producer checker (blob1a54ed8c3ac04a51cfc9a47092dc3d8d1e3d75b1) and original discard method. Existing wrappers unchanged. Exact same private stock ZIP and four partners including Test5. Only init size/body changes, all20 non-init records and trailer unchanged, zero additions, reserve prior module/configfs/indicator paths, reject extra generic opener, vendor root init or reserved alias; exact stock vendor hash and prior reachability review apply. No gadget/LED user activation by design; no guarantee of zero kernel hardware operations. Exact header fields except permitted sizes/signature, unchanged padding, exact kernel, AOSP unpack + independent raw records/libarchive + separate saved-file verification. No private input or production image used in CI.
-
-[CI49631474289](https://github.com/Drzet/razr2022_nuc/actions/runs/49631474289), job152853438486 SUCCESS; decoded log checked: both synthetic profile/41 entries deterministic pack/repeat/separate verify, 20 unchanged records/zero additions, 36 new rejects, combined64/descriptor76/discard103 and all seven historical suites PASS. Text artifact16923550756 API size10330 SHA256 f73a7e6b1d869b75f48c06a2deb5c4b6b7f5d9d75674c4c12d6dc45a17f5c9cf (API/log checked; ZIP not rehashed). Only three files added before handoff; main and branch unchanged at recheck. No actual producer re-download (reuse exact prior verified archive evidence), no new kernel or executable build.
-
-Consumer qualification record required, not invented. Wrapper defines exact JSON schema constants FIXED/FIELDS/REPORT_FIELDS/SOURCE_PINS. Binding fields:
+Exact binding schema below (candidate fields from actual qualification, not approval; use Userspace's forthcoming binding revision and Sol-approved SHA256, not a digest generated from arbitrary data). Only entry profile permitted; no control option. Report schema oneli-led-chosen-site-qualification-v1; exact REPORT_FIELDS, SOURCE_PINS and HEADER in tested wrapper. Report must match actual source/ELF,121/121/121, all PASS gates and false activation; old grouped/combined/control/stale markers and hashes rejected. Pin approved binding digest separately. Binding:
 ```json
 {
-  "schema":"oneli-led-status-timing-binding-v1",
-  "kernel":"026dc9430077222e734a0edc551b72a85c892fc4",
-  "release":"7.3.0-rc6-g026dc9430077",
-  "producer":16903051178,
-  "producer_sha256":"a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d",
-  "base_source":"25719f5ed5a4299f24e22ede512649ed2cb8aa76",
-  "base_handoff":"0e4513f4e180c2b28913d2f0bdc1350110bbfcbd",
-  "entry":"profile",
-  "source_commit":"<actual release-rebound reviewed commit>",
-  "qualification_handoff":"<actual accepted qualification handoff>",
-  "qualification_report_sha256":"<actual report SHA256>",
-  "init_bytes":0,
-  "init_sha256":"<actual retained qualified ELF SHA256>"
+  "schema": "oneli-led-chosen-site-binding-v1",
+  "kernel": "026dc9430077222e734a0edc551b72a85c892fc4",
+  "release": "7.3.0-rc6-g026dc9430077",
+  "producer": 16903051178,
+  "producer_sha256": "a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d",
+  "base_source": "f9015aac954ee1fbc63bbcffc342f5250960561a",
+  "base_handoff": "daf96a00b2e5418d22c42ffa687e612da2a4af3a",
+  "entry": "profile",
+  "source_commit": "5cc4ee40ad7a7194a3e8156db58ccb910df40258",
+  "qualification_handoff": "611273f8f1e9ca27118216822f8da6c4b1e45b6f",
+  "qualification_report_sha256": "f5f63d2fccc56acf50674b87c7b7ef3872a5bddac297922bcac585788502d353",
+  "init_bytes": 701808,
+  "init_sha256": "6c0db838bacd8a3c3a8e989edb57b60759b866721888c9f8db37772b11a157fd"
 }
 ```
-Placeholders/zero size deliberately invalid. For optional control entry use "41". Report schema oneli-led-status-timing-qualification-v1, status PASS, same entry/kernel/release/source_commit/init_bytes/init_sha256, exact source_pins map above incl kernel.release, release_header_sha256 above, repeat_builds2, static_elf/strict_imports/negative_symbols/stack_guards/exclusive_markers all PASS, wrapped_cases {host:147,sanitizer:147,arm64:147} (145 each for control), standalone_executed/led_activation/gadget_activation false. Report is review-bound evidence, not proof by self-attestation; Sol must independently verify actual compile/test evidence and approve exact binding digest before local use. Do not fill PASS fields from assumptions. Wrapper rejects old/combined/disabled binaries, wrong release/entry, forbidden marker, W+X/unknown or executable stack; no arbitrary timing override. No new binary pin or image identity guessed.
 
-Exact owner/coordinator-local commands **after qualification and review** (existing exact INPUTS/STOCK_ZIP/AOSP/LED_ZIP and fresh owner-only PRIVATE_RUN as in prior handoff; no actual paths inferred; binding/report mode0600):
+Only init size/body changes; exact stock/Test5, vendor_boot and dtbo partner pins unchanged; independent raw record and LZ4/libarchive/AOSP checks, zero new paths/modules, no LED or gadget in PID1. Native kernel still probes built-in drivers; no physical cutoff, timing or no-hardware-operation claim. No existing image overwritten.
+
+## Owner commands after Sol accepts exact binding and Boot handoff
+
+Existing owner-defined PROJECT_REPO, PACK_TREE (fresh path), PRIVATE_RUN (fresh private0700 dir), INPUTS, STOCK_ZIP, AOSP, LED_ZIP from grouped preparation; use absolute paths. BINDING is Sol-approved exact local JSON (0600), APPROVED_BINDING_SHA256 independently supplied by Sol. Do not guess paths or approval. Bash:
 ```bash
+set -euo pipefail
+umask 077
+git -C "$PROJECT_REPO" fetch origin razr/boot-led-chosen-site
+git -C "$PROJECT_REPO" worktree add --detach "$PACK_TREE" c660448a71f783a687175369e2189c78bd53281e
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/16925857035/zip > "$PRIVATE_RUN/site-elf.zip"
+printf '%s  %s\n' 553554ec14545839c93ca1854005944a631dff671d2ec497a2ae6f5d18fcd4d0 "$PRIVATE_RUN/site-elf.zip" | sha256sum -c -
+mkdir -m 700 "$PRIVATE_RUN/site-elf"
+unzip -q "$PRIVATE_RUN/site-elf.zip" -d "$PRIVATE_RUN/site-elf"
+INIT_SITE="$PRIVATE_RUN/site-elf/profile.elf"
+QUALIFICATION_REPORT="$PRIVATE_RUN/site-elf/qualification-report.json"
+chmod 600 "$BINDING" "$QUALIFICATION_REPORT"
+printf '%s  %s\n' 6c0db838bacd8a3c3a8e989edb57b60759b866721888c9f8db37772b11a157fd "$INIT_SITE" | sha256sum -c -
+printf '%s  %s\n' f5f63d2fccc56acf50674b87c7b7ef3872a5bddac297922bcac585788502d353 "$QUALIFICATION_REPORT" | sha256sum -c -
+printf '%s  %s\n' "$APPROVED_BINDING_SHA256" "$BINDING" | sha256sum -c -
+printf '%s  %s\n' a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d "$LED_ZIP" | sha256sum -c -
 cd "$PACK_TREE"
-test "$(git rev-parse HEAD)" = 561021a534941dcad2eed584aa6ba043ca215c5d
+test "$(git rev-parse HEAD)" = c660448a71f783a687175369e2189c78bd53281e
 git diff --quiet
 git diff --cached --quiet
-OUT="$PRIVATE_RUN/oneli-led-status-timing-profile"
-python3 -B scripts/package_oneli_led_status_timing.py pack --entry profile --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$LED_ZIP" --init "$INIT_PROFILE" --aosp "$AOSP" --out "$OUT" --binding "$BINDING" --binding-sha256 "$APPROVED_BINDING_SHA256" --qualification "$QUALIFICATION_REPORT"
-python3 -B scripts/package_oneli_led_status_timing.py verify --entry profile --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$LED_ZIP" --init "$INIT_PROFILE" --aosp "$AOSP" --out "$OUT" --binding "$BINDING" --binding-sha256 "$APPROVED_BINDING_SHA256" --qualification "$QUALIFICATION_REPORT"
+OUT="$PRIVATE_RUN/oneli-led-chosen-site-profile"
+python3 -B scripts/package_oneli_led_chosen_site.py pack --entry profile --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$LED_ZIP" --init "$INIT_SITE" --aosp "$AOSP" --out "$OUT" --binding "$BINDING" --binding-sha256 "$APPROVED_BINDING_SHA256" --qualification "$QUALIFICATION_REPORT" | tee "$PRIVATE_RUN/site-pack.json"
+python3 -B scripts/package_oneli_led_chosen_site.py verify --entry profile --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$LED_ZIP" --init "$INIT_SITE" --aosp "$AOSP" --out "$OUT" --binding "$BINDING" --binding-sha256 "$APPROVED_BINDING_SHA256" --qualification "$QUALIFICATION_REPORT" | tee "$PRIVATE_RUN/site-verify.json"
+cmp "$PRIVATE_RUN/site-pack.json" "$PRIVATE_RUN/site-verify.json"
 sha256sum "$OUT/oneli-v4.PRIVATE.UNSIGNED.img"
 ```
-Both exit0 and matching report size/hash/sections, 20 unchanged/0 additions, all three independent checks pass, experimental_activation false, runtime_validated false. Control if commissioned is same invocation with entry41, its own init/report/binding/digest and OUT oneli-led-status-timing-41. No overwrite. This is a separate status-only image, never derived from combined image.
+If PACK_TREE already exists, use a fresh worktree or clean detached checkout of exact SHA. If LED_ZIP missing fetch artifact16903051178 via gh api and hash before use. Both PASS identical reports,20 unchanged/0 additions, independent_unpack/independent_record_validation/independent_libarchive pass, experimental_activation/runtime_validated false. Verify saved actual size/hash against report. Retain tested output and SHA256 durably. Any failure HOLD; no relaxation/overwrite. Actual private assembly and independent local verification not performed here.
 
-## Timing observation plan and minimum calibration
+## One-run passive timing plan (not live authorization)
 
-Existing [branch-aware calibration review1740e7cd](https://github.com/Drzet/razr2022_nuc/blob/1740e7cd1c4a0e5731b4c1d9138ddd18558f0c6e/docs/handoffs/2026-10-11-userspace-debian.md) remains technically valid. Frozen delay D=15+26*slot seconds; slots 0 observation failure15, 1 selected41, 2 bounds67, 3 malformed93, 4 identity119, 5 memory145, 6 CHOSEN structure171, 7 CHOSEN metadata keys197, 8 other CHOSEN223, 9 placement249, 10 reservation275, 11 unsupported301, 12 dynamic327, 13 space353, 14 template379, 15 release/uname failure405. Invalid/unknown/contradictory roots hold; valid control maps coherent native and fallback alike to41; 10s absolute observation gate and ordinary restart with returned-call15s retry and terminal hold unchanged. No third pulse, LED or experimental USB worker. Actual physical reset timing not bounded by PID1 delay.
+D=15+26*site seconds. Historical reporting control O=22.515s is provisional for this kernel. Recent grouped same-kernel return245.692s, conditional on slot8 (223s), normal first ordinary restart and comparable path, gives apparent offset22.692s; **not measured overhead**. Grouped slot8 encompasses sites3..14 and cannot identify site8. Reconstructed bootargs PASS is not live evidence; exclude no site. Illustrative normal centres below, retry centres +15s; both inclusive ±5s:
+| Site | Meaning | D s | Historical normal s | Conditional normal s |
+|---:|---|---:|---:|---:|
+|1|Structure|41|63.515|63.692|
+|2|Property whitelist|67|89.515|89.692|
+|3|mmi,bootconfig|93|115.515|115.692|
+|4|Bootargs string shape|119|141.515|141.692|
+|5|Bootargs token syntax|145|167.515|167.692|
+|6|Forbidden bootargs prefix|171|193.515|193.692|
+|7|linux,stdout-path present|197|219.515|219.692|
+|8|Stock console|223|245.515|245.692|
+|9|Template console|249|271.515|271.692|
+|10|KASLR width|275|297.515|297.692|
+|11|RNG length|301|323.515|323.692|
+|12|Initrd endpoint shape|327|349.515|349.692|
+|13|Initrd range/order|353|375.515|375.692|
+|14|Kernel/initrd placement window|379|401.515|401.692|
 
-Historical reporting-release 41s control63.515s -> overhead22.515s; profile63.578s. Earlier loader controls overhead22.623..22.752s from short/long pairs. This supports prior timing stability, not this new release or native path bound. Two combined trials approximately64s stock return with no observed experimental VID/PID and no usable LED/observer evidence are not timing controls: unknown path/phase/reset, different payload; cannot use 64-41 as established overhead. [INFERRED] ~64s compatible with normal selected 41s + ~23s overhead if the prior calibration transfers, but also compatible with fallback/other reset. No exact branch established.
+Slot0=15s (non-CHOSEN incl SELECTED or observation failure), slot15=405s (release/uname failure), neither a site. Root contradiction/unknown/unsafe time may hold. No extra control. For one later coordinator-authorized run: preflight exact saved image, stock A, unchanged partners, recovery readiness and operator cue. Preserve host boot, physical port and endpoint convention; existing passive monotonic host journal, one actual Fastboot departure t0 and first fresh matching stock Android USB arrival t1. Verify completed stock A separately. No strict experimental descriptor observer, no new active probing/monitor change. Elapsed t1-t0, not command-to-ADB. Flag missing event/gap/duplicate/extra generation/unexpected identity/manual recovery: invalid observation. No auto-repeat. Prior60s transfer/450s observation/480s escalation only on Sol-confirmed matching recovery conditions. Absence of gadget/LED expected, not branch evidence.
 
-For exploratory owner-requested status run: only one profile image needed; do not require a gratuitous new control image/test before observing it. Use old22.515s solely as illustrative centre D+22.515, +/-5s illustrative, nominal returned-call retry centre D+37.515. E.g. selected63.515, bounds89.515, malformed115.515, CHOSEN structure193.515, keys219.515, other245.515, unsupported323.515. Results are tentative hypotheses, not direct record reads or accepted decoding. No nearest slot. Formal timing inference requires justified matched-branch/path normal overhead envelope, actual first ordinary restart or independent retry/reset exclusions. If Sol commissions calibration, smallest additional image is existing fixed41 control rebound to the exact LED release; one clean same-path sample estimates overhead but does not label branch or establish variation/bound. Do not add long control, branch-coded delay or kernel changes without independent reason. If credible path bounds overlap or are absent, timing remains inconclusive even after a short control. Retry timing not guaranteed; ordinary reset may hang in kernel, watchdog may mimic clean return.
+Offline interpreter (after later valid observation; supply actual integer elapsed ms and explicit endpoint attestation):
+```bash
+python3 -B scripts/oneli_led_chosen_site_timing.py --elapsed-ms "$ELAPSED_MS" --verified-clean-endpoints
+```
+Omit flag if observation not clean. Provisional normal site window -> candidate only; retry window -> inconclusive (never report positive site), no-match -> inconclusive; 0/15 non-site; disagreement between hypotheses -> inconclusive. Never nearest-slot or direct site claim. At fixed O minimum normal/retry centre spacing11s, nominal windows disjoint, but unknown branch overhead, syscall latency and watchdog can mimic a normal/retry result. Even if both offsets agree there is no certified calibration or independent reset cause; report [INFERRED] conditional candidate only. No formal site claim without independently justified timing bounds/restart assumptions.
 
-Observation (plan only, not live commands/monitor alteration): coordinator verifies exact image + unchanged partners, plain stock A and rehearsed recovery, stable host/port, operator ready. Use existing passive host kernel journal/monotonic capture on same host boot and physical port chain, not experimental strict descriptor observer. Capture baseline Fastboot identity/generation, actual departure disconnect event t0 and first fresh matching stock Android enumeration t1 (same endpoint convention as prior calibrated data); elapsed t1-t0, NOT fastboot command duration nor ADB boot_completed time. Preserve monotonic timestamp resolution, full event interval and port, flag gap/duplicate, additional enumeration, unexpected identity or manual reset; verify completed stock A separately after return. No stock string probing or active descriptor observer needed. No positive gadget signal expected. Log exact image/hash, source release, raw elapsed, endpoint proof and return status privately; share sanitized elapsed/ambiguities. Missing departure/return or recovery intervention = invalid timing, not fallback/site. Prior60s transfer/450s observation/480s escalation limits only if Sol confirms matched conditions/recovery; no auto-retry or extension. Native LED controller may still probe because same kernel intentionally retained. Do not claim that absence of pulse or USB establishes branch.
-
-**STOP:** packaging tooling ready (synthetic PASS), exact release-specific timing-only ELF and qualification remain missing, then actual separate pack+verify and coordinator readiness/acceptance. No other task initiated, no live operation, no private file access, no kernel rebuild. Prior images intact.
+**STOP.** Boot synthetic PASS, actual qualified ordinary ELF retained and schema compatible. Sol approval of binding, local assembly/independent verification and readiness still required. No live trial, extra control, private inputs, kernel build or other agent action.
