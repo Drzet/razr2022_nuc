@@ -83,11 +83,11 @@ int main(void)
     src=(HERE/"n1_handset_host.py").read_text().split('if __name__=="__main__":',1)[0]
     src=replace(src,prior.base.OLD,prior.prior.RELEASE)
     src=replace(src,'generated.write_text(src+"\\n"+(HERE/"n1_handset_test.c").read_text())',
-        '''src=replace(src,"int __wrap_reboot(int cmd)\\\\n{",
-          "static void descriptor_model_tick(int64_t);\\\\nstatic void indicator_model_tick(void);\\\\nint __wrap_reboot(int cmd)\\\\n{\\\\n    descriptor_model_tick(tick);indicator_model_tick();")
+        '''src=replace(src,"int __wrap_reboot(int cmd)\\n{",
+          "static void descriptor_model_tick(int64_t);\\nstatic void indicator_model_tick(void);\\nint __wrap_reboot(int cmd)\\n{\\n    descriptor_model_tick(tick);indicator_model_tick();")
         src=replace(src,"int __wrap_pause(void){longjmp(finish,2);}",
                          "int __wrap_pause(void){descriptor_model_tick(tick);indicator_model_tick();longjmp(finish,2);}")
-        generated.write_text(src+"\\\\n"+FIXTURE_TEXT)''')
+        generated.write_text(src+"\\n"+FIXTURE_TEXT)''')
     src=replace(src,'        env=dict(os.environ)',
         '        flags+=["-fstack-protector-strong"]\n        if STATIC: flags+=["-static","-no-pie"]\n        env=dict(os.environ)')
     src=replace(src,'subprocess.run(["cc",*flags,','subprocess.run([CC,*flags,')
