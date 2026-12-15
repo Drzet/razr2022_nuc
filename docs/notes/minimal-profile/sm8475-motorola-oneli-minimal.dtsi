@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Minimal native profile for first oneli bring-up [proposal].
+ * Keeps CPUs/PSCI/timers/GIC, TLMM, GCC, RPMh, interconnects, SPMI/PMICs
+ * (PM8350C GPIO7 + flash LED, PON/reboot-mode), apps_smmu, QUP0
+ * (i2c5 repeater, uart7 debug UART, gpi_dma0), USB and eUSB2 PHY.
+ */
+
+/* CoreSight/QDSS debug blocks (secured on retail units) */
+&{/ete-0} { status = "disabled"; };
+&{/ete-1} { status = "disabled"; };
+&{/ete-2} { status = "disabled"; };
+&{/ete-3} { status = "disabled"; };
+&{/ete-4} { status = "disabled"; };
+&{/ete-5} { status = "disabled"; };
+&{/ete-6} { status = "disabled"; };
+&{/ete-7} { status = "disabled"; };
+&{/funnel-ete} { status = "disabled"; };
+&{/soc@0/stm@10002000} { status = "disabled"; };
+&{/soc@0/funnel@10041000} { status = "disabled"; };
+&{/soc@0/funnel@10042000} { status = "disabled"; };
+&{/soc@0/funnel@10045000} { status = "disabled"; };
+&{/soc@0/replicator@10046000} { status = "disabled"; };
+&tmc_etr { status = "disabled"; };
+&{/soc@0/replicator@1004e000} { status = "disabled"; };
+&{/soc@0/funnel@10b04000} { status = "disabled"; };
+&{/soc@0/tmc@10b05000} { status = "disabled"; };
+&{/soc@0/replicator@10b06000} { status = "disabled"; };
+&{/soc@0/tpda@10b08000} { status = "disabled"; };
+&{/soc@0/tpdm@10b09000} { status = "disabled"; };
+&{/soc@0/tpdm@10b0d000} { status = "disabled"; };
+&{/soc@0/tpdm@10c28000} { status = "disabled"; };
+&{/soc@0/tpdm@10c29000} { status = "disabled"; };
+&{/soc@0/cti@10c2a000} { status = "disabled"; };
+&{/soc@0/cti@10c2b000} { status = "disabled"; };
+&{/soc@0/tpda@10c2e000} { status = "disabled"; };
+&{/soc@0/funnel@10c2f000} { status = "disabled"; };
+&{/soc@0/funnel@13810000} { status = "disabled"; };
+&{/soc@0/cti@138e0000} { status = "disabled"; };
+&{/soc@0/cti@138f0000} { status = "disabled"; };
+&{/soc@0/cti@13900000} { status = "disabled"; };
+
+/* Second QUP wrapper (Bluetooth UART) */
+&qupv3_id_2 { status = "disabled"; };
+
+/* PCIe and Wi-Fi */
+&pcie0 { status = "disabled"; };
+&pcie0_phy { status = "disabled"; };
+&oneli_wcn6855 { status = "disabled"; };
+
+/* GPU */
+&gmu { status = "disabled"; };
+&gpucc { status = "disabled"; };
+&adreno_smmu { status = "disabled"; };
+
+/* Multimedia clock controllers and display */
+&videocc { status = "disabled"; };
+&camcc { status = "disabled"; };
+&mdss_mdp { status = "disabled"; };
+
+/* Thermal sensors and PMIC temperature alarms / ADC */
+&tsens0 { status = "disabled"; };
+&tsens1 { status = "disabled"; };
+&pm8350_temp_alarm { status = "disabled"; };
+&pm8350b_temp_alarm { status = "disabled"; };
+&pm8350c_temp_alarm { status = "disabled"; };
+&pm8450_temp_alarm { status = "disabled"; };
+&pmk8350_vadc { status = "disabled"; };
+&pmr735a_temp_alarm { status = "disabled"; };
+
+/* Crypto, TRNG, LLCC, CPU frequency, stats, IMEM */
+&rng { status = "disabled"; };
+&{/soc@0/sram@c3f0000} { status = "disabled"; };
+&{/soc@0/sram@146aa000} { status = "disabled"; };
+&cpufreq_hw { status = "disabled"; };
+&{/soc@0/system-cache-controller@19200000} { status = "disabled"; };
+&ice { status = "disabled"; };
+&cryptobam { status = "disabled"; };
+&crypto { status = "disabled"; };
+
+/* SMP2P (remote processors are not used) */
+&{/smp2p-adsp} { status = "disabled"; };
+&{/smp2p-cdsp} { status = "disabled"; };
+&{/smp2p-modem} { status = "disabled"; };
+&{/smp2p-slpi} { status = "disabled"; };
