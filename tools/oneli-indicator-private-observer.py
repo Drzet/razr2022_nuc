@@ -58,6 +58,18 @@ def matches(d):
 
 class Stop(Exception):
     """Only fixed public reason codes may be emitted."""
+class SequenceFailure(Stop):
+    def __init__(self,expected,observed,source):
+        super().__init__("event_sequence_gap_or_duplicate")
+        self.expected=expected;self.observed=observed;self.source=source
+    def details(self,phase):
+        return {"phase":phase,"source":self.source,"expected":self.expected,"observed":self.observed}
+def require_sequence(last,n):
+    if n!=last+1:raise SequenceFailure(last+1,n,"packet")
+def check_pending(backend,last,wait):
+    current=host_call("uevent_seqnum",backend.seq)
+    if current!=last and (current<last or not host_call("event_wait",wait)):
+        raise SequenceFailure(last+1,current,"counter_without_packet")
 class HostFailure(Stop):
     """Sanitized failure. Never retain exception text, paths or raw packets."""
     def __init__(self,operation,error,reason="host_read_or_event_failure"):
@@ -189,7 +201,8 @@ class Trial:
         self.seq=seq;self.clock=clock;self.start=clock();self.departure=None
         self.exp=None;self.positive=False;self.disconnected=False
         self.stock_candidate=False;self.stopped=False;self.reason="running"
-        self.host_failure=None;self.cleanup_failure=None
+        self.host_failure=None;self.cleanup_failure=None;self.sequence_failure=None
+        self.fb_unbound=False;self.pending_departure=None
     def end(self,reason,invalidate=False):
         if invalidate:self.positive=False
         if invalidate:self.stock_candidate=False
@@ -204,19 +217,31 @@ class Trial:
     def event(self,event,device=None,reader=None):
         need(not self.stopped,"event_after_stop")
         a,path,sub,typ,seq,address=event
-        need(seq==self.seq+1,"event_sequence_gap_or_duplicate")
+        require_sequence(self.seq,seq)
         self.seq=seq
         if sub=="usb" and typ=="usb_interface" and a=="bind" and self.exp is not None:
             need(not path.startswith(self.exp.path[4:]+"/"),"experiment_interface_claimed")
+        if self.fb_unbound and self.departure is None and sub=="usb" and typ=="usb_interface":
+            if path.startswith(self.fb.path[4:]+"/"):
+                need(a in ("unbind","remove"),"fastboot_teardown_ambiguous")
         if sub!="usb" or typ!="usb_device":return
         path="/sys"+path
+        if self.departure is None and a=="unbind" and path==self.fb.path:
+            need(not self.fb_unbound and self.devs.get(path)==self.fb,"fastboot_teardown_ambiguous")
+            need(address==(self.fb.bus,self.fb.address,self.fb.ident),"event_generation_mismatch")
+            need(device is None or device==self.fb,"event_generation_mismatch")
+            # Provisional only. No removal, departure, descriptor or stock
+            # evidence until matching remove and complete inventory agree.
+            self.fb_unbound=True;return
+        if self.fb_unbound and self.departure is None:
+            need(a=="remove" and path==self.fb.path,"fastboot_teardown_ambiguous")
         if a=="remove":
             need(path in self.devs,"unknown_remove")
             old=self.devs.pop(path)
             need(address==(old.bus,old.address,old.ident),"event_generation_mismatch")
             need(old.port==target_port(self.p),"unexpected_usb_remove")
             if self.departure is None and old==self.fb:
-                self.departure=self.clock();return
+                self.pending_departure=self.clock();return
             need(self.positive and old==self.exp and not self.disconnected,
                  "unexpected_target_remove")
             self.disconnected=True;return
@@ -228,6 +253,7 @@ class Trial:
             need(len(shared(self.devs))<=1,"shared_id_collision")
             need(device.port==target_port(self.p) and self.departure is not None,
                  "unexpected_usb_add")
+            need(not (device.path==self.fb.path and device.inode==self.fb.inode),"stale_device_generation")
             if device.ident==SHARED:
                 need(self.exp is None and not self.positive and reader is not None,
                      "duplicate_descriptor")
@@ -246,6 +272,9 @@ class Trial:
                  address==(device.bus,device.address,device.ident),"unexpected_usb_change")
             return
         raise Stop("unexpected_usb_action")
+    def confirm_departure(self):
+        if self.pending_departure is not None:
+            self.departure=self.pending_departure;self.pending_departure=None
     def outcome(self):
         result={"profile":PROFILE,"release":RELEASE,"native_positive":self.positive,
                 "stock_usb_candidate":self.stock_candidate,"stock_verified":False,
@@ -255,6 +284,7 @@ class Trial:
                 "private_use_warning":WARNING}
         if self.host_failure is not None:result["host_failure"]=self.host_failure
         if self.cleanup_failure is not None:result["cleanup_failure"]=self.cleanup_failure
+        if self.sequence_failure is not None:result["sequence_failure"]=self.sequence_failure
         return result
 
 def check_host_abi():
@@ -405,11 +435,8 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
             phase="waiting";action=None
             if not host_call("event_wait",wait):
                 # A dropped final event is caught even without a next event.
-                if host_call("uevent_seqnum",backend.seq)!=trial.seq:
-                    # Allow a single pending packet race; next iteration
-                    # must see it, otherwise abort, never infer from silence.
-                    if not host_call("event_wait",wait):
-                        raise Stop("event_sequence_gap_or_duplicate")
+                # A single pending-packet wait is unchanged; a gap never passes.
+                check_pending(backend,trial.seq,wait)
                 continue
             phase="event_receive"
             event=host_call("event_receive",backend.receive)
@@ -420,27 +447,48 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
                 need(not seen_new and n>last_old,"stale_event")
                 last_old=n;continue # pre-snapshot queue only, covered by inventory
             seen_new=True
+            require_sequence(trial.seq,n) # before any live device lookup
             phase="event_device"
             if sub=="usb" and typ=="usb_device":
                 action=a if a in ("add","remove","bind","unbind","change") else "other"
             device=None
-            if sub=="usb" and typ=="usb_device" and a in ("add","bind","unbind","change"):
+            fb_unbind=(sub=="usb" and typ=="usb_device" and a=="unbind" and
+                       trial.departure is None and "/sys"+path==trial.fb.path)
+            if fb_unbind:
+                need(not trial.fb_unbound and trial.devs.get(trial.fb.path)==trial.fb,
+                     "fastboot_teardown_ambiguous")
+                need(address==(trial.fb.bus,trial.fb.address,trial.fb.ident),"event_generation_mismatch")
+                try:device=host_call("device",backend.device,trial.fb.path)
+                except HostFailure as e:
+                    # Only the authenticated, cached Fastboot generation can
+                    # lose attributes here. No generic I/O or permission bypass.
+                    if not (e.number==errno.ENOENT and e.operation in (
+                            "device","sysfs_device_resolve","sysfs_device_stat",
+                            "sysfs_read_devpath","sysfs_read_idVendor","sysfs_read_idProduct",
+                            "sysfs_read_busnum","sysfs_read_devnum","sysfs_read_speed")):raise
+            elif sub=="usb" and typ=="usb_device" and a in ("add","bind","unbind","change"):
+                need(not (trial.fb_unbound and trial.departure is None),"fastboot_teardown_ambiguous")
                 device=host_call("device",backend.device,"/sys"+path)
                 need(address==(device.bus,device.address,device.ident),"event_generation_mismatch")
             before_state=(trial.departure is not None,trial.positive,trial.disconnected,trial.stock_candidate)
             phase="event_process"
             trial.event(event,device,lambda d:host_call("descriptors",backend.descriptors,d,
                 trial.departure+p["observe_seconds"],dict(trial.devs)))
-            # On every processed USB-device event reconcile full inventory.
-            # If later events raced the snapshot, stop rather than assign
-            # a historical event to a newer device. No retry or rescan.
-            if sub=="usb" and typ=="usb_device":
+            # Only the cached Fastboot unbind defers the full inventory to
+            # its matching remove. The kernel can already have removed attrs
+            # or the bus link when unbind is received. No other USB device
+            # transition may intervene; no descriptors or ready evidence here.
+            # At remove, and every other USB-device event, require complete
+            # current inventory. A snapshot ahead/behind in USB generations
+            # is ambiguous, never accepted or retried.
+            if sub=="usb" and typ=="usb_device" and not fb_unbind:
                 phase="event_inventory"
                 q,actual=host_call("inventory",backend.inventory)
                 need(actual==trial.devs,"event_inventory_mismatch")
                 # Newer unrelated kernel events may be queued; they still
                 # must arrive contiguously. USB generation changes fail above.
                 need(q>=trial.seq,"event_inventory_sequence")
+                trial.confirm_departure()
             after_state=(trial.departure is not None,trial.positive,trial.disconnected,trial.stock_candidate)
             for old,new,label in zip(before_state,after_state,("departure","descriptor_match","descriptor_disconnect","stock_usb_candidate")):
                 if new and not old:
@@ -452,6 +500,7 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
         # extra observation window and no descriptor reads. Any new USB
         # device generation invalidates the result.
         phase="final_inventory";action=None
+        need(not (trial.fb_unbound and trial.departure is None),"fastboot_remove_unconfirmed")
         if trial.stock_candidate:
             until=min(clock()+0.5,trial.departure+p["observe_seconds"])
             while clock()<until:
@@ -480,7 +529,7 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
         # kernel event/inventory change exists at the abort boundary.
         try:
             q,actual=host_call("inventory",backend.inventory)
-            clean=q==trial.seq and actual==trial.devs
+            clean=q==trial.seq and actual==trial.devs and not (trial.fb_unbound and trial.departure is None)
         except (OSError,ValueError,Stop) as e:
             clean=False
             if isinstance(e,HostFailure):trial.host_failure=e.details("abort_inventory")
@@ -491,6 +540,7 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
             if isinstance(e,HostFailure):e.phase=phase
             raise e from None
         if isinstance(e,HostFailure):trial.host_failure=e.details(phase,action)
+        if isinstance(e,SequenceFailure):trial.sequence_failure=e.details(phase)
         trial.end(str(e),invalidate=True)
     finally:
         pending=sys.exc_info()[0] is not None
@@ -505,6 +555,49 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
                     trial.cleanup_failure=e.details("cleanup")
                     trial.end(trial.reason,invalidate=True)
     return trial.outcome()
+
+def host_provenance():
+    # Host kernel, not the handset kernel. No USB/sysfs inventory access.
+    return {"host_kernel_release":platform.release(),"host_arch":platform.machine(),
+            "host_python":platform.python_version()}
+
+def netlink_preflight(backend_factory=Linux,clock=time.monotonic,wait=None):
+    """Passive host-only sample. No USB inventory, device read or control.
+    A quiet sample cannot demonstrate delivery; a gap is always a failure.
+    """
+    check_host_abi()
+    backend=host_call("backend_open",backend_factory)
+    if wait is None:wait=lambda:bool(select.select([backend.sock],[],[],0.1)[0])
+    count=0;old=0;last_old=0;phase="netlink_baseline"
+    try:
+        baseline=last=host_call("uevent_seqnum",backend.seq)
+        end=clock()+3
+        while clock()<end:
+            phase="netlink_wait"
+            if not host_call("event_wait",wait):
+                check_pending(backend,last,wait)
+                continue
+            phase="netlink_receive"
+            event=host_call("event_receive",backend.receive)
+            if event is None:continue
+            n=event[4]
+            if n<=baseline:
+                need(not count and n>last_old,"stale_event")
+                last_old=n;old+=1;continue
+            require_sequence(last,n);last=n;count+=1
+        phase="netlink_final"
+        current=host_call("uevent_seqnum",backend.seq)
+        if current!=last:raise SequenceFailure(last+1,current,"final_counter")
+        return {"netlink_check":"PASS" if count else "INCONCLUSIVE",
+                "post_baseline_events":count,"pre_baseline_events":old,
+                "ready":False,"live_usb_checked":False,**host_provenance()}
+    except (HostFailure,SequenceFailure) as e:
+        e.phase=phase;raise
+    finally:
+        pending=sys.exc_info()[0] is not None
+        try:host_call("backend_close",backend.close)
+        except HostFailure:
+            if not pending:raise
 
 def unique_object(pairs):
     out={}
@@ -523,21 +616,27 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--observe",action="store_true")
+    mode.add_argument("--check-netlink",action="store_true",
+                      help="passive host netlink sample; no USB inventory or controls")
     mode.add_argument("--check-offline",action="store_true",
                       help="check host ABI and optional preflight syntax, no USB or netlink access")
     parser.add_argument("--preflight",type=Path)
     args=parser.parse_args()
-    if not args.check_offline and (not args.observe or args.preflight is None):
-        parser.error("explicit --observe and private --preflight required, or --check-offline")
-    phase="offline_check" if args.check_offline else "preflight"
+    if not (args.check_offline or args.check_netlink) and (not args.observe or args.preflight is None):
+        parser.error("explicit --observe and private --preflight required, or --check-offline/--check-netlink")
+    phase="offline_check" if args.check_offline else "netlink_check" if args.check_netlink else "preflight"
     try:
         p=load_preflight(args.preflight) if args.preflight is not None else None
         if args.check_offline:
             check_host_abi()
             print(json.dumps({"offline_check":"PASS","ready":False,"profile":PROFILE,"release":RELEASE,
                               "preflight_schema_checked":p is not None,"live_usb_checked":False,
-                              "netlink_checked":False,"operator_acknowledged":False},sort_keys=True),flush=True)
+                              "netlink_checked":False,"operator_acknowledged":False,**host_provenance()},sort_keys=True),flush=True)
             return 0
+        if args.check_netlink:
+            result=netlink_preflight()
+            print(json.dumps(result,sort_keys=True),flush=True)
+            return 0 if result["netlink_check"]=="PASS" else 1
         phase="operator_ack"
         operator_ready()
         phase="backend_open"
@@ -549,6 +648,8 @@ def main():
                 "timing":"INCONCLUSIVE",
                 "reason":str(e) if isinstance(e,Stop) else "operator_abort"}
         if isinstance(e,HostFailure):result["host_failure"]=e.details(getattr(e,"phase",phase))
+        if isinstance(e,SequenceFailure):result["sequence_failure"]=e.details(getattr(e,"phase",phase))
+        if args.check_netlink:result.update(netlink_check="FAIL",ready=False,live_usb_checked=False,**host_provenance())
     print(json.dumps(result,sort_keys=True),flush=True)
     return 0 if result.get("native_positive") and result.get("stock_usb_candidate") else 1
 if __name__=="__main__":raise SystemExit(main())
