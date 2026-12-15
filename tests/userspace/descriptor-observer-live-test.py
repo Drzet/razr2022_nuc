@@ -10,7 +10,8 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
+from types import SimpleNamespace
 
 ROOT=Path(__file__).resolve().parents[2]
 spec=importlib.util.spec_from_file_location("observer",ROOT/"tools/oneli-descriptor-observer.py")
@@ -65,8 +66,8 @@ class Fake:
         if e[0]=="remove":self.devs.pop("/sys"+e[1])
         if e[0]=="add":self.devs[d.path]=d
         return e
-    def descriptors(self,d,deadline):
-        self.reads.append(d);assert d==EX and self.clock()<deadline
+    def descriptors(self,d,deadline,expected):
+        self.reads.append(d);assert d==EX and self.clock()<deadline and expected==self.devs
         return sample()
     def close(self):self.closed=True
 
@@ -196,6 +197,62 @@ class ObserverTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             result=o.observe(policy(),lambda:f,f.clock,wait)
         self.assertTrue(result["native_positive"]);self.assertTrue(result["manual_or_abort"])
+    def test_kernel_credential_gate(self):
+        # Construct no socket. Only the receive method is exercised.
+        b=object.__new__(o.Linux);b.sock=Mock()
+        raw=packet("add",EX,101)
+        cred=(o.socket.SOL_SOCKET,o.socket.SCM_CREDENTIALS,o.struct.pack("3i",0,0,0))
+        b.sock.recvmsg.return_value=(raw,[cred],0,(0,1))
+        self.assertEqual(b.receive(),event("add",EX,101))
+        for anc,flags,addr in [([],0,(0,1)),([cred],0,(7,1)),
+             ([cred],o.socket.MSG_TRUNC,(0,1)),([cred],o.socket.MSG_CTRUNC,(0,1)),
+             ([cred,cred],0,(0,1)),([cred],0,(0,2)),
+             ([(cred[0],cred[1],o.struct.pack("3i",0,1000,1000))],0,(0,1))]:
+            b.sock.recvmsg.return_value=(raw,anc,flags,addr)
+            with self.assertRaises(o.Stop):b.receive()
+        b.sock.recvmsg.side_effect=BlockingIOError
+        self.assertIsNone(b.receive())
+    def test_usbfs_control_only(self):
+        b=object.__new__(o.Linux)
+        snapshot={EX.path:EX,HUB.path:HUB}
+        b.inventory=Mock(return_value=(200,snapshot))
+        b.device=Mock(return_value=EX);b.seq=Mock(return_value=200)
+        d=sample();mapping={(1,0,0):d["device"],(2,0,0):d["config"],
+            (6,0,0):d["qualifier"],(7,0,0):d["other"],(15,0,0):d["bos"]}
+        mapping.update({(3,i,0 if i==0 else 0x409):v for i,v in d["strings"].items()})
+        calls=[]
+        def ioctl(fd,request,ptr):
+            c=o.ctypes.cast(ptr,o.ctypes.POINTER(o.Control)).contents
+            self.assertEqual((fd,request),(77,0xc0185500))
+            self.assertEqual((c.requesttype,c.request,c.length),(0x80,6,255))
+            self.assertGreater(c.timeout,0);self.assertLessEqual(c.timeout,500)
+            key=(c.value>>8,c.value&255,c.index);calls.append(key)
+            value=mapping[key]
+            o.ctypes.memmove(c.data,value,len(value));return len(value)
+        lib=SimpleNamespace(ioctl=Mock(side_effect=ioctl))
+        fake_stat=SimpleNamespace(st_mode=o.stat.S_IFCHR,st_rdev=o.os.makedev(189,2))
+        with patch.object(o.os,"open",return_value=77) as op,patch.object(o.os,"close") as close,\
+             patch.object(o.os,"fstat",return_value=fake_stat),patch.object(o.ctypes,"CDLL",return_value=lib),\
+             patch.object(o.time,"monotonic",return_value=0):
+            self.assertEqual(b.descriptors(EX,10,snapshot),d)
+            op.assert_called_once_with("/dev/bus/usb/001/003",
+                o.os.O_RDWR|o.os.O_CLOEXEC|o.os.O_NOFOLLOW|o.os.O_NONBLOCK)
+            close.assert_called_once_with(77);self.assertEqual(len(calls),12)
+            self.assertEqual(set(calls),set(mapping))
+            op.reset_mock();calls.clear()
+            for candidate in (FB,ST):
+                with self.assertRaises(o.Stop):b.descriptors(candidate,10,snapshot)
+            with self.assertRaises(o.Stop):b.descriptors(EX,10,{**snapshot,OTHER.path:OTHER})
+            op.assert_not_called();self.assertEqual(calls,[])
+            b.seq.side_effect=[200,200,201]
+            with self.assertRaises(o.Stop):b.descriptors(EX,10,snapshot)
+            self.assertEqual(len(calls),1)
+    def test_interface_claim_and_duplicate_json(self):
+        result,f=self.run_fake([(event("remove",FB,101),None),(event("add",EX,102),EX),
+            (("bind",EX.path[4:]+"/1-2:1.0","usb","usb_interface",103,None),None)])
+        self.assertFalse(result["native_positive"])
+        self.assertEqual(result["reason"],"experiment_interface_claimed")
+        with self.assertRaises(o.Stop):json.loads('{"x":1,"x":2}',object_pairs_hook=o.unique_object)
     def test_no_live_cli_default(self):
         # No live call and no preflight means argument error, not a scan.
         with patch.object(sys,"argv",["observer"]),contextlib.redirect_stderr(io.StringIO()):

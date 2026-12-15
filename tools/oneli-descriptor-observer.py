@@ -183,6 +183,8 @@ class Trial:
         a,path,sub,typ,seq,address=event
         need(seq==self.seq+1,"event_sequence_gap_or_duplicate")
         self.seq=seq
+        if sub=="usb" and typ=="usb_interface" and a=="bind" and self.exp is not None:
+            need(not path.startswith(self.exp.path[4:]+"/"),"experiment_interface_claimed")
         if sub!="usb" or typ!="usb_device":return
         path="/sys"+path
         if a=="remove":
@@ -303,10 +305,10 @@ class Linux:
             if level==socket.SOL_SOCKET and typ==socket.SCM_CREDENTIALS and len(data)==12]
         need(addr==(0,1) and credentials==[(0,0,0)],"event_not_kernel")
         return parse_event(raw)
-    def descriptors(self,d,deadline):
+    def descriptors(self,d,deadline,expected):
         need(d.ident==SHARED and d.speed==480,"descriptor_identity")
         before,snapshot=self.inventory()
-        need(snapshot.get(d.path)==d and shared(snapshot)==[d],"descriptor_inventory")
+        need(snapshot==expected and snapshot.get(d.path)==d and shared(snapshot)==[d],"descriptor_inventory")
         # Pin the actual enumeration with open fd + inode, and check the
         # complete inventory/sequence again afterwards. No stock usbfs open.
         path="/dev/bus/usb/%03d/%03d"%(d.bus,d.address)
@@ -324,6 +326,7 @@ class Linux:
                 need((typ in (1,2,6,7,15) and index==lang==0) or
                      (typ==3 and ((index==0 and lang==0) or (1<=index<=6 and lang==0x409))),
                      "request_not_allowed")
+                need(self.seq()==before,"descriptor_race")
                 remaining=int((deadline-time.monotonic())*1000)
                 need(remaining>0,"descriptor_deadline")
                 data=(ctypes.c_ubyte*255)()
@@ -331,6 +334,7 @@ class Linux:
                              ctypes.cast(data,ctypes.c_void_p))
                 n=ioctl(fd,request,ctypes.byref(ctrl))
                 need(0<n<=255,"descriptor_transfer")
+                need(self.seq()==before,"descriptor_race")
                 return bytes(data[:n])
             result=read_descriptors(get,d.speed)
             need(time.monotonic()<deadline,"descriptor_deadline")
@@ -372,8 +376,9 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
             if sub=="usb" and typ=="usb_device" and a in ("add","bind","unbind","change"):
                 device=backend.device("/sys"+path)
                 need(address==(device.bus,device.address,device.ident),"event_generation_mismatch")
+            before_state=(trial.departure is not None,trial.positive,trial.disconnected,trial.stock_candidate)
             trial.event(event,device,lambda d:backend.descriptors(d,
-                trial.departure+p["observe_seconds"]))
+                trial.departure+p["observe_seconds"],dict(trial.devs)))
             # On every processed USB-device event reconcile full inventory.
             # If later events raced the snapshot, stop rather than assign
             # a historical event to a newer device. No retry or rescan.
@@ -383,6 +388,11 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
                 # Newer unrelated kernel events may be queued; they still
                 # must arrive contiguously. USB generation changes fail above.
                 need(q>=trial.seq,"event_inventory_sequence")
+            after_state=(trial.departure is not None,trial.positive,trial.disconnected,trial.stock_candidate)
+            for old,new,label in zip(before_state,after_state,("departure","descriptor_match","descriptor_disconnect","stock_usb_candidate")):
+                if new and not old:
+                    print(json.dumps({"event":label,"provisional":True,"receipt_ms":int((clock()-trial.start)*1000),
+                                      "timing":"INCONCLUSIVE"}),flush=True)
             if trial.stopped:break
         # After a stock candidate, ordinary interface/bind notifications
         # can still be queued. Drain only already pending events, with no
@@ -398,6 +408,8 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
                 if event is None:raise Stop("final_event_ambiguity")
                 a,path,sub,typ,n,address=event
                 need(n==trial.seq+1,"final_event_ambiguity")
+                if sub=="usb" and typ=="usb_interface" and a=="bind" and trial.exp is not None:
+                    need(not path.startswith(trial.exp.path[4:]+"/"),"experiment_interface_claimed")
                 if sub=="usb" and typ=="usb_device":
                     d=trial.devs.get("/sys"+path)
                     need(a in ("bind","unbind","change") and d is not None and
@@ -421,6 +433,12 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
     finally:backend.close()
     return trial.outcome()
 
+def unique_object(pairs):
+    out={}
+    for k,v in pairs:
+        need(k not in out,"preflight_duplicate_key");out[k]=v
+    return out
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--observe",action="store_true")
@@ -430,7 +448,7 @@ def main():
     try:
         # No USB access until explicit preflight validates. File is private
         # owner/coordinator attestation, not proof of physical preparation.
-        p=preflight(json.loads(args.preflight.read_text()))
+        p=preflight(json.loads(args.preflight.read_text(),object_pairs_hook=unique_object))
         result=observe(p)
     except (OSError,ValueError,Stop,KeyboardInterrupt) as e:
         result={"profile":PROFILE,"release":RELEASE,"native_positive":False,
