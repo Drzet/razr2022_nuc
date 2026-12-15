@@ -60,7 +60,7 @@ def dtb(old,new):
     print("PASS exact whole-tree property delta: one controller status and one bounded child")
 
 def extract(src,name):
-    m=re.search(r"(?m)^static (?:int|void) "+re.escape(name)+r"\([^;]*?^\}",src,re.S|re.M)
+    m=re.search(r"(?m)^static (?:int|void) "+re.escape(name)+r"\(.*?^\}",src,re.S|re.M)
     assert m,name
     return m.group()
 
@@ -97,7 +97,8 @@ typedef uint8_t u8; typedef uint32_t u32;
 #define GENMASK(h,l) (((~0u)>>(31-(h))) & (~0u<<(l)))
 #define FIELD_PREP(mask,val) (((val)<<__builtin_ctz(mask)) & (mask))
 #define min_t(t,a,b) ((t)(a)<(t)(b)?(t)(a):(t)(b))
-#define clamp_t(t,v,l,h) ((t)(v)<(t)(l)?(t)(l):((t)(v)>(t)(h)?(t)(h):(t)(v)))
+static u32 clamp_u32(u32 v,u32 l,u32 h) {return v<l?l:(v>h?h:v);}
+#define clamp_t(t,v,l,h) ((t)clamp_u32((t)(v),(t)(l),(t)(h)))
 #define clamp(v,l,h) ((v)<(l)?(l):((v)>(h)?(h):(v)))
 #define USEC_PER_MSEC 1000
 #define dev_err(...) ((void)0)
