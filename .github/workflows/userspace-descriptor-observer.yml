@@ -1,0 +1,37 @@
+name: Private descriptor observer offline tests
+on:
+  push:
+    branches: [razr/userspace-descriptor-observer]
+    paths:
+      - 'tools/oneli-descriptor-observer.py'
+      - 'tests/userspace/descriptor-observer-live-test.py'
+      - '.github/workflows/userspace-descriptor-observer.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Pure offline tests only
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/tested-sha.txt
+          python3 --version > evidence/python.txt
+          node --version > evidence/node.txt
+          sha256sum tools/oneli-descriptor-observer.py tests/userspace/descriptor-observer-live-test.py docs/boot/evidence/descriptor-private-matcher.mjs .github/workflows/userspace-descriptor-observer.yml > evidence/source-sha256.txt
+          python3 -m py_compile tools/oneli-descriptor-observer.py tests/userspace/descriptor-observer-live-test.py
+          python3 tests/userspace/descriptor-observer-live-test.py 2>&1 | tee evidence/tests.log
+          node docs/boot/evidence/descriptor-private-matcher.mjs > evidence/original-matcher.json
+      - name: Retain text only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: observer-offline-text
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
