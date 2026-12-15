@@ -1,4 +1,4 @@
-# Combined LED and USB indicator · First trial inconclusive
+# Combined LED and USB indicator · Two inconclusive trials
 
 Sol coordinates. **Userspace 5** owns future Userspace assignments. Userspace 4 completed the release binding before its chat stopped responding. No duplicate binding assignment is active.
 
@@ -8,6 +8,8 @@ The owner assembled the private combined image locally from the [qualified enabl
 
 The combined image was loaded once through bootloader Fastboot on 15 December. The handset returned automatically to verified stock Android A. The observer exited with `host_read_or_event_failure` before accepting Fastboot departure, and the host kernel log recorded only Fastboot disconnect and stock re-enumeration on the test port. LED pulses are unobserved because the operator did not receive a clear launch cue. The run yielded no native-path or USB descriptor evidence.
 
-Userspace 5 owns offline observer failure diagnosis and sanitized failure reporting. Prepare a host-only check and explicit operator-ready acknowledgement before any repeat. Sol will review that evidence before queuing another trial. Keep the verified combined and USB-only images available. No handset operations, flashing or slot changes in this assignment.
+In the supervised repeat, the strict observer stopped on `event_sequence_gap_or_duplicate` before any image transfer. The owner then authorized one RAM-only repeat using visual LED observation and the passive host journal. The operator saw no pulse following the launch countdown. The journal recorded Fastboot disconnect and stock USB enumeration on the same port about 64 seconds later, with no experimental VID/PID. Stock Android A returned automatically and was verified. Neither signal identifies the boot stage reached.
+
+Userspace 5 owns offline observer failure diagnosis and sanitized failure reporting. Reproduce the pre-launch event sequence failure and check for a dependable host-only observer preflight. Sol will review that evidence before queuing another trial. Keep the verified combined and USB-only images available. No handset operations, flashing or slot changes in this assignment.
 
 The sole previous queue item is archived at the [original issuing revision](https://github.com/Drzet/razr2022_nuc/blob/2fd2a9d1d34b9b381a052759ccd6f6db8b5dde37/docs/NEXT_TASKS.md), with results in the [descriptor-only handoff](https://github.com/Drzet/razr2022_nuc/blob/d48a228a71eee4b4fba7d5d5b5ef68c2ce129b72/docs/handoffs/2026-10-11-userspace-debian.md) and [observer handoff](https://github.com/Drzet/razr2022_nuc/blob/97d13bd109d23cad48e092c7b344b4c334e4c2ec/docs/handoffs/2026-10-11-userspace-debian.md).
