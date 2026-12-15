@@ -1,0 +1,15 @@
+{
+  "base_handoff": "daf96a00b2e5418d22c42ffa687e612da2a4af3a",
+  "base_source": "f9015aac954ee1fbc63bbcffc342f5250960561a",
+  "entry": "profile",
+  "init_bytes": 701808,
+  "init_sha256": "6c0db838bacd8a3c3a8e989edb57b60759b866721888c9f8db37772b11a157fd",
+  "kernel": "026dc9430077222e734a0edc551b72a85c892fc4",
+  "producer": 16903051178,
+  "producer_sha256": "a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d",
+  "qualification_handoff": "ac576a3c5049d8c5c8bc53de74a6d7c65a42d2e8",
+  "qualification_report_sha256": "f5f63d2fccc56acf50674b87c7b7ef3872a5bddac297922bcac585788502d353",
+  "release": "7.3.0-rc6-g026dc9430077",
+  "schema": "oneli-led-chosen-site-binding-v1",
+  "source_commit": "5cc4ee40ad7a7194a3e8156db58ccb910df40258"
+}
