@@ -105,6 +105,16 @@ def fixture_rewrites(tree):
     s=replace_once(s,"indicator_start(1000);assert(indicator_fork_calls==1&&real_child==-1);",
                       "indicator_start(1000);assert(indicator_fork_calls==2&&real_child==-1);")
     files[path]=s
+    # The accepted runner pins descriptor-test.c. Its private test-only
+    # rewrite must have its own exact pin, after the original pin was
+    # verified by accepted.derive() before activation. Do not skip PINS.
+    key="tests/userspace/descriptor-test.c"
+    original=sha((tree/key).read_bytes())
+    require(original=="b0f11e73d571e81a97bf14b04dcfcff29581cbdf0567a1ec13f528e5af49e487",
+            "accepted descriptor fixture pin")
+    runner="tests/userspace/indicator-run.py"
+    files[runner]=replace_once(files[runner],'"'+key+'":"'+original+'"',
+                               '"'+key+'":"'+sha(files[key].encode())+'"')
     return files
 def local_wrapped(tree,out,modules,env):
     files=fixture_rewrites(tree)
