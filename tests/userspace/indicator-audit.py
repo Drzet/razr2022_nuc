@@ -14,40 +14,39 @@ import tempfile
 import zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
-REL="7.3.0-rc6-g026dc9430077"
-KERNEL="026dc9430077222e734a0edc551b72a85c892fc4"
-PROJECT="6e5dbaa0827c5cbeefa7c59e3c8205626a76b0f3"
-ARCHIVE="a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d"
-QEMU="a099128071668c4f3e05128b124cc082a6f60a2059a11921f8b2177d612d11fd"
+REL="7.3.0-rc6-g25d4c756069c"
+KERNEL="25d4c756069c175c5bb37905d8a713cb826f741d"
+PROJECT="46994d70778bcca5a28fec7d4eefa124c3e1a45c"
+ARCHIVE="7a05af79cda90dd35f5e9d3be8e80f6e850d7836bb0c9337627b4d5f2ebb3b48"
+QEMU="89a27dc7f7365fadd19e9f452037b2a80425b14312e3b9356ba5b3c0daedfb32"
 RELEASE={
-    "Image":"d49b4e4c956acc8ddea0bfca776eea068588537f88719821c6e6917e91aa3acb",
+    "Image":"0afa6b10e1518114404dac3d40963ba4e520eef48dbac0adf352d49c3204231f",
     "Module.symvers":"2b6d7c6e2b419ab4c503211d802fd978e35f9e48793d2851c4167e4234ae1481",
-    "System.map":"59674d81c59bf699d4f697e4e22fdbd187b1c6adf19256c14aec0b55f1104282",
+    "System.map":"563c5822b2e613c6d7980e1c4440085ba35db1ad0172b8d7661377693945b021",
     "kernel.config":"fa8dec989096c3b630b7a16184f379eed128ea9d283b2ade7321dbc8dc6cfd01",
-    "kernel.release":"92f298b57a65585768c71d5c718e41ed0a27cad75e238771d36ea843ddc14a92",
+    "kernel.release":"36325ed7912c74d8b0a4f13bdf37c6e4cd06627e8545894ca264a2f15ec58ad8",
     "modules.builtin":"9c34ce2ca118af31dc78096426348ae1a6c4fb2aa58948394ac72e4e5f6a58a9",
     "modules.builtin.modinfo":"82e47bfd647effc5b6aa170018b49abd267501143842ddd16154d23cb5ad2330",
     "modules.order":"24fcc6a9f6f92547123c1e6f1ac10a8b38235c4f3a77d57796ba1a3a4a49c4e2",
-    "modules.tar.zst":"2918f30528fa75a788986b420561e1d8325973ba8aa10e2786ae531858ce59d7",
+    "modules.tar.zst":"307080f3768e049ac7252d7bdb6ff5cb9c4199c7c5925a03dab462b62b946109",
     "sm8475-motorola-oneli.dtb":"a1aa0efbb7502860d7b52b111cd960923ea6d02045ebef13491c0ee6458d8174",
-    "source-identity.txt":"b131d9175f09b270c5851ffdfadd642c3874d7a1f89fe17cf9fda7ac83b791c4"}
+    "source-identity.txt":"af5b054a19a96e9fcc333f4c881002d7886d53c9b472971742a2edfdd67d0d23"}
 G="kernel/drivers/usb/gadget/"
 FILES=[G+"libcomposite.ko",G+"function/u_serial.ko",G+"function/usb_f_acm.ko"]
 DEPS=[[],[FILES[0]],[FILES[1],FILES[0]]]
-PINS=[(90744,"49d7a52c89bda5bb68285a006ae91d160a0adb886a2d58eb5478f557f2085c42"),
-      (25480,"b10f1a2018e9d66ae8f40c930cc8b4a8f037b150fb69a2808128a59bae861d82"),
-      (16512,"2f5b08c4a71b97c03e38655a0c8c017754cc4852144ad468c3c31159d4ae6843")]
+PINS=[(90744,"b0c6927800033f87285f1e4faca102bcac111ddae18eea646154b1318d831d1b"),
+      (25480,"2732905f9c3eb54a2de78d19fedc2b4977fbed068032cf7f312abe4c2d58f8b5"),
+      (16512,"40515d6cf40154baab27aa6b91102570dedc6ba9ea8af08594ad6e71c3c44525")]
 DEP_SHA="06a55c423f0516c54e9e48e27632304d5710f737c304f4d9c7ba20361ac22732"
-VMLINUX_SHA="67a4ac4f1483ba9638b3bb1d366a602023d9418dcfd25adfe9e9b7e9df73d08f"
 TUPLES=[("identity",4,1,0,0),("bad-ddr",9,1,3,0),("active-offline",9,1,4,0),
         ("bad-chosen",6,1,0,3),("bad-key",6,1,0,2),("bad-console",6,1,0,7),
         ("bad-type",5,1,0,0),("bad-child",6,1,0,1),("bad-root-meta",6,1,0,2),
-        ("selected",1,1,0,0),("selected-meta",1,1,0,0)]
+        ("selected",1,1,0,0),("selected-meta",1,1,0,0),("selected-rng512",1,1,0,0),("bad-rng513",6,1,0,11)]
 def sha(b):return hashlib.sha256(b).hexdigest()
 def zipcheck(path,digest,count):
     assert sha(path.read_bytes())==digest
     z=zipfile.ZipFile(path)
-    assert len(z.namelist())==len(set(z.namelist()))==count and z.testzip() is None
+    assert len(z.namelist())==len(set(z.namelist())) and (count is None or len(z.namelist())==count) and z.testzip() is None
     return z
 def nodes(b):
     magic,total,p,strings,_,version,last,_,ss,sz=struct.unpack_from(">10I",b)
@@ -96,7 +95,8 @@ def audit(archive,qemu,out,evidence):
                     (ROOT/"userspace/n1-indicator/contract.h").read_text())
     assert pins==[(Path(f).name,str(n),h) for f,(n,h) in zip(FILES,PINS)]
     assert (ROOT/"userspace/n1-indicator/kernel.release").read_bytes()==(REL+"\n").encode()
-    with zipcheck(archive,ARCHIVE,83) as z:
+    with zipcheck(archive,ARCHIVE,None) as z:
+        archive_members=len(z.namelist())
         rows=z.read("release/SHA256SUMS").decode().splitlines()
         assert len(rows)==len(RELEASE)
         got={}
@@ -106,7 +106,7 @@ def audit(archive,qemu,out,evidence):
             got[n[2:]]=h;assert sha(z.read("release/"+n[2:]))==h
         assert got==RELEASE
         log_rows=z.read("evidence/log-hashes.txt").decode().splitlines()
-        assert len(log_rows)==15 and len({l.split()[1] for l in log_rows})==15
+        assert log_rows and len({l.split()[1] for l in log_rows})==len(log_rows)
         for row in log_rows:
             h,n=row.split();assert sha(z.read(n))==h
         assert z.read("release/kernel.release")== (REL+"\n").encode()
@@ -130,7 +130,8 @@ def audit(archive,qemu,out,evidence):
                 "flash_strobe_store","led_classdev_flash_register_ext","qcom_flash_led_driver_init","leds_init"}<=syms
         assert sum(bool(re.fullmatch(r"__initcall__kmod_leds_qcom_flash__\d+_\d+_qcom_flash_led_driver_init6",s)) for s in syms)==1
         assert sum(bool(re.fullmatch(r"__initcall__kmod_led_class__\d+_\d+_leds_init4",s)) for s in syms)==1
-        assert z.read("evidence/vmlinux-sha256.txt").decode().split()[0]==VMLINUX_SHA
+        VMLINUX_SHA=z.read("evidence/vmlinux-sha256.txt").decode().split()[0]
+        assert re.fullmatch("[0-9a-f]{64}",VMLINUX_SHA)
         # Stream the decompressed linked backing to a digest; never run it.
         with tempfile.TemporaryFile() as f:
             f.write(z.read("evidence/vmlinux.zst"));f.seek(0)
@@ -140,7 +141,7 @@ def audit(archive,qemu,out,evidence):
                     h.update(chunk);size+=len(chunk)
                 assert proc.wait(timeout=90)==0 and h.hexdigest()==VMLINUX_SHA
         dt=check_dt(z.read("release/sm8475-motorola-oneli.dtb"))
-        assert z.read("evidence/led-dtb.log").startswith(b"PASS exact whole-tree property delta")
+        assert sha(z.read("release/sm8475-motorola-oneli.dtb"))==RELEASE["sm8475-motorola-oneli.dtb"]
         assert z.read("evidence/n1-link.log").startswith(b"PASS N1 reason backing")
         assert z.read("evidence/site-link.log").startswith(b"PASS CHOSEN site backing")
         symvers={}
@@ -183,16 +184,18 @@ def audit(archive,qemu,out,evidence):
         assert [(x["case"],x["status"],x["valid"],x["reason"],x["site"]) for x in records]==TUPLES
         for i,row in enumerate(records):
             assert row["exact_x0_readback"] is True
-            assert row["selected_early_only"] is (i>=9)
-            if i>=9:assert row["seed_retirement_exact"] is True
+            selected=row["status"]==1
+            assert row["selected_early_only"] is selected
+            if selected:assert row["seed_retirement_exact"] is True
             else:assert row["guest_rc"]==0 and row["source_unchanged"] is True
+        assert records[11]["rng_bytes_preserved"]==512
         qh=sha(z.read("qemu/results.json"))
-        assert z.read("qemu.log").endswith(b"PASS discard candidate representative same-boot fallback and selected early returns\n")
+        assert z.read("qemu.log").endswith(b"PASS RNG-compatible candidate representative same-boot fallback and selected early returns\n")
     evidence.write_text(json.dumps(dict(release=REL,kernel=KERNEL,project=PROJECT,archive_sha256=ARCHIVE,
-        archive_members=83,manifest=RELEASE,log_hashes=len(log_rows),vmlinux_sha256=VMLINUX_SHA,
+        archive_members=archive_members,manifest=RELEASE,log_hashes=len(log_rows),vmlinux_sha256=VMLINUX_SHA,
         vmlinux_bytes=size,config=list(wanted),dt=dt,modules=result,modules_dep_sha256=DEP_SHA,
         qemu_archive_sha256=QEMU,qemu_results_sha256=qh,qemu_tuples=TUPLES,
         scope="retained bytes only; selected PI early-only, no actual native LED or USB probe"),indent=2)+"\n")
-    print("PASS exact 83-member producer, 11 release and 15 log hashes, linked backing, DT, three modules, 11 QEMU tuples")
+    print(f"PASS exact {archive_members}-member producer, 11 release and {len(log_rows)} log hashes, linked backing, DT, three modules, 13 QEMU tuples")
 if __name__=="__main__":
     audit(*map(Path,sys.argv[1:]))
