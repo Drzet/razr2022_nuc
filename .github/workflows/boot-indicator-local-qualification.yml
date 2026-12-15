@@ -1,0 +1,40 @@
+name: Local indicator qualification preparation
+on:
+  push:
+    branches: [razr/boot-combined-packaging]
+    paths:
+      - 'scripts/qualify_oneli_indicator_private.py'
+      - 'tests/test_indicator_local_qualification.py'
+      - '.github/workflows/boot-indicator-local-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  text-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LC_ALL: C
+      PYTHONPATH: scripts
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 15378815d3eafcdefbd72d4611510f78737f363b
+          path: public-userspace
+          persist-credentials: false
+      - name: Exact source and synthetic text controls only
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python3 -B tests/test_indicator_local_qualification.py public-userspace | tee evidence/qualification-prep.log
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          sha256sum scripts/qualify_oneli_indicator_private.py tests/test_indicator_local_qualification.py > evidence/source-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: indicator-qualification-prep-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
