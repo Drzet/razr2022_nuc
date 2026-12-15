@@ -116,8 +116,8 @@ static void reads(void)
     tree(false);triple(6,1,0,3);chunk_read=true;observed("fragmented-triple",n1_encoded(CHOSEN_CONTROL?1:8));
     tree(true);triple(6,1,0,1);observed("site1-native-contradiction",SYS_UNSAFE);
     tree(false);triple(1,1,0,0);observed("selected-stock-contradiction",SYS_UNSAFE);
-    tree(false);triple(6,1,0,3);release="7.3.0-rc6-g931a386b0fe0";observed("old-release-stock",BAD_RECORD);
-    tree(true);triple(1,1,0,0);release="7.3.0-rc6-g991ea663ec98";observed("old-release-native",BAD_RECORD);
+    tree(false);triple(6,1,0,3);release="7.3.0-rc6-g781ee925acae";observed("old-release-stock",BAD_RECORD);
+    tree(true);triple(1,1,0,0);release="7.3.0-rc6-g781ee925acae";observed("old-release-native",BAD_RECORD);
     tree(false);triple(6,1,0,3);uname_fail=true;observed("uname-fail",BAD_RECORD);
     tree(false);triple(6,1,0,3);unterminated=true;observed("uname-unterminated",BAD_RECORD);
     tree(false);triple(6,1,0,3);writable=true;observed("writable-sysfs",BAD_RECORD);
@@ -180,7 +180,7 @@ static void worker_and_reset(void)
 }
 int main(void)
 {
-    assert(!strcmp(EXPECTED_RELEASE,"7.3.0-rc6-g781ee925acae"));
+    assert(!strcmp(EXPECTED_RELEASE,"7.3.0-rc6-g026dc9430077"));
     actual_reads();matrix();reads();worker_and_reset();
     printf("DISCARD_PROFILE_HOST_PASS control=%d cases=%u\n",CHOSEN_CONTROL,cases);
     return 0;
