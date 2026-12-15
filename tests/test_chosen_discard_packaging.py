@@ -299,7 +299,7 @@ def main():
             assert p.returncode==code and not p.stdout and str(root) not in p.stderr
             assert not path("profile","reject").exists()
             rejects+=1;print("PASS reject CLI",label)
-    assert saved_pins==(n.INIT,n.IMAGE,n.PRIVATE,v.PINS,r.IMAGE,r.INIT,dict(c.CONTROLS),dict(old_loader.ENTRIES),old_loader.PRODUCER,old_status.INIT)
+    assert saved_pins==(n.INIT,n.IMAGE,n.PRIVATE,v.PINS,r.IMAGE,r.INIT,dict(c.CONTROLS),dict(old_loader.ENTRIES),old_loader.PRODUCER,old_status.INIT,dict(old_site.ENTRIES),old_site.PRODUCER)
     assert dict(b.ENTRIES)==actual
     print(f"PASS {rejects} rejection controls; synthetic fixture cleanup; historical pins unchanged")
 
