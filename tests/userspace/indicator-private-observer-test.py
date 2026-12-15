@@ -288,10 +288,7 @@ class ObserverTest(unittest.TestCase):
     def test_departure_unbind_missing_sysfs(self):
         # Kernel device teardown can remove attrs before KOBJ_UNBIND.
         # Replay the exact original path, using real device() and fake Path I/O.
-        for missing,operation in (("resolve","sysfs_device_resolve"),
-                                  ("devpath","sysfs_read_devpath"),
-                                  ("busnum","sysfs_read_busnum"),
-                                  ("stat","sysfs_device_stat")):
+        for missing in ("resolve","devpath","idVendor","idProduct","busnum","devnum","speed","stat"):
             with self.subTest(missing=missing):
                 f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None)])
                 f.device=o.Linux.device
@@ -308,10 +305,12 @@ class ObserverTest(unittest.TestCase):
                     return SimpleNamespace(st_ino=FB.inode)
                 with patch.object(o.Path,"resolve",resolve),patch.object(o.Path,"read_text",read),patch.object(o.Path,"stat",inode):
                     result=self.failed_fake(f)
-                self.assert_host_failure(result,"event_device",operation,"os_error",errno.ENOENT,"unbind")
-                self.assertFalse(result["departure_observed"])
-                self.assertEqual(len(f.script),1)
+                self.assertTrue(result["departure_observed"])
+                self.assertEqual(result["reason"],"observation_timeout")
+                self.assertNotIn("host_failure",result)
+                self.assertEqual(f.script,[])
                 self.assertEqual(f.reads,[])
+                self.assertFalse(result["native_positive"])
     def test_departure_bad_attribute_value(self):
         f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None)])
         f.device=o.Linux.device
@@ -336,7 +335,7 @@ class ObserverTest(unittest.TestCase):
         with patch.object(o.Path,"iterdir",return_value=iter([link])),patch.object(o.Path,"resolve",side_effect=FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",str(link))):
             result=self.failed_fake(f)
         self.assert_host_failure(result,"event_inventory","inventory_link_resolve","os_error",errno.ENOENT,"remove")
-        self.assertTrue(result["departure_observed"])
+        self.assertFalse(result["departure_observed"])
         self.assertEqual(f.reads,[])
     def test_wait_netlink_seq_reporting(self):
         f=Fake([])
@@ -357,15 +356,173 @@ class ObserverTest(unittest.TestCase):
         self.assertFalse(result["departure_observed"])
     def test_cleanup_preserves_primary_failure(self):
         f=Fake([(event("unbind",FB,101),None)])
-        f.device=Mock(side_effect=FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",P))
+        f.device=Mock(side_effect=PermissionError(errno.EACCES,"PRIVATE_FAILURE",P))
         def close():
             f.closed=True
             raise OSError(errno.EIO,"PRIVATE_FAILURE")
         f.close=close
         result=self.failed_fake(f)
-        self.assert_host_failure(result,"event_device","device","os_error",errno.ENOENT,"unbind")
+        self.assert_host_failure(result,"event_device","device","os_error",errno.EACCES,"unbind")
         self.assertEqual(result["cleanup_failure"],{"phase":"cleanup","operation":"backend_close",
             "category":"os_error","errno":errno.EIO,"errno_name":"EIO","usb_action":None})
+    def test_fastboot_unbind_then_complete_inventory(self):
+        # Both present and already vanished sysfs at unbind; full inventory
+        # may already be after remove. No inventory is consumed at unbind.
+        for vanished in (False,True):
+            f=Fake([(event("unbind",FB,101),None),(noise(102),None),
+                    (event("remove",FB,103),None),(event("add",EX,104),EX),
+                    (event("remove",EX,105),None),(event("add",ST,106),ST)])
+            original=f.device
+            f.device=Mock(side_effect=lambda path:(
+                (_ for _ in ()).throw(FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",path))
+                if vanished and f.n==101 else original(path)))
+            original_inventory=f.inventory
+            def inventory():
+                self.assertNotIn(f.n,(101,102))
+                return original_inventory()
+            f.inventory=Mock(side_effect=inventory)
+            result=self.failed_fake(f)
+            self.assertTrue(result["departure_observed"])
+            self.assertTrue(result["native_positive"])
+            self.assertTrue(result["stock_usb_candidate"])
+            self.assertEqual(f.reads,[EX])
+    def test_fastboot_teardown_invalid_transitions(self):
+        unbind=(event("unbind",FB,101),None)
+        remove=(event("remove",FB,102),None)
+        wrong=device(ident="7777:8888")
+        stale=device(ino=999)
+        for script,reason in (
+            ([unbind],"fastboot_remove_unconfirmed"),
+            ([unbind,(event("unbind",FB,102),None)],"fastboot_teardown_ambiguous"),
+            ([unbind,(event("bind",FB,102),None)],"fastboot_teardown_ambiguous"),
+            ([unbind,(event("remove",wrong,102),None)],"event_generation_mismatch"),
+            ([unbind,(event("add",OTHER,102),OTHER)],"fastboot_teardown_ambiguous"),
+            ([unbind,(event("remove",HUB,102),None)],"fastboot_teardown_ambiguous"),
+            ([unbind,(("bind",FB.path[4:]+"/1-2:1.0","usb","usb_interface",102,None),None)],"fastboot_teardown_ambiguous"),
+            ([(event("unbind",wrong,101),None),remove],"event_generation_mismatch"),
+            ([unbind,(event("remove",FB,103),None)],"event_sequence_gap_or_duplicate")):
+            with self.subTest(reason=reason):
+                f=Fake(script);result=self.failed_fake(f)
+                self.assertEqual(result["reason"],reason)
+                self.assertFalse(result["departure_observed"])
+                self.assertFalse(result["native_positive"])
+                self.assertEqual(f.reads,[])
+        f=Fake([unbind,remove]);f.device=Mock(return_value=stale)
+        result=self.failed_fake(f)
+        self.assertEqual(result["reason"],"event_generation_mismatch")
+        self.assertFalse(result["departure_observed"])
+        f=Fake([unbind,remove]);f.device=Mock(side_effect=OSError(errno.EIO,"PRIVATE_FAILURE"))
+        result=self.failed_fake(f)
+        self.assert_host_failure(result,"event_device","device","os_error",errno.EIO,"unbind")
+    def test_fastboot_remove_snapshot_races(self):
+        baseline={FB.path:FB,HUB.path:HUB}
+        # No accept on a stale snapshot, new generation ahead of event,
+        # unrelated changes, or counter older than the authenticated remove.
+        for q,snapshot,reason in (
+            (102,baseline,"event_inventory_mismatch"),
+            (103,{EX.path:EX,HUB.path:HUB},"event_inventory_mismatch"),
+            (102,{HUB.path:HUB,OTHER.path:OTHER},"event_inventory_mismatch"),
+            (101,{HUB.path:HUB},"event_inventory_sequence")):
+            f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None)])
+            f.inventory=Mock(side_effect=[(100,baseline),(q,snapshot)])
+            result=self.failed_fake(f)
+            self.assertEqual(result["reason"],reason)
+            self.assertFalse(result["departure_observed"])
+            self.assertFalse(result["native_positive"])
+            self.assertEqual(f.reads,[])
+        # A higher counter with an identical USB inventory is fine ONLY
+        # when every queued non-device event is subsequently reconciled.
+        f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None),
+                (noise(103),None),(event("add",ST,104),ST)])
+        original=f.inventory
+        def ahead():
+            q,devices=original()
+            return (103 if q==102 else q),devices
+        f.inventory=ahead
+        result=self.failed_fake(f)
+        self.assertTrue(result["departure_observed"])
+        self.assertTrue(result["stock_usb_candidate"])
+    def test_fastboot_stale_generation_and_nonfastboot_unbind(self):
+        reused=device(ident=o.SHARED,addr=3,ino=FB.inode)
+        f=Fake([(event("remove",FB,101),None),(event("add",reused,102),reused)])
+        result=self.failed_fake(f)
+        self.assertEqual(result["reason"],"stale_device_generation")
+        self.assertFalse(result["native_positive"])
+        self.assertEqual(f.reads,[])
+        f=Fake([(event("unbind",OTHER,101),None)],{FB.path:FB,HUB.path:HUB,OTHER.path:OTHER})
+        f.device=Mock(side_effect=FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE"))
+        result=self.failed_fake(f)
+        self.assert_host_failure(result,"event_device","device","os_error",errno.ENOENT,"unbind")
+        self.assertFalse(result["departure_observed"])
+    def test_fastboot_unbind_authentication(self):
+        # Real receive/parser, mocked socket: no cached-state exception can
+        # bypass credentials, truncation, or malformed packet checks.
+        b=object.__new__(o.Linux);b.sock=Mock()
+        raw=packet("unbind",FB,101)
+        cred=(o.socket.SOL_SOCKET,o.socket.SCM_CREDENTIALS,o.struct.pack("3i",0,0,0))
+        for data,anc,flags,addr,reason in (
+            (raw,[],0,(0,1),"event_not_kernel"),
+            (raw,[cred],0,(7,1),"event_not_kernel"),
+            (raw,[cred],o.socket.MSG_TRUNC,(0,1),"event_truncated"),
+            (raw.replace(b"PRODUCT=",b"BAD="),[cred],0,(0,1),"event_format")):
+            b.sock.recvmsg.return_value=(data,anc,flags,addr)
+            f=Fake([(noise(101),None)]);f.receive=b.receive;f.device=Mock()
+            result=self.failed_fake(f)
+            self.assertEqual(result["reason"],reason)
+            self.assertFalse(result["departure_observed"]);f.device.assert_not_called()
+    def test_prelaunch_sequence_gap_independent_of_usb(self):
+        for script,expected,observed in (
+            ([(noise(102),None)],101,102),
+            ([(noise(101),None),(noise(101),None)],102,101),
+            ([(noise(102),None),(noise(101),None)],101,102)):
+            f=Fake(script);f.device=Mock()
+            result=self.failed_fake(f)
+            self.assertEqual(result["reason"],"event_sequence_gap_or_duplicate")
+            self.assertEqual(result["sequence_failure"],{"phase":"event_receive",
+                "source":"packet","expected":expected,"observed":observed})
+            self.assertFalse(result["departure_observed"]);f.device.assert_not_called()
+            self.assertEqual(f.reads,[])
+        f=Fake([]);f.seq=Mock(return_value=101)
+        result=self.failed_fake(f,lambda:False)
+        self.assertEqual(result["reason"],"event_sequence_gap_or_duplicate")
+        self.assertEqual(result["sequence_failure"],{"phase":"waiting",
+            "source":"counter_without_packet","expected":101,"observed":101})
+        self.assertFalse(result["departure_observed"])
+        # A pending packet may arrive within the existing wait; no missing
+        # event is skipped and the exact next packet must still be seen.
+        f=Fake([(noise(101),None),(event("remove",FB,102),None)])
+        calls=iter((False,True,True,True))
+        def wait():
+            try:return next(calls)
+            except StopIteration:return f.wait()
+        original_seq=f.seq
+        f.seq=lambda:101 if f.n==100 else original_seq()
+        result=self.failed_fake(f,wait)
+        self.assertTrue(result["departure_observed"])
+        self.assertEqual(result["reason"],"observation_timeout")
+    def test_host_only_netlink_sample(self):
+        # No physical socket, sysfs inventory, device or descriptor read.
+        for script,status in (([(noise(101),None)],"PASS"),([],"INCONCLUSIVE")):
+            f=Fake(script)
+            f.inventory=f.device=f.descriptors=Mock(side_effect=AssertionError("USB forbidden"))
+            result=o.netlink_preflight(lambda:f,f.clock,f.wait)
+            self.assertEqual(result["netlink_check"],status)
+            self.assertFalse(result["ready"]);self.assertFalse(result["live_usb_checked"])
+            self.assertIn("host_kernel_release",result);self.assertTrue(f.closed)
+            f.inventory.assert_not_called()
+        f=Fake([(noise(102),None)])
+        with self.assertRaises(o.SequenceFailure) as e:o.netlink_preflight(lambda:f,f.clock,f.wait)
+        self.assertEqual(e.exception.details(e.exception.phase),{"phase":"netlink_receive",
+            "source":"packet","expected":101,"observed":102})
+        self.assertTrue(f.closed)
+        f=Fake([]);f.seq=Mock(side_effect=[100,101])
+        with self.assertRaises(o.SequenceFailure) as e:o.netlink_preflight(lambda:f,f.clock,f.wait)
+        self.assertEqual(e.exception.source,"counter_without_packet")
+        with patch.object(sys,"argv",["observer","--check-netlink"]),\
+             patch.object(o,"netlink_preflight",return_value={"netlink_check":"INCONCLUSIVE","ready":False}),\
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(o.main(),1)
+            self.assertFalse(json.loads(output.getvalue())["ready"])
     def test_offline_check_never_opens_backend(self):
         for args in (["observer","--check-offline"],["observer","--check-offline","--preflight","private.json"]):
             with patch.object(sys,"argv",args),patch.object(o.Path,"read_text",return_value=json.dumps(policy())),\
