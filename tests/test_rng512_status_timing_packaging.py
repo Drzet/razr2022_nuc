@@ -54,17 +54,19 @@ def main():
         fixed=dict(t.FIXED,release=REL,producer_sha256=zp[1])
         common=REL.encode()+b"\0oneli_fdt_status\0oneli_fdt_reason\0oneli_fdt_site\0"
         def target(key,folder="one"):return root/folder/("oneli-rng512-status-timing-"+key)
-        with patch.multiple(led,RELEASE=REL,PRODUCER=zp,RELEASE_HASHES=hashes,
-                            IMAGE=pin(kernel),IMAGE_HEADER=HEAD,DTB=pin(DT),DTB_OFFSET=OFF,
-                            CONFIG=hashes["kernel.config"]), \
-             patch.multiple(t,RELEASE=REL,FIXED=fixed), \
-             patch.multiple(rng,RELEASE=REL,IMAGE=pin(kernel),IMAGE_HEADER=HEAD,DTB=pin(DT),DTB_OFFSET=OFF,CONFIG=hashes["kernel.config"],producer=led.producer), \
+        def synthetic_read(path):
+            with patch.multiple(led,RELEASE=REL,PRODUCER=zp,RELEASE_HASHES=hashes,
+                                IMAGE=pin(kernel),IMAGE_HEADER=HEAD,DTB=pin(DT),DTB_OFFSET=OFF,
+                                CONFIG=hashes["kernel.config"]):
+                return led.producer(path)
+        with patch.multiple(t,RELEASE=REL,FIXED=fixed), \
+             patch.multiple(rng,RELEASE=REL,IMAGE=pin(kernel),IMAGE_HEADER=HEAD,DTB=pin(DT),DTB_OFFSET=OFF,CONFIG=hashes["kernel.config"],producer=synthetic_read), \
              patch.multiple(n,PRIVATE=priv,STOCK_ARCHIVE=pin(stock.read_bytes())), \
              patch.multiple(v,PINS={name:priv[name][1] for name in v.PINS},IMAGE=pin(tk)[1]), \
              patch.multiple(r,TEST5_SIZE=len(tk),TEST5_RAMDISK=len(tr),TEST5_OFFSET=4096+len(pad(tk)),
                             TEST5_INIT=pin(old)[1],TEST5_MEMBERS=21,TEST5_METADATA=19):
             def set_binding(key,init,updates=None):
-                rr=dict(schema="oneli-led-chosen-site-qualification-v1",status="PASS",entry=key,
+                rr=dict(schema="oneli-rng512-status-timing-qualification-v1",status="PASS",entry=key,
                     kernel=rng.KERNEL,release=REL,source_commit="1"*40,source_pins=dict(t.SOURCE_PINS),
                     release_header_sha256=t.HEADER,init_bytes=len(init),init_sha256=pin(init)[1],
                     repeat_builds=2,static_elf="PASS",strict_imports="PASS",negative_symbols="PASS",
@@ -121,5 +123,5 @@ def main():
                 assert run("verify",key)==result
             assert all((root/name).read_bytes()==data for name,data in originals.items())
             assert not list((root/"reject").iterdir())
-    print("PASS",count,"site packaging rejection controls; synthetic only")
+    print("PASS",count,"RNG512 packaging rejection controls; synthetic only")
 if __name__=="__main__":main()
