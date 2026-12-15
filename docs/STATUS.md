@@ -220,6 +220,14 @@ The owner reports stock `boot_a` and `vendor_boot_a` hashes matching the pinned 
 
 The raw readout stays private; use only the sanitized evidence and synthetic fixtures. The owner’s separate Magisk RAM session did not flash or switch slots according to the report; possible `/data/adb` effects remain unconfirmed. This report does not lift the hold on handset access or USB observation.
 
+## 15 December · CHOSEN timing points to the structure check
+
+Both reporting-release test images were independently verified locally. [Synthetic packaging CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49426000766) passed, and its 91 new rejection controls were reproduced on the coordinator host. The owner restored standing permission for verified RAM-only tests. Read-only preflight confirmed the expected stock Android A build and verification metadata, with enforcing SELinux and no shell-visible root indicators.
+
+The single 41-second calibration returned to stock Android USB in **63.515 s**, establishing a **22.515 s** overhead on the same host path for this reporting release. The single CHOSEN-site diagnostic returned in **63.578 s**, **0.063 s** above the calibrated site-1 normal centre. There was no retry-window match. ADB independently confirmed completed stock Android A after each run. There were no extra USB enumerations, flashes, slot changes, retries or manual recoveries.
+
+**[INFERRED]** The diagnostic timing identifies site 1, CHOSEN node structure, under this profile. The two children in the sanitized stock report are the leading explanation because the exact site rejects children before the property whitelist. The timing does not distinguish that predicate from other site-1 structure failures, establish raw property values or show which later checks would pass. Continue offline schema/consumer review before any acceptance change.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
