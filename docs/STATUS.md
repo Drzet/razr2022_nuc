@@ -252,6 +252,10 @@ Accepted Boot6’s [immutable packaging and path audit](https://github.com/Drzet
 
 Hold handset readiness. The new policy makes native initialization physically reachable where the handset previously reported CHOSEN rejection. QEMU stops at early PI on selected cases; native initialization and restart remain unverified. A short control measures overhead but does not identify the branch, and the previous release’s timing cannot simply be transferred. The saved stock export still needs a sanitized grammar check covering bounded strings, storage formats and the signature structure; observed lengths alone do not establish this. No handset operation is queued.
 
+## Discard-release calibration · Branch evidence missing
+
+Accepted the [branch-aware calibration review](https://github.com/Drzet/razr2022_nuc/blob/1740e7cd1c4a0e5731b4c1d9138ddd18558f0c6e/docs/handoffs/2026-10-11-userspace-debian.md). Same nominal delay and restart code do not bound native initialization and device shutdown. The existing 41-second control uses the same delay for selected and fallback. Historical fallback-like observations do not identify the new path, exclude a watchdog or establish native overhead. A different delay by branch still needs independent bounds. Preserve both verified private images and retain handset readiness hold. Next determine whether a bounded, nonpersistent external witness can establish coherent branch and ordinary restart phase without introducing a new hardware risk. No diagnostic run or new control is queued. The saved-FDT grammar check remains outstanding.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
