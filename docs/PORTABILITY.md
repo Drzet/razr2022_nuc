@@ -1,6 +1,6 @@
 # Resume on another host
 
-Start from [Drzet/razr2022_nuc](https://github.com/Drzet/razr2022_nuc) main, read AGENTS.md, STATUS, WORKFLOW and NEXT_TASKS and retain that commit ID. No Acer paths, chat uploads, Android device or existing local checkout are needed for the current offline assessment. Do not copy ADB keys between machines. Use a private directory outside the repository for stock data.
+Start from [Drzet/razr2022_nuc](https://github.com/Drzet/razr2022_nuc) main, read AGENTS.md, STATUS, WORKFLOW and NEXT_TASKS and retain that commit ID. No Acer paths, chat uploads, Android device or existing local checkout are needed for the current offline assessment. Do not copy ADB keys between machines. Use a working directory for stock inputs and generated files.
 
 ## Coordinator restart on Raspberry Pi 5
 
@@ -21,9 +21,9 @@ echo "$work"
 python3 scripts/oneli_recovery.py --download "$work/cache" --extract "$work/stock" > "$work/inventory.json"
 ```
 
-The downloader uses the project's [public stock source](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-reference-manifest.md). Rerun with the same cache after interruption. It checks size and SHA-256 before parsing. If a partial fails its final hash, quarantine it and start in a fresh cache. If the mirror disappears, use a separately retained **identical** archive. No silent firmware substitution. Stock data remains external to GitHub. Preserve a private copy of the validated ZIP if availability without the mirror matters.
+The downloader uses the project's [public stock source](https://github.com/Drzet/razr2022_nuc/blob/c0a2ae91156f14d9000c9a159cd3178fd31fbb0b/docs/vpu/2026-10-11-public-stock-reference-manifest.md). Rerun with the same cache after interruption. It checks size and SHA-256 before parsing. If a partial fails its final hash, quarantine it and start in a fresh cache. If the mirror disappears, use a separately retained **identical** archive. No silent firmware substitution. Retain the validated ZIP for recovery and reuse its recorded validation when its identity is unchanged.
 
-For a previously acquired archive or an offline audit, use its actual path. Extraction is optional and will refuse an existing destination.
+To validate a changed archive or fill a gap in the recorded evidence, use its actual path. Extraction is optional and will refuse an existing destination.
 
 ```sh
 python3 scripts/oneli_recovery.py --archive "$work/cache/"*.zip > "$work/recheck.json"
@@ -34,7 +34,7 @@ python3 scripts/oneli_vbmeta.py "$work/cache/"*.zip
 
 The audit reads all ZIP entries, checks ZIP CRC and both XML flash lists against member MD5s, records SHA-256 for each member and checks the three AVB payload hashes, GPT and XML pins. The script never invokes Android tools or executes the recipes. See [decision and limits](RECOVERY.md).
 
-## Repeat the host overlay test
+## Reproduce the host overlay test when needed
 
 Use the GitHub connector to download [kernel delivery 16652458123](https://github.com/Drzet/razr2022_nuc/actions/runs/49056142671/artifacts/16652458123) and [host tools 16650735834](https://github.com/Drzet/razr2022_nuc/actions/runs/49053533671/artifacts/16650735834) as kernel.zip and tools.zip in the private work directory. On x86-64 Linux, verify archives before extracting executables. The optional GitHub CLI alternative uses an authenticated session with Actions read access.
 
@@ -56,7 +56,7 @@ python3 scripts/oneli_native_check.py "$work/stock" "$work/native.dtb" "$work/fd
 
 Expected results are a matching positive stock control, the specific missing-symbols rejection on native and a positive path marker. The December run used the identical DTB extracted from the pinned Image at byte 26,116,096 for 108,326 bytes. The script requires the DTB digest before testing.
 
-Repeat the memory coverage check with the same native DTB. From a Git checkout of this repository, fetch the immutable parser from the Boot branch. The script verifies its SHA-256 before importing it.
+For changed inputs or missing evidence, run the memory coverage check against the pinned native DTB. From a Git checkout of this repository, fetch the immutable parser from the Boot branch. The script verifies its SHA-256 before importing it.
 
 ```sh
 git fetch origin razr/boot
@@ -67,7 +67,7 @@ cmp "$work/spans.json" docs/boot/evidence/round47-spans.json
 
 ### Source fallback after CI expiry
 
-Artifacts are caches. GitHub currently lists expiry on 13 March 2027 for those two packages and the optional replay bundle. For a fresh build of the comparison inputs use a Linux build host with Git, make, GCC, ARM64 cross compiler, flex, bison, libssl-dev, libelf-dev and bc. Source pins are independent of Actions retention.
+Preserve the exact tested binaries with their recorded SHA-256 hashes before Actions artifacts expire. GitHub currently lists expiry on 13 March 2027 for those two packages and the optional replay bundle. For a fresh build of the comparison inputs use a Linux build host with Git, make, GCC, ARM64 cross compiler, flex, bison, libssl-dev, libelf-dev and bc. Source pins are independent of Actions retention.
 
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/Drzet/linux.git "$work/kernel"
