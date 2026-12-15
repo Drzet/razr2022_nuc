@@ -17,6 +17,78 @@ from native_run import evidence,recovered_fixture,make_fdt,num,string,cells,CH,R
 from chosen_discard_fixture import full
 from loader_candidate import REGION,TEXT,TYPE
 
+
+def image_fixture(root,kernel):
+    """Full manifest check using synthetic init/modules, actual public kernel.
+    Never creates an image with an enabled consumer.
+    """
+    d,v,rd=r.d,r.v,r.rd
+    # Structurally inert ELF fixture. No executable production code.
+    def elf():
+        return b"\x7fELF"+bytes(1020)
+    init=elf()
+    mods={k:("fixture-"+k).encode() for k in d.MODULES}
+    pin=lambda b:(len(b),r.sha(b))
+    data=bytearray()
+    data+=d.record(".",0o40755,1)
+    data+=d.record("init",0o100755,2,init)
+    for i in range(19):
+        data+=d.record("dir"+str(i),0o40755,3+i)
+    data+=d.record(d.ROOT,0o40700,22,links=2)
+    for i,(name,mod) in enumerate(mods.items()):
+        data+=d.record(d.ROOT+"/"+name,0o100400,23+i,mod)
+    data+=d.record("TRAILER!!!",0,0)
+    raw=bytes(data)
+    ram=rd.compress(raw)
+    header=bytearray(4096)
+    header[:8]=b"ANDROID!"
+    struct.pack_into("<II",header,8,len(kernel),len(ram))
+    struct.pack_into("<I",header,20,1584)
+    struct.pack_into("<I",header,40,4)
+    header[44:44+len(b"fixture=1")]=b"fixture=1"
+    image=bytes(header)+v.padded(kernel,4096)+v.padded(ram,4096)
+    im=root/"fixture.img";mf=root/"fixture.json"
+    im.write_bytes(image)
+    report,_,_,_=v.split(image)
+    report["release"]=r.RELEASE
+    report.pop("cmdline",None)
+    with patch.object(r,"IMAGE_PIN",pin(image)),patch.object(d,"INIT",pin(init)), \
+         patch.object(d,"MODULES",{k:pin(x) for k,x in mods.items()}), \
+         patch.object(d,"check_init",lambda b:r.need(b==init,"fixture_init")), \
+         patch.object(d,"check_module",lambda k,b:r.need(b==mods[k],"fixture_module")):
+        ident={"kernel":r.KERNEL,"release":r.RELEASE,"producer":r.base.PRODUCER_ID,
+               "producer_zip_sha256":r.base.PRODUCER[1],"config_sha256":r.base.CONFIG,
+               "dtb_sha256":r.base.DTB[1],"image_sha256":r.base.IMAGE[1],
+               "descriptor_source":d.SOURCE,"identity_review":d.IDENTITY_REVIEW,
+               "init_bytes":d.INIT[0],"init_sha256":d.INIT[1],"marker":d.MARKER.decode(),
+               "module_archive_sha256":d.MODULE_ARCHIVE,
+               "modules":[dict(name=k,bytes=p[0],sha256=p[1]) for k,p in d.MODULES.items()],
+               "stock_archive_sha256":d.n.STOCK_ARCHIVE[1],
+               "partners":{k:dict(bytes=p[0],sha256=p[1]) for k,p in d.n.PRIVATE.items()},
+               "old_packager_blob":d.BASE_BLOB,"old_packager_sha256":d.BASE_SHA}
+        m=dict(output=report,status="PASS",private_in_house_only=True,private_unsigned=True,
+               runtime_validated=False,independent_unpack="pass",
+               independent_record_validation="pass",independent_libarchive="pass",
+               unchanged_non_init_records=20,added_records=4,accepted_inputs=ident,
+               wrapper_sha256=r.sha(Path(d.__file__).read_bytes()))
+        mf.write_text(json.dumps(m))
+        assert r.image_context(im,mf,kernel)==(ram,b"fixture=1\0",len(raw))
+        print("PASS full synthetic image/header/manifest/archive context")
+        for key,value in (("runtime_validated",True),("added_records",5),
+                          ("wrapper_sha256","0"*64),("accepted_inputs",{}),("output",{})):
+            mf.write_text(json.dumps(dict(m,**{key:value})))
+            try:r.image_context(im,mf,kernel)
+            except r.Gate:pass
+            else:raise AssertionError(key)
+            print("PASS reject synthetic manifest",key)
+        mf.write_text(json.dumps(m))
+        im.write_bytes(image[:-1]+bytes([image[-1]^1]))
+        try:r.image_context(im,mf,kernel)
+        except r.Gate as e:assert str(e)=="input_identity"
+        else:raise AssertionError("image mutation")
+        print("PASS reject synthetic image mutation")
+
+
 def main():
     kernel,dtc,archive,stock,report=map(Path,sys.argv[1:])
     image,template,bits,cma,layout=r.producer(archive)
@@ -59,6 +131,7 @@ def main():
         print("PASS reject",label)
     with tempfile.TemporaryDirectory(prefix="synthetic-selector-") as td:
         work=Path(td); native=work/"template";native.write_bytes(template)
+        image_fixture(work,image)
         f=work/"source"
         raw=make_fdt(base,[HEADER]);f.write_bytes(raw)
         c=context(raw)
@@ -143,7 +216,7 @@ def main():
         # Real file checks, no symlink or FIFO opens.
         symlink=work/"link";symlink.symlink_to(f)
         try:r.read(symlink,r.MAX_DT)
-        except OSError:pass
+        except (OSError,r.Gate):pass
         else:raise AssertionError("symlink")
         fifo=work/"fifo";os.mkfifo(fifo)
         reject("FIFO","regular_input_size",lambda:r.read(fifo,r.MAX_DT))
