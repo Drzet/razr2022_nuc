@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: Drzet/linux
-          ref: 6f9b78a716526f87362d75ca62534631e55d7717
+          ref: 839fbb81db1098250bc4d43c22cd103a0c754487
           path: kernel
           fetch-depth: 20
           persist-credentials: false
@@ -66,9 +66,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git -C kernel rev-parse HEAD)" = 6f9b78a716526f87362d75ca62534631e55d7717
+          test "$(git -C kernel rev-parse HEAD)" = 839fbb81db1098250bc4d43c22cd103a0c754487
           test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
-          test "$(git hash-object kernel/arch/arm64/kernel/pi/oneli-fdt-test.h)" = 447f23e402544cd67458732d5307f5eace4a503c
+          test "$(git hash-object kernel/arch/arm64/kernel/pi/oneli-fdt-test.h)" = 68d55a9c4342d7dca46169e714fafbaeb5f2bb28
           test "$(git hash-object tests/boot-single/native_probe.c)" = e71358cfa755049b25c443bbaf9133ad55262a16
           test "$(git hash-object tests/boot-single/native_run.py)" = 048517a7f5e67acf975b85a72625c8f18874c2a7
           test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
@@ -162,7 +162,7 @@ jobs:
           cp build/.config release/kernel.config
           cp build/include/config/kernel.release release/kernel.release
           cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
-          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "6f9b78a716526f87362d75ca62534631e55d7717" "326e8d82c8943c0bd71cb70b17caf977e7506e4f" > release/source-identity.txt
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "839fbb81db1098250bc4d43c22cd103a0c754487" "326e8d82c8943c0bd71cb70b17caf977e7506e4f" > release/source-identity.txt
           sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
           zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
           mkdir -p evidence/stack-records/pi evidence/stack-records/lib
@@ -177,7 +177,7 @@ jobs:
           cat release/kernel.release
           cat release/SHA256SUMS
           stat -c '%s %n' release/*
-          test "$(cat release/kernel.release)" = 7.3.0-rc6-g6f9b78a71652
+          test "$(cat release/kernel.release)" = 7.3.0-rc6-g839fbb81db10
       - name: Verify native USB built-in linkage
         run: |
           set -euo pipefail
