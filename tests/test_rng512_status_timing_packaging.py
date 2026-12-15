@@ -108,7 +108,7 @@ def main():
                            lambda:run("pack",key,"reject"))
                 other=b"N1_CHOSEN_DISCARD_CONTROL_41_SECONDS_V1"
                 set_binding(key,inert(common+other+b"\0"))
-                reject("other entry "+key,"stale or experimental backend marker",lambda:run("pack",key,"reject"))
+                reject("other entry "+key,"exclusive timing marker",lambda:run("pack",key,"reject"))
                 set_binding(key,init)
                 private(ip,init[:-1]+b"x")
                 reject("changed init "+key,"qualified timing init",lambda:run("pack",key,"reject"))
