@@ -57,10 +57,13 @@ def blob(data):
     return hashlib.sha1(("blob %d\0"%len(data)).encode()+data).hexdigest()
 def read(path,cap,expected=None):
     # Read once, from a regular local file; no symlinks, FIFO or devices.
+    before=path.lstat()
+    need(stat.S_ISREG(before.st_mode) and 0<before.st_size<=cap,"regular_input_size")
     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
     with os.fdopen(fd,"rb") as f:
         s=os.fstat(f.fileno())
-        need(stat.S_ISREG(s.st_mode) and 0<s.st_size<=cap,"regular_input_size")
+        need(stat.S_ISREG(s.st_mode) and 0<s.st_size<=cap and
+             (s.st_dev,s.st_ino)==(before.st_dev,before.st_ino),"regular_input_size")
         data=f.read(s.st_size+1)
         need(len(data)==s.st_size,"input_changed_size")
     if expected is not None:
@@ -213,13 +216,15 @@ def vendor_fragment(path):
          rows[0]["bytes"]==section["bytes"],"vendor_platform_fragment")
     return raw[section["offset"]:section["offset"]+section["bytes"]]
 def git_bytes(tree,revision,name):
-    env=dict(os.environ,GIT_NO_REPLACE_OBJECTS="1",GIT_OPTIONAL_LOCKS="0")
+    env=dict(os.environ,GIT_NO_REPLACE_OBJECTS="1",GIT_OPTIONAL_LOCKS="0",
+             GIT_NO_LAZY_FETCH="1",GIT_ALLOW_PROTOCOL="",GIT_TERMINAL_PROMPT="0")
     return sp.run(["git","-C",str(tree),"show",revision+":"+name],env=env,
                   stdout=sp.PIPE,stderr=sp.DEVNULL,check=True,timeout=30).stdout
 def compile_probe(kernel,dtc,work,sanitize=False):
     # Read exact Git objects, not unverified working-tree files. No fetch.
     for tree,revision in ((kernel,KERNEL),(dtc,DTC)):
-        env=dict(os.environ,GIT_NO_REPLACE_OBJECTS="1",GIT_OPTIONAL_LOCKS="0")
+        env=dict(os.environ,GIT_NO_REPLACE_OBJECTS="1",GIT_OPTIONAL_LOCKS="0",
+             GIT_NO_LAZY_FETCH="1",GIT_ALLOW_PROTOCOL="",GIT_TERMINAL_PROMPT="0")
         got=sp.run(["git","-C",str(tree),"rev-parse","--verify",revision+"^{commit}"],
                    env=env,stdout=sp.PIPE,stderr=sp.DEVNULL,check=True,timeout=30).stdout.strip()
         need(got==revision.encode(),"source_commit")
@@ -378,6 +383,7 @@ def run(a):
             summary.update(result="AUDIT_ONLY",runtime_context="missing",
                            blocker="need_actual_entry_capture_for_exact_image",
                            bootargs_provenance="header_and_saved_fdt_only_not_final_entry")
+            need(sha(read(a.fdt,MAX_DT))==a.fdt_sha256,"saved_fdt_changed")
             return summary
         entry=read(a.entry_fdt,MAX_DT) if a.entry_fdt else saved
         entry_file=work/"entry.dtb";entry_file.write_bytes(entry)
@@ -390,6 +396,9 @@ def run(a):
                        entry_fdt=sanitized(entry_meta,header),
                        bootargs_provenance="captured_pre_selector_chosen_not_late_kernel",
                        selector=replay(exe,native,entry_file,placement,cma,layout))
+        need(sha(read(a.fdt,MAX_DT))==a.fdt_sha256,"saved_fdt_changed")
+        if a.entry_fdt:
+            need(read(a.entry_fdt,MAX_DT)==entry,"entry_fdt_changed")
         return summary
 def main():
     os.umask(0o077)
