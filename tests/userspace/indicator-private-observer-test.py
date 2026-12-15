@@ -470,6 +470,24 @@ class ObserverTest(unittest.TestCase):
             result=self.failed_fake(f)
             self.assertEqual(result["reason"],reason)
             self.assertFalse(result["departure_observed"]);f.device.assert_not_called()
+    def test_authenticated_fastboot_unbind_remove_success(self):
+        # Exercise the actual credential and packet parser for BOTH events.
+        b=object.__new__(o.Linux);b.sock=Mock()
+        cred=(o.socket.SOL_SOCKET,o.socket.SCM_CREDENTIALS,o.struct.pack("3i",0,0,0))
+        b.sock.recvmsg.side_effect=[(packet(a,FB,n),[cred],0,(0,1))
+            for a,n in (("unbind",101),("remove",102))]
+        f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None)])
+        old_receive=f.receive
+        def receive():
+            e=b.receive();self.assertEqual(e,old_receive());return e
+        f.receive=receive
+        f.device=Mock(side_effect=FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE"))
+        result=self.failed_fake(f)
+        self.assertTrue(result["departure_observed"])
+        self.assertFalse(result["native_positive"])
+        self.assertEqual(result["reason"],"observation_timeout")
+        self.assertEqual(b.sock.recvmsg.call_count,2)
+        self.assertEqual(f.reads,[])
     def test_prelaunch_sequence_gap_independent_of_usb(self):
         for script,expected,observed in (
             ([(noise(102),None)],101,102),
@@ -558,6 +576,8 @@ class ObserverTest(unittest.TestCase):
         ready=json.loads(log.getvalue().splitlines()[0])
         self.assertTrue(ready["ready"])
         self.assertIn("WATCH HANDSET NOW",ready["launch_cue"])
+        self.assertIn("host_kernel_release",ready)
+        self.assertIn("host_arch",ready)
     def test_no_live_cli_default(self):
         # No live call and no preflight means argument error, not a scan.
         with patch.object(sys,"argv",["observer"]),contextlib.redirect_stderr(io.StringIO()):
