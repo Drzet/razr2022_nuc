@@ -208,6 +208,10 @@ Accepted reporting-only kernel [`931a386b`](https://github.com/Drzet/linux/commi
 
 The new read-only site record is additive; legacy status and reason formats, selector policy and boot contract remain intact. The [interim Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/966def2ce4ccdd40c723ca585b615ccdb7d5cd0d/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) predates completed CI; the linked build and replay logs close those gates. Userspace will bind the dedicated CHOSEN profile and a matching short calibration control to the immutable producer. No new handset observation has resolved the specific CHOSEN predicate.
 
+## CHOSEN site profile and short control · Offline accepted
+
+Accepted the [Userspace 4 handoff](https://github.com/Drzet/razr2022_nuc/blob/daf96a00b2e5418d22c42ffa687e612da2a4af3a/docs/handoffs/2026-10-11-userspace-debian.md) for release `7.3.0-rc6-g931a386b0fe0`. Independently confirmed [CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49421356035) passed and verified the published text artifact digest. On local Debian ARM64, reproduced 118 cases per entry under static and sanitizer fixtures, with matching per-entry logs. Two static builds per entry matched each other and passed strict ELF/import inspection. Both are 712832 bytes. Site profile SHA-256 `e19a6813776502d29b54f02202d6a37478374416975b43e661bc961f97d4b5a5`; 41-second control SHA-256 `0fe497a7b30c6cd74e0f706904958892bf1a6fd55e43dac9de5442226d46e23a`. Output executables were discarded. The new reporting release remains uncalibrated on the handset. The owner hold on handset and USB access remains in force.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
