@@ -157,3 +157,33 @@ Both must exit0, status PASS, same output bytes/SHA256/sections, release7.3.0-rc
 ## Scope / remaining gates
 
 No private enabled output or actual private composition accessed or produced in this chat; no local Codex, remote/local machine access, other chat dispatch, monitor changes, kernel build, USB/handset, flash or merge. Public producer and synthetic packaging tooling ready. Strict pending Userspace5 enabled identity, actual owner local compile/report and independent saved-image verification still required. New image is a RAM-only candidate, not proof of physical boot or authorization for a handset test. Prior USB-only image and packager preserved. STOP.
+
+## Userspace 5 completion: exact owner-local qualification entry
+
+Userspace5 [handoff b1b342aae3652e2a8cf8e3f02b9886fe3d35b87b](https://github.com/Drzet/razr2022_nuc/blob/b1b342aae3652e2a8cf8e3f02b9886fe3d35b87b/docs/handoffs/2026-10-11-userspace-debian.md) delivers exact tested source15378815d3eafcdefbd72d4611510f78737f363b, five-definition patch and release-matched observer. [CI49601282604](https://github.com/Drzet/razr2022_nuc/actions/runs/49601282604) specification/observer synthetic PASS, not enabled production ELF qualification. Owner reported completion in chat. Main remains9d69b46cfa9b432d8c2c89ca562094a705492f70; Sol acceptance and handset hold unchanged.
+
+New tested preparation commit [d6818b68ad6ef1a090de49c37292ee69d5310f16](https://github.com/Drzet/razr2022_nuc/commit/d6818b68ad6ef1a090de49c37292ee69d5310f16). [Owner-local qualifier](https://github.com/Drzet/razr2022_nuc/blob/d6818b68ad6ef1a090de49c37292ee69d5310f16/scripts/qualify_oneli_indicator_private.py) with [text-only test](https://github.com/Drzet/razr2022_nuc/blob/d6818b68ad6ef1a090de49c37292ee69d5310f16/tests/test_indicator_local_qualification.py). Existing combined packager remains byte-identical to tested14623c83. New helper verifies clean exact Userspace5 source, accepted compiler specs, all source/patch/observer pins, exact three modules. Runs public specification/observer tests, applies approved patch only in disposable owner-local worktree; runs enabled wrapped models (host/sanitizer/ARM64 qemu-user, 730 labels per mode required) with actual child processes suppressed by inherited fake fork. Test-only assertions and their exact source pin are adapted for approval1, restored after test. Compiles and statically inspects two private AArch64 outputs using accepted flags, exact imports/guards/markers/retained backend checks, file identity and byte repeatability. Never executes standalone PID1. Reports candidate binding, not approval. Refuses CI environment. No actual enabled compile or enabled wrapped run performed in this chat or CI; owner-local outcome remains unverified. Exact old Ubuntu cross-toolchain specs required, mismatch is HOLD, not an override.
+
+[CI49613391762](https://github.com/Drzet/razr2022_nuc/actions/runs/49613391762), job152788579501 SUCCESS; exact pins, patch text, binding compatibility, transformed source derivation, exact rewritten fixture pin and CI prohibition checked without compiling enabled code. [Text artifact16915226696](https://github.com/Drzet/razr2022_nuc/actions/runs/49613391762/artifacts/16915226696), API size723, SHA256 870488ff82ad34024e4596acde5612088df50987d77ed009374ebee2fcbe9628; metadata/log verified, ZIP bytes not downloaded. Existing packaging synthetic CI remains49602496317. No private image/binary or device action.
+
+Replace previous sections B/C with this exact local procedure after Sol accepts Userspace5, and use new tested PACK_TREE revision d6818b68ad6ef1a090de49c37292ee69d5310f16 (rather than 14623c83 in A/D). First complete section A producer audit, MODULE_DIR preparation. Existing prepared PACK_TREE can be switched if clean. Set QUALIFIED_TREE to fresh disposable worktree path outside PRIVATE_RUN; no guessed paths. Use the same shell/variables:
+```bash
+set -euo pipefail
+umask 077
+git -C "$PROJECT_REPO" fetch origin razr/boot-combined-packaging razr/userspace-indicator-private-spec
+test -z "$(git -C "$PACK_TREE" status --porcelain)"
+git -C "$PACK_TREE" checkout --detach d6818b68ad6ef1a090de49c37292ee69d5310f16
+git -C "$PROJECT_REPO" worktree add --detach "$QUALIFIED_TREE" 15378815d3eafcdefbd72d4611510f78737f363b
+QUAL_DIR="$PRIVATE_RUN/qualification"
+python3 -B "$PACK_TREE/scripts/qualify_oneli_indicator_private.py" --source "$QUALIFIED_TREE" --modules "$MODULE_DIR" --out "$QUAL_DIR" --local-private-build
+```
+Expected status PASS_LOCAL_QUALIFICATION_REVIEW_REQUIRED; actual init size/hash not predicted. Inspect qualification-report.json, both builds, wrapped logs and owner-binding.json privately. If anything fails, no pack. Only after explicit Sol review and approval of actual report and binding bytes:
+```bash
+INIT1="$QUAL_DIR/build-a/init"
+INIT2="$QUAL_DIR/build-b/init"
+CONTRACT="$QUAL_DIR/contract.h"
+REPORT="$QUAL_DIR/qualification-report.json"
+BINDING="$QUAL_DIR/owner-binding.json"
+BINDING_SHA256="$(sha256sum "$BINDING" | cut -d' ' -f1)"
+```
+Retain the approved binding digest independently. Run section D pack/verify commands unchanged except exact checkout gate now d6818b68ad6ef1a090de49c37292ee69d5310f16. No automatic approval or handset action. The previous USB-only image and wrapper remain untouched. STOP.
