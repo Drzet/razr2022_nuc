@@ -127,11 +127,11 @@ static void witness_tick(int64_t target)
     while(w.alive&&!w.blocked&&w.next<=target){
         assert(++steps<1000);
         int64_t at=w.next;
-        if(at>=w.start+CLEAN_MS){w.stop_requested=true;w.uncertain=true;exit_child(at);break;}
         if(w.pc==ACTIONS){
             if(plan.race_at_deadline&&at<w.deadline){w.next=w.deadline;break;}
             exit_child(at);break;
         }
+        if(at>=w.start+CLEAN_MS){w.stop_requested=true;w.uncertain=true;exit_child(at);break;}
         int64_t next=w.next;
         step(at);
         if(w.next==next)w.next=at+100;

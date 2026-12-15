@@ -47,6 +47,12 @@ static void gates(void)
         trace_expect(parent_trace(),1,1,42000,0);
         assert(w.launches==n);passed(n?"real-native-triple":"real-stock-triple-no-witness");
     }
+    prep();handset_identity_result=BOUNDS_INVALID;returning_reboots=1;
+    trace_expect(parent_trace(),1,2,42000,57000);assert(!w.launches);
+    passed("fallback-returned-restart-no-witness");
+    prep();handset_identity_result=BOUNDS_INVALID;returning_reboots=2;
+    trace_expect(parent_trace(),2,2,42000,57000);assert(!w.launches);
+    passed("fallback-two-returned-restarts-hold");
     for(unsigned i=0;i<5;++i){
         bool native=i!=1;
         tree(native);triple(i==0?6:1,1,0,i==0?1:0);
@@ -97,7 +103,7 @@ static void faults(void)
     prep();plan.launch_fail=true;trace_expect(parent_trace(),1,1,42000,0);
     assert(w.launches==1&&!w.launched);passed("launch-failure-independent");
     prep();plan.race_at_deadline=true;clean_native("exit-at-deadline-race");
-    assert(w.exited&&w.reaped&&w.child_exit_at==w.deadline);
+    assert(w.exited&&w.reaped&&w.child_exit_at==w.deadline&&!w.uncertain);
     prep();plan.race_at_deadline=true;bad_sleep=true;
     trace_expect(parent_trace(),2,0,0,0);assert(w.launches==1);passed("late-sleep-failure-hold");
     prep();handset_early_sleep=true;
