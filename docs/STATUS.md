@@ -313,3 +313,14 @@ Independent download of [artifact 16698690747](https://github.com/Drzet/razr2022
 Leave B parked after the boot loop. Keep the temporary adapter as fallback. Loader fixups, DDR and secure ownership, rollback and [recovery](RECOVERY.md) remain open. No native shell or recovery demonstrated.
 
 [History through Round 50](STATUS-through-round50-2026-12-13.md) · [Resume on another machine](PORTABILITY.md)
+
+
+## 15 December · Dedicated CHOSEN site trial: site 11 timing candidate
+
+The owner temporarily transferred coordination to Advisor in ordinary chat after Sol exhausted its allowance during observation. The owner relays agent assignments; no concurrent coordinator action is requested.
+
+Reuse [Userspace 5's qualified site ELF and evidence](https://github.com/Drzet/razr2022_nuc/blob/611273f8f1e9ca27118216822f8da6c4b1e45b6f/docs/handoffs/2026-10-11-userspace-debian.md) (CI 49638533226, retained 16925857035) and [Boot 7's packaging and timing handoff](https://github.com/Drzet/razr2022_nuc/blob/976fb0c21dcc01505868c9dbfebc6c0c3ac98418/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) (CI 49639037404). Sol reported local hash/binding verification, saved-image independent readback PASS and a single successful RAM-only Fastboot launch of the site profile on kernel 026dc9430077222e734a0edc551b72a85c892fc4. The exact private image digest/report remains on cat5 and was not independently retrieved by Advisor. Reuse Sol's completed qualification; no repeat test needed.
+
+Owner supplied cat5's passive monotonic kernel journal: matching Fastboot USB 22b8:2e80 on port 1-2 departed at 41089.092038 (device 12), matching stock Android USB 22b8:2e81 device 13 arrived at 41412.592013, identity confirmed in the supplied log. Elapsed **323.499975 s (323.500 s)**, no intervening enumeration in the supplied excerpt. Owner subsequently reported `adb shell getprop ro.boot.slot_suffix` = `_a`. No additional handset action by Advisor. No new full stock build/AVB readback is claimed.
+
+**[INFERRED]** Unique normal site 11 candidate (RNG seed length), delay 301 s, historical provisional centre 323.515 s and same-kernel conditional centre 323.692 s; deviations -0.015 and -0.192 s. Neither nominal retry window applies. Overhead remains provisional and a live record/seed length/reset cause was not read. This is adequate evidence to prioritize a focused offline correction, not proof of the exact live FDT or that subsequent initrd predicates pass. The exact selector rejects a present rng-seed of length <=0 or >256 at [lines 765–767](https://github.com/Drzet/linux/blob/026dc9430077222e734a0edc551b72a85c892fc4/arch/arm64/kernel/pi/oneli-fdt-test.h#L765-L767). Preserve prior images and artifacts. Next: Boot 7 implements a narrow RNG discard correction and qualifies the updated kernel offline.
