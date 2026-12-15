@@ -1,4 +1,4 @@
-# Combined LED and USB indicator · Hardware preflight pending
+# Combined LED and USB indicator · First trial inconclusive
 
 Sol coordinates. **Userspace 5** owns future Userspace assignments. Userspace 4 completed the release binding before its chat stopped responding. No duplicate binding assignment is active.
 
@@ -6,6 +6,8 @@ The accepted offline baseline is the [release-bound Userspace handoff](https://g
 
 The owner assembled the private combined image locally from the [qualified enabled build](https://github.com/Drzet/razr2022_nuc/actions/runs/49619616747). Sol matched the reported image SHA-256 and size to identical passing pack and saved-image verification reports. The independent unpack, record and libarchive checks passed. The exact image identity is in the local verification report. Use the [release-matched host observer](https://github.com/Drzet/razr2022_nuc/blob/15378815d3eafcdefbd72d4611510f78737f363b/tools/oneli-indicator-private-observer.py).
 
-The next step is the supervised RAM-only trial after the owner confirms handset availability. Verify stock A, the operator and rehearsed recovery path, and the observer preflight on the intended USB port. One pulse marks native PID 1. Two pulses mark confirmed gadget bind. Keep the verified USB-only image available. No flashing or slot changes.
+The combined image was loaded once through bootloader Fastboot on 15 December. The handset returned automatically to verified stock Android A. The observer exited with `host_read_or_event_failure` before accepting Fastboot departure, and the host kernel log recorded only Fastboot disconnect and stock re-enumeration on the test port. LED pulses are unobserved because the operator did not receive a clear launch cue. The run yielded no native-path or USB descriptor evidence.
+
+Userspace 5 owns offline observer failure diagnosis and sanitized failure reporting. Prepare a host-only check and explicit operator-ready acknowledgement before any repeat. Sol will review that evidence before queuing another trial. Keep the verified combined and USB-only images available. No handset operations, flashing or slot changes in this assignment.
 
 The sole previous queue item is archived at the [original issuing revision](https://github.com/Drzet/razr2022_nuc/blob/2fd2a9d1d34b9b381a052759ccd6f6db8b5dde37/docs/NEXT_TASKS.md), with results in the [descriptor-only handoff](https://github.com/Drzet/razr2022_nuc/blob/d48a228a71eee4b4fba7d5d5b5ef68c2ce129b72/docs/handoffs/2026-10-11-userspace-debian.md) and [observer handoff](https://github.com/Drzet/razr2022_nuc/blob/97d13bd109d23cad48e092c7b344b4c334e4c2ec/docs/handoffs/2026-10-11-userspace-debian.md).
