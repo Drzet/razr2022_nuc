@@ -262,6 +262,12 @@ Accepted [Boot 7’s offline assessment](https://github.com/Drzet/razr2022_nuc/b
 
 Independently checked the [accepted native DTS](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts#L323): the active-low PTN3222 reset is **PM8350C GPIO7**. The stock low/unclaimed **TLMM GPIO7** observation concerns a different controller and does not establish reset polarity or the PMIC pin’s level. No GPIO change. Keep verified images and wait for already-held TX/GND and voltage-domain evidence or confirmation that it is unavailable, plus the saved-FDT grammar summary. Handset and physical work remain unqueued.
 
+## Witness evidence follow-up · Stock schema passes; UART access unverified
+
+Coordinator pi reports running the local metadata checker on the owner’s existing saved stock-A FDT. All seven checks passed, including extra-string grammar, child/storage and signature structure, scalar widths and the aggregate budget. Accept this sanitized result for the saved capture. The raw FDT remained on the host. It does not establish experimental loader contents, legacy bootargs acceptance or a native handset boot.
+
+Independently checked the [schematic evidence](https://github.com/Drzet/razr2022_nuc/blob/10be2e0faf70232644f416da0db37064c09bbb23/docs/oneli_schematic_evidence_2026-10-15.md) and [owner stock report](https://github.com/Drzet/razr2022_nuc/blob/632c6e1af84083b8dfaa5e32233b6b126d7a7b6f/docs/notes/claude-2026-12-15.md). They establish UART7 net and stock pinmux evidence. Accessible pads and voltage are unverified. Proceed with an offline feasibility design for positive native-path evidence through the existing USB connector. USB silence or disconnect cannot establish fallback or reset cause. No handset test is queued.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
