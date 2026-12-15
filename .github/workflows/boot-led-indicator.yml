@@ -205,6 +205,8 @@ jobs:
           tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
           (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
           cat release/kernel.release
+          cat release/SHA256SUMS
+          stat -c '%s %n' release/*
           test "$(cat release/kernel.release)" = 7.3.0-rc6-g026dc9430077
       - name: Verify native USB built-in linkage
         run: |
@@ -219,7 +221,49 @@ jobs:
           if find work/modules -name 'phy-nxp-ptn3222.ko*' | grep .; then exit 1; fi
           echo 'PASS PTN3222 and USB provider built-in linkage'
           for p in drivers/leds/led-class-flash drivers/leds/flash/leds-qcom-flash drivers/mfd/qcom-spmi-pmic; do grep -Fx "kernel/$p.ko" release/modules.builtin; done | tee evidence/led-builtins.txt
-          for sym in qcom_flash_led_probe qcom_flash_strobe_set qcom_flash_led_brightness_set led_set_flash_strobe led_classdev_flash_register_ext; do grep -E " [tT] ${sym}$" release/System.map; done | tee evidence/led-symbols.txt
+          # led_set_flash_strobe is static inline in include/linux/led-class-flash.h.
+          # Require the actual handler, driver ops, class registration and both initcalls.
+          for sym in qcom_flash_led_probe qcom_flash_strobe_set qcom_flash_led_brightness_set flash_strobe_store led_classdev_flash_register_ext devm_led_classdev_flash_register_ext qcom_flash_led_driver_init leds_init; do
+            grep -E " [tT] $sym$" release/System.map
+            grep -E " [tT] $sym$" evidence/vmlinux-nm.txt
+          done | tee evidence/led-symbols.txt
+          grep -Fx 'CONFIG_HAVE_ARCH_PREL32_RELOCATIONS=y' release/kernel.config
+          python3 - <<'PY' | tee evidence/led-initcalls.txt
+          import re,struct
+          from pathlib import Path
+          rows=[(int(a,16),t,n) for a,t,n in
+                (line.split() for line in Path("release/System.map").read_text().splitlines()
+                 if len(line.split())==3)]
+          image=Path("release/Image").read_bytes()
+          def unique(name,types=None):
+              matches=[a for a,t,n in rows if n==name and (types is None or t in types)]
+              assert len(matches)==1,(name,matches)
+              return matches[0]
+          text=unique("_text")
+          for module,func,level in (("led_class","leds_init",4),
+                                    ("leds_qcom_flash","qcom_flash_led_driver_init",6)):
+              pattern=rf"__initcall__kmod_{module}__\d+_\d+_{func}{level}"
+              matches=[(a,n) for a,t,n in rows if re.fullmatch(pattern,n)]
+              assert len(matches)==1,(pattern,matches)
+              addr,name=matches[0]
+              start=unique(f"__initcall{level}_start")
+              stop=unique(f"__initcall{level+1}_start")
+              assert start<=addr<stop and (addr-start)%4==0
+              offset=addr-text
+              assert 0<=offset<=len(image)-4
+              target=addr+struct.unpack_from("<i",image,offset)[0]
+              assert target==unique(func,"tT"),(name,hex(target),func)
+              print(f"PASS level {level} {name} {addr:#x} -> {func} {target:#x}")
+          PY
+          aarch64-linux-gnu-objdump -d --disassemble=qcom_flash_led_driver_init build/vmlinux | tee evidence/led-driver-init-disasm.txt
+          grep -E '\b(b|bl)\b.*<__platform_driver_register>' evidence/led-driver-init-disasm.txt
+          aarch64-linux-gnu-objdump -d --disassemble=flash_strobe_store build/vmlinux | tee evidence/led-strobe-handler-disasm.txt
+          grep -E '\bblr\b' evidence/led-strobe-handler-disasm.txt
+          for p in drivers/leds/led-class-flash drivers/leds/flash/leds-qcom-flash; do
+            if grep -Fx "kernel/$p.ko" release/modules.order; then exit 1; fi
+            if find work/modules -name "${p##*/}.ko*" | grep .; then exit 1; fi
+          done
+          echo 'PASS linked LED class/driver initcalls and flash sysfs dispatch'
           rel="$(cat release/kernel.release)"
           m="work/modules/lib/modules/$rel"
           g=kernel/drivers/usb/gadget
@@ -281,6 +325,18 @@ jobs:
           set -euo pipefail
           python3 tests/boot-single/discard_qemu.py run release/Image work/n1-initrd.cpio release/System.map release/kernel.release kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/qemu-probe work/qemu-reference evidence/qemu | tee evidence/qemu.log
           test "$(grep -c '^PASS QEMU ' evidence/qemu.log)" = 11
+      - name: Preserve failed verifier diagnostics (never an accepted producer)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-led-indicator-failed-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            release/SHA256SUMS
+            release/System.map
+          retention-days: 90
+          if-no-files-found: warn
       - name: Retain text-only QEMU evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
