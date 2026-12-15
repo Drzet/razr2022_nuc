@@ -1,0 +1,48 @@
+name: Private LED USB combination specification offline
+on:
+  push:
+    branches: [razr/userspace-indicator-private-spec]
+    paths:
+      - 'userspace/n1-indicator/**'
+      - 'tools/oneli-indicator-private-observer.py'
+      - 'docs/boot/evidence/indicator-private-*'
+      - 'tests/userspace/indicator-private-*'
+      - '.github/workflows/userspace-indicator-private-spec.yml'
+permissions:
+  contents: read
+concurrency:
+  group: indicator-private-spec-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exact text patch and fake backend only
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/tested-sha.txt
+          python3 --version > evidence/python.txt
+          node --version > evidence/node.txt
+          cc --version > evidence/cc.txt
+          sha256sum userspace/n1-indicator/* tools/oneli-indicator-private-observer.py tests/userspace/indicator-private-*.py docs/boot/evidence/indicator-private-* .github/workflows/userspace-indicator-private-spec.yml > evidence/source-sha256.txt
+          python3 -m py_compile tools/oneli-indicator-private-observer.py tests/userspace/indicator-private-*.py
+          python3 tests/userspace/indicator-private-spec-test.py | tee evidence/spec.log
+          git diff --exit-code -- userspace/n1-indicator
+      - name: Strict observer synthetic fixtures only
+        run: |
+          set -euo pipefail
+          python3 tests/userspace/indicator-private-observer-test.py 2>&1 | tee evidence/observer.log
+          node docs/boot/evidence/indicator-private-matcher.mjs > evidence/matcher.json
+      - name: Retain text evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: indicator-private-spec-text
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
