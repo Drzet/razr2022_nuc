@@ -50,7 +50,10 @@ def load_observer():
 
 def load_policy(path):
     observer = load_observer()
-    p = observer.load_preflight(path)
+    try:
+        p = observer.load_preflight(path)
+    except (observer.Stop, OSError, ValueError):
+        raise Hold("observer_preflight_invalid") from None
     need(RUN_RELEASE is not None and p["release"] == RUN_RELEASE,
          "ramoops_release_not_qualified")
     need(p["image_sha256"] != OLD_IMAGE, "prior_image_prohibited")
@@ -86,6 +89,17 @@ def stage_image(src, dst, expected):
              "image_hash_mismatch")
     dst.chmod(0o400)
 
+def journal_anchor(path, cursor, boot_id):
+    """Require the original cursor to survive; detect rotation/reboot gaps."""
+    try:
+        with path.open("rb") as f:
+            first = json.loads(f.readline())
+            if first.get("__CURSOR") != cursor or first.get("_BOOT_ID") != boot_id:
+                return False
+            return all(json.loads(line).get("_BOOT_ID") == boot_id for line in f)
+    except (OSError, ValueError, AttributeError):
+        return False
+
 def classify(sample, baseline, p):
     if sample is RACE:
         return "inventory_race"
@@ -106,6 +120,7 @@ def run_trial(ops, p, baseline, image):
     transfer = "not_started"
     result = "timeout"
     previous = None
+    previous_sample = RACE
     last_candidate = None
     first_candidate = None
     departed = False
@@ -141,9 +156,10 @@ def run_trial(ops, p, baseline, image):
                 if kind != "initial_fastboot" and not departed:
                     departed = True
                     ops.event("departure_or_generation_change_candidate")
-                if kind != previous:
+                if kind != previous or current != previous_sample:
                     ops.event("port_state", state=kind)
                     previous = kind
+                previous_sample = current
                 if departed and kind in ("stock_usb_candidate",
                                           "fastboot_return_candidate"):
                     if current == last_candidate:
@@ -169,8 +185,11 @@ def run_trial(ops, p, baseline, image):
         result = "host_capture_error"
     finally:
         if proc is not None and transfer == "running":
-            ops.stop(proc)
-            transfer = "host_stopped"
+            try:
+                ops.stop(proc)
+                transfer = "host_stopped"
+            except (OSError, sp.SubprocessError):
+                transfer = "host_stop_failed"
         ops.event("capture_end", reason=result, transfer=transfer,
                   inventory_races=races)
     return dict(outcome=result, transfer=transfer, inventory_races=races,
@@ -189,8 +208,9 @@ class Live:
         self.fastboot = shutil.which("fastboot")
         self.journalctl = shutil.which("journalctl")
         need(self.fastboot and self.journalctl, "host_tools_missing")
-        self.port = Path(p["root_hub"]) / (
-            p["root_hub"].rsplit("usb", 1)[1] + "-" + p["port_chain"])
+        self.root = Path(p["root_hub"])
+        self.port = Path("/sys/bus/usb/devices") / (
+            self.root.name.removeprefix("usb") + "-" + p["port_chain"])
         self.events = (out / "events.jsonl").open("x", buffering=1)
 
     def clock(self):
@@ -208,18 +228,23 @@ class Live:
         # Read just the reviewed port, not a globally consistent inventory.
         # A transient missing attribute is not a USB departure.
         try:
-            st = self.port.stat()
+            target = self.port.resolve(strict=True)
+            if not target.is_relative_to(self.root):
+                return RACE
+            st = target.stat()
         except FileNotFoundError:
             return None
         except OSError:
             return RACE
         try:
             def attr(name):
-                return (self.port/name).read_text(encoding="ascii").strip()
+                return (target/name).read_text(encoding="ascii").strip()
             ident = attr("idVendor")+":"+attr("idProduct")
             bus, address = int(attr("busnum")), int(attr("devnum"))
             st2 = self.port.stat()
-            if (st.st_dev, st.st_ino) != (st2.st_dev, st2.st_ino):
+            if (self.port.resolve(strict=True) != target or
+                    (st.st_dev, st.st_ino) != (st2.st_dev, st2.st_ino) or
+                    attr("devpath") != self.p["port_chain"]):
                 return RACE
             if (not re.fullmatch("[0-9a-f]{4}:[0-9a-f]{4}", ident) or
                     not 1 <= bus <= 999 or not 1 <= address <= 127):
@@ -240,6 +265,8 @@ class Live:
         need(isinstance(cursor, str) and 0 < len(cursor) < 4096,
              "journal_cursor_missing")
         self.cursor = cursor
+        self.boot_id = row.get("_BOOT_ID")
+        need(isinstance(self.boot_id, str) and bool(self.boot_id), "journal_boot_id_missing")
         (self.out/"journal-baseline.json").write_bytes(raw)
         self.event("journal_cursor_saved")
 
@@ -252,10 +279,12 @@ class Live:
             with (self.out/"kernel-journal.jsonl").open("xb") as out, \
                  (self.out/"journal.stderr").open("xb") as err:
                 rc = sp.run([self.journalctl, "-k", "-b", "--no-pager", "-o", "json",
-                         "--after-cursor="+self.cursor], stdout=out, stderr=err,
+                         "--cursor="+self.cursor], stdout=out, stderr=err,
                          timeout=15, check=False).returncode
-            self.event("journal_saved", rc=rc)
-            return rc == 0
+            valid = rc == 0 and journal_anchor(self.out/"kernel-journal.jsonl",
+                                                  self.cursor, self.boot_id)
+            self.event("journal_saved", rc=rc, anchor_verified=valid)
+            return valid
         except (OSError, sp.SubprocessError):
             self.event("journal_capture_failed")
             return False
@@ -314,7 +343,10 @@ class Live:
         except (OSError, ValueError, sp.SubprocessError):
             self.event("secondary_unavailable")
             if self.secondary is not None:
-                self.stop(self.secondary)
+                try:
+                    self.stop(self.secondary)
+                except (OSError, sp.SubprocessError):
+                    self.event("secondary_cleanup_failed")
 
     def secondary_status(self):
         if self.secondary is not None and self.secondary_rc is None:
@@ -345,8 +377,11 @@ class Live:
 
     def close(self):
         if self.secondary is not None:
-            self.stop(self.secondary)
-            self.secondary_status()
+            try:
+                self.stop(self.secondary)
+                self.secondary_status()
+            except (OSError, sp.SubprocessError):
+                self.event("secondary_cleanup_failed")
         for f in self.secondary_files+self.fastboot_files:
             f.close()
         self.events.close()
@@ -402,8 +437,10 @@ def main():
                 ops.sleep(TAIL)
                 result["journal_saved"]=ops.journal_finish()
             finally:
-                ops.close()
-                (args.out/"verified-image.tmp").unlink(missing_ok=True)
+                try:
+                    ops.close()
+                finally:
+                    (args.out/"verified-image.tmp").unlink(missing_ok=True)
             (args.out/"summary.json").write_text(json.dumps(result,sort_keys=True,indent=2)+"\n")
     print(json.dumps(result,sort_keys=True),flush=True)
     return 0 if (result["outcome"]=="stock_usb_candidate" and
