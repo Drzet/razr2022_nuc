@@ -3,7 +3,9 @@
 """Check new report storage without changing the existing linker gate."""
 import os,re,subprocess as sp,sys
 from pathlib import Path
-elf,image=map(Path,sys.argv[1:])
+assert len(sys.argv) in (3,4) and (len(sys.argv)==3 or sys.argv[3]=='--expect-ramoops')
+elf,image=map(Path,sys.argv[1:3])
+expect_ramoops=len(sys.argv)==4
 cross=os.environ.get("CROSS_COMPILE","aarch64-linux-gnu-")
 def tool(name,*args):return sp.check_output([cross+name,*args,str(elf)],text=True)
 symbols={n:int(a,16) for a,_,n in re.findall(r"^([0-9a-f]+) (\w) (\S+)$",tool("nm","-n"),re.M)}
@@ -21,5 +23,6 @@ with image.open("rb") as f:
     f.seek(addr-symbols["_text"]);assert f.read(size)==bytes(size)
 for n in ("oneli_fdt_status_show","oneli_fdt_reason_show","oneli_fdt_reason_init"):
     assert n in symbols,n
-assert "ramoops_probe" not in symbols and "ramoops_init" not in symbols
+for name in ("ramoops_probe","ramoops_init"):
+    assert (name in symbols)==expect_ramoops, (name,expect_ramoops)
 print("PASS N1 reason backing",hex(addr-symbols["_text"]),size,"bytes; status capacity and live lifetime unchanged")

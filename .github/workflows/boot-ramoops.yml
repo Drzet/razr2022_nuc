@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/boot-ramoops.yml'
       - 'tests/boot-single/ramoops*'
+      - 'tests/boot-single/n1_link.py'
+      - 'tests/boot-single/site_link.py'
 permissions:
   contents: read
   actions: read
@@ -178,6 +180,16 @@ jobs:
           cat release/SHA256SUMS
           stat -c '%s %n' release/*
           test "$(cat release/kernel.release)" = 7.3.0-rc6-g839fbb81db10
+      - name: Retain compiled candidate before post-build verification (not acceptance)
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-ramoops-candidate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
+          retention-days: 90
+          if-no-files-found: error
       - name: Verify native USB built-in linkage
         run: |
           set -euo pipefail
@@ -263,8 +275,8 @@ jobs:
       - name: Verify reason/site ABI and linked persistent RAM driver
         run: |
           set -euo pipefail
-          python3 tests/boot-single/n1_link.py build/vmlinux release/Image | tee evidence/n1-link.log
-          python3 tests/boot-single/site_link.py build/vmlinux release/Image | tee evidence/site-link.log
+          python3 tests/boot-single/n1_link.py build/vmlinux release/Image --expect-ramoops | tee evidence/n1-link.log
+          python3 tests/boot-single/site_link.py build/vmlinux release/Image --expect-ramoops | tee evidence/site-link.log
           grep -Fx 'kernel/fs/pstore/ramoops.ko' release/modules.builtin
           grep -Fx 'kernel/fs/pstore/pstore.ko' release/modules.builtin
           if grep -E '(^|/)ramoops\.ko$' release/modules.order; then exit 1; fi
@@ -286,16 +298,6 @@ jobs:
               assert 0<=off<=len(img)-4 and addr+struct.unpack_from("<i",img,off)[0]==one(func)
               print("PASS",name,hex(addr),"->",func,hex(one(func)))
           PY
-      - name: Preserve candidate and bounded evidence
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: oneli-ramoops-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            evidence/
-            release/
-          retention-days: 90
-          if-no-files-found: error
       - name: Install emulator and synthetic PID1 tools
         run: |
           set -euo pipefail
@@ -333,12 +335,17 @@ jobs:
             release/System.map
           retention-days: 90
           if-no-files-found: warn
-      - name: Retain text-only QEMU evidence
+      - name: Retain post-build verification and QEMU evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: oneli-ramoops-qemu-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            evidence/*.log
+            evidence/*initcalls.txt
+            evidence/usb-module-identity.txt
+            evidence/usb-modules-dep.txt
+            evidence/stack-analysis.json
             evidence/qemu.log
             evidence/qemu-version.txt
             evidence/qemu/results.json
