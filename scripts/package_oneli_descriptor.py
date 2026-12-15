@@ -6,6 +6,7 @@ Never distribute an enabled executable/image. No device, USB or mount access.
 Reuse the accepted discard producer, stock partners and Test 5 archive.
 """
 import argparse
+import ctypes as C
 import json
 import os
 from pathlib import Path
@@ -211,6 +212,51 @@ def verify_records(template,actual,init,modules):
     return {"unchanged_non_init_records":len(old)-2,"added_records":4,
             "independent_record_validation":"pass"}
 
+def independent_archive(ramdisk,expected):
+    """Read actual LZ4/newc through the prior independently tested library."""
+    lib=C.CDLL("libarchive.so.13")
+    ptr=C.c_void_p
+    for name,args,res in (
+        ("archive_read_new",[],ptr),
+        ("archive_read_support_filter_lz4",[ptr],C.c_int),
+        ("archive_read_support_format_cpio",[ptr],C.c_int),
+        ("archive_read_open_memory",[ptr,ptr,C.c_size_t],C.c_int),
+        ("archive_read_next_header",[ptr,C.POINTER(ptr)],C.c_int),
+        ("archive_entry_pathname",[ptr],C.c_char_p),
+        ("archive_entry_mode",[ptr],C.c_uint),
+        ("archive_read_data",[ptr,ptr,C.c_size_t],C.c_ssize_t),
+        ("archive_read_free",[ptr],C.c_int),
+    ):
+        f=getattr(lib,name); f.argtypes=args; f.restype=res
+    archive=lib.archive_read_new()
+    require(bool(archive),"independent archive allocation")
+    buf=C.create_string_buffer(ramdisk); chunk=C.create_string_buffer(65536)
+    try:
+        require(lib.archive_read_support_filter_lz4(archive)==0 and
+                lib.archive_read_support_format_cpio(archive)==0 and
+                lib.archive_read_open_memory(archive,buf,len(ramdisk))==0,
+                "independent archive open")
+        for name,fields,_,data,_ in expected[:-1]:
+            e=ptr()
+            require(lib.archive_read_next_header(archive,C.byref(e))==0 and
+                    lib.archive_entry_pathname(e).decode("ascii").removeprefix("./")==name and
+                    lib.archive_entry_mode(e)==fields[1],"independent archive member/mode")
+            offset=0
+            while True:
+                size=lib.archive_read_data(archive,chunk,len(chunk))
+                require(size>=0,"independent archive read")
+                if size==0:
+                    break
+                require(offset+size<=len(data) and chunk.raw[:size]==data[offset:offset+size],
+                        "independent archive payload")
+                offset+=size
+            require(offset==len(data),"independent archive payload length")
+        e=ptr()
+        require(lib.archive_read_next_header(archive,C.byref(e))==1,
+                "independent archive unexpected member")
+    finally:
+        lib.archive_read_free(archive)
+
 def verify_saved(data,stock,kernel,template,raw,init,modules,aosp):
     report=v.verify(data,stock,kernel,raw,aosp,
                     kernel_check=base.ChosenDiscard.check_kernel,release=base.RELEASE)
@@ -226,6 +272,8 @@ def verify_saved(data,stock,kernel,template,raw,init,modules,aosp):
             not any(data[ro+rs:end]),"independent boot header/sections")
     actual=rd.decompress(data[ro:ro+rs])
     checks=verify_records(template,actual,init,modules)
+    independent_archive(data[ro:ro+rs],independent_records(actual))
+    checks["independent_libarchive"]="pass"
     report.pop("cmdline",None)
     return report,checks
 
@@ -314,7 +362,13 @@ def main():
     except Exception:
         print("HOLD: descriptor local pack/readback gate failed; do not use output.",file=sys.stderr)
         return 1
-    print(json.dumps(result,sort_keys=True))
+    # Keep raw member inventory in the private local manifest only.
+    summary={k:result[k] for k in ("status","private_in_house_only","private_unsigned",
+             "runtime_validated","accepted_inputs","independent_unpack",
+             "independent_record_validation","independent_libarchive",
+             "unchanged_non_init_records","added_records")}
+    summary.update({k:result["output"][k] for k in ("bytes","sha256","sections")})
+    print(json.dumps(summary,sort_keys=True))
     return 0
 
 if __name__=="__main__":
