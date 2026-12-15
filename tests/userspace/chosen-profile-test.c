@@ -65,10 +65,10 @@ static void reads(void)
         char label[64];snprintf(label,sizeof(label),"fallback-site-%u",f);
         tree(false);triple(6,1,0,f);observed(label,n1_encoded(CHOSEN_CONTROL?1:f));
     }
-    /* All eight actual producer records, replayed with handset identity
+    /* All eleven actual producer records, replayed with handset identity
      * fixtures, not accepting the QEMU virt compatibility as Oneli. */
     static const unsigned replay[][4]={{4,1,0,0},{9,1,3,0},{9,1,4,0},
-        {6,1,0,3},{6,1,0,2},{6,1,0,7},{5,1,0,0},{1,1,0,0}};
+        {6,1,0,3},{6,1,0,2},{6,1,0,7},{5,1,0,0},{6,1,0,1},{6,1,0,2},{1,1,0,0},{1,1,0,0}};
     for(unsigned i=0;i<sizeof(replay)/sizeof(replay[0]);++i){
         const unsigned *p=replay[i];char label[64];snprintf(label,sizeof(label),"producer-%u",i);
         tree(p[0]==1);triple(p[0],p[1],p[2],p[3]);
@@ -97,8 +97,8 @@ static void reads(void)
     tree(false);triple(6,1,0,3);chunk_read=true;observed("fragmented-triple",n1_encoded(CHOSEN_CONTROL?1:3));
     tree(true);triple(6,1,0,1);observed("site1-native-contradiction",SYS_UNSAFE);
     tree(false);triple(1,1,0,0);observed("selected-stock-contradiction",SYS_UNSAFE);
-    tree(false);triple(6,1,0,3);release="7.3.0-rc6-gf7de4e49f691";observed("old-release-stock",BAD_RECORD);
-    tree(true);triple(1,1,0,0);release="7.3.0-rc6-g991ea663ec98";observed("old-release-native",BAD_RECORD);
+    tree(false);triple(6,1,0,3);release="7.3.0-rc6-g931a386b0fe0";observed("old-release-stock",BAD_RECORD);
+    tree(true);triple(1,1,0,0);release="7.3.0-rc6-g931a386b0fe0";observed("old-release-native",BAD_RECORD);
     tree(false);triple(6,1,0,3);uname_fail=true;observed("uname-fail",BAD_RECORD);
     tree(false);triple(6,1,0,3);unterminated=true;observed("uname-unterminated",BAD_RECORD);
     tree(false);triple(6,1,0,3);writable=true;observed("writable-sysfs",BAD_RECORD);
@@ -153,7 +153,7 @@ static void worker_and_reset(void)
 }
 int main(void)
 {
-    assert(!strcmp(EXPECTED_RELEASE,"7.3.0-rc6-g931a386b0fe0"));
+    assert(!strcmp(EXPECTED_RELEASE,"7.3.0-rc6-g026dc9430077"));
     actual_reads();matrix();reads();worker_and_reset();
     printf("CHOSEN_PROFILE_HOST_PASS control=%d cases=%u\n",CHOSEN_CONTROL,cases);
     return 0;
