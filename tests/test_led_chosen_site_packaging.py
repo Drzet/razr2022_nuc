@@ -63,7 +63,7 @@ def main():
              patch.multiple(r,TEST5_SIZE=len(tk),TEST5_RAMDISK=len(tr),TEST5_OFFSET=4096+len(pad(tk)),
                             TEST5_INIT=pin(old)[1],TEST5_MEMBERS=21,TEST5_METADATA=19):
             def set_binding(key,init,updates=None):
-                rr=dict(schema="oneli-led-status-timing-qualification-v1",status="PASS",entry=key,
+                rr=dict(schema="oneli-led-chosen-site-qualification-v1",status="PASS",entry=key,
                     kernel=led.KERNEL,release=REL,source_commit="1"*40,source_pins=dict(t.SOURCE_PINS),
                     release_header_sha256=t.HEADER,init_bytes=len(init),init_sha256=pin(init)[1],
                     repeat_builds=2,static_elf="PASS",strict_imports="PASS",negative_symbols="PASS",
