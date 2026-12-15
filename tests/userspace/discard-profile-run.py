@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Exact LED-release grouped status profile; retain inspected ordinary ELF, no standalone run."""
+"""Exact RNG512-release grouped status profile; retain inspected ordinary ELF, no standalone run."""
 import argparse
 import importlib.util
 import json
@@ -21,33 +21,33 @@ base=prior.base
 sha=base.sha
 check=base.check
 replace=base.replace
-RELEASE="7.3.0-rc6-g026dc9430077"
-KERNEL="026dc9430077222e734a0edc551b72a85c892fc4"
-IMAGE="d49b4e4c956acc8ddea0bfca776eea068588537f88719821c6e6917e91aa3acb"
-ARCHIVE="a099128071668c4f3e05128b124cc082a6f60a2059a11921f8b2177d612d11fd"
-PRODUCER=16903051178
-PRODUCER_SHA="a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d"
+RELEASE="7.3.0-rc6-g25d4c756069c"
+KERNEL="25d4c756069c175c5bb37905d8a713cb826f741d"
+IMAGE="0afa6b10e1518114404dac3d40963ba4e520eef48dbac0adf352d49c3204231f"
+ARCHIVE="89a27dc7f7365fadd19e9f452037b2a80425b14312e3b9356ba5b3c0daedfb32"
+PRODUCER=16931975840
+PRODUCER_SHA="7a05af79cda90dd35f5e9d3be8e80f6e850d7836bb0c9337627b4d5f2ebb3b48"
 BASE_SOURCE="25719f5ed5a4299f24e22ede512649ed2cb8aa76"
 SOURCE_PINS={
     "profile.h":"aca433077050436655a1a87422a2f9a494361ebc7c3396c8073906e1f4ec426e",
     "init.c":"3e87919522b1785efd0d70c5409698f3f6cc3ffd651d3f134cf7b764bd0cb580",
     "control41.c":"adb3183a1f3f761f4a07ba0c9d92db33be8dff63008302c46bbb89ca95d4c71d",
-    "kernel.release":"92f298b57a65585768c71d5c718e41ed0a27cad75e238771d36ea843ddc14a92",
+    "kernel.release":"36325ed7912c74d8b0a4f13bdf37c6e4cd06627e8545894ca264a2f15ec58ad8",
 }
-HEADER="ff94374efd61fe9ff6bc2b62e3806ffb11fe3289154222433b75f88d62bbe43f"
-OLD_RELEASE="7.3.0-rc6-g781ee925acae"
+HEADER="547e5e586d25b85681e00ff0c2eba1c8c30493120172b98e6fc7ac106d1d39f4"
+OLD_RELEASE="7.3.0-rc6-g026dc9430077"
 SPECS="6d49bdb2e2c3640a12374c76b8ea244d4ceb61b73cca84abd102cb9b7cc36ba8"
 MARKERS=("N1_CHOSEN_DISCARD_PROFILE_V1","N1_CHOSEN_DISCARD_CONTROL_41_SECONDS_V1")
 CASES={"identity":(4,1,0,0),"bad-ddr":(9,1,3,0),"active-offline":(9,1,4,0),
        "bad-chosen":(6,1,0,3),"bad-key":(6,1,0,2),"bad-console":(6,1,0,7),
        "bad-type":(5,1,0,0),"bad-child":(6,1,0,1),
-       "bad-root-meta":(6,1,0,2),"selected":(1,1,0,0),"selected-meta":(1,1,0,0)}
+       "bad-root-meta":(6,1,0,2),"selected":(1,1,0,0),"selected-meta":(1,1,0,0),"selected-rng512":(1,1,0,0),"bad-rng513":(6,1,0,11)}
 LABELS=("observation failure","SELECTED","BOUNDS","MALFORMED","IDENTITY","MEMORY",
         "CHOSEN site 1","CHOSEN site 2","other valid CHOSEN site","PLACEMENT",
         "RESERVATION","UNSUPPORTED","DYNAMIC","SPACE","TEMPLATE","release/uname failure")
 REPLAY_SLOTS={"identity":4,"bad-ddr":11,"active-offline":11,"bad-chosen":8,
               "bad-key":7,"bad-console":8,"bad-type":5,"bad-child":6,
-              "bad-root-meta":7,"selected":1,"selected-meta":1}
+              "bad-root-meta":7,"selected":1,"selected-meta":1,"selected-rng512":1,"bad-rng513":8}
 
 def verify():
     prior.verify()
@@ -64,14 +64,18 @@ def verify():
     test=(HERE/"discard-profile-test.c").read_text()
     for before,after in (
         ('release="'+OLD_RELEASE+'";observed("old-release-stock",BAD_RECORD);',
-         'release="7.3.0-rc6-g931a386b0fe0";observed("old-release-stock",BAD_RECORD);'),
+         'release="7.3.0-rc6-g781ee925acae";observed("old-release-stock",BAD_RECORD);'),
         ('release="'+OLD_RELEASE+'";observed("old-release-native",BAD_RECORD);',
-         'release="7.3.0-rc6-g991ea663ec98";observed("old-release-native",BAD_RECORD);'),
+         'release="7.3.0-rc6-g781ee925acae";observed("old-release-native",BAD_RECORD);'),
         ('assert(!strcmp(EXPECTED_RELEASE,"'+RELEASE+'"));',
          'assert(!strcmp(EXPECTED_RELEASE,"'+OLD_RELEASE+'"));')):
         test=replace(test,before,after)
-    check(sha(test.encode())=="5266a3eb101c9c8de4ff0749eae9a602a57b826adfd85ffab2ae3c7d5ab2f00f",
-          "accepted fixture differs beyond release guards")
+    test=replace(test,"/* All thirteen retained producer records, using handset root fixtures.\n     * Three SELECTED cases are early-PI witnesses, not guest PID1. */",
+                 "/* All eleven retained producer records, using handset root fixtures.\n     * Two SELECTED cases are prior early-PI witnesses, not guest PID1. */")
+    test=replace(test,"{6,1,0,2},{1,1,0,0},{1,1,0,0},{1,1,0,0},{6,1,0,11}};",
+                 "{6,1,0,2},{1,1,0,0},{1,1,0,0}};")
+    check(sha(test.encode())=="c85dd37f01008ec2b0d402d2fc49aa989f1614b293f711b92264263c01629bc3",
+          "accepted fixture differs beyond release guards and two retained tuples")
 
 def decode(elapsed_ms,*,overhead_ms,profile,release,matched_image,matched_path,
            calibrated,clean_return,single_return,manual_or_reset_or_retry):
@@ -93,23 +97,25 @@ def audit(a):
         names=z.namelist()
         check(len(names)==len(set(names))==3 and z.testzip() is None,"exact retained QEMU archive CRC")
         raw=z.read("qemu/results.json")
-        check(sha(raw)=="50045149469a432b706b231ccbaa91b2f3f7739d449c070622854e6d29b5c9f6","QEMU results hash")
+        # The exact archive digest above authenticates the member bytes.
+        results_sha=sha(raw)
         rows=json.loads(raw)
-        check(len(rows)==11 and {x["case"] for x in rows}==set(CASES),"case set")
+        check(len(rows)==13 and {x["case"] for x in rows}==set(CASES),"case set")
         for row in rows:
             case=row["case"];s,v,r,f=CASES[case]
             check(tuple(row[k] for k in ("status","valid","reason","site"))==(s,v,r,f),"record "+case)
-            selected=case in ("selected","selected-meta")
+            selected=case in ("selected","selected-meta","selected-rng512")
             check(row["exact_x0_readback"] is True and row["selected_early_only"] is selected,"PI readback/scope")
             if selected:check(row["seed_retirement_exact"] is True,"selected seed retirement")
             else:check(row["guest_rc"]==0 and row["source_unchanged"] is True,"fallback scope")
+            if case=="selected-rng512":check(row["rng_bytes_preserved"]==512,"full 512-byte RNG copy")
             slot=REPLAY_SLOTS[case]
             row.update(discard_slot=slot,delay_ms=15000+26000*slot)
-        check(z.read("qemu.log").endswith(b"PASS discard candidate representative same-boot fallback and selected early returns\n"),"QEMU log")
+        check(z.read("qemu.log").endswith(b"PASS RNG-compatible candidate representative same-boot fallback and selected early returns\n"),"QEMU log")
         (a.evidence/"producer-audit.json").write_text(json.dumps(dict(
             kernel=KERNEL,release=RELEASE,image_sha256=IMAGE,producer=PRODUCER,
-            producer_sha256=PRODUCER_SHA,qemu_archive_sha256=ARCHIVE,records=rows,
-            scope="accepted producer audit reused; selected PI only, nine fallback tuples"),indent=2)+"\n")
+            producer_sha256=PRODUCER_SHA,qemu_archive_sha256=ARCHIVE,qemu_results_sha256=results_sha,records=rows,
+            scope="accepted producer audit reused; three selected PI only, ten fallback tuples"),indent=2)+"\n")
     # Previous midpoint is test data only; the new release is uncalibrated.
     o=22515
     flags=dict(overhead_ms=o,profile=MARKERS[0],release=RELEASE,calibrated=True,
@@ -136,7 +142,9 @@ def audit(a):
     (a.evidence/"slot-table.json").write_text(json.dumps(
         dict(profile=MARKERS[0],release=RELEASE,calibration="illustrative prior midpoint only",
              overhead_ms=o,window_ms=5000,slots=table),indent=2)+"\n")
-    print("PASS eleven retained producer records; 450001 decoder inputs")
+    check(decode(63515,**flags)==1 and decode(271515,**flags)==9,"SELECTED versus PLACEMENT")
+    check(decode(63515+15000,**flags) is None and decode(271515+15000,**flags) is None,"retry ambiguity")
+    print("PASS thirteen retained producer records; 450001 decoder inputs; selected/placement and retry controls")
 
 def fixture(a):
     check(a.control==0,"profile only")
@@ -184,7 +192,7 @@ def inspect(a):
         require(not any(m in binary for m in MARKERS.values()) and b"N1_LOADER_STATUS_PROFILE_V1" not in binary and
                 b"N1_CHOSEN_SITE_PROFILE_V1" not in binary and b"N1_CHOSEN_CONTROL_41_SECONDS_V1" not in binary,"legacy marker retained")''')
     src=replace(src,'"marker":MARKERS[seconds][:-1].decode(),','"marker":PROFILE_MARKERS[bool(seconds)],')
-    ns={"__file__":str(path),"__name__":"chosen_inspect","OLD_RELEASES":(base.OLD,base.NEW,"7.3.0-rc6-g931a386b0fe0",OLD_RELEASE),
+    ns={"__file__":str(path),"__name__":"chosen_inspect","OLD_RELEASES":(base.OLD,base.NEW,"7.3.0-rc6-g931a386b0fe0","7.3.0-rc6-g781ee925acae",OLD_RELEASE),
         "PROFILE_MARKERS":MARKERS}
     src=replace(src,'        if out is not None:\n            (out/("control%d-elf.txt"%seconds)).write_text(elf)',
         '''        require(not any(x in binary for x in (
@@ -219,14 +227,14 @@ def inspect(a):
     check(logs[0]==logs[1]==logs[2],"wrapped logs differ")
     lines=logs[0].decode().splitlines()
     cases=[line for line in lines if line.startswith("PASS ")]
-    check(len(cases)==len(set(cases))==147 and lines[-1]=="DISCARD_PROFILE_HOST_PASS control=0 cases=147",
+    check(len(cases)==len(set(cases))==149 and lines[-1]=="DISCARD_PROFILE_HOST_PASS control=0 cases=149",
           "exact wrapped profile case count")
-    report=dict(schema="oneli-led-status-timing-qualification-v1",status="PASS",entry="profile",
+    report=dict(schema="oneli-rng512-status-timing-qualification-v1",status="PASS",entry="profile",
         kernel=KERNEL,release=RELEASE,source_commit=source,source_pins=SOURCE_PINS,
         release_header_sha256=HEADER,init_bytes=first["bytes"],init_sha256=first["sha256"],
         repeat_builds=2,static_elf=first["static_elf"],strict_imports="PASS",
         negative_symbols=first["negative_symbols"],stack_guards=first["stack_guard_relocations"],
-        exclusive_markers=first["markers"],wrapped_cases=dict(host=147,sanitizer=147,arm64=147),
+        exclusive_markers=first["markers"],wrapped_cases=dict(host=149,sanitizer=149,arm64=149),
         standalone_executed=False,led_activation=False,gadget_activation=False)
     raw=(json.dumps(report,indent=2,sort_keys=True)+"\n").encode()
     (a.evidence/"qualification-report.json").write_bytes(raw)
