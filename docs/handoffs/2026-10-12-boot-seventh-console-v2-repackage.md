@@ -1,33 +1,159 @@
-# Boot 7 · Native timed LED indicator · verifier corrected, exact producer retry OPEN
+# Boot 7 · Combined indicator owner-local packaging · synthetic PASS / private qualification HOLD
 
-15 December 2026. Sol direct assignment after owner request for a separate LED diagnostic kernel; pinned main 1e42c0bca5cdaa0c6565356c4ff892c8ff634239, AGENTS/NEXT_TASKS/WORKFLOW read. [Prior selector runner c9e5e51f](https://github.com/Drzet/razr2022_nuc/blob/c9e5e51f0549952412a8a7de74dfce7b0342f799/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) and retained USB-only producer 16839196024 preserved. **HOLD for packaging/live work until exact full-build and emulator evidence completes.** No private packaging, handset/USB, flash, monitor or merge.
+15 December 2026. Sol direct assignment; initially pinned main 089aa557662e6dd5457767bb1c0f512516cbe0d6. AGENTS/NEXT_TASKS read; main advanced only NEXT_TASKS to 9d69b46cfa9b432d8c2c89ca562094a705492f70 and explicitly confirms Boot project-chat packaging, owner local build/assembly/verify and Userspace5 sole qualification responsibility. No conflicting assignment. Isolated branch razr/boot-combined-packaging from prior [LED build correction handoff484cb0a7](https://github.com/Drzet/razr2022_nuc/blob/484cb0a712cb00a9b751d9e9a5dc4da63f360d4c/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). **GO for public-input preparation and synthetic tooling only. Actual compile/pack HOLD until Sol accepts Userspace5's exact enabled source, private identity, release-matched observer and strict qualification. Handset remains HOLD.**
 
-## Exact source and decision
+## Delivered immutable wrapper and evidence
 
-Kernel branch razr/boot-led-indicator; [source 026dc9430077222e734a0edc551b72a85c892fc4](https://github.com/Drzet/linux/tree/026dc9430077222e734a0edc551b72a85c892fc4), based on exact 781ee925acaecb234447a2cf9dbe676c7a460f1f. [Compare](https://github.com/Drzet/linux/compare/781ee925acaecb234447a2cf9dbe676c7a460f1f...026dc9430077222e734a0edc551b72a85c892fc4) independently confirms only two files, 34 insertions, zero deletions. DTS commit70a44533ff5a4bc9dcdf5d0cfb64bb1d5e9b1369, blob6f4d1f84dc73224ccd2a39952a68d1e69ed5c37f. Driver guard commit026dc943, blob88cab360fedc2e203f9361442d1385370e8db338. No PI/head/selector, USB, generic PMIC dtsi or stock-tree modification.
+Exact tested project [14623c8347a0d25da19437882ceca1ac4ea54ac6](https://github.com/Drzet/razr2022_nuc/commit/14623c8347a0d25da19437882ceca1ac4ea54ac6). [New wrapper](https://github.com/Drzet/razr2022_nuc/blob/14623c8347a0d25da19437882ceca1ac4ea54ac6/scripts/package_oneli_indicator_combined.py) blob1a54ed8c3ac04a51cfc9a47092dc3d8d1e3d75b1; [synthetic suite](https://github.com/Drzet/razr2022_nuc/blob/14623c8347a0d25da19437882ceca1ac4ea54ac6/tests/test_indicator_combined_packaging.py) blobd203abdeef2f4c1c8235e7ddf570e343f4ce4581; [workflow](https://github.com/Drzet/razr2022_nuc/blob/14623c8347a0d25da19437882ceca1ac4ea54ac6/.github/workflows/boot-combined-packaging.yml) blobd0d893b269c9b44f324b09270df361942a4a7b2b. Derived separately from exact immutable descriptor method ce6ee82948b256dcf486fe1ae1fbd812804b070b. Original descriptor wrapper blobb8317b18bfd0502a18eb15f4c430264e7ca02f80 and discard wrapper blob29f11a988b5583f52579077f11d01e4753276bc5 unchanged and tested; historical stock/template pins unchanged. Compare verified only three new files before this documentation handoff.
 
-Sol's saved-FDT review reports both camera nodes refer to torch0, flash0 and switch0, torch qcom,id=0, max500mA. Independently fetched [Motorola source PM8350C](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/pm8350c.dtsi), blob18213cc1a5030f16a1b00fe7d3f22b54c5bd6766, downstream flash0 and torch0 both id0, torch500mA, flash1500mA, duration1280ms, downstream parent compatible only qcom,pm8350c-flash-led. Native driver of_match is qcom,spmi-flash-led; native existing [PM8350C dtsi](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/arch/arm64/boot/dts/qcom/pm8350c.dtsi) blob1a24e6439e36da2f2e9cd5280e06cb7d4059f2f5 has both compatibles and reg0xee00, disabled. Native [binding](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/Documentation/devicetree/bindings/leds/qcom%2Cspmi-flash-led.yaml) blob3bfa24ff58cd534cac94465cf0234d9661312db8 allows led-sources1..4; driver validates range and subtracts1. Mobile reuse at exact baseline: sm7325-motorola-dubai.dts and qcm6490-shift-otter.dts already use same controller/binding (their ganged channels/high current are NOT copied). No new driver or register address. PMIC actual type/subtype/revision checked by existing driver at probe; native binding not physical validation. Stock fallback source does not advertise generic match; owner should confirm same compatible in genuine saved tree, no fallback enablement added.
+[CI49602496317](https://github.com/Drzet/razr2022_nuc/actions/runs/49602496317), job152749349671 SUCCESS; independently read logs. Read-only exact public retained producer gate PASS: 83 unique ZIP members/CRC, 11 release member digests and 15 evidence log digests, exact ARM64 header, release, embedded DTB. No actual kernel used for packaging in CI: full positive pack/repeat/separate verify/AOSP/libarchive tests use inert synthetic kernel/ELF/modules/stock fixtures only. **64 new rejection controls PASS**, original20 non-init records unchanged, exact4 additions, determinism and independent readback PASS. Original descriptor76 rejection controls and all seven older suites PASS. [Text-only evidence artifact16909159289](https://github.com/Drzet/razr2022_nuc/actions/runs/49602496317/artifacts/16909159289), API-reported9912 bytes SHA256 173ce1b6710d070077af5b1df2e795fd2bb7fca8000ec584dbca8195ca230f6b (metadata and job logs inspected; artifact ZIP not independently downloaded here). No enabled executable, private input, or actual private image in CI. No kernel rebuild.
 
-Native DTS enables only pm8350c_flash and led-0, function flash, color white, led-sources=<1>, led-max-microamp=<5000> (schema minimum), flash-max-microamp=<100000>, flash-max-timeout-us=<100000>. No trigger, camera consumer, switch node, other channel or hardware external strobe. Dependency config requested NEW_LEDS, LEDS_CLASS, LEDS_CLASS_FLASH, LEDS_QCOM_FLASH=y; MFD_SPMI_PMIC, SPMI, SPMI_MSM_PMIC_ARB, REGMAP, REGMAP_SPMI, OF built-in checked. V4L2_FLASH_LED_CLASS disabled, no camera path. Old config used as exact input; enabled config delta gate accepts only requested four keys and newly visible disabled options. Existing USB capacities/module config/selector gates unchanged.
+## Exact producer and consumer gates
 
-Original [driver](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/leds/flash/leds-qcom-flash.c) blob b03a6833e3e3a076980bfcb46d5bbde4f4183a19 has flash resolution12500uA and torch5000uA. Flash current conversion truncates to integer mA then ITARGET=(current_mA*1000+1)/12500-1 (minimum code0), single channel. 100000uA -> nominal100mA code7; 50000uA -> nominal50mA code3. Class clamps/aligns to12.5mA steps; exact integer-mA requests avoid ambiguous rounding. Flash timeout class clamps10..100ms in10ms steps. Driver sets timeout100ms -> timer value10, enable bit set (0x8a) before module/channel enable. PMIC safety timer is hardware-timed once programmed; exact physical off-time/current and optical visibility unmeasured. Do not claim hard 100ms physical limit from requested timeout without hardware evidence. Ordinary brightness path explicitly disables timer. Hence minimal isolated driver quirk: only native motorola,oneli with pm8350c-flash-led compatible rejects positive brightness before any register operations; LED_OFF retained; other boards' behavior unchanged. No new ABI. Probe reads type/subtype and writes torch clamp, no intentional light-on or default trigger. Existing driver has no shutdown callback; no claim all probe/cleanup operations bounded or physical output initially off if firmware left it active.
+[Kernel026dc9430077222e734a0edc551b72a85c892fc4](https://github.com/Drzet/linux/commit/026dc9430077222e734a0edc551b72a85c892fc4), release7.3.0-rc6-g026dc9430077, [producer16903051178](https://github.com/Drzet/razr2022_nuc/actions/runs/49582395464/artifacts/16903051178), ZIP84888420 bytes SHA256 a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d. Actual Image37095936 bytes SHA256 d49b4e4c956acc8ddea0bfca776eea068588537f88719821c6e6917e91aa3acb; header(0,37814272,10), embedded DTB at26116096, size108746 SHA256 a1aa0efbb7502860d7b52b111cd960923ea6d02045ebef13491c0ee6458d8174; config SHA256 fa8dec989096c3b630b7a16184f379eed128ea9d283b2ade7321dbc8dc6cfd01. These values verified against actual retained archive by new CI, not inferred. All11 release member pins in wrapper. [QEMU16903041280](https://github.com/Drzet/razr2022_nuc/actions/runs/49582395464/artifacts/16903041280), SHA256 a099128071668c4f3e05128b124cc082a6f60a2059a11921f8b2177d612d11fd. Existing [Userspace4 exact release-bound handoff5c593dfa](https://github.com/Drzet/razr2022_nuc/blob/5c593dfaf177064a3f1cf0504336795e213e759b/docs/handoffs/2026-10-11-userspace-debian.md) and tested source f1b7b8b6dabf8f0d4d21e80f15e29f3b7aa66126 independently verified full producer, import closure and QEMU tuples. Only two milestone patterns (one native pulse, two USB-bound pulses); no third pre-restart pulse. 50mA/50ms requested, parent41s/returned-call15s/hold preserved. Real LED, USB, physical cutoff and shutdown still unverified.
 
-## Userspace contract (Sol coordinates separately)
+Exact module order/bytes/hashes:
+- libcomposite.ko 90744 49d7a52c89bda5bb68285a006ae91d160a0adb886a2d58eb5478f557f2085c42
+- u_serial.ko 25480 b10f1a2018e9d66ae8f40c930cc8b4a8f037b150fb69a2808128a59bae861d82
+- usb_f_acm.ko 16512 2f5b08c4a71b97c03e38655a0c8c017754cc4852144ad468c3c31159d4ae6843
 
-Expected LED name white:flash from exact led_compose_name (function/color, no devicename). Require unique exact /sys/class/leds/white:flash and canonical ancestry to native PM8350C led-controller@ee00/led-0; reject collision suffix/wrong/missing device, release mismatch, fallback, invalid selector/RAM root/sysfs provenance. Native coherent 1/1/0/0 and new exact release required before first pulse. Ordinary LED class attrs: max_flash_brightness=100000, max_flash_timeout=100000, flash_brightness (uA), flash_timeout (us), flash_strobe (0/1), flash_fault. Read/validate maxima and write/read back settings. Use 50000uA initial (or owner-approved100000uA), 100000us requested, no positive ordinary brightness, no trigger, no V4L2. One strobe=1 then wait suggested200ms and write strobe=0 to disarm/rearm, clear cached enabled flag and budget; suggested200ms off gap. Timer, not software sleep/off, is intended physical pulse cutoff. strobe readback is cached led->enabled, not physical-state readout. flash_fault may report timeout after natural expiry; distinguish real overcurrent/thermal/short/input voltage faults. Do not retry/repeat on failure. 1 pulse only after native PID1 gate, 2 after native gadget bound, 3 before ordinary restart, finite total6 pulses. Avoid delaying original parent restart; do not synchronously wait for blocked LED helper, no forced reset, no indefinite pattern. Userspace and exact release binding need separate owner acceptance. Prior USB shutdown unbounded and now LED SPMI operations may also block; owner accepted supervised physical-key recovery for the experiment, not guaranteed cutoff or reset. Do not rebind/remove the driver in experiment. No positive pulse before native selection/PID1 by design.
+Exact new vermagic 7.3.0-rc6-g026dc9430077 SMP preempt mod_unload aarch64, AArch64 ET_REL, dependencies none/libcomposite/u_serial,libcomposite. Require exactly these three flat regular single-link files. Never reuse old modules. Old fixture-disabled LED init707224/SHA25675d2882a255bb8a9a40aceb305ba354f99d4225cddcc2499c003245b9eb15063 is expressly prohibited, as is previous USB-only init.
 
-## Build and actual evidence so far
+Pending enabled binary is deliberately NOT pinned yet; new wrapper demands explicit owner-reviewed binding JSON, independent binding SHA, exact local private contract and strict qualification report, two distinct regular private repeat-build files identical to approved init size/hash. Reject stale/fixture/stock identities, old release/markers, W+X/executable stack, wrong LED/USB/module markers. Exact bound contract SHA256766a715a25d50046c0d7c34fa5f597bfc2e7e8699edfcef3465eb984237473ee must be recovered by normalizing ONLY the five identity macros (DESCRIPTOR_LAB_APPROVED 1->0, DESC_VID, DESC_PID, DESC_PRODUCT, DESC_MARKER). If Userspace5 changes any other contract bytes, or marker format cannot match, STOP for reviewed wrapper update; do not edit pins. Future source/review/observer commits and report digest are owner-attested inputs; wrapper checks their format and consistency, **does not authenticate the pending qualification or interpret an as-yet-unspecified report format**. The owner must verify Sol's acceptance, actual strict source/import/defined-symbol/guard/ELF/fixture checks and repeat output before authorizing the binding. A self-generated digest of arbitrary init is not qualification.
 
-Project branch razr/boot-led-indicator, [workflow e2a0ef45509c6fc32e039b1cd2f899fa88e3cbbe](https://github.com/Drzet/razr2022_nuc/blob/e2a0ef45509c6fc32e039b1cd2f899fa88e3cbbe/.github/workflows/boot-led-indicator.yml), [fixture source](https://github.com/Drzet/razr2022_nuc/blob/e2a0ef45509c6fc32e039b1cd2f899fa88e3cbbe/tests/boot-single/led_indicator.py). Reuses previous accepted build workflow 096d16c3c713c6c5df603610e8610e292fe3d3ec, old compiled template and config from pinned artifact16819558627. Scoped automatic [run49576265463](https://github.com/Drzet/razr2022_nuc/actions/runs/49576265463), job152655057087. Verified via Actions job API: syntax PASS; exact retained inputs/source-delta/no PI changes and source-extracted driver normal/ASan/UBSan fixture PASS; established N1 host transaction/sanitizer suite PASS; dependency install and config delta/whole-tree DT delta plus existing discard selector suite with actual new template PASS; focused ARM64 PI compile PASS. These steps enforce gates with pipefail; detailed counts/logs still unavailable until job finishes. Source-extracted fixture mocks regmap and thermal/module operations: channel0 only, current codes, class timeout alignment, timer-before-enable, disarm, positive ordinary brightness rejected before any writes; no hardware behavior claimed. DTS semantic comparison requires all original node properties unchanged except controller status and exactly one child with the bounded values. Original selector suite unchanged; only its expected template hash substituted in temporary second invocation after full-tree delta gate.
+Only original Test5 init size/body replaced, plus new root oneli-descriptor-modules (0700 uid/gid0) and three exact regular modules (0400, nlink1 uid/gid0). No added configfs or indicator sysfs mountpoint (consumer creates those); reserve oneli-descriptor-cfg, oneli-indicator-sys, oneli-descriptor-modules in generic/vendor archive paths and direct vendor aliases. No new writer/opener, script, executable, link, service, loader or persistence. Preserve all unchanged raw records, trailer, legacy LZ4, stock boot header except kernel/ramdisk sizes/signature size, exact kernel/embedded DTB, section padding; old stock vendor/dtbo remain unchanged. The exact stock partner digest and prior reachability review are required; this is not a universal runtime no-writer proof. Independent AOSP unpack, raw newc parser, libarchive member modes/content and manifest equality. Pack reads output back; separate verify reads saved file anew and checks everything. Fresh0700 output dir, private single-link files; detailed manifest local only, CLI sanitized.
 
-At handoff checkpoint **full Image/modules step in progress**, no artifacts yet (API empty). Expected release 7.3.0-rc6-g026dc9430077 [INFERRED from exact SHA and prior version scheme]; CI explicitly checks, not yet verified from output. Artifact name planned oneli-led-indicator-49576265463-1; final artifact ID, SHA, actual Image/DTB/config lengths and hashes, linked footprint, exact module identities and QEMU results are OPEN. Workflow runs complete Image/modules/modpost, retains release/Image, System.map, kernel.config, kernel.release, template DTB, Module.symvers, modules.tar.zst and SHA256SUMS. Checks built-in LED/PMIC/USB providers, newly matching libcomposite/u_serial/usb_f_acm ET_REL AArch64 exact release vermagic and dependency graph, per-file bytes/hashes, linked PI capacities/reason/site and conservative stack. QEMU is queued after successful artifact upload, uses exact new Image and existing 11-case discard harness: selected stops at PI return, fallback virt PID1/powerdown, no Oneli peripheral emulation. Do not substitute prior USB-only modules or image. Full build normally takes substantial time (previous accepted run ~26 minutes); no fabricated PASS or hashes. Sol can inspect this exact run, and only accept after successful full-build/ABI/QEMU gates plus actual archive/manifest/per-module identities. No second build queued. Prior selector runner/packager pin old release/image and cannot accept this candidate; new consumers/packaging require separately commissioned pins.
+## Owner-only exact commands
 
-Main and both isolated branches checked unchanged before this docs-only checkpoint. This is an honest in-progress build handoff, not completed candidate acceptance. No private inputs, enabled image assembly, physical action, merge or monitor changes.
+Bash; do not run any private compile/pack until Userspace5/Sol acceptance. No local Codex needed. Paths below are variables supplied by owner, not guessed. Existing local repo, Python3, git, zstd, readelf, liblz4.so.1, libarchive.so.13, reviewed AOSP unpacker from ntherning/mkbootimg7209a7164f1772db43f92928012c86a00f6202ff (unpack_bootimg.py SHA256a9d260978a63bd06a24b6347e7dee8a28ff96639793caea15dff6aa491316308). For compile: accepted AArch64 GCC/binutils/libc toolchain, specs SHA2566d49bdb2e2c3640a12374c76b8ea244d4ceb61b73cca84abd102cb9b7cc36ba8 unless Userspace5 explicitly requalifies a different toolchain. No runtime execution of the enabled consumer. Do not run the old fixture-disabled --inspect and mistake its digest for enabled qualification.
 
-## 15 December follow-up: first build succeeds; postlink false-negative corrected
+### A. Prepare public inputs now
 
-Sol assigned retry after run49576265463 failed. Independently read job152655057087 log: at 15:53:18.4155127Z release printed 7.3.0-rc6-g026dc9430077, modules_install/depmod and release hash self-check completed; 15:53:18.5069554Z PTN initcall present __initcall__kmod_phy_nxp_ptn3222__667_381_ptn3222_driver_init6, USB gate PASS; all three LED/PMIC modules.builtin entries printed. Last successful grep outputs qcom_flash_led_probe, qcom_flash_strobe_set, qcom_flash_led_brightness_set at 15:53:18.5187885..5231220Z; exit1 at 15:53:18.5268838Z. Exact ordered workflow shows next symbol demanded was led_set_flash_strobe, not an initcall. [Pinned include/linux/led-class-flash.h L144-150](https://github.com/Drzet/linux/blob/026dc9430077222e734a0edc551b72a85c892fc4/include/linux/led-class-flash.h#L144-L150), blob775a96217518936633541c7a5d394502dbf04f83, declares static inline dispatch through fled_cdev->ops->strobe_set; standalone linked symbol is not required. Source [flash_strobe_store](https://github.com/Drzet/linux/blob/026dc9430077222e734a0edc551b72a85c892fc4/drivers/leds/led-class-flash.c#L95-L117) calls it, class registration exported and driver calls devm_led_classdev_flash_register_ext. Driver uses module_platform_driver(qcom_flash_led_driver), module_driver expands to qcom_flash_led_driver_init and built-in module_init -> device_initcall level6; LED class leds_init uses subsys_initcall level4. First run proves built-in entries and driver function linkage, not actual LED initcall pointer yet: no retained artifact, System.map unavailable outside runner. No proof asserted for unobserved symbols.
+Set PROJECT_REPO (existing clone), PACK_TREE and BOUND_TREE (fresh local worktree paths), PRIVATE_BASE (existing owner-only directory), INPUTS (existing exact boot.img/vendor_boot.img/dtbo.img/mainline-diag10.img directory), STOCK_ZIP (original pinned stock archive), AOSP (pinned local unpacker directory), LED_ZIP and QEMU_ZIP (retained ZIPs). Fetch public sources/artifacts only if not already local; do not upload private files.
 
-Verifier-only project commit [6e5dbaa0827c5cbeefa7c59e3c8205626a76b0f3](https://github.com/Drzet/razr2022_nuc/commit/6e5dbaa0827c5cbeefa7c59e3c8205626a76b0f3), workflow blob eff66b21bb2a0b93e173176a0b46c0ca7e885acf. Requires actual sysfs handler/registration/driver/class init symbols in both maps, exactly one kmod initcall per expected level, actual Image PREL32 pointer decoding and target equality, level range, platform driver registration branch and sysfs indirect call disassembly, no installed LED modules. Retains original USB/linkage/ABI/selector/QEMU gates. Prints release manifest/sizes and retains failed text/System.map diagnostics separately, never as accepted producer. Kernel branch compared identical to 026dc9430077222e734a0edc551b72a85c892fc4, no source or config changes. Main identical. Original failed run had no producer artifacts so exactly one replacement full build necessary.
+```bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+: "${PROJECT_REPO:?}" "${PACK_TREE:?}" "${BOUND_TREE:?}" "${PRIVATE_BASE:?}" "${INPUTS:?}" "${STOCK_ZIP:?}" "${AOSP:?}"
+git -C "$PROJECT_REPO" fetch origin razr/boot-combined-packaging razr/userspace-indicator-milestones
+git -C "$PROJECT_REPO" worktree add --detach "$PACK_TREE" 14623c8347a0d25da19437882ceca1ac4ea54ac6
+git -C "$PROJECT_REPO" worktree add --detach "$BOUND_TREE" f1b7b8b6dabf8f0d4d21e80f15e29f3b7aa66126
+PRIVATE_RUN="$(mktemp -d "$PRIVATE_BASE/oneli-indicator-combined.XXXXXXXX")"
+chmod 700 "$PRIVATE_RUN"
+```
 
-[Replacement run49582395464](https://github.com/Drzet/razr2022_nuc/actions/runs/49582395464), job152677088898, head6e5dbaa0827c5cbeefa7c59e3c8205626a76b0f3. At this checkpoint setup/syntax PASS, checkout in progress. No artifacts yet; new initcall verification, exact module pins and QEMU still OPEN. Expected retained producer name oneli-led-indicator-49582395464-1; actual artifact ID/digest not yet available. Actual release established by first run, not inferred now: 7.3.0-rc6-g026dc9430077. Packaging HOLD until replacement job verification and evidence. No device, private assembly, monitor, merge or kernel edit. No further retry queued.
+If retained ZIPs already exist, set LED_ZIP and QEMU_ZIP to their exact local paths instead of downloading. Otherwise optional public-artifact retrieval (requires GitHub CLI/auth):
+
+```bash
+LED_ZIP="$PRIVATE_RUN/producer.zip"
+QEMU_ZIP="$PRIVATE_RUN/qemu.zip"
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903051178/zip > "$LED_ZIP"
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903041280/zip > "$QEMU_ZIP"
+```
+
+```bash
+printf '%s  %s\n' a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d "$LED_ZIP" | sha256sum -c -
+printf '%s  %s\n' a099128071668c4f3e05128b124cc082a6f60a2059a11921f8b2177d612d11fd "$QEMU_ZIP" | sha256sum -c -
+MODULE_DIR="$PRIVATE_RUN/modules"
+python3 -B "$BOUND_TREE/tests/userspace/indicator-audit.py" "$LED_ZIP" "$QEMU_ZIP" "$MODULE_DIR" "$PRIVATE_RUN/producer-audit.json"
+```
+
+Must print PASS exact83-member producer,11 release/15 log hashes, linked backing, DT, three modules and11 QEMU tuples. This extracts only three public module bytes and checks actual imports. No kernel build. Optional repeat synthetic packing: from PACK_TREE, PYTHONPATH=scripts python3 -B tests/test_indicator_combined_packaging.py "$AOSP".
+
+### B. Await and apply Userspace5 acceptance, owner compile only
+
+Userspace5 must provide exact accepted source commit, qualification handoff commit, observer commit, locally prepared private contract, approved VID/PID/product/marker, exact source checks and strict enabled build verifier. No value is invented here. Set QUALIFIED_TREE to that owner-local private source tree; set QUALIFIED_SOURCE_COMMIT, QUALIFICATION_HANDOFF_COMMIT and OBSERVER_COMMIT to actual approved 40-hex revisions. Do not start with stale/disabled contract. If Userspace5's approved procedure already produces two audited builds, use those distinct file paths as INIT1 and INIT2 and skip the raw compile below. Otherwise the exact prior release-bound compile recipe, conditional on Userspace5 confirming unchanged source entry and toolchain/flags, is:
+
+```bash
+: "${QUALIFIED_TREE:?}" "${QUALIFIED_SOURCE_COMMIT:?}" "${QUALIFICATION_HANDOFF_COMMIT:?}" "${OBSERVER_COMMIT:?}"
+test "$(git -C "$QUALIFIED_TREE" rev-parse HEAD)" = "$QUALIFIED_SOURCE_COMMIT"
+test "$(cat "$QUALIFIED_TREE/userspace/n1-indicator/kernel.release")" = 7.3.0-rc6-g026dc9430077
+test "$(aarch64-linux-gnu-gcc -dumpmachine)" = aarch64-linux-gnu
+aarch64-linux-gnu-gcc -dumpspecs | sha256sum
+for run in a b; do
+  d="$PRIVATE_RUN/build-$run"
+  mkdir -m 700 "$d"
+  python3 "$QUALIFIED_TREE/userspace/adapter-status/configure-release.py" "$QUALIFIED_TREE/userspace/n1-indicator/kernel.release" "$d"
+  printf '%s  %s\n' ff94374efd61fe9ff6bc2b62e3806ffb11fe3289154222433b75f88d62bbe43f "$d/expected-release.h" | sha256sum -c -
+  aarch64-linux-gnu-gcc -std=c11 -Os -Wall -Wextra -Werror -fno-ident -fno-pie -ffunction-sections -fdata-sections -fstack-protector-strong -I"$d" -c "$QUALIFIED_TREE/userspace/n1-indicator/init.c" -o "$d/consumer.o"
+  aarch64-linux-gnu-gcc -static -no-pie -Wl,--gc-sections,--build-id=none -o "$d/init" "$d/consumer.o"
+done
+INIT1="$PRIVATE_RUN/build-a/init"
+INIT2="$PRIVATE_RUN/build-b/init"
+cmp "$INIT1" "$INIT2"
+stat -c '%s %n' "$INIT1" "$INIT2"
+sha256sum "$INIT1" "$INIT2"
+```
+
+These commands compile only, not strict qualification; no execution. Before any pack, run Userspace5's actual accepted enabled verifier (exact command and report format pending, no guess) on these exact source/object/binary bytes; confirm two identical outputs, exact release, both backends, one/two milestone/fallback/parent gates, allowed+required imports, guard relocations, static AArch64 ET_EXEC, no dynamic/interpreter/NEEDED/W+X/executable stack, no prohibited shell/tty/exec/socket or stale/fixture markers, distinct release-matched observer and approved identity. Retain the exact qualification report. If the accepted verifier uses different outputs, use those audited outputs instead. Never replace accepted digest with an observed unexpected digest.
+
+### C. Local binding after review, no auto-authorization
+
+Set QUALIFIED_INIT_BYTES and QUALIFIED_INIT_SHA256 from the accepted strict repeat-build result (not guessed); PRIVATE_CONTRACT_SHA256 and QUALIFICATION_REPORT_SHA256 from reviewed actual private contract/report; QUALIFICATION_REPORT to actual report path; DESCRIPTOR_VID/PID (lowercase 0x plus four hex), DESCRIPTOR_PRODUCT and DESCRIPTOR_MARKER from Sol-approved private identity. The report can be text/JSON; exact bytes are hash-bound. Binding is owner's local approval record, not a substitute for the strict verifier. No fields can be omitted.
+
+```bash
+: "${QUALIFIED_INIT_BYTES:?}" "${QUALIFIED_INIT_SHA256:?}" "${PRIVATE_CONTRACT_SHA256:?}" "${QUALIFICATION_REPORT_SHA256:?}" "${QUALIFICATION_REPORT:?}" "${DESCRIPTOR_VID:?}" "${DESCRIPTOR_PID:?}" "${DESCRIPTOR_PRODUCT:?}" "${DESCRIPTOR_MARKER:?}"
+CONTRACT="$PRIVATE_RUN/contract.h"
+REPORT="$PRIVATE_RUN/qualification-report"
+install -m 600 "$QUALIFIED_TREE/userspace/n1-indicator/contract.h" "$CONTRACT"
+install -m 600 "$QUALIFICATION_REPORT" "$REPORT"
+chmod 600 "$INIT1" "$INIT2"
+cmp "$INIT1" "$INIT2"
+test "$(stat -c %s "$INIT1")" = "$QUALIFIED_INIT_BYTES"
+printf '%s  %s\n' "$QUALIFIED_INIT_SHA256" "$INIT1" | sha256sum -c -
+printf '%s  %s\n' "$QUALIFIED_INIT_SHA256" "$INIT2" | sha256sum -c -
+printf '%s  %s\n' "$PRIVATE_CONTRACT_SHA256" "$CONTRACT" | sha256sum -c -
+printf '%s  %s\n' "$QUALIFICATION_REPORT_SHA256" "$REPORT" | sha256sum -c -
+BINDING="$PRIVATE_RUN/owner-binding.json"
+export BINDING QUALIFIED_SOURCE_COMMIT QUALIFICATION_HANDOFF_COMMIT OBSERVER_COMMIT QUALIFIED_INIT_BYTES QUALIFIED_INIT_SHA256 PRIVATE_CONTRACT_SHA256 QUALIFICATION_REPORT_SHA256 DESCRIPTOR_VID DESCRIPTOR_PID DESCRIPTOR_PRODUCT DESCRIPTOR_MARKER
+python3 - <<'PY'
+import os,json
+from pathlib import Path
+e=os.environ
+q=dict(schema="oneli-indicator-owner-binding-v1",
+       release="7.3.0-rc6-g026dc9430077",
+       kernel="026dc9430077222e734a0edc551b72a85c892fc4",
+       producer_sha256="a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d",
+       bound_handoff="5c593dfaf177064a3f1cf0504336795e213e759b",
+       qualified_source_commit=e["QUALIFIED_SOURCE_COMMIT"],
+       qualification_handoff_commit=e["QUALIFICATION_HANDOFF_COMMIT"],
+       observer_commit=e["OBSERVER_COMMIT"],
+       contract_sha256=e["PRIVATE_CONTRACT_SHA256"],
+       qualification_report_sha256=e["QUALIFICATION_REPORT_SHA256"],
+       init_bytes=int(e["QUALIFIED_INIT_BYTES"]),init_sha256=e["QUALIFIED_INIT_SHA256"],
+       descriptor_vid=e["DESCRIPTOR_VID"],descriptor_pid=e["DESCRIPTOR_PID"],
+       descriptor_product=e["DESCRIPTOR_PRODUCT"],descriptor_marker=e["DESCRIPTOR_MARKER"])
+with Path(e["BINDING"]).open("x") as f:
+    json.dump(q,f,sort_keys=True,indent=2);f.write("\n")
+PY
+```
+
+Review owner-binding.json privately against Sol/Userspace5 accepted evidence. Only after confirming exact approval record its SHA256, independently retained as BINDING_SHA256. Do not merely derive an approval from unqualified files.
+
+```bash
+BINDING_SHA256="$(sha256sum "$BINDING" | cut -d' ' -f1)"
+```
+
+### D. Pack, then separate saved-file verification
+
+From tested clean PACK_TREE (do not modify any source or old output):
+
+```bash
+cd "$PACK_TREE"
+test "$(git rev-parse HEAD)" = 14623c8347a0d25da19437882ceca1ac4ea54ac6
+git diff --quiet
+git diff --cached --quiet
+OUT="$PRIVATE_RUN/oneli-chosen-indicator-combined"
+python3 -B scripts/package_oneli_indicator_combined.py pack --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$LED_ZIP" --init "$INIT1" --init-repeat "$INIT2" --modules "$MODULE_DIR" --aosp "$AOSP" --out "$OUT" --binding "$BINDING" --binding-sha256 "$BINDING_SHA256" --contract "$CONTRACT" --qualification-report "$REPORT" | tee "$PRIVATE_RUN/pack.json"
+python3 -B scripts/package_oneli_indicator_combined.py verify --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$LED_ZIP" --init "$INIT1" --init-repeat "$INIT2" --modules "$MODULE_DIR" --aosp "$AOSP" --out "$OUT" --binding "$BINDING" --binding-sha256 "$BINDING_SHA256" --contract "$CONTRACT" --qualification-report "$REPORT" | tee "$PRIVATE_RUN/verify.json"
+cmp "$PRIVATE_RUN/pack.json" "$PRIVATE_RUN/verify.json"
+stat -c '%s %n' "$OUT/oneli-v4.PRIVATE.UNSIGNED.img"
+sha256sum "$OUT/oneli-v4.PRIVATE.UNSIGNED.img"
+```
+
+Both must exit0, status PASS, same output bytes/SHA256/sections, release7.3.0-rc6-g026dc9430077, producer16903051178, independent_unpack/independent_record_validation/independent_libarchive all pass, unchanged_non_init_records20, added_records4, private_unsigned/private_in_house_only true, runtime_validated false. Independently compare actual final stat/hash to both reports. Detailed manifest includes approved binding and exact partner/module/producer pins. Image length/hash are intentionally unknown until actual local qualified assembly. If any gate fails, HOLD and keep diagnostic evidence local; never relax checks, overwrite old image or use partially written output. Fresh private directory for any authorized rerun. Sol accepts sanitized result only; private source/contract/binaries/image/bootargs/manifest not published.
+
+## Scope / remaining gates
+
+No private enabled output or actual private composition accessed or produced in this chat; no local Codex, remote/local machine access, other chat dispatch, monitor changes, kernel build, USB/handset, flash or merge. Public producer and synthetic packaging tooling ready. Strict pending Userspace5 enabled identity, actual owner local compile/report and independent saved-image verification still required. New image is a RAM-only candidate, not proof of physical boot or authorization for a handset test. Prior USB-only image and packager preserved. STOP.
