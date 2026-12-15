@@ -1,0 +1,15 @@
+{
+  "base_handoff": "0e4513f4e180c2b28913d2f0bdc1350110bbfcbd",
+  "base_source": "25719f5ed5a4299f24e22ede512649ed2cb8aa76",
+  "entry": "profile",
+  "init_bytes": 701888,
+  "init_sha256": "798829346005df6f7dbc57ca343ea4c66f7257e260cbe6b250f81b8166a76e6c",
+  "kernel": "026dc9430077222e734a0edc551b72a85c892fc4",
+  "producer": 16903051178,
+  "producer_sha256": "a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d",
+  "qualification_handoff": "6ad6859fd3ac3bea573f804858eb1d1e5183148b",
+  "qualification_report_sha256": "7276e023369cb0f5a3957cbc4190ae830a82a1da7b735e74db14ee8a1e26c10d",
+  "release": "7.3.0-rc6-g026dc9430077",
+  "schema": "oneli-led-status-timing-binding-v1",
+  "source_commit": "c83b2aba2a91f892be52a64864c8e89d04a08dcb"
+}
