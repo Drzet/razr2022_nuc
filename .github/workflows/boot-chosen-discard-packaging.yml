@@ -3,8 +3,8 @@ on:
   push:
     branches: [razr/boot-chosen-evidence]
     paths:
-      - 'scripts/package_oneli_chosen_site.py'
-      - 'tests/test_chosen_site_packaging.py'
+      - 'scripts/package_oneli_chosen_discard.py'
+      - 'tests/test_chosen_discard_packaging.py'
       - '.github/workflows/boot-chosen-discard-packaging.yml'
 permissions:
   contents: read
