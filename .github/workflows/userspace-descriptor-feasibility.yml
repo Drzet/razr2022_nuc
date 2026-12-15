@@ -1,0 +1,79 @@
+name: Userspace descriptor-only feasibility offline
+on:
+  push:
+    branches: [razr/userspace-descriptor-feasibility]
+    paths:
+      - 'userspace/n1-descriptor/**'
+      - 'tests/userspace/descriptor-*'
+      - '.github/workflows/userspace-descriptor-feasibility.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: descriptor-feasibility-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exact retained module bytes and host fixture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > evidence/tested-sha.txt
+          cc --version > evidence/host-cc.txt
+          python3 --version > evidence/python.txt
+          python3 -m py_compile tests/userspace/descriptor-*.py
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49448326876 > "$RUNNER_TEMP/producer.json"
+          jq -e '.head_sha=="096d16c3c713c6c5df603610e8610e292fe3d3ec" and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/producer.json"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16839196024/zip > "$RUNNER_TEMP/producer.zip"
+          python3 tests/userspace/descriptor-audit.py "$RUNNER_TEMP/producer.zip" "$RUNNER_TEMP/descriptor-module-bytes" evidence/module-pins.json | tee evidence/module-audit.log
+          rm "$RUNNER_TEMP/producer.zip"
+          export DESCRIPTOR_TEST_MODULES="$RUNNER_TEMP/descriptor-module-bytes"
+          python3 tests/userspace/descriptor-observer.py | tee evidence/observer.log
+          sha256sum userspace/n1-descriptor/* tests/userspace/descriptor-* .github/workflows/userspace-descriptor-feasibility.yml > evidence/source-sha256.txt
+          python3 tests/userspace/descriptor-run.py fixture --evidence evidence 2>&1 | tee evidence/host.log
+          python3 tests/userspace/descriptor-run.py fixture --sanitizer --evidence evidence 2>&1 | tee evidence/sanitizer.log
+          cmp evidence/host.log evidence/sanitizer.log
+          python3 - <<'PY'
+          from pathlib import Path
+          lines=Path("evidence/host.log").read_text().splitlines()
+          cases=[s for s in lines if s.startswith("PASS ")]
+          assert len(cases)==len(set(cases)) and len(cases)>=260
+          assert lines[-1]==f"DESCRIPTOR_FIXTURE_PASS cases={len(cases)}"
+          PY
+      - name: Install pinned userspace cross tools
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update 2>&1 | tee evidence/apt-update.log
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20 2>&1 | tee evidence/apt-install.log
+          dpkg-query -W gcc-aarch64-linux-gnu gcc-13-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu libgcc-13-dev-arm64-cross libc6-arm64-cross linux-libc-dev-arm64-cross qemu-user > evidence/toolchain-packages.txt
+          qemu-aarch64 --version > evidence/qemu-user-version.txt
+      - name: Wrapped ARM64 fixture and static standalone inspection only
+        run: |
+          set -euo pipefail
+          export DESCRIPTOR_TEST_MODULES="$RUNNER_TEMP/descriptor-module-bytes"
+          python3 tests/userspace/descriptor-run.py fixture --cc aarch64-linux-gnu-gcc --static --runner qemu-aarch64 --evidence evidence 2>&1 | tee evidence/arm64.log
+          cmp evidence/host.log evidence/arm64.log
+          python3 tests/userspace/descriptor-run.py inspect --cc aarch64-linux-gnu-gcc --evidence evidence 2>&1 | tee evidence/standalone.log
+      - name: Remove disposable module byte inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/descriptor-module-bytes" "$RUNNER_TEMP/producer.zip"
+      - name: Preserve text evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: descriptor-feasibility-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.json
+          if-no-files-found: error
+          retention-days: 90
