@@ -9,6 +9,7 @@ explicit --observe and reviewed private preflight required for physical use.
 """
 import argparse
 import ctypes
+import errno
 from dataclasses import dataclass
 import json
 import os
@@ -19,6 +20,7 @@ import select
 import socket
 import stat
 import struct
+import sys
 import time
 
 PROFILE = "N1_INDICATOR_DESCRIPTOR_PRIVATE_1209_0001_026DC943_V1"
@@ -56,6 +58,26 @@ def matches(d):
 
 class Stop(Exception):
     """Only fixed public reason codes may be emitted."""
+class HostFailure(Stop):
+    """Sanitized failure. Never retain exception text, paths or raw packets."""
+    def __init__(self,operation,error,reason="host_read_or_event_failure"):
+        super().__init__(reason)
+        self.operation=operation
+        self.category=("os_error" if isinstance(error,OSError) else
+                       "unicode_error" if isinstance(error,UnicodeError) else
+                       "value_error" if isinstance(error,ValueError) else "runtime_error")
+        number=getattr(error,"errno",None) if isinstance(error,OSError) else None
+        self.number=number if type(number) is int and 0<number<=4095 else None
+    def details(self,phase,action=None):
+        return {"phase":phase,"operation":self.operation,"category":self.category,
+                "errno":self.number,"errno_name":errno.errorcode.get(self.number),
+                "usb_action":action}
+def host_call(operation,fn,*args,**kwargs):
+    try:return fn(*args,**kwargs)
+    except (OSError,ValueError) as e:raise HostFailure(operation,e) from None
+def resolve_path(operation,p):
+    try:return host_call(operation,p.resolve,strict=True)
+    except RuntimeError as e:raise HostFailure(operation,e) from None
 def need(ok, reason):
     if not ok: raise Stop(reason)
 HEX = re.compile(r"[0-9a-f]{64}\Z")
@@ -167,6 +189,7 @@ class Trial:
         self.seq=seq;self.clock=clock;self.start=clock();self.departure=None
         self.exp=None;self.positive=False;self.disconnected=False
         self.stock_candidate=False;self.stopped=False;self.reason="running"
+        self.host_failure=None;self.cleanup_failure=None
     def end(self,reason,invalidate=False):
         if invalidate:self.positive=False
         if invalidate:self.stock_candidate=False
@@ -224,33 +247,45 @@ class Trial:
             return
         raise Stop("unexpected_usb_action")
     def outcome(self):
-        return {"profile":PROFILE,"release":RELEASE,"native_positive":self.positive,
+        result={"profile":PROFILE,"release":RELEASE,"native_positive":self.positive,
                 "stock_usb_candidate":self.stock_candidate,"stock_verified":False,
                 "timing":"INCONCLUSIVE","reason":self.reason,
                 "manual_or_abort":self.reason=="operator_abort",
                 "departure_observed":self.departure is not None,
                 "private_use_warning":WARNING}
+        if self.host_failure is not None:result["host_failure"]=self.host_failure
+        if self.cleanup_failure is not None:result["cleanup_failure"]=self.cleanup_failure
+        return result
+
+def check_host_abi():
+    need(platform.system()=="Linux" and platform.machine() in ("x86_64","aarch64")
+         and ctypes.sizeof(Control)==24,"unsupported_host_abi")
 
 class Linux:
     """Explicit live backend. Never constructed by the offline tests."""
     def __init__(self):
-        need(platform.system()=="Linux" and platform.machine() in ("x86_64","aarch64")
-             and ctypes.sizeof(Control)==24,"unsupported_host_abi")
-        self.sock=socket.socket(socket.AF_NETLINK,socket.SOCK_DGRAM,15)
+        check_host_abi()
+        self.sock=host_call("netlink_socket",socket.socket,socket.AF_NETLINK,socket.SOCK_DGRAM,15)
         try:
-            self.sock.setsockopt(socket.SOL_SOCKET,socket.SO_PASSCRED,1)
-            self.sock.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,4*1024*1024)
-            self.sock.bind((0,1));self.sock.setblocking(False)
+            host_call("netlink_passcred",self.sock.setsockopt,socket.SOL_SOCKET,socket.SO_PASSCRED,1)
+            host_call("netlink_rcvbuf",self.sock.setsockopt,socket.SOL_SOCKET,socket.SO_RCVBUF,4*1024*1024)
+            host_call("netlink_bind",self.sock.bind,(0,1))
+            host_call("netlink_nonblocking",self.sock.setblocking,False)
         except BaseException:
-            self.sock.close();raise
-    def close(self):self.sock.close()
+            try:self.sock.close()
+            except OSError:pass # preserve primary setup failure
+            raise
+    def close(self):host_call("netlink_close",self.sock.close)
     @staticmethod
-    def seq():return int(Path("/sys/kernel/uevent_seqnum").read_text().strip())
+    def seq():
+        value=host_call("uevent_seqnum_read",Path("/sys/kernel/uevent_seqnum").read_text)
+        return host_call("uevent_seqnum_parse",int,value.strip())
     @staticmethod
     def device(path):
         p=Path(path)
-        need(p.resolve(strict=True)==p and str(p).startswith("/sys/devices/"),"sysfs_path")
-        def attr(k):return (p/k).read_text(encoding="ascii").strip()
+        need(resolve_path("sysfs_device_resolve",p)==p and str(p).startswith("/sys/devices/"),"sysfs_path")
+        def attr(k):
+            return host_call("sysfs_read_"+k,(p/k).read_text,encoding="ascii").strip()
         chain=attr("devpath")
         # Root hubs inventory too, but not a candidate physical downstream port.
         root=p
@@ -259,12 +294,14 @@ class Linux:
         need(chain=="0" or CHAIN.fullmatch(chain),"sysfs_port")
         ident=attr("idVendor")+":"+attr("idProduct")
         need(ID.fullmatch(ident),"sysfs_identity")
-        bus,address=int(attr("busnum")),int(attr("devnum"))
+        bus=host_call("sysfs_parse_busnum",int,attr("busnum"))
+        address=host_call("sysfs_parse_devnum",int,attr("devnum"))
         speed_text=attr("speed")
         need(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?",speed_text),"sysfs_speed")
-        speed=float(speed_text)
+        speed=host_call("sysfs_parse_speed",float,speed_text)
         need(1<=bus<=999 and 1<=address<=127,"sysfs_address")
-        return Device(str(p),str(root.parent),str(root),chain,ident,bus,address,p.stat().st_ino,speed)
+        inode=host_call("sysfs_device_stat",p.stat).st_ino
+        return Device(str(p),str(root.parent),str(root),chain,ident,bus,address,inode,speed)
     @staticmethod
     def isolation():
         # Presence alone is a stop, even if the driver is not currently
@@ -273,24 +310,26 @@ class Linux:
                   "/sys/bus/usb/drivers/usbserial_generic","/sys/module/usbserial"):
             try:os.lstat(p)
             except FileNotFoundError:continue
+            except (OSError,ValueError) as e:raise HostFailure("serial_driver_lstat",e) from None
             raise Stop("serial_driver_present")
     def inventory(self):
         self.isolation()
         before=self.seq();out={}
-        for link in Path("/sys/bus/usb/devices").iterdir():
+        for link in host_call("inventory_list",lambda:list(Path("/sys/bus/usb/devices").iterdir())):
             # Kernel USB device names, never interface names; unknown entry
             # is an incomplete inventory, not a reason to silently skip it.
             if re.fullmatch(r"[0-9]+-[0-9]+(?:\.[0-9]+)*:[0-9]+\.[0-9]+",link.name):
                 continue
             need(re.fullmatch(r"usb[1-9][0-9]*|[0-9]+-[0-9]+(?:\.[0-9]+)*",link.name),
                  "inventory_unknown_entry")
-            path=str(link.resolve(strict=True));d=self.device(path)
+            path=str(resolve_path("inventory_link_resolve",link));d=self.device(path)
             need(path not in out,"inventory_duplicate");out[path]=d
         for d in shared(out):
-            for entry in Path(d.path).iterdir():
+            for entry in host_call("interface_list",lambda:list(Path(d.path).iterdir())):
                 if re.fullmatch(re.escape(Path(d.path).name)+r":[0-9]+\.[0-9]+",entry.name):
                     try:os.lstat(entry/"driver")
                     except FileNotFoundError:continue
+                    except (OSError,ValueError) as e:raise HostFailure("interface_driver_lstat",e) from None
                     raise Stop("experiment_interface_claimed")
         self.isolation()
         need(before==self.seq(),"inventory_race")
@@ -300,6 +339,7 @@ class Linux:
         try:
             raw,anc,flags,addr=self.sock.recvmsg(65536,socket.CMSG_SPACE(12))
         except BlockingIOError:return None
+        except (OSError,ValueError) as e:raise HostFailure("netlink_receive",e) from None
         need(not flags & (socket.MSG_TRUNC|socket.MSG_CTRUNC),"event_truncated")
         credentials=[struct.unpack("3i",data) for level,typ,data in anc
             if level==socket.SOL_SOCKET and typ==socket.SCM_CREDENTIALS and len(data)==12]
@@ -312,13 +352,13 @@ class Linux:
         # Pin the actual enumeration with open fd + inode, and check the
         # complete inventory/sequence again afterwards. No stock usbfs open.
         path="/dev/bus/usb/%03d/%03d"%(d.bus,d.address)
-        fd=os.open(path,os.O_RDWR|os.O_CLOEXEC|os.O_NOFOLLOW|os.O_NONBLOCK)
+        fd=host_call("usbfs_open",os.open,path,os.O_RDWR|os.O_CLOEXEC|os.O_NOFOLLOW|os.O_NONBLOCK)
         try:
-            st=os.fstat(fd)
+            st=host_call("usbfs_fstat",os.fstat,fd)
             need(stat.S_ISCHR(st.st_mode) and os.major(st.st_rdev)==189 and
                  os.minor(st.st_rdev)==(d.bus-1)*128+d.address-1,"usbfs_node")
             need(self.device(d.path)==d and self.seq()==before,"descriptor_race")
-            libc=ctypes.CDLL(None,use_errno=True)
+            libc=host_call("usbfs_libc",ctypes.CDLL,None,use_errno=True)
             ioctl=libc.ioctl;ioctl.argtypes=(ctypes.c_int,ctypes.c_ulong,ctypes.POINTER(Control))
             ioctl.restype=ctypes.c_int
             request=(3<<30)|(ctypes.sizeof(Control)<<16)|(ord("U")<<8)
@@ -332,7 +372,8 @@ class Linux:
                 data=(ctypes.c_ubyte*255)()
                 ctrl=Control(0x80,6,(typ<<8)|index,lang,255,min(remaining,500),
                              ctypes.cast(data,ctypes.c_void_p))
-                n=ioctl(fd,request,ctypes.byref(ctrl))
+                n=host_call("usbfs_control",ioctl,fd,request,ctypes.byref(ctrl))
+                if n<0:raise HostFailure("usbfs_control",OSError(ctypes.get_errno(),"transfer"),"descriptor_transfer")
                 need(0<n<=255,"descriptor_transfer")
                 need(self.seq()==before,"descriptor_race")
                 return bytes(data[:n])
@@ -341,30 +382,37 @@ class Linux:
             after,check=self.inventory()
             need(after==before and check==snapshot,"descriptor_race")
             return result
-        finally:os.close(fd)
+        finally:
+            pending=sys.exc_info()[0] is not None
+            try:host_call("usbfs_close",os.close,fd)
+            except HostFailure:
+                if not pending:raise
 
 def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
     # Subscribe before inventory, reconcile all subsequent kernel sequence
     # numbers. Any gap/overflow, race or unidentified event invalidates evidence.
     p=preflight(p)
-    backend=backend_factory();trial=None;seen_new=False;last_old=0
+    backend=host_call("backend_open",backend_factory);trial=None;seen_new=False;last_old=0
+    phase="baseline";action=None
     if wait is None:wait=lambda:bool(select.select([backend.sock],[],[],0.1)[0])
     try:
-        seq,devs=backend.inventory()
+        seq,devs=host_call("inventory",backend.inventory)
         trial=Trial(p,devs,seq,clock)
         print(json.dumps({"ready":True,"profile":PROFILE,"release":RELEASE,
-                          "warning":WARNING}),flush=True)
+                          "warning":WARNING,"launch_cue":"WATCH HANDSET NOW; coordinator may dispatch only the reviewed single trial"}),flush=True)
         # Coordinator alone dispatches after ready. No device command here.
         while not trial.timeout():
-            if not wait():
+            phase="waiting";action=None
+            if not host_call("event_wait",wait):
                 # A dropped final event is caught even without a next event.
-                if backend.seq()!=trial.seq:
+                if host_call("uevent_seqnum",backend.seq)!=trial.seq:
                     # Allow a single pending packet race; next iteration
                     # must see it, otherwise abort, never infer from silence.
-                    if not wait():
+                    if not host_call("event_wait",wait):
                         raise Stop("event_sequence_gap_or_duplicate")
                 continue
-            event=backend.receive()
+            phase="event_receive"
+            event=host_call("event_receive",backend.receive)
             if event is None:continue
             if trial.timeout():break
             a,path,sub,typ,n,address=event
@@ -372,18 +420,23 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
                 need(not seen_new and n>last_old,"stale_event")
                 last_old=n;continue # pre-snapshot queue only, covered by inventory
             seen_new=True
+            phase="event_device"
+            if sub=="usb" and typ=="usb_device":
+                action=a if a in ("add","remove","bind","unbind","change") else "other"
             device=None
             if sub=="usb" and typ=="usb_device" and a in ("add","bind","unbind","change"):
-                device=backend.device("/sys"+path)
+                device=host_call("device",backend.device,"/sys"+path)
                 need(address==(device.bus,device.address,device.ident),"event_generation_mismatch")
             before_state=(trial.departure is not None,trial.positive,trial.disconnected,trial.stock_candidate)
-            trial.event(event,device,lambda d:backend.descriptors(d,
+            phase="event_process"
+            trial.event(event,device,lambda d:host_call("descriptors",backend.descriptors,d,
                 trial.departure+p["observe_seconds"],dict(trial.devs)))
             # On every processed USB-device event reconcile full inventory.
             # If later events raced the snapshot, stop rather than assign
             # a historical event to a newer device. No retry or rescan.
             if sub=="usb" and typ=="usb_device":
-                q,actual=backend.inventory()
+                phase="event_inventory"
+                q,actual=host_call("inventory",backend.inventory)
                 need(actual==trial.devs,"event_inventory_mismatch")
                 # Newer unrelated kernel events may be queued; they still
                 # must arrive contiguously. USB generation changes fail above.
@@ -398,13 +451,16 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
         # can still be queued. Drain only already pending events, with no
         # extra observation window and no descriptor reads. Any new USB
         # device generation invalidates the result.
+        phase="final_inventory";action=None
         if trial.stock_candidate:
             until=min(clock()+0.5,trial.departure+p["observe_seconds"])
             while clock()<until:
-                q,actual=backend.inventory()
+                phase="final_inventory"
+                q,actual=host_call("inventory",backend.inventory)
                 need(actual==trial.devs and q>=trial.seq,"final_event_ambiguity")
                 if q==trial.seq:break
-                event=backend.receive()
+                phase="final_event_receive"
+                event=host_call("event_receive",backend.receive)
                 if event is None:raise Stop("final_event_ambiguity")
                 a,path,sub,typ,n,address=event
                 need(n==trial.seq+1,"final_event_ambiguity")
@@ -415,22 +471,39 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
                     need(a in ("bind","unbind","change") and d is not None and
                          address==(d.bus,d.address,d.ident),"final_event_ambiguity")
                 trial.seq=n
-        q,actual=backend.inventory()
+        phase="final_inventory"
+        q,actual=host_call("inventory",backend.inventory)
         need(actual==trial.devs and q==trial.seq,"final_event_ambiguity")
     except KeyboardInterrupt:
         if trial is None:raise Stop("operator_abort") from None
         # Preserve a previously matched descriptor only if no unseen
         # kernel event/inventory change exists at the abort boundary.
         try:
-            q,actual=backend.inventory()
+            q,actual=host_call("inventory",backend.inventory)
             clean=q==trial.seq and actual==trial.devs
-        except (OSError,ValueError,Stop):clean=False
+        except (OSError,ValueError,Stop) as e:
+            clean=False
+            if isinstance(e,HostFailure):trial.host_failure=e.details("abort_inventory")
         trial.end("operator_abort",invalidate=not clean)
     except (OSError,ValueError,Stop) as e:
-        reason=str(e) if isinstance(e,Stop) else "host_read_or_event_failure"
-        if trial is None:raise Stop(reason) from None
-        trial.end(reason,invalidate=True)
-    finally:backend.close()
+        if not isinstance(e,Stop):e=HostFailure("observer_loop",e)
+        if trial is None:
+            if isinstance(e,HostFailure):e.phase=phase
+            raise e from None
+        if isinstance(e,HostFailure):trial.host_failure=e.details(phase,action)
+        trial.end(str(e),invalidate=True)
+    finally:
+        pending=sys.exc_info()[0] is not None
+        try:host_call("backend_close",backend.close)
+        except HostFailure as e:
+            if not pending:
+                if trial is None:raise
+                if trial.host_failure is None and trial.reason=="stock_usb_candidate":
+                    trial.host_failure=e.details("cleanup")
+                    trial.end(str(e),invalidate=True)
+                else:
+                    trial.cleanup_failure=e.details("cleanup")
+                    trial.end(trial.reason,invalidate=True)
     return trial.outcome()
 
 def unique_object(pairs):
@@ -439,21 +512,43 @@ def unique_object(pairs):
         need(k not in out,"preflight_duplicate_key");out[k]=v
     return out
 
+def load_preflight(path):
+    raw=host_call("preflight_read",path.read_text)
+    return preflight(host_call("preflight_json",json.loads,raw,object_pairs_hook=unique_object))
+def operator_ready():
+    print("Position yourself to watch the handset LED. Type READY only when watching and able to signal the coordinator. Do not dispatch until the observer prints ready:true and the launch cue.",file=sys.stderr,flush=True)
+    reply=host_call("operator_ack_read",sys.stdin.readline)
+    need(reply.rstrip("\r\n")=="READY","operator_not_ready")
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--observe",action="store_true")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--observe",action="store_true")
+    mode.add_argument("--check-offline",action="store_true",
+                      help="check host ABI and optional preflight syntax, no USB or netlink access")
     parser.add_argument("--preflight",type=Path)
     args=parser.parse_args()
-    if not args.observe or args.preflight is None:parser.error("explicit --observe and private --preflight required")
+    if not args.check_offline and (not args.observe or args.preflight is None):
+        parser.error("explicit --observe and private --preflight required, or --check-offline")
+    phase="offline_check" if args.check_offline else "preflight"
     try:
-        # No USB access until explicit preflight validates. File is private
-        # owner/coordinator attestation, not proof of physical preparation.
-        p=preflight(json.loads(args.preflight.read_text(),object_pairs_hook=unique_object))
+        p=load_preflight(args.preflight) if args.preflight is not None else None
+        if args.check_offline:
+            check_host_abi()
+            print(json.dumps({"offline_check":"PASS","ready":False,"profile":PROFILE,"release":RELEASE,
+                              "preflight_schema_checked":p is not None,"live_usb_checked":False,
+                              "netlink_checked":False,"operator_acknowledged":False},sort_keys=True),flush=True)
+            return 0
+        phase="operator_ack"
+        operator_ready()
+        phase="backend_open"
         result=observe(p)
     except (OSError,ValueError,Stop,KeyboardInterrupt) as e:
+        if isinstance(e,(OSError,ValueError)):e=HostFailure("cli",e)
         result={"profile":PROFILE,"release":RELEASE,"native_positive":False,
-                "stock_verified":False,"timing":"INCONCLUSIVE",
-                "reason":str(e) if isinstance(e,Stop) else "preflight_or_host_failure"}
+                "stock_usb_candidate":False,"stock_verified":False,"departure_observed":False,
+                "timing":"INCONCLUSIVE",
+                "reason":str(e) if isinstance(e,Stop) else "operator_abort"}
+        if isinstance(e,HostFailure):result["host_failure"]=e.details(getattr(e,"phase",phase))
     print(json.dumps(result,sort_keys=True),flush=True)
     return 0 if result.get("native_positive") and result.get("stock_usb_candidate") else 1
 if __name__=="__main__":raise SystemExit(main())
