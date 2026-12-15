@@ -82,7 +82,7 @@ def inspect(a):
     ns={"__file__":str(path),"__name__":"descriptor_inspect"}
     exec(compile(src,str(path),"exec"),ns)
     # Explicit new backend-only imports, no exec, socket, ioctl or network.
-    extra=set("mkdir rmdir symlink unlink umount2 realpath snprintf syscall strncmp".split())
+    extra=set("mkdir rmdir symlink unlink umount2 realpath snprintf syscall strncmp __realpath_chk __snprintf_chk".split())
     ns["ALLOWED"]|=extra
     first=ns["build"](a,0,a.evidence);second=ns["build"](a,0,None)
     assert first==second
