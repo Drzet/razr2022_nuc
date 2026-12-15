@@ -34,13 +34,13 @@ static void indicator_tests(void)
     indicator_prepare(SELECTED,SELECTED,1000,42000);
     tick=16000;indicator_start(1000);assert(!indicator_fork_calls);
     pass("bound-real-late-start-omit");
-    tree(true);release="7.3.0-rc6-g781ee925acae";
+    tree(true);release="7.3.0-rc6-g026dc9430077";
     enum result oldid=handset_identity();assert(oldid==OTHER_RELEASE);
     clear_tree();fresh();handset_identity_result=oldid;
     trace("indicator-old-release-rejected",2,0,0,0);
     assert(!led.admitted&&!led.calls);
     static const unsigned qemu[][4]={{4,1,0,0},{9,1,3,0},{9,1,4,0},{6,1,0,3},
-        {6,1,0,2},{6,1,0,7},{5,1,0,0},{6,1,0,1},{6,1,0,2},{1,1,0,0},{1,1,0,0}};
+        {6,1,0,2},{6,1,0,7},{5,1,0,0},{6,1,0,1},{6,1,0,2},{1,1,0,0},{1,1,0,0},{1,1,0,0},{6,1,0,11}};
     for(unsigned j=0;j<sizeof(qemu)/sizeof(qemu[0]);j++){
         bool native=qemu[j][0]==1;
         tree(native);triple(qemu[j][0],qemu[j][1],qemu[j][2],qemu[j][3]);
