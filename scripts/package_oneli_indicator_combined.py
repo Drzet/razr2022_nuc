@@ -439,8 +439,9 @@ def process(command,inputs,archive,producer_path,init_path,repeat_path,module_di
     check_out(out,command)
     require(v.sha(Path(base.__file__).read_bytes())==BASE_SHA,"accepted wrapper identity")
     n.check_private(inputs,archive)
-    require(hashlib.sha1(("blob %d\0"%len(Path(previous.__file__).read_bytes())).encode()+
-            Path(previous.__file__).read_bytes()).hexdigest()==PREVIOUS_BLOB,"previous wrapper identity")
+    prior_source=Path(previous.__file__).read_bytes()
+    require(hashlib.sha1(("blob %d\0"%len(prior_source)).encode()+prior_source).hexdigest()==PREVIOUS_BLOB,
+            "previous wrapper identity")
     q=validate_binding(read_private(binding,64<<10),binding_sha,read_private(contract,1<<20),
                        read_private(qualification_report,16<<20))
     init=read_private(init_path,16<<20)
@@ -487,7 +488,7 @@ def process(command,inputs,archive,producer_path,init_path,repeat_path,module_di
                   independent_unpack="pass",**checks,
                   wrapper_sha256=v.sha(Path(__file__).read_bytes()))
     if command=="pack":
-        previous=os.umask(0o077)
+        old_umask=os.umask(0o077)
         try:
             out.mkdir(mode=0o700,exist_ok=False)
             with (out/v.OUTPUT).open("xb") as f:
@@ -495,7 +496,7 @@ def process(command,inputs,archive,producer_path,init_path,repeat_path,module_di
             with (out/"manifest.json").open("x") as f:
                 f.write(json.dumps(manifest,sort_keys=True,indent=2)+"\n")
         finally:
-            os.umask(previous)
+            os.umask(old_umask)
         check_out(out,"verify")
         saved_report,saved_checks=verify_saved(v.read(out/v.OUTPUT),stock,kernel,template,
                                              raw,init,modules,aosp)
