@@ -1,0 +1,19 @@
+diff --git a/userspace/n1-indicator/contract.h b/userspace/n1-indicator/contract.h
+--- a/userspace/n1-indicator/contract.h
++++ b/userspace/n1-indicator/contract.h
+@@ -3,10 +3,10 @@
+  * for real transport. No runtime override, command-line input or shell. */
+ #define DESCRIPTOR_RELEASE "7.3.0-rc6-g026dc9430077"
+-#define DESCRIPTOR_LAB_APPROVED 0
+-#define DESC_VID "0xffff"
+-#define DESC_PID "0xfffe"
+-#define DESC_PRODUCT "ONELI_NATIVE_INDICATOR_FIXTURE_V1"
+-#define DESC_MARKER "N1_INDICATOR_DESCRIPTOR_FIXTURE_V1"
++#define DESCRIPTOR_LAB_APPROVED 1
++#define DESC_VID "0x1209"
++#define DESC_PID "0x0001"
++#define DESC_PRODUCT "ONELI_NATIVE_PRIVATE_026dc943_V1"
++#define DESC_MARKER "N1_INDICATOR_DESCRIPTOR_PRIVATE_1209_0001_026DC943_V1"
+ #define DESC_CFG "/oneli-descriptor-cfg"
+ #define DESC_MODULES "/oneli-descriptor-modules"
+ #define DESC_OF "/sys/firmware/devicetree/base/soc@0/usb@a600000"
