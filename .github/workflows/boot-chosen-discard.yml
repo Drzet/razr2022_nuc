@@ -40,7 +40,7 @@ jobs:
           repository: Drzet/linux
           ref: 781ee925acaecb234447a2cf9dbe676c7a460f1f
           path: kernel
-          fetch-depth: 4
+          fetch-depth: 8
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
