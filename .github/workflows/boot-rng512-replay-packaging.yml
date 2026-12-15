@@ -1,0 +1,79 @@
+name: RNG512 placement and grouped packaging preparation
+on:
+  push:
+    branches: [razr/boot-rng-discard]
+    paths:
+      - '.github/workflows/boot-rng512-replay-packaging.yml'
+      - 'scripts/oneli_rng512_producer.py'
+      - 'scripts/package_oneli_rng512_status_timing.py'
+      - 'scripts/replay_oneli_rng512_placement.py'
+      - 'tests/boot-single/rng512_placement*'
+      - 'tests/test_rng512_status_timing_packaging.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LC_ALL: C
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: scripts:tests:tests/boot-single
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 25d4c756069c175c5bb37905d8a713cb826f741d
+          fetch-depth: 2
+          path: kernel
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          path: retained
+          sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          path: composed
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Changed-scope synthetic checks and exact retained producer audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git hash-object scripts/package_oneli_led_status_timing.py)" = e8763e9d15a0d032984a6372d5156c6af11edf06
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16931975840/zip > "$work/new.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903051178/zip > "$work/old.zip"
+          python3 -B tests/boot-single/rng512_placement_test.py kernel dtc "$work/new.zip" "$work/old.zip" retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json | tee evidence/placement.log
+          python3 -B tests/test_rng512_status_timing_packaging.py "$PWD/aosp" | tee evidence/packaging.log
+          sha256sum scripts/oneli_rng512_producer.py scripts/package_oneli_rng512_status_timing.py scripts/replay_oneli_rng512_placement.py tests/boot-single/rng512_placement_probe.c > evidence/source-hashes.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rng512-replay-packaging-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
