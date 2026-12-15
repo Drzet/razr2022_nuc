@@ -1,7 +1,7 @@
-name: Userspace LED-kernel grouped status timing profile
+name: Userspace RNG512 grouped status timing profile
 on:
   push:
-    branches: [razr/userspace-led-status-timing]
+    branches: [razr/userspace-rng512-status-timing]
     paths:
       - 'userspace/n1-chosen-discard/**'
       - 'tests/userspace/discard-profile-*'
@@ -10,7 +10,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: userspace-led-status-timing-${{ github.ref }}
+  group: userspace-rng512-status-timing-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   verify:
@@ -29,11 +29,11 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git rev-parse HEAD > evidence/tested-sha.txt
           python3 -m py_compile tests/userspace/discard-profile-*.py
-          gh api repos/Drzet/razr2022_nuc/actions/runs/49582395464 > "$RUNNER_TEMP/producer.json"
-          jq -e '.head_sha=="6e5dbaa0827c5cbeefa7c59e3c8205626a76b0f3" and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/producer.json"
-          gh api repos/Drzet/razr2022_nuc/actions/runs/49582395464/artifacts > "$RUNNER_TEMP/artifacts.json"
-          jq -e '.artifacts[] | select(.id==16903051178) | .expired==false and .size_in_bytes==84888420 and .digest=="sha256:a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d"' "$RUNNER_TEMP/artifacts.json"
-          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903041280/zip > "$RUNNER_TEMP/replay.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49644659689 > "$RUNNER_TEMP/producer.json"
+          jq -e '.head_sha=="46994d70778bcca5a28fec7d4eefa124c3e1a45c" and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/producer.json"
+          gh api repos/Drzet/razr2022_nuc/actions/runs/49644659689/artifacts > "$RUNNER_TEMP/artifacts.json"
+          jq -e '.artifacts[] | select(.id==16931975840) | .expired==false and .size_in_bytes==84888241 and .digest=="sha256:7a05af79cda90dd35f5e9d3be8e80f6e850d7836bb0c9337627b4d5f2ebb3b48"' "$RUNNER_TEMP/artifacts.json"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16929873807/zip > "$RUNNER_TEMP/replay.zip"
           python3 tests/userspace/discard-profile-run.py audit --archive "$RUNNER_TEMP/replay.zip" --evidence evidence | tee evidence/audit.log
           sha256sum userspace/n1-chosen-discard/* tests/userspace/discard-profile-* .github/workflows/userspace-discard-profile.yml > evidence/new-source-sha256.txt
       - name: Execute exact production entry under accepted host wrappers
@@ -76,7 +76,7 @@ jobs:
       - name: Retain exact inspected ordinary diagnostic ELF and report
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: led-status-timing-profile-elf
+          name: rng512-status-timing-profile-elf
           path: |
             evidence/profile.elf
             evidence/qualification-report.json
