@@ -187,3 +187,52 @@ BINDING="$QUAL_DIR/owner-binding.json"
 BINDING_SHA256="$(sha256sum "$BINDING" | cut -d' ' -f1)"
 ```
 Retain the approved binding digest independently. Run section D pack/verify commands unchanged except exact checkout gate now d6818b68ad6ef1a090de49c37292ee69d5310f16. No automatic approval or handset action. The previous USB-only image and wrapper remain untouched. STOP.
+
+## Owner-authorized hosted qualification supersedes local compilation
+
+Owner explicitly authorized the efficient hosted compile/qualify/retain workflow. Repository visibility independently confirmed PUBLIC, so plain enabled artifact publication was not permitted. Instead, generated one-time RSA3072 recipient key in the chat's working environment; delivered private key separately to owner in chat, never sent to GitHub. Public certificate SHA256 a63ef20b40c7a432d5fdf32f19d3b9794f090ce054c011788b9e2d1dae2c79a9 pinned; CMS AES256-GCM with RSA-OAEP SHA256, synthetic encrypt/decrypt byte comparison PASS. Actual encrypted bundle not decrypted by Boot. Public ciphertext is downloadable, not a private repository; confidentiality depends on owner keeping key private and trust in hosted CI/chat service. No repo visibility change. Do not commit key, plaintext or applied contract.
+
+[Exact hosted workflow ab110934c7d9c1823ac2707d05b943e76272c105](https://github.com/Drzet/razr2022_nuc/blob/ab110934c7d9c1823ac2707d05b943e76272c105/.github/workflows/boot-indicator-encrypted-ci.yml). Qualifier source1685cc5ece0857c07565e574962d283d3ad520c7 permits explicit hosted scope only in exact project/ref and private runner-temp; direct CLI remains local-only. Uses same previously text-tested derivation and exact toolchain; no kernel build or stock/private image. [Run49619616747](https://github.com/Drzet/razr2022_nuc/actions/runs/49619616747), job152811019274 SUCCESS; independently read log and artifact metadata. Producer audit83 members/11 release/15 log hashes/DT/three modules/11 QEMU tuples PASS. Actual full enabled wrapped normal/ASan+UBSan/ARM64 qemu-user 730 each, byte-equal logs; two actual enabled static ARM64 builds identical, import/guard/ELF/marker gates PASS. No standalone PID1 execution or actual USB. Actual enabled init707224 bytes SHA256 4b0b17a6425d9c7c6a34c42043850f104689e6f5b6c11246810b673e9c48d8b0 (same length as disabled baseline but different digest). Candidate binding SHA256 f284ac9d71d2b6c292caa8ca6d656b7931d6e89cb2ae78ea13a5df1d30aa6e73.
+
+[Encrypted artifact16916488569](https://github.com/Drzet/razr2022_nuc/actions/runs/49619616747/artifacts/16916488569), ZIP748687 bytes API SHA256 44d029a01cacf24eb88f6e49f31f9574b4384c59aab7cc34007de76d74cda271, retention7 days. Only qualification.tar.gz.cms and SHA256SUMS uploaded. Ciphertext SHA256 c9919e7f4e354da4d24c5d956de649cb957a2807c792f062511f0c4806d814ac verified from job log; plaintext files in runner temp removed before artifact step; public source restored. ZIP bytes not separately downloaded here. Bundle contains both builds, strict qualification report, wrapped logs, contract, candidate binding, three matching modules and producer audit. No stock firmware or boot image.
+
+**No more local compilation.** Owner obtains key from chat and sets KEY to actual local key path. Set PRIVATE_BASE, PROJECT_REPO, PACK_TREE, INPUTS, STOCK_ZIP, AOSP as in prior instructions; actual paths not guessed. Create a fresh private run directory; use exact tested checkout ab110934c7d9c1823ac2707d05b943e76272c105, original packager bytes unchanged. Commands (GitHub CLI authenticated, openssl3, unzip, tar, sha256sum):
+
+```bash
+set -euo pipefail
+umask 077
+: "${KEY:?}" "${PRIVATE_BASE:?}" "${PROJECT_REPO:?}" "${PACK_TREE:?}" "${INPUTS:?}" "${STOCK_ZIP:?}" "${AOSP:?}"
+chmod 600 "$KEY"
+PRIVATE_RUN="$(mktemp -d "$PRIVATE_BASE/oneli-indicator-ci.XXXXXXXX")"
+git -C "$PROJECT_REPO" fetch origin razr/boot-combined-packaging
+git -C "$PROJECT_REPO" worktree add --detach "$PACK_TREE" ab110934c7d9c1823ac2707d05b943e76272c105
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/16916488569/zip > "$PRIVATE_RUN/qualified.zip"
+printf '%s  %s\n' 44d029a01cacf24eb88f6e49f31f9574b4384c59aab7cc34007de76d74cda271 "$PRIVATE_RUN/qualified.zip" | sha256sum -c -
+mkdir -m 700 "$PRIVATE_RUN/encrypted"
+unzip -q "$PRIVATE_RUN/qualified.zip" -d "$PRIVATE_RUN/encrypted"
+printf '%s  %s\n' c9919e7f4e354da4d24c5d956de649cb957a2807c792f062511f0c4806d814ac "$PRIVATE_RUN/encrypted/qualification.tar.gz.cms" | sha256sum -c -
+openssl cms -decrypt -binary -inform DER -in "$PRIVATE_RUN/encrypted/qualification.tar.gz.cms" -inkey "$KEY" -out "$PRIVATE_RUN/qualification.tar.gz"
+tar --no-same-owner --no-same-permissions -xzf "$PRIVATE_RUN/qualification.tar.gz" -C "$PRIVATE_RUN"
+rm "$PRIVATE_RUN/qualification.tar.gz"
+QUAL_DIR="$PRIVATE_RUN/qualification"
+INIT1="$QUAL_DIR/build-a/init"
+INIT2="$QUAL_DIR/build-b/init"
+MODULE_DIR="$QUAL_DIR/modules"
+CONTRACT="$QUAL_DIR/contract.h"
+REPORT="$QUAL_DIR/qualification-report.json"
+BINDING="$QUAL_DIR/owner-binding.json"
+BINDING_SHA256=f284ac9d71d2b6c292caa8ca6d656b7931d6e89cb2ae78ea13a5df1d30aa6e73
+cmp "$INIT1" "$INIT2"
+test "$(stat -c %s "$INIT1")" = 707224
+printf '%s  %s\n' 4b0b17a6425d9c7c6a34c42043850f104689e6f5b6c11246810b673e9c48d8b0 "$INIT1" | sha256sum -c -
+printf '%s  %s\n' "$BINDING_SHA256" "$BINDING" | sha256sum -c -
+```
+
+If LED_ZIP already available use exact retained archive; otherwise download:
+```bash
+LED_ZIP="$PRIVATE_RUN/producer.zip"
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903051178/zip > "$LED_ZIP"
+printf '%s  %s\n' a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d "$LED_ZIP" | sha256sum -c -
+```
+
+Review qualification report/binding and obtain Sol acceptance. Then exact same section D pack/verify commands, with checkout ab110934c7d9c1823ac2707d05b943e76272c105 and OUT="$PRIVATE_RUN/oneli-chosen-indicator-combined". Both must pass independently with identical saved image hash/sections and unchanged records20/new4. If existing PACK_TREE already prepared, check clean and checkout detached exact SHA instead of worktree add. No build, extraction of stock files beyond existing private packaging, device access, monitor changes or live trial by Boot. Actual decryption and private packaging remain owner-local; physical boot unvalidated. STOP.
