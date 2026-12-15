@@ -1,0 +1,15 @@
+{
+  "base_handoff": "0e4513f4e180c2b28913d2f0bdc1350110bbfcbd",
+  "base_source": "25719f5ed5a4299f24e22ede512649ed2cb8aa76",
+  "entry": "profile",
+  "init_bytes": 701888,
+  "init_sha256": "b827bca263d782e514755bca5f0f3351b90e0aa75ab2365cd21a19aba04598b4",
+  "kernel": "25d4c756069c175c5bb37905d8a713cb826f741d",
+  "producer": 16931975840,
+  "producer_sha256": "7a05af79cda90dd35f5e9d3be8e80f6e850d7836bb0c9337627b4d5f2ebb3b48",
+  "qualification_handoff": "6dff352c1a8227e5d4861d0971d7c7ff83acf9b5",
+  "qualification_report_sha256": "2f06b8985eed4ff48bdbef785829a73600cb7caabb64e2d29423dc58fb743a8e",
+  "release": "7.3.0-rc6-g25d4c756069c",
+  "schema": "oneli-rng512-status-timing-binding-v1",
+  "source_commit": "756ced92c1601f63fb26173222d64eaf7730d894"
+}
