@@ -286,6 +286,12 @@ Accepted [Boot 7’s source assessment](https://github.com/Drzet/razr2022_nuc/bl
 
 Keep the verified images and the handset hold. A future USB experiment that accepts possible hang would require a separately defined recovery plan with the owner physically available and explicit approval of that specific risk. Alternatively, existing evidence establishing accessible UART7 pads and their electrical domain could reopen an independent observation route. No agent or trial remains queued.
 
+## Supervised USB feasibility experiment · Offline preparation resumed
+
+The owner asked to handle a possible hang with physical reboot rather than require proof of bounded automatic restart before every exploratory test. Scope the next USB work as a supervised RAM-only feasibility experiment with an operator present and stock recovery ready. A hang stops the trial; abort timing interpretation and use the rehearsed hardware-key return to bootloader Fastboot, then ordinary reboot to stock A. The previous rehearsal verifies practical Fastboot access from stock, not recovery from every hung kernel. No flash, slot change, automatic repeat, or forced reset path is authorized.
+
+The existing source finding remains: descriptor-only USB can still block ordinary shutdown. Success is positive receipt of the fixed native-gated USB descriptor, not a causal restart measurement. Prepare one isolated opt-in descriptor profile and host-only fault checks next. Keep original profiles and images intact. The live experimental image needs exact offline verification, a fresh stock A/recovery preflight and a physically present operator before use. No live operation has started.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
