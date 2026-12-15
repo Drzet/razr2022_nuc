@@ -49,6 +49,17 @@ def main():
         with patch.dict("os.environ",{"CI":"true"}):
             reject(lambda:q.qualify(tree,root,root/"out"),"private local build prohibited in CI")
         assert not (root/"out").exists()
+    # Exercise the transformed derivation itself, never its compile/run path.
+    # Restore all public fixture source bytes immediately after the text audit.
+    originals={k:(tree/k).read_bytes() for k in (*files,q.CONTRACT)}
+    try:
+        for k,s in files.items():(tree/k).write_text(s)
+        (tree/q.CONTRACT).write_bytes(contract)
+        derived=q.load(tree,"synthetic_private_derive","tests/userspace/indicator-run.py")
+        parent,transport=derived.derive()
+        assert "indicator_prepare" in parent and "indicator_bound" in transport
+    finally:
+        for k,b in originals.items():(tree/k).write_bytes(b)
     q.clean_tree(tree)
     print("PASS exact Userspace5 pins, private patch text and binding compatibility, wrapped rewrite anchors, CI prohibition; no enabled executable built")
 if __name__=="__main__":main()
