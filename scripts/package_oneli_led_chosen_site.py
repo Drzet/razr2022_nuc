@@ -73,10 +73,7 @@ def validate_binding(raw,digest,report,entry):
             all(r[k]=="PASS" for k in ("static_elf","strict_imports","negative_symbols","stack_guards","exclusive_markers")) and
             all(r[k] is False for k in ("standalone_executed","led_activation","gadget_activation")),
             "qualification source/static/inactive contract")
-    cases=r["wrapped_cases"]
-    require(type(cases) is dict and set(cases)=={"host","sanitizer","arm64"} and
-            all(type(x) is int and x>=118 for x in cases.values()) and
-            len(set(cases.values()))==1,
+    require(r["wrapped_cases"]==dict(host=121,sanitizer=121,arm64=121),
             "release-bound wrapped controls")
     return q
 def check_init(init,q):

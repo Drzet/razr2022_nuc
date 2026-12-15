@@ -68,7 +68,7 @@ def main():
                     release_header_sha256=t.HEADER,init_bytes=len(init),init_sha256=pin(init)[1],
                     repeat_builds=2,static_elf="PASS",strict_imports="PASS",negative_symbols="PASS",
                     stack_guards="PASS",exclusive_markers="PASS",
-                    wrapped_cases=dict.fromkeys(("host","sanitizer","arm64"),118),
+                    wrapped_cases=dict.fromkeys(("host","sanitizer","arm64"),121),
                     standalone_executed=False,led_activation=False,gadget_activation=False)
                 rr.update(updates or {})
                 private(rp,enc(rr));q=dict(fixed,entry=key,source_commit="1"*40,qualification_handoff="2"*40,
@@ -95,8 +95,9 @@ def main():
                                     ("repeat_builds",1),("strict_imports","FAIL"),("source_pins",{})):
                     set_binding(key,init,{field:value})
                     reject(field+" "+key,"qualification source/static/inactive",lambda:run("pack",key,"reject"))
-                set_binding(key,init,{"wrapped_cases":{"host":1}})
-                reject("fixture coverage "+key,"release-bound wrapped controls",lambda:run("pack",key,"reject"))
+                for cases in ({"host":1},dict(host=118,sanitizer=118,arm64=118),dict(host=121,sanitizer=121,arm64=120)):
+                    set_binding(key,init,{"wrapped_cases":cases})
+                    reject("fixture coverage "+str(cases),"release-bound wrapped controls",lambda:run("pack",key,"reject"))
                 for token in (b"flash_strobe",b"oneli-descriptor-modules",b"usb_f_acm.ko",t.base.RELEASE.encode(),
                               b"N1_INDICATOR_DESCRIPTOR_PRIVATE",b"N1_CHOSEN_DISCARD_PROFILE_V1",b"N1_CHOSEN_CONTROL_41_SECONDS_V1"):
                     set_binding(key,inert(common+marker+b"\0"+token+b"\0"))
