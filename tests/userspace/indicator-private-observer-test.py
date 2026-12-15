@@ -3,6 +3,7 @@
 """No physical USB access. Offline parity and injected-backend tests."""
 import contextlib
 import copy
+import errno
 import importlib.util
 import io
 import json
@@ -267,6 +268,139 @@ class ObserverTest(unittest.TestCase):
         self.assertFalse(result["native_positive"])
         self.assertEqual(result["reason"],"experiment_interface_claimed")
         with self.assertRaises(o.Stop):json.loads('{"x":1,"x":2}',object_pairs_hook=o.unique_object)
+    def assert_host_failure(self,result,phase,operation,category,number,action=None):
+        self.assertEqual(result["reason"],"host_read_or_event_failure")
+        self.assertFalse(result["native_positive"])
+        self.assertFalse(result["stock_usb_candidate"])
+        self.assertEqual(result["host_failure"],{"phase":phase,"operation":operation,
+            "category":category,"errno":number,"errno_name":errno.errorcode.get(number),
+            "usb_action":action})
+        self.assertNotIn("PRIVATE_FAILURE",json.dumps(result))
+        self.assertNotIn(C,json.dumps(result))
+    def failed_fake(self,f,wait=None):
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            result=o.observe(policy(),lambda:f,f.clock,wait or f.wait)
+        self.assertTrue(f.closed)
+        self.assertIn('"ready": true',log.getvalue())
+        self.assertNotIn("PRIVATE_FAILURE",log.getvalue())
+        self.assertNotIn(C,log.getvalue())
+        return result
+    def test_departure_unbind_missing_sysfs(self):
+        # Kernel device teardown can remove attrs before KOBJ_UNBIND.
+        # Replay the exact original path, using real device() and fake Path I/O.
+        for missing,operation in (("resolve","sysfs_device_resolve"),
+                                  ("devpath","sysfs_read_devpath"),
+                                  ("busnum","sysfs_read_busnum"),
+                                  ("stat","sysfs_device_stat")):
+            with self.subTest(missing=missing):
+                f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None)])
+                f.device=o.Linux.device
+                def resolve(p,strict):
+                    if missing=="resolve":raise FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",str(p))
+                    return p
+                attrs={"devpath":"2","idVendor":"1111","idProduct":"2222",
+                       "busnum":"1","devnum":"2","speed":"480"}
+                def read(p,**kwargs):
+                    if p.name==missing:raise FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",str(p))
+                    return attrs[p.name]+"\n"
+                def inode(p):
+                    if missing=="stat":raise FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",str(p))
+                    return SimpleNamespace(st_ino=FB.inode)
+                with patch.object(o.Path,"resolve",resolve),patch.object(o.Path,"read_text",read),patch.object(o.Path,"stat",inode):
+                    result=self.failed_fake(f)
+                self.assert_host_failure(result,"event_device",operation,"os_error",errno.ENOENT,"unbind")
+                self.assertFalse(result["departure_observed"])
+                self.assertEqual(len(f.script),1)
+                self.assertEqual(f.reads,[])
+    def test_departure_bad_attribute_value(self):
+        f=Fake([(event("unbind",FB,101),None),(event("remove",FB,102),None)])
+        f.device=o.Linux.device
+        attrs={"devpath":"2","idVendor":"1111","idProduct":"2222","busnum":"PRIVATE_FAILURE"}
+        with patch.object(o.Path,"resolve",lambda p,strict:p),patch.object(o.Path,"read_text",lambda p,**kw:attrs[p.name]):
+            result=self.failed_fake(f)
+        self.assert_host_failure(result,"event_device","sysfs_parse_busnum","value_error",None,"unbind")
+        self.assertFalse(result["departure_observed"])
+    def test_departure_inventory_race_reporting(self):
+        # Existing strict reconciliation remains: no accepted USB evidence on
+        # a disappearing link/attribute even after processing the remove.
+        f=Fake([(event("remove",FB,101),None)])
+        baseline=f.inventory()
+        b=object.__new__(o.Linux)
+        b.isolation=Mock();b.seq=Mock(return_value=101)
+        link=o.Path("/sys/bus/usb/devices/1-2")
+        f.inventory=Mock(side_effect=[baseline])
+        def inventory():
+            if f.inventory.call_count==1:return baseline
+            return b.inventory()
+        f.inventory=Mock(side_effect=inventory)
+        with patch.object(o.Path,"iterdir",return_value=iter([link])),patch.object(o.Path,"resolve",side_effect=FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",str(link))):
+            result=self.failed_fake(f)
+        self.assert_host_failure(result,"event_inventory","inventory_link_resolve","os_error",errno.ENOENT,"remove")
+        self.assertTrue(result["departure_observed"])
+        self.assertEqual(f.reads,[])
+    def test_wait_netlink_seq_reporting(self):
+        f=Fake([])
+        result=self.failed_fake(f,Mock(side_effect=OSError(errno.EINTR,"PRIVATE_FAILURE")))
+        self.assert_host_failure(result,"waiting","event_wait","os_error",errno.EINTR)
+        self.assertFalse(result["departure_observed"])
+        f=Fake([(noise(101),None)])
+        b=object.__new__(o.Linux);b.sock=Mock()
+        b.sock.recvmsg.side_effect=OSError(errno.ENOBUFS,"PRIVATE_FAILURE")
+        f.receive=b.receive
+        result=self.failed_fake(f)
+        self.assert_host_failure(result,"event_receive","netlink_receive","os_error",errno.ENOBUFS)
+        self.assertFalse(result["departure_observed"])
+        f=Fake([]);f.seq=o.Linux.seq
+        with patch.object(o.Path,"read_text",return_value="PRIVATE_FAILURE"):
+            result=self.failed_fake(f,lambda:False)
+        self.assert_host_failure(result,"waiting","uevent_seqnum_parse","value_error",None)
+        self.assertFalse(result["departure_observed"])
+    def test_cleanup_preserves_primary_failure(self):
+        f=Fake([(event("unbind",FB,101),None)])
+        f.device=Mock(side_effect=FileNotFoundError(errno.ENOENT,"PRIVATE_FAILURE",P))
+        def close():
+            f.closed=True
+            raise OSError(errno.EIO,"PRIVATE_FAILURE")
+        f.close=close
+        result=self.failed_fake(f)
+        self.assert_host_failure(result,"event_device","device","os_error",errno.ENOENT,"unbind")
+        self.assertEqual(result["cleanup_failure"],{"phase":"cleanup","operation":"backend_close",
+            "category":"os_error","errno":errno.EIO,"errno_name":"EIO","usb_action":None})
+    def test_offline_check_never_opens_backend(self):
+        for args in (["observer","--check-offline"],["observer","--check-offline","--preflight","private.json"]):
+            with patch.object(sys,"argv",args),patch.object(o.Path,"read_text",return_value=json.dumps(policy())),\
+                 patch.object(o,"observe",side_effect=AssertionError("observer forbidden")),\
+                 patch.object(o.socket,"socket",side_effect=AssertionError("netlink forbidden")),\
+                 patch.object(o.os,"open",side_effect=AssertionError("device open forbidden")),\
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(o.main(),0)
+            result=json.loads(output.getvalue())
+            self.assertEqual(result["offline_check"],"PASS")
+            self.assertFalse(result["ready"])
+            self.assertFalse(result["live_usb_checked"])
+            self.assertFalse(result["netlink_checked"])
+            self.assertEqual(result["preflight_schema_checked"],len(args)>2)
+    def test_operator_ack_before_observer(self):
+        for reply in ("","no\n","READY?\n","READY\n"):
+            with patch.object(sys,"argv",["observer","--observe","--preflight","private.json"]),\
+                 patch.object(o.Path,"read_text",return_value=json.dumps(policy())),\
+                 patch.object(sys,"stdin",io.StringIO(reply)),\
+                 patch.object(o,"observe",return_value={"native_positive":False}) as obs,\
+                 contextlib.redirect_stdout(io.StringIO()) as output,contextlib.redirect_stderr(io.StringIO()) as cue:
+                self.assertEqual(o.main(),1)
+            self.assertIn("Type READY",cue.getvalue())
+            self.assertIn("Do not dispatch",cue.getvalue())
+            if reply=="READY\n":obs.assert_called_once_with(policy())
+            else:
+                obs.assert_not_called()
+                self.assertEqual(json.loads(output.getvalue())["reason"],"operator_not_ready")
+    def test_launch_cue_in_ready(self):
+        f=Fake([])
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            o.observe(policy(),lambda:f,f.clock,f.wait)
+        ready=json.loads(log.getvalue().splitlines()[0])
+        self.assertTrue(ready["ready"])
+        self.assertIn("WATCH HANDSET NOW",ready["launch_cue"])
     def test_no_live_cli_default(self):
         # No live call and no preflight means argument error, not a scan.
         with patch.object(sys,"argv",["observer"]),contextlib.redirect_stderr(io.StringIO()):
