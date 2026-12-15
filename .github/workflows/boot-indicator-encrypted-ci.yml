@@ -1,0 +1,81 @@
+name: Encrypted combined indicator qualification
+on:
+  push:
+    branches: [razr/boot-combined-packaging]
+    paths:
+      - '.github/workflows/boot-indicator-encrypted-ci.yml'
+      - 'scripts/qualify_oneli_indicator_private.py'
+      - 'docs/boot/evidence/indicator-ci-recipient.pem'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: indicator-encrypted-ci
+  cancel-in-progress: true
+jobs:
+  qualified:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LC_ALL: C
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: ${{ github.workspace }}/scripts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 15378815d3eafcdefbd72d4611510f78737f363b
+          path: public-userspace
+          persist-credentials: false
+      - name: Exact accepted cross tools
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20
+      - name: Audit producer, qualify twice and encrypt all outputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          u="$PWD/public-userspace"
+          work="$(mktemp -d "$RUNNER_TEMP/oneli-encrypted.XXXXXXXX")"
+          trap 'git -C "$u" restore --worktree -- userspace/n1-indicator/contract.h; rm -rf "$work"' EXIT
+          cert="$PWD/docs/boot/evidence/indicator-ci-recipient.pem"
+          printf '%s  %s\n' a63ef20b40c7a432d5fdf32f19d3b9794f090ce054c011788b9e2d1dae2c79a9 "$cert" | sha256sum -c -
+          test "$(git -C "$u" rev-parse HEAD)" = 15378815d3eafcdefbd72d4611510f78737f363b
+          test "$(git hash-object scripts/package_oneli_indicator_combined.py)" = 1a54ed8c3ac04a51cfc9a47092dc3d8d1e3d75b1
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903051178/zip > "$work/producer.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16903041280/zip > "$work/qemu.zip"
+          python3 -B "$u/tests/userspace/indicator-audit.py" "$work/producer.zip" "$work/qemu.zip" "$work/modules" "$work/producer-audit.json"
+          unset GH_TOKEN
+          # All enabled files remain under the mode-0700 temporary directory.
+          python3 -B -c 'from pathlib import Path; import sys; import qualify_oneli_indicator_private as q; q.qualify(*(Path(x).resolve() for x in sys.argv[1:]),encrypted_ci=True)' "$u" "$work/modules" "$work/qualification" | tee "$work/qualification-summary.json"
+          mkdir -m 700 "$work/qualification/modules"
+          for n in libcomposite.ko u_serial.ko usb_f_acm.ko; do install -m 600 "$work/modules/$n" "$work/qualification/modules/$n"; done
+          install -m 600 "$work/producer-audit.json" "$work/qualification/producer-audit.json"
+          install -m 600 "$work/qualification-summary.json" "$work/qualification/qualification-summary.json"
+          mkdir -m 700 "$RUNNER_TEMP/encrypted-publication"
+          # RSA-OAEP SHA256 wraps an AES-256-GCM content key. No plaintext
+          # archive is created. The private key is not on this runner.
+          tar -C "$work" -czf - qualification | openssl cms -encrypt -binary -aes-256-gcm -outform DER -recip "$cert" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256 -out "$RUNNER_TEMP/encrypted-publication/qualification.tar.gz.cms"
+          test -s "$RUNNER_TEMP/encrypted-publication/qualification.tar.gz.cms"
+          openssl cms -cmsout -inform DER -in "$RUNNER_TEMP/encrypted-publication/qualification.tar.gz.cms" -noout
+          cd "$RUNNER_TEMP/encrypted-publication"
+          sha256sum qualification.tar.gz.cms > SHA256SUMS
+          cat SHA256SUMS
+      - name: Retain ciphertext only
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-indicator-qualified-encrypted-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/encrypted-publication/qualification.tar.gz.cms
+            ${{ runner.temp }}/encrypted-publication/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Remove temporary encrypted outputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/encrypted-publication"
