@@ -242,6 +242,10 @@ Accepted isolated kernel [`781ee925`](https://github.com/Drzet/linux/commit/781e
 
 The [interim Boot handoff](https://github.com/Drzet/razr2022_nuc/blob/5e66ba2b9328833f9e295ccda806532ad13081eb/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md) predates completed CI. The results establish offline behavior; actual runtime string grammar, handset selection and native USB are unverified. The next offline PID 1 profile will distinguish successful selection, CHOSEN structure/root-metadata/other, MEMORY and subsequent status groups in the same timing grid. It will group bounds and malformed outcomes by status after validating their input coherence. Earlier profiles and images remain available.
 
+## CHOSEN discard diagnostic profile · Offline accepted
+
+Accepted [Userspace 4’s diagnostic and 41-second control](https://github.com/Drzet/razr2022_nuc/blob/0e4513f4e180c2b28913d2f0bdc1350110bbfcbd/docs/handoffs/2026-10-11-userspace-debian.md) for release `7.3.0-rc6-g781ee925acae`. Independently confirmed [CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49454360277) passed and the text-evidence digest matches. Independently reproduced 147 diagnostic and 145 short-control cases in both native static ARM64 and sanitizer fixtures with exact per-entry log equality. Two repeat builds per entry passed static ELF and import checks. Keep the qualified local identities for the immutable packaging check; do not use Ubuntu CI bytes as private inputs. No executable was retained or published. Selected QEMU evidence ends at PI return; the changed kernel still requires release-specific readiness and calibration review before any handset decision.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
