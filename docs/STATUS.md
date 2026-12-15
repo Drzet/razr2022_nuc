@@ -280,6 +280,12 @@ Independently verified [Userspace fixture CI](https://github.com/Drzet/razr2022_
 
 Independently traced the exact retained kernel's [TTY close wait](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/usb/gadget/function/u_serial.c#L693), [configfs UDC bind/unbind](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/usb/gadget/configfs.c#L271) and [UDC unbind work synchronization](https://github.com/Drzet/linux/blob/781ee925acaecb234447a2cf9dbe676c7a460f1f/drivers/usb/gadget/udc/core.c#L1707). The fixture proves modeled PID 1 behavior, while shared kernel and device shutdown interactions remain unverified. A descriptor-only positive witness could avoid tty open/write/close, but would still need to address UDC bind/unbind and shutdown. No handset operation is queued.
 
+## Descriptor-only USB witness · No-go under current recovery bounds
+
+Accepted [Boot 7’s source assessment](https://github.com/Drzet/razr2022_nuc/blob/f4ebdaf8b1df966e0df95153ce75e9264b8c964d/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). A descriptor still requires binding a USB function. Removing tty I/O removes its serial drain but leaves synchronous probe, runtime PM and shutdown synchronization. Ordinary restart waits for the global probe count to reach zero before architecture reset, with no deadline. An outstanding gadget probe can therefore prevent reset even after PID 1 makes its restart call on time. This is a conditional source path, not an observed handset deadlock. No further mock, build or timing-only control closes it.
+
+Keep the verified images and the handset hold. A future USB experiment that accepts possible hang would require a separately defined recovery plan with the owner physically available and explicit approval of that specific risk. Alternatively, existing evidence establishing accessible UART7 pads and their electrical domain could reopen an independent observation route. No agent or trial remains queued.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
