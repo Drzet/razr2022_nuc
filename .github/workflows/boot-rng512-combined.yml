@@ -1,0 +1,44 @@
+name: RNG512 combined packaging rebind
+on:
+  push:
+    branches: [razr/boot-rng512-combined]
+    paths:
+      - 'scripts/package_oneli_rng512_combined.py'
+      - 'scripts/oneli_rng512_producer.py'
+      - 'tests/test_rng512_combined_packaging.py'
+      - '.github/workflows/boot-rng512-combined.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      LC_ALL: C
+      PYTHONPATH: scripts
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - name: Changed combined packaging identity and synthetic fixtures only
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git hash-object scripts/package_oneli_indicator_combined.py)" = 1a54ed8c3ac04a51cfc9a47092dc3d8d1e3d75b1
+          test "$(git hash-object scripts/oneli_rng512_producer.py)" = 0d615cf6685d2059b5374ea1fd45f1cbf1d0cd43
+          echo 'a9d260978a63bd06a24b6347e7dee8a28ff96639793caea15dff6aa491316308  aosp/unpack_bootimg.py' | sha256sum -c -
+          python3 -B tests/test_rng512_combined_packaging.py "$PWD/aosp" | tee evidence/combined.log
+          sha256sum scripts/package_oneli_rng512_combined.py scripts/oneli_rng512_producer.py tests/test_rng512_combined_packaging.py > evidence/source-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: rng512-combined-packaging-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
