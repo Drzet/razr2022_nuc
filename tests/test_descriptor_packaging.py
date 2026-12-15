@@ -98,7 +98,7 @@ def main():
             image=saved.read_bytes(); mbytes=mf.read_bytes()
             assert image==(target("two")/v.OUTPUT).read_bytes()
             assert result["unchanged_non_init_records"]==20 and result["added_records"]==4
-            assert result["independent_unpack"]=="pass" and not result["runtime_validated"]
+            assert result["independent_unpack"]==result["independent_libarchive"]=="pass" and not result["runtime_validated"]
             assert result["output"]["sha256"]==pin(image)[1] and str(root) not in json.dumps(result)
             _,actual_kernel,ram,raw=v.split(image)
             assert actual_kernel==kernel
@@ -110,6 +110,13 @@ def main():
                 else: assert x[3]==y[3]
             assert oldrec[-1][3]==newrec[-1][3]
             assert archive_read(ram)==[(x[0],x[2]) for x in newrec[:-1]]
+            ir=d.independent_records(raw)
+            i=next(i for i,row in enumerate(ir) if row[0]=="init")
+            a=list(ir); row=ir[i]; fields=list(row[1]); fields[1]^=1
+            a[i]=(row[0],tuple(fields),*row[2:])
+            rejects("independent libarchive wrong mode","independent archive member/mode",lambda:d.independent_archive(ram,a))
+            a=list(ir); a[i]=(row[0],row[1],row[2],b"x"+row[3][1:],row[4])
+            rejects("independent libarchive wrong payload","independent archive payload",lambda:d.independent_archive(ram,a))
             assert [x[0] for x in newrec[-5:-1]]==[d.ROOT]+[d.ROOT+"/"+m for m in mods]
             assert stat.S_IMODE(target().stat().st_mode)==0o700
             assert all(not(p.stat().st_mode&0o077) for p in target().iterdir())
