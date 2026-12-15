@@ -24,6 +24,8 @@ def main():
     assert "return 12345;" in files["tests/userspace/indicator-run.py"]
     assert "indicator_fork_calls==2&&real_child==-1" in files["tests/userspace/indicator-test.h"]
     assert "private-identity-one-fake-fork" in files["tests/userspace/descriptor-test.c"]
+    key="tests/userspace/descriptor-test.c"
+    assert ('"'+key+'":"'+q.sha(files[key].encode())+'"') in files["tests/userspace/indicator-run.py"]
     reject(lambda:q.replace_once("x x","x","y"),"exact fixture rewrite")
     reject(lambda:q.replace_once("x","y","z"),"exact fixture rewrite")
     with tempfile.TemporaryDirectory(prefix="synthetic-binding-text-") as tmp:
