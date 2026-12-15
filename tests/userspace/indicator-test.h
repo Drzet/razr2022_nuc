@@ -5,12 +5,13 @@ static void indicator_tests(void)
      * USB fixture identity stays disabled; no child ever runs a backend. */
     fresh();fake_time=fake_ipc=true;
     assert(INDICATOR_PRODUCER_BOUND==1&&DESCRIPTOR_LAB_APPROVED==0);
-    indicator_prepare(BOUNDS_INVALID,SELECTED,1000,42000);
-    indicator_prepare(SELECTED,BAD_RECORD,1000,42000);
-    indicator_prepare(SELECTED,SELECTED,1000,41999);
-    tick=11000;indicator_prepare(SELECTED,SELECTED,1000,42000);
-    tick=999;indicator_prepare(SELECTED,SELECTED,1000,42000);
-    tick=1000;bad_clock=true;indicator_prepare(SELECTED,SELECTED,1000,42000);
+    assert(!indicator_maps&&!indicator_fork_calls&&!indicator_mail);
+    indicator_prepare(BOUNDS_INVALID,SELECTED,1000,42000);assert(!indicator_mail);
+    indicator_prepare(SELECTED,BAD_RECORD,1000,42000);assert(!indicator_mail);
+    indicator_prepare(SELECTED,SELECTED,1000,41999);assert(!indicator_mail);
+    tick=11000;indicator_prepare(SELECTED,SELECTED,1000,42000);assert(!indicator_mail);
+    tick=999;indicator_prepare(SELECTED,SELECTED,1000,42000);assert(!indicator_mail);
+    tick=1000;bad_clock=true;indicator_prepare(SELECTED,SELECTED,1000,42000);assert(!indicator_mail);
     indicator_bound();indicator_start(1000);
     assert(!indicator_maps&&!indicator_fork_calls&&!indicator_mail);
     pass("bound-real-hooks-reject-invalid-native-gate");

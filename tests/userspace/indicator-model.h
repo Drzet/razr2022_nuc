@@ -2,8 +2,8 @@
 /* Fake LED worker, separate clock and injected call outcomes; never opens
  * actual sysfs or forks. The descriptor model publishes only at readback. */
 static struct ind_mail fixture_mail;
-static unsigned indicator_maps;
-static bool indicator_map_failure;
+static volatile unsigned indicator_maps;
+static volatile bool indicator_map_failure;
 void *__wrap_mmap(void *addr,size_t len,int prot,int flags,int fd,off_t off)
 {
     assert(fake_ipc&&!addr&&len==sizeof(fixture_mail)&&prot==(PROT_READ|PROT_WRITE)&&

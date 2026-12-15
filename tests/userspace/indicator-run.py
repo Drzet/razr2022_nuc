@@ -117,7 +117,7 @@ int main(void)
         src=replace(src,"int __wrap_pause(void){longjmp(finish,2);}",
                          "int __wrap_pause(void){descriptor_model_tick(tick);indicator_model_tick();longjmp(finish,2);}")
         src=replace(src,"pid_t __wrap_fork(void){if(fork_fail){errno=EAGAIN;return -1;}if(fake_ipc)return 12345;pid_t p=__real_fork();if(p>0)real_child=p;return p;}",
-          "static unsigned indicator_fork_calls;\\npid_t __wrap_fork(void){assert(fake_ipc);++indicator_fork_calls;if(fork_fail){errno=EAGAIN;return -1;}return 12345;}")
+          "static volatile unsigned indicator_fork_calls;\\npid_t __wrap_fork(void){assert(fake_ipc);++indicator_fork_calls;if(fork_fail){errno=EAGAIN;return -1;}return 12345;}")
         generated.write_text(src+"\\n"+FIXTURE_TEXT)''')
     src=replace(src,'        env=dict(os.environ)',
         '        flags+=["-fstack-protector-strong"]\n        if STATIC: flags+=["-static","-no-pie"]\n        env=dict(os.environ)')
