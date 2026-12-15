@@ -52,9 +52,9 @@ def observed(n):
     assert len(n[CH])==30 and values(n)==998
 add("baseline",0,status=1)
 add("observed-shape",0,observed,status=1)
-add("all-max",0,lambda n:(full(n,True),assert_max(n)),status=1)
 def assert_max(n):
     assert values(n)==2592
+add("all-max",0,lambda n:(full(n,True),assert_max(n)),status=1)
 add("all-min",0,edit(lambda n:n[CH].update({**root(),**{k:txt(2) for k in STRINGS if k not in FIXED}}),
     child(STORAGE,{"type":string("UFS"),"size":string("0GB"),"manufacturer":txt(2),"product":txt(2),"firmware":txt(2)}),
     child(SIGS,{"0":b"\0"})),status=1)
@@ -102,10 +102,15 @@ for p,props in ((STORAGE,storage()),(SIGS,tags())):
         add(p+"-authority-"+k,1,edit(child(p,props),change(p,k,b"x")))
     add(p+"-nested",1,edit(child(p,props),child(p+"/nested",{})))
     add(p+"-unit-alias",1,child(p+"@0",props))
-    # Duplicate node via mapping iteration preserving identical path twice.
-    class DuplicateNode(dict):
-        pass
     add(p+"-hidden-offline",0,edit(child(p,props),child(p+"/hidden",{"compatible":string("qcom,mem-offline")})),status=9,reason=4)
+class DuplicateNode(dict):
+    def __init__(self,n,p):
+        super().__init__(n);self.path=p
+    def __iter__(self):
+        return iter(list(super().__iter__())+[self.path])
+for p,props in ((STORAGE,storage()),(SIGS,tags())):
+    add(p+"-duplicate-node",1,child(p,props))
+    row=list(cases[-1]);row[4]=DuplicateNode(row[4],p);cases[-1]=tuple(row)
 add("unknown-child",1,child(CH+"/unknown",{}))
 add("shape-before-key",1,edit(child(STORAGE,{}),setc(**{"unknown":b""})))
 add("key-before-mmi",2,edit(full,setc(**{"mmi,battid":b"","mmi,bootconfig":b""})))
