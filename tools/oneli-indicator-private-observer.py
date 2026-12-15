@@ -430,7 +430,8 @@ def observe(p,backend_factory=Linux,clock=time.monotonic,wait=None):
         seq,devs=host_call("inventory",backend.inventory)
         trial=Trial(p,devs,seq,clock)
         print(json.dumps({"ready":True,"profile":PROFILE,"release":RELEASE,
-                          "warning":WARNING,"launch_cue":"WATCH HANDSET NOW; coordinator may dispatch only the reviewed single trial"}),flush=True)
+                          "warning":WARNING,"launch_cue":"WATCH HANDSET NOW; coordinator may dispatch only the reviewed single trial",
+                          **host_provenance()}),flush=True)
         # Coordinator alone dispatches after ready. No device command here.
         while not trial.timeout():
             phase="waiting";action=None
