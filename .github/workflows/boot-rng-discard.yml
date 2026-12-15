@@ -1,0 +1,358 @@
+name: Oneli native RNG seed compatibility producer
+on:
+  push:
+    branches: [razr/boot-rng-discard]
+    paths:
+      - '.github/workflows/boot-rng-discard.yml'
+      - 'tests/boot-single/rng_seed_compat.py'
+      - 'tests/boot-single/rng_seed_qemu.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-rng-discard-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LC_ALL: C
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      TZ: UTC
+      KBUILD_BUILD_TIMESTAMP: Mon Dec 14 00:00:00 UTC 2026
+      KBUILD_BUILD_USER: ci
+      KBUILD_BUILD_HOST: rng512
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Syntax and evidence
+        run: |
+          set -euo pipefail
+          mkdir -p work evidence build release
+          python3 -m py_compile tests/boot-single/loader_candidate.py tests/boot-single/chosen_discard.py tests/boot-single/chosen_discard_fixture.py tests/boot-single/rng_seed_compat.py tests/boot-single/rng_seed_qemu.py
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          gcc --version > evidence/compiler.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 25d4c756069c175c5bb37905d8a713cb826f741d
+          path: kernel
+          fetch-depth: 20
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          path: retained
+          sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          path: composed
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Exact retained inputs (no build, firmware or private files)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C kernel rev-parse HEAD)" = 25d4c756069c175c5bb37905d8a713cb826f741d
+          test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          test "$(git hash-object kernel/arch/arm64/kernel/pi/oneli-fdt-test.h)" = 3161849155a15c4924ed8c8b24779075ad9a0da4
+          test "$(git hash-object tests/boot-single/native_probe.c)" = e71358cfa755049b25c443bbaf9133ad55262a16
+          test "$(git hash-object tests/boot-single/native_run.py)" = 048517a7f5e67acf975b85a72625c8f18874c2a7
+          test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16819558627/zip' -o work/retained.zip
+          echo '4a143be15a20531bb9b97e6952573ac09ebbd16fbfe6f9b2ba8c2fcdcbaff4a5  work/retained.zip' | sha256sum -c -
+          unzip -p work/retained.zip release/sm8475-motorola-oneli.dtb > work/template.dtb
+          echo '4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065  work/template.dtb' | sha256sum -c -
+          unzip -p work/retained.zip release/kernel.config > work/accepted.config
+          echo '21b39f49d35e781a080e4a0377c6e0901ad861602a030c6ce6e28ad3f41363b6  work/accepted.config' | sha256sum -c -
+          rm work/retained.zip
+          # Retain the historical reference template for unchanged regression suites.
+          mkdir -p work/led-baseline
+          git -C kernel show "026dc9430077222e734a0edc551b72a85c892fc4:arch/arm64/kernel/pi/oneli-fdt-test.h" > work/led-baseline/oneli-fdt-test.h
+          git -C kernel show "026dc9430077222e734a0edc551b72a85c892fc4:arch/arm64/kernel/pi/oneli-fdt-status.h" > work/led-baseline/oneli-fdt-status.h
+          test "$(git hash-object work/led-baseline/oneli-fdt-test.h)" = 418e263cca5ea7a771d9460019ed345f00bcb422
+          printf '%s\n' arch/arm64/kernel/pi/oneli-fdt-test.h > work/expected-delta
+          git -C kernel diff --name-only 026dc9430077222e734a0edc551b72a85c892fc4 HEAD > evidence/kernel-delta.txt
+          cmp work/expected-delta evidence/kernel-delta.txt
+          git -C kernel diff 026dc9430077222e734a0edc551b72a85c892fc4 HEAD > evidence/kernel.diff
+          python3 - <<'PY'
+          from pathlib import Path
+          old=Path("work/led-baseline/oneli-fdt-test.h").read_bytes()
+          anchor=b"if (seed && (len<=0 || len>256))"
+          assert old.count(anchor)==1
+          assert old.replace(anchor,b"if (seed && (len<=0 || len>512))")==Path("kernel/arch/arm64/kernel/pi/oneli-fdt-test.h").read_bytes()
+          print("PASS exact single RNG length predicate delta; all copy/retirement/ABI/LED/USB code unchanged")
+          PY
+          curl -fLsS --retry 2 -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' 'https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/16903051178/zip' -o work/led.zip
+          echo 'a382980750c6ecac670d2bc9b990456859ac14d5f6a3eb1b9b488f7a55d9346d  work/led.zip' | sha256sum -c -
+          unzip -p work/led.zip release/sm8475-motorola-oneli.dtb > work/led-template.dtb
+          echo 'a1aa0efbb7502860d7b52b111cd960923ea6d02045ebef13491c0ee6458d8174  work/led-template.dtb' | sha256sum -c -
+          unzip -p work/led.zip release/kernel.config > work/led.config
+          echo 'fa8dec989096c3b630b7a16184f379eed128ea9d283b2ade7321dbc8dc6cfd01  work/led.config' | sha256sum -c -
+          rm work/led.zip
+          mkdir work/reporting
+          for f in oneli-fdt-test.h oneli-fdt-status.h; do
+            git -C kernel show "931a386b0fe03a7cf4120053cd7203ba1095709d:arch/arm64/kernel/pi/$f" > "work/reporting/$f"
+          done
+          test "$(git hash-object work/reporting/oneli-fdt-test.h)" = 178b17f6ba15b0479e7ba17832d97d6db6ea1cc3
+          mkdir -p work/previous
+          for f in oneli-fdt-test.h oneli-fdt-status.h; do
+            git -C kernel show "f7de4e49f6918286f511c3d980f74737b8cc349c:arch/arm64/kernel/pi/$f" > "work/previous/$f"
+          done
+          test "$(git hash-object work/previous/oneli-fdt-test.h)" = 9e656166ed32f4e7c2cab49afcaf6dd7f016c90e
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16652458123/zip > work/r41.zip
+          echo 'a4231e635c71232791d3898369442ffb40e17b35aef7beb5f809d9ee183ec279  work/r41.zip' | sha256sum -c -
+          mkdir -p work/baseline
+          for f in oneli-fdt-test.h oneli-fdt-status.h; do
+            git -C kernel show "991ea663ec98b8660f43aa2fa790b635dd4b6d2d:arch/arm64/kernel/pi/$f" > "work/baseline/$f"
+          done
+          test "$(git hash-object work/baseline/oneli-fdt-test.h)" = 1077a01d88302d411e92e09a3d6f1898039a47c4
+          mv work/template.dtb work/candidate.dtb
+          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+          git -C dtc rev-parse HEAD > evidence/dtc-sha.txt
+          sha256sum tests/boot-single/loader_candidate.py tests/boot-single/native_probe.c tests/boot-single/native_run.py kernel/arch/arm64/kernel/pi/oneli-fdt-test.h work/candidate.dtb work/accepted.config > evidence/input-hashes.txt
+      - name: Exact N1 host transaction and sanitizer controls
+        run: |
+          set -euo pipefail
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          stock=retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          report=composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          for mode in normal sanitize; do
+            flags=()
+            if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I work/baseline tests/boot-single/native_probe.c "${src[@]}" -o work/baseline-probe
+            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I work/baseline tests/boot-single/native_probe.c "${src[@]}" -o work/legacy-probe
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/probe
+            python3 tests/boot-single/loader_candidate.py kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/baseline-probe work/probe 2>&1 | tee "evidence/$mode.log"
+            python3 tests/boot-single/n1_reason.py kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/legacy-probe work/probe 2>&1 | tee "evidence/reason-$mode.log"
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I work/previous tests/boot-single/native_probe.c "${src[@]}" -o work/previous-probe
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/site_probe.c "${src[@]}" -o work/site-probe
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I work/reporting tests/boot-single/site_probe.c "${src[@]}" -o work/reporting-probe
+            python3 tests/boot-single/chosen_discard.py kernel "$stock" "$report" work/candidate.dtb work/reporting-probe work/site-probe | tee "evidence/discard-$mode.log"
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I work/led-baseline tests/boot-single/site_probe.c "${src[@]}" -o work/led-baseline-probe
+            python3 tests/boot-single/rng_seed_compat.py kernel "$stock" "$report" work/led-template.dtb work/led-baseline-probe work/site-probe | tee "evidence/site-$mode.log"
+            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I work/previous tests/boot-single/native_probe.c "${src[@]}" -o work/previous-legacy
+            gcc -O1 -Wall -Wextra -Werror -no-pie "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/candidate-legacy
+            python3 tests/boot-single/native_run.py kernel work/r41.zip "$stock" work/previous-legacy evidence "$report" --candidate-dtb work/candidate.dtb | tee "evidence/previous-$mode.log"
+            python3 tests/boot-single/native_run.py kernel work/r41.zip "$stock" work/candidate-legacy evidence "$report" --candidate-dtb work/candidate.dtb | tee "evidence/candidate-$mode.log"
+            cmp "evidence/previous-$mode.log" "evidence/candidate-$mode.log"
+            python3 tests/boot-single/loader_candidate_extra.py kernel "$stock" "$report" work/candidate.dtb work/baseline-probe work/probe | tee "evidence/duplicate-$mode.log"
+          done
+          cmp evidence/discard-normal.log evidence/discard-sanitize.log
+          cmp evidence/site-normal.log evidence/site-sanitize.log
+          cmp evidence/candidate-normal.log evidence/candidate-sanitize.log
+          cmp evidence/duplicate-normal.log evidence/duplicate-sanitize.log
+          cmp evidence/normal.log evidence/sanitize.log
+          cmp evidence/reason-normal.log evidence/reason-sanitize.log
+          sha256sum evidence/*.log > evidence/log-hashes.txt
+      - name: Install accepted ARM64 build dependencies after cheap gates
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd device-tree-compiler
+          if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libssl-dev libelf-dev > evidence/packages.txt
+          aarch64-linux-gnu-gcc --version > evidence/cross-compiler.txt
+          cp work/led.config build/.config
+          make -C kernel O="$PWD/build" olddefconfig
+          kernel/scripts/diffconfig work/led.config build/.config | tee evidence/resolved-config-delta.txt
+          cmp work/led.config build/.config
+          echo 'PASS byte-identical LED/USB resolved configuration' | tee evidence/led-config.log
+          make -C kernel O="$PWD/build" -j"$(nproc)" qcom/sm8475-motorola-oneli.dtb
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb work/candidate.dtb
+          cmp work/led-template.dtb work/candidate.dtb
+          echo 'PASS byte-identical LED native DTB' | tee evidence/led-dtb.log
+          # Reuse exact metadata regression with the previously verified LED template.
+          sed 's/4e1551224f0b04f6110f5f911484776326bd98b0b7dd8129af3635d29f94c065/a1aa0efbb7502860d7b52b111cd960923ea6d02045ebef13491c0ee6458d8174/' tests/boot-single/chosen_discard.py > work/chosen_discard_led.py
+          PYTHONPATH=tests:tests/boot-single python3 work/chosen_discard_led.py kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/reporting-probe work/site-probe | tee evidence/led-selector.log
+          sha256sum evidence/*.log > evidence/log-hashes.txt
+      - name: Focused native PI compilation after all cheap gates
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage arch/arm64/kernel/pi/ arch/arm64/kernel/head.o arch/arm64/kernel/setup.o 2>&1 | tee evidence/pi-build.log
+          cmp work/candidate.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+      - name: Single combined native Image and modules build
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage Image modules 2>&1 | tee evidence/build.log
+      - name: Preserve candidate and exact build records before checks
+        if: success()
+        run: |
+          set -euo pipefail
+          cmp work/candidate.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order build/modules.builtin build/modules.builtin.modinfo release/
+          cp build/.config release/kernel.config
+          cp build/include/config/kernel.release release/kernel.release
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "25d4c756069c175c5bb37905d8a713cb826f741d" "6c1c1845cd28a3a8d51e04c102427f7c622ee7c3" > release/source-identity.txt
+          sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
+          zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
+          mkdir -p evidence/stack-records/pi evidence/stack-records/lib
+          cp build/arch/arm64/kernel/pi/*.su evidence/stack-records/pi/
+          find build/arch/arm64/lib -maxdepth 1 -name '*.su' -exec cp {} evidence/stack-records/lib/ \;
+          aarch64-linux-gnu-readelf -Ws build/vmlinux > evidence/vmlinux-symbols.txt
+          aarch64-linux-gnu-nm -n build/vmlinux > evidence/vmlinux-nm.txt
+          # Preserve all modules for exact release, no strip/rebuild of Image.
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/modules" INSTALL_MOD_STRIP=1 modules_install
+          tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+          cat release/kernel.release
+          cat release/SHA256SUMS
+          stat -c '%s %n' release/*
+          test "$(cat release/kernel.release)" = 7.3.0-rc6-g25d4c756069c
+      - name: Verify native USB built-in linkage
+        run: |
+          set -euo pipefail
+          for path in drivers/phy/phy-nxp-ptn3222 drivers/phy/phy-snps-eusb2 drivers/usb/dwc3/dwc3 drivers/usb/dwc3/dwc3-qcom drivers/i2c/busses/i2c-qcom-geni drivers/dma/qcom/gpi drivers/pinctrl/qcom/pinctrl-spmi-gpio drivers/pinctrl/qcom/pinctrl-sm8450 drivers/spmi/spmi-pmic-arb drivers/regulator/qcom-rpmh-regulator drivers/clk/qcom/gcc-sm8450; do grep -Fx "kernel/$path.ko" release/modules.builtin; done | tee evidence/builtin-paths.txt
+          for sym in ptn3222_probe ptn3222_init ptn3222_driver_init snps_eusb2_hsphy_probe dwc3_probe dwc3_qcom_probe geni_i2c_probe gpi_probe pmic_gpio_probe spmi_pmic_arb_probe rpmh_regulator_probe; do
+            grep -E " [tT] ${sym}$" evidence/vmlinux-nm.txt
+            grep -E " [tT] ${sym}$" release/System.map
+          done | tee evidence/builtin-symbols.txt
+          grep -E ' __initcall__kmod_phy_nxp_ptn3222__.*ptn3222_driver_init6$' release/System.map | tee evidence/ptn-initcall.txt
+          if grep -E '(^|/)phy-nxp-ptn3222\.ko$' release/modules.order; then exit 1; fi
+          if find work/modules -name 'phy-nxp-ptn3222.ko*' | grep .; then exit 1; fi
+          echo 'PASS PTN3222 and USB provider built-in linkage'
+          for p in drivers/leds/led-class-flash drivers/leds/flash/leds-qcom-flash drivers/mfd/qcom-spmi-pmic; do grep -Fx "kernel/$p.ko" release/modules.builtin; done | tee evidence/led-builtins.txt
+          # led_set_flash_strobe is static inline in include/linux/led-class-flash.h.
+          # Require the actual handler, driver ops, class registration and both initcalls.
+          for sym in qcom_flash_led_probe qcom_flash_strobe_set qcom_flash_led_brightness_set flash_strobe_store led_classdev_flash_register_ext devm_led_classdev_flash_register_ext qcom_flash_led_driver_init leds_init; do
+            grep -E " [tT] $sym$" release/System.map
+            grep -E " [tT] $sym$" evidence/vmlinux-nm.txt
+          done | tee evidence/led-symbols.txt
+          grep -Fx 'CONFIG_HAVE_ARCH_PREL32_RELOCATIONS=y' release/kernel.config
+          python3 - <<'PY' | tee evidence/led-initcalls.txt
+          import re,struct
+          from pathlib import Path
+          rows=[(int(a,16),t,n) for a,t,n in
+                (line.split() for line in Path("release/System.map").read_text().splitlines()
+                 if len(line.split())==3)]
+          image=Path("release/Image").read_bytes()
+          def unique(name,types=None):
+              matches=[a for a,t,n in rows if n==name and (types is None or t in types)]
+              assert len(matches)==1,(name,matches)
+              return matches[0]
+          text=unique("_text")
+          for module,func,level in (("led_class","leds_init",4),
+                                    ("leds_qcom_flash","qcom_flash_led_driver_init",6)):
+              pattern=rf"__initcall__kmod_{module}__\d+_\d+_{func}{level}"
+              matches=[(a,n) for a,t,n in rows if re.fullmatch(pattern,n)]
+              assert len(matches)==1,(pattern,matches)
+              addr,name=matches[0]
+              start=unique(f"__initcall{level}_start")
+              stop=unique(f"__initcall{level+1}_start")
+              assert start<=addr<stop and (addr-start)%4==0
+              offset=addr-text
+              assert 0<=offset<=len(image)-4
+              target=addr+struct.unpack_from("<i",image,offset)[0]
+              assert target==unique(func,"tT"),(name,hex(target),func)
+              print(f"PASS level {level} {name} {addr:#x} -> {func} {target:#x}")
+          PY
+          aarch64-linux-gnu-objdump -d --disassemble=qcom_flash_led_driver_init build/vmlinux | tee evidence/led-driver-init-disasm.txt
+          grep -E '\b(b|bl)\b.*<__platform_driver_register>' evidence/led-driver-init-disasm.txt
+          aarch64-linux-gnu-objdump -d --disassemble=flash_strobe_store build/vmlinux | tee evidence/led-strobe-handler-disasm.txt
+          grep -E '\bblr\b' evidence/led-strobe-handler-disasm.txt
+          for p in drivers/leds/led-class-flash drivers/leds/flash/leds-qcom-flash; do
+            if grep -Fx "kernel/$p.ko" release/modules.order; then exit 1; fi
+            if find work/modules -name "${p##*/}.ko*" | grep .; then exit 1; fi
+          done
+          echo 'PASS linked LED class/driver initcalls and flash sysfs dispatch'
+          rel="$(cat release/kernel.release)"
+          m="work/modules/lib/modules/$rel"
+          g=kernel/drivers/usb/gadget
+          paths=("$g/libcomposite.ko" "$g/function/u_serial.ko" "$g/function/usb_f_acm.ko")
+          deps=('' 'libcomposite' 'u_serial,libcomposite')
+          for i in 0 1 2; do
+            f="$m/${paths[$i]}"
+            test -f "$f" && test ! -L "$f"
+            test "$(modinfo -F vermagic "$f")" = "$rel SMP preempt mod_unload aarch64"
+            test "$(modinfo -F depends "$f")" = "${deps[$i]}"
+            aarch64-linux-gnu-readelf -h "$f" | grep -E 'Machine:.*AArch64'
+            aarch64-linux-gnu-readelf -h "$f" | grep -E 'Type:.*REL'
+            sha256sum "$f"
+            stat -c '%s %n' "$f"
+            modinfo -F vermagic "$f"
+            modinfo -F depends "$f"
+          done | tee evidence/usb-module-identity.txt
+          grep -Fx "${paths[0]}:" "$m/modules.dep"
+          grep -Fx "${paths[1]}: ${paths[0]}" "$m/modules.dep"
+          grep -Fx "${paths[2]}: ${paths[1]} ${paths[0]}" "$m/modules.dep"
+          sha256sum "$m/modules.dep" | tee evidence/usb-modules-dep.txt
+      - name: Linked backing and conservative stack checks
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
+          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
+      - name: Verify separate reason backing and absence of persistence
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/n1_link.py build/vmlinux release/Image | tee evidence/n1-link.log
+          python3 tests/boot-single/site_link.py build/vmlinux release/Image | tee evidence/site-link.log
+          if grep -E '(^|/)ramoops\.ko$|(^|/)efi-pstore\.ko$' release/modules.order release/modules.builtin; then exit 1; fi
+          if find work/modules \( -name 'ramoops.ko*' -o -name 'efi-pstore.ko*' \) | grep .; then exit 1; fi
+      - name: Preserve candidate and bounded evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-rng512-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Install emulator and synthetic PID1 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-arm libc6-dev-arm64-cross gdb-multiarch
+          qemu-system-aarch64 --version | tee evidence/qemu-version.txt
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/site_qemu_init.c -o work/n1-init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/n1-init" > work/n1-initramfs.list
+          work/gen_init_cpio -t 0 work/n1-initramfs.list > work/n1-initrd.cpio
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/qemu-probe
+          gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST -I "$lib" -I work/reporting tests/boot-single/native_probe.c "${src[@]}" -o work/qemu-reference
+      - name: Exact new Image QEMU selection and fallback
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/rng_seed_qemu.py run release/Image work/n1-initrd.cpio release/System.map release/kernel.release kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/qemu-probe work/qemu-reference evidence/qemu | tee evidence/qemu.log
+          test "$(grep -c '^PASS QEMU ' evidence/qemu.log)" = 13
+      - name: Preserve failed verifier diagnostics (never an accepted producer)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-rng512-failed-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            release/SHA256SUMS
+            release/System.map
+          retention-days: 90
+          if-no-files-found: warn
+      - name: Retain text-only QEMU evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-rng512-qemu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/qemu.log
+            evidence/qemu-version.txt
+            evidence/qemu/results.json
+          retention-days: 90
+          if-no-files-found: warn
