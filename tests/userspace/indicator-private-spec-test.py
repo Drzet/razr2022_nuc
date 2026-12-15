@@ -13,16 +13,16 @@ ROOT=Path(__file__).resolve().parents[2]
 DIR=ROOT/"userspace/n1-indicator"
 PATCH=ROOT/"docs/boot/evidence/indicator-private-enable.patch"
 PINS={
-    "contract.h":"766a715a25d50046c0d7c34fa5f597bfc2e7e8699edfcef3465eb984237473ee",
+    "contract.h":"6734fb146c86c442f209ab59b8151c0a2a0119b2e00b5a6b2a1a437e22013f6d",
     "init.c":"8c3506c1106228cd5bfbdd5d3046e98708a30a89733c9fdf720acd41269cd49c",
-    "kernel.release":"92f298b57a65585768c71d5c718e41ed0a27cad75e238771d36ea843ddc14a92",
+    "kernel.release":"36325ed7912c74d8b0a4f13bdf37c6e4cd06627e8545894ca264a2f15ec58ad8",
     "linux.h":"e427b831d9df3ed8e71637388f75318a8a2244be6afbc0dd53512016a115cdc8",
     "milestone.h":"8b9bd8376eb6bd2c3787fb6f839cb9df0b130c28251e5a61ef83f09007e223d9",
     "transport.h":"cf2322040b4b90046626a57780460f223b977f07da5ce229cc8b99e2b65b832e",
 }
-PATCH_SHA="b1d4092e01818b16766ee6dcfe02fb88ddeb9dbc9598cc6ec44b8a633f3bd529"
-ENABLED_SHA="41e8c132cf2c1812d091ee224fe8d7ae64cdb5e4c60a2adb6da59466deb40eec"
-REL="7.3.0-rc6-g026dc9430077"
+PATCH_SHA="c2b48b932273e56c790e298308a38778d7a489d324ccb5cde5b9f221e27d0461"
+ENABLED_SHA="19e3126c14e3c1c0fc67fc42718f5ccb859913350211d4d771efd812a281a118"
+REL="7.3.0-rc6-g25d4c756069c"
 PRODUCT="ONELI_NATIVE_PRIVATE_026dc943_V1"
 PROFILE="N1_INDICATOR_DESCRIPTOR_PRIVATE_1209_0001_026DC943_V1"
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
