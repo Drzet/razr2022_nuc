@@ -228,6 +228,10 @@ The single 41-second calibration returned to stock Android USB in **63.515 s**, 
 
 **[INFERRED]** The diagnostic timing identifies site 1, CHOSEN node structure, under this profile. The two children in the sanitized stock report are the leading explanation because the exact site rejects children before the property whitelist. The timing does not distinguish that predicate from other site-1 structure failures, establish raw property values or show which later checks would pass. Continue offline schema/consumer review before any acceptance change.
 
+## CHOSEN stock-shape controls · Accepted
+
+Accepted Boot6’s [stock-shape follow-up](https://github.com/Drzet/razr2022_nuc/blob/3e5554cbbd47edf425dcb149ab2a59e5c6f1bf6b/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md). Independently confirmed [CI](https://github.com/Drzet/razr2022_nuc/actions/runs/49426829043) passed and the text artifact digest matches. Boot6 reports 46 new and 93 historical normal and sanitizer controls. Either reported child alone triggers site 1; both removed with extra properties retained triggers site 2. Accepted stock `stdout-path` and plain `console=null` select in controls. These fixtures support the handset timing inference but do not identify the actual experimental FDT contents. Exact sanitized schema and writer/consumer evidence are required before any new acceptance rule. Use the coordinator’s already recorded whole-partition zero-padding reproduction and later stock A preflight for the distinct DTBO and recovery concerns; the stock report alone establishes neither.
+
 ## Stock retention comparison · Inconclusive
 
 Owner restarted stock Android on A once and unlocked it. Both private captures reported zero SYSTEM_LAST_KMSG entries. Console-ramoops listing was unavailable before restart. Post-restart listing outcome unconfirmed. This establishes neither DRAM loss nor readable persistence. No repeat requested. Keep an independent live diagnostic path. [Protocol](https://github.com/Drzet/razr2022_nuc/blob/8c521b66e9f5361e493146a638ede42c482c9f78/docs/NEXT_TASKS.md)
