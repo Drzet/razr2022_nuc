@@ -253,8 +253,8 @@ class Trial:
             need(len(shared(self.devs))<=1,"shared_id_collision")
             need(device.port==target_port(self.p) and self.departure is not None,
                  "unexpected_usb_add")
-            need(not (device.path==self.fb.path and device.inode==self.fb.inode),"stale_device_generation")
             if device.ident==SHARED:
+                need(not (device.path==self.fb.path and device.inode==self.fb.inode),"stale_device_generation")
                 need(self.exp is None and not self.positive and reader is not None,
                      "duplicate_descriptor")
                 need(len(shared(self.devs))==1,"shared_id_collision")
@@ -263,6 +263,7 @@ class Trial:
             need(device.ident==self.p["stock_id"] and
                  (self.exp is None or self.disconnected) and not shared(self.devs),
                  "unexpected_target_identity")
+            need(not (device.path==self.fb.path and device.inode==self.fb.inode),"stale_device_generation")
             # Mere USB identity is NOT verified stock boot or reset cause.
             self.stock_candidate=True;self.end("stock_usb_candidate");return
         # Expected Linux device bind/unbind notifications are not new
