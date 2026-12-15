@@ -13,8 +13,7 @@
 #define IND_NODE IND_CTL "/led-0"
 #define IND_CLASS IND_SYS "/class/leds"
 #define IND_NAME "white:flash"
-/* Do not guess trigger configuration. If producer proves triggers absent,
- * this binding constant may be revised in the separately reviewed revision. */
+/* Retained config fa8dec98 has CONFIG_LEDS_TRIGGERS=y. Missing is failure. */
 #define IND_TRIGGERS_ABSENT_PROVED 0
 struct ind_linux { int fd; uint64_t mid; bool owned,mounted; };
 static struct ind_mail *indicator_mail;
@@ -103,27 +102,37 @@ static bool ind_linux_identity(struct ind_linux *c)
     if(!desc_fs(fd,SYSFS_MAGIC,mid,false)){if(fd>=0)close(fd);return false;}
     c->fd=fd;return true;
 }
-static bool ind_linux_prepare(void *opaque)
+static bool ind_origin(uint64_t *rid,uint64_t *sid)
 {
-    struct ind_linux *c=opaque;
     int root=open("/",DIR_FLAGS|O_NOFOLLOW),sys=-1;
-    struct statfs fs;uint64_t rid,sid;bool ok=false;
+    struct statfs fs;bool ok=false;
     if(root>=0&&!fstatfs(root,&fs)&&(fs.f_type==RAMFS_MAGIC||fs.f_type==TMPFS_MAGIC)&&
-       mount_id(root,&rid)){
+       mount_id(root,rid)){
         sys=openat(root,"sys",DIR_FLAGS|O_NOFOLLOW);
-        ok=sys>=0&&mount_id(sys,&sid)&&rid!=sid&&verified_sysfs(sys,sid);
+        ok=sys>=0&&mount_id(sys,sid)&&*rid!=*sid&&verified_sysfs(sys,*sid);
     }
     if(sys>=0&&close(sys))ok=false;
     if(root>=0&&close(root))ok=false;
-    if(!ok||unshare(CLONE_NEWNS)||mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL))return false;
-    /* Separate namespace and fresh RW mount. Never remount the parent's
-     * verified RO /sys. RAM directory only, no disk path. */
+    return ok;
+}
+static bool ind_linux_prepare(void *opaque)
+{
+    struct ind_linux *c=opaque;
+    uint64_t rid,sid;struct statfs fs;
+    /* sysfs superblocks are keyed by kernfs root and network namespace.
+     * A second mount in the old netns can share its RO superblock. A fresh
+     * private netns selects a distinct superblock, without sockets or
+     * configuring interfaces; the parent and gadget stay in original ns.
+     * Recheck copied RO sysfs and RAM mount IDs after unshare. */
+    if(!ind_origin(&rid,&sid)||unshare(CLONE_NEWNS|CLONE_NEWNET)||
+       mount(NULL,"/",NULL,MS_REC|MS_PRIVATE,NULL)||!ind_origin(&rid,&sid))return false;
+    /* Never remount the parent's verified RO /sys or its superblock. */
     if(mkdir(IND_SYS,0700))return false;
     c->owned=true;
     if(mount("sysfs",IND_SYS,"sysfs",MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL))return false;
     c->mounted=true;
     int fd=open(IND_SYS,DIR_FLAGS|O_NOFOLLOW);
-    ok=fd>=0&&mount_id(fd,&c->mid)&&c->mid!=rid&&c->mid!=sid&&
+    bool ok=fd>=0&&mount_id(fd,&c->mid)&&c->mid!=rid&&c->mid!=sid&&
         desc_fs(fd,SYSFS_MAGIC,c->mid,false)&&!fstatfs(fd,&fs)&&!(fs.f_flags&ST_RDONLY);
     if(fd>=0&&close(fd))ok=false;
     return ok&&ind_linux_identity(c);
@@ -180,7 +189,8 @@ static void __attribute__((used,retain)) indicator_worker(int64_t start)
 }
 static void indicator_prepare(enum result identity,enum result report,int64_t start,int64_t deadline)
 {
-    if(!INDICATOR_PRODUCER_BOUND||identity!=SELECTED||report!=SELECTED||
+    if(!INDICATOR_PRODUCER_BOUND||strcmp(EXPECTED_RELEASE,DESCRIPTOR_RELEASE)||
+       identity!=SELECTED||report!=SELECTED||
        start<0||start>INT64_MAX-41000||deadline!=start+41000||indicator_mail)return;
     int64_t now=now_ms();
     if(now<start||now>=start+OBSERVE_MS)return;

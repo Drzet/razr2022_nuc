@@ -2,11 +2,20 @@
 /* Fake LED worker, separate clock and injected call outcomes; never opens
  * actual sysfs or forks. The descriptor model publishes only at readback. */
 static struct ind_mail fixture_mail;
+static unsigned indicator_maps;
+static bool indicator_map_failure;
+void *__wrap_mmap(void *addr,size_t len,int prot,int flags,int fd,off_t off)
+{
+    assert(fake_ipc&&!addr&&len==sizeof(fixture_mail)&&prot==(PROT_READ|PROT_WRITE)&&
+           flags==(MAP_SHARED|MAP_ANONYMOUS)&&fd==-1&&!off);
+    ++indicator_maps;
+    return indicator_map_failure?MAP_FAILED:&fixture_mail;
+}
 static struct led_model {
     int64_t now,start,launch,bind_at;
     unsigned calls,fail_at,mode,positive,zero,prepare,finish;
     bool admitted,launched,blocked,done,busy,bad_limits,bad_trigger,bad_fault,
-         launch_fail,map_fail,bad_readback,late_bind;
+         launch_fail,map_fail,bad_readback,late_bind,fault_after_pulse;
     char current[16],timeout[16],strobe[4];
     int64_t times[3];
 } led;
@@ -16,6 +25,7 @@ static void ind_fixture_reset(void)
     memset(&led,0,sizeof(led));led.bind_at=-1;
     strcpy(led.current,"100000\n");strcpy(led.timeout,"100000\n");strcpy(led.strobe,"0\n");
     atomic_init(&fixture_mail.stage,0);indicator_mail=NULL;
+    indicator_maps=indicator_fork_calls=0;indicator_map_failure=false;
 }
 static void fixture_bind_success(int64_t now){if(led.admitted)led.bind_at=now;}
 static void mock_indicator_prepare(enum result id,enum result report,int64_t start,int64_t deadline)
@@ -64,7 +74,7 @@ static bool led_read(void *c,enum ind_attr a,char *out,size_t cap)
     case IND_MAX_TIMEOUT:s=led.bad_limits?"1280000\n":"100000\n";break;
     case IND_ORDINARY:s="0\n";break;
     case IND_TRIGGER:s=led.bad_trigger?"none [timer]\n":"[none] timer\n";break;
-    case IND_FAULT:s=led.bad_fault?"timeout \n":"\n";break;
+    case IND_FAULT:s=(led.bad_fault||(led.fault_after_pulse&&led.positive))?"timeout \n":"\n";break;
     case IND_STROBE:s=led.busy?"1\n":led.strobe;break;
     case IND_CURRENT:s=led.bad_readback?"100000\n":led.current;break;
     case IND_TIMEOUT:s=led.timeout;break;

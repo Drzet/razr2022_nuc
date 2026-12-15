@@ -7,11 +7,11 @@
 #include <string.h>
 #include <stddef.h>
 
-/* Pending exact producer/release/DTB/config/module binding. Never enable
- * against the old discard release. No command-line or runtime override. */
-#define INDICATOR_PRODUCER_BOUND 0
+/* Exact retained indicator producer bound; USB fixture approval remains 0.
+ * Never enable against the old discard release. No runtime override. */
+#define INDICATOR_PRODUCER_BOUND 1
 #define INDICATOR_KERNEL_COMMIT "026dc9430077222e734a0edc551b72a85c892fc4"
-#define INDICATOR_MARKER "N1_NATIVE_INDICATOR_PENDING_V1"
+#define INDICATOR_MARKER "N1_NATIVE_INDICATOR_026DC943_V1"
 _Static_assert(ATOMIC_INT_LOCK_FREE==2,"mailbox must be lock-free");
 enum { IND_FIRST_END=15000, IND_BIND_END=22000, IND_ON_END=24000,
        IND_FINISH=26000, IND_SETTLE=150, IND_GAP=250, IND_GROUP_GAP=1000,

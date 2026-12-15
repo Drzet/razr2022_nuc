@@ -1,18 +1,63 @@
 
 static void indicator_tests(void)
 {
-    /* Disabled real launch hooks must not allocate/fork, irrespective of
-     * fake coherent native identity. Real backend compiled, never invoked. */
+    /* Exercise actual bound hooks, with all mmap/fork effects wrapped.
+     * USB fixture identity stays disabled; no child ever runs a backend. */
     fresh();fake_time=fake_ipc=true;
-    assert(INDICATOR_PRODUCER_BOUND==0&&DESCRIPTOR_LAB_APPROVED==0);
+    assert(INDICATOR_PRODUCER_BOUND==1&&DESCRIPTOR_LAB_APPROVED==0);
+    indicator_prepare(BOUNDS_INVALID,SELECTED,1000,42000);
+    indicator_prepare(SELECTED,BAD_RECORD,1000,42000);
+    indicator_prepare(SELECTED,SELECTED,1000,41999);
+    tick=11000;indicator_prepare(SELECTED,SELECTED,1000,42000);
+    tick=999;indicator_prepare(SELECTED,SELECTED,1000,42000);
+    tick=1000;bad_clock=true;indicator_prepare(SELECTED,SELECTED,1000,42000);
+    indicator_bound();indicator_start(1000);
+    assert(!indicator_maps&&!indicator_fork_calls&&!indicator_mail);
+    pass("bound-real-hooks-reject-invalid-native-gate");
+    bad_clock=false;indicator_prepare(SELECTED,SELECTED,1000,42000);
+    assert(indicator_maps==1&&indicator_mail==&fixture_mail&&atomic_load(&fixture_mail.stage)==1);
+    indicator_prepare(SELECTED,SELECTED,1000,42000);assert(indicator_maps==1);
+    descriptor_launch(SELECTED,SELECTED,1000,42000);assert(!indicator_fork_calls);
+    indicator_start(1000);assert(indicator_fork_calls==1&&real_child==-1);
+    indicator_bound();assert(atomic_load(&fixture_mail.stage)==2);
+    pass("bound-real-hooks-fake-map-fork-publish");
+    fresh();fake_time=fake_ipc=true;indicator_map_failure=true;
+    indicator_prepare(SELECTED,SELECTED,1000,42000);indicator_start(1000);
+    assert(indicator_maps==1&&!indicator_mail&&!indicator_fork_calls);
+    pass("bound-real-map-failure-omit");
+    fresh();fake_time=fake_ipc=true;fork_fail=true;
+    indicator_prepare(SELECTED,SELECTED,1000,42000);indicator_start(1000);
+    assert(indicator_maps==1&&indicator_mail&&indicator_fork_calls==1&&real_child==-1);
+    pass("bound-real-fork-failure-omit");
+    fresh();fake_time=fake_ipc=true;
     indicator_prepare(SELECTED,SELECTED,1000,42000);
-    indicator_bound();indicator_start(1000);assert(!indicator_mail&&real_child==-1);
-    pass("indicator-unbound-real-hooks-inert");
+    tick=16000;indicator_start(1000);assert(!indicator_fork_calls);
+    pass("bound-real-late-start-omit");
+    tree(true);release="7.3.0-rc6-g781ee925acae";
+    enum result oldid=handset_identity();assert(oldid==OTHER_RELEASE);
+    clear_tree();fresh();handset_identity_result=oldid;
+    trace("indicator-old-release-rejected",2,0,0,0);
+    assert(!led.admitted&&!led.calls);
+    static const unsigned qemu[][4]={{4,1,0,0},{9,1,3,0},{9,1,4,0},{6,1,0,3},
+        {6,1,0,2},{6,1,0,7},{5,1,0,0},{6,1,0,1},{6,1,0,2},{1,1,0,0},{1,1,0,0}};
+    for(unsigned j=0;j<sizeof(qemu)/sizeof(qemu[0]);j++){
+        bool native=qemu[j][0]==1;
+        tree(native);triple(qemu[j][0],qemu[j][1],qemu[j][2],qemu[j][3]);
+        enum result id=handset_identity(),r=site_observe(id);
+        assert(id==(native?SELECTED:BOUNDS_INVALID)&&r==SELECTED);
+        clear_tree();fresh();handset_identity_result=id;handset_report=r;
+        char label[80];snprintf(label,sizeof(label),"indicator-producer-qemu-tuple-%u",j);
+        trace(label,1,1,41,0);
+        if(native)assert(led.positive==3&&model.success);
+        else{zero_transport();assert(!led.admitted&&!led.calls);}
+    }
     fresh();trace("indicator-1-then-2",1,1,41,0);
     assert(led.admitted&&led.launched&&led.positive==3&&led.zero==3&&led.finish==1);
     assert(led.times[1]-led.times[0]>=IND_GROUP_GAP+IND_SETTLE&&
            led.times[2]-led.times[1]>=IND_GAP+IND_SETTLE);
     unsigned max=led.calls;assert(max>80);
+    fresh();led.fault_after_pulse=true;trace("indicator-timer-fault-stops-next-group",1,1,41,0);
+    assert(led.positive==1&&led.zero==1&&model.success);
     fresh();handset_identity_result=BOUNDS_INVALID;trace("indicator-fallback-zero",1,1,41,0);
     assert(!led.admitted&&!led.calls&&!led.positive);
     fresh();handset_report=BAD_RECORD;trace("indicator-invalid-zero",2,0,0,0);
