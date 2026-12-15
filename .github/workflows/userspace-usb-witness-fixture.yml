@@ -1,0 +1,64 @@
+name: Userspace mock-only USB witness lifecycle
+on:
+  push:
+    branches: [razr/userspace-usb-witness-fixture]
+    paths:
+      - 'tests/userspace/usb-witness-*'
+      - '.github/workflows/userspace-usb-witness-fixture.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-usb-witness-fixture-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Test only the wrapped parent and mock worker
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git rev-parse HEAD > evidence/tested-sha.txt
+          cc --version > evidence/host-cc.txt
+          python3 --version > evidence/python.txt
+          python3 -m py_compile tests/userspace/usb-witness-run.py
+          sha256sum tests/userspace/usb-witness-* .github/workflows/userspace-usb-witness-fixture.yml > evidence/source-sha256.txt
+          python3 tests/userspace/usb-witness-run.py --evidence evidence 2>&1 | tee evidence/host.log
+          python3 tests/userspace/usb-witness-run.py --sanitizer --evidence evidence 2>&1 | tee evidence/sanitizer.log
+          cmp evidence/host.log evidence/sanitizer.log
+          python3 - <<'PY'
+          from pathlib import Path
+          lines=Path("evidence/host.log").read_text().splitlines()
+          cases=[s for s in lines if s.startswith("PASS ")]
+          assert len(cases)==len(set(cases)) and len(cases)>=170
+          assert lines[-1]==f"USB_WITNESS_MODEL_PASS cases={len(cases)}"
+          PY
+      - name: Install pinned cross tools for wrapped ARM64 fixture
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update 2>&1 | tee evidence/apt-update.log
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20 2>&1 | tee evidence/apt-install.log
+          dpkg-query -W gcc-aarch64-linux-gnu gcc-13-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu libgcc-13-dev-arm64-cross libc6-arm64-cross linux-libc-dev-arm64-cross qemu-user > evidence/toolchain-packages.txt
+          aarch64-linux-gnu-gcc --version > evidence/cross-cc.txt
+          qemu-aarch64 --version > evidence/qemu-user-version.txt
+      - name: Execute only wrapped ARM64 fixture in user mode
+        run: |
+          set -euo pipefail
+          python3 tests/userspace/usb-witness-run.py --cc aarch64-linux-gnu-gcc --static --runner qemu-aarch64 --evidence evidence 2>&1 | tee evidence/arm64.log
+          cmp evidence/host.log evidence/arm64.log
+      - name: Retain text only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: userspace-usb-witness-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            evidence/*.json
+          if-no-files-found: error
+          retention-days: 90
