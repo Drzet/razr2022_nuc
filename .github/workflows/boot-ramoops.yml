@@ -1,0 +1,349 @@
+name: Oneli native ramoops diagnostic producer
+on:
+  push:
+    branches: [razr/boot-ramoops]
+    paths:
+      - '.github/workflows/boot-ramoops.yml'
+      - 'tests/boot-single/ramoops*'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-ramoops-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LC_ALL: C
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      TZ: UTC
+      KBUILD_BUILD_TIMESTAMP: Mon Dec 14 00:00:00 UTC 2026
+      KBUILD_BUILD_USER: ci
+      KBUILD_BUILD_HOST: ramoops
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Syntax and evidence
+        run: |
+          set -euo pipefail
+          mkdir -p work evidence build release
+          python3 -m py_compile tests/boot-single/loader_candidate.py tests/boot-single/chosen_discard.py tests/boot-single/chosen_discard_fixture.py tests/boot-single/ramoops_layout.py tests/boot-single/ramoops_qemu.py tests/boot-single/ramoops_persist_qemu.py
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          gcc --version > evidence/compiler.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 6f9b78a716526f87362d75ca62534631e55d7717
+          path: kernel
+          fetch-depth: 20
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dgibson/dtc
+          ref: 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          path: dtc
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          path: retained
+          sparse-checkout: docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 6826cea0ba7b824df454936af2fa1aa8c51481ea
+          path: composed
+          sparse-checkout: docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Exact retained inputs (no build, firmware or private files)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git -C kernel rev-parse HEAD)" = 6f9b78a716526f87362d75ca62534631e55d7717
+          test "$(git -C dtc rev-parse HEAD)" = 2d10aa2afe35527728db30b35ec491ecb6959e5c
+          test "$(git hash-object kernel/arch/arm64/kernel/pi/oneli-fdt-test.h)" = 447f23e402544cd67458732d5307f5eace4a503c
+          test "$(git hash-object tests/boot-single/native_probe.c)" = e71358cfa755049b25c443bbaf9133ad55262a16
+          test "$(git hash-object tests/boot-single/native_run.py)" = 048517a7f5e67acf975b85a72625c8f18874c2a7
+          test "$(git -C retained rev-parse HEAD)" = c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+          test "$(git hash-object composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json)" = daf106300b923a55f9d7c03cde0af7c2508e44c1
+          git -C kernel diff --name-only 25d4c756069c175c5bb37905d8a713cb826f741d HEAD > evidence/kernel-delta.txt
+          printf '%s\n' arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts arch/arm64/kernel/pi/oneli-fdt-test.h > work/expected-delta
+          cmp work/expected-delta evidence/kernel-delta.txt
+          git -C kernel diff 25d4c756069c175c5bb37905d8a713cb826f741d HEAD > evidence/kernel.diff
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16931975840/zip > work/previous.zip
+          echo '7a05af79cda90dd35f5e9d3be8e80f6e850d7836bb0c9337627b4d5f2ebb3b48  work/previous.zip' | sha256sum -c -
+          unzip -p work/previous.zip release/sm8475-motorola-oneli.dtb > work/previous.dtb
+          echo 'a1aa0efbb7502860d7b52b111cd960923ea6d02045ebef13491c0ee6458d8174  work/previous.dtb' | sha256sum -c -
+          unzip -p work/previous.zip release/kernel.config > work/previous.config
+          echo 'fa8dec989096c3b630b7a16184f379eed128ea9d283b2ade7321dbc8dc6cfd01  work/previous.config' | sha256sum -c -
+          grep -E '^(CONFIG_(PANIC_TIMEOUT|CMDLINE|CMDLINE_FORCE|CMDLINE_EXTEND|CMDLINE_FROM_BOOTLOADER|PSTORE[^=]*)=|# CONFIG_(CMDLINE_FORCE|CMDLINE_EXTEND|CMDLINE_FROM_BOOTLOADER|PSTORE[^ ]*) is not set)' work/previous.config | tee evidence/panic-pstore-baseline.log
+          rm work/previous.zip
+          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+          git -C dtc rev-parse HEAD > evidence/dtc-sha.txt
+      - name: Focused host reservation and RNG controls
+        run: |
+          set -euo pipefail
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          stock=retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz
+          report=composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json
+          for mode in normal sanitize; do
+            flags=()
+            if [[ "$mode" == sanitize ]]; then flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer); fi
+            gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST "${flags[@]}" -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/site_probe.c "${src[@]}" -o "work/site-$mode"
+            python3 tests/boot-single/ramoops_layout.py kernel "$stock" "$report" work/previous.dtb "work/site-$mode" | tee "evidence/ramoops-$mode.log"
+          done
+          cmp evidence/ramoops-normal.log evidence/ramoops-sanitize.log
+      - name: Install accepted ARM64 build dependencies after cheap gates
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd device-tree-compiler
+          if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libssl-dev libelf-dev > evidence/packages.txt
+          aarch64-linux-gnu-gcc --version > evidence/cross-compiler.txt
+          cp work/previous.config build/.config
+          kernel/scripts/config --file build/.config -e PSTORE -e PSTORE_RAM -e PSTORE_CONSOLE -d PSTORE_COMPRESS -d PSTORE_PMSG -d PSTORE_FTRACE
+          make -C kernel O="$PWD/build" olddefconfig
+          kernel/scripts/diffconfig work/previous.config build/.config | tee evidence/resolved-config-delta.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          def read(p):
+              d={}
+              for line in Path(p).read_text().splitlines():
+                  if line.startswith("CONFIG_"): k,v=line.split("=",1);d[k]=v
+                  elif line.startswith("# CONFIG_") and line.endswith(" is not set"):d[line.split()[1]]="n"
+              return d
+          a,b=read("work/previous.config"),read("build/.config")
+          diff={k for k in a.keys()|b.keys() if a.get(k,"n")!=b.get(k,"n")}
+          assert all(k.startswith(("CONFIG_PSTORE","CONFIG_REED_SOLOMON","CONFIG_ZLIB_")) for k in diff),diff
+          assert all(b.get("CONFIG_"+k)=="y" for k in ("PSTORE","PSTORE_RAM","PSTORE_CONSOLE"))
+          assert all(b.get("CONFIG_"+k,"n")=="n" for k in ("PSTORE_COMPRESS","PSTORE_PMSG","PSTORE_FTRACE"))
+          print("PASS scoped config; panic timeout and command-line policy unchanged",b.get("CONFIG_PANIC_TIMEOUT"),b.get("CONFIG_CMDLINE"))
+          PY
+          make -C kernel O="$PWD/build" -j"$(nproc)" qcom/sm8475-motorola-oneli.dtb
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb work/candidate.dtb
+          PYTHONPATH=tests/boot-single:tests python3 - <<'PY' | tee evidence/ramoops-dtb.log
+          from pathlib import Path
+          from native_run import dt,num,cells,string
+          read=lambda p:{k:dict(v.props) for k,v in dt["parse_fdt"](Path(p).read_bytes()).items()}
+          a,b=read("work/previous.dtb"),read("work/candidate.dtb")
+          assert b.pop("/reserved-memory/ramoops@ae000000")=={"compatible":string("ramoops"),"reg":num(0xae000000,0x60000),"no-map":b"","record-size":cells(0x20000),"console-size":cells(0x40000)}
+          assert a==b,"unrelated DT change"
+          print("PASS only exact ramoops node added; all prior DT properties unchanged")
+          PY
+          for mode in normal sanitize; do
+            python3 tests/boot-single/ramoops_layout.py kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb "work/site-$mode" | tee "evidence/actual-dtb-$mode.log"
+          done
+          cmp evidence/actual-dtb-normal.log evidence/actual-dtb-sanitize.log
+          sha256sum evidence/*.log > evidence/log-hashes.txt
+      - name: Focused native PI compilation after all cheap gates
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage arch/arm64/kernel/pi/ arch/arm64/kernel/head.o arch/arm64/kernel/setup.o 2>&1 | tee evidence/pi-build.log
+          cmp work/candidate.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+      - name: Single combined native Image and modules build
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage Image modules 2>&1 | tee evidence/build.log
+      - name: Preserve candidate and exact build records before checks
+        if: success()
+        run: |
+          set -euo pipefail
+          cmp work/candidate.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order build/modules.builtin build/modules.builtin.modinfo release/
+          cp build/.config release/kernel.config
+          cp build/include/config/kernel.release release/kernel.release
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" "6f9b78a716526f87362d75ca62534631e55d7717" "326e8d82c8943c0bd71cb70b17caf977e7506e4f" > release/source-identity.txt
+          sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
+          zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
+          mkdir -p evidence/stack-records/pi evidence/stack-records/lib
+          cp build/arch/arm64/kernel/pi/*.su evidence/stack-records/pi/
+          find build/arch/arm64/lib -maxdepth 1 -name '*.su' -exec cp {} evidence/stack-records/lib/ \;
+          aarch64-linux-gnu-readelf -Ws build/vmlinux > evidence/vmlinux-symbols.txt
+          aarch64-linux-gnu-nm -n build/vmlinux > evidence/vmlinux-nm.txt
+          # Preserve all modules for exact release, no strip/rebuild of Image.
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/modules" INSTALL_MOD_STRIP=1 modules_install
+          tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+          cat release/kernel.release
+          cat release/SHA256SUMS
+          stat -c '%s %n' release/*
+          test "$(cat release/kernel.release)" = 7.3.0-rc6-g6f9b78a71652
+      - name: Verify native USB built-in linkage
+        run: |
+          set -euo pipefail
+          for path in drivers/phy/phy-nxp-ptn3222 drivers/phy/phy-snps-eusb2 drivers/usb/dwc3/dwc3 drivers/usb/dwc3/dwc3-qcom drivers/i2c/busses/i2c-qcom-geni drivers/dma/qcom/gpi drivers/pinctrl/qcom/pinctrl-spmi-gpio drivers/pinctrl/qcom/pinctrl-sm8450 drivers/spmi/spmi-pmic-arb drivers/regulator/qcom-rpmh-regulator drivers/clk/qcom/gcc-sm8450; do grep -Fx "kernel/$path.ko" release/modules.builtin; done | tee evidence/builtin-paths.txt
+          for sym in ptn3222_probe ptn3222_init ptn3222_driver_init snps_eusb2_hsphy_probe dwc3_probe dwc3_qcom_probe geni_i2c_probe gpi_probe pmic_gpio_probe spmi_pmic_arb_probe rpmh_regulator_probe; do
+            grep -E " [tT] ${sym}$" evidence/vmlinux-nm.txt
+            grep -E " [tT] ${sym}$" release/System.map
+          done | tee evidence/builtin-symbols.txt
+          grep -E ' __initcall__kmod_phy_nxp_ptn3222__.*ptn3222_driver_init6$' release/System.map | tee evidence/ptn-initcall.txt
+          if grep -E '(^|/)phy-nxp-ptn3222\.ko$' release/modules.order; then exit 1; fi
+          if find work/modules -name 'phy-nxp-ptn3222.ko*' | grep .; then exit 1; fi
+          echo 'PASS PTN3222 and USB provider built-in linkage'
+          for p in drivers/leds/led-class-flash drivers/leds/flash/leds-qcom-flash drivers/mfd/qcom-spmi-pmic; do grep -Fx "kernel/$p.ko" release/modules.builtin; done | tee evidence/led-builtins.txt
+          # led_set_flash_strobe is static inline in include/linux/led-class-flash.h.
+          # Require the actual handler, driver ops, class registration and both initcalls.
+          for sym in qcom_flash_led_probe qcom_flash_strobe_set qcom_flash_led_brightness_set flash_strobe_store led_classdev_flash_register_ext devm_led_classdev_flash_register_ext qcom_flash_led_driver_init leds_init; do
+            grep -E " [tT] $sym$" release/System.map
+            grep -E " [tT] $sym$" evidence/vmlinux-nm.txt
+          done | tee evidence/led-symbols.txt
+          grep -Fx 'CONFIG_HAVE_ARCH_PREL32_RELOCATIONS=y' release/kernel.config
+          python3 - <<'PY' | tee evidence/led-initcalls.txt
+          import re,struct
+          from pathlib import Path
+          rows=[(int(a,16),t,n) for a,t,n in
+                (line.split() for line in Path("release/System.map").read_text().splitlines()
+                 if len(line.split())==3)]
+          image=Path("release/Image").read_bytes()
+          def unique(name,types=None):
+              matches=[a for a,t,n in rows if n==name and (types is None or t in types)]
+              assert len(matches)==1,(name,matches)
+              return matches[0]
+          text=unique("_text")
+          for module,func,level in (("led_class","leds_init",4),
+                                    ("leds_qcom_flash","qcom_flash_led_driver_init",6)):
+              pattern=rf"__initcall__kmod_{module}__\d+_\d+_{func}{level}"
+              matches=[(a,n) for a,t,n in rows if re.fullmatch(pattern,n)]
+              assert len(matches)==1,(pattern,matches)
+              addr,name=matches[0]
+              start=unique(f"__initcall{level}_start")
+              stop=unique(f"__initcall{level+1}_start")
+              assert start<=addr<stop and (addr-start)%4==0
+              offset=addr-text
+              assert 0<=offset<=len(image)-4
+              target=addr+struct.unpack_from("<i",image,offset)[0]
+              assert target==unique(func,"tT"),(name,hex(target),func)
+              print(f"PASS level {level} {name} {addr:#x} -> {func} {target:#x}")
+          PY
+          aarch64-linux-gnu-objdump -d --disassemble=qcom_flash_led_driver_init build/vmlinux | tee evidence/led-driver-init-disasm.txt
+          grep -E '\b(b|bl)\b.*<__platform_driver_register>' evidence/led-driver-init-disasm.txt
+          aarch64-linux-gnu-objdump -d --disassemble=flash_strobe_store build/vmlinux | tee evidence/led-strobe-handler-disasm.txt
+          grep -E '\bblr\b' evidence/led-strobe-handler-disasm.txt
+          for p in drivers/leds/led-class-flash drivers/leds/flash/leds-qcom-flash; do
+            if grep -Fx "kernel/$p.ko" release/modules.order; then exit 1; fi
+            if find work/modules -name "${p##*/}.ko*" | grep .; then exit 1; fi
+          done
+          echo 'PASS linked LED class/driver initcalls and flash sysfs dispatch'
+          rel="$(cat release/kernel.release)"
+          m="work/modules/lib/modules/$rel"
+          g=kernel/drivers/usb/gadget
+          paths=("$g/libcomposite.ko" "$g/function/u_serial.ko" "$g/function/usb_f_acm.ko")
+          deps=('' 'libcomposite' 'u_serial,libcomposite')
+          for i in 0 1 2; do
+            f="$m/${paths[$i]}"
+            test -f "$f" && test ! -L "$f"
+            test "$(modinfo -F vermagic "$f")" = "$rel SMP preempt mod_unload aarch64"
+            test "$(modinfo -F depends "$f")" = "${deps[$i]}"
+            aarch64-linux-gnu-readelf -h "$f" | grep -E 'Machine:.*AArch64'
+            aarch64-linux-gnu-readelf -h "$f" | grep -E 'Type:.*REL'
+            sha256sum "$f"
+            stat -c '%s %n' "$f"
+            modinfo -F vermagic "$f"
+            modinfo -F depends "$f"
+          done | tee evidence/usb-module-identity.txt
+          grep -Fx "${paths[0]}:" "$m/modules.dep"
+          grep -Fx "${paths[1]}: ${paths[0]}" "$m/modules.dep"
+          grep -Fx "${paths[2]}: ${paths[1]} ${paths[0]}" "$m/modules.dep"
+          sha256sum "$m/modules.dep" | tee evidence/usb-modules-dep.txt
+      - name: Linked backing and conservative stack checks
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --template work/candidate.dtb --capacity 262144 2>&1 | tee evidence/link.log
+          python3 tests/boot-single/native_stack.py build --evidence evidence 2>&1 | tee evidence/stack.log
+      - name: Verify reason/site ABI and linked persistent RAM driver
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/n1_link.py build/vmlinux release/Image | tee evidence/n1-link.log
+          python3 tests/boot-single/site_link.py build/vmlinux release/Image | tee evidence/site-link.log
+          grep -Fx 'kernel/fs/pstore/ramoops.ko' release/modules.builtin
+          grep -Fx 'kernel/fs/pstore/pstore.ko' release/modules.builtin
+          if grep -E '(^|/)ramoops\.ko$' release/modules.order; then exit 1; fi
+          for sym in ramoops_probe ramoops_init persistent_ram_new pstore_register; do grep -E " [tT] $sym$" release/System.map; done | tee evidence/ramoops-symbols.txt
+          python3 - <<'PY' | tee evidence/ramoops-initcalls.txt
+          import re,struct
+          from pathlib import Path
+          rows=[(int(a,16),t,n) for a,t,n in (l.split() for l in Path("release/System.map").read_text().splitlines() if len(l.split())==3)]
+          img=Path("release/Image").read_bytes()
+          def one(name):
+              matches=[a for a,t,n in rows if n==name];assert len(matches)==1,(name,matches);return matches[0]
+          text=one("_text")
+          for func,level,suffix in (("ramoops_init",2,"2"),("of_platform_default_populate_init",3,"3s")):
+              hits=[(a,n) for a,t,n in rows if re.fullmatch(r"__initcall__.*_"+func+suffix,n)]
+              assert len(hits)==1,(func,hits)
+              addr,name=hits[0]
+              assert one("__initcall%d_start"%level)<=addr<one("__initcall%d_start"%(level+1))
+              off=addr-text
+              assert 0<=off<=len(img)-4 and addr+struct.unpack_from("<i",img,off)[0]==one(func)
+              print("PASS",name,hex(addr),"->",func,hex(one(func)))
+          PY
+      - name: Preserve candidate and bounded evidence
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-ramoops-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Install emulator and synthetic PID1 tools
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-arm libc6-dev-arm64-cross gdb-multiarch
+          qemu-system-aarch64 --version | tee evidence/qemu-version.txt
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/ramoops_fallback_init.c -o work/n1-init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/n1-init" > work/n1-initramfs.list
+          work/gen_init_cpio -t 0 work/n1-initramfs.list > work/n1-initrd.cpio
+          lib=kernel/scripts/dtc/libfdt
+          src=("$lib"/fdt.c "$lib"/fdt_ro.c "$lib"/fdt_rw.c "$lib"/fdt_wip.c "$lib"/fdt_addresses.c "$lib"/fdt_empty_tree.c "$lib"/fdt_sw.c dtc/libfdt/fdt_check.c)
+          gcc -O1 -Wall -Wextra -Werror -no-pie -DN1_REASON_TEST -I "$lib" -I kernel/arch/arm64/kernel/pi tests/boot-single/native_probe.c "${src[@]}" -o work/qemu-probe
+          cp work/qemu-probe work/qemu-reference
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/ramoops_persist_init.c -o work/persist-init
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\nnod /dev/kmsg 0600 0 0 c 1 11\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/persist-init" > work/persist.list
+          work/gen_init_cpio -t 0 work/persist.list > work/persist.cpio
+      - name: Exact new Image QEMU selection and fallback
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/ramoops_qemu.py run release/Image work/n1-initrd.cpio release/System.map release/kernel.release kernel retained/docs/vpu/evidence/stock-six-fdt-full-properties.json.gz composed/docs/boot/evidence/oneli-stock-composed-pvt3-2026-12-13.json work/candidate.dtb work/qemu-probe work/qemu-reference evidence/qemu | tee evidence/qemu.log
+          test "$(grep -c '^PASS QEMU ' evidence/qemu.log)" = 13
+      - name: QEMU virt-only panic and warm-reset persistence
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/ramoops_persist_qemu.py "$PWD/release/Image" "$PWD/work/persist.cpio" "$PWD/evidence/persistence" | tee evidence/persistence.log
+      - name: Preserve failed verifier diagnostics (never an accepted producer)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-ramoops-failed-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/*.txt
+            evidence/*.log
+            release/SHA256SUMS
+            release/System.map
+          retention-days: 90
+          if-no-files-found: warn
+      - name: Retain text-only QEMU evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-ramoops-qemu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/qemu.log
+            evidence/qemu-version.txt
+            evidence/qemu/results.json
+            evidence/persistence.log
+            evidence/persistence/result.json
+            evidence/persistence/serial.log
+          retention-days: 90
+          if-no-files-found: warn
