@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Exact retained indicator build; fixture identity is deliberately NOT approved
  * for real transport. No runtime override, command-line input or shell. */
-#define DESCRIPTOR_RELEASE "7.3.0-rc6-g026dc9430077"
+#define DESCRIPTOR_RELEASE "7.3.0-rc6-g25d4c756069c"
 #define DESCRIPTOR_LAB_APPROVED 0
 #define DESC_VID "0xffff"
 #define DESC_PID "0xfffe"
@@ -15,9 +15,9 @@ static const struct module_pin {
     size_t bytes;
     const char *sha;
 } descriptor_modules[]={
-    {"libcomposite.ko",90744,"49d7a52c89bda5bb68285a006ae91d160a0adb886a2d58eb5478f557f2085c42"},
-    {"u_serial.ko",25480,"b10f1a2018e9d66ae8f40c930cc8b4a8f037b150fb69a2808128a59bae861d82"},
-    {"usb_f_acm.ko",16512,"2f5b08c4a71b97c03e38655a0c8c017754cc4852144ad468c3c31159d4ae6843"}
+    {"libcomposite.ko",90744,"b0c6927800033f87285f1e4faca102bcac111ddae18eea646154b1318d831d1b"},
+    {"u_serial.ko",25480,"2732905f9c3eb54a2de78d19fedc2b4977fbed068032cf7f312abe4c2d58f8b5"},
+    {"usb_f_acm.ko",16512,"40515d6cf40154baab27aa6b91102570dedc6ba9ea8af08594ad6e71c3c44525"}
 };
 enum { DESC_SEND_MS=20000, DESC_CLEAN_MS=38000 };
 enum desc_action {
