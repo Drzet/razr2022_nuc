@@ -73,7 +73,7 @@ def inspect(a):
         'unused_round42_main|handset_main|n1_host_slot|unused_discard_main')
     src=replace(src,'        require(binary.count(MARKERS[seconds])==1 and\n                MARKERS[379 if seconds==41 else 41] not in binary, "control marker ambiguous")',
         '''        require(binary.count(b"N1_DISCARD_DESCRIPTOR_FIXTURE_V1\\0")==1,"fixture marker")
-        require(all(x+b"\\0" in binary for x in (b"oneli_fdt_site",b"ONELI_NATIVE_DESCRIPTOR_V1",
+        require(all(x+b"\\0" in binary for x in (b"oneli_fdt_site",b"ONELI_NATIVE_DESCRIPTOR_V1\\n",
             b"libcomposite.ko",b"u_serial.ko",b"usb_f_acm.ko")), "backend marker missing")
         require(not any(x in binary for x in MARKERS.values()),"legacy marker")
         require(not any(x in binary for x in (b"/dev/ttyGS",b"/bin/sh",b"RAZR_USB_ACM_UNAUTHENTICATED")), "forbidden data path")
