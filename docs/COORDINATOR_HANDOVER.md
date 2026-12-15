@@ -21,3 +21,9 @@ USB and Userspace remain paused. Userspace needs the accepted release, tested pr
 ## Escalation
 
 Sol owns routine decisions, evidence review, assignments and reporting. When blocked, stalled or facing a strategic choice, give Coordinator pi the pinned evidence, attempts, options and specific decision needed. Sol records the outcome and keeps the queue authoritative. Owner decisions and recovery requirements still apply.
+
+## Boot chat continuity
+
+Boot 7 is the owner's designated fallback if Boot6 stops accepting or answering messages. A busy chat or a single delayed reply does not establish loss of communication. Check the latest turn and already-running work before transferring. Confirm Boot 7 in the same project, record the new owner in NEXT_TASKS, and send one short first message with the issuing main revision, exact current task and limits, last verified evidence or active CI, and the expected handoff. Have Boot 7 continue existing artifacts and branches only as assigned. Verify receipt before treating the transfer as complete.
+
+> Boot 7, Sol coordinating. You are taking over the current offline Boot assignment at [issuing main revision]. Read AGENTS.md, NEXT_TASKS.md and the linked current handoff. The last verified position is [one sentence with the artifact or CI link]. Continue from that point without restarting active work. Follow the limits in the queue, acknowledge here and return one canonical evidence handoff.
