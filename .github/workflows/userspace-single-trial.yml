@@ -1,0 +1,35 @@
+name: Userspace single-trial host capture
+on:
+  push:
+    branches: [razr/userspace-ramoops-capture]
+    paths:
+      - 'tools/oneli-single-trial.py'
+      - 'tests/userspace/single-trial-test.py'
+      - '.github/workflows/userspace-single-trial.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-single-trial
+  cancel-in-progress: true
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Offline capture state machine and fixture checks
+        run: |
+          set -euo pipefail
+          export PYTHONDONTWRITEBYTECODE=1
+          mkdir evidence
+          python3 -B tests/userspace/single-trial-test.py 2>&1 | tee evidence/single-trial.log
+          python3 -B tools/oneli-single-trial.py --help > evidence/help.txt
+          sha256sum tools/oneli-single-trial.py tests/userspace/single-trial-test.py > evidence/source-sha256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: single-trial-host-tests
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
