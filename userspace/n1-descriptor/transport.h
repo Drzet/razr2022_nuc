@@ -1,6 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Separate descriptor-only backend. Never run in host fixtures. */
 #include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+/* Exact retained kernel include/uapi/linux/magic.h, blob 66a91c8b. */
+#define DESC_CONFIGFS_MAGIC 0x62656570L
 #include <sys/syscall.h>
 #include "digest.h"
 #define DESC_G DESC_CFG "/usb_gadget/oneli_witness"
@@ -177,7 +181,7 @@ done:
 static bool desc_cfgdir(const char *path,uint64_t cid)
 {
     int fd=open(path,DIR_FLAGS|O_NOFOLLOW);
-    bool ok=desc_fs(fd,CONFIGFS_MAGIC,cid,false);
+    bool ok=desc_fs(fd,DESC_CONFIGFS_MAGIC,cid,false);
     if(fd>=0&&close(fd))ok=false;
     return ok;
 }
@@ -185,7 +189,7 @@ static bool desc_write(struct descriptor_context *c,const char *path,const char 
 {
     int fd=open(path,O_WRONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
     struct stat st;size_t n=strlen(value);
-    bool ok=desc_fs(fd,CONFIGFS_MAGIC,c->cid,false)&&!fstat(fd,&st)&&S_ISREG(st.st_mode)&&
+    bool ok=desc_fs(fd,DESC_CONFIGFS_MAGIC,c->cid,false)&&!fstat(fd,&st)&&S_ISREG(st.st_mode)&&
         write(fd,value,n)==(ssize_t)n;
     if(fd>=0&&close(fd))ok=false;
     return ok;
@@ -216,13 +220,13 @@ static bool desc_real_step(void *opaque,enum desc_action a,int64_t start)
         if(mount("configfs",DESC_CFG,"configfs",MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL))return false;
         c->mounted=true;
         int fd=open(DESC_CFG,DIR_FLAGS|O_NOFOLLOW);
-        bool ok=fd>=0&&mount_id(fd,&c->cid)&&c->cid!=c->rid&&desc_fs(fd,CONFIGFS_MAGIC,c->cid,false);
+        bool ok=fd>=0&&mount_id(fd,&c->cid)&&c->cid!=c->rid&&desc_fs(fd,DESC_CONFIGFS_MAGIC,c->cid,false);
         if(fd>=0&&close(fd))ok=false;
         return ok;
     }
     case CHECK_EMPTY:{
         int fd=open(DESC_CFG "/usb_gadget",DIR_FLAGS|O_NOFOLLOW);
-        bool ok=desc_fs(fd,CONFIGFS_MAGIC,c->cid,false)&&empty_dir(fd);
+        bool ok=desc_fs(fd,DESC_CONFIGFS_MAGIC,c->cid,false)&&empty_dir(fd);
         if(fd>=0&&close(fd))ok=false;
         return ok;
     }
@@ -252,19 +256,19 @@ static bool desc_real_step(void *opaque,enum desc_action a,int64_t start)
     }
     case CHECK_BIND:{
         char value[130];int n=snprintf(value,sizeof(value),"%s\n",c->udc);
-        return n>0&&(size_t)n<sizeof(value)&&desc_equals(DESC_G "/UDC",CONFIGFS_MAGIC,c->cid,false,value,(size_t)n);
+        return n>0&&(size_t)n<sizeof(value)&&desc_equals(DESC_G "/UDC",DESC_CONFIGFS_MAGIC,c->cid,false,value,(size_t)n);
     }
     case OBSERVE_UNTIL:return until_ms(start+DESC_SEND_MS);
     case UNBIND_UDC:{
         if(!c->bind_attempt)return true;
         char value[130];int n=snprintf(value,sizeof(value),"%s\n",c->udc);
         if(n<=0||(size_t)n>=sizeof(value))return false;
-        if(desc_equals(DESC_G "/UDC",CONFIGFS_MAGIC,c->cid,false,"\n",1)){
+        if(desc_equals(DESC_G "/UDC",DESC_CONFIGFS_MAGIC,c->cid,false,"\n",1)){
             c->bind_attempt=false;return true;
         }
-        if(!desc_equals(DESC_G "/UDC",CONFIGFS_MAGIC,c->cid,false,value,(size_t)n)||
+        if(!desc_equals(DESC_G "/UDC",DESC_CONFIGFS_MAGIC,c->cid,false,value,(size_t)n)||
            !desc_write(c,DESC_G "/UDC","\n")||
-           !desc_equals(DESC_G "/UDC",CONFIGFS_MAGIC,c->cid,false,"\n",1))return false;
+           !desc_equals(DESC_G "/UDC",DESC_CONFIGFS_MAGIC,c->cid,false,"\n",1))return false;
         c->bind_attempt=false;return true;
     }
     case UNLINK_FUNCTION:
