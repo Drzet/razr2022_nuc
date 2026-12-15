@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Owner-local private combined indicator qualification. NEVER run in CI.
+"""Private combined indicator qualification. Direct CLI remains local-only.
+Hosted execution is authorized only via the encrypted-artifact wrapper.
 
 Use an exact fresh Userspace 5 worktree, public producer-audited modules,
 and the accepted cross compiler. No real USB, handset, mount or standalone
@@ -190,8 +191,13 @@ def compile_two(tree,out,env):
     require(results[0]==results[1] and
             (out/"build-a/init").read_bytes()==(out/"build-b/init").read_bytes(),"repeat build identity")
     return results[0]
-def qualify(tree,modules,out):
-    require(not (os.getenv("CI") or os.getenv("GITHUB_ACTIONS")),"private local build prohibited in CI")
+def qualify(tree,modules,out,*,encrypted_ci=False):
+    if encrypted_ci:
+        require(os.getenv("GITHUB_ACTIONS")=="true" and os.getenv("GITHUB_REPOSITORY")=="Drzet/razr2022_nuc" and
+                os.getenv("GITHUB_REF")=="refs/heads/razr/boot-combined-packaging" and
+                out.is_relative_to(Path(os.environ["RUNNER_TEMP"]).resolve()),"encrypted hosted qualification scope")
+    else:
+        require(not (os.getenv("CI") or os.getenv("GITHUB_ACTIONS")),"private local build prohibited in CI")
     require(stat.S_ISDIR(out.parent.lstat().st_mode) and not out.parent.stat().st_mode&0o077 and
             not out.exists() and not out.is_symlink() and not out.is_relative_to(tree),
             "fresh private qualification directory outside source tree")
@@ -226,6 +232,7 @@ def qualify(tree,modules,out):
         cflags=list(CFLAGS),ldflags=list(LDFLAGS),repeat_builds=2,output=result,wrapped=wrapped,
         public_fixture_usb_disabled=True,standalone_executed=False,runtime_validated=False,
         qualification_script_sha256=sha(Path(__file__).read_bytes()),
+        execution_scope="encrypted-hosted" if encrypted_ci else "owner-local",
         spec_log_sha256=sha((out/"private-spec.log").read_bytes()),
         observer_log_sha256=sha((out/"observer.log").read_bytes()),
         matcher_log_sha256=sha((out/"matcher.log").read_bytes()))
@@ -239,7 +246,7 @@ def qualify(tree,modules,out):
     # Consistency gate only: owner/Sol approval is still a separate action.
     require(p.validate_binding(bp.read_bytes(),sha(bp.read_bytes()),
             (out/"contract.h").read_bytes(),rp.read_bytes())==q,"candidate binding consistency")
-    print(json.dumps(dict(status="PASS_LOCAL_QUALIFICATION_REVIEW_REQUIRED",
+    print(json.dumps(dict(status="PASS_CI_QUALIFICATION_REVIEW_REQUIRED" if encrypted_ci else "PASS_LOCAL_QUALIFICATION_REVIEW_REQUIRED",
         init_bytes=result["bytes"],init_sha256=result["sha256"],binding_sha256=sha(bp.read_bytes()),
         wrapped_cases_per_mode=730,physical_boot_validated=False),sort_keys=True))
 def main():
