@@ -1,23 +1,23 @@
-# Next tasks · Isolated TLMM reservation diagnostic
+# Next tasks · First interactive native Linux session
 
-16 December 2026. Advisor coordinates; owner relays agent assignments and local Tester reports results. [Previous queue](https://github.com/Drzet/razr2022_nuc/blob/6b758e94c2a46b2556af81c701eb6b1f88aa4987/docs/NEXT_TASKS.md). Apply WORKFLOW's streamlined diagnostic process.
+16 December 2026. Advisor coordinating. Read AGENTS and WORKFLOW at pinned main. [Previous queue](https://github.com/Drzet/razr2022_nuc/blob/9e6e31b7ec4ff5466658630ea7ebaf86168efbd7/docs/NEXT_TASKS.md). [Accepted physical result](https://github.com/Drzet/razr2022_nuc/blob/d39968c33984998e046c7c49cb71fff951ca57f7/docs/STATUS.md). The next capability is the existing roadmap's RAM-only interactive USB ACM session on the owner's handset, not a persistent Debian installation.
 
-## Completed comparison
+## Fixed reference
 
-Tester assignments 15–18: stock Fastboot reboot 22.382192 s; matched base 28.541813 s; clock/power variant 28.738138 s; difference +0.196325 s. Neither experimental image produced a visible LED pulse. Both returned to verified stock A, bootreason=reboot, powerup_reason empty. Argument delivery and actual kernel execution duration remain unknown. Evidence and images retained locally. No further clock/power trial needed.
+Kernel c16cf8c8efab18142f931a9f703bf5281098691a; release 7.3.0-rc6-uartdiag-gc16cf8c8efab; producer 17033697085. [Producer handoff](https://github.com/Drzet/razr2022_nuc/blob/3839a13bf77420234419401c4bd4dfc09090555d/docs/handoffs/2026-12-16-boot-tlmm-reservations.md). Successful diagnostic consumer 17037911594, source handoff 51e1183b; [packaging handoff](https://github.com/Drzet/razr2022_nuc/blob/34673faaf748a1b738031bbac9a7db9b309e4384/docs/handoffs/2026-12-16-boot-tlmm-packaging.md). Preserve all successful binaries, reports and image. No kernel rebuild or further TLMM experiment needed. Keep stock A and B untouched.
 
-## Accepted offline producer and consumer
+## Userspace 5 · Interactive RAM-only diagnostic
 
-[Boot 8 producer handoff](https://github.com/Drzet/razr2022_nuc/blob/3839a13bf77420234419401c4bd4dfc09090555d/docs/handoffs/2026-12-16-boot-tlmm-reservations.md), kernel c16cf8c8efab18142f931a9f703bf5281098691a, release 7.3.0-rc6-uartdiag-gc16cf8c8efab, producer 17033697085, CI 49864456188 SUCCESS. Only GPIO reservation property changed, matching reference hardware descriptions. [Claude placement replay](https://github.com/Drzet/razr2022_nuc/blob/a3f5531fcb4500f98ad6c0f83b24d71d5096a974/docs/notes/claude-2026-12-16-d.md) accepted for modelled placement scope. No claim of physical reset cause.
+Create isolated branch razr/userspace-native-acm from 51e1183bbf256dd0cb42e9ccdc7ed93d1300272c. Reuse exact accepted kernel/module inputs and existing native selection, USB and indicator behavior. Review existing Linux/mobile implementations before changes. Prepare and qualify a bounded interactive local serial diagnostic session for the owner's native Linux environment, with a documented operator exit and a finite recovery timer sufficient for evidence collection. Preserve the original 41-second diagnostic separately. Scope is RAM-only and local USB, no storage mounting or writes, network exposure or changes to stock Android/firmware/security controls. Acceptance: two-way ACM transport, kernel release and native board/selection identity, read-only controller binding and kernel log evidence, orderly recovery behavior. Test changed behavior in host/ARM64 emulation where applicable; retain ordinary executable and exact binding/manifest, plus limitations of emulated evidence. Provide Boot a reviewed consumer contract and one canonical handoff. No handset operations.
 
-[Userspace final handoff](https://github.com/Drzet/razr2022_nuc/blob/51e1183bbf256dd0cb42e9ccdc7ed93d1300272c/docs/handoffs/2026-10-11-userspace-debian.md), CI 49878095924 SUCCESS; matching consumer 17037911594; exact binding digest aa47a8d3948527a2459bd78993c2ca471fc721b1c4f20b1db04b8ee70003b31e. Accept for offline assembly; preserve earlier artifacts. Changed-input qualification and normalized executable equivalence reported PASS.
+## Boot 8 · Reference preservation and packaging readiness
 
-## Accepted final packaging
+Use existing razr/boot-tlmm-reservations branch at 34673faaf748a1b738031bbac9a7db9b309e4384. Record accepted physical result and preserve tested kernel as reference. Review packaging scope for the new consumer, retaining exact kernel/DTB/boot arguments and stock partners. Wait for accepted Userspace contract before final binding. Do not rebuild kernel or change DTS, UART, clocks or other hardware support. After coordinator accepts the consumer, bind and qualify changed packaging inputs only; deliver canonical handoff. No handset operations or branch promotion yet.
 
-[Boot 8 final packaging handoff](https://github.com/Drzet/razr2022_nuc/blob/34673faaf748a1b738031bbac9a7db9b309e4384/docs/handoffs/2026-12-16-boot-tlmm-packaging.md). Tested packer 07fd214e4ca302f2c1e2057d6716c26c65d35842; CI 49882052954 SUCCESS for actual producer and consumer binding and synthetic saved-image verification. No further compilation or qualification required. Actual local image remains to be assembled and verified.
+## Tester · Assignment 20 (offline host readiness)
 
-## Tester · Assignment 19
+Preserve assignment 19 evidence. Check cat5's existing host ACM support, local serial client availability and passive observation tools without accessing the handset. Record actual installed tools and available host capture evidence. Prepare a bounded host-side observation checklist for full USB descriptor and two-way serial communication during a later assigned trial; no new handset boot, device changes, or autonomous experimentation. Report directly in Advisor chat.
 
-Use the final packaging handoff and existing cat5 stock inputs to assemble and independently verify the isolated TLMM-corrected diagnostic image. Preserve earlier verified base and clock/power images. Retain the new output, reports and artifact copies in durable local storage. Compare the new image against the previous matched base, preserving boot arguments and diagnostic behavior. Subject to existing stock A and recovery readiness, conduct one owner-authorized RAM-only diagnostic trial. Reuse assignment 17's timing control if still in the same session; otherwise obtain one comparable ordinary Fastboot reboot control. Capture same-port USB events, Fastboot result, owner visual observations, return mode and available Android boot properties before any subsequent reboot. Report facts directly in Advisor chat. No flashing, slot changes, automatic retries or additional experimental changes.
+## Claude and other agents
 
-Boot 8, Userspace 5, Claude and other agents: standby pending test evidence.
+Claude note e accepted for interpretation of observed milestones; firmware causality and exact live placement remain inferred. Standby; no repeat investigation. All other agents standby. Further native trial assigned after reviewed consumer and packaging delivery; no persistent installation, slot changes or partition writes.
