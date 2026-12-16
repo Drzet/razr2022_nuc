@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the oneli native RAM shell boot image on Lynx (WSL Ubuntu).
-# Inputs: the TLMM producer artifact (exact kernel that blinked), Drzet/linux
-# at the same commit for 3 gadget modules, pinned BusyBox source.
+# Inputs: the TLMM producer artifact (exact kernel + modules that blinked),
+# pinned BusyBox source.
 # Output: ~/oneli/shell/oneli-shell.img
 set -euo pipefail
 KCOMMIT=c16cf8c8efab18142f931a9f703bf5281098691a
@@ -11,7 +11,7 @@ BB_SHA=b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=~/oneli/shell; mkdir -p "$W"; cd "$W"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make bc bison flex libssl-dev libelf-dev lz4 bzip2 python3 >/dev/null
+sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make gcc lz4 bzip2 zstd kmod python3 curl >/dev/null
 
 echo "== kernel artifact"
 [ -d "$ART/release" ] && ART="$ART/release"   # zip layout vs gh run download layout
@@ -19,17 +19,16 @@ echo "== kernel artifact"
 (cd "$ART" && sha256sum -c SHA256SUMS >/dev/null) || { echo "artifact SHA256SUMS FAILED"; exit 1; }
 echo "artifact SHA256SUMS OK"
 cp "$ART/Image" Image
-REL=$(strings Image | grep -m1 -o 'Linux version [^ ]*' | cut -d' ' -f3); echo "kernel release $REL"
+REL=$(cat "$ART/kernel.release"); echo "kernel release $REL"
 
-echo "== gadget modules (same commit + config + Module.symvers)"
-[ -d linux ] || git clone -q --depth 1 --no-single-branch https://github.com/Drzet/linux.git linux
-git -C linux fetch -q --depth 1 origin $KCOMMIT && git -C linux checkout -q $KCOMMIT
-mkdir -p kb && cp "$ART/kernel.config" kb/.config && cp "$ART/Module.symvers" kb/
-make -s -C linux O=$PWD/kb olddefconfig
-make -s -C linux O=$PWD/kb -j$(nproc) modules_prepare
-make -s -C linux O=$PWD/kb -j$(nproc) M=drivers/usb/gadget modules
-MREL=$(cat kb/include/config/kernel.release); echo "module release $MREL"
-[ "$MREL" = "$REL" ] || { echo "RELEASE MISMATCH $MREL != $REL"; exit 1; }
+echo "== gadget modules (exact producer modules.tar.zst)"
+rm -rf mods && mkdir mods && tar --zstd -xf "$ART/modules.tar.zst" -C mods
+for m in libcomposite u_serial usb_f_acm; do
+  f=$(find mods -name "$m.ko*" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
+  case "$f" in *.zst) zstd -qdf "$f" -o "$m.ko";; *.xz) xz -dc "$f" > "$m.ko";; *) cp "$f" "$m.ko";; esac
+  v=$(modinfo -F vermagic "./$m.ko" | cut -d' ' -f1); echo "$m vermagic $v"
+  [ "$v" = "$REL" ] || { echo "RELEASE MISMATCH $v != $REL"; exit 1; }
+done
 
 echo "== busybox"
 [ -f $BB.tar.bz2 ] || curl -fsSLO https://busybox.net/downloads/$BB.tar.bz2
@@ -56,13 +55,12 @@ dir /lib/modules 0755 0 0
 file /init $W/init 0755 0 0
 file /bin/busybox $W/$BB/busybox 0755 0 0
 slink /bin/sh busybox 0777 0 0
-file /lib/modules/libcomposite.ko $W/kb/drivers/usb/gadget/libcomposite.ko 0644 0 0
-file /lib/modules/u_serial.ko $W/kb/drivers/usb/gadget/function/u_serial.ko 0644 0 0
-file /lib/modules/usb_f_acm.ko $W/kb/drivers/usb/gadget/function/usb_f_acm.ko 0644 0 0
+file /lib/modules/libcomposite.ko $W/libcomposite.ko 0644 0 0
+file /lib/modules/u_serial.ko $W/u_serial.ko 0644 0 0
+file /lib/modules/usb_f_acm.ko $W/usb_f_acm.ko 0644 0 0
 L
-make -s -C linux O=$PWD/kb usr/gen_init_cpio >/dev/null 2>&1 || true
-GEN=$(ls kb/usr/gen_init_cpio 2>/dev/null || true)
-[ -n "$GEN" ] || { gcc -O2 -o gen_init_cpio linux/usr/gen_init_cpio.c; GEN=./gen_init_cpio; }
+[ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
+gcc -O2 -o gen_init_cpio gen_init_cpio.c; GEN=./gen_init_cpio
 $GEN list > ramdisk.cpio
 lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 >/dev/null
 ls -l ramdisk.cpio ramdisk.lz4
