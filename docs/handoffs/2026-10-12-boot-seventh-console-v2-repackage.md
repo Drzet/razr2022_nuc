@@ -54,3 +54,50 @@ RPMh: QCOM_RPMH=y, QCOM_COMMAND_DB=y, QCOM_RPMHPD=y, PM_GENERIC_DOMAINS=y, actua
 ICC: INTERCONNECT=y, INTERCONNECT_QCOM_RPMH=y, BCM_VOTER=y, INTERCONNECT_QCOM_SM8450=y. Actual template has11 available counted providers, all sm8450 compatible and none in ignore_list: clk-virt, mc-virt, config/system/pcie/aggre1/aggre2/mmss/gem/nsp/lpass-ag NoCs. [sm8450 driver](https://github.com/Drzet/linux/blob/839fbb81db1098250bc4d43c22cd103a0c754487/drivers/interconnect/qcom/sm8450.c) registers at core_initcall, .sync_state=icc_sync_state; [core](https://github.com/Drzet/linux/blob/839fbb81db1098250bc4d43c22cd103a0c754487/drivers/interconnect/core.c) waits for total count, then clears init_avg/init_peak and applies aggregated requests. Direct enabled consumers: SCM (built-in), QCE crypto@1dfa000 (CONFIG_CRYPTO_DEV_QCE absent from actual config, not y/m), UART20, QUP0, I2C5, UART7 (GENI built-in), PCIe0 (PCIE_QCOM=y, PHY_QCOM_QMP_PCIE=y, PCI_PWRCTRL_PWRSEQ=m), USB1 (DWC3_QCOM=y, exact PHY_SNPS_EUSB2=y and PHY_NXP_PTN3222=y, do not confuse other modular PHY types with this path). QCE has links to mc-virt/aggre2 NoC; its node is enabled in compiled DT. [INFERRED] an unbound QCE platform device with ordinary managed links blocks these two provider sync callbacks, hence global ICC sync threshold cannot be met during early initcalls. Additional dependencies may defer other probes, not necessary to prove every one to identify this likely blocker. Runtime link creation, successful provider probes, actual bootargs, deferred-state and vote traces unavailable; do not claim observed callback absence. No proof that initial per-provider probe or other bandwidth changes are harmless. If strict overrides or links relaxed/absent, analysis changes.
 
 Controlled comparison: [clock cleanup](https://github.com/Drzet/linux/blob/839fbb81db1098250bc4d43c22cd103a0c754487/drivers/clk/clk.c) and [genpd cleanup](https://github.com/Drzet/linux/blob/839fbb81db1098250bc4d43c22cd103a0c754487/drivers/pmdomain/core.c) both linked, late_initcall_sync, existing two boot args suppress these particular global sweeps only. They do not suppress all per-driver clock/power changes, runtime PM, RPMh or ICC sync callbacks. [INFERRED] With actual default strict links, provider sync hypotheses weakened further; retain current two-argument comparison, no sync/CMA change. Survival supports involvement of one or both sweeps, not proof of exact display clock or causal reset mechanism. No effect only weakens them if runtime argument delivery, correct path, and execution timing established. Loader delivery, matched variant hash, native stage/reset cause unresolved. No additional experimental changes.
+
+## Final UART combined binding and controlled clock/power comparison
+
+Owner accepted resource audit, directed no CMA/synchronization/kernel changes, complete packaging preparation after Userspace delivery and keep UART activation separate. Pinned main71137374; rechecked main2e39c0aaf87be2a3e5dc9adb312fc9c199e9e98a, NEXT_TASKS unchanged. [Userspace canonical delivery e4b3185c](https://github.com/Drzet/razr2022_nuc/blob/e4b3185cc62f7d9a2b0fa952572818236bd148a0/docs/handoffs/2026-10-11-userspace-debian.md). Independently reviewed [qualification CI49823511930](https://github.com/Drzet/razr2022_nuc/actions/runs/49823511930), job153512121473:732 cases each of host/sanitizer/ARM64, two byte-identical builds, one retained ordinary ELF. Use only [artifact17012731971](https://github.com/Drzet/razr2022_nuc/actions/runs/49823511930/artifacts/17012731971), ZIP396544 SHA2560b945fe72988a7c83bde8d03f5c03da101d88cffb8f08806990ff773f6dcfd10. Superseded17012736653 rejected (old module capacity). Actual new init707224 SHA256d1317a3c3ae896f5ca18f2689e387f0cb8969e2b4699390f2d236ae496ef96d7; binding102ecfc5784f450f144bdb5b2881b8b6a7900acef2b5a63f28e0d7f04cc5e509, contract3ad95b01e957dd76100b9a656c9a9b7f1cd273aa4cbda3c481c2c0f4ce0cc1c1, reportddf6f06cd925acad8de83831ee90d8468de140bd36e6e25bb10f9b12db83f248. Three module sizes90752/25496/16520, exact hashes above. Qualified source and observer6c351eda285299272dfdf735d37901a2f3e176a4, review ddef2c053d51a94cf78854a3ec836161b0ad39ae, disabled contract161d576c3afa7246f56fcd5bdab1bfceebb711779d96d5876f3307a731714090. Same experiment identity/marker, timing and capture harness. Retain original harness live gate closed pending separate owner readiness; no handset operation.
+
+[New packer](https://github.com/Drzet/razr2022_nuc/blob/cc05fd00ce774f699ba69ba1dfc329991ed5d2d5/scripts/package_oneli_uart_combined.py) and [separate clock/power header tool](https://github.com/Drzet/razr2022_nuc/blob/cc05fd00ce774f699ba69ba1dfc329991ed5d2d5/scripts/oneli_uart_clock_power.py), exact tested checkout cc05fd00ce774f699ba69ba1dfc329991ed5d2d5. Prior combined packer unchanged and pinned; reuse record/independent readback method, exact original stock partners, immutable kernel, new exact qualification schema/digests, no fictitious repeat-build input. [CI49833767983](https://github.com/Drzet/razr2022_nuc/actions/runs/49833767983) job153548505119 SUCCESS. Actual downloaded producer+consumer ZIP verified, all11 release member pins, exact kernel/DTB/source, final binding/report/contract/ELF/modules verified without execution. Synthetic pack/repeat/readback/independent AOSP+libarchive20 unchanged non-init records/4 additions;6 changed-scope rejects PASS. Separate clock/power header3 positive/14 negative tests PASS. First two CI runs failed because of escaped source-identity newline literal; fixed along with synthetic observer fixture alignment before final PASS. No compilation or actual image assembly in hosted CI. No kernel/DT/CMA/sync/consumer changes.
+
+Owner-local offline assembly after reviewed binding acceptance. Use existing actual absolute INPUTS, STOCK_ZIP, AOSP, PROJECT_REPO, PACK_TREE (fresh), PRIVATE_BASE paths. No guesses. Retain previous images. No encryption or duplicate executable required. Bash:
+```bash
+set -euo pipefail
+umask 077
+PRIVATE_RUN="$(mktemp -d "$PRIVATE_BASE/oneli-uart-comparison.XXXXXXXX")"
+git -C "$PROJECT_REPO" fetch origin razr/boot-uart-diagnostic
+git -C "$PROJECT_REPO" worktree add --detach "$PACK_TREE" cc05fd00ce774f699ba69ba1dfc329991ed5d2d5
+UART_ZIP="$PRIVATE_RUN/producer.zip"
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/16952163525/zip > "$UART_ZIP"
+printf '%s  %s\n' c83b92582df06388e6c417d2da4a2b3aa06799d0eeefbca951ce38502cf6005a "$UART_ZIP" | sha256sum -c -
+gh api repos/Drzet/razr2022_nuc/actions/artifacts/17012731971/zip > "$PRIVATE_RUN/consumer.zip"
+printf '%s  %s\n' 0b945fe72988a7c83bde8d03f5c03da101d88cffb8f08806990ff773f6dcfd10 "$PRIVATE_RUN/consumer.zip" | sha256sum -c -
+QUAL="$PRIVATE_RUN/qualified"
+mkdir -m 700 "$QUAL"
+unzip -q "$PRIVATE_RUN/consumer.zip" -d "$QUAL"
+(cd "$QUAL"; sha256sum -c SHA256SUMS)
+chmod 600 "$QUAL/init" "$QUAL/contract.h" "$QUAL/owner-binding.json" "$QUAL/qualification-report.json"
+```
+Use actual separately approved binding digest (expected102ecfc5784f450f144bdb5b2881b8b6a7900acef2b5a63f28e0d7f04cc5e509), not a hash inferred from arbitrary local input. With APPROVED_BINDING_SHA256 supplied:
+```bash
+cd "$PACK_TREE"
+test "$(git rev-parse HEAD)" = cc05fd00ce774f699ba69ba1dfc329991ed5d2d5
+git diff --quiet
+git diff --cached --quiet
+OUT="$PRIVATE_RUN/oneli-uart-indicator-combined"
+python3 -B scripts/package_oneli_uart_combined.py pack --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$UART_ZIP" --init "$QUAL/init" --modules "$QUAL/modules" --aosp "$AOSP" --out "$OUT" --binding "$QUAL/owner-binding.json" --binding-sha256 "$APPROVED_BINDING_SHA256" --contract "$QUAL/contract.h" --qualification-report "$QUAL/qualification-report.json" | tee "$PRIVATE_RUN/pack.json"
+python3 -B scripts/package_oneli_uart_combined.py verify --inputs "$INPUTS" --stock-archive "$STOCK_ZIP" --producer "$UART_ZIP" --init "$QUAL/init" --modules "$QUAL/modules" --aosp "$AOSP" --out "$OUT" --binding "$QUAL/owner-binding.json" --binding-sha256 "$APPROVED_BINDING_SHA256" --contract "$QUAL/contract.h" --qualification-report "$QUAL/qualification-report.json" | tee "$PRIVATE_RUN/verify.json"
+cmp "$PRIVATE_RUN/pack.json" "$PRIVATE_RUN/verify.json"
+sha256sum "$OUT/oneli-v4.PRIVATE.UNSIGNED.img"
+```
+Both reports PASS, identical, release+producer exact,20 unchanged records/4 additions, independent readback gates. Actual verified base hash must match reports and independently computed digest. Preserve base for controlled comparison. After reviewing exact saved base SHA, set APPROVED_BASE_SHA256 to that independently approved hash:
+```bash
+BASE_IMAGE="$OUT/oneli-v4.PRIVATE.UNSIGNED.img"
+CLOCK_IMAGE="$PRIVATE_RUN/oneli-uart-clock-power.PRIVATE.UNSIGNED.img"
+python3 -B scripts/oneli_uart_clock_power.py prepare --base "$BASE_IMAGE" --base-sha256 "$APPROVED_BASE_SHA256" --out "$CLOCK_IMAGE" | tee "$PRIVATE_RUN/clock-power-prepare.json"
+python3 -B scripts/oneli_uart_clock_power.py verify --base "$BASE_IMAGE" --base-sha256 "$APPROVED_BASE_SHA256" --out "$CLOCK_IMAGE" | tee "$PRIVATE_RUN/clock-power-verify.json"
+cmp "$PRIVATE_RUN/clock-power-prepare.json" "$PRIVATE_RUN/clock-power-verify.json"
+sha256sum "$CLOCK_IMAGE"
+```
+PASS_HEADER_ONLY, same length and all bytes outside standard command-line field; only append clk_ignore_unused pd_ignore_unused, no earlycon. Reject base with existing earlycon or clock/power argument. Existing earlycon tool remains separate and not invoked for this comparison. Compare report kernel/ramdisk identity; separate image hash and actual loader argument delivery unverified. Do not use header derivative as proof of effective runtime arguments. No live operation, no additional experimental changes. Actual owner-local private stock inputs not accessible here; actual image assembly, saved verification and separately reviewed runtime readiness remain open. STOP.
