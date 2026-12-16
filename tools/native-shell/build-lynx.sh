@@ -114,5 +114,6 @@ ls -l ramdisk.cpio ramdisk.lz4
 
 echo "== boot image"
 python3 "$HERE/pack-v4.py" Image ramdisk.lz4 oneli-shell.img
-sha256sum oneli-shell.img
-echo "DONE: $W/oneli-shell.img"
+H=$(sha256sum oneli-shell.img | cut -c1-8); mv oneli-shell.img oneli-shell-$H.img
+sha256sum oneli-shell-$H.img
+echo "DONE: $W/oneli-shell-$H.img"
