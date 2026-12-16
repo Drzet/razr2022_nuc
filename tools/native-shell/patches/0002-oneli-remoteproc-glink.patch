@@ -1,0 +1,56 @@
+From 1006172880fb1a93f7fac5919267dc0ad6161252 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 21:38:12 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: enable ADSP/CDSP/SLPI remoteprocs
+ and pmic-glink
+
+Carve-outs already match stock. All drivers are modules; nothing probes
+until loaded by hand. Firmware is the stock split .mdt image, found via
+firmware_class.path. Modem stays off (RMTFS unknown).
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   | 25 ++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index dfe7ca176e67..856186e6bf1a 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -51,7 +51,8 @@ pmic-glink {
+ 		#address-cells = <1>;
+ 		#size-cells = <0>;
+ 		orientation-gpios = <&tlmm 91 GPIO_ACTIVE_HIGH>;
+-		status = "disabled";
++		/* Probes only when pmic_glink.ko is loaded by hand; needs ADSP. */
++		status = "okay";
+ 
+ 		connector@0 {
+ 			compatible = "usb-c-connector";
+@@ -605,3 +606,25 @@ led-0 {
+ 		flash-max-timeout-us = <100000>;
+ 	};
+ };
++
++/*
++ * Remoteprocs for module-only bring-up. Carve-outs already match stock
++ * (ADSP 0x85700000/40M, SLPI 0x88000000/25M, CDSP 0x89900000/32M). Nothing
++ * probes until qcom_q6v5_pas.ko is loaded by hand. Firmware is the stock
++ * split image, found via firmware_class.path set at runtime. Modem stays
++ * off (RMTFS carve-out unknown).
++ */
++&remoteproc_adsp {
++	firmware-name = "adsp.mdt";
++	status = "okay";
++};
++
++&remoteproc_cdsp {
++	firmware-name = "cdsp.mdt";
++	status = "okay";
++};
++
++&remoteproc_slpi {
++	firmware-name = "slpi.mdt";
++	status = "okay";
++};
+-- 
+2.43.0
+
