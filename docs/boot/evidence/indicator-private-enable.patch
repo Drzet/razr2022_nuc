@@ -3,7 +3,7 @@ diff --git a/userspace/n1-indicator/contract.h b/userspace/n1-indicator/contract
 +++ b/userspace/n1-indicator/contract.h
 @@ -3,10 +3,10 @@
   * for real transport. No runtime override, command-line input or shell. */
- #define DESCRIPTOR_RELEASE "7.3.0-rc6-uartdiag-g839fbb81db10"
+ #define DESCRIPTOR_RELEASE "7.3.0-rc6-uartdiag-gc16cf8c8efab"
 -#define DESCRIPTOR_LAB_APPROVED 0
 -#define DESC_VID "0xffff"
 -#define DESC_PID "0xfffe"
