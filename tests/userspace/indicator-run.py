@@ -15,7 +15,7 @@ prior=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prior)
 replace=prior.replace
 sha=prior.sha
-REL="7.3.0-rc6-g25d4c756069c"
+REL="7.3.0-rc6-uartdiag-g839fbb81db10"
 MARKER="N1_INDICATOR_DESCRIPTOR_FIXTURE_V1"
 DIR=ROOT/"userspace/n1-indicator"
 PINS={
@@ -41,12 +41,14 @@ def derive():
         ("ONELI_NATIVE_DESCRIPTOR_V1","ONELI_NATIVE_INDICATOR_FIXTURE_V1"),
         ("N1_DISCARD_DESCRIPTOR_FIXTURE_V1",MARKER),
         ("113ca7936b73e4afe69dd1a3864974e08b56c7c15b94d42df0b22eb0bdec3e49",
-         "b0c6927800033f87285f1e4faca102bcac111ddae18eea646154b1318d831d1b"),
+         "b2a85c1a7319988b049a515942ed6f2435dd0f934634b1bdcb2b507576d1d47b"),
         ("44ec5c9258299f8be161857972444a68ab4a0dba78cc001d86e52afde6275756",
-         "2732905f9c3eb54a2de78d19fedc2b4977fbed068032cf7f312abe4c2d58f8b5"),
+         "c1d2347d748eeebd2cca31ecba760540b639cc73505703b8eb86aa8422e300da"),
         ("767bc0ce3c14af8cae6587f996f88e4c46c5cd92a0a6b1233bb09a8acfeabe10",
-         "40515d6cf40154baab27aa6b91102570dedc6ba9ea8af08594ad6e71c3c44525")):
+         "b007a7f25a345a238cb0e631c6a5e95a6813b5ca1183c2c8dd5e7f00244bff16")):
         contract=replace(contract,old,new)
+    for before,after in ((",90744,",",90752,"),(",25480,",",25496,"),(",16512,",",16520,")):
+        contract=replace(contract,before,after)
     assert (DIR/"contract.h").read_text()==contract
     assert "#define DESCRIPTOR_LAB_APPROVED 0\n" in contract
     entry=(ROOT/"userspace/n1-descriptor/init.c").read_text()
