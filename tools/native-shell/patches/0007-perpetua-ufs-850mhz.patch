@@ -1,0 +1,84 @@
+From 59f34273937e79274f02c804eba189722e293c50 Mon Sep 17 00:00:00 2001
+From: Simayon <simayonthampi@gmail.com>
+Date: Tue, 17 Nov 2026 07:35:51 +0530
+Subject: [PATCH 1/2] ufs: qcom: Add the 850 MHz unipro core clock rate
+
+SM8475 runs the unipro core clock at 850 MHz. Without the rate, the
+number of cycles in 40 ns is not known and the host does not come up.
+
+(cherry picked from commit 56b64763462faf09d947833f88f7a22987ff7b00)
+---
+ drivers/ufs/host/ufs-qcom.c | 3 +++
+ drivers/ufs/host/ufs-qcom.h | 1 +
+ 2 files changed, 4 insertions(+)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index 954be9343f42..aedf41b328e0 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -1758,6 +1758,9 @@ static int ufs_qcom_set_clk_40ns_cycles(struct ufs_hba *hba,
+ 	 * generic formulae.
+ 	 */
+ 	switch (cycles_in_1us) {
++	case UNIPRO_CORE_CLK_FREQ_850_MHZ:
++		cycles_in_40ns = 34;
++		break;
+ 	case UNIPRO_CORE_CLK_FREQ_403_MHZ:
+ 		cycles_in_40ns = 16;
+ 		break;
+diff --git a/drivers/ufs/host/ufs-qcom.h b/drivers/ufs/host/ufs-qcom.h
+index a5ad5ce44a19..084aaf0e40ab 100644
+--- a/drivers/ufs/host/ufs-qcom.h
++++ b/drivers/ufs/host/ufs-qcom.h
+@@ -221,6 +221,7 @@ enum {
+ #define UNIPRO_CORE_CLK_FREQ_300_MHZ           300
+ #define UNIPRO_CORE_CLK_FREQ_201_5_MHZ         202
+ #define UNIPRO_CORE_CLK_FREQ_403_MHZ           403
++#define UNIPRO_CORE_CLK_FREQ_850_MHZ           850
+ 
+ /* TX_HSG1_SYNC_LENGTH attr value */
+ #define PA_TX_HSG1_SYNC_LENGTH_VAL	0x4A
+-- 
+2.43.0
+
+
+From 702f2641e2cfc51d5787c2e3f5922e0f8ec6596b Mon Sep 17 00:00:00 2001
+From: Simayon <simayonthampi@gmail.com>
+Date: Tue, 17 Nov 2026 07:35:51 +0530
+Subject: [PATCH 2/2] clk: qcom: gcc-sm8450: Take the SM8475's 850 MHz from
+ GPLL3
+
+On SM8475 the 850 MHz rate of the UFS PHY AXI and unipro core clocks is
+not GPLL2's but GPLL3's. With GPLL2 the clock is switched to a PLL that
+does not run at that rate and the UFS host does not initialise.
+
+(cherry picked from commit fb545a43b4115dbfb017a12997b987c53eb69310)
+---
+ drivers/clk/qcom/gcc-sm8450.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/clk/qcom/gcc-sm8450.c b/drivers/clk/qcom/gcc-sm8450.c
+index e228d3ad7981..b3058408b11c 100644
+--- a/drivers/clk/qcom/gcc-sm8450.c
++++ b/drivers/clk/qcom/gcc-sm8450.c
+@@ -1068,7 +1068,7 @@ static const struct freq_tbl sm8475_ftbl_gcc_ufs_phy_axi_clk_src[] = {
+ 	F(300000000, P_GCC_GPLL0_OUT_MAIN, 2, 0, 0),
+ 	F(600000000, P_GCC_GPLL0_OUT_MAIN, 1, 0, 0),
+ 	F(806400000, P_SM8475_GCC_GPLL2_OUT_EVEN, 1, 0, 0),
+-	F(850000000, P_SM8475_GCC_GPLL2_OUT_EVEN, 1, 0, 0),
++	F(850000000, P_SM8475_GCC_GPLL3_OUT_EVEN, 1, 0, 0),
+ 	{ }
+ };
+ 
+@@ -1110,7 +1110,7 @@ static const struct freq_tbl sm8475_ftbl_gcc_ufs_phy_ice_core_clk_src[] = {
+ 	F(300000000, P_GCC_GPLL0_OUT_MAIN, 2, 0, 0),
+ 	F(600000000, P_GCC_GPLL0_OUT_MAIN, 1, 0, 0),
+ 	F(806400000, P_SM8475_GCC_GPLL2_OUT_EVEN, 1, 0, 0),
+-	F(850000000, P_SM8475_GCC_GPLL2_OUT_EVEN, 1, 0, 0),
++	F(850000000, P_SM8475_GCC_GPLL3_OUT_EVEN, 1, 0, 0),
+ 	{ }
+ };
+ 
+-- 
+2.43.0
+
