@@ -1,0 +1,110 @@
+name: Oneli isolated TLMM reservations producer
+on:
+  push:
+    branches: [razr/boot-tlmm-reservations]
+    paths: ['.github/workflows/boot-tlmm-reservations.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-tlmm-reservations-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LC_ALL: C
+      TZ: UTC
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      KBUILD_BUILD_TIMESTAMP: Mon Dec 14 00:00:00 UTC 2026
+      KBUILD_BUILD_USER: ci
+      KBUILD_BUILD_HOST: uartdiag
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: c16cf8c8efab18142f931a9f703bf5281098691a
+          fetch-depth: 20
+          path: kernel
+          persist-credentials: false
+      - name: Verify exact source delta and accepted producer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work build release evidence
+          test "$(git -C kernel rev-parse HEAD)" = c16cf8c8efab18142f931a9f703bf5281098691a
+          test "$(git -C kernel rev-parse HEAD^)" = 839fbb81db1098250bc4d43c22cd103a0c754487
+          p=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          test "$(git -C kernel diff --name-only HEAD^ HEAD)" = "$p"
+          git -C kernel diff HEAD^ HEAD | tee evidence/source-delta.patch
+          git -C kernel diff --check HEAD^ HEAD
+          git -C kernel show HEAD^:"$p" > work/base.dts
+          python3 -c 'from pathlib import Path; p=Path("kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts"); b=Path("work/base.dts").read_bytes(); a=b"&tlmm {\n"; assert b.count(a)==1; assert p.read_bytes()==b.replace(a,a+b"\tgpio-reserved-ranges = <28 4>, <36 4>;\n\n")'
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16952163525/zip > work/base.zip
+          echo 'c83b92582df06388e6c417d2da4a2b3aa06799d0eeefbca951ce38502cf6005a  work/base.zip' | sha256sum -c -
+          unzip -q work/base.zip 'release/*' -d work/base
+          (cd work/base/release; sha256sum -c SHA256SUMS)
+          echo 'f53a66c9e099f74f0286ad875a15fc0863803fe75d0f6a4a3c3a8c5986098710  work/base/release/kernel.config' | sha256sum -c -
+          echo 'ddc12edfc689fff0f4296544ec2aa2f95fe995f3491b8c432edbc34ad94257c0  work/base/release/sm8475-motorola-oneli.dtb' | sha256sum -c -
+      - name: Preserve resolved configuration and verify DT-only change
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd device-tree-compiler
+          if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
+          aarch64-linux-gnu-gcc --version > evidence/cross-compiler.txt
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libssl-dev libelf-dev > evidence/packages.txt
+          cp work/base/release/kernel.config build/.config
+          make -C kernel O="$PWD/build" olddefconfig
+          kernel/scripts/diffconfig work/base/release/kernel.config build/.config | tee evidence/config-delta.txt
+          test ! -s evidence/config-delta.txt
+          make -C kernel O="$PWD/build" -j"$(nproc)" prepare qcom/sm8475-motorola-oneli.dtb
+          dtb=build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          fdtget -t u "$dtb" /soc@0/pinctrl@f100000 gpio-reserved-ranges | tee evidence/reservations.txt
+          test "$(cat evidence/reservations.txt)" = '28 4 36 4'
+          dtc -I dtb -O dts -s work/base/release/sm8475-motorola-oneli.dtb > work/base-decoded.dts
+          dtc -I dtb -O dts -s "$dtb" > work/candidate-decoded.dts
+          python3 -c 'from pathlib import Path; b=Path("work/base-decoded.dts").read_text().splitlines(); c=Path("work/candidate-decoded.dts").read_text().splitlines(); p=[l for l in c if l.strip().startswith("gpio-reserved-ranges =")]; assert len(p)==1; c.remove(p[0]); assert b==c'
+          cp build/.config evidence/resolved.config
+          cp build/include/config/kernel.release evidence/resolved.release
+      - name: Build one Image and matching modules
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage Image modules 2>&1 | tee evidence/build.log
+          cmp evidence/resolved.config build/.config
+          cmp evidence/resolved.release build/include/config/kernel.release
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order build/modules.builtin build/modules.builtin.modinfo release/
+          cp build/.config release/kernel.config
+          cp build/include/config/kernel.release release/kernel.release
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
+          printf 'project=%s\nkernel=%s\nbase=%s\n' "$GITHUB_SHA" c16cf8c8efab18142f931a9f703bf5281098691a 839fbb81db1098250bc4d43c22cd103a0c754487 > release/source-identity.txt
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/modules" INSTALL_MOD_STRIP=1 modules_install
+          tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - name: Retain exact compiled producer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-tlmm-reservations-producer-${{ github.run_id }}
+          path: release/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Check embedded template and unchanged early-boot linkage
+        run: |
+          set -euo pipefail
+          python3 tests/boot-single/native_link.py build/vmlinux --template release/sm8475-motorola-oneli.dtb --capacity 262144 | tee evidence/link.log
+          python3 tests/boot-single/n1_link.py build/vmlinux release/Image --expect-ramoops | tee evidence/n1-link.log
+          python3 tests/boot-single/site_link.py build/vmlinux release/Image --expect-ramoops | tee evidence/site-link.log
+      - name: Retain verification reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-tlmm-reservations-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
