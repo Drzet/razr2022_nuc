@@ -1,0 +1,81 @@
+name: Debian ARM64 retained rootfs recovery
+on:
+  push:
+    branches: [razr/userspace-uart-readiness]
+    paths:
+      - '.github/workflows/userspace-debian-recovery.yml'
+permissions:
+  contents: read
+concurrency:
+  group: userspace-debian-recovery
+  cancel-in-progress: true
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 8f54a679c2aa285398e4b12a5f370b5fb7f16201
+          persist-credentials: false
+      - name: Accepted source and input gate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 8f54a679c2aa285398e4b12a5f370b5fb7f16201
+          bash -n scripts/build-userspace.sh scripts/smoke-qemu.sh scripts/verify-rootfs-ownership.sh
+          source userspace/inputs.env
+          test "$DEBIAN_ARCH" = arm64
+          test "$DEBIAN_SUITE" = trixie
+          test "$DEBIAN_SNAPSHOT" = 20261011T000000Z
+          mkdir evidence
+          printf '%s\n' "$GITHUB_SHA" > evidence/recovery-workflow-sha.txt
+          git rev-parse HEAD > evidence/accepted-tooling-sha.txt
+          sha256sum scripts/build-userspace.sh scripts/smoke-qemu.sh scripts/verify-rootfs-ownership.sh userspace/inputs.env > evidence/accepted-tooling-sha256.txt
+      - name: Install existing bootstrap and QEMU dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update 2>&1 | tee evidence/host-apt-update.log
+          sudo apt-get install -y --no-install-recommends debootstrap qemu-user-static binfmt-support qemu-system-arm debian-archive-keyring e2fsprogs zstd xz-utils ca-certificates gnupg wget ipxe-qemu openssh-client openssl 2>&1 | tee evidence/host-apt-install.log
+      - name: Recreate signed Debian generic rootfs (old retained archives unavailable)
+        run: sudo env GITHUB_SHA=8f54a679c2aa285398e4b12a5f370b5fb7f16201 bash scripts/build-userspace.sh "$RUNNER_TEMP/razr-userspace-build" "$GITHUB_WORKSPACE/evidence"
+      - name: Standard QEMU virt systemd, DHCP, SSH and shutdown
+        run: sudo bash scripts/smoke-qemu.sh "$RUNNER_TEMP/razr-userspace-build" "$GITHUB_WORKSPACE/evidence"
+      - name: Verify retained outputs and scope
+        run: |
+          set -euo pipefail
+          sudo chown -R "$(id -u):$(id -g)" evidence
+          (cd evidence && sha256sum -c SHA256SUMS)
+          test "$(cat evidence/build-exit-code.txt)" = 0
+          test "$(cat evidence/qemu-exit-code.txt)" = 0
+          grep -F 'RAZR_USERSPACE_SMOKE_PASS arch=arm64 init=systemd' evidence/qemu-serial.log
+          grep -F 'RAZR_NETWORK_SSH_PASS' evidence/ssh-command.log
+          # No disposable guest disk or ephemeral SSH credential is uploaded.
+          tar --zstd -tf evidence/rootfs.tar.zst > evidence/rootfs-member-list.txt
+          if grep -E '(^|/)(authorized_keys|ssh_host_[^/]+_key|qemu-aarch64-static)$' evidence/rootfs-member-list.txt; then
+            echo 'Unexpected disposable credential/helper in distributed archive' >&2
+            exit 1
+          fi
+          printf '%s\n' 'Debian distribution kernel, QEMU virt only. No native oneli boot, radio or UART acceptance.' > evidence/scope.txt
+      - name: Retain replacement rootfs, matching generic boot files and evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: debian-arm64-recovered-rootfs-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 1
+      - name: Retain failure text only
+        if: failure()
+        run: |
+          if test -d evidence; then
+            sudo chown -R "$(id -u):$(id -g)" evidence
+            mkdir -p failure-evidence
+            find evidence -maxdepth 1 -type f \( -name '*.log' -o -name '*.txt' -o -name '*.tsv' \) -exec cp {} failure-evidence/ \;
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: debian-rootfs-failure-${{ github.run_id }}
+          path: failure-evidence/
+          if-no-files-found: ignore
+          retention-days: 90
