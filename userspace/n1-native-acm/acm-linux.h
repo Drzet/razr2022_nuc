@@ -5,7 +5,7 @@
 #include <sys/sysmacros.h>
 #include <sys/klog.h>
 #include <termios.h>
-#include "session.h"
+#include "stream.h"
 #define ACM_NODE "oneli-acm-tty"
 #define ACM_MARKER "N1_NATIVE_ACM_SESSION_V1"
 static atomic_uint *acm_mail;
@@ -24,31 +24,15 @@ static bool acm_wait(int64_t start)
         if(now<last)return false;
         if(acm_recovery_due(start,now,acm_mail&&atomic_load_explicit(acm_mail,memory_order_acquire)))
             return true;
-        int64_t next=now+100;
-        if(next>start+ACM_RECOVERY_MS)next=start+ACM_RECOVERY_MS;
+        int64_t limit=start+ACM_RECOVERY_MS;
+        int64_t next=limit-now>100?now+100:limit;
         if(!until_ms(next))return false;
         last=now;
     }
 }
-static bool acm_before(int64_t end){int64_t now=now_ms();return now>=0&&now<end;}
 static bool acm_send(int fd,const char *p,size_t n,int64_t end)
 {
-    int64_t now=now_ms();
-    if(now<0||now>=end)return false;
-    if(end-now>ACM_WRITE_MS)end=now+ACM_WRITE_MS;
-    while(n&&acm_before(end)){
-        struct pollfd f={.fd=fd,.events=POLLOUT};
-        int rc=poll(&f,1,100);
-        if(rc<0){if(errno==EINTR)continue;return false;}
-        if(!rc)continue;
-        if(f.revents&(POLLERR|POLLHUP|POLLNVAL))return false;
-        if(!(f.revents&POLLOUT))continue;
-        ssize_t z=write(fd,p,n);
-        if(z<0&&(errno==EAGAIN||errno==EINTR))continue;
-        if(z<=0||(size_t)z>n)return false;
-        p+=z;n-=(size_t)z;
-    }
-    return n==0;
+    return acm_stream_write(fd,p,n,end,now_ms);
 }
 static bool acm_text(int fd,const char *s,int64_t end)
 {
@@ -165,38 +149,16 @@ done:
     }
     return fd;
 }
+static bool acm_reply_live(void *ctx,int fd,enum acm_command cmd,int64_t end)
+{
+    return acm_command_reply(fd,cmd,ctx,end);
+}
 static bool acm_session(struct descriptor_context *c,int64_t start)
 {
     int64_t end=start+ACM_SESSION_MS;
     int fd=acm_open(c);
     if(fd<0)return false;
-    struct acm_line line={0};
-    bool exited=false,seen=false;
-    while(acm_before(end)){
-        struct pollfd f={.fd=fd,.events=POLLIN};
-        int rc=poll(&f,1,100);
-        if(rc<0){if(errno==EINTR)continue;break;}
-        if(!rc)continue;
-        if(f.revents&(POLLERR|POLLHUP|POLLNVAL)){
-            if(seen)break;
-            int64_t now=now_ms();
-            if(now<0||now>=end||!until_ms(now+100))break;
-            continue;
-        }
-        if(!(f.revents&POLLIN))continue;
-        unsigned char buf[128];
-        ssize_t n=read(fd,buf,sizeof(buf));
-        if(n<0&&(errno==EAGAIN||errno==EINTR))continue;
-        if(n<=0)break;
-        for(ssize_t i=0;i<n&&acm_before(end);i++){
-            enum acm_command cmd=acm_feed(&line,buf[i]);
-            if(cmd==ACM_NONE)continue;
-            seen=true;
-            if(!acm_command_reply(fd,cmd,c,end))goto done;
-            if(cmd==ACM_EXIT){exited=true;goto done;}
-        }
-    }
-done:
+    bool exited=acm_stream_serve(fd,end,now_ms,until_ms,acm_reply_live,c);
     if(close(fd))exited=false;
     return exited;
 }
