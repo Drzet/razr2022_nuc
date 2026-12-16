@@ -35,7 +35,7 @@ p.FIXED=dict(schema="oneli-uart-indicator-owner-binding-v1",release=p.RELEASE,ke
              bound_handoff="5c593dfaf177064a3f1cf0504336795e213e759b")
 AUDIT_SHA="5f0c36ef0e67941e385b4553e693e8a84e173ffc9a0f44a38230a502d78344a3"
 
-SOURCE="2f6fa25a1923252b288a33213b2e2e52a3fb8bb3"
+SOURCE="6c351eda285299272dfdf735d37901a2f3e176a4"
 HANDOFF="ddef2c053d51a94cf78854a3ec836161b0ad39ae"
 PRODUCT="ONELI_NATIVE_PRIVATE_026dc943_V1"
 MARKER="N1_INDICATOR_DESCRIPTOR_PRIVATE_1209_0001_026DC943_V1"
@@ -52,12 +52,12 @@ PINS={
     "userspace/n1-indicator/kernel.release":"25d6f93afc7152d0ef4c2124a7f8529157b9a067d3f22521b24507671044f739",
     "userspace/n1-indicator/linux.h":"e427b831d9df3ed8e71637388f75318a8a2244be6afbc0dd53512016a115cdc8",
     "userspace/n1-indicator/milestone.h":"9c4a7189ce1f050089b5a9310656d5e4447f5392fb76104e675d4be0a3072337",
-    "userspace/n1-indicator/transport.h":"cf2322040b4b90046626a57780460f223b977f07da5ce229cc8b99e2b65b832e",
+    "userspace/n1-indicator/transport.h":"29f442f5132408f5f753f26e4826830eecda321408b8141c5eed7eb150271757",
     PATCH:PATCH_SHA,
     "tests/userspace/indicator-test.h":"81fceb8b0b8ed73842f4f9389bf4aa08759dacec8ddbba467a753c06bf9a37cd",
-    "tests/userspace/indicator-private-spec-test.py":"bfdcb90a0c3f4215b2cd98e1ba13922af373334c8479ed07418f77d7301cd168",
+    "tests/userspace/indicator-private-spec-test.py":"0320ac12a9f42f3e4c073e280dcc6839aee0b79699f2cfc7318990520ccbcd8f",
     "tests/userspace/indicator-audit.py":"7b3595cb496046bd42097cc72679fd38d65ae62475f5a5ef89c31f631ba1ca0e",
-    "tests/userspace/indicator-run.py":"4f87554ce81bd8602f4b90e4919b0391cae9eec1be5fd497d4538c84be9586bb",
+    "tests/userspace/indicator-run.py":"f32284bf31c71508478cbb4dd7da9af1c163875569198e5bdca7c2d3b5eef1c2",
     "tools/oneli-indicator-private-observer.py":"433a551f2620cf62733ecc3e5f104dcf6cb93c30d40763268d62644132ea991f",
     "docs/boot/evidence/indicator-private-matcher.mjs":"f6cb9220615601a5b1eb00e8865ddc44d59137ba08c4e10ecd6c6479a75fdd23",
     "tests/userspace/indicator-private-observer-test.py":"1e11214269813941dc3472d79f214524320fc96156f8ea570f58853c2b36dbb8",
