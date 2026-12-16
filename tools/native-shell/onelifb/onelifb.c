@@ -6,7 +6,8 @@
  * 1080x2400, stride 4320; read back from SSPP VIG0). The native tree keeps
  * dispcc/MDSS disabled so nothing tears that down. simplefb/simpledrm cannot
  * use it: the range is mapped kernel RAM (ioremap refused) and the boot
- * adapter rejects a native reservation there. memremap() is fine.
+ * adapter rejects a native reservation there, and memremap() allows RAM only
+ * as WB. Map the pages write-combined with vmap(), like dma_common_pages_remap.
  *
  * fbcon draws into a small shadow buffer which a worker upscales by `scale`
  * into the splash buffer, so console text is big. Write-only from userspace
@@ -18,6 +19,8 @@
 #include <linux/vmalloc.h>
 #include <linux/workqueue.h>
 #include <linux/platform_device.h>
+#include <linux/mm.h>
+#include <linux/slab.h>
 
 static ulong addr = 0xb8000000;
 static uint width = 1080, height = 2400, stride = 4320, scale = 3;
@@ -100,9 +103,22 @@ static int __init onelifb_init(void)
 	o.vh = height / scale;
 	vsize = (size_t)o.vw * o.vh * 4;
 
-	o.real = memremap(addr, (size_t)stride * height, MEMREMAP_WC);
-	if (!o.real)
-		return -ENOMEM;
+	{
+		size_t n = PAGE_ALIGN((size_t)stride * height) >> PAGE_SHIFT, i;
+		struct page **pages;
+
+		if (addr & ~PAGE_MASK || !pfn_valid(PHYS_PFN(addr)))
+			return -EINVAL;
+		pages = kvmalloc_array(n, sizeof(*pages), GFP_KERNEL);
+		if (!pages)
+			return -ENOMEM;
+		for (i = 0; i < n; i++)
+			pages[i] = pfn_to_page(PHYS_PFN(addr) + i);
+		o.real = vmap(pages, n, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+		kvfree(pages);
+		if (!o.real)
+			return -ENOMEM;
+	}
 	o.shadow = vzalloc(vsize);
 	o.row = kmalloc(width * 4, GFP_KERNEL);
 	o.pdev = platform_device_register_simple("onelifb", -1, NULL, 0);
@@ -153,7 +169,7 @@ err:
 		platform_device_unregister(o.pdev);
 	kfree(o.row);
 	vfree(o.shadow);
-	memunmap(o.real);
+	vunmap(o.real);
 	return ret;
 }
 
@@ -165,7 +181,7 @@ static void __exit onelifb_exit(void)
 	platform_device_unregister(o.pdev);
 	kfree(o.row);
 	vfree(o.shadow);
-	memunmap(o.real);
+	vunmap(o.real);
 }
 
 module_init(onelifb_init);
