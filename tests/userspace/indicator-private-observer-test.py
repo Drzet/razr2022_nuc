@@ -114,7 +114,7 @@ class ObserverTest(unittest.TestCase):
         for profile in ("N1_DISCARD_DESCRIPTOR_PRIVATE_1209_0001_V1",
                         "N1_INDICATOR_DESCRIPTOR_FIXTURE_V1"):
             with self.assertRaises(o.Stop):o.preflight({**policy(),"profile":profile})
-        with self.assertRaises(o.Stop):o.preflight({**policy(),"release":"7.3.0-rc6-g026dc9430077"})
+        with self.assertRaises(o.Stop):o.preflight({**policy(),"release":"7.3.0-rc6-g25d4c756069c"})
         for product in ("ONELI_NATIVE_PRIVATE_781ee925_V1","ONELI_NATIVE_INDICATOR_FIXTURE_V1"):
             d=sample();d["strings"][2]=o.string(product)
             self.assertFalse(o.matches(d))
