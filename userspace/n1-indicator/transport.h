@@ -15,7 +15,7 @@
 struct descriptor_context {
     uint64_t rid,sid,cid;
     char udc[128],controller[PATH_MAX];
-    unsigned char module_bytes[3][90744];
+    unsigned char module_bytes[3][90752];
     bool pinned,mountpoint,mounted,gadget,strings,config,function,linked,bind_attempt;
 };
 static bool desc_read_fd(int fd,unsigned char *buf,size_t cap,size_t *len)
