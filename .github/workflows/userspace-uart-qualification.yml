@@ -1,0 +1,75 @@
+name: UART combined PID1 qualification
+on:
+  push:
+    branches: [razr/userspace-uart-readiness]
+    paths:
+      - '.github/workflows/userspace-uart-qualification.yml'
+      - 'scripts/qualify_oneli_uart_indicator.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: userspace-uart-qualification
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LC_ALL: C
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/packer/scripts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 2f6fa25a1923252b288a33213b2e2e52a3fb8bb3
+          path: public-userspace
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: bbc0d201fa7f1e6532be67adfc51776a16222d1b
+          path: packer
+          persist-credentials: false
+      - name: Accepted toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20
+      - name: Consume audited module bytes and qualify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/oneli-uart.XXXXXXXX")"
+          u="$PWD/public-userspace"
+          trap 'git -C "$u" restore --worktree -- userspace/n1-indicator/contract.h; rm -rf "$work"' EXIT
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17007509894/zip > "$work/audit.zip"
+          echo '77e1dae4ca84fd475e3eb45ab650fa8dceae3cccd87c69942f19c1bc5b8fed61  '"$work/audit.zip" | sha256sum -c -
+          unset GH_TOKEN
+          unzip -q "$work/audit.zip" -d "$work"
+          mkdir "$work/modules"
+          for name in libcomposite.ko u_serial.ko usb_f_acm.ko; do mv "$work/$name" "$work/modules/"; done
+          python3 -B scripts/qualify_oneli_uart_indicator.py "$u" "$work/modules" "$work/qualification" | tee "$work/summary.json"
+          mkdir "$RUNNER_TEMP/uart-publication"
+          cp "$work/qualification/build-a/init" "$RUNNER_TEMP/uart-publication/init"
+          cp "$work/qualification/"{contract.h,qualification-report.json,owner-binding.json} "$RUNNER_TEMP/uart-publication/"
+          cp "$work/producer-audit.json" "$work/summary.json" "$RUNNER_TEMP/uart-publication/"
+          cp -r "$work/modules" "$RUNNER_TEMP/uart-publication/"
+          cp -r "$work/qualification/"wrapped-* "$RUNNER_TEMP/uart-publication/"
+          cp "$work/qualification/"{private-spec,observer,matcher}.log "$RUNNER_TEMP/uart-publication/"
+          cp "$work/qualification/build-a/"{elf,imports,defined,relocs}.txt "$RUNNER_TEMP/uart-publication/"
+          cd "$RUNNER_TEMP/uart-publication"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$work/SHA256SUMS"
+          cp "$work/SHA256SUMS" .
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-uart-qualified-pid1-${{ github.run_id }}
+          path: ${{ runner.temp }}/uart-publication/
+          retention-days: 90
+          if-no-files-found: error
