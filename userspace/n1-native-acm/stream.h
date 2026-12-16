@@ -10,6 +10,20 @@
 typedef int64_t (*acm_clock)(void);
 typedef bool (*acm_sleeper)(int64_t);
 typedef bool (*acm_reply)(void *,int,enum acm_command,int64_t);
+typedef bool (*acm_exit_check)(void);
+static bool acm_wait_recovery(int64_t start,acm_clock clock,acm_sleeper sleep,acm_exit_check exited)
+{
+    if(start<0||start>INT64_MAX-ACM_RECOVERY_MS)return false;
+    int64_t last=start,limit=start+ACM_RECOVERY_MS;
+    for(;;){
+        int64_t now=clock();
+        if(now<last)return false;
+        if(acm_recovery_due(start,now,exited()))return true;
+        int64_t next=limit-now>100?now+100:limit;
+        if(!sleep(next))return false;
+        last=next;
+    }
+}
 static bool acm_before_end(acm_clock clock,int64_t end)
 {
     int64_t now=clock();return now>=0&&now<end;
