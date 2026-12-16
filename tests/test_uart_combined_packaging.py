@@ -93,7 +93,7 @@ def main():
             output=dict(bytes=len(init),sha256=pin(init)[1]))
         report=enc(report_obj);private(qr,report)
         fixed=dict(d.FIXED,release=REL,producer_sha256=zp[1])
-        q=dict(fixed,qualified_source_commit="1"*40,qualification_handoff_commit="2"*40,observer_commit="3"*40,
+        q=dict(fixed,qualified_source_commit="1"*40,qualification_handoff_commit="2"*40,observer_commit="1"*40,
                contract_sha256=pin(contract)[1],qualification_report_sha256=pin(report)[1],
                init_bytes=len(init),init_sha256=pin(init)[1],descriptor_vid="0xabcd",descriptor_pid="0x1234",
                descriptor_product=product,descriptor_marker=marker)
