@@ -1,0 +1,151 @@
+name: Oneli UART diagnostic producer
+on:
+  push:
+    branches: [razr/boot-uart-diagnostic]
+    paths:
+      - '.github/workflows/boot-uart-diagnostic.yml'
+      - 'tests/boot-single/uart_diagnostic.py'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: boot-uart-diagnostic-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      LC_ALL: C
+      ARCH: arm64
+      CROSS_COMPILE: aarch64-linux-gnu-
+      TZ: UTC
+      KBUILD_BUILD_TIMESTAMP: Mon Dec 14 00:00:00 UTC 2026
+      KBUILD_BUILD_USER: ci
+      KBUILD_BUILD_HOST: uartdiag
+      EXPECTED_RELEASE: 7.3.0-rc6-uartdiag-g839fbb81db10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 839fbb81db1098250bc4d43c22cd103a0c754487
+          fetch-depth: 20
+          path: kernel
+          persist-credentials: false
+      - name: Audit accepted producer and resolved baseline console configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work build release evidence identity
+          test "$(git -C kernel rev-parse HEAD)" = 839fbb81db1098250bc4d43c22cd103a0c754487
+          test "$(git hash-object kernel/drivers/tty/serial/qcom_geni_serial.c)" = a851b8f0ef047640c1085f2ae46a67f8b366fcef
+          test "$(git hash-object kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts)" = 94391ee4a63e445e8857612eec51562be4acce40
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16945375185/zip > work/base.zip
+          echo 'e1750d4bfc0c30d3cb6345ab87537a18732e684770bcf4f0b3b2512a3ff955d8  work/base.zip' | sha256sum -c -
+          unzip -q work/base.zip 'release/*' -d work/base
+          (cd work/base/release; sha256sum -c SHA256SUMS)
+          echo '3e03f240e0013cc8a3cac604f9362aaa3e7cf42abc2ce7ef3ab13b6160e78528  work/base/release/kernel.config' | sha256sum -c -
+          echo 'ddc12edfc689fff0f4296544ec2aa2f95fe995f3491b8c432edbc34ad94257c0  work/base/release/sm8475-motorola-oneli.dtb' | sha256sum -c -
+          echo '04f6340261ecb307ed0787b5f74c86e8cf60b5383f1d94597d28ee8ee788d528  work/base/release/Image' | sha256sum -c -
+          test "$(cat work/base/release/kernel.release)" = 7.3.0-rc6-g839fbb81db10
+          python3 -B tests/boot-single/uart_diagnostic.py baseline work/base/release | tee evidence/baseline-console.log
+          rm work/base.zip
+          echo "$GITHUB_SHA" > evidence/project-sha.txt
+          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+      - name: Resolve only standard logging and distinct release identity
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 cpio kmod zstd device-tree-compiler
+          if command -v pahole >/dev/null; then sudo apt-get purge -y dwarves pahole; fi
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libssl-dev libelf-dev > evidence/packages.txt
+          aarch64-linux-gnu-gcc --version > evidence/cross-compiler.txt
+          cp work/base/release/kernel.config build/.config
+          kernel/scripts/config --file build/.config -e PRINTK_TIME --set-val CONSOLE_LOGLEVEL_DEFAULT 8 --set-str LOCALVERSION "-uartdiag"
+          make -C kernel O="$PWD/build" olddefconfig
+          kernel/scripts/diffconfig work/base/release/kernel.config build/.config | tee evidence/config-delta.txt
+          python3 -B tests/boot-single/uart_diagnostic.py config work/base/release/kernel.config build/.config | tee evidence/config-check.log
+          make -C kernel O="$PWD/build" -j"$(nproc)" prepare qcom/sm8475-motorola-oneli.dtb > evidence/prepare.log 2>&1
+          cmp work/base/release/sm8475-motorola-oneli.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp build/include/config/kernel.release identity/kernel.release
+          test "$(cat identity/kernel.release)" = "$EXPECTED_RELEASE"
+          cp build/.config identity/kernel.config
+          cp evidence/config-delta.txt identity/
+          cp evidence/baseline-console.log identity/
+          cp evidence/project-sha.txt evidence/kernel-sha.txt identity/
+          (cd identity; sha256sum kernel.release kernel.config config-delta.txt baseline-console.log project-sha.txt kernel-sha.txt > SHA256SUMS; cat SHA256SUMS)
+          cat identity/kernel.release
+      - name: Retain resolved release/config for Userspace coordination (not a compiled producer)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-uart-identity-${{ github.run_id }}
+          path: identity/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Single Image/modules build using unchanged kernel source
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" KCFLAGS=-fstack-usage Image modules 2>&1 | tee evidence/build.log
+          cmp identity/kernel.config build/.config
+          cmp identity/kernel.release build/include/config/kernel.release
+          cmp work/base/release/sm8475-motorola-oneli.dtb build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order build/modules.builtin build/modules.builtin.modinfo release/
+          cp build/.config release/kernel.config
+          cp build/include/config/kernel.release release/kernel.release
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/
+          printf 'project=%s\nkernel=%s\ncoordinator=%s\n' "$GITHUB_SHA" 839fbb81db1098250bc4d43c22cd103a0c754487 71137374efadbb00995dedddbf5c341ca5cb1b36 > release/source-identity.txt
+          sha256sum build/vmlinux > evidence/vmlinux-sha256.txt
+          zstd -T2 -3 build/vmlinux -o evidence/vmlinux.zst
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/modules" INSTALL_MOD_STRIP=1 modules_install
+          tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS; cat SHA256SUMS)
+          stat -c '%s %n' release/*
+      - name: Retain compiled candidate before verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-uart-candidate-${{ github.run_id }}
+          path: |
+            release/
+            evidence/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Check linked GENI console and unchanged recovery ABI
+        run: |
+          set -euo pipefail
+          python3 -B tests/boot-single/uart_diagnostic.py linked release | tee evidence/linked-console.log
+          python3 tests/boot-single/native_link.py build/vmlinux --template release/sm8475-motorola-oneli.dtb --capacity 262144 | tee evidence/link.log
+          python3 tests/boot-single/n1_link.py build/vmlinux release/Image --expect-ramoops | tee evidence/n1-link.log
+          python3 tests/boot-single/site_link.py build/vmlinux release/Image --expect-ramoops | tee evidence/site-link.log
+          rel="$(cat release/kernel.release)"
+          m="work/modules/lib/modules/$rel/kernel/drivers/usb/gadget"
+          for p in libcomposite.ko function/u_serial.ko function/usb_f_acm.ko; do
+            test "$(modinfo -F vermagic "$m/$p")" = "$rel SMP preempt mod_unload aarch64"
+            sha256sum "$m/$p"
+          done | tee evidence/usb-module-identity.txt
+      - name: QEMU standard serial smoke only (virt PL011, not GENI hardware)
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-arm libc6-dev-arm64-cross
+          qemu-system-aarch64 --version | tee evidence/qemu-version.txt
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wextra -Werror tests/boot-single/ramoops_fallback_init.c -o work/n1-init
+          gcc -O2 kernel/usr/gen_init_cpio.c -o work/gen_init_cpio
+          printf 'dir /dev 0755 0 0\nnod /dev/console 0600 0 0 c 5 1\ndir /sys 0755 0 0\ndir /pstore 0755 0 0\nfile /init %s 0755 0 0\n' "$PWD/work/n1-init" > work/n1.list
+          work/gen_init_cpio -t 0 work/n1.list > work/n1.cpio
+          timeout 150 qemu-system-aarch64 -machine virt-8.2,dtb-randomness=off -cpu cortex-a57 -m 1024 -smp 2 -accel tcg -nodefaults -nographic -monitor none -serial stdio -no-reboot -kernel release/Image -initrd work/n1.cpio -append 'console=ttyAMA0,115200 earlycon rdinit=/init nokaslr' > evidence/serial.log 2>&1
+          python3 -B tests/boot-single/uart_diagnostic.py serial evidence/serial.log release/kernel.release | tee evidence/serial-result.log
+      - name: Retain post-build qualification separately even on failure
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-uart-verification-${{ github.run_id }}
+          path: |
+            evidence/*.log
+            evidence/usb-module-identity.txt
+            evidence/qemu-version.txt
+            release/SHA256SUMS
+          retention-days: 90
+          if-no-files-found: warn
