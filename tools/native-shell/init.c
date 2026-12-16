@@ -118,7 +118,8 @@ static void gadget(void)
 		else have_ncm = 1;
 	}
 	char udc[128];
-	for (int i = 0; i < 100 && !first_udc(udc, sizeof(udc)); i++) usleep(100000);
+	/* 25 s: covers a deferred dwc3 probe that waits out deferred_probe_timeout. */
+	for (int i = 0; i < 250 && !first_udc(udc, sizeof(udc)); i++) usleep(100000);
 	if (!first_udc(udc, sizeof(udc))) die_reboot("no UDC");
 	put(G "/UDC", udc);
 	klog("oneli-shell: gadget bound to %s", udc);

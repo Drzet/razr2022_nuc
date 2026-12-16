@@ -52,10 +52,14 @@ tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
 WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
+# Optional (not auto-loaded): USB-C role + common USB Ethernet dongle drivers.
+OPT="ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix"
 : > bootmods
-for m in $WANT; do
+for m in $WANT $OPT; do
   re=$(echo "$m" | sed 's/[-_]/[-_]/g')
-  line=$(grep -E "(^|/)$re\.ko:" $MD/modules.dep) || { echo "missing $m in modules.dep"; exit 1; }
+  line=$(grep -E "(^|/)$re\.ko:" $MD/modules.dep) || {
+    case " $OPT " in *" $m "*) echo "optional $m not built, skipped"; continue;; esac
+    echo "missing $m in modules.dep"; exit 1; }
   echo "$line" | tr -d ':' | tr ' ' '\n' | grep . >> bootmods
 done
 sort -u bootmods -o bootmods; wc -l < bootmods
