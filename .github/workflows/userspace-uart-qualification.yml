@@ -4,7 +4,6 @@ on:
     branches: [razr/userspace-uart-readiness]
     paths:
       - '.github/workflows/userspace-uart-qualification.yml'
-      - 'scripts/qualify_oneli_uart_indicator.py'
 permissions:
   contents: read
   actions: read
@@ -25,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: 2f6fa25a1923252b288a33213b2e2e52a3fb8bb3
+          ref: 6c351eda285299272dfdf735d37901a2f3e176a4
           path: public-userspace
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
