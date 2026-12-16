@@ -22,11 +22,19 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Verify exact retained TLMM producer and closed consumer gate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - name: Verify exact retained TLMM producer and accepted consumer
         run: |
           set -euo pipefail
           umask 077
           gh api repos/Drzet/razr2022_nuc/actions/artifacts/17033697085/zip > producer.zip
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17037911594/zip > consumer.zip
+          echo '36380981b2cd510d59878cf42c82ef4ef17396e8a91e5f03ad4b9b1d35a3df7f  consumer.zip' | sha256sum -c -
           python3 -B - <<'PY'
           import ast
           import io
@@ -44,12 +52,20 @@ jobs:
                       items=[m for m in t.getmembers() if m.isfile() and m.name.rsplit("/",1)[-1]==name]
                       assert len(items)==1
                       p.check_module(name,t.extractfile(items[0]).read())
-          assert p.BINDING_SHA is None
-          try:
-              p.validate_binding(b"{}", "0"*64, b"", b"")
-          except ValueError as e:
-              assert "TLMM consumer qualification pending" in str(e)
-          else:
-              raise AssertionError("consumer gate unexpectedly open")
-          print("PASS actual producer, embedded DTB, linked span, exact three modules, consumer gate closed")
+          with zipfile.ZipFile("consumer.zip") as z:
+              assert z.testzip() is None and len(z.namelist())==len(set(z.namelist()))
+              for line in z.read("SHA256SUMS").decode("ascii").splitlines():
+                  digest,name=line.split()
+                  assert p.v.sha(z.read(name.removeprefix("./")))==digest
+              q=p.validate_binding(z.read("owner-binding.json"),p.BINDING_SHA,z.read("contract.h"),z.read("qualification-report.json"))
+              p.check_init(z.read("init"),q)
+              for name in p.MODULES:p.check_module(name,z.read("modules/"+name))
+              try:p.validate_binding(z.read("owner-binding.json"),"0"*64,z.read("contract.h"),z.read("qualification-report.json"))
+              except ValueError:pass
+              else:raise AssertionError("wrong binding digest accepted")
+          print("PASS exact producer, placement span, accepted consumer, static ELF and modules; no execution")
           PY
+      - name: Synthetic pack and independent saved-image verification
+        run: |
+          set -euo pipefail
+          python3 -B tests/test_tlmm_combined_packaging.py "$PWD/aosp"
