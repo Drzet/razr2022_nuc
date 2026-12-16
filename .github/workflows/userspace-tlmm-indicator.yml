@@ -1,0 +1,71 @@
+name: TLMM combined PID1 changed-input qualification
+on:
+  push:
+    branches: [razr/userspace-tlmm-indicator]
+    paths: ['.github/workflows/userspace-tlmm-indicator.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: userspace-tlmm-indicator
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LC_ALL: C
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/packer/scripts
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ebd5877d3047b2b028d8ed660757d57467ba9eed
+          path: public-userspace
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: bbc0d201fa7f1e6532be67adfc51776a16222d1b
+          path: packer
+          persist-credentials: false
+      - name: Accepted toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20 zstd
+      - name: Verify exact producer and reuse prior qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/oneli-tlmm.XXXXXXXX")"
+          u="$PWD/public-userspace"
+          trap 'git -C "$u" restore --worktree -- userspace/n1-indicator/contract.h; rm -rf "$work"' EXIT
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17033697085/zip > "$work/producer.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17033551064/zip > "$work/verification.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17012731971/zip > "$work/prior.zip"
+          unset GH_TOKEN
+          python3 -B scripts/qualify_oneli_tlmm_indicator.py "$u" "$work/producer.zip" "$work/verification.zip" "$work/prior.zip" "$work/qualification" | tee "$work/summary.log"
+          mkdir "$RUNNER_TEMP/tlmm-publication"
+          cp "$work/qualification/build-a/init" "$RUNNER_TEMP/tlmm-publication/init"
+          cp "$work/qualification/"{contract.h,qualification-report.json,owner-binding.json} "$RUNNER_TEMP/tlmm-publication/"
+          cp "$work/producer-audit.json" "$work/summary.log" "$RUNNER_TEMP/tlmm-publication/"
+          cp -r "$work/modules" "$RUNNER_TEMP/tlmm-publication/"
+          cp -r "$work/qualification/"wrapped-* "$RUNNER_TEMP/tlmm-publication/"
+          cp "$work/qualification/"{private-spec,observer,matcher}.log "$RUNNER_TEMP/tlmm-publication/"
+          cp "$work/qualification/build-a/"{elf,imports,defined,relocs}.txt "$RUNNER_TEMP/tlmm-publication/"
+          cd "$RUNNER_TEMP/tlmm-publication"
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$work/SHA256SUMS"
+          cp "$work/SHA256SUMS" .
+          sha256sum -c SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-tlmm-qualified-pid1-${{ github.run_id }}
+          path: ${{ runner.temp }}/tlmm-publication/
+          retention-days: 90
+          if-no-files-found: error
