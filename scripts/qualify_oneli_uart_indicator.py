@@ -110,6 +110,9 @@ def fixture_rewrites(tree):
     path="tests/userspace/descriptor-test.c"
     s=(tree/path).read_text()
     s=replace_once(s,"assert(DESCRIPTOR_LAB_APPROVED==0);","assert(DESCRIPTOR_LAB_APPROVED==1);")
+    # UART libcomposite is larger; preserve one extra byte to test EOF.
+    s=replace_once(s,"static unsigned char b[90745];",
+        "static unsigned char b["+str(max(n for n,_ in p.MODULES.values())+1)+"];")
     s=replace_once(s,"descriptor_launch(SELECTED,SELECTED,1000,42000);assert(!model.launches&&real_child==-1);",
         "descriptor_launch(SELECTED,SELECTED,1000,42000);assert(!model.launches&&real_child==-1&&indicator_fork_calls==1);")
     s=replace_once(s,'pass("fixture-identity-production-disabled");','pass("private-identity-one-fake-fork");')
