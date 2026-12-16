@@ -24,11 +24,11 @@ import sys
 import time
 
 PROFILE = "N1_INDICATOR_DESCRIPTOR_PRIVATE_1209_0001_026DC943_V1"
-RELEASE = "7.3.0-rc6-g25d4c756069c"
+RELEASE = "7.3.0-rc6-uartdiag-g839fbb81db10"
 PRODUCT = "ONELI_NATIVE_PRIVATE_026dc943_V1"
 SHARED = "1209:0001"
 WARNING = "Shared private in-house test ID only; never distribute, sell or manufacture."
-MATCHER_SHA = "98dc0de8a3c7e63cab57ed9e4fef53ade275b56349770c34041590808759558d"
+MATCHER_SHA = "f6cb9220615601a5b1eb00e8865ddc44d59137ba08c4e10ecd6c6479a75fdd23"
 DEV = bytes.fromhex("12 01 01 02 ef 02 01 40 09 12 01 00 00 01 01 02 03 01")
 QUAL = bytes.fromhex("0a 06 01 02 ef 02 01 40 01 00")
 BOS = bytes.fromhex("05 0f 0c 00 01 07 10 02 06 00 00 00")
