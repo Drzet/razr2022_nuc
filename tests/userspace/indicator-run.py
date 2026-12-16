@@ -15,7 +15,7 @@ prior=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(prior)
 replace=prior.replace
 sha=prior.sha
-REL="7.3.0-rc6-uartdiag-g839fbb81db10"
+REL="7.3.0-rc6-uartdiag-gc16cf8c8efab"
 MARKER="N1_INDICATOR_DESCRIPTOR_FIXTURE_V1"
 DIR=ROOT/"userspace/n1-indicator"
 PINS={
@@ -41,11 +41,11 @@ def derive():
         ("ONELI_NATIVE_DESCRIPTOR_V1","ONELI_NATIVE_INDICATOR_FIXTURE_V1"),
         ("N1_DISCARD_DESCRIPTOR_FIXTURE_V1",MARKER),
         ("113ca7936b73e4afe69dd1a3864974e08b56c7c15b94d42df0b22eb0bdec3e49",
-         "b2a85c1a7319988b049a515942ed6f2435dd0f934634b1bdcb2b507576d1d47b"),
+         "665b6bf89ac5a087b2cec5abf918a429accdf490c918e6ba98116a1e6a2b3d80"),
         ("44ec5c9258299f8be161857972444a68ab4a0dba78cc001d86e52afde6275756",
-         "c1d2347d748eeebd2cca31ecba760540b639cc73505703b8eb86aa8422e300da"),
+         "c36dd490233eee01a90c25ad7b263f769b8eae3ca19b0942a3e66d756bd8a0a8"),
         ("767bc0ce3c14af8cae6587f996f88e4c46c5cd92a0a6b1233bb09a8acfeabe10",
-         "b007a7f25a345a238cb0e631c6a5e95a6813b5ca1183c2c8dd5e7f00244bff16")):
+         "1feedd12761c66a8a7af0dab2f8df16cd21a352a73b1fd8cb6a8d5519ffba724")):
         contract=replace(contract,old,new)
     for before,after in ((",90744,",",90752,"),(",25480,",",25496,"),(",16512,",",16520,")):
         contract=replace(contract,before,after)
