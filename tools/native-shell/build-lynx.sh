@@ -7,6 +7,8 @@
 # Output: ~/oneli/shell/oneli-shell.img
 set -euo pipefail
 KCOMMIT=c16cf8c8efab18142f931a9f703bf5281098691a
+# Optional kernel patches from patches/, space separated, e.g. PATCHES=0001-oneli-ufs.patch
+PATCHES=${PATCHES:-}
 ART=${ART:?set ART to the unzipped TLMM producer artifact directory (contains release/)}
 DB_TAG=DROPBEAR_2026.95
 DB_COMMIT=c83774d6d8271172def0d430af521b4605133e0d
@@ -30,7 +32,9 @@ echo "== kernel c16cf8c8 + NCM"
 K=~/oneli/linux-ncm
 if [ ! -d $K/.git ]; then git init -q $K; git -C $K remote add origin https://github.com/Drzet/linux; fi
 git -C $K cat-file -e $KCOMMIT 2>/dev/null || git -C $K fetch -q --depth 1 origin $KCOMMIT
-git -C $K -c advice.detachedHead=false checkout -q $KCOMMIT
+git -C $K -c advice.detachedHead=false checkout -q -f $KCOMMIT
+git -C $K reset -q --hard $KCOMMIT
+for p in $PATCHES; do echo "applying $p"; git -C $K apply "$HERE/patches/$p"; done
 mkdir -p $K/out; cp "$ART/kernel.config" $K/out/.config
 printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\n' >> $K/out/.config
 make -s -C $K O=out olddefconfig
@@ -40,6 +44,10 @@ echo "config delta vs producer:"; diff <(grep '^CONFIG' "$ART/kernel.config" | s
 make -s -C $K O=out -j$(nproc) Image modules
 cp $K/out/arch/arm64/boot/Image Image
 REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
+
+echo "== all modules -> modules-$REL.tar (copy to phone separately)"
+rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRIP=1 modules_install
+tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 
 echo "== gadget modules"
 for m in libcomposite u_serial usb_f_acm u_ether usb_f_ncm; do
