@@ -2,33 +2,70 @@
 # Build the oneli native RAM shell boot image on Lynx (WSL Ubuntu).
 # Inputs: the TLMM producer artifact (exact kernel + modules that blinked),
 # pinned BusyBox source.
+# The kernel is rebuilt from Drzet/linux@c16cf8c8 with the producer's exact
+# kernel.config plus the NCM gadget (adds u_ether.ko + usb_f_ncm.ko).
 # Output: ~/oneli/shell/oneli-shell.img
 set -euo pipefail
 KCOMMIT=c16cf8c8efab18142f931a9f703bf5281098691a
 ART=${ART:?set ART to the unzipped TLMM producer artifact directory (contains release/)}
+DB_TAG=DROPBEAR_2026.95
+DB_COMMIT=c83774d6d8271172def0d430af521b4605133e0d
 BB=busybox-1.36.1
 BB_SHA=b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=~/oneli/shell; mkdir -p "$W"; cd "$W"
 export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make gcc lz4 bzip2 zstd kmod python3 curl >/dev/null
+sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make gcc lz4 bzip2 zstd kmod python3 curl git \
+  bc bison flex libssl-dev libelf-dev cpio >/dev/null
 
 echo "== kernel artifact"
 [ -d "$ART/release" ] && ART="$ART/release"   # zip layout vs gh run download layout
 [ -f "$ART/Image" ] || { echo "no Image in $ART"; exit 1; }
 (cd "$ART" && sha256sum -c SHA256SUMS >/dev/null) || { echo "artifact SHA256SUMS FAILED"; exit 1; }
 echo "artifact SHA256SUMS OK"
-cp "$ART/Image" Image
-REL=$(cat "$ART/kernel.release"); echo "kernel release $REL"
+[ -f "$ART/kernel.config" ] || { echo "no kernel.config in $ART"; exit 1; }
+echo "producer release $(cat "$ART/kernel.release")"
 
-echo "== gadget modules (exact producer modules.tar.zst)"
-rm -rf mods && mkdir mods && tar --zstd -xf "$ART/modules.tar.zst" -C mods
-for m in libcomposite u_serial usb_f_acm; do
-  f=$(find mods -name "$m.ko*" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
-  case "$f" in *.zst) zstd -qdf "$f" -o "$m.ko";; *.xz) xz -dc "$f" > "$m.ko";; *) cp "$f" "$m.ko";; esac
+echo "== kernel c16cf8c8 + NCM"
+K=~/oneli/linux-ncm
+if [ ! -d $K/.git ]; then git init -q $K; git -C $K remote add origin https://github.com/Drzet/linux; fi
+git -C $K cat-file -e $KCOMMIT 2>/dev/null || git -C $K fetch -q --depth 1 origin $KCOMMIT
+git -C $K -c advice.detachedHead=false checkout -q $KCOMMIT
+mkdir -p $K/out; cp "$ART/kernel.config" $K/out/.config
+printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\n' >> $K/out/.config
+make -s -C $K O=out olddefconfig
+for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m; do
+  grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
+echo "config delta vs producer:"; diff <(grep '^CONFIG' "$ART/kernel.config" | sort) <(grep '^CONFIG' $K/out/.config | sort) || true
+make -s -C $K O=out -j$(nproc) Image modules
+cp $K/out/arch/arm64/boot/Image Image
+REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
+
+echo "== gadget modules"
+for m in libcomposite u_serial usb_f_acm u_ether usb_f_ncm; do
+  f=$(find $K/out/drivers/usb/gadget -name "$m.ko" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
+  aarch64-linux-gnu-strip --strip-debug -o "$m.ko" "$f"
   v=$(modinfo -F vermagic "./$m.ko" | cut -d' ' -f1); echo "$m vermagic $v"
   [ "$v" = "$REL" ] || { echo "RELEASE MISMATCH $v != $REL"; exit 1; }
 done
+
+echo "== dropbear $DB_TAG"
+if [ ! -d dropbear ]; then git -c advice.detachedHead=false clone -q --depth 1 --branch $DB_TAG https://github.com/mkj/dropbear; fi
+[ "$(git -C dropbear rev-parse HEAD)" = $DB_COMMIT ] || { echo "dropbear commit mismatch"; exit 1; }
+aarch64-linux-gnu-gcc -O2 -c "$HERE/nocrypt.c" -o nocrypt.o
+cat > dropbear/localoptions.h <<'O'
+#define DSS_PRIV_FILENAME "/etc/dropbear/dropbear_dss_host_key"
+#define RSA_PRIV_FILENAME "/etc/dropbear/dropbear_rsa_host_key"
+#define ECDSA_PRIV_FILENAME "/etc/dropbear/dropbear_ecdsa_host_key"
+#define ED25519_PRIV_FILENAME "/etc/dropbear/dropbear_ed25519_host_key"
+#define DROPBEAR_SFTPSERVER 0
+O
+( cd dropbear && [ -f Makefile ] || LIBS=$W/nocrypt.o ./configure -q --host=aarch64-linux-gnu --disable-zlib \
+    --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
+    --disable-pututline --disable-pututxline --disable-syslog )
+make -s -C dropbear -j$(nproc) PROGRAMS="dropbear dropbearkey scp" MULTI=1
+aarch64-linux-gnu-strip -o dropbearmulti dropbear/dropbearmulti
+SYS=/usr/aarch64-linux-gnu/lib
 
 echo "== busybox"
 [ -f $BB.tar.bz2 ] || curl -fsSLO https://busybox.net/downloads/$BB.tar.bz2
@@ -58,6 +95,16 @@ slink /bin/sh busybox 0777 0 0
 file /lib/modules/libcomposite.ko $W/libcomposite.ko 0644 0 0
 file /lib/modules/u_serial.ko $W/u_serial.ko 0644 0 0
 file /lib/modules/usb_f_acm.ko $W/usb_f_acm.ko 0644 0 0
+file /lib/modules/u_ether.ko $W/u_ether.ko 0644 0 0
+file /lib/modules/usb_f_ncm.ko $W/usb_f_ncm.ko 0644 0 0
+file /bin/dropbearmulti $W/dropbearmulti 0755 0 0
+slink /bin/dropbear dropbearmulti 0777 0 0
+slink /bin/dropbearkey dropbearmulti 0777 0 0
+slink /bin/scp dropbearmulti 0777 0 0
+file /lib/ld-linux-aarch64.so.1 $(readlink -f $SYS/ld-linux-aarch64.so.1) 0755 0 0
+file /lib/libc.so.6 $(readlink -f $SYS/libc.so.6) 0755 0 0
+file /etc/rc.local $HERE/rc.local 0755 0 0
+file /etc/profile $HERE/profile 0644 0 0
 L
 [ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
 gcc -O2 -o gen_init_cpio gen_init_cpio.c; GEN=./gen_init_cpio
@@ -67,4 +114,5 @@ ls -l ramdisk.cpio ramdisk.lz4
 
 echo "== boot image"
 python3 "$HERE/pack-v4.py" Image ramdisk.lz4 oneli-shell.img
+sha256sum oneli-shell.img
 echo "DONE: $W/oneli-shell.img"

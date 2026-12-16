@@ -3,6 +3,8 @@
  * oneli native RAM shell PID 1 (owner-directed, RAM-only).
  * Mounts proc/sys/dev/tmp, loads the USB ACM gadget modules shipped in the
  * ramdisk, binds a CDC-ACM gadget, and runs a root BusyBox shell on ttyGS0.
+ * If usb_f_ncm.ko is present, an NCM network function is added to the same
+ * configuration and /etc/rc.local (in the ramdisk) brings up usb0 + dropbear.
  * Safety: the phone reboots after SAFETY_MIN minutes regardless, and when
  * the operator types "exit" in the shell. Nothing is mounted from storage.
  */
@@ -77,6 +79,8 @@ static void load(const char *name)
 	if (fd >= 0) close(fd);
 }
 
+static int have_ncm;
+
 static int first_udc(char *out, size_t n)
 {
 	DIR *d = opendir("/sys/class/udc"); struct dirent *e; int ok = 0;
@@ -104,11 +108,32 @@ static void gadget(void)
 	put(G "/configs/c.1/MaxPower", "500\n");
 	if (symlink(G "/functions/acm.GS0", G "/configs/c.1/acm.GS0") && errno != EEXIST)
 		klog("oneli-shell: link acm: %s\n", strerror(errno));
+	if (!access("/sys/module/usb_f_ncm", F_OK)) {
+		mkdir(G "/functions/ncm.usb0", 0755);
+		/* Fixed locally administered MACs so host config stays stable. */
+		put(G "/functions/ncm.usb0/dev_addr", "02:0e:11:00:00:01\n");
+		put(G "/functions/ncm.usb0/host_addr", "02:0e:11:00:00:02\n");
+		if (symlink(G "/functions/ncm.usb0", G "/configs/c.1/ncm.usb0") && errno != EEXIST)
+			klog("oneli-shell: link ncm: %s\n", strerror(errno));
+		else have_ncm = 1;
+	}
 	char udc[128];
 	for (int i = 0; i < 100 && !first_udc(udc, sizeof(udc)); i++) usleep(100000);
 	if (!first_udc(udc, sizeof(udc))) die_reboot("no UDC");
 	put(G "/UDC", udc);
 	klog("oneli-shell: gadget bound to %s", udc);
+}
+
+static void rc_local(void)
+{
+	if (access("/etc/rc.local", X_OK)) return;
+	pid_t p = fork();
+	if (p == 0) {
+		char *a[] = { "sh", "/etc/rc.local", have_ncm ? "ncm" : "acm", NULL };
+		char *env[] = { "PATH=/bin:/sbin", "HOME=/root", NULL };
+		execve("/bin/sh", a, env); _exit(127);
+	}
+	if (p > 0) { int st; waitpid(p, &st, 0); klog("oneli-shell: rc.local exit %d\n", WIFEXITED(st) ? WEXITSTATUS(st) : -1); }
 }
 
 static void safety_timer(void)
@@ -136,7 +161,7 @@ static pid_t run_shell(void)
 	for (int i = 0; i < 3; i++) dup2(fd, i);
 	if (fd > 2) close(fd);
 	static const char banner[] = "\r\noneli native Linux RAM shell. Root, RAM only, nothing mounted from storage.\r\n"
-		"Type 'exit' to reboot to stock. Safety reboot after 30 min.\r\n";
+		"SSH (if NCM): ssh root@172.16.42.1, blank password. Type 'exit' to reboot to stock. Safety reboot after 30 min.\r\n";
 	(void)!write(1, banner, sizeof(banner) - 1);
 	char *argv[] = { "sh", "-l", NULL };
 	char *env[] = { "PATH=/bin:/sbin", "HOME=/root", "TERM=vt100", "PS1=oneli:\\w# ", "ENV=/etc/profile", NULL };
@@ -164,8 +189,10 @@ int main(void)
 	if (b > 0) waitpid(b, NULL, 0);
 
 	load("libcomposite.ko"); load("u_serial.ko"); load("usb_f_acm.ko");
+	load("u_ether.ko"); load("usb_f_ncm.ko");
 	safety_timer();
 	gadget();
+	rc_local();
 
 	for (;;) {
 		pid_t sh = run_shell(); int st;
