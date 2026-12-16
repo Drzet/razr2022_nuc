@@ -40,6 +40,7 @@ static bool acm_stream_write(int fd,const char *p,size_t n,int64_t end,acm_clock
         if(!rc)continue;
         if(f.revents&(POLLERR|POLLHUP|POLLNVAL))return false;
         if(!(f.revents&POLLOUT))continue;
+        if(!acm_before_end(clock,end))return false;
         ssize_t z=write(fd,p,n);
         if(z<0&&(errno==EAGAIN||errno==EINTR))continue;
         if(z<=0||(size_t)z>n)return false;
@@ -64,6 +65,7 @@ static bool acm_stream_serve(int fd,int64_t end,acm_clock clock,acm_sleeper slee
             continue;
         }
         if(!(f.revents&POLLIN))continue;
+        if(!acm_before_end(clock,end))break;
         unsigned char buf[128];
         ssize_t n=read(fd,buf,sizeof(buf));
         if(n<0&&(errno==EAGAIN||errno==EINTR))continue;
