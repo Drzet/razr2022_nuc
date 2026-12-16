@@ -1,0 +1,37 @@
+name: UART consumer input audit
+on:
+  push:
+    branches: [razr/userspace-uart-readiness]
+    paths: ['tests/userspace/uart-producer-audit.py', '.github/workflows/userspace-uart-audit.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: userspace-uart-input-audit
+  cancel-in-progress: true
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify retained producer and extract exactly three modules
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16952163525/zip > "$work/producer.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16953506059/zip > "$work/verification.zip"
+          unset GH_TOKEN
+          python3 -B tests/userspace/uart-producer-audit.py "$work/producer.zip" "$work/verification.zip" evidence
+          sha256sum evidence/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: uart-audited-module-inputs
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
