@@ -9,7 +9,7 @@ R=~/oneli/debian-$SUITE
 PHONE=root@172.16.42.1
 SSH="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR $PHONE"
 [ "$(uname -m)" = aarch64 ] || { echo "run on cat5 (arm64)"; exit 1; }
-$SSH true || { echo "phone not reachable over SSH"; exit 1; }
+$SSH -n true || { echo "phone not reachable over SSH"; exit 1; }
 
 if [ ! -x $R/bin/bash ]; then
   command -v debootstrap >/dev/null || sudo apt-get install -y -q debootstrap
@@ -24,7 +24,7 @@ if [ ! -x $R/bin/bash ]; then
 fi
 echo "rootfs $(sudo du -sh $R | cut -f1)"
 
-$SSH 'grep -q " /debian " /proc/mounts || { mkdir -p /debian && mount -t tmpfs -o size=5G,mode=0755 tmpfs /debian; }'
+$SSH -n 'grep -q " /debian " /proc/mounts || { mkdir -p /debian && mount -t tmpfs -o size=5G,mode=0755 tmpfs /debian; }'
 echo "streaming to phone RAM..."
 sudo tar -C $R --numeric-owner -cf - . | $SSH 'tar -xf - -C /debian'
 
@@ -38,5 +38,5 @@ done
 cp /etc/resolv.conf $D/etc/resolv.conf
 exec chroot $D /usr/bin/env -i HOME=/root TERM=${TERM:-xterm} PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PS1='oneli-deb:\w# ' /bin/bash -l
 E
-$SSH 'chmod 755 /bin/deb; df -h /debian | tail -1'
+$SSH -n 'chmod 755 /bin/deb; df -h /debian | tail -1'
 echo "DONE. On the phone run: deb"
