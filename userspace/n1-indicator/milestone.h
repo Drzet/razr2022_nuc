@@ -10,7 +10,7 @@
 /* Exact retained indicator producer bound; USB fixture approval remains 0.
  * Never enable against the old discard release. No runtime override. */
 #define INDICATOR_PRODUCER_BOUND 1
-#define INDICATOR_KERNEL_COMMIT "25d4c756069c175c5bb37905d8a713cb826f741d"
+#define INDICATOR_KERNEL_COMMIT "839fbb81db1098250bc4d43c22cd103a0c754487"
 #define INDICATOR_MARKER "N1_NATIVE_INDICATOR_25D4C756_V1"
 _Static_assert(ATOMIC_INT_LOCK_FREE==2,"mailbox must be lock-free");
 enum { IND_FIRST_END=15000, IND_BIND_END=22000, IND_ON_END=24000,
