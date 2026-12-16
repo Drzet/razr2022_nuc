@@ -1,0 +1,13 @@
+# Boot 8 · Native ACM packaging readiness
+
+Assignment at [main 92dc48c2](https://github.com/Drzet/razr2022_nuc/blob/92dc48c228e3ba552aaf429c36c5f2d654e13192/docs/NEXT_TASKS.md). [Accepted physical evidence](https://github.com/Drzet/razr2022_nuc/blob/d39968c33984998e046c7c49cb71fff951ca57f7/docs/STATUS.md): assignment 19 observed one then two LED pulses, USB 1209:0001 arrival 1.315239 s after Fastboot departure, disconnect 19.464756 s after arrival, stock USB arrival at 64.013723 s total and completed stock A boot. No writes, slot change or retry. Native PID1 milestones accepted; full descriptor, ACM data exchange, controller/log evidence and exact reset mechanism remain unresolved.
+
+## Frozen reference
+
+Kernel c16cf8c8efab18142f931a9f703bf5281098691a, release 7.3.0-rc6-uartdiag-gc16cf8c8efab, producer 17033697085 SHA256 1a5213640604018e86a851ca18a2ce5a4657320124105ace8e1e6accf9c9ad86, DTB ec9051c0b68e491cd5a7eb46c1102f64a3cc7c6eef7cb7474e4b902dae71036e. Consumer 17037911594 SHA256 36380981b2cd510d59878cf42c82ef4ef17396e8a91e5f03ad4b9b1d35a3df7f. Both hosted artifacts and producer evidence 17033551064 verified unexpired via API; bytes not re-downloaded. Tested 37588992-byte image SHA256 65cbeb320d3d74a45fdc65785fcf4ee7401dad800271ac8d6cfad1a801188439 and archives/reports retained on cat5 in oneli-tlmm-evidence-20261216 per accepted Tester record; not locally rehashed here. [Original packer and reproduction](https://github.com/Drzet/razr2022_nuc/blob/34673faaf748a1b738031bbac9a7db9b309e4384/docs/handoffs/2026-12-16-boot-tlmm-packaging.md) immutable.
+
+## Next consumer packaging review
+
+Reuse exact producer, DTB, three ACM modules, stock partners, header/bootargs, archive writer and independent readback from tested checkout 07fd214e. Keep existing diagnostic packer and image untouched; separate new wrapper/output identity. Existing qualification validator pins the prior executable, report, binding and normalized contract; do not reuse those pins for changed behavior. Await accepted Userspace contract including executable/manifest digests, required archive members, recovery/session bounds and emulated results. If one static PID1 with same three modules and unchanged archive shape, preserve 20 unchanged non-init records/four additions; otherwise review only the declared archive delta. Reassess compressed initrd model range if size changes; actual physical addresses still unmeasured. Reuse unchanged producer/placement evidence and qualify changed consumer binding and synthetic assembly/readback only.
+
+Docs-only preparation; no compilation, handset access, code changes, branch promotion or new packing. **Pending accepted Userspace contract.**
