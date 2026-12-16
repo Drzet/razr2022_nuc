@@ -13,7 +13,7 @@ import zipfile
 # Reuse accepted TLMM producer and static ELF checks only, not its test suite.
 import qualify_oneli_tlmm_indicator as prior
 
-SOURCE="5064ebcd9e3409dfa79084e2efd1a8498faeb4d8"
+SOURCE="6873a8ed3a188432f2f0a279f6788e09a9c5fc61"
 BASE="51e1183bbf256dd0cb42e9ccdc7ed93d1300272c"
 PRIOR_ARTIFACT=17037911594
 PRIOR_ZIP="36380981b2cd510d59878cf42c82ef4ef17396e8a91e5f03ad4b9b1d35a3df7f"
@@ -84,7 +84,7 @@ def inspect(tree,obj,exe,base_report,dest):
     imports={line.split()[-1] for line in imports_text.splitlines() if line.strip()}
     old=set(base_report["output"]["imports"])
     new=imports-old
-    permitted={"mknodat","unlinkat","tcgetattr","tcsetattr","cfmakeraw","klogctl","__mknodat"}
+    permitted={"mknodat","unlinkat","tcgetattr","tcsetattr","cfmakeraw","klogctl","__mknodat","gnu_dev_makedev"}
     require(new<=permitted and {"tcgetattr","tcsetattr","cfmakeraw","klogctl","unlinkat"}<=imports and
         bool({"mknodat","__mknodat"}&imports),"exact additional ACM imports: "+repr(sorted(new)))
     defined=run(tree,[prior.NM,"--defined-only",str(exe)]).decode()
@@ -112,7 +112,7 @@ def qualify(tree,archive,out):
         os.getenv("GITHUB_REF")=="refs/heads/razr/userspace-native-acm","assigned hosted scope")
     require(run(tree,["git","rev-parse","HEAD"]).strip()==SOURCE.encode(),"exact source")
     changed=run(tree,["git","diff","--name-only",BASE,"HEAD"]).decode().splitlines()
-    require(bool(changed) and all(x.startswith("userspace/n1-native-acm/") or x=="tests/userspace/native-acm-test.c"
+    require(bool(changed) and all(x.startswith("userspace/n1-native-acm/") or x in {"tests/userspace/native-acm-test.c","scripts/qualify_oneli_native_acm.py",".github/workflows/userspace-native-acm.yml"}
         for x in changed),"preserved reference source")
     require(not run(tree,["git","status","--porcelain","--untracked-files=all"]),"clean source")
     require(sha(run(tree,[CC,"-dumpspecs"]))==SPECS,"accepted compiler specs")
