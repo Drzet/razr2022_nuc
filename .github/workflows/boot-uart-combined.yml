@@ -1,0 +1,57 @@
+name: UART combined and clock-power packaging checks
+on:
+  push:
+    branches: [razr/boot-uart-diagnostic]
+    paths:
+      - '.github/workflows/boot-uart-combined.yml'
+      - 'scripts/package_oneli_uart_combined.py'
+      - 'scripts/oneli_uart_clock_power.py'
+      - 'tests/test_uart_combined_packaging.py'
+      - 'tests/test_uart_clock_power.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: scripts:tests
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ntherning/mkbootimg
+          ref: 7209a7164f1772db43f92928012c86a00f6202ff
+          path: aosp
+          persist-credentials: false
+      - name: Read-only actual producer and final qualified consumer
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16952163525/zip > producer.zip
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17012731971/zip > consumer.zip
+          echo '0b945fe72988a7c83bde8d03f5c03da101d88cffb8f08806990ff773f6dcfd10  consumer.zip' | sha256sum -c -
+          python3 -B - <<'PY'
+          import zipfile
+          from pathlib import Path
+          import package_oneli_uart_combined as p
+          k=p.producer(Path("producer.zip"))
+          with zipfile.ZipFile("consumer.zip") as z:
+              names=z.namelist()
+              assert len(names)==len(set(names)) and z.testzip() is None
+              binding=p.validate_binding(z.read("owner-binding.json"),p.BINDING_SHA,z.read("contract.h"),z.read("qualification-report.json"))
+              p.check_init(z.read("init"),binding)
+              for name in p.MODULES:p.check_module(name,z.read("modules/"+name))
+          print("PASS exact retained UART producer and final ordinary consumer, report, binding, static ELF and module metadata; no execution")
+          PY
+      - name: Synthetic assembly and independent readback; separate clock-power header fixtures
+        run: |
+          set -euo pipefail
+          python3 -B tests/test_uart_combined_packaging.py "$PWD/aosp"
+          python3 -B tests/test_uart_clock_power.py
