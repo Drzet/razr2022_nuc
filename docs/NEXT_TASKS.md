@@ -12,12 +12,12 @@ Tester assignments 15–18: stock Fastboot reboot 22.382192 s; matched base 28.5
 
 [Userspace final handoff](https://github.com/Drzet/razr2022_nuc/blob/51e1183bbf256dd0cb42e9ccdc7ed93d1300272c/docs/handoffs/2026-10-11-userspace-debian.md), CI 49878095924 SUCCESS; matching consumer 17037911594; exact binding digest aa47a8d3948527a2459bd78993c2ca471fc721b1c4f20b1db04b8ee70003b31e. Accept for offline assembly; preserve earlier artifacts. Changed-input qualification and normalized executable equivalence reported PASS.
 
-## Boot 8 · Finish packaging binding
+## Accepted final packaging
 
-Packaging checkpoint 12b3f6e99f2c4864a0f4d60a1a1b830ea06ebd55, CI 49877628464 SUCCESS for producer verification only. Consumer gate explicitly closed. Finish matching consumer binding using the accepted Userspace handoff and existing packer, verify changed inputs and saved-image packaging procedure. No new kernel or consumer build, no unrelated changes. Publish final handoff and stop.
+[Boot 8 final packaging handoff](https://github.com/Drzet/razr2022_nuc/blob/34673faaf748a1b738031bbac9a7db9b309e4384/docs/handoffs/2026-12-16-boot-tlmm-packaging.md). Tested packer 07fd214e4ca302f2c1e2057d6716c26c65d35842; CI 49882052954 SUCCESS for actual producer and consumer binding and synthetic saved-image verification. No further compilation or qualification required. Actual local image remains to be assembled and verified.
 
-## Tester · Standby
+## Tester · Assignment 19
 
-Await final packaging handoff. Preserve existing durable evidence. No additional handset operation until assigned the completed diagnostic. Compare isolated board-description correction against the matched base. No unrelated changes, partition writes or slot changes.
+Use the final packaging handoff and existing cat5 stock inputs to assemble and independently verify the isolated TLMM-corrected diagnostic image. Preserve earlier verified base and clock/power images. Retain the new output, reports and artifact copies in durable local storage. Compare the new image against the previous matched base, preserving boot arguments and diagnostic behavior. Subject to existing stock A and recovery readiness, conduct one owner-authorized RAM-only diagnostic trial. Reuse assignment 17's timing control if still in the same session; otherwise obtain one comparable ordinary Fastboot reboot control. Capture same-port USB events, Fastboot result, owner visual observations, return mode and available Android boot properties before any subsequent reboot. Report facts directly in Advisor chat. No flashing, slot changes, automatic retries or additional experimental changes.
 
-Userspace 5 and Claude: completed, standby. Other agents standby.
+Boot 8, Userspace 5, Claude and other agents: standby pending test evidence.
