@@ -1,0 +1,64 @@
+name: UART producer read-only clock power CMA audit
+on:
+  push:
+    branches: [razr/boot-uart-diagnostic]
+    paths: ['.github/workflows/boot-uart-resource-audit.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONPATH: tests:tests/boot-single
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Inspect exact retained config and compiled DT graph
+        run: |
+          set -euo pipefail
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/16952163525/zip > producer.zip
+          echo 'c83b92582df06388e6c417d2da4a2b3aa06799d0eeefbca951ce38502cf6005a  producer.zip' | sha256sum -c -
+          unzip -q producer.zip 'release/kernel.config' 'release/kernel.release' 'release/sm8475-motorola-oneli.dtb' 'release/System.map'
+          echo 'f53a66c9e099f74f0286ad875a15fc0863803fe75d0f6a4a3c3a8c5986098710  release/kernel.config' | sha256sum -c -
+          echo 'ddc12edfc689fff0f4296544ec2aa2f95fe995f3491b8c432edbc34ad94257c0  release/sm8475-motorola-oneli.dtb' | sha256sum -c -
+          cat release/kernel.release
+          grep -E '^(CONFIG_|# CONFIG_)(CMA|DMA_CMA|DMA_NUMA_CMA|DMA_PERNUMA_CMA|FW_DEVLINK|MODULES|QCOM|INTERCONNECT|COMMON_CLK|PM_GENERIC_DOMAINS|PCIE|PCI|PHY_QCOM|USB|I2C|SPI|SERIAL_QCOM|SCSI_UFS|DRM_MSM|SND_SOC|SOUNDWIRE|ATH11K|BT|NET|REMOTE_PROC|REMOTEPROC|RPMSG|MHI|PWRSEQ|ARM_SMMU|CPU_FREQ|ARM_QCOM|DEVFREQ|EDAC|NVMEM|REGULATOR|PINCTRL|SM_GCC|SM_CAMCC|SM_DISPCC|SM_GPUCC|SM_VIDEOCC|SM_LPASS|SM_TCSRCC|SM8450|SM8475|QCOM_RPMH|CMDLINE|BOOT_CONFIG|MEMORY_ISOLATION|NUMA|ARM64_.*PAGES|PAGE_BLOCK_ORDER|DEFERRED_PROBE)' release/kernel.config
+          python3 - <<'PY'
+          from native_run import dt
+          from pathlib import Path
+          import struct
+          nodes={p:dict(n.props) for p,n in dt["parse_fdt"](Path("release/sm8475-motorola-oneli.dtb").read_bytes()).items()}
+          def strings(v):return v.rstrip(b"\0").decode("ascii",errors="replace").split("\0")
+          def words(v):return struct.unpack(">%dI"%(len(v)//4),v)
+          def active(p):
+              while p:
+                  if nodes.get(p,{}).get("status",b"okay\0") not in (b"okay\0",b"ok\0"):return False
+                  p=p.rsplit("/",1)[0]
+              return True
+          ph={words(v["phandle"])[0]:p for p,v in nodes.items() if "phandle" in v}
+          providers={p for p,v in nodes.items() if active(p) and "#interconnect-cells" in v}
+          print("ICC PROVIDERS",len(providers))
+          for p in sorted(providers):print("ICC",p,strings(nodes[p].get("compatible",b"")))
+          rpmh={p for p,v in nodes.items() if active(p) and any("rpmhpd" in x for x in strings(v.get("compatible",b"")))}
+          print("RPMHPD",sorted(rpmh))
+          for p,v in sorted(nodes.items()):
+              if not active(p):continue
+              for prop,cell,targets in (("power-domains","#power-domain-cells",rpmh),("interconnects","#interconnect-cells",providers)):
+                  if prop not in v:continue
+                  vals=words(v[prop]);i=0;refs=[]
+                  while i<len(vals):
+                      target=ph[vals[i]];n=words(nodes[target][cell])[0]
+                      if target in targets:refs.append(target)
+                      i+=1+n
+                  assert i==len(vals)
+                  if refs:print("CONSUMER",prop,p,strings(v.get("compatible",b"")),",".join(sorted(set(refs))))
+          pools=[p for p,v in nodes.items() if active(p) and p.startswith("/reserved-memory/") and "shared-dma-pool" in strings(v.get("compatible",b""))]
+          print("NATIVE TEMPLATE POOLS",len(pools))
+          for p in pools:print("POOL",p,"reusable" in nodes[p],"no-map" in nodes[p],"linux,cma-default" in nodes[p])
+          PY
+          grep -E ' [tT] (rpmhpd_sync_state|rpmhpd_init|icc_sync_state|qnoc_driver_init|clk_disable_unused|genpd_power_off_unused)$' release/System.map || true
