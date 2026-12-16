@@ -17,8 +17,6 @@
 #include "supervisor.h"
 
 #define SHELL_ROOT "/oneli-shell-root"
-#define SHELL_UID 1000
-#define SHELL_GID 1000
 #define SHELL_TOOLS "ash sh uname id pwd ls cat head tail less grep find sort uniq cut tr sed awk wc printf echo readlink realpath stat df du free ps top uptime date sleep usleep kill nice renice timeout time mkdir rmdir touch cp mv rm ln chmod chown basename dirname tee xargs env expr test true false seq which vi hexdump od strings sha256sum md5sum cmp diff tar gzip gunzip zcat sync dmesg stty reset clear whoami"
 static bool shell_file(const char *path,const void *data,size_t n)
 {
@@ -68,12 +66,12 @@ static bool shell_setup(const char *root,const char *sys_source,const char *log,
        mount(sys_source,"sys",NULL,MS_BIND,NULL)||
        mount(NULL,"sys",NULL,MS_BIND|MS_REMOUNT|MS_RDONLY|MS_NODEV|MS_NOSUID|MS_NOEXEC,NULL)||
        !shell_fs("sys",SYSFS_MAGIC,true)||
-       mount("tmpfs","work","tmpfs",MS_NODEV|MS_NOSUID,"size=64m,mode=0700,uid=1000,gid=1000")||
+       mount("tmpfs","work","tmpfs",MS_NODEV|MS_NOSUID,"size=64m,mode=0700,uid=0,gid=0")||
        !shell_fs("work",TMPFS_MAGIC,false))return false;
     if(!shell_make_nodes()||symlink("work","tmp"))return false;
-    static const char passwd[]="root:x:0:0:root:/:/bin/sh\noneli:x:1000:1000:Oneli RAM session:/work:/bin/sh\n";
-    static const char group[]="root:x:0:\noneli:x:1000:\n";
-    static const char motd[]="Native oneli RAM shell. Storage and network unavailable. System views read-only.\n"
+    static const char passwd[]="root:x:0:0:root:/work:/bin/sh\n";
+    static const char group[]="root:x:0:\n";
+    static const char motd[]="Native oneli root RAM shell. No persistent storage mounted; no network service started.\n"
         "Kernel log snapshot: /run/kernel.log. Working directory: /work. Type exit to recover.\n";
     if(!shell_file("etc/passwd",passwd,sizeof(passwd)-1)||
        !shell_file("etc/group",group,sizeof(group)-1)||
@@ -86,26 +84,13 @@ static bool shell_setup(const char *root,const char *sys_source,const char *log,
     }
     return !chroot(".")&&!chdir("/work");
 }
-static bool shell_drop(void)
-{
-    /* Real/effective/saved IDs all change; no set-ID binaries or inherited
-     * capabilities. Limits contain accidental resource exhaustion. */
-    if(!shell_limit(RLIMIT_CORE,0)||!shell_limit(RLIMIT_NOFILE,128)||
-       !shell_limit(RLIMIT_NPROC,64)||!shell_limit(RLIMIT_FSIZE,64*1024*1024)||
-       !shell_limit(RLIMIT_AS,256*1024*1024)||
-       setgroups(0,NULL)||setresgid(SHELL_GID,SHELL_GID,SHELL_GID)||
-       setresuid(SHELL_UID,SHELL_UID,SHELL_UID)||
-       prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)||getuid()!=SHELL_UID||geteuid()!=SHELL_UID||
-       getgid()!=SHELL_GID||getegid()!=SHELL_GID)return false;
-    return true;
-}
 static void shell_exec(int tty)
 {
-    if(!shell_terminal(tty)||!shell_drop())_exit(125);
+    if(!shell_terminal(tty)||getuid()!=0||geteuid()!=0||getgid()!=0||getegid()!=0||!shell_limit(RLIMIT_CORE,0))_exit(125);
     if(syscall(SYS_close_range,3,~0U,0))_exit(125);
     char *const argv[]={"/bin/sh","-i",NULL};
-    char *const env[]={"PATH=/bin","HOME=/work","TMPDIR=/tmp","USER=oneli",
-        "LOGNAME=oneli","TERM=vt100","PS1=oneli:\\w $ ","LANG=C",NULL};
+    char *const env[]={"PATH=/bin","HOME=/work","TMPDIR=/tmp","USER=root",
+        "LOGNAME=root","TERM=vt100","PS1=oneli:\\w # ","LANG=C",NULL};
     /* Ordinary shell, no command filter; local tty only. */
     execve("/bin/sh",argv,env);
     _exit(127);
