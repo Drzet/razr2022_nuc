@@ -16,19 +16,13 @@ static void acm_prepare(void)
                  MAP_SHARED|MAP_ANONYMOUS,-1,0);
     if(p!=MAP_FAILED){acm_mail=p;atomic_init(acm_mail,0);}
 }
+static bool acm_exited(void)
+{
+    return acm_mail&&atomic_load_explicit(acm_mail,memory_order_acquire);
+}
 static bool acm_wait(int64_t start)
 {
-    int64_t last=start;
-    for(;;){
-        int64_t now=now_ms();
-        if(now<last)return false;
-        if(acm_recovery_due(start,now,acm_mail&&atomic_load_explicit(acm_mail,memory_order_acquire)))
-            return true;
-        int64_t limit=start+ACM_RECOVERY_MS;
-        int64_t next=limit-now>100?now+100:limit;
-        if(!until_ms(next))return false;
-        last=now;
-    }
+    return acm_wait_recovery(start,now_ms,until_ms,acm_exited);
 }
 static bool acm_send(int fd,const char *p,size_t n,int64_t end)
 {
