@@ -14,14 +14,17 @@ export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make bc bison flex libssl-dev libelf-dev lz4 bzip2 python3 >/dev/null
 
 echo "== kernel artifact"
-(cd "$ART/release" && sha256sum -c SHA256SUMS >/dev/null) && echo "artifact SHA256SUMS OK"
-cp "$ART/release/Image" Image
+[ -d "$ART/release" ] && ART="$ART/release"   # zip layout vs gh run download layout
+[ -f "$ART/Image" ] || { echo "no Image in $ART"; exit 1; }
+(cd "$ART" && sha256sum -c SHA256SUMS >/dev/null) || { echo "artifact SHA256SUMS FAILED"; exit 1; }
+echo "artifact SHA256SUMS OK"
+cp "$ART/Image" Image
 REL=$(strings Image | grep -m1 -o 'Linux version [^ ]*' | cut -d' ' -f3); echo "kernel release $REL"
 
 echo "== gadget modules (same commit + config + Module.symvers)"
 [ -d linux ] || git clone -q --depth 1 --no-single-branch https://github.com/Drzet/linux.git linux
 git -C linux fetch -q --depth 1 origin $KCOMMIT && git -C linux checkout -q $KCOMMIT
-mkdir -p kb && cp "$ART/release/kernel.config" kb/.config && cp "$ART/release/Module.symvers" kb/
+mkdir -p kb && cp "$ART/kernel.config" kb/.config && cp "$ART/Module.symvers" kb/
 make -s -C linux O=$PWD/kb olddefconfig
 make -s -C linux O=$PWD/kb -j$(nproc) modules_prepare
 make -s -C linux O=$PWD/kb -j$(nproc) M=drivers/usb/gadget modules
