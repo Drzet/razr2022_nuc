@@ -1,0 +1,40 @@
+From 3e80d7235e68f11c447548b0b7af541697793257 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 23:10:09 +0000
+Subject: [PATCH] clk: qcom: gcc-sm8450: keep display AXI clocks for continuous
+ splash (diagnostic)
+
+With dispcc/MDSS disabled nothing claims gcc_disp_{hf,sf}_axi_clk, so
+clk_disable_unused gates them and the ABL splash pipeline stalls
+mid-frame (INTF1 line count frozen). Not for upstream.
+---
+ drivers/clk/qcom/gcc-sm8450.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/clk/qcom/gcc-sm8450.c b/drivers/clk/qcom/gcc-sm8450.c
+index 250c140c7898..e228d3ad7981 100644
+--- a/drivers/clk/qcom/gcc-sm8450.c
++++ b/drivers/clk/qcom/gcc-sm8450.c
+@@ -1472,6 +1472,9 @@ static struct clk_branch gcc_disp_hf_axi_clk = {
+ 		.enable_mask = BIT(0),
+ 		.hw.init = &(struct clk_init_data){
+ 			.name = "gcc_disp_hf_axi_clk",
++			/* Keep ABL continuous splash scanning out while the
++			 * display stack is not enabled (oneli bring-up). */
++			.flags = CLK_IGNORE_UNUSED,
+ 			.ops = &clk_branch2_ops,
+ 		},
+ 	},
+@@ -1487,6 +1490,9 @@ static struct clk_branch gcc_disp_sf_axi_clk = {
+ 		.enable_mask = BIT(0),
+ 		.hw.init = &(struct clk_init_data){
+ 			.name = "gcc_disp_sf_axi_clk",
++			/* Keep ABL continuous splash scanning out while the
++			 * display stack is not enabled (oneli bring-up). */
++			.flags = CLK_IGNORE_UNUSED,
+ 			.ops = &clk_branch2_ops,
+ 		},
+ 	},
+-- 
+2.43.0
+
