@@ -115,7 +115,7 @@ static int acm_open(struct descriptor_context *c)
 {
     unsigned char buf[32];size_t n=0;unsigned port,maj,min;
     if(!desc_read_file(DESC_F "/port_num",DESC_CONFIGFS_MAGIC,c->cid,false,buf,sizeof(buf),&n)||
-       n<2||buf[n-1]!='\n'||!acm_uint(buf,n-1,255,&port))return -1;
+       n<2||buf[n-1]!='\n'||!acm_uint(buf,n-1,7,&port))return -1;
     char path[128];int len=snprintf(path,sizeof(path),"/sys/class/tty/ttyGS%u/dev",port);
     if(len<=0||(size_t)len>=sizeof(path)||
        !desc_read_file(path,SYSFS_MAGIC,c->sid,true,buf,sizeof(buf),&n)||!acm_dev(buf,n,&maj,&min))
