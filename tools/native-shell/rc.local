@@ -3,6 +3,8 @@
 echo "root::0:0:root:/root:/bin/sh" > /etc/passwd
 echo "root:x:0:" > /etc/group
 echo /bin/sh > /etc/shells
+# Splash console (needs patch 0006 so the display AXI clocks stay on).
+insmod /lib/modules/onelifb.ko 2>/dev/null && printf '\n\n  ONELI NATIVE LINUX\n  %s\n  usb mode: %s\n' "$(uname -r)" "$1" > /dev/tty1
 # Kernel module autoload (ramdisk has no /sbin/modprobe).
 echo /bin/modprobe > /proc/sys/kernel/modprobe
 # Stock cmdline forces "performance"; hardware LMh still throttles.

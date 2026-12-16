@@ -74,6 +74,11 @@ sort -u bootmods -o bootmods; wc -l < bootmods
 # dirs must precede their files: sort dir lines first by depth
 { grep '^dir' bootmods.cpio | awk '{print gsub("/","/"), $0}' | sort -n | cut -d' ' -f2-; grep '^file' bootmods.cpio; } > bootmods.list
 
+echo "== onelifb (splash framebuffer console)"
+make -s -C $K O=out M=$HERE/onelifb modules
+cp $HERE/onelifb/onelifb.ko onelifb.ko
+[ "$(modinfo -F vermagic ./onelifb.ko | cut -d' ' -f1)" = "$REL" ] || { echo "onelifb vermagic mismatch"; exit 1; }
+
 echo "== gadget modules"
 for m in libcomposite u_serial usb_f_acm u_ether usb_f_ncm; do
   f=$(find $K/out/drivers/usb/gadget -name "$m.ko" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
@@ -139,6 +144,7 @@ file /lib/libc.so.6 $(readlink -f $SYS/libc.so.6) 0755 0 0
 file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
 file /bin/oneli-up $HERE/oneli-up 0755 0 0
+file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
 cat bootmods.list >> list
 [ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
