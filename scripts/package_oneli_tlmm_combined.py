@@ -50,16 +50,16 @@ RELEASE_HASHES=MappingProxyType({
     "modules.tar.zst":"2df6c893ea574b8f92a813405053674cc9d625e16b20a18724ec30b74ed31c72",
     "sm8475-motorola-oneli.dtb":DTB[1],
     "source-identity.txt":"f644b25aceb16c427300f9cb5378bed979d7f610e5f414b3c7951212ea3f08a4"})
-QUALIFICATION_SOURCE = None
-QUALIFICATION_REVIEW = None
-BINDING_SHA = None
-CONTRACT_SHA = None
-REPORT_SHA = None
-INIT = None
-BOUND_HANDOFF = None
-BOUND_SOURCE = None
-BOUND_CONTRACT_SHA = None
-DISABLED_INIT = None
+QUALIFICATION_SOURCE = "ebd5877d3047b2b028d8ed660757d57467ba9eed"
+QUALIFICATION_REVIEW = "e4b3185cc62f7d9a2b0fa952572818236bd148a0"
+BINDING_SHA = "aa47a8d3948527a2459bd78993c2ca471fc721b1c4f20b1db04b8ee70003b31e"
+CONTRACT_SHA = "47c4d52a9b52e00e4dd218cd635cce56d2f2ef8182c64001e72679b5fe09d338"
+REPORT_SHA = "371e41ee3469e073dd051fa10fd54407d0de543a7a842c22cf94a6634539a08b"
+INIT = (707224,"c7fa95efa23328009d22bb9c31b9b233d0cc3d1878936d4fa5ded98076dda0fe")
+BOUND_HANDOFF = "5c593dfaf177064a3f1cf0504336795e213e759b"
+BOUND_SOURCE = "f1b7b8b6dabf8f0d4d21e80f15e29f3b7aa66126"
+BOUND_CONTRACT_SHA = "a83156359dad3fa57e8396874a295d13b3df041d6b2333866179fcb9a96d49cb"
+DISABLED_INIT = (707224,"75d2882a255bb8a9a40aceb305ba354f99d4225cddcc2499c003245b9eb15063")
 IND_MARKER = b"N1_NATIVE_INDICATOR_25D4C756_V1"
 ROOT = "oneli-descriptor-modules"
 CFG = "oneli-descriptor-cfg"
@@ -74,7 +74,7 @@ MODULE_ARCHIVE = RELEASE_HASHES["modules.tar.zst"]
 BASE_BLOB = "29f11a988b5583f52579077f11d01e4753276bc5"
 BASE_SHA = "8cc7ec29f6fd8bc3ab01e68badaa9fa2215f2ece170ab1c3e9415920d495e07c"
 PREVIOUS_BLOB = "b8317b18bfd0502a18eb15f4c430264e7ca02f80"
-SCHEMA = None
+SCHEMA = "oneli-uart-indicator-owner-binding-v1"
 FIXED = dict(schema=SCHEMA, release=RELEASE, kernel=KERNEL,
              producer_sha256=PRODUCER[1], bound_handoff=BOUND_HANDOFF)
 BIND_FIELDS = set(FIXED) | {
@@ -103,6 +103,9 @@ def read_private(path,cap):
         data=f.read(st.st_size+1)
     require(len(data)==st.st_size,"private input size changed")
     return data
+
+PRIOR_INIT_SHA="d1317a3c3ae896f5ca18f2689e387f0cb8969e2b4699390f2d236ae496ef96d7"
+PRIOR_REPORT_SHA="ddf6f06cd925acad8de83831ee90d8468de140bd36e6e25bb10f9b12db83f248"
 
 def validate_binding(raw,expected_sha,contract,report):
     require(all(x is not None for x in (QUALIFICATION_SOURCE, QUALIFICATION_REVIEW,
@@ -167,9 +170,16 @@ def validate_binding(raw,expected_sha,contract,report):
             r.get("qualification_handoff_commit")==q["qualification_handoff_commit"] and
             r.get("observer_commit")==q["observer_commit"] and
             r.get("contract_sha256")==q["contract_sha256"] and
-            r.get("repeat_builds")==2 and r.get("standalone_executed") is False and
+            r.get("repeat_builds")==2 and r.get("changed_inputs_only") is True and
+            r.get("prior_qualification")==dict(artifact=17012731971, init_sha256=PRIOR_INIT_SHA,
+                modes=["host","sanitizer","arm64"], report_sha256=PRIOR_REPORT_SHA,
+                run=49823511930, wrapped_cases_per_mode=732) and
+            r.get("wrapped",{}).get("modes",{}).get("arm64",{}).get("cases")==22 and
+            r.get("wrapped",{}).get("real_backend_executed") is False and
+            r.get("standalone_executed") is False and
             r.get("runtime_validated") is False and
             type(r.get("output")) is dict and
+            r["output"].get("normalized_prior_sha256")==PRIOR_INIT_SHA and
             r["output"].get("bytes")==q["init_bytes"] and r["output"].get("sha256")==q["init_sha256"],
             "qualification report binding identity")
     return q
