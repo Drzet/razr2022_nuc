@@ -66,11 +66,16 @@ static bool acm_binding(int fd,struct descriptor_context *c,int64_t end)
         return acm_text(fd,"ERR controller binding not established\n",end);
     if(!acm_text(fd,"udc=",end)||!acm_text(fd,value,end)||
        !acm_text(fd,"driver=dwc3-qcom\nof_node=" DESC_OF "\n",end))return false;
-    if(!desc_path(path,sizeof(path),"/sys/class/udc",c->udc)||
-       !desc_sysdir(path,c->sid))return false;
-    char state[PATH_MAX];
-    if(!desc_path(state,sizeof(state),path,"state"))return false;
-    return acm_output(fd,"state=",state,SYSFS_MAGIC,c->sid,true,end);
+    char resolved[PATH_MAX],expected[PATH_MAX],tmp[PATH_MAX];
+    if(!desc_path(path,sizeof(path),"/sys/class/udc",c->udc)||!realpath(path,resolved)||
+       !desc_path(tmp,sizeof(tmp),c->controller,"udc")||
+       !desc_path(expected,sizeof(expected),tmp,c->udc)||strcmp(resolved,expected)||
+       !desc_sysdir(resolved,c->sid))return acm_text(fd,"ERR UDC link changed\n",end);
+    char state[PATH_MAX],function[PATH_MAX];
+    if(!desc_path(state,sizeof(state),resolved,"state")||
+       !desc_path(function,sizeof(function),resolved,"function"))return false;
+    return acm_output(fd,"state=",state,SYSFS_MAGIC,c->sid,true,end)&&
+           acm_output(fd,"function=",function,SYSFS_MAGIC,c->sid,true,end);
 }
 static bool acm_log(int fd,int64_t end)
 {
