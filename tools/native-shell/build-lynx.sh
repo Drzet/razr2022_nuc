@@ -49,6 +49,27 @@ echo "== all modules -> modules-$REL.tar (copy to phone separately)"
 rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRIP=1 modules_install
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 
+echo "== boot module set (UFS, DSPs, battery) with dependencies"
+MD=modroot/lib/modules/$REL
+WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
+: > bootmods
+for m in $WANT; do
+  re=$(echo "$m" | sed 's/[-_]/[-_]/g')
+  line=$(grep -E "(^|/)$re\.ko:" $MD/modules.dep) || { echo "missing $m in modules.dep"; exit 1; }
+  echo "$line" | tr -d ':' | tr ' ' '\n' | grep . >> bootmods
+done
+sort -u bootmods -o bootmods; wc -l < bootmods
+{ echo "dir /lib/modules/$REL 0755 0 0"
+  sed 's|/[^/]*$||' bootmods | sort -u | while read d; do
+    acc=""; for part in $(echo $d | tr '/' ' '); do acc="$acc/$part"; echo "dir /lib/modules/$REL$acc 0755 0 0"; done
+  done | sort -u
+  for f in modules.dep modules.dep.bin modules.alias modules.alias.bin modules.symbols modules.symbols.bin modules.builtin modules.builtin.bin modules.order modules.softdep; do
+    [ -f $MD/$f ] && echo "file /lib/modules/$REL/$f $W/$MD/$f 0644 0 0"; done
+  while read f; do echo "file /lib/modules/$REL/$f $W/$MD/$f 0644 0 0"; done < bootmods
+} > bootmods.cpio
+# dirs must precede their files: sort dir lines first by depth
+{ grep '^dir' bootmods.cpio | awk '{print gsub("/","/"), $0}' | sort -n | cut -d' ' -f2-; grep '^file' bootmods.cpio; } > bootmods.list
+
 echo "== gadget modules"
 for m in libcomposite u_serial usb_f_acm u_ether usb_f_ncm; do
   f=$(find $K/out/drivers/usb/gadget -name "$m.ko" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
@@ -113,7 +134,9 @@ file /lib/ld-linux-aarch64.so.1 $(readlink -f $SYS/ld-linux-aarch64.so.1) 0755 0
 file /lib/libc.so.6 $(readlink -f $SYS/libc.so.6) 0755 0 0
 file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
+file /bin/oneli-up $HERE/oneli-up 0755 0 0
 L
+cat bootmods.list >> list
 [ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
 gcc -O2 -o gen_init_cpio gen_init_cpio.c; GEN=./gen_init_cpio
 $GEN list > ramdisk.cpio

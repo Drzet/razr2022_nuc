@@ -1,0 +1,19 @@
+#!/bin/sh
+# Bring up UFS (read-only), stock DSP firmware, remoteprocs and battery.
+# Run by rc.local in the background; safe to re-run by hand.
+log() { echo "oneli-up: $*" > /dev/kmsg; echo "oneli-up: $*"; }
+modprobe phy-qcom-qmp-ufs && modprobe ufs_qcom || { log "ufs modules missing"; exit 1; }
+i=0; while [ $i -lt 100 ]; do
+  P=$(grep -l '^PARTNAME=modem_a$' /sys/class/block/sd*/uevent 2>/dev/null | head -1); [ -n "$P" ] && break
+  sleep 0.2; i=$((i+1)); done
+[ -n "$P" ] || { log "modem_a not found"; exit 1; }
+DEV=/dev/$(basename $(dirname $P))
+mkdir -p /mnt/fw
+grep -q " /mnt/fw " /proc/mounts || mount -t ext4 -o ro,noload $DEV /mnt/fw || { log "mount $DEV failed"; exit 1; }
+echo -n /mnt/fw/image > /sys/module/firmware_class/parameters/path
+modprobe qrtr; modprobe qrtr-smd; modprobe qcom_pd_mapper
+modprobe qcom_q6v5_pas
+modprobe pmic_glink; modprobe qcom_battmgr
+sleep 3
+for r in /sys/class/remoteproc/*; do log "$(cat $r/name) $(cat $r/state)"; done
+log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null)%"

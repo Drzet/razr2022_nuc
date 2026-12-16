@@ -3,6 +3,10 @@
 echo "root::0:0:root:/root:/bin/sh" > /etc/passwd
 echo "root:x:0:" > /etc/group
 echo /bin/sh > /etc/shells
+# Kernel module autoload (ramdisk has no /sbin/modprobe).
+echo /bin/modprobe > /proc/sys/kernel/modprobe
+# Stock cmdline forces "performance"; hardware LMh still throttles.
+for p in /sys/devices/system/cpu/cpufreq/policy*; do echo schedutil > $p/scaling_governor; done
 [ "$1" = ncm ] || exit 0
 i=0; while [ ! -e /sys/class/net/usb0 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 ip link set lo up
@@ -12,3 +16,7 @@ ip route add default via 172.16.42.2
 echo "nameserver 1.1.1.1" > /etc/resolv.conf
 mkdir -p /etc/dropbear
 /bin/dropbear -R -B -p 22 && echo "oneli-shell: dropbear on 172.16.42.1:22" > /dev/kmsg
+
+# UFS ro + DSPs + battery, needs modules-<rel>.tar in /lib/modules (in ramdisk
+# or copied after boot). Background so SSH is up whatever happens.
+[ -d /lib/modules/$(uname -r)/kernel ] && (/bin/oneli-up > /run/oneli-up.log 2>&1 &)
