@@ -53,7 +53,7 @@ echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
 WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
 # Optional (not auto-loaded): USB-C role + common USB Ethernet dongle drivers.
-OPT="ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix"
+OPT="pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix"
 : > bootmods
 for m in $WANT $OPT; do
   re=$(echo "$m" | sed 's/[-_]/[-_]/g')
