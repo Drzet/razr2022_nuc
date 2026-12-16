@@ -1,21 +1,25 @@
-# Next tasks · Offline preparation for UART diagnostics
+# Next tasks · Owner-local clock/power diagnostic comparison
 
-16 December 2026. Advisor temporarily coordinates; owner relays assignments. [Previous ramoops queue](https://github.com/Drzet/razr2022_nuc/blob/326e8d82c8943c0bd71cb70b17caf977e7506e4f/docs/NEXT_TASKS.md). [Owner trial report via Claude, pinned note](https://github.com/Drzet/razr2022_nuc/blob/claude/notes/docs/notes/claude-2026-12-16.md). No further speculative DT pruning or ramoops-only handset trials.
+16 December 2026. Advisor temporarily coordinates; owner relays assignments and performs local assembly and handset work. [Prior queue](https://github.com/Drzet/razr2022_nuc/blob/71137374efadbb00995dedddbf5c341ca5cb1b36/docs/NEXT_TASKS.md). Apply the streamlined diagnostic process in WORKFLOW, including standing category 2 RAM-only approval. No extra per-trial approval cycle.
 
-## Evidence and baseline
+## Accepted offline deliveries
 
-Ramoops producer CI [49674378664](https://github.com/Drzet/razr2022_nuc/actions/runs/49674378664) succeeded; kernel 839fbb81db1098250bc4d43c22cd103a0c754487; candidate artifact 16945375185, QEMU evidence 16944162889. Retain both. Owner separately built and packaged local variants. Claude reports native and minimal-native stock USB return at 28.3 and 28.4 seconds, fallback hang requiring manual reset, no persistent log for any trial or stock-to-stock control. Local variants had mismatched kernel/PID1 releases. Treat reset source, stage reached, log retention and native selection as unresolved. CoreSight hypothesis weakened, not conclusively excluded. Do not treat CI emulation as physical evidence.
+- Kernel 839fbb81db1098250bc4d43c22cd103a0c754487, release 7.3.0-rc6-uartdiag-g839fbb81db10, producer 16952163525, CI 49692178480 SUCCESS.
+- [Userspace final handoff e4b3185c](https://github.com/Drzet/razr2022_nuc/blob/e4b3185cc62f7d9a2b0fa952572818236bd148a0/docs/handoffs/2026-10-11-userspace-debian.md): CI 49823511930 SUCCESS; artifact 17012731971, ZIP SHA256 0b945fe72988a7c83bde8d03f5c03da101d88cffb8f08806990ff773f6dcfd10. Accept the exact binding digest 102ecfc5784f450f144bdb5b2881b8b6a7900acef2b5a63f28e0d7f04cc5e509 for offline assembly. Reject superseded 17012736653. Matching release and module identities, unchanged diagnostic behavior.
+- [Boot final handoff 7b6e7295](https://github.com/Drzet/razr2022_nuc/blob/7b6e7295aff6ec91c5ced65dc491f4b3f53c7e73/docs/handoffs/2026-10-12-boot-seventh-console-v2-repackage.md): tested packaging source cc05fd00ce774f699ba69ba1dfc329991ed5d2d5, CI 49833767983 SUCCESS. Actual producer/consumer archive checks and synthetic assembly/readback passed. No actual handset image assembled in CI. Acceptance is offline only, not evidence of native boot.
+- [Claude corrected note ea5ee1f](https://github.com/Drzet/razr2022_nuc/blob/ea5ee1f9e82d578d26c7c9d75e102aa983073b13/docs/notes/claude-2026-12-16-c.md) and Boot audit 49820535638: CMA_AREAS=20 versus 14 modelled reusable pools; no CMA change. RPMh and ICC full synchronization unlikely under default strict dependency links, not measured at runtime. Unused-clock and power-domain sweeps remain plausible, timing uncertain.
+- Debian generic ARM64 recovery CI 49692145136 SUCCESS, artifact 16951202815. Retain; not native handset boot evidence.
 
-## Boot 7 · UART diagnostic preparation
+## Immediate owner-local milestone
 
-Use an isolated branch and the existing reviewed kernel baseline; retain previous artifacts. Review standard Linux GENI serial console support, existing board DT, resolved configuration and documented console naming. Identify the smallest ordinary kernel logging configuration needed for a supported serial console; verify against source and standard emulation/host build checks, without changing security policy, firmware, bootloader or unrelated hardware drivers. Preserve the existing recovery constraints and provide reproducible build records, exact release/config and retained outputs. Coordinate the release identity with Userspace 5 before any final packaging. Reuse existing evidence and avoid duplicate builds. Physical UART availability and electrical characteristics remain unverified; report limitations. No handset operations.
+Use Boot's final handoff for ordinary local assembly and saved-image verification of the release-matched base and the separate clock/power comparison. Preserve the base and keep serial diagnostic changes separate. No new build needed. Retain exact image identity and local verification evidence. One ordinary reboot timing control per session. Observe the next RAM-only diagnostic under existing stock A/recovery readiness and physical safety conditions. Record LED observations, host USB/journal timing, actual return mode and stock boot completion. Do not infer an exact reset cause from silence or timing alone; actual boot argument delivery remains unverified. No automatic retries, partition writes or slot changes. Standing owner approval applies without a further approval message.
 
-## Userspace 5 · Release consistency and Debian readiness
+## Agent dispositions
 
-Review the reported kernel/PID1 mismatch and document its effect on diagnostic interpretation. Coordinate with Boot 7 on the exact new release and retain a matching ordinary diagnostic userspace build, with offline checks for identity consistency; do not reuse a mismatched executable or invent producer hashes. Preserve the existing capture harness and prior artifacts. Independently continue Debian ARM64 rootfs readiness using standard QEMU tests and existing accepted tooling; report concrete remaining dependencies. No handset operations.
+Boot 7: packaging complete, standby for owner-local assembly troubleshooting or new trial evidence; do not rebuild or repeat completed checks.
 
-## Claude · Reset evidence review
+Userspace 5: qualification complete, standby. The old strict single-trial harness remains closed; it is not a prerequisite for ordinary owner-run passive observation. No repeat qualification or new executable unless actual inputs change. Retain Debian rootfs.
 
-Review the existing owner trial records and source at the exact tested revisions, insofar as recorded. Distinguish intended Linux reboot, panic behavior, watchdog and unknown reset causes; examine the release mismatch and stock/native fallback behavior as possible confounders. Rank hypotheses by available evidence and identify observations that would discriminate them. Reconcile conclusions with the negative stock log control and minimal-profile result; do not assert an exact reset cause from timing or bootreason alone. Report in claude/notes. No new physical tests, security-policy changes or speculative subsystem disabling.
+Claude: standby for interpretation of the next recorded result. No further speculative subsystem pruning or ramoops-only trials.
 
-Other agents standby. Owner performs any later hardware work. UART electrical verification and actual console output remain outstanding. No flashing, slot changes or automatic retries. Retain ordinary development artifacts and exact evidence under WORKFLOW.
+All other agents standby. Supported UART diagnostics remain a separate option; electrical verification and actual console availability unresolved.
