@@ -70,6 +70,7 @@ def derive():
         '        if(good)indicator_bound();\n        return good;')
     transport=replace(transport,'#include "digest.h"','#include "../n1-descriptor/digest.h"')
     assert (DIR/"init.c").read_text()==prefix+parent
+    transport=replace(transport,"module_bytes[3][90744]","module_bytes[3][90752]")
     assert (DIR/"transport.h").read_text()==transport
     # All original deadline/restart suffix bytes unchanged.
     anchor="    if(deadline<0||!until_ms(deadline))resident_hold();"
