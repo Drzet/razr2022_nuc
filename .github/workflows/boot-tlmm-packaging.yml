@@ -1,0 +1,55 @@
+name: TLMM diagnostic packaging checks
+on:
+  push:
+    branches: [razr/boot-tlmm-reservations]
+    paths:
+      - '.github/workflows/boot-tlmm-packaging.yml'
+      - 'scripts/package_oneli_tlmm_combined.py'
+      - 'tests/test_tlmm_combined_packaging.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: scripts:tests
+      PYTHONDONTWRITEBYTECODE: '1'
+      LC_ALL: C
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify exact retained TLMM producer and closed consumer gate
+        run: |
+          set -euo pipefail
+          umask 077
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17033697085/zip > producer.zip
+          python3 -B - <<'PY'
+          import ast
+          import io
+          import subprocess
+          import tarfile
+          import zipfile
+          from pathlib import Path
+          import package_oneli_tlmm_combined as p
+          ast.parse(Path(p.__file__).read_text())
+          k=p.producer(Path("producer.zip"))
+          with zipfile.ZipFile("producer.zip") as z:
+              data=subprocess.check_output(["zstd","-dc"],input=z.read("modules.tar.zst"))
+              with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                  for name in p.MODULES:
+                      items=[m for m in t.getmembers() if m.isfile() and m.name.rsplit("/",1)[-1]==name]
+                      assert len(items)==1
+                      p.check_module(name,t.extractfile(items[0]).read())
+          assert p.BINDING_SHA is None
+          try:
+              p.validate_binding(b"{}", "0"*64, b"", b"")
+          except ValueError as e:
+              assert "TLMM consumer qualification pending" in str(e)
+          else:
+              raise AssertionError("consumer gate unexpectedly open")
+          print("PASS actual producer, embedded DTB, linked span, exact three modules, consumer gate closed")
+          PY
