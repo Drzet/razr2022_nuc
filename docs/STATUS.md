@@ -1,4 +1,19 @@
-# Oneli project status · 14 December 2026
+# Oneli project status · 16 December 2026
+
+## First native Linux boot · Accepted for observed handset milestones
+
+Tester assignment 19, owner-observed LED and passive host USB evidence. [Boot producer](https://github.com/Drzet/razr2022_nuc/blob/3839a13bf77420234419401c4bd4dfc09090555d/docs/handoffs/2026-12-16-boot-tlmm-reservations.md), [Userspace qualification](https://github.com/Drzet/razr2022_nuc/blob/51e1183bbf256dd0cb42e9ccdc7ed93d1300272c/docs/handoffs/2026-10-11-userspace-debian.md), [final packaging](https://github.com/Drzet/razr2022_nuc/blob/34673faaf748a1b738031bbac9a7db9b309e4384/docs/handoffs/2026-12-16-boot-tlmm-packaging.md). Kernel c16cf8c8efab18142f931a9f703bf5281098691a, release 7.3.0-rc6-uartdiag-gc16cf8c8efab; producer 17033697085, consumer 17037911594. Image 37588992 bytes, SHA256 65cbeb320d3d74a45fdc65785fcf4ee7401dad800271ac8d6cfad1a801188439, locally verified and retained with archives and reports in oneli-tlmm-evidence-20261216.
+
+Fastboot exit 0; same-port monotonic events 8946.816028 departure, 8948.131267 experimental 1209:0001 enumeration, 8967.596023 disconnect, 9010.829751 stock 22b8:2e81 enumeration. Total 64.013723 s. Owner saw one then two LED pulses. Stock A boot completion verified; bootreason=reboot, powerup_reason empty. Prior matched base 28.541813 s, no visible LED. No flash, slot change or retry.
+
+Accepted native kernel and diagnostic PID1 milestones, LED and USB gadget enumeration. Return timing consistent with 41 s deadline plus stock overhead, not direct measurement of restart syscall. [INFERRED] Missing TLMM reservations explain the prior failure; precise firmware reset mechanism and live addresses not measured. Full USB descriptor, ACM data exchange, controller binding details and Linux logs not yet obtained. USB disconnected well before stock re-enumeration; investigate through live read-only evidence rather than timing inference. [Claude note e](https://github.com/Drzet/razr2022_nuc/blob/094e6cc06eabb2304825a7fc2da50026de94e05e/docs/notes/claude-2026-12-16-e.md) corroborates interpretation; its exact physical placement and firmware causality claims remain inferred.
+
+Preserve the tested kernel as reference for the next RAM-only interactive USB ACM milestone. No persistent installation or new hardware feature acceptance. See NEXT_TASKS.
+
+---
+
+## Historical status below · 14 December 2026
+
 
 [Codex relay (Sol) takes over coordination](COORDINATOR_HANDOVER.md). Coordinator pi advises on blockers, stalls and strategic decisions.
 
