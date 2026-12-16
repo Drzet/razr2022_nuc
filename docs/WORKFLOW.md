@@ -18,6 +18,8 @@ Check current mainline, pending patches, mobile/community projects and vendor co
 
 First demonstrate a repeatable RAM-only USB ACM shell on A with kernel identity, board marker, controller binding and logs. NCM/SSH, read-only UFS and persistent Debian follow. UART is a diagnostic option using supported Linux serial facilities; physical access, signal levels and actual output remain unverified. Leave B alone and preserve the temporary diagnostic fallback.
 
+**Evidence-based diagnostic restrictions (16 December):** Distinguish ordinary Linux diagnostic configuration from actual firmware-enforced hardware access restrictions. The existence of a stock console setting alone does not establish a hardware security boundary. We should not impose restrictions based on their hypothetical existence.
+
 Verify [Fastboot recovery readiness](RECOVERY.md) before handset trials. Confirm the recovery path, host access, exact change and restore plan, verified stock inputs, memory and board review, and user data safeguards. Partition writes require explicit owner authorization for the target partitions and restore plan. Assess Motorola-compatible vendor_boot and overlays for A. A normal reboot with mixed Android/Linux images is hazardous. Establish ADB/Fastboot access only for assigned device work. Never rely on slot fallback or apply Xiaomi erase/wipe steps. Exclude bootloader, identity, calibration, security firmware, super and userdata from diagnostic writes. Verification policy changes require explicit approval.
 
 ## Validation and CI
