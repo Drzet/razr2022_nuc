@@ -34,7 +34,7 @@ static void indicator_tests(void)
     indicator_prepare(SELECTED,SELECTED,1000,42000);
     tick=16000;indicator_start(1000);assert(!indicator_fork_calls);
     pass("bound-real-late-start-omit");
-    tree(true);release="7.3.0-rc6-g25d4c756069c";
+    tree(true);release="7.3.0-rc6-uartdiag-g839fbb81db10";
     enum result oldid=handset_identity();assert(oldid==OTHER_RELEASE);
     clear_tree();fresh();handset_identity_result=oldid;
     trace("indicator-old-release-rejected",2,0,0,0);
