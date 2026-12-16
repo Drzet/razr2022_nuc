@@ -172,7 +172,7 @@ def validate_binding(raw,expected_sha,contract,report):
 
 def check_kernel(k):
     n.pinned_bytes(k,IMAGE,"UART Image")
-    require(k[56:60]==b"ARM\\x64" and struct.unpack_from("<QQQ",k,8)==IMAGE_HEADER,"ARM64 header")
+    require(k[56:60]==b"ARM\x64" and struct.unpack_from("<QQQ",k,8)==IMAGE_HEADER,"ARM64 header")
     require(b"Linux version "+RELEASE.encode()+b" " in k,"UART release")
     dtb=k[DTB_OFFSET:DTB_OFFSET+DTB[0]]
     n.pinned_bytes(dtb,DTB,"UART embedded DTB")
@@ -189,8 +189,8 @@ def producer(path):
         require(len(raw)==11 and got==RELEASE_HASHES,"UART release manifest")
         for name,digest in got.items():
             require(v.sha(z.read("release/"+name))==digest,"UART release member "+name)
-        require(z.read("release/kernel.release")== (RELEASE+"\\n").encode() and
-                z.read("release/source-identity.txt")==f"project={PROJECT}\\nkernel={KERNEL}\\ncoordinator={COORDINATOR}\\n".encode(),"UART source/release")
+        require(z.read("release/kernel.release")== (RELEASE+"\n").encode() and
+                z.read("release/source-identity.txt")==f"project={PROJECT}\nkernel={KERNEL}\ncoordinator={COORDINATOR}\n".encode(),"UART source/release")
         k=z.read("release/Image");check_kernel(k)
         require(k[DTB_OFFSET:DTB_OFFSET+DTB[0]]==z.read("release/sm8475-motorola-oneli.dtb"),"embedded template")
         return k
