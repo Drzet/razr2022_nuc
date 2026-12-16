@@ -3,7 +3,7 @@
 function privateDescriptorReview() {
   // Pure synthetic byte-array oracle; no host hardware or I/O.
   const PROFILE="N1_INDICATOR_DESCRIPTOR_PRIVATE_1209_0001_026DC943_V1";
-  const RELEASE="7.3.0-rc6-g25d4c756069c";
+  const RELEASE="7.3.0-rc6-uartdiag-g839fbb81db10";
   const PRODUCT="ONELI_NATIVE_PRIVATE_026dc943_V1";
   const WARNING="1209:0001 is a shared private in-house test ID, not universally unique. Never distribute, sell, manufacture or use outside private testing.";
   const equal=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,i)=>Number.isInteger(x)&&x===b[i]);
