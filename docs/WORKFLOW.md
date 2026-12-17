@@ -4,11 +4,11 @@ Pin `Drzet/razr2022_nuc` main. Read [AGENTS](../AGENTS.md) and [NEXT_TASKS](NEXT
 
 ## Ownership and delivery
 
-Sol owns main, assignments, dependency decisions and acceptance. Coordinator pi advises on blockers, stalls and strategic decisions. See the [handover](COORDINATOR_HANDOVER.md). Project messages convey recorded assignments. GitHub comments require a separate chat dispatch to start work.
+Astra (Coordinator pi) owns main, assignments, dependency decisions and acceptance. See the [handover](COORDINATOR_HANDOVER.md). Project messages convey recorded assignments. GitHub comments require a separate chat dispatch to start work.
 
-Assign one bounded capability, owner and branch with pinned inputs and acceptance evidence. Run independent assignments in parallel. Wait for a reviewed producer contract before dependent work. Boot owns shared DTS. An assignment includes routine compilation, diagnostic executable production, and offline packaging by the assigned owner. The owner handles research, implementation, testing, packaging and fixes under that assignment. Escalate external blockers, shared interface or architecture decisions, and out-of-scope actions. Deliver one verified handoff and stop.
+Assign one bounded capability, owner and branch with pinned inputs and acceptance evidence. Run independent assignments in parallel. Consumers review the pinned producer contract directly before dependent work. Routine handoffs, scoped fixes, CI retries after diagnosis and integration on isolated branches need no interim coordinator sign-off. Report by completed milestone or concrete exception. Boot owns shared DTS. An assignment includes routine compilation, diagnostic executable production, and offline packaging by the assigned owner. The owner handles research, implementation, testing, packaging and fixes under that assignment. Escalate external blockers, shared interface or architecture decisions, and out-of-scope actions. Deliver one verified handoff and stop.
 
-Check current mainline, pending patches, mobile/community projects and vendor code before implementing. Record the closest implementation, revision, licence and remaining gap. Reuse or backport first. Have Sol review any remaining gap that requires new code. Keep upstream patches separate from project adaptations. Recheck heads before delivery. Inspect a failed ref lease and preserve history.
+Check current mainline, pending patches, mobile/community projects and vendor code before implementing. Record the closest implementation, revision, licence and remaining gap. Reuse or backport first. Implement documented gaps within scope. Escalate only unresolved shared decisions or scope changes. Keep upstream patches separate from project adaptations. Recheck heads before delivery. Inspect a failed ref lease and preserve history.
 
 ## Project boundaries and handset work
 

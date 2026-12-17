@@ -1,5 +1,9 @@
 # Oneli project status · 17 December 2026
 
+## External monitor over USB-C · offline work assigned
+
+Astra (Coordinator pi) has taken over coordination. [Current queue](NEXT_TASKS.md) · [Integration and hardware evidence plan](DP_ALT_MODE.md). Prior work established a native diagnostic boot and reported USB shell and UCSI device-role operation. The isolated AUX build passed. The combined Alt Mode path, visible external output, dock host operation and accelerated rendering remain unverified. Assignment publication alone does not establish execution.
+
 ## Interactive native Linux · Reported on hardware
 
 Claude reports a working USB root shell on the Assignment 19 kernel. The [USB-only reference](../tools/native-shell/README.md) is now on main. [Integration record](NATIVE_SHELL.md) separates this result from later networking, UFS, DSP, display, PCIe and UCSI results and tracks remaining qualification. The device reports below describe their respective earlier images.
@@ -19,7 +23,7 @@ Preserve the tested kernel as reference for the next RAM-only interactive USB AC
 ## Historical status below · 14 December 2026
 
 
-[Codex relay (Sol) takes over coordination](COORDINATOR_HANDOVER.md). Coordinator pi advises on blockers, stalls and strategic decisions.
+Historical [Sol handover](https://github.com/Drzet/razr2022_nuc/blob/fd4ad25e1f66ee9a784b740c73ea189daea2611e/docs/COORDINATOR_HANDOVER.md), superseded by [Astra](COORDINATOR_HANDOVER.md).
 
 First target remains an interactive USB ACM shell in RAM on A.
 

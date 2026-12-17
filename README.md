@@ -4,6 +4,8 @@ Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Ge
 
 [Working native USB shell and hardware progress](docs/NATIVE_SHELL.md) · [USB-only reference source](tools/native-shell/README.md)
 
+**Current priority** · [External DisplayPort over USB-C](docs/DP_ALT_MODE.md), powered-dock operation and subsequent GPU acceleration. Astra coordinates.
+
 ## Start here
 
 Agents start with [rules](AGENTS.md) and [assignments](docs/NEXT_TASKS.md). Read only your assigned handoff and relevant references.
