@@ -26,7 +26,9 @@ change(marker,r'''    reset_fake();
     client.data = NULL;
     assert(ps5169_probe(&client) == 0);
     ps5169_remove(&client);
-    assert_clean(NO_FAULT);
+    assert(!powered && !fake_enable.last);
+    assert(switch_gets == switch_puts && mux_gets == mux_puts);
+    assert(sw_registered == sw_unregistered && rt_registered == rt_unregistered);
     puts("PASS enable GPIO failure, cleanup failure, primary errno and reprobe");
 '''+marker)
 p.write_text(s)
