@@ -14,3 +14,5 @@ No handset operation authorized. Final acceptance awaits host and scoped compile
 Current kernel pin adds modern DP mux-state validation and USB-only HPD suppression.
 
 Legacy owner 32779 retains preexisting HPD-level behavior (0x13 packets lack mux_ctrl); modern owner 32780 suppresses stale high on disconnect.
+
+**Validated producer:** 3a3ee2b3a32417240d3837ad735230c6da3c6f72; project a8741eaf97fca981e6fe9318f8f9ac8448e88e0b. See [canonical handoff](../../handoffs/dp-usb.md) for successful CI 50007026603, retained artifacts, exact readback and unresolved physical/IRQ limitations. This replaces the provisional validation status above; QMP and AUX remain other owners' integration dependencies.
