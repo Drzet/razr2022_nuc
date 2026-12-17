@@ -1,4 +1,29 @@
-# Boot 8 · DP transport integration checkpoint — 17 December 2026
+# Boot 8 · integrated external DisplayPort kernel — 17 December 2026
+
+**Integrated source committed; qualification CI running. No final bootable producer acceptance yet.** Queue main `f0683bb665ca80787ed3927d25eec48e5e459893`; project and kernel branch `razr/oneli-dp-boot`. This updates the earlier transport-only checkpoint below.
+
+## Integrated source
+
+- [Kernel `ace8dc04c05158935aa8ee2071760acdface9289`](https://github.com/Drzet/linux/commit/ace8dc04c05158935aa8ee2071760acdface9289). Ordered new commits from transport `ffdf9425d3e69655b27301d7c5e36c203c94cc2a`: `ae6a321f2933f8cb3554d64012a7f65d7bce1b29` exact Display fragment; `0b944aa15ab1f94524837cf06452f704002a7cd2` board composition; `ace8dc04c05158935aa8ee2071760acdface9289` combined incremental configuration. Readback verified archived Display original Git blob `2378fc75bfd46fa1ef6fe4cd791e3feb834e643c`, board `1c7b026e1ff6d1406328b7cb4f447987b0ca2ee9` and config `e513419cc74a98b6163a3d73061e118231e56e2a`.
+- [Display delivery](https://github.com/Drzet/razr2022_nuc/blob/3a2b3af6baedbe2de2be9bbda54438a4db03fe5d/docs/handoffs/dp-display.md) tested project `30b3d90c801000b49b61f17dc60c430c28f6ffe3`, CI 50069560057, artifact 17122883477. Board includes transport then Display, each once. No new generic driver changes. QMP/display supplies, clocks, MDSS/DPU/DP0 enabled as qualified; display IOMMU retained, GPU/GMU/GPUCC/adreno SMMU and both DSI stacks disabled, two-lane first-video limit, USB2 data and role switch retained.
+- [AUX delivery](https://github.com/Drzet/razr2022_nuc/blob/ef28269fa47d0fb795a007361fe62fff2c9a777a/docs/handoffs/dp-aux.md) now qualified through host/schema and ARM64 modpost; follow-up kernel `a8d159a2` is workflow-only. Already imported source bytes remain identical; no duplicate import or build of the isolated producer. USB remains at qualified `3a3ee2b3`.
+
+## Independent pre-CI checks
+
+Downloaded retained producer 17033697085 and independently confirmed ZIP SHA-256 `1a5213640604018e86a851ca18a2ce5a4657320124105ace8e1e6accf9c9ad86` and actual `kernel.config` SHA-256 `f53a66c9e099f74f0286ad875a15fc0863803fe75d0f6a4a3c3a8c5986098710`. Uses exact accepted configuration as baseline, not generic defconfig. The combined profile changes localversion to `-dpdiag` for distinct identity, preserving automatic SCM suffix; actual release not claimed until CI output. USB and Display fragment hashes from handoffs independently matched.
+
+Downloaded Display artifact 17122883477 independently; ZIP SHA-256 `375175be61ae3a625567ba09b5d94470236dbdc89843e9b472371dc393af2426` matched. Re-ran the compiled Display DTB checker: 1 positive + 8 negative passed. New integrated transport checker on that same producer DTB: 1 positive + 6 negative passed (AUX polarity, shared L2B, PTN reset provider, TLMM reservations, PS5169 voltage, default USB role). This is prior-compiled-DTB fixture evidence, not a claim about a new integrated DTB. Both producer checks and new checker run against the actual integrated DTB in CI.
+
+## Combined qualification
+
+[Scoped CI workflow commit `0c6d0fdf6d04c06213d336643e0ed3a7d3f0c0c0`](https://github.com/Drzet/razr2022_nuc/commit/0c6d0fdf6d04c06213d336643e0ed3a7d3f0c0c0). Local YAML and embedded Bash syntax passed before push. [Run 50183692555](https://github.com/Drzet/razr2022_nuc/actions/runs/50183692555), job 154762902163, scheduled and in progress when this snapshot was recorded. Cheap resolved-config, schema, actual graph and AUX host checks gate one full ARM64 Image/modules build and module dependency/vermagic verification. No repository settings change, no speculative retries. Producer/evidence will be retained only after checks; CI outputs not yet available.
+
+Userspace base consumer CI 50006979552 succeeded with retained artifact 17092613725 at `dfb3d469f4194dca5e81a315d6b8bd0641422d72`; provisional interface at [dp-userspace-contract.md](https://github.com/Drzet/razr2022_nuc/blob/dfb3d469f4194dca5e81a315d6b8bd0641422d72/docs/handoffs/dp-userspace-contract.md). Not the final integrated-release contract. Final identity awaits the verified output release and matching module set; existing diagnostics remain untouched. No hardware operation, private input access, new assembled handset image, or main promotion.
+
+---
+
+## Historical staged transport checkpoint (superseded source status)
+
 
 **PASS — staged source and host checks only. Full external-display candidate remains blocked on absent Display producer and unqualified Userspace contract.** Assignment main `f0683bb665ca80787ed3927d25eec48e5e459893`, unchanged at readback. Both assigned branches `razr/oneli-dp-boot` created from the specified starting points. No main edit, handset operation, image production, or change to previously successful artifacts.
 
