@@ -1,6 +1,6 @@
 # Display 3 · Oneli external CPU scanout
 
-Producer source contract — **validation pending**, not a claim of video or integrated build acceptance. Queue main f0683bb665ca80787ed3927d25eec48e5e459893; kernel branch `razr/oneli-dp-display` at c16cf8c8efab18142f931a9f703bf5281098691a (no driver delta). Consume the [fragment](../display/dp/oneli-dp-display.dtsi) and [config](../display/dp/oneli-dp-display.config) after Boot's staged transport ffdf9425d3e69655b27301d7c5e36c203c94cc2a, which contains USB 3a3ee2b3 and AUX imported fd998574. Apply only once, Boot owns the shared board. No handset, flash, firmware access, or main edits.
+**PASS — Display producer milestone, isolated source, compiled-DTB schema/graph and ARM64 object scope.** Not a claim of physical video or integrated full-kernel acceptance. Tested producer project commit `30b3d90c801000b49b61f17dc60c430c28f6ffe3`. Queue main f0683bb665ca80787ed3927d25eec48e5e459893; kernel branch `razr/oneli-dp-display` at c16cf8c8efab18142f931a9f703bf5281098691a (no driver delta). Consume the [fragment](../display/dp/oneli-dp-display.dtsi) and [config](../display/dp/oneli-dp-display.config) after Boot's staged transport ffdf9425d3e69655b27301d7c5e36c203c94cc2a, which contains USB 3a3ee2b3 and AUX imported fd998574. Apply only once, Boot owns the shared board. No handset, flash, firmware access, or main edits.
 
 ## Source and ownership
 
@@ -30,6 +30,31 @@ With mounted debugfs and the ordinary system log, capture DRM registration, devi
 
 Known upstream limits: QMP mode-switch can defer while DP is powered, and QMP/GLINK success does not prove the physical lane change; USB producer documents HPD level-only bridge and pre-registration event loss. MSM DP link defaults, QMP register programming, and USB mode callbacks retained; no speculative driver patch. No screen splash or internal DSI dependency, no hardware acceleration claim.
 
-## Validation plan and current evidence
+## Executed validation and retained evidence
 
-Project workflow [dp-display.yml](../../.github/workflows/dp-display.yml) pins Boot transport commit and verifies exact frozen DTS/transport blobs; only modifies a disposable CI checkout. Runs final Kconfig assertions, compiled-DTB focused schemas, [actual graph checker](../../tests/dp/display/check_display.py) with eight negative mutations, then ten relevant ARM64 objects and retained hashes. No full combined Image/modules in Display scope; Boot final integration does it. Local Python syntax, workflow YAML and embedded Bash syntax checks passed. Local ARM64 compiler and dtc unavailable, so workflow must supply real schema/object evidence. Do not claim acceptance until run and retained artifact verified.
+Project workflow [dp-display.yml](../../.github/workflows/dp-display.yml) pins Boot transport commit and verifies exact frozen DTS/transport blobs; only modifies a disposable CI checkout. Ran final Kconfig assertions, compiled-DTB focused schemas, [actual graph checker](../../tests/dp/display/check_display.py) with eight negative mutations, then ten relevant ARM64 objects and retained hashes. No full combined Image/modules in Display scope; Boot final integration does it. Local Python syntax, workflow YAML and embedded Bash syntax checks passed. Local ARM64 compiler and dtc unavailable, so the scoped project-repo workflow supplied real evidence.
+
+**CI [50069560057](https://github.com/Drzet/razr2022_nuc/actions/runs/50069560057), job 154361170730, success.** Ubuntu 24.04, GCC AArch64 13.3.0 (13.3.0-6ubuntu2~24.04.2), dtschema 2026.9, pylibfdt 1.7.2.post2; exact environment in the archive. All 19 requested config settings and three derived MSM/bridge assertions matched. The real board DTB compiled with CHECK_DTBS=y; all five focused logs (qcom,sm8450-dispcc, qcom,sc8280xp-qmp-usb43dp-phy, qcom,sm8450-mdss, dp-controller, qcom,rpmh-regulator) empty. DISPLAY_DTB_PASS 1 positive, 8 expected-invalid fixtures (wrong PHY supply, 880 mV substituted, truncated DISPCC clock list, missing display IOMMU, four lanes, broken endpoint, enabled GPU, SuperSpeed drift). All ten required objects compiled and readelf recorded AArch64.
+
+**Independently verified archive [17122883477](https://github.com/Drzet/razr2022_nuc/actions/runs/50069560057/artifacts/17122883477)**: 455450 bytes, ZIP SHA256 `375175be61ae3a625567ba09b5d94470236dbdc89843e9b472371dc393af2426` exactly matches GitHub metadata; ZIP CRC clean; 12 manifest members (ten ARM64 objects, DTB and config) independently checked. Reran actual compiled-DTB graph test locally, same 1+8 pass; independently verified ten ELF AArch64 headers and all five focused schema logs zero bytes. Retention copy saved in project Library as dp-display-arm64-17122883477.zip, library ID libfile_cc37b1e832688191b3db1fc689ce70a3 (455450 bytes). GitHub expiry 2027-03-17; no source archive or private phone data included.
+
+```
+d04565a36be132b0d9058ee923cec407c3d58c7bac0f7f894adb70824376ef44  aux-bridge.o
+1247116ddefde3267658df10ba221a08b51cebebb6f398189cd180533dca1281  dispcc-sm8450.o
+b25e8a49c3df7efdcf2d756520427958d62b2f6f450c822bf38dad9af800262c  dp_ctrl.o
+c8c3d7e7a1e40bcb51c604a08494f5cc0bac9cbb2e560ecfd5c0f12763ed28a1  dp_debug.o
+2d0825332999ec82c7cd395f53e8bcf3349d6bee0befee2bd789ac7003aa8850  dp_display.o
+4004d6c6d6f81ea9f125a6b0c4c73f10701349a3fdcbdcb219966c1e7e0a053d  dp_link.o
+fe04b1b6a90f2ed2d5175ce8679df1dfe7bd28bbfcf1d658c238d62366760ab2  dpu_kms.o
+5690d6a44e2cd8353a2c69aad084cd6c49271a7c15250414009fd13139501361  msm_drv.o
+bfc26d2a7db209d43a1a0e456acb4bbdf13e3fb3900493483c167f24b797d4a7  msm_mdss.o
+54de82651186ecf1ae32bc36233cabbdf8fb2bb29a622d8f37ce9d7df61a392f  phy-qcom-qmp-combo.o
+961f697a178c9775cc398059eb37d0f8a715daa6b93c052d6f00e485914afc21  sm8475-motorola-oneli.dtb
+fad6c4584ec0e8ae3f91cbc87e5f03f326526ad44d8686e847095f82f8c86127  config
+1fbe75db97c0d78fb4945720659fca3fe32cf82ae013c54342b2d16f66aedd1e  docs/display/dp/oneli-dp-display.dtsi
+8db9587284041174b0599b1c6b196292792ddac08359c2a73ae4a5743ae814b8  docs/display/dp/oneli-dp-display.config
+9e88bdb71f531a17b14e4347d82f8f7cc8e243d97a1d83c8cf870530a3db57f4  tests/dp/display/check_display.py
+4e335e8ae772c988848c43eb7982605321dd2a8a04e9f44352276afd05df894e  .github/workflows/dp-display.yml
+```
+
+**Delivery to Boot:** apply the exact Display fragment from tested producer 30b3d90c after transport ffdf9425; merge the exact config, resolve final module dependencies, and retain the prior diagnostic shell. No new common DTS commit or generic driver changes from Display. The producer branch in Drzet/linux remains at its assigned base; compiled verification used Boot's already-staged transport in a disposable checkout. Main and both assigned branches rechecked before handoff; Boot kernel still ffdf9425, user toolkit branch dfb3d469, no interference. A final full Image/modules/modpost, real panel-free boot and physical orientation/HPD/AUX/link training/visible pattern are Boot/Tester acceptance gates, not claimed here. Display has no remaining offline producer blocker.
