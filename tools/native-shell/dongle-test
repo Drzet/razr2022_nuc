@@ -1,6 +1,7 @@
 #!/bin/sh
 # Unattended USB-C host test. Start it, then swap the cat5 cable for the
-# dongle (Ethernet plugged into a LAN with DHCP). Progress goes to the inner
+# dongle, with the dongle's Ethernet cabled straight to cat5 eth0
+# (phone 172.16.43.1, cat5 172.16.43.2). Progress goes to the inner
 # screen (/dev/tty1) and /run/dongle.log. Re-plugging cat5 should switch the
 # port back to device role.
 LOG=/run/dongle.log
@@ -30,8 +31,9 @@ while [ $t -lt 900 ]; do
     i=${n##*/}; case $i in lo|usb0) continue;; esac
     [ -e /run/dhcp.$i ] && continue
     touch /run/dhcp.$i; ip link set $i up
-    say "eth $i $(cat $n/address) up, dhcp..."
-    udhcpc -b -i $i -s /run/udhcpc.sh -q -t 10 >/dev/null 2>&1 &
+    # Direct cable to cat5 eth0 (no router): fixed address.
+    ip addr add 172.16.43.1/24 dev $i
+    say "eth $i $(cat $n/address) 172.16.43.1"
   done
   if [ -d /sys/bus/usb/devices ]; then
     u=$(ls /sys/bus/usb/devices | grep -c -- '-')
