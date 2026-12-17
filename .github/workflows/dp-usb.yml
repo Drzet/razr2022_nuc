@@ -14,7 +14,7 @@ concurrency:
   group: dp-usb-${{ github.ref }}
   cancel-in-progress: true
 env:
-  KERNEL_SHA: b0cbbc7cad37a65dd5ed42836462382981a2d089
+  KERNEL_SHA: 3a3ee2b3a32417240d3837ad735230c6da3c6f72
   PRIOR_SHA: 57d4d32b614cf23c2d9f60cdb06daa30870d7b61
 jobs:
   cheap:

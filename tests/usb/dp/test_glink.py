@@ -32,6 +32,7 @@ typedef u32 __le32;
 #define dev_err(...) ((void)0)
 #define dev_warn(...) ((void)0)
 #define dev_dbg(...) ((void)0)
+#define PMIC_GLINK_OWNER_USBC 32779
 #define USB_TYPEC_DP_SID 0xff01
 #define USB_TYPEC_TBT_SID 0x8087
 #define TYPEC_MODAL_STATE(x) ((x)+2)
@@ -100,7 +101,7 @@ static void send(int svid,int port,int o,int mux,int pin,int bits,int len,int ex
 #define MSG(s,o,m,p,b) send(s,0,o,m,p,b,32,1)
 #define DP USB_TYPEC_DP_SID
 int main(void){
- p->altmode=&a;p->bridge=&bridge;p->dp_alt.svid=DP;
+ a.owner_id=32780;p->altmode=&a;p->bridge=&bridge;p->dp_alt.svid=DP;
  MSG(0,0,1,0,0);assert(mm==1&&rm==1&&nhpd==0);
  MSG(DP,0,2,3,64);assert(mm==4&&rm==4&&orientation==TYPEC_ORIENTATION_NORMAL&&hpd==1);
  assert(dp_conf==2*256&&dp_status==(BIT(3)|BIT(7)));
@@ -121,6 +122,9 @@ int main(void){
  send(DP,0,0,2,3,64,11,0);send(DP,0,0,2,3,64,31,0);send(DP,3,0,2,3,64,32,0);
  n=nhpd;MSG(0,0,1,0,0);assert(nhpd==n&&mm==1);
  fault=1;MSG(0,1,1,0,0);assert(nhpd==n&&mm==0);
+ /* Legacy 0x13 path does not set mux_ctrl; preserve prior level behavior. */
+ a.owner_id=32779;p->svid=DP;p->mux_ctrl=0;p->hpd_state=1;
+ pmic_glink_altmode_worker(&p->work);assert(hpd==1);
  printf("PASS GLINK production parser/worker: %d ACKed notifications, malformed packets, C/D/E, HPD/IRQ data, detach, retry, USB-only\n",acks);
 }
 '''
