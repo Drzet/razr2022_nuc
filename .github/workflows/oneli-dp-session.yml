@@ -1,0 +1,44 @@
+name: Oneli DP root session base qualification
+on:
+  push:
+    branches: [razr/oneli-dp-userspace]
+    paths: ['userspace/dp-session/**', '.github/workflows/oneli-dp-session.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-dp-session
+  cancel-in-progress: true
+jobs:
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 03dcddf972a6e9e1c97abfc30c6e281d016811d3
+          path: prior
+          persist-credentials: false
+      - name: Install accepted cross toolchain
+        run: |
+          set -euo pipefail
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 update
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=60 install -y --no-install-recommends gcc-aarch64-linux-gnu=4:13.2.0-7ubuntu1 gcc-13-aarch64-linux-gnu=13.3.0-6ubuntu2~24.04.2cross1 libc6-dev-arm64-cross=2.39-0ubuntu8cross1 binutils-aarch64-linux-gnu=2.42-4ubuntu2.12 libgcc-13-dev-arm64-cross=13.3.0-6ubuntu2~24.04.2cross1 libc6-arm64-cross=2.39-0ubuntu8cross1 linux-libc-dev-arm64-cross=6.8.0-25.25cross1 qemu-user=1:8.2.2+ds-0ubuntu1.20 bzip2 make
+      - name: Verify inputs and qualify base consumer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17092742436/zip > "$RUNNER_TEMP/toolkit.zip"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17042305850/zip > "$RUNNER_TEMP/acm.zip"
+          unset GH_TOKEN
+          bash userspace/dp-session/build.sh "$PWD/prior" "$RUNNER_TEMP/toolkit.zip" "$RUNNER_TEMP/acm.zip" "$RUNNER_TEMP/dp-consumer"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-dp-base-consumer-${{ github.run_id }}
+          path: ${{ runner.temp }}/dp-consumer/
+          retention-days: 90
+          if-no-files-found: error
