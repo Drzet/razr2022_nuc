@@ -1,0 +1,110 @@
+name: Oneli DP USB isolated validation
+on:
+  push:
+    branches: [razr/oneli-dp-usb]
+    paths:
+      - '.github/workflows/dp-usb.yml'
+      - 'tests/usb/dp/**'
+      - 'docs/usb/dp/*.dtsi'
+      - 'docs/usb/dp/*.config'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dp-usb-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KERNEL_SHA: b0cbbc7cad37a65dd5ed42836462382981a2d089
+  PRIOR_SHA: 57d4d32b614cf23c2d9f60cdb06daa30870d7b61
+jobs:
+  cheap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.PRIOR_SHA }}
+          path: prior
+          sparse-checkout: |
+            scripts/razr
+            tests/usb/ps5169
+      - run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y device-tree-compiler python3-venv python3-dev libyaml-dev
+          python3 -m venv venv
+          venv/bin/pip install 'dtschema==2026.6'
+          export PATH="$PWD/venv/bin:$PATH"
+          pip freeze > evidence/schema-tools.txt
+          python3 -m py_compile tests/usb/dp/*.py
+          python3 tests/usb/dp/test_glink.py kernel | tee evidence/glink.log
+          mkdir -p kernel/scripts/razr kernel/tests/usb/ps5169
+          cp prior/scripts/razr/ps5169-*.py kernel/scripts/razr/
+          cp prior/tests/usb/ps5169/oneli-valid.dts kernel/tests/usb/ps5169/
+          python3 tests/usb/dp/adapt_probe.py kernel/scripts/razr/ps5169-probe-fault-injection.py
+          python3 kernel/scripts/razr/ps5169-fault-injection.py | tee evidence/ps5169-transition.log
+          python3 kernel/scripts/razr/ps5169-conditional-validation.py | tee evidence/ps5169-probe-schema.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dp-usb-host
+          path: |
+            evidence/
+            kernel/ps5169-conditional-record/
+  arm64:
+    needs: cheap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+      - run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3-venv python3-dev libyaml-dev device-tree-compiler dwarves
+          python3 -m venv venv
+          venv/bin/pip install 'dtschema==2026.9'
+          export PATH="$PWD/venv/bin:$PATH"
+          aarch64-linux-gnu-gcc --version > evidence/compiler.txt
+          pip freeze > evidence/schema-tools.txt
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          root="$PWD"
+          cd kernel
+          git rev-parse HEAD > "$root/evidence/kernel-sha.txt"
+          cat "$root/docs/usb/dp/oneli-dp-usb.dtsi" >> arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          make defconfig
+          scripts/config -e DRM -e DRM_BRIDGE -e RPMSG -e I2C -e USB -e USB_DWC3 -e REMOTEPROC
+          scripts/kconfig/merge_config.sh -m .config arch/arm64/configs/razr-oneli-usb2diag.config "$root/docs/usb/dp/oneli-dp-usb.config"
+          make olddefconfig
+          cp .config "$root/evidence/config"
+          while IFS= read -r line; do
+            case "$line" in CONFIG_*=*) grep -Fx "$line" .config;; esac
+          done < "$root/docs/usb/dp/oneli-dp-usb.config"
+          make -j4 drivers/usb/typec/mux/ps5169.o drivers/soc/qcom/pmic_glink_altmode.o drivers/soc/qcom/pmic_glink.o drivers/soc/qcom/qcom_pd_mapper.o drivers/usb/typec/ucsi/ucsi_glink.o 2>&1 | tee "$root/evidence/objects.log"
+          make -j4 CHECK_DTBS=y qcom/sm8475-motorola-oneli.dtb 2>&1 | tee "$root/evidence/dtb.log"
+          dtb=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          dt-validate -s Documentation/devicetree/bindings/processed-schema.json -l parade,ps5169 "$dtb" > "$root/evidence/ps-schema.log" 2>&1
+          test ! -s "$root/evidence/ps-schema.log"
+          cp "$dtb" "$root/evidence/"
+          cp drivers/usb/typec/mux/ps5169.o drivers/soc/qcom/{pmic_glink_altmode,pmic_glink,qcom_pd_mapper}.o drivers/usb/typec/ucsi/ucsi_glink.o "$root/evidence/"
+          cd "$root"
+          python3 tests/usb/dp/test_graph.py evidence/sm8475-motorola-oneli.dtb | tee evidence/graph.log
+          (cd evidence && sha256sum *.o *.dtb config > sha256sums.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dp-usb-arm64
+          path: evidence/
