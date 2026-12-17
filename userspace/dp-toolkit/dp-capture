@@ -1,0 +1,103 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+BIN=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+BB=/bin/busybox
+ROOT=/sys
+RUN=/run/oneli-dp
+FIXTURE=0
+if [ "$#" -gt 0 ] && [ "$1" = --fixture ]; then
+    [ "$#" -ge 3 ] || exit 1
+    ROOT=$2/sys
+    RUN=$2/run
+    FIXTURE=1
+    shift 2
+fi
+action=${1-}
+if [ "$action" = --worker ]; then
+    shift
+    duration=$1
+    umask 077
+    ulimit -f 2048
+    finish() {
+        "$BB" date +%s > "$RUN/finished"
+        "$BB" rmdir "$RUN/active" || :
+    }
+    trap finish EXIT
+    trap 'exit 143' TERM
+    trap 'exit 130' INT
+    trap '' HUP
+    printf '%s\n' "$$" > "$RUN/ready"
+    uptime_seconds() {
+        read -r u rest < /proc/uptime
+        printf '%s\n' "${u%%.*}"
+    }
+    end=$(( $(uptime_seconds) + duration ))
+    pattern_started=0
+    while [ "$(uptime_seconds)" -lt "$end" ]; do
+        printf '\n=== uptime=%s ===\n' "$(uptime_seconds)"
+        connected=0
+        for d in "$ROOT"/class/drm/card*-DP-*; do
+            [ -d "$d" ] || continue
+            printf 'DRM %s\n' "${d##*/}"
+            for a in status enabled modes; do
+                if [ -r "$d/$a" ]; then
+                    printf '%s: ' "$a"; "$BB" head -c 4096 "$d/$a" || :
+                fi
+            done
+            if [ -r "$d/edid" ]; then "$BIN/dp-edid" "$d/edid" || :; fi
+            if [ -r "$d/status" ] && [ "$("$BB" cat "$d/status")" = connected ]; then connected=1; fi
+        done
+        for d in "$ROOT"/class/typec/* "$ROOT"/class/usb_role/* "$ROOT"/class/udc/* "$ROOT"/class/net/*; do
+            [ -d "$d" ] || continue
+            printf 'STATE %s\n' "$d"
+            for a in data_role power_role power_operation_mode orientation active mode svid pin_assignment role state operstate carrier speed; do
+                if [ -r "$d/$a" ]; then
+                    printf '%s: ' "$a"; "$BB" head -c 256 "$d/$a" || :
+                fi
+            done
+        done
+        if [ "$FIXTURE" -eq 0 ] && [ "$connected" -eq 1 ] && [ "$pattern_started" -eq 0 ]; then
+            remaining=$((end-$(uptime_seconds)))
+            if [ "$remaining" -ge 4 ]; then
+                hold=15
+                [ "$remaining" -ge 17 ] || hold=$((remaining-2))
+                "$BB" timeout -s TERM "$((hold+2))" "$BIN/dp-pattern" "$hold" || printf 'pattern status=%s\n' "$?"
+                pattern_started=1
+            fi
+        fi
+        if [ "$connected" -eq 0 ]; then pattern_started=0; fi
+        "$BB" sleep 2
+    done
+    if [ "$FIXTURE" -eq 0 ]; then
+        printf '\n=== kernel log tail ===\n'
+        "$BB" dmesg | "$BB" tail -c 65536 || :
+    fi
+    exit 0
+fi
+case "$action" in
+    --report)
+        [ -r "$RUN/capture.log" ] || { echo "No capture"; exit 2; }
+        "$BB" cat "$RUN/capture.log"
+        if [ -f "$RUN/finished" ]; then echo "Capture finished"; else echo "Capture not marked finished"; fi
+        exit 0;;
+esac
+duration=${1:-90}
+case "$duration" in ''|*[!0-9]*) exit 1;; esac
+[ "$duration" -ge 2 ] && [ "$duration" -le 180 ] || exit 1
+umask 077
+"$BB" mkdir -p "$RUN"
+"$BB" mkdir "$RUN/active" 2>/dev/null || { echo "Capture already active"; exit 2; }
+"$BB" rm -f "$RUN/finished" "$RUN/ready"
+trap '' HUP
+if [ "$FIXTURE" -eq 1 ]; then
+    "$BB" setsid "$BIN/dp-capture" --fixture "$(dirname "$ROOT")" --worker "$duration" </dev/null >"$RUN/capture.log" 2>&1 &
+else
+    "$BB" setsid "$BIN/dp-capture" --worker "$duration" </dev/null >"$RUN/capture.log" 2>&1 &
+fi
+for i in 1 2 3 4 5; do
+    if [ -s "$RUN/ready" ]; then echo "Capture armed; retrieve with dp-capture --report"; exit 0; fi
+    "$BB" sleep 1
+done
+echo "Capture failed to acknowledge; inspect capture.log and active marker"
+exit 3
