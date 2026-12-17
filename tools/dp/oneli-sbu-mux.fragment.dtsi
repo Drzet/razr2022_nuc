@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * oneli DisplayPort AUX-only contract, for Boot-owned DTS integration.
+ * NOT a complete USB-C graph and NOT incorporated into shared DTS.
+ *
+ * Required input: oneli_l2b PM8350 L2B from accepted Power contract;
+ * PMIC GLINK connector@0 and its port@0 supplied by USB/Boot.
+ * [INFERRED] Installed board is populated with U4500 WAS7227Q.
+ * Exact GPIO2/71 identities and functions originate in oneli schematic
+ * and Motorola vendor DT; logical active polarities are source-backed.
+ */
+/ {
+    oneli_sbu_mux: sbu-mux {
+        compatible = "willsemi,was7227q", "gpio-sbu-mux";
+        // Physical OE_N GPIO2: HIGH disconnect; LOW connects AUX.
+        enable-gpios = <&tlmm 2 GPIO_ACTIVE_LOW>;
+        // Physical SEL GPIO71: high reverses the SBU pairing.
+        select-gpios = <&tlmm 71 GPIO_ACTIVE_HIGH>;
+        vcc-supply = <&oneli_l2b>;
+        mode-switch;
+        orientation-switch;
+
+        port {
+            oneli_sbu_in: endpoint {
+                remote-endpoint = <&oneli_connector_sbu>;
+            };
+        };
+    };
+};
+
+&{/pmic-glink/connector@0} {
+    ports {
+        port@2 {
+            reg = <2>;
+            oneli_connector_sbu: endpoint {
+                remote-endpoint = <&oneli_sbu_in>;
+            };
+        };
+    };
+};
