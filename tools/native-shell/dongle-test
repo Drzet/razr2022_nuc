@@ -1,0 +1,42 @@
+#!/bin/sh
+# Unattended USB-C host test. Start it, then swap the cat5 cable for the
+# dongle (Ethernet plugged into a LAN with DHCP). Progress goes to the inner
+# screen (/dev/tty1) and /run/dongle.log. Re-plugging cat5 should switch the
+# port back to device role.
+LOG=/run/dongle.log
+say() { echo "$*" >> $LOG; echo "  $*" > /dev/tty1 2>/dev/null; }
+P=/sys/class/typec/port0
+modprobe ucsi_glink 2>/dev/null
+modprobe xhci-plat-hcd 2>/dev/null
+for m in r8152 ax88179_178a cdc_ether cdc_ncm asix; do modprobe $m 2>/dev/null; done
+cat > /run/udhcpc.sh <<'S'
+#!/bin/sh
+case "$1" in
+bound|renew)
+  ip addr flush dev "$interface"
+  ip addr add "$ip/${mask:-24}" dev "$interface"
+  [ -n "$router" ] && ip route replace default via "${router%% *}" dev "$interface"
+  [ -n "$dns" ] && echo "nameserver ${dns%% *}" > /etc/resolv.conf
+  echo "  LAN $interface $ip" > /dev/tty1; echo "LAN $interface $ip" >> /run/dongle.log ;;
+esac
+S
+chmod +x /run/udhcpc.sh
+say "dongle test: unplug cat5, plug dongle"
+last=""; t=0
+while [ $t -lt 900 ]; do
+  r="$(cat $P/data_role 2>/dev/null | sed 's/.*\[\(.*\)\].*/\1/')/$(cat $P/power_role 2>/dev/null | sed 's/.*\[\(.*\)\].*/\1/')"
+  [ "$r" != "$last" ] && { say "typec $r"; last="$r"; }
+  for n in /sys/class/net/*; do
+    i=${n##*/}; case $i in lo|usb0) continue;; esac
+    [ -e /run/dhcp.$i ] && continue
+    touch /run/dhcp.$i; ip link set $i up
+    say "eth $i $(cat $n/address) up, dhcp..."
+    udhcpc -b -i $i -s /run/udhcpc.sh -q -t 10 >/dev/null 2>&1 &
+  done
+  if [ -d /sys/bus/usb/devices ]; then
+    u=$(ls /sys/bus/usb/devices | grep -c -- '-')
+    [ "$u" != "${lu:-0}" ] && { say "usb devices: $u"; lu=$u; for d in /sys/bus/usb/devices/*-*; do [ -f $d/idVendor ] && say " $(cat $d/idVendor):$(cat $d/idProduct) $(cat $d/product 2>/dev/null)"; done; }
+  fi
+  sleep 2; t=$((t+2))
+done
+say "dongle test: 30 min done"
