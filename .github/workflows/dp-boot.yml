@@ -1,0 +1,138 @@
+name: Oneli integrated DP kernel qualification
+on:
+  push:
+    branches: [razr/oneli-dp-boot]
+    paths: ['.github/workflows/dp-boot.yml', 'tests/dp/boot/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dp-boot-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  KERNEL_SHA: ace8dc04c05158935aa8ee2071760acdface9289
+  BASE_SHA: c16cf8c8efab18142f931a9f703bf5281098691a
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+  LC_ALL: C
+  TZ: UTC
+  KBUILD_BUILD_TIMESTAMP: Thu Dec 17 00:00:00 UTC 2026
+  KBUILD_BUILD_USER: ci
+  KBUILD_BUILD_HOST: dpdiag
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          fetch-depth: 30
+          path: kernel
+          persist-credentials: false
+      - name: Check pinned source and accepted reference configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work build evidence release
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          git -C kernel merge-base --is-ancestor "$BASE_SHA" HEAD
+          git -C kernel diff --check "$BASE_SHA" HEAD
+          git -C kernel diff --stat "$BASE_SHA" HEAD | tee evidence/source-delta.txt
+          dir=kernel/arch/arm64/boot/dts/qcom
+          test "$(git hash-object "$dir/sm8475-motorola-oneli-dp-transport.dtsi")" = 0ce4a66ba6a47341bc8183ad7d5c0051c3150591
+          test "$(git hash-object "$dir/sm8475-motorola-oneli-dp-display.dtsi")" = 2378fc75bfd46fa1ef6fe4cd791e3feb834e643c
+          test "$(git hash-object "$dir/sm8475-motorola-oneli.dts")" = 1c7b026e1ff6d1406328b7cb4f447987b0ca2ee9
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17033697085/zip > work/reference.zip
+          unset GH_TOKEN
+          echo '1a5213640604018e86a851ca18a2ce5a4657320124105ace8e1e6accf9c9ad86  work/reference.zip' | sha256sum -c -
+          unzip -p work/reference.zip kernel.config > work/reference.config
+          echo 'f53a66c9e099f74f0286ad875a15fc0863803fe75d0f6a4a3c3a8c5986098710  work/reference.config' | sha256sum -c -
+          python3 -m py_compile tests/dp/boot/*.py
+      - name: Install toolchain and run cheap config, schema and graph gates
+        run: |
+          set -euxo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3 python3-venv python3-dev libyaml-dev cpio kmod zstd device-tree-compiler dwarves
+          aarch64-linux-gnu-gcc --version > evidence/compiler.txt
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu libssl-dev libelf-dev > evidence/packages.txt
+          python3 -m venv venv
+          venv/bin/pip install 'dtschema==2026.9'
+          export PATH="$PWD/venv/bin:$PATH"
+          pip freeze > evidence/schema-tools.txt
+          fragment=kernel/arch/arm64/configs/razr-oneli-dp.config
+          kernel/scripts/kconfig/merge_config.sh -m -O "$PWD/build" work/reference.config "$fragment" | tee evidence/config-merge.log
+          make -C kernel O="$PWD/build" olddefconfig
+          kernel/scripts/diffconfig work/reference.config build/.config | tee evidence/config-delta.txt
+          while IFS= read -r line; do
+            case "$line" in CONFIG_*=*|'# CONFIG_'*' is not set') grep -Fx "$line" build/.config;; esac
+          done < "$fragment"
+          while IFS= read -r line; do
+            case "$line" in CONFIG_*=*) grep -Fx "$line" build/.config;; esac
+          done < kernel/arch/arm64/configs/razr-oneli-usb2diag.config
+          grep -Fx 'CONFIG_DRM_MSM_MDSS=y' build/.config
+          grep -Fx 'CONFIG_DRM_MSM_KMS=y' build/.config
+          grep -Ex 'CONFIG_DRM_AUX_BRIDGE=[my]' build/.config
+          grep -Ex 'CONFIG_DRM_AUX_HPD_BRIDGE=[my]' build/.config
+          cp build/.config evidence/resolved.config
+          make -C kernel O="$PWD/build" -j"$(nproc)" CHECK_DTBS=y qcom/sm8475-motorola-oneli.dtb 2>&1 | tee evidence/dtb.log
+          dtb=build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          schema=build/Documentation/devicetree/bindings/processed-schema.json
+          test -s "$schema"
+          for binding in qcom,sm8450-dispcc qcom,sc8280xp-qmp-usb43dp-phy qcom,sm8450-mdss dp-controller qcom,rpmh-regulator parade,ps5169 gpio-sbu-mux; do
+            dt-validate -s "$schema" -l "$binding" "$dtb" > "evidence/$binding.log" 2>&1
+            cat "evidence/$binding.log"
+            test ! -s "evidence/$binding.log"
+          done
+          python3 tests/dp/boot/check_display.py "$dtb" | tee evidence/display-graph.log
+          python3 tests/dp/boot/check_usb_graph.py "$dtb" | tee evidence/usb-graph.log
+          python3 tests/dp/boot/check_integrated_transport.py "$dtb" | tee evidence/transport-graph.log
+          python3 kernel/scripts/razr/test-gpio-sbu-supply.py kernel | tee evidence/aux-host.log
+          grep -F 'GPIO_SBU_PRODUCTION_HOST_PASS 12 cases, 308 assertions' evidence/aux-host.log
+          cp "$dtb" release/
+      - name: Full ARM64 Image and ordinary module linkage
+        run: |
+          set -euxo pipefail
+          make -C kernel O="$PWD/build" -j"$(nproc)" Image modules 2>&1 | tee evidence/build.log
+          cmp build/.config evidence/resolved.config
+          cp build/arch/arm64/boot/Image build/System.map build/Module.symvers build/modules.order build/modules.builtin build/modules.builtin.modinfo release/
+          cp build/.config release/kernel.config
+          cp build/include/config/kernel.release release/kernel.release
+          cmp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/sm8475-motorola-oneli.dtb
+          rel="$(cat release/kernel.release)"
+          printf 'project=%s\nkernel=%s\nbase=%s\n' "$GITHUB_SHA" "$KERNEL_SHA" "$BASE_SHA" > release/source-identity.txt
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/modules" INSTALL_MOD_STRIP=1 modules_install
+          modroot="$PWD/work/modules"
+          test -s "$modroot/lib/modules/$rel/modules.dep"
+          for name in msm phy-qcom-qmp-combo dispcc-sm8450 ps5169 gpio-sbu-mux pmic_glink pmic_glink_altmode qcom_pd_mapper qcom_q6v5_pas ucsi_glink typec_ucsi qrtr qrtr-smd libcomposite usb_f_acm u_serial; do
+            filename="$(find "$modroot/lib/modules/$rel" -type f -name "$name.ko")"
+            test -f "$filename"
+            aarch64-linux-gnu-readelf -h "$filename" | grep -F AArch64
+            vermagic="$(modinfo -F vermagic "$filename")"
+            test "${vermagic%% *}" = "$rel"
+            printf '%s %s\n' "$name" "$vermagic" >> evidence/module-vermagic.txt
+            modprobe -d "$modroot" -S "$rel" --show-depends "$name" >> evidence/module-dependencies.txt
+          done
+          tar --zstd -cf release/modules.tar.zst -C work/modules lib/modules
+          (cd release; find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - name: Retain verified integrated kernel producer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-dp-integrated-producer-${{ github.run_id }}
+          path: release/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Retain qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-dp-integrated-evidence-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: warn
