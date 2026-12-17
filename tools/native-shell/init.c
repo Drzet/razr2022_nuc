@@ -6,7 +6,8 @@
  * If usb_f_ncm.ko is present, an NCM network function is added to the same
  * configuration and /etc/rc.local (in the ramdisk) brings up usb0 + dropbear.
  * Safety: the phone reboots after SAFETY_MIN minutes regardless, and when
- * the operator types "exit" in the shell. Nothing is mounted from storage.
+ * reboot/poweroff is run (signals to PID 1). The ACM shell respawns when USB
+ * is unplugged. Nothing is mounted from storage.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -137,6 +138,13 @@ static void rc_local(void)
 	if (p > 0) { int st; waitpid(p, &st, 0); klog("oneli-shell: rc.local exit %d\n", WIFEXITED(st) ? WEXITSTATUS(st) : -1); }
 }
 
+static void on_signal(int sig)
+{
+	klog("oneli-shell: signal %d, %s\n", sig, sig == SIGUSR2 ? "poweroff" : "reboot");
+	sync(); sleep(1);
+	reboot(sig == SIGUSR2 ? RB_POWER_OFF : RB_AUTOBOOT);
+}
+
 static void safety_timer(void)
 {
 	pid_t p = fork();
@@ -162,7 +170,7 @@ static pid_t run_shell(void)
 	for (int i = 0; i < 3; i++) dup2(fd, i);
 	if (fd > 2) close(fd);
 	static const char banner[] = "\r\noneli native Linux RAM shell. Root, RAM only, nothing mounted from storage.\r\n"
-		"SSH (if NCM): ssh root@172.16.42.1, blank password. Type 'exit' to reboot to stock. Safety reboot after 30 min.\r\n";
+		"SSH (if NCM): ssh root@172.16.42.1, blank password. 'reboot' returns to stock. Safety reboot after 30 min.\r\n";
 	(void)!write(1, banner, sizeof(banner) - 1);
 	char *argv[] = { "sh", "-l", NULL };
 	char *env[] = { "PATH=/bin:/sbin", "HOME=/root", "TERM=vt100", "PS1=oneli:\\w# ", "ENV=/etc/profile", NULL };
@@ -195,15 +203,24 @@ int main(void)
 	gadget();
 	rc_local();
 
+	/* busybox reboot/poweroff signal PID 1: TERM = reboot, USR2 = poweroff. */
+	signal(SIGTERM, on_signal);
+	signal(SIGUSR2, on_signal);
+	signal(SIGUSR1, on_signal);
+
+	/*
+	 * Respawn the ACM shell forever. Unplugging USB hangs up ttyGS0 and
+	 * the shell exits; that must not reboot the phone (USB-C host tests
+	 * unplug on purpose). Reboot only via reboot/poweroff or the timer.
+	 */
 	for (;;) {
 		pid_t sh = run_shell(); int st;
-		/* Reap everything; reboot when the shell itself exits. */
 		for (;;) {
 			pid_t w = wait(&st);
 			if (w == sh) break;
 			if (w < 0 && errno == ECHILD) break;
 		}
-		if (WIFEXITED(st) && WEXITSTATUS(st) == 2) { klog("oneli-shell: ttyGS0 never appeared\n"); die_reboot("no tty"); }
-		die_reboot("shell exited");
+		klog("oneli-shell: ACM shell ended, respawning\n");
+		sleep(1);
 	}
 }
