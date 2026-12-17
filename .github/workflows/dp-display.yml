@@ -1,0 +1,93 @@
+name: Oneli DP display isolated validation
+on:
+  push:
+    branches: [razr/oneli-dp-display]
+    paths:
+      - '.github/workflows/dp-display.yml'
+      - 'docs/display/dp/*.dtsi'
+      - 'docs/display/dp/*.config'
+      - 'tests/dp/display/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dp-display-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  # Boot's immutable transport staging, not an activation or merge.
+  KERNEL_SHA: ffdf9425d3e69655b27301d7c5e36c203c94cc2a
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+      - run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          python3 -m py_compile tests/dp/display/check_display.py
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev python3-venv python3-dev libyaml-dev device-tree-compiler dwarves
+          python3 -m venv venv
+          venv/bin/pip install 'dtschema==2026.9'
+          export PATH="$PWD/venv/bin:$PATH"
+          pip freeze > evidence/schema-tools.txt
+          aarch64-linux-gnu-gcc --version > evidence/compiler.txt
+          root="$PWD"
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          cd kernel
+          git rev-parse HEAD > "$root/evidence/kernel-sha.txt"
+          test "$(git rev-parse HEAD)" = "$KERNEL_SHA"
+          dir=arch/arm64/boot/dts/qcom
+          test "$(git hash-object "$dir/sm8475-motorola-oneli-dp-transport.dtsi")" = 0ce4a66ba6a47341bc8183ad7d5c0051c3150591
+          test "$(git hash-object "$dir/sm8475-motorola-oneli.dts")" = 5034e6c13606da77ca2776271a0268902e14efea
+          cat "$dir/sm8475-motorola-oneli-dp-transport.dtsi" "$root/docs/display/dp/oneli-dp-display.dtsi" >> "$dir/sm8475-motorola-oneli.dts"
+          make defconfig
+          scripts/config -e TYPEC -e USB_DWC3_DUAL_ROLE -e USB_ROLE_SWITCH -m TYPEC_MUX_PS5169 -m TYPEC_MUX_GPIO_SBU -m QCOM_PMIC_GLINK -m QCOM_PD_MAPPER -m QCOM_Q6V5_PAS
+          scripts/kconfig/merge_config.sh -m .config arch/arm64/configs/razr-oneli-usb2diag.config "$root/docs/display/dp/oneli-dp-display.config"
+          make olddefconfig
+          cp .config "$root/evidence/config"
+          while IFS= read -r line; do
+            case "$line" in CONFIG_*=*|'# CONFIG_'*' is not set') grep -Fx "$line" .config;; esac
+          done < "$root/docs/display/dp/oneli-dp-display.config"
+          grep -Fx 'CONFIG_DRM_MSM_MDSS=y' .config
+          grep -Fx 'CONFIG_DRM_MSM_KMS=y' .config
+          grep -Ex 'CONFIG_DRM_AUX_BRIDGE=[my]' .config
+          make -j4 CHECK_DTBS=y qcom/sm8475-motorola-oneli.dtb 2>&1 | tee "$root/evidence/dtb.log"
+          dtb="$dir/sm8475-motorola-oneli.dtb"
+          for schema in qcom,sm8450-dispcc qcom,sc8280xp-qmp-usb43dp-phy qcom,sm8450-mdss dp-controller qcom,rpmh-regulator; do
+            dt-validate -s Documentation/devicetree/bindings/processed-schema.json -l "$schema" "$dtb" > "$root/evidence/$schema.log" 2>&1
+            # Any diagnostics from selected schemas must be reviewed, not waived.
+            cat "$root/evidence/$schema.log"
+            test ! -s "$root/evidence/$schema.log"
+          done
+          python3 "$root/tests/dp/display/check_display.py" "$dtb" | tee "$root/evidence/graph.log"
+          cp "$dtb" "$root/evidence/"
+          objects=(
+            drivers/gpu/drm/msm/msm_drv.o
+            drivers/gpu/drm/msm/msm_mdss.o
+            drivers/gpu/drm/msm/disp/dpu1/dpu_kms.o
+            drivers/gpu/drm/msm/dp/dp_display.o
+            drivers/gpu/drm/msm/dp/dp_ctrl.o
+            drivers/gpu/drm/msm/dp/dp_link.o
+            drivers/gpu/drm/msm/dp/dp_debug.o
+            drivers/gpu/drm/bridge/aux-bridge.o
+            drivers/phy/qualcomm/phy-qcom-qmp-combo.o
+            drivers/clk/qcom/dispcc-sm8450.o
+          )
+          make -j4 "${objects[@]}" 2>&1 | tee "$root/evidence/objects.log"
+          for obj in "${objects[@]}"; do
+            aarch64-linux-gnu-readelf -h "$obj" | grep -F 'AArch64'
+            cp "$obj" "$root/evidence/"
+          done
+          (cd "$root/evidence" && sha256sum *.o *.dtb config > sha256sums.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dp-display-arm64
+          path: evidence/
