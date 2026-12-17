@@ -2,6 +2,8 @@
 
 Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).
 
+[Working native USB shell and hardware progress](docs/NATIVE_SHELL.md) · [USB-only reference source](tools/native-shell/README.md)
+
 ## Start here
 
 Agents start with [rules](AGENTS.md) and [assignments](docs/NEXT_TASKS.md). Read only your assigned handoff and relevant references.

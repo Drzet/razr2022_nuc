@@ -1,4 +1,8 @@
-# Oneli project status · 16 December 2026
+# Oneli project status · 17 December 2026
+
+## Interactive native Linux · Reported on hardware
+
+Claude reports a working USB root shell on the Assignment 19 kernel. The [USB-only reference](../tools/native-shell/README.md) is now on main. [Integration record](NATIVE_SHELL.md) separates this result from later networking, UFS, DSP, display, PCIe and UCSI results and tracks remaining qualification. The device reports below describe their respective earlier images.
 
 ## First native Linux boot · Accepted for observed handset milestones
 
@@ -6,7 +10,7 @@ Tester assignment 19, owner-observed LED and passive host USB evidence. [Boot pr
 
 Fastboot exit 0; same-port monotonic events 8946.816028 departure, 8948.131267 experimental 1209:0001 enumeration, 8967.596023 disconnect, 9010.829751 stock 22b8:2e81 enumeration. Total 64.013723 s. Owner saw one then two LED pulses. Stock A boot completion verified; bootreason=reboot, powerup_reason empty. Prior matched base 28.541813 s, no visible LED. No flash, slot change or retry.
 
-Accepted native kernel and diagnostic PID1 milestones, LED and USB gadget enumeration. Return timing consistent with 41 s deadline plus stock overhead, not direct measurement of restart syscall. [INFERRED] Missing TLMM reservations explain the prior failure; precise firmware reset mechanism and live addresses not measured. Full USB descriptor, ACM data exchange, controller binding details and Linux logs not yet obtained. USB disconnected well before stock re-enumeration; investigate through live read-only evidence rather than timing inference. [Claude note e](https://github.com/Drzet/razr2022_nuc/blob/094e6cc06eabb2304825a7fc2da50026de94e05e/docs/notes/claude-2026-12-16-e.md) corroborates interpretation; its exact physical placement and firmware causality claims remain inferred.
+Accepted native kernel and diagnostic PID1 milestones, LED and USB gadget enumeration. Return timing consistent with 41 s deadline plus stock overhead, not direct measurement of restart syscall. [INFERRED] Missing TLMM reservations explain the prior failure; precise firmware reset mechanism and live addresses not measured. Assignment 19 alone did not capture a full descriptor, ACM exchange, controller binding details or Linux logs. USB disconnected well before stock re-enumeration; investigate through live read-only evidence rather than timing inference. [Claude note e](https://github.com/Drzet/razr2022_nuc/blob/094e6cc06eabb2304825a7fc2da50026de94e05e/docs/notes/claude-2026-12-16-e.md) corroborates interpretation; its exact physical placement and firmware causality claims remain inferred.
 
 Preserve the tested kernel as reference for the next RAM-only interactive USB ACM milestone. No persistent installation or new hardware feature acceptance. See NEXT_TASKS.
 
