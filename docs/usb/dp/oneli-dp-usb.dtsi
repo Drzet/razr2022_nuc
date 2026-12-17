@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/* Oneli DP USB fragment, applied once after the frozen board DTS.
+ * Boot owns actual board integration; Display owns QMP supplies/status.
+ * HS-only DWC3 with UTMI PIPE clock, including during DP C/D/E.
+ * Preserve existing PM8350C GPIO7 reset and its state.
+ */
+&{/pmic-glink} {
+	status = "okay";
+
+	connector@0 {
+		ports {
+			port@0 {
+				usb_hs_connector: endpoint {
+					remote-endpoint = <&usb_1_dwc3_hs>;
+				};
+			};
+
+			port@1 {
+				reg = <1>;
+				oneli_dp_usb_ss: endpoint {
+					remote-endpoint = <&oneli_ps5169_out>;
+				};
+			};
+		};
+	};
+};
+
+&usb_1 {
+	/delete-property/ dr_mode;
+	usb-role-switch;
+	role-switch-default-mode = "peripheral";
+	maximum-speed = "high-speed";
+	qcom,select-utmi-as-pipe-clk;
+	phys = <&usb_1_hsphy>;
+	phy-names = "usb2-phy";
+	status = "okay";
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		/delete-node/ port@1;
+
+		port@0 {
+			reg = <0>;
+			usb_1_dwc3_hs: endpoint {
+				remote-endpoint = <&usb_hs_connector>;
+			};
+		};
+	};
+};
+
+&remoteproc_adsp {
+	firmware-name = "adsp.mdt";
+	status = "okay";
+};
+
+&apps_rsc {
+	regulators-1 {
+		/* S1C parent is already present in the pinned board. */
+		oneli_l8c: ldo8 {
+			regulator-name = "oneli-l8c-ps5169-vio";
+			/* Stock initial 1.8 V within the 1.8--2.0 V envelope. */
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+		};
+	};
+};
+
+&qupv3_id_2 {
+	status = "okay";
+};
+
+&gpi_dma2 {
+	status = "okay";
+};
+
+&i2c18 {
+	status = "okay";
+
+	oneli_ps5169: retimer@30 {
+		compatible = "motorola,oneli-ps5169", "parade,ps5169";
+		reg = <0x30>;
+		vcc-supply = <&oneli_s10b>;
+		vio-supply = <&oneli_l8c>;
+		enable-gpios = <&tlmm 19 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&oneli_ps5169_enable>;
+		orientation-switch;
+		retimer-switch;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@0 {
+				reg = <0>;
+				oneli_ps5169_out: endpoint {
+					remote-endpoint = <&oneli_dp_usb_ss>;
+				};
+			};
+			port@1 {
+				reg = <1>;
+				oneli_ps5169_in: endpoint {
+					remote-endpoint = <&usb_1_qmpphy_out>;
+				};
+			};
+		};
+	};
+};
+
+&tlmm {
+	oneli_ps5169_enable: ps5169-enable-state {
+		pins = "gpio19";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+};
+
+&usb_1_qmpphy_out {
+	remote-endpoint = <&oneli_ps5169_in>;
+};
