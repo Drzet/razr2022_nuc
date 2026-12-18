@@ -92,7 +92,7 @@ def selftest():
                     {"renderer": "llvmpipe", "frames_verified": 10,
                      "frames_requested": 10}) == "paired_hardware_candidate"
     assert classify(0, {"renderer": "llvmpipe"}, 2, {"renderer": "llvmpipe"}) == "hardware_not_verified"
-    assert classify(0, {"renderer": "Adreno (TM) 730"}, 0, {}) == "hardware_not_verified"
+    assert classify(0, {"renderer": "Adreno (TM) 730", "frames_requested": 10, "frames_verified": 10}, 0, {}) == "software_control_not_verified"
     assert len(firmware(Path("/nonexistent/oneli"), {})[1]) == 4
     print("GPU_ACCEL_READINESS_SELFTEST_PASS")
 
