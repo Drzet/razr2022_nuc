@@ -1,0 +1,69 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Passive report; never changes policy, role, modes, storage or network state.
+set -eu
+fixture=
+if [ "${1:-}" = --fixture ]; then
+    [ "$#" -eq 3 ] || exit 2
+    fixture=$2; shift 2
+    [ -d "$fixture/sys" ] && [ -d "$fixture/proc" ] || exit 2
+fi
+[ "$#" -eq 1 ] || { echo 'usage: dp-snapshot initial|after-detect|active|teardown|return' >&2; exit 2; }
+case "$1" in initial|after-detect|active|teardown|return) ;; *) exit 2;; esac
+sys=$fixture/sys
+proc=$fixture/proc
+if [ -n "$fixture" ]; then release=$(cat "$fixture/release"); else release=$(uname -r); fi
+expected=7.3.0-rc6-dpdiag-g6ae444199945
+printf 'phase=%s release=%s expected=%s\n' "$1" "$release" "$expected"
+[ "$release" = "$expected" ] || { echo 'RELEASE_MISMATCH'; exit 3; }
+printf 'uptime='; cat "$proc/uptime" || :
+attr() {
+    [ -r "$1" ] || return 0
+    printf '%s=' "${1##*/}"
+    head -c "${2:-256}" "$1" 2>/dev/null || :
+    printf '\n'
+}
+for p in "$sys"/class/drm/card*-DP-*; do
+    [ -d "$p" ] || continue
+    printf 'connector=%s\n' "${p##*/}"
+    for a in status enabled modes; do attr "$p/$a" 4096; done
+    if [ -r "$p/edid" ]; then
+        # Hash only: avoid exporting monitor serials or raw EDID.
+        sha256sum "$p/edid" 2>/dev/null | cut -d' ' -f1 | sed 's/^/edid_sha256=/' || :
+    fi
+done
+for p in "$sys"/class/remoteproc/remoteproc*; do
+    [ -d "$p" ] || continue
+    printf 'remoteproc=%s\n' "${p##*/}"
+    for a in name state firmware; do attr "$p/$a"; done
+done
+for p in "$sys"/class/typec/port* "$sys"/class/usb_role/* "$sys"/class/udc/*; do
+    [ -d "$p" ] || continue
+    printf 'role-device=%s\n' "${p##*/}"
+    for a in data_role power_role orientation active mode svid pin_assignment role state; do attr "$p/$a"; done
+done
+for p in "$sys"/class/net/*; do
+    [ -d "$p" ] || continue
+    printf 'interface=%s\n' "${p##*/}"
+    for a in operstate carrier speed; do attr "$p/$a"; done
+    for a in rx_bytes tx_bytes rx_errors tx_errors; do attr "$p/statistics/$a"; done
+done
+# Snapshot read-only driver diagnostics where supported. No debugfs writes.
+for p in "$sys"/kernel/debug/dri/[0-9]*; do
+    [ -d "$p" ] || continue
+    printf 'drm-minor=%s\n' "${p##*/}"
+    for a in state debug/core_perf dp_debug; do attr "$p/$a" 16384; done
+    for c in "$p"/DP-*; do
+        [ -d "$c" ] || continue
+        attr "$c/dp_debug" 4096
+    done
+done
+if [ -r "$sys/kernel/debug/clk/clk_summary" ]; then
+    grep -E 'mdss_mdp|dp0_(link|pixel|aux)' "$sys/kernel/debug/clk/clk_summary" | head -n 32 || :
+fi
+if [ -n "$fixture" ]; then
+    [ ! -r "$fixture/dmesg" ] || grep -E 'oneli-dp (probe|mode|core vote|disable|vid-disable)' "$fixture/dmesg" | tail -n 200 || :
+else
+    # Only narrow producer-specific debug markers, not generic logs.
+    dmesg 2>/dev/null | grep -E 'oneli-dp (probe|mode|core vote|disable|vid-disable)' | tail -n 200 || :
+fi
