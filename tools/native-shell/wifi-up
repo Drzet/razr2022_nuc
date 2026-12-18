@@ -7,8 +7,8 @@ F=/lib/firmware/ath11k/WCN6855/hw2.1
 # The phone part (stock: QCA6490) only reaches mission mode with Motorola's
 # amss20.bin + m3.bin from modem_a; the linux-firmware (laptop) amss.bin stalls
 # in SBL after a successful BHIe transfer. Copied at runtime, never shipped.
-mkdir -p $F
-for x in amss20.bin:amss.bin m3.bin:m3.bin; do s=/mnt/fw/image/${x%%:*}; [ -s $s ] && cp $s $F/${x#*:}; done
+mkdir -p $F; rm -f $F/board-2.bin   # stock v2 ("g") ELF board data instead
+for x in amss20.bin:amss.bin m3.bin:m3.bin bdwlang.elf.oneli.epa:board.bin regdb.bin:regdb.bin; do s=/mnt/fw/image/${x%%:*}; [ -s $s ] && cp $s $F/${x#*:}; done
 ls -l $F 2>/dev/null || echo "no firmware in $F"
 D=/proc/dynamic_debug/control; [ -w $D ] || D=/sys/kernel/debug/dynamic_debug/control
 # ASPM off: first-run ath11k needed it (note h)
@@ -18,10 +18,12 @@ T0=$(cut -d. -f1 /proc/uptime)
 for m in phy-qcom-qmp-pcie pci-pwrctrl-pwrseq mhi qrtr-mhi; do modprobe $m 2>/dev/null; done
 [ -w "$D" ] && { echo 'module mhi +p' > $D; echo 'file drivers/bus/mhi/* +p' > $D; } 2>/dev/null
 lspci 2>/dev/null || ls /sys/bus/pci/devices
-modprobe ath11k dyndbg=+p debug_mask=0xffffffff 2>/dev/null || modprobe ath11k
+# 0x1272 = WMI|MAC|BOOT|QMI|REG|PCI (needs CONFIG_ATH11K_DEBUG)
+modprobe ath11k debug_mask=${ATH11K_DBG:-0x1272} 2>/dev/null || modprobe ath11k
 modprobe ath11k_pci dyndbg=+p
-echo "waiting 30 s for firmware boot..."
-sleep 30
+echo "waiting 40 s for firmware boot (+ cold boot calibration)..."
+sleep 40
+ip link set wlan0 up 2>/dev/null; sleep 10
 dmesg | awk -v t=$T0 '{s=$2; gsub(/[\[\]]/,"",s); if (s+0 >= t) print}' > /run/wifi.log
 grep -iE "ath11k|mhi|bhi|wlan|17cb|pcie" /run/wifi.log | grep -v "oneli-ucsi" | tail -40
 ip link | grep -E "^[0-9]+: wl" || echo "no wlan interface"
