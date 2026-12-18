@@ -4,11 +4,17 @@
 # /lib/firmware/ath11k/WCN6855/hw2.1/ (ramdisk, or copied in at runtime).
 # Output: /run/wifi.log (dmesg from the load on).
 F=/lib/firmware/ath11k/WCN6855/hw2.1
+# The phone part (stock: QCA6490) only reaches mission mode with Motorola's
+# amss20.bin + m3.bin from modem_a; the linux-firmware (laptop) amss.bin stalls
+# in SBL after a successful BHIe transfer. Copied at runtime, never shipped.
+mkdir -p $F
+for x in amss20.bin:amss.bin m3.bin:m3.bin; do s=/mnt/fw/image/${x%%:*}; [ -s $s ] && cp $s $F/${x#*:}; done
 ls -l $F 2>/dev/null || echo "no firmware in $F"
 D=/proc/dynamic_debug/control; [ -w $D ] || D=/sys/kernel/debug/dynamic_debug/control
 # ASPM off: first-run ath11k needed it (note h)
 [ -w /sys/module/pcie_aspm/parameters/policy ] && echo performance > /sys/module/pcie_aspm/parameters/policy
 T0=$(cut -d. -f1 /proc/uptime)
+# qrtr-mhi carries QMI to the firmware; ath11k does not pull it in.
 for m in phy-qcom-qmp-pcie pci-pwrctrl-pwrseq mhi qrtr-mhi; do modprobe $m 2>/dev/null; done
 [ -w "$D" ] && { echo 'module mhi +p' > $D; echo 'file drivers/bus/mhi/* +p' > $D; } 2>/dev/null
 lspci 2>/dev/null || ls /sys/bus/pci/devices
