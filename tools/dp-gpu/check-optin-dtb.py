@@ -12,10 +12,10 @@ ZAP = 'firmware-name = "qcom/oneli/a730_zap.mdt";'
 
 def check(dts):
     for name in NODES:
-        m = re.search(r"(?ms)^\\s*" + re.escape(name) + r"\\s*\\{(.*?)^\\s*\\};", dts)
+        m = re.search(r"(?ms)^\s*" + re.escape(name) + r"\s*\{(.*?)^\s*\};", dts)
         if not m:
             raise ValueError("missing node " + name)
-        if not re.search(r'(?m)^\\s*status = "okay";$', m.group(1)):
+        if not re.search(r'(?m)^\s*status = "okay";$', m.group(1)):
             raise ValueError("GPU provider not enabled: " + name)
     if ZAP not in dts:
         raise ValueError("missing exact signed ZAP firmware-name")
