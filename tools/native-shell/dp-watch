@@ -29,6 +29,18 @@ while [ $i -lt 600 ]; do
       printf '\n\n   ONELI NATIVE LINUX ON DISPLAYPORT\n\n' > /dev/tty1
     fi
   fi
+  # Docked but negotiated as USB device: ask UCSI for a data-role swap once.
+  if [ "$(cat $C/status 2>/dev/null)" = connected ] && grep -q '\[device\]' /sys/class/typec/port0/data_role 2>/dev/null && [ -z "$swapped" ]; then
+    swapped=1; sleep 2
+    if echo host > /sys/class/typec/port0/data_role 2>>$L; then log "DR_SWAP requested -> $(cat /sys/class/typec/port0/data_role)"; else log "DR_SWAP refused"; fi
+  fi
+  # Any new wired NIC: fixed address for a direct cable to the host PC.
+  for n in /sys/class/net/eth*; do
+    [ -e "$n" ] || continue; e=${n##*/}
+    [ -e /run/ip.$e ] && continue; touch /run/ip.$e
+    ip link set $e up; ip addr add 172.16.43.1/24 dev $e
+    log "$e $(cat $n/address) up 172.16.43.1"
+  done
   sleep 1; i=$((i+1))
 done
 dmesg > /run/dp-dmesg.log
