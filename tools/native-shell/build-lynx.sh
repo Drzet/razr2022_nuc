@@ -156,6 +156,7 @@ file /bin/dp-role-watch $HERE/dp-role-watch 0755 0 0
 file /bin/deb-enter $HERE/deb-enter 0755 0 0
 file /bin/bt-up $HERE/bt-up 0755 0 0
 file /bin/sway-up $HERE/sway-up 0755 0 0
+file /bin/wifi-up $HERE/wifi-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
 cat bootmods.list >> list
@@ -165,10 +166,12 @@ cat bootmods.list >> list
 # The signed zap shader and SQE stay on modem_a (firmware_class.path).
 FWD=""
 for f in ~/oneli/gpufw/gmu_gen70000.bin; do [ -s "$f" ] && FWD="$FWD qcom:$f"; done
+for f in ~/oneli/wififw/amss.bin ~/oneli/wififw/m3.bin ~/oneli/wififw/board-2.bin ~/oneli/wififw/regdb.bin; do [ -s "$f" ] && FWD="$FWD ath11k/WCN6855/hw2.1:$f"; done
 for f in ~/oneli/btfw/hpbtfw21.tlv ~/oneli/btfw/hpnv21g.bin ~/oneli/btfw/hpnv21.bin; do [ -s "$f" ] && FWD="$FWD qca:$f"; done
 if [ -n "$FWD" ]; then
   echo "dir /lib/firmware 0755 0 0" >> list
-  for d in $(for x in $FWD; do echo ${x%%:*}; done | sort -u); do echo "dir /lib/firmware/$d 0755 0 0" >> list; done
+  # every parent too (gen_init_cpio does not create them): ath11k, ath11k/WCN6855, ...
+  for d in $(for x in $FWD; do p=""; for c in $(echo ${x%%:*} | tr / ' '); do p=${p:+$p/}$c; echo $p; done; done | sort -u); do echo "dir /lib/firmware/$d 0755 0 0" >> list; done
   for x in $FWD; do d=${x%%:*}; f=${x#*:}; echo "file /lib/firmware/$d/$(basename $f) $f 0644 0 0" >> list; echo "firmware: $d/$(basename $f)"; done
   # adreno_request_fw() latches the location of the first file it finds: SQE
   # comes from modem_a without the qcom/ prefix ("legacy"), so the GMU file is
