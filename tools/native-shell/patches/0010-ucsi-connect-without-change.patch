@@ -1,0 +1,67 @@
+From c0e6ae74ceaef3a122ca786038d5688945af0021 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 17:43:06 +0000
+Subject: [PATCH] usb: typec: ucsi: handle connect without CONNECT_CHANGE; keep
+ role while partner type unknown
+
+Seen on razr 2022 (SM8475) with the ADSP PPM over PMIC GLINK, traced with
+the oneli-ucsi instrumentation:
+
+- dock attach after a PC detach: GET_CONNECTOR_STATUS returns connected=1
+  with change=0x0004 (no CONNECT_CHANGE). No partner is registered, so the
+  following PARTNER_CHANGE events (partner type DFP, then UFP) are ignored
+  by the con->partner check; the data role never follows and DR_SWAP
+  returns -ENOTCONN.
+- right after ucsi_glink loads on a PC cable: connected=1, partner type 0.
+  ucsi_partner_change() maps that to USB_ROLE_NONE and stops the gadget.
+
+Treat connected-without-partner as a connect, and leave the USB role alone
+while a connected partner's type is still unknown.
+---
+ drivers/usb/typec/ucsi/ucsi.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index d4849677ba1f..a0a629ce667e 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -1352,6 +1352,15 @@ static void ucsi_partner_change(struct ucsi_connector *con)
+ 	enum usb_role u_role = USB_ROLE_NONE;
+ 	int ret;
+ 
++	/*
++	 * Connected but the PPM has not reported the partner type yet (seen on
++	 * the Qualcomm ADSP PPM right after init and on re-attach). Mapping that
++	 * to USB_ROLE_NONE tears down a working gadget; keep the current role
++	 * until a PARTNER_CHANGE carries the real type.
++	 */
++	if (UCSI_CONSTAT(con, CONNECTED) && !UCSI_CONSTAT(con, PARTNER_TYPE))
++		return;
++
+ 	switch (UCSI_CONSTAT(con, PARTNER_TYPE)) {
+ 	case UCSI_CONSTAT_PARTNER_TYPE_UFP:
+ 	case UCSI_CONSTAT_PARTNER_TYPE_CABLE_AND_UFP:
+@@ -1520,6 +1529,20 @@ static void ucsi_handle_connector_change(struct work_struct *work)
+ 			complete(&con->complete);
+ 	}
+ 
++	/*
++	 * Some PPMs (Qualcomm ADSP over PMIC GLINK) report a new connection
++	 * without CONNECT_CHANGE once the previous disconnect has been
++	 * acknowledged. Without a registered partner every later PARTNER_CHANGE
++	 * is ignored and the data role never follows. Treat "connected, no
++	 * partner" as a connect.
++	 */
++	if (UCSI_CONSTAT(con, CONNECTED) && !con->partner &&
++	    !(change & UCSI_CONSTAT_CONNECT_CHANGE)) {
++		dev_dbg(ucsi->dev, "con%d: connected without CONNECT_CHANGE, treating as connect\n",
++			con->num);
++		change |= UCSI_CONSTAT_CONNECT_CHANGE;
++	}
++
+ 	if (change & UCSI_CONSTAT_CONNECT_CHANGE) {
+ 		typec_set_pwr_role(con->port, role);
+ 		ucsi_port_psy_changed(con);
+-- 
+2.43.0
+
