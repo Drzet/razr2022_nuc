@@ -158,6 +158,18 @@ file /bin/bt-up $HERE/bt-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
 cat bootmods.list >> list
+# Redistributable linux-firmware blobs staged on the build host (optional):
+#   ~/oneli/gpufw/gmu_gen70000.bin   -> /lib/firmware/qcom/   (A730 GMU)
+#   ~/oneli/btfw/{hpbtfw21.tlv,hpnv21g.bin,hpnv21.bin} -> /lib/firmware/qcom→qca/ (WCN6855 BT)
+# The signed zap shader and SQE stay on modem_a (firmware_class.path).
+FWD=""
+for f in ~/oneli/gpufw/gmu_gen70000.bin; do [ -s "$f" ] && FWD="$FWD qcom:$f"; done
+for f in ~/oneli/btfw/hpbtfw21.tlv ~/oneli/btfw/hpnv21g.bin ~/oneli/btfw/hpnv21.bin; do [ -s "$f" ] && FWD="$FWD qca:$f"; done
+if [ -n "$FWD" ]; then
+  echo "dir /lib/firmware 0755 0 0" >> list
+  for d in $(for x in $FWD; do echo ${x%%:*}; done | sort -u); do echo "dir /lib/firmware/$d 0755 0 0" >> list; done
+  for x in $FWD; do d=${x%%:*}; f=${x#*:}; echo "file /lib/firmware/$d/$(basename $f) $f 0644 0 0" >> list; echo "firmware: $d/$(basename $f)"; done
+fi
 [ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
 gcc -O2 -o gen_init_cpio gen_init_cpio.c; GEN=./gen_init_cpio
 $GEN list > ramdisk.cpio
