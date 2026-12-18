@@ -10,6 +10,7 @@ set -euo pipefail
 # candidate use KCOMMIT=ace8dc04c05158935aa8ee2071760acdface9289 with
 # ART = its producer artifact (kernel.config) and PATCHES="0001.. 0006.. 0007..".
 KCOMMIT=${KCOMMIT:-c16cf8c8efab18142f931a9f703bf5281098691a}
+# DEBIAN_TAR=~/oneli/deb-gpu.tar puts the RAM Debian into the ramdisk (/debian).
 # Extra config lines, e.g. EXTRA_CONFIG="CONFIG_DYNAMIC_DEBUG=y CONFIG_ATH11K_DEBUG=y"
 EXTRA_CONFIG=${EXTRA_CONFIG:-}
 # Optional kernel patches from patches/, space separated, e.g. PATCHES=0001-oneli-ufs.patch
@@ -181,11 +182,32 @@ fi
 [ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
 gcc -O2 -o gen_init_cpio gen_init_cpio.c; GEN=./gen_init_cpio
 $GEN list > ramdisk.cpio
-lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 >/dev/null
-ls -l ramdisk.cpio ramdisk.lz4
+RD=ramdisk.lz4
+if [ -n "${DEBIAN_TAR:-}" ]; then
+  # All-in-one image: the RAM Debian rides in the initramfs as a second cpio
+  # archive under /debian (the kernel unpacks concatenated archives into the
+  # same rootfs). Still RAM-only: nothing is written to the phone's storage.
+  echo "== debian in ramdisk from $DEBIAN_TAR"
+  sudo rm -rf debstage; mkdir -p debstage/debian
+  sudo tar -x -C debstage/debian -f "$DEBIAN_TAR"
+  # caches and docs are not needed at runtime
+  sudo rm -rf debstage/debian/var/cache/apt/* debstage/debian/var/lib/apt/lists/* \
+    debstage/debian/usr/share/doc/* debstage/debian/usr/share/man/* debstage/debian/usr/share/info/*
+  (cd debstage && sudo find debian | sudo cpio -o -H newc --quiet) > debian.cpio
+  cat ramdisk.cpio debian.cpio > ramdisk-all.cpio
+  if grep -q '^CONFIG_RD_ZSTD=y' $K/out/.config; then
+    zstd -q -19 -T0 -f ramdisk-all.cpio -o ramdisk-all.zst; RD=ramdisk-all.zst
+  else
+    lz4 -l -9 -f ramdisk-all.cpio ramdisk-all.lz4 >/dev/null; RD=ramdisk-all.lz4
+  fi
+  rm -f debian.cpio; sudo rm -rf debstage
+else
+  lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 >/dev/null
+fi
+ls -l ramdisk.cpio $RD
 
 echo "== boot image"
-python3 "$HERE/pack-v4.py" Image ramdisk.lz4 oneli-shell.img
+python3 "$HERE/pack-v4.py" Image $RD oneli-shell.img
 H=$(sha256sum oneli-shell.img | cut -c1-8); mv oneli-shell.img oneli-shell-$H.img
 sha256sum oneli-shell-$H.img
 echo "DONE: $W/oneli-shell-$H.img"
