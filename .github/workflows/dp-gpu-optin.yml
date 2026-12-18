@@ -4,6 +4,9 @@ on:
     branches: [razr/oneli-dp-gpu]
     paths:
       - '.github/workflows/dp-gpu-optin.yml'
+      - 'tools/dp-gpu/gpu-hardware-readiness.py'
+      - 'tools/dp-gpu/check-optin-dtb.py'
+      - 'tools/dp-gpu/oneli-gpu-enable.dtsi'
   workflow_dispatch:
 permissions:
   contents: read
