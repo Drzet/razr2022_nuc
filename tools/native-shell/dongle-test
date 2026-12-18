@@ -14,7 +14,6 @@ cat > /run/udhcpc.sh <<'S'
 #!/bin/sh
 case "$1" in
 bound|renew)
-  ip addr flush dev "$interface"
   ip addr add "$ip/${mask:-24}" dev "$interface"
   [ -n "$router" ] && ip route replace default via "${router%% *}" dev "$interface"
   [ -n "$dns" ] && echo "nameserver ${dns%% *}" > /etc/resolv.conf
@@ -34,6 +33,8 @@ while [ $t -lt 900 ]; do
     # Direct cable to cat5 eth0 (no router): fixed address.
     ip addr add 172.16.43.1/24 dev $i
     say "eth $i $(cat $n/address) 172.16.43.1"
+    # Also ask a router (if any) for an address; result is logged and shown.
+    udhcpc -b -i $i -s /run/udhcpc.sh -t 10 >/dev/null 2>&1 &
   done
   if [ -d /sys/bus/usb/devices ]; then
     u=$(ls /sys/bus/usb/devices | grep -c -- '-')
