@@ -1,4 +1,4 @@
-From c0e6ae74ceaef3a122ca786038d5688945af0021 Mon Sep 17 00:00:00 2001
+From 73ddf750865dedd286b80e32d45881874741ed52 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 18 Dec 2026 17:43:06 +0000
 Subject: [PATCH] usb: typec: ucsi: handle connect without CONNECT_CHANGE; keep
@@ -18,11 +18,11 @@ the oneli-ucsi instrumentation:
 Treat connected-without-partner as a connect, and leave the USB role alone
 while a connected partner's type is still unknown.
 ---
- drivers/usb/typec/ucsi/ucsi.c | 23 +++++++++++++++++++++++
- 1 file changed, 23 insertions(+)
+ drivers/usb/typec/ucsi/ucsi.c | 51 ++++++++++++++++++++++++++++-------
+ 1 file changed, 42 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index d4849677ba1f..a0a629ce667e 100644
+index d4849677ba1f..793bae33b0cb 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
 @@ -1352,6 +1352,15 @@ static void ucsi_partner_change(struct ucsi_connector *con)
@@ -62,6 +62,41 @@ index d4849677ba1f..a0a629ce667e 100644
  	if (change & UCSI_CONSTAT_CONNECT_CHANGE) {
  		typec_set_pwr_role(con->port, role);
  		ucsi_port_psy_changed(con);
+@@ -2004,15 +2027,25 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 	if (!(UCSI_CONSTAT(con, PARTNER_FLAG_USB)))
+ 		u_role = USB_ROLE_NONE;
+ 
+-	dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
+-		con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
+-	ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
+-	dev_dbg(con->ucsi->dev, "oneli-ucsi role-result port=%u role=%d ret=%d\n",
+-		con->num, u_role, ret);
+-	if (ret) {
+-		dev_err(ucsi->dev, "con:%d: failed to set usb role:%d\n",
+-			con->num, u_role);
+-		ret = 0;
++	/*
++	 * Same as ucsi_partner_change(): a connected partner of unknown type
++	 * (Qualcomm ADSP PPM at init) must not override the controller's
++	 * current role; the later PARTNER_CHANGE sets it.
++	 */
++	if (UCSI_CONSTAT(con, CONNECTED) && !UCSI_CONSTAT(con, PARTNER_TYPE)) {
++		dev_dbg(ucsi->dev, "con%d: partner type unknown at init, keeping USB role\n",
++			con->num);
++	} else {
++		dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
++			con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
++		ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
++		dev_dbg(con->ucsi->dev, "oneli-ucsi role-result port=%u role=%d ret=%d\n",
++			con->num, u_role, ret);
++		if (ret) {
++			dev_err(ucsi->dev, "con:%d: failed to set usb role:%d\n",
++				con->num, u_role);
++			ret = 0;
++		}
+ 	}
+ 
+ 	if (con->partner && UCSI_CONSTAT(con, PWR_OPMODE) == UCSI_CONSTAT_PWR_OPMODE_PD) {
 -- 
 2.43.0
 
