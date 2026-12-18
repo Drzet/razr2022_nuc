@@ -1,0 +1,47 @@
+From 26c29754ee97be3a9e8fde1f203c364e1ff3411f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 21:02:25 +0000
+Subject: [PATCH] wifi: ath11k: nm_modem host-cap override module parameter
+ (oneli)
+
+ath11k tells WCN6855 firmware it runs on a non-Qualcomm host and must use
+the internal sleep clock (HOST_CSTATE_BIT | SLEEP_CLOCK_SELECT_INTERNAL_BIT),
+which upstream added for x86 hosts. oneli is a Qualcomm SoC with the PMIC
+sleep clock wired, running the phone firmware build. ath11k.nm_modem=<bits>
+lets the host-cap value be tested without a rebuild.
+---
+ drivers/net/wireless/ath/ath11k/qmi.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath11k/qmi.c b/drivers/net/wireless/ath/ath11k/qmi.c
+index 7dc07339b957..21ba152b9bd8 100644
+--- a/drivers/net/wireless/ath/ath11k/qmi.c
++++ b/drivers/net/wireless/ath/ath11k/qmi.c
+@@ -24,6 +24,11 @@
+ 
+ #define FW_BUILD_ID_MASK "QC_IMAGE_VERSION_STRING="
+ 
++static int ath11k_nm_modem_override = -1;
++module_param_named(nm_modem, ath11k_nm_modem_override, int, 0644);
++MODULE_PARM_DESC(nm_modem,
++		 "Override the host-cap nm_modem bits (-1 = driver default; 0 = Qualcomm SoC host, external sleep clock)");
++
+ bool ath11k_cold_boot_cal = 1;
+ EXPORT_SYMBOL(ath11k_cold_boot_cal);
+ module_param_named(cold_boot_cal, ath11k_cold_boot_cal, bool, 0644);
+@@ -1758,6 +1763,12 @@ int ath11k_qmi_host_cap_send(struct ath11k_base *ab)
+ 
+ 	req.nm_modem |= PLATFORM_CAP_PCIE_PME_D3COLD;
+ 
++	if (ath11k_nm_modem_override >= 0) {
++		req.nm_modem_valid = 1;
++		req.nm_modem = ath11k_nm_modem_override;
++	}
++	ath11k_dbg(ab, ATH11K_DBG_QMI, "host cap nm_modem 0x%x\n", req.nm_modem);
++
+ 	ath11k_dbg(ab, ATH11K_DBG_QMI, "host cap request\n");
+ 
+ 	ret = qmi_txn_init(&ab->qmi.handle, &txn,
+-- 
+2.43.0
+

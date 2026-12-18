@@ -19,7 +19,7 @@ for m in phy-qcom-qmp-pcie pci-pwrctrl-pwrseq mhi qrtr-mhi; do modprobe $m 2>/de
 [ -w "$D" ] && { echo 'module mhi +p' > $D; echo 'file drivers/bus/mhi/* +p' > $D; } 2>/dev/null
 lspci 2>/dev/null || ls /sys/bus/pci/devices
 # 0x1272 = WMI|MAC|BOOT|QMI|REG|PCI (needs CONFIG_ATH11K_DEBUG)
-modprobe ath11k debug_mask=${ATH11K_DBG:-0x1272} 2>/dev/null || modprobe ath11k
+modprobe ath11k debug_mask=${ATH11K_DBG:-0x1272} ${NM_MODEM:+nm_modem=$NM_MODEM} 2>/dev/null || modprobe ath11k ${NM_MODEM:+nm_modem=$NM_MODEM}
 modprobe ath11k_pci dyndbg=+p
 echo "waiting 40 s for firmware boot (+ cold boot calibration)..."
 sleep 40
