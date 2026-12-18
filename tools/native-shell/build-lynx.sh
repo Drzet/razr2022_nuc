@@ -169,6 +169,10 @@ if [ -n "$FWD" ]; then
   echo "dir /lib/firmware 0755 0 0" >> list
   for d in $(for x in $FWD; do echo ${x%%:*}; done | sort -u); do echo "dir /lib/firmware/$d 0755 0 0" >> list; done
   for x in $FWD; do d=${x%%:*}; f=${x#*:}; echo "file /lib/firmware/$d/$(basename $f) $f 0644 0 0" >> list; echo "firmware: $d/$(basename $f)"; done
+  # adreno_request_fw() latches the location of the first file it finds: SQE
+  # comes from modem_a without the qcom/ prefix ("legacy"), so the GMU file is
+  # then looked up without it too. Link it at the top level as well.
+  case "$FWD" in *gmu_gen70000.bin*) echo "slink /lib/firmware/gmu_gen70000.bin qcom/gmu_gen70000.bin 0777 0 0" >> list; echo "firmware: gmu_gen70000.bin -> qcom/";; esac
 fi
 [ -f gen_init_cpio.c ] || curl -fsSLo gen_init_cpio.c https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/usr/gen_init_cpio.c
 gcc -O2 -o gen_init_cpio gen_init_cpio.c; GEN=./gen_init_cpio
