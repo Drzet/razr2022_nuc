@@ -6,7 +6,12 @@
 # kernel.config plus the NCM gadget (adds u_ether.ko + usb_f_ncm.ko).
 # Output: ~/oneli/shell/oneli-shell.img
 set -euo pipefail
-KCOMMIT=c16cf8c8efab18142f931a9f703bf5281098691a
+# Kernel source commit (default: the shell base). For the integrated DP
+# candidate use KCOMMIT=ace8dc04c05158935aa8ee2071760acdface9289 with
+# ART = its producer artifact (kernel.config) and PATCHES="0001.. 0006.. 0007..".
+KCOMMIT=${KCOMMIT:-c16cf8c8efab18142f931a9f703bf5281098691a}
+# Extra config lines, e.g. EXTRA_CONFIG="CONFIG_DYNAMIC_DEBUG=y CONFIG_ATH11K_DEBUG=y"
+EXTRA_CONFIG=${EXTRA_CONFIG:-}
 # Optional kernel patches from patches/, space separated, e.g. PATCHES=0001-oneli-ufs.patch
 PATCHES=${PATCHES:-}
 ART=${ART:?set ART to the unzipped TLMM producer artifact directory (contains release/)}
@@ -20,27 +25,27 @@ export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
 sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make gcc lz4 bzip2 zstd kmod python3 curl git \
   bc bison flex libssl-dev libelf-dev cpio >/dev/null
 
-echo "== kernel artifact"
-[ -d "$ART/release" ] && ART="$ART/release"   # zip layout vs gh run download layout
-[ -f "$ART/Image" ] || { echo "no Image in $ART"; exit 1; }
-(cd "$ART" && sha256sum -c SHA256SUMS >/dev/null) || { echo "artifact SHA256SUMS FAILED"; exit 1; }
-echo "artifact SHA256SUMS OK"
-[ -f "$ART/kernel.config" ] || { echo "no kernel.config in $ART"; exit 1; }
-echo "producer release $(cat "$ART/kernel.release")"
+echo "== kernel artifact (only kernel.config is used)"
+CFG=$(find "$ART" -name kernel.config | head -1)
+[ -n "$CFG" ] || { echo "no kernel.config under $ART"; exit 1; }
+SUMS=$(find "$(dirname "$CFG")" -maxdepth 1 -name SHA256SUMS | head -1)
+if [ -n "$SUMS" ]; then (cd "$(dirname "$SUMS")" && sha256sum -c SHA256SUMS >/dev/null) || { echo "artifact SHA256SUMS FAILED"; exit 1; }; echo "artifact SHA256SUMS OK"; fi
+echo "base config $CFG ($(sha256sum "$CFG" | cut -c1-12)), producer release $(cat "$(dirname "$CFG")/kernel.release" 2>/dev/null || echo ?)"
 
-echo "== kernel c16cf8c8 + NCM"
+echo "== kernel ${KCOMMIT:0:12} + NCM"
 K=~/oneli/linux-ncm
 if [ ! -d $K/.git ]; then git init -q $K; git -C $K remote add origin https://github.com/Drzet/linux; fi
 git -C $K cat-file -e $KCOMMIT 2>/dev/null || git -C $K fetch -q --depth 1 origin $KCOMMIT
 git -C $K -c advice.detachedHead=false checkout -q -f $KCOMMIT
 git -C $K reset -q --hard $KCOMMIT
 for p in $PATCHES; do echo "applying $p"; git -C $K apply "$HERE/patches/$p"; done
-mkdir -p $K/out; cp "$ART/kernel.config" $K/out/.config
+mkdir -p $K/out; cp "$CFG" $K/out/.config
 printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\n' >> $K/out/.config
+for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
-for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m; do
+for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
   grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
-echo "config delta vs producer:"; diff <(grep '^CONFIG' "$ART/kernel.config" | sort) <(grep '^CONFIG' $K/out/.config | sort) || true
+echo "config delta vs producer:"; diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) || true
 make -s -C $K O=out -j$(nproc) Image modules
 cp $K/out/arch/arm64/boot/Image Image
 REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
@@ -145,6 +150,7 @@ file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
 file /bin/oneli-up $HERE/oneli-up 0755 0 0
 file /bin/dongle-test $HERE/dongle-test 0755 0 0
+file /bin/dp-up $HERE/dp-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
 cat bootmods.list >> list

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Load the integrated DP Alt Mode stack in provider -> consumer order (per the
+# dp-usb / dp-display handoffs), then report state. Needs the full module set
+# of the running kernel in /lib/modules (copy modules-<rel>.tar first) and
+# oneli-up done (UFS ro firmware, ADSP, pmic_glink). Loading msm takes the
+# panel from the bootloader: the splash console stops updating after that.
+L=/run/dp.log; : > $L
+m() { if modprobe "$1" 2>>$L; then echo "ok   $1" | tee -a $L; else echo "FAIL $1" | tee -a $L; fi; }
+for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
+         dispcc-sm8450 msm ucsi_glink pmic_glink_altmode; do m $x; done
+sleep 3
+echo "--- drm"; ls /sys/class/drm 2>/dev/null; for c in /sys/class/drm/card*-DP-*; do [ -e "$c" ] && echo "$c $(cat $c/status)"; done
+echo "--- typec"; for f in data_role power_role; do echo "$f $(cat /sys/class/typec/port0/$f 2>/dev/null)"; done; ls /sys/class/typec
+echo "--- deferred"; cat /sys/kernel/debug/devices_deferred 2>/dev/null
+echo "--- dmesg"; dmesg | grep -iE "msm|dpu|_dp|qmp|ps5169|sbu|altmode|ucsi|hpd|drm" | tail -25
