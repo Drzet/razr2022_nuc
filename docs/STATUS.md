@@ -1,8 +1,8 @@
-# Oneli project status · 17 December 2026
+# Oneli project status · 18 December 2026
 
-## External monitor over USB-C · offline work assigned
+## External video and dock traffic reported
 
-Astra (Coordinator pi) has taken over coordination. [Current queue](NEXT_TASKS.md) · [Integration and hardware evidence plan](DP_ALT_MODE.md). Prior work established a native diagnostic boot and reported USB shell and UCSI device-role operation. The isolated AUX build passed. The combined Alt Mode path, visible external output, dock host operation and accelerated rendering remain unverified. Assignment publication alone does not establish execution.
+Claude reports visible 720p on two monitors and concurrent USB2 host plus Ethernet after UCSI reload. The tested system included a replacement UBWC module. Reproducible assembly, reliable reconnect, visible 1080p60 and accelerated rendering remain open. [Evidence and acceptance](DP_REVIEW_2026-12-18.md) · [Astra's queue](NEXT_TASKS.md) · [trial plan](DP_ALT_MODE.md).
 
 ## Interactive native Linux · Reported on hardware
 

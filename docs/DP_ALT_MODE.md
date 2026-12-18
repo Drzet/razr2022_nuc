@@ -1,12 +1,16 @@
 # USB-C DisplayPort Alt Mode · integration and test plan
 
-## First hardware outcome
+## Current target · 18 December
+
+[First video and dock evidence](DP_REVIEW_2026-12-18.md) supersedes the starting assumptions below. Reproduce the corrected stack, then demonstrate visible 1080p60. Record initial modes before any detect request. Exercise dock → PC → dock repeatedly, including both orientations and a sink swap while docked. Track USB role and DP independently. Record teardown errors and restore ACM. Separate any UCSI reload or manual detect from unaided success. Treat 1440p60 as an additional advertised-mode test.
+
+## Original hardware target
 
 Show a recognisable CPU-rendered pattern on an external monitor through the Razr's USB-C port. Target advertised 1920 × 1080 at 60 Hz. Record any lower working advertised mode as partial progress. A working monitor takes priority over Ethernet or USB3. Test USB2 data coexistence and powered-dock Ethernet in the same campaign where possible. Record power role and battery trend independently. A sink indication alone does not establish sustained charging.
 
 [Recorded shell and hardware results](NATIVE_SHELL.md) · [active owners](NEXT_TASKS.md) · [recovery](RECOVERY.md)
 
-## Frozen starting point
+## Historical USB-only starting point
 
 - Drzet/linux [c16cf8c8](https://github.com/Drzet/linux/commit/c16cf8c8efab18142f931a9f703bf5281098691a), release `7.3.0-rc6-uartdiag-gc16cf8c8efab`, producer 17033697085. Preserve Assignment 19, consumer 17037911594 and the existing shell sources and evidence.
 - [Claude snapshot](https://github.com/Drzet/razr2022_nuc/tree/7b611f1c836796610625f79026b1e0a48d94bb02/tools/native-shell), [patch inventory](native-shell-patches.json) and [hardware note](https://github.com/Drzet/razr2022_nuc/blob/8f9d35aa4c9a4ae286710ad817bb86384b2326c7/docs/notes/claude-2026-12-16-h.md). Reuse only relevant parts of 0001–0004 and their actual prerequisites. UCSI device/sink and partner detection were reported. Patch 0004 wires USB2 only. It does not establish Alt Mode, monitor detection, host mode or VBUS supply. The later init respawn change needs verification. Do not enable the full startup script or passwordless SSH by default. Preserve read-only firmware handling if needed.
