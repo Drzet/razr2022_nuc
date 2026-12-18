@@ -32,7 +32,7 @@ grep -q "^/dev/sde" /proc/mounts && { echo "something on sde is mounted"; exit 1
 need 28 xbl_sc_logs 41024 41151; need 29 pad4 41152 41215; need 30 super 41216 2924799
 need 31 userdata $UD_START $UD_END_OLD
 if [ "$V" = C ]; then info 32 | grep -q "does not exist" || { echo "entry 32 exists"; exit 1; }
-  sgdisk -p $DEV | grep -i "holds up to"
+  sgdisk -p $DEV | grep -iE "holds up to|First usable|last usable"
 else need 32 ramdump 61822971 61855738; fi
 U=$(info 31); UT=$(field "$U" 'Partition GUID code'); UG=$(field "$U" 'Partition unique GUID')
 UA=$(field "$U" 'Attribute flags'); echo "userdata type $UT guid $UG attrs $UA"
@@ -46,12 +46,14 @@ A) OPS="-d 29 --transpose=29:30 --transpose=30:31 \
      -n 31:$LX_START:$LX_END -t 31:8300 -c 31:linux" ;;
 B) OPS="-d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UT -u 31:$UG -c 31:userdata $(attrs 31) \
      -d 32 -n 32:$LX_START:$LX_END -t 32:8300 -c 32:linux" ;;
-C) OPS="-d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UT -u 31:$UG -c 31:userdata $(attrs 31) \
+C) # stock gpt.bin: 31 entries. The table the phone had before (with ramdump)
+   # held 32 - still one 4K sector (32 x 128 B), so the first usable LBA stays.
+   OPS="--resize-table=32 -d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UT -u 31:$UG -c 31:userdata $(attrs 31) \
      -n 32:$LX_START:$LX_END -t 32:8300 -c 32:linux" ;;
 *) echo "VARIANT=0|A|B|C"; exit 1 ;;
 esac
 echo "== variant $V $( [ -n "$P" ] && echo DRY RUN || echo WRITING )"
-sgdisk $P -a 1 $OPS -p $DEV | grep -E "^ +(27|28|29|30|31|32) |operation|Could not|rror"
+sgdisk $P -a 1 $OPS -p $DEV | grep -iE "^ +(27|28|29|30|31|32) |operation|Could not|rror|holds up to|usable"
 if [ -z "$P" ]; then
   sgdisk -v $DEV | tail -2
   # keep a copy of what we wrote, for comparison if the bootloader rejects it
