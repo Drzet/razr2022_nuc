@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Passive readiness check for the already provisioned environment.
+# Does not mount, load modules, access block devices or change network state.
+set -eu
+BIN=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+root=
+if [ "${1:-}" = --fixture ]; then
+    [ "$#" -eq 2 ] || exit 2
+    root=$2; shift 2
+    [ -d "$root/proc" ] && [ -d "$root/sys" ] || exit 2
+fi
+[ "$#" -eq 0 ] || exit 2
+release=7.3.0-rc6-dpdiag-g6ae444199945
+if [ -n "$root" ]; then actual=$(cat "$root/release"); else actual=$(uname -r); fi
+printf 'release=%s expected=%s\n' "$actual" "$release"
+[ "$actual" = "$release" ] || { echo RELEASE_MISMATCH; exit 3; }
+moddir="$root/lib/modules/$release"
+if [ ! -d "$moddir" ]; then echo MODULE_TREE_ABSENT; exit 4; fi
+if ! (cd "$moddir" && sha256sum -c "$BIN/../checks/modules.sha256"); then
+    echo MODULE_TREE_INVALID; exit 4
+fi
+echo MODULE_CLOSURE_BYTES_OK
+# A running ADSP is evidence of runtime state, not proof of the firmware source
+# or filesystem mount history. Report unknown/absent rather than assuming it.
+found=0
+for p in "$root"/sys/class/remoteproc/remoteproc*; do
+    [ -r "$p/firmware" ] && [ -r "$p/state" ] || continue
+    f=$(cat "$p/firmware")
+    case "$f" in adsp.mdt|*/adsp.mdt)
+        found=1
+        s=$(cat "$p/state")
+        printf 'ADSP state=%s firmware=%s\n' "$s" "${f##*/}"
+        if [ "$s" = running ]; then echo ADSP_RUNNING_SOURCE_UNVERIFIED; else echo ADSP_NOT_RUNNING; exit 5; fi
+        ;;
+    esac
+done
+[ "$found" -eq 1 ] || { echo ADSP_STATE_UNAVAILABLE; exit 5; }
+echo 'MODULE_AND_ADSP_STATUS_OK; storage source and prior mount history not verified'
