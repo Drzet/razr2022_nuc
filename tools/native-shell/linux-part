@@ -1,0 +1,37 @@
+#!/bin/bash
+# Shrink oneli userdata (sde31) and add an ext4 "linux" partition after it.
+# Run INSIDE the RAM Debian (needs sgdisk):  deb-enter -c "bash /tmp/linux-part"
+# Dry run by default (sgdisk --pretend). WRITE=1 to write the GPT.
+# Restore: RAM-boot, write back ~/oneli/backup/sde-gpt-{head,tail}.bin, fastboot -w.
+set -euo pipefail
+DEV=/dev/sde
+# 4K logical sectors (sgdisk units). Values read from this phone on 18 Dec 2026.
+UD_START=2924800; UD_END_OLD=61822970
+UD_END_NEW=45045759            # userdata -> 160.7 GiB
+LX_N=33; LX_START=45045760; LX_END=61822970   # linux -> ~64 GiB, 1 MiB aligned
+UD_TYPE=1B81E7E6-F50D-419B-A739-2AEEF8DA3335
+UD_GUID=C6F9B057-95BF-8DCB-2948-1413654F787E
+
+[ "$(cat /sys/block/sde/queue/logical_block_size)" = 4096 ] || { echo "sector size changed"; exit 1; }
+i=$(sgdisk -i 31 $DEV)
+echo "$i" | grep -q "Partition name: 'userdata'" || { echo "sde31 is not userdata"; exit 1; }
+echo "$i" | grep -q "First sector: $UD_START " || { echo "userdata start changed"; exit 1; }
+echo "$i" | grep -q "Last sector: $UD_END_OLD " || { echo "userdata end changed (already resized?)"; exit 1; }
+echo "$i" | grep -qi "unique GUID: $UD_GUID" || { echo "userdata GUID changed"; exit 1; }
+sgdisk -i $LX_N $DEV | grep -q "does not exist" || { echo "partition $LX_N already exists"; exit 1; }
+grep -q "^/dev/sde" /proc/mounts && { echo "something on sde is mounted"; exit 1; }
+
+P=--pretend; [ "${WRITE:-0}" = 1 ] && P=
+echo "== $( [ -n "$P" ] && echo DRY RUN || echo WRITING )"
+sgdisk $P -a 1 \
+  -d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UD_TYPE -u 31:$UD_GUID -c 31:userdata \
+  -A 31:set:3 -A 31:set:4 \
+  -n $LX_N:$LX_START:$LX_END -t $LX_N:8300 -c $LX_N:linux \
+  -p $DEV | tail -5
+sgdisk $P -a 1 -d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UD_TYPE -u 31:$UD_GUID -c 31:userdata \
+  -A 31:set:3 -A 31:set:4 -n $LX_N:$LX_START:$LX_END -t $LX_N:8300 -c $LX_N:linux -i 31 $DEV | grep -E "unique|First|Last|Attribute|name"
+if [ -z "$P" ]; then
+  sgdisk -v $DEV | tail -2
+  echo "now: mkfs.ext4 -L oneli-linux /dev/sde$LX_N (after the kernel sees it; reboot if not)"
+  ls /sys/class/block/ | grep -x "sde$LX_N" || echo "kernel has not re-read the table yet: reboot (fastboot boot) before mkfs"
+fi
