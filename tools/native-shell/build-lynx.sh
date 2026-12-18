@@ -155,6 +155,7 @@ file /bin/dp-watch $HERE/dp-watch 0755 0 0
 file /bin/dp-role-watch $HERE/dp-role-watch 0755 0 0
 file /bin/deb-enter $HERE/deb-enter 0755 0 0
 file /bin/bt-up $HERE/bt-up 0755 0 0
+file /bin/sway-up $HERE/sway-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
 cat bootmods.list >> list
