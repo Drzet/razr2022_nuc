@@ -1,0 +1,96 @@
+name: Oneli dock role recovery instrumentation
+on:
+  push:
+    branches: [razr/oneli-dp-usb]
+    paths: ['.github/workflows/dp-usb-recovery.yml', 'tests/usb/recovery/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dp-usb-recovery-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  KERNEL_SHA: 33bd48798495ec85a4faee56b05174b6232e9524
+  BASE_SHA: ace8dc04c05158935aa8ee2071760acdface9289
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+  LC_ALL: C
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          fetch-depth: 4
+          path: kernel
+          persist-credentials: false
+      - name: Verify source and exercise production functions with mocked transport
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          git -C kernel diff --check "$BASE_SHA" HEAD
+          git -C kernel diff --name-only "$BASE_SHA" HEAD | sort | tee evidence/changed-files.txt
+          printf '%s\n' drivers/usb/dwc3/core.c drivers/usb/dwc3/drd.c drivers/usb/typec/ucsi/ucsi.c drivers/usb/typec/ucsi/ucsi_glink.c | diff - evidence/changed-files.txt
+          cc --version > evidence/compiler.txt
+          python3 -m py_compile tests/usb/recovery/test_recovery.py
+          python3 tests/usb/recovery/test_recovery.py kernel | tee evidence/host.log
+          grep -F 'PASS debug enabled/disabled outcomes match (12 cases, UBSAN)' evidence/host.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: usb-recovery-host
+          path: evidence/
+  arm64:
+    needs: host
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+          persist-credentials: false
+      - name: Build four affected ARM64 objects using Boot's pinned reference configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          mkdir -p work build evidence
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17033697085/zip > work/reference.zip
+          unset GH_TOKEN
+          echo '1a5213640604018e86a851ca18a2ce5a4657320124105ace8e1e6accf9c9ad86  work/reference.zip' | sha256sum -c -
+          unzip -p work/reference.zip kernel.config > work/reference.config
+          echo 'f53a66c9e099f74f0286ad875a15fc0863803fe75d0f6a4a3c3a8c5986098710  work/reference.config' | sha256sum -c -
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev
+          aarch64-linux-gnu-gcc --version > evidence/compiler.txt
+          dpkg-query -W gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu > evidence/packages.txt
+          fragment=kernel/arch/arm64/configs/razr-oneli-dp.config
+          kernel/scripts/kconfig/merge_config.sh -m -O "$PWD/build" work/reference.config "$fragment" | tee evidence/config-merge.log
+          make -C kernel O="$PWD/build" olddefconfig
+          for line in CONFIG_TYPEC_UCSI=m CONFIG_UCSI_PMIC_GLINK=m CONFIG_USB_DWC3_DUAL_ROLE=y CONFIG_USB_ROLE_SWITCH=y CONFIG_DYNAMIC_DEBUG=y; do grep -Fx "$line" build/.config; done
+          cp build/.config evidence/resolved.config
+          make -C kernel O="$PWD/build" -j4 drivers/usb/typec/ucsi/ucsi.o drivers/usb/typec/ucsi/ucsi_glink.o drivers/usb/dwc3/core.o drivers/usb/dwc3/drd.o 2>&1 | tee evidence/compile.log
+          cmp build/.config evidence/resolved.config
+          cp build/drivers/usb/typec/ucsi/{ucsi,ucsi_glink}.o build/drivers/usb/dwc3/{core,drd}.o evidence/
+          for obj in evidence/*.o; do aarch64-linux-gnu-readelf -h "$obj" | grep -F AArch64; done
+          printf 'project=%s\nkernel=%s\nbase=%s\n' "$GITHUB_SHA" "$KERNEL_SHA" "$BASE_SHA" > evidence/source-identity.txt
+          (cd evidence; sha256sum *.o resolved.config > SHA256SUMS; sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: usb-recovery-arm64
+          path: evidence/
