@@ -14,6 +14,12 @@ DEV=/dev/$(basename $(dirname $P))
 mkdir -p /mnt/fw
 grep -q " /mnt/fw " /proc/mounts || mount -t ext4 -o ro,noload $DEV /mnt/fw || { log "mount $DEV failed"; exit 1; }
 echo -n /mnt/fw/image > /sys/module/firmware_class/parameters/path
+# Persistent Debian: the "linux" partition (sde29 since 18 Dec, ext4) at /debian.
+L=$(grep -l '^PARTNAME=linux$' /sys/class/block/sd*/uevent 2>/dev/null | head -1)
+if [ -n "$L" ] && ! grep -q " /debian " /proc/mounts; then
+  mkdir -p /debian
+  mount -t ext4 -o noatime /dev/$(basename $(dirname $L)) /debian && log "debian on $(basename $(dirname $L))" || log "linux partition mount failed"
+fi
 modprobe qrtr; modprobe qrtr-smd; modprobe qcom_pd_mapper
 modprobe qcom_q6v5_pas
 modprobe pmic_glink; modprobe qcom_battmgr
