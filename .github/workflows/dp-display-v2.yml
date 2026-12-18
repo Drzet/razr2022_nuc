@@ -1,0 +1,61 @@
+name: Oneli DP sink refresh and teardown validation
+on:
+  push:
+    branches: [razr/oneli-dp-display]
+    paths:
+      - '.github/workflows/dp-display-v2.yml'
+      - 'tests/dp/display-v2/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  KERNEL_SHA: f6268c094ea4ef1d798b88e74f395e6c18516d3e
+jobs:
+  qualify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+      - run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          root="$PWD"
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          git -C kernel rev-parse HEAD > evidence/kernel-sha.txt
+          python3 tests/dp/display-v2/test_driver.py kernel | tee evidence/host-tests.log
+          sudo apt-get update -qq
+          sudo apt-get install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev dwarves
+          aarch64-linux-gnu-gcc --version > evidence/compiler.txt
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          cd kernel
+          make defconfig
+          scripts/config -e TYPEC -e USB_DWC3_DUAL_ROLE -e USB_ROLE_SWITCH -m TYPEC_MUX_PS5169 -m TYPEC_MUX_GPIO_SBU -m QCOM_PMIC_GLINK -m QCOM_PD_MAPPER -m QCOM_Q6V5_PAS
+          scripts/kconfig/merge_config.sh -m .config arch/arm64/configs/razr-oneli-usb2diag.config "$root/docs/display/dp/oneli-dp-display.config"
+          make olddefconfig
+          cp .config "$root/evidence/config"
+          grep -Fx CONFIG_DRM_MSM_DP=y .config
+          grep -Fx CONFIG_DRM_MSM_DPU=y .config
+          grep -Fx CONFIG_DYNAMIC_DEBUG=y .config
+          objects=(
+            drivers/gpu/drm/msm/dp/dp_panel.o
+            drivers/gpu/drm/msm/dp/dp_display.o
+            drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.o
+            drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_vid.o
+            drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.o
+          )
+          make -j4 "${objects[@]}" 2>&1 | tee "$root/evidence/objects.log"
+          for obj in "${objects[@]}"; do
+            aarch64-linux-gnu-readelf -h "$obj" | grep -F AArch64
+            cp "$obj" "$root/evidence/"
+          done
+          (cd "$root/evidence" && sha256sum *.o config kernel-sha.txt host-tests.log > sha256sums.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: dp-display-v2-arm64
+          path: evidence/
