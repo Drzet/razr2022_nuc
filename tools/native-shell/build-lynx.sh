@@ -11,6 +11,7 @@ set -euo pipefail
 # ART = its producer artifact (kernel.config) and PATCHES="0001.. 0006.. 0007..".
 KCOMMIT=${KCOMMIT:-c16cf8c8efab18142f931a9f703bf5281098691a}
 # DEBIAN_TAR=~/oneli/deb-gpu.tar puts the RAM Debian into the ramdisk (/debian).
+# NOT BOOTING on oneli (18 Dec): 265 MB lz4 image resets to the bootloader.
 # RD_COMP=lz4|zstd ramdisk compression (default lz4; zstd hangs at the M logo on oneli).
 # Extra config lines, e.g. EXTRA_CONFIG="CONFIG_DYNAMIC_DEBUG=y CONFIG_ATH11K_DEBUG=y"
 EXTRA_CONFIG=${EXTRA_CONFIG:-}
