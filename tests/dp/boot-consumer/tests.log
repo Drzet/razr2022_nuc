@@ -1,0 +1,11 @@
+test_corruption (__main__.TestBoundaries.test_corruption) ... ok
+test_duplicates (__main__.TestBoundaries.test_duplicates) ... ok
+test_identity (__main__.TestBoundaries.test_identity) ... ok
+test_paths (__main__.TestBoundaries.test_paths) ... ok
+test_zip_special_type (__main__.TestBoundaries.test_zip_special_type) ... ok
+test_zip_traversal (__main__.TestBoundaries.test_zip_traversal) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.002s
+
+OK
