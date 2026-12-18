@@ -1,0 +1,119 @@
+{
+  "schema": "oneli-dock-diagnostic-overlay-v2",
+  "release": "7.3.0-rc6-dpdiag-g6ae444199945",
+  "kernel": "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1",
+  "producer_artifact": 17211909316,
+  "producer_zip_sha256": "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc",
+  "module_closure_count": 50,
+  "toolkit_artifact": 17092742436,
+  "consumer_scope": "diagnostic supplement only",
+  "entries": [
+    {
+      "path": "opt",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "type": "directory"
+    },
+    {
+      "path": "opt/oneli-dp",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "type": "directory"
+    },
+    {
+      "path": "opt/oneli-dp/bin",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "type": "directory"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-capture",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 3659,
+      "sha256": "61f027cfa45d3983c51e23ed2ff40c08168f152319cfcb9c66cf2a0a345653c0"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-edid",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 703608,
+      "sha256": "9cc82a20e44d8a9bb5f14529382946cba34321855cffbba4605798637a6a367b"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-pattern",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 938832,
+      "sha256": "dae417308b1e1471233f53bf34e08372c9a3c9e681f7fd7946fbb408c534e633"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-ready",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 1645,
+      "sha256": "48b24a9073b52cd350f79add94f5531a058dc452d024848c06aa87dbceeb0fcf"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-report",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 93,
+      "sha256": "19a09cbbf7f1fa1c87cf4ffe55f359226fbc1cadfa399aad6d718c84f346bc70"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-role-watch",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 4179,
+      "sha256": "00e4f7dbdf941822760bf598cc4b89c8856e519e6279b14bd75c95dc7ffbd5cd"
+    },
+    {
+      "path": "opt/oneli-dp/bin/dp-snapshot",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "bytes": 2876,
+      "sha256": "1defc3661be6f781a9122c29b861d8831eb9972d92ec5ba822b4b041818d5975"
+    },
+    {
+      "path": "opt/oneli-dp/checks",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "type": "directory"
+    },
+    {
+      "path": "opt/oneli-dp/checks/modules.sha256",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0644",
+      "bytes": 5400,
+      "sha256": "f94c5db62a22089779059f122c24bd23ec453f317e31a6731919c77ef60d0f65"
+    },
+    {
+      "path": "opt/oneli-dp/licenses",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0755",
+      "type": "directory"
+    },
+    {
+      "path": "opt/oneli-dp/licenses/GPL-2",
+      "uid": 0,
+      "gid": 0,
+      "mode": "0644",
+      "bytes": 18092,
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+    }
+  ]
+}
