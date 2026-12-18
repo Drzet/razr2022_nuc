@@ -1,5 +1,5 @@
 #!/bin/bash
-# Shrink oneli userdata (sde31) to 24.7 GiB and add a 200 GiB an ext4 "linux" partition after it.
+# Shrink oneli userdata (sde31) to 24.7 GiB and add a 200 GiB ext4 "linux" partition after it.
 # Run INSIDE the RAM Debian (needs sgdisk):  deb-enter -c "bash /tmp/linux-part"
 # Dry run by default (sgdisk --pretend). WRITE=1 to write the GPT.
 # Restore: RAM-boot, write back ~/oneli/backup/sde-gpt-{head,tail}.bin, fastboot -w.
