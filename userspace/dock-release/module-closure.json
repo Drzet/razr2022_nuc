@@ -1,0 +1,530 @@
+{
+  "schema": "oneli-dock-dependency-evidence-v1",
+  "release": "7.3.0-rc6-dpdiag-g6ae444199945",
+  "kernel": "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1",
+  "producer_artifact": 17211909316,
+  "producer_zip_sha256": "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc",
+  "modules_archive_sha256": "bce36c9ca3db9578b17e69aefb77510255eedc5b5f71ad048485e4e7b2bf2c5b",
+  "modules_dep_sha256": "aaed2650ec879b105a1eb130d663ee41b34e18bab12759b9ebce0801c826d2e4",
+  "config_sha256": "ac906b42d3b352e0c9ede35ed243fa94915531a9f6528cba0cbbb91b6e0c43ea",
+  "groups": {
+    "storage_prerequisites": [
+      "kernel/drivers/phy/qualcomm/phy-qcom-qmp-ufs.ko",
+      "kernel/drivers/soc/qcom/qcom_ice.ko",
+      "kernel/drivers/ufs/host/ufs-qcom.ko"
+    ],
+    "pas_and_transport": [
+      "kernel/net/qrtr/qrtr.ko",
+      "kernel/net/qrtr/qrtr-smd.ko",
+      "kernel/drivers/soc/qcom/qmi_helpers.ko",
+      "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+      "kernel/drivers/soc/qcom/qcom_pd_mapper.ko",
+      "kernel/drivers/remoteproc/qcom_pil_info.ko",
+      "kernel/drivers/remoteproc/qcom_sysmon.ko",
+      "kernel/drivers/remoteproc/qcom_q6v5.ko",
+      "kernel/drivers/rpmsg/qcom_glink_smem.ko",
+      "kernel/drivers/remoteproc/qcom_common.ko",
+      "kernel/drivers/soc/qcom/mdt_loader.ko",
+      "kernel/drivers/remoteproc/qcom_q6v5_pas.ko",
+      "kernel/drivers/soc/qcom/pdr_interface.ko",
+      "kernel/drivers/soc/qcom/pmic_glink.ko"
+    ],
+    "display": [
+      "kernel/drivers/gpu/drm/drm_kms_helper.ko",
+      "kernel/drivers/gpu/drm/bridge/aux-bridge.ko",
+      "kernel/drivers/phy/qualcomm/phy-qcom-qmp-combo.ko",
+      "kernel/drivers/clk/qcom/dispcc-sm8450.ko",
+      "kernel/drivers/usb/typec/mux/ps5169.ko",
+      "kernel/drivers/usb/typec/mux/gpio-sbu-mux.ko",
+      "kernel/drivers/gpu/drm/bridge/aux-hpd-bridge.ko",
+      "kernel/drivers/soc/qcom/qmi_helpers.ko",
+      "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+      "kernel/drivers/soc/qcom/pdr_interface.ko",
+      "kernel/drivers/soc/qcom/pmic_glink.ko",
+      "kernel/drivers/soc/qcom/pmic_glink_altmode.ko",
+      "kernel/drivers/usb/typec/ucsi/typec_ucsi.ko",
+      "kernel/drivers/usb/typec/ucsi/ucsi_glink.ko",
+      "kernel/drivers/soc/qcom/ubwc_config.ko",
+      "kernel/drivers/soc/qcom/mdt_loader.ko",
+      "kernel/drivers/soc/qcom/llcc-qcom.ko",
+      "kernel/drivers/soc/qcom/ocmem.ko",
+      "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko",
+      "kernel/drivers/gpu/drm/drm_exec.ko",
+      "kernel/drivers/gpu/drm/drm_gpuvm.ko",
+      "kernel/drivers/media/cec/core/cec.ko",
+      "kernel/drivers/video/backlight/backlight.ko",
+      "kernel/drivers/gpu/drm/display/drm_display_helper.ko",
+      "kernel/drivers/gpu/drm/display/drm_dp_aux_bus.ko",
+      "kernel/drivers/gpu/drm/clients/drm_client_lib.ko",
+      "kernel/drivers/gpu/drm/msm/msm.ko"
+    ],
+    "dock_network_drivers": [
+      "kernel/drivers/net/mii.ko",
+      "kernel/drivers/net/usb/r8152.ko",
+      "kernel/drivers/net/usb/usbnet.ko",
+      "kernel/drivers/net/usb/cdc_ether.ko",
+      "kernel/drivers/net/usb/cdc_ncm.ko",
+      "kernel/drivers/net/usb/ax88179_178a.ko"
+    ],
+    "existing_acm_and_ncm_reference": [
+      "kernel/drivers/usb/gadget/libcomposite.ko",
+      "kernel/drivers/usb/gadget/function/u_serial.ko",
+      "kernel/drivers/usb/gadget/function/usb_f_acm.ko",
+      "kernel/drivers/usb/gadget/function/u_ether.ko",
+      "kernel/drivers/usb/gadget/function/usb_f_ncm.ko"
+    ]
+  },
+  "modules": [
+    {
+      "path": "kernel/drivers/phy/qualcomm/phy-qcom-qmp-ufs.ko",
+      "bytes": 104752,
+      "sha256": "eb2076d220626b414014f8ba0ff601a5581b1013a61d3a2c823946b1e4106e18",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/qcom_ice.ko",
+      "bytes": 26544,
+      "sha256": "e0056dc7e7683bb78ef743f788a4b6f20a86f69428a52d318374bfd594deaf94",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/ufs/host/ufs-qcom.ko",
+      "bytes": 69088,
+      "sha256": "450c45d86dc7d2c06f7dc6d2417b868091af39d4d9f20b056494848542e1dfdf",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/qcom_ice.ko"
+      ]
+    },
+    {
+      "path": "kernel/net/qrtr/qrtr.ko",
+      "bytes": 44216,
+      "sha256": "19e7d7fc0c5050659177430e4fd38cab3847be3813b6134bcc979a0d9ec7eb1d",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/net/qrtr/qrtr-smd.ko",
+      "bytes": 8208,
+      "sha256": "727fb0163f46b77c0a573814285710613b055c5a749cb0e532bb2adaa3e5e7bf",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/net/qrtr/qrtr.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/qmi_helpers.ko",
+      "bytes": 26600,
+      "sha256": "ea7a542c7930ea4f0d584f42731679d5a38e1cdf299f1a1640cc3de6c08ceb38",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+      "bytes": 10096,
+      "sha256": "ed65e78046e01e63e880aab4c4318a809b9845b64abcad51103160ae66d7cae5",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/qcom_pd_mapper.ko",
+      "bytes": 33016,
+      "sha256": "ac152d0dbf5824cc20dcb5486840f6d3d2853f5f40a76eb181e99fe2ef70e8ab",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/remoteproc/qcom_pil_info.ko",
+      "bytes": 7544,
+      "sha256": "8576a6760d32c78122f6d1dd3e224299a9f9761e9a5ed383c8022649562713ba",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/remoteproc/qcom_sysmon.ko",
+      "bytes": 23000,
+      "sha256": "93679a9e9ab20187939ae24bdc73f841f30da4c69c0a27987dd8f5fb81ad21e2",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/remoteproc/qcom_q6v5.ko",
+      "bytes": 13672,
+      "sha256": "b288899dbdfd100f39e70936aae89194958675543c95d4b21e90349bc68a6803",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/remoteproc/qcom_sysmon.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/rpmsg/qcom_glink_smem.ko",
+      "bytes": 10992,
+      "sha256": "e79891ae62b2a5b50562995cc6bca9a8f1a963c4d20dedb6ad6f09be6b9583b2",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/remoteproc/qcom_common.ko",
+      "bytes": 17624,
+      "sha256": "631ba84441d03e5518f6628769b9b7d03d3702e8ab3ff17c3c704e8897116d60",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/rpmsg/qcom_glink_smem.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/mdt_loader.ko",
+      "bytes": 11184,
+      "sha256": "82019a249cb52cf3baa7ef2121a020bd479847e7207288c113a19c7b96f70d55",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/remoteproc/qcom_q6v5_pas.ko",
+      "bytes": 77384,
+      "sha256": "bf3c02b10286782d0c8c07e5ce4aba79cd89518061cfb4d5081892548db93039",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/remoteproc/qcom_pil_info.ko",
+        "kernel/drivers/remoteproc/qcom_q6v5.ko",
+        "kernel/drivers/remoteproc/qcom_sysmon.ko",
+        "kernel/drivers/remoteproc/qcom_common.ko",
+        "kernel/drivers/rpmsg/qcom_glink_smem.ko",
+        "kernel/drivers/soc/qcom/mdt_loader.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/pdr_interface.ko",
+      "bytes": 18912,
+      "sha256": "a32ef7e847a799e3ff0f26055af81a09ca0bbd5c6646a2ee870f389b4e268daf",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/pmic_glink.ko",
+      "bytes": 16008,
+      "sha256": "03917c85fbca06a092e3af32ed2913d413ce682a41c7e01c057f66d6dc81838d",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/pdr_interface.ko",
+        "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/drm_kms_helper.ko",
+      "bytes": 270128,
+      "sha256": "6ae07bddec78c598f92a1b854fc04e1b5da967383e71d1777b5c1b7cb7494328",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/bridge/aux-bridge.ko",
+      "bytes": 10320,
+      "sha256": "db60e7c4ecae89d88ef1acde2724388675482a60993c862a4be6ab6ba44ea36f",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/phy/qualcomm/phy-qcom-qmp-combo.ko",
+      "bytes": 198936,
+      "sha256": "9987521ea54da3d492f759afe9ead73ba9ea23e24ced7e7d40c0da0e1e1baec4",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/bridge/aux-bridge.ko",
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/clk/qcom/dispcc-sm8450.ko",
+      "bytes": 54216,
+      "sha256": "fbc5b9267c7c6becdaabf525a34a7161be9f98f00bfe58c8bf0416b34f09e263",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/usb/typec/mux/ps5169.ko",
+      "bytes": 21216,
+      "sha256": "1d56231ec67f02655ca57aa863a4d6f846ecee4cc305af5bac6aafc5dd15e0e4",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/bridge/aux-bridge.ko",
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/usb/typec/mux/gpio-sbu-mux.ko",
+      "bytes": 11176,
+      "sha256": "794d4d20c9aeeb309fbcd30aea8192a236bacb9f94ac13c94f7536fdd0714f32",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/bridge/aux-hpd-bridge.ko",
+      "bytes": 12200,
+      "sha256": "5708928c8743385b9a0f8944232773b27927f961afd9da933278dbcd472b857d",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/pmic_glink_altmode.ko",
+      "bytes": 19488,
+      "sha256": "d94a0c96270da82c8111a97a39e5fdc027c7e237c66100cd5cd60e23dfaf6780",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/bridge/aux-hpd-bridge.ko",
+        "kernel/drivers/soc/qcom/pmic_glink.ko",
+        "kernel/drivers/soc/qcom/pdr_interface.ko",
+        "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko",
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/usb/typec/ucsi/typec_ucsi.ko",
+      "bytes": 69136,
+      "sha256": "2b99ebe8101fa0100ffdc9c0827905d5d2eeead1dea49b215d0b79e7a32b315a",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/usb/typec/ucsi/ucsi_glink.ko",
+      "bytes": 25400,
+      "sha256": "7a34f347e930c023d40065f1eab8284f68b78c8ec401caa84441548e9ed59df7",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/usb/typec/ucsi/typec_ucsi.ko",
+        "kernel/drivers/soc/qcom/pmic_glink.ko",
+        "kernel/drivers/soc/qcom/pdr_interface.ko",
+        "kernel/drivers/soc/qcom/qcom_pdr_msg.ko",
+        "kernel/drivers/soc/qcom/qmi_helpers.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/ubwc_config.ko",
+      "bytes": 21136,
+      "sha256": "07f1e2a731705ffed26cd46c61b70bd3c61b13c1beb21fb7e8798cc6112e4c53",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/llcc-qcom.ko",
+      "bytes": 64696,
+      "sha256": "b73d3a67bf020a132df45c74475458f99fb7c53904d1e2ac48f8f5f073bef350",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/soc/qcom/ocmem.ko",
+      "bytes": 19056,
+      "sha256": "6ac0b9e0a7450e94667d59c9941fb6fd80525992b7ac2f1d0ff18bf8fc0a96ed",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko",
+      "bytes": 59424,
+      "sha256": "79bb35882997ada4154f6b0fed6678da233a761206565cde438aaa812d27f4c9",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/drm_exec.ko",
+      "bytes": 10888,
+      "sha256": "204afa500d625164755c803cf3754794c9555242d6f944210ee0efbf01236994",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/drm_gpuvm.ko",
+      "bytes": 50680,
+      "sha256": "15d0027366b44658540830eee76c2f3de5bac495d5c83ec4b967990fdbb6bc3c",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/drm_exec.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/media/cec/core/cec.ko",
+      "bytes": 79896,
+      "sha256": "9f62dc35167a14638f0de4c6f42089546885ff4fc1204151e80f644345c4dfc9",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/video/backlight/backlight.ko",
+      "bytes": 26200,
+      "sha256": "ace3da4bffcb01fcd0593e64643bdef5698fbe5d4ad959596af143edcf8082c7",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/display/drm_display_helper.ko",
+      "bytes": 297072,
+      "sha256": "8f3dbaf8c7e2d243948bd697887d69ac31e667a117046a049de14d37c0db0e6b",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/media/cec/core/cec.ko",
+        "kernel/drivers/video/backlight/backlight.ko",
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/display/drm_dp_aux_bus.ko",
+      "bytes": 13792,
+      "sha256": "213f8eebbba1d8c4d92df16f48decb70dc6da1bf014032855a97ec3718f9988f",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/clients/drm_client_lib.ko",
+      "bytes": 11416,
+      "sha256": "95f3e7be7c237f62130fb1f9151d8e9912a03cbe46afe357eeebe3416eec65d9",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/gpu/drm/msm/msm.ko",
+      "bytes": 1376632,
+      "sha256": "ad86e99df4386c59b0c4da2f95eafde8b2adf42d387c0105af4f4cae4d74718f",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/soc/qcom/ubwc_config.ko",
+        "kernel/drivers/soc/qcom/mdt_loader.ko",
+        "kernel/drivers/soc/qcom/llcc-qcom.ko",
+        "kernel/drivers/soc/qcom/ocmem.ko",
+        "kernel/drivers/gpu/drm/scheduler/gpu-sched.ko",
+        "kernel/drivers/gpu/drm/drm_gpuvm.ko",
+        "kernel/drivers/gpu/drm/drm_exec.ko",
+        "kernel/drivers/gpu/drm/display/drm_display_helper.ko",
+        "kernel/drivers/media/cec/core/cec.ko",
+        "kernel/drivers/gpu/drm/display/drm_dp_aux_bus.ko",
+        "kernel/drivers/gpu/drm/clients/drm_client_lib.ko",
+        "kernel/drivers/video/backlight/backlight.ko",
+        "kernel/drivers/gpu/drm/drm_kms_helper.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/net/mii.ko",
+      "bytes": 12816,
+      "sha256": "baa1eb202f4bed8c5db96788a4a837c0d22def2166b95cbec7b0577161f86c10",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/net/usb/r8152.ko",
+      "bytes": 167792,
+      "sha256": "2a16268cdf9c3690ee42fbbe8e183720e9a326bca897ae6c2a79a4cd0910ddb5",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/net/mii.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/net/usb/usbnet.ko",
+      "bytes": 81304,
+      "sha256": "2f1bdd7bc461b0ef9b3ef0f79bd3e058a91ee01cb5cdca886d96ff26a6c92336",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/net/mii.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/net/usb/cdc_ether.ko",
+      "bytes": 29664,
+      "sha256": "1de29bfbf81effeaedf26bf6fe405ccf09f67cf4d9ec0acd5dfbff8ec3d73db4",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/net/usb/usbnet.ko",
+        "kernel/drivers/net/mii.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/net/usb/cdc_ncm.ko",
+      "bytes": 62808,
+      "sha256": "4440a61f58ee85563f931b08b63088c6fe5b73aa749c70db735b398d5a5a2563",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/net/usb/cdc_ether.ko",
+        "kernel/drivers/net/usb/usbnet.ko",
+        "kernel/drivers/net/mii.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/net/usb/ax88179_178a.ko",
+      "bytes": 37056,
+      "sha256": "011c6690d55fe5828c68840eb348b5621dfe61507018b2fae5c30b9ab7ca4768",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/net/usb/usbnet.ko",
+        "kernel/drivers/net/mii.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/usb/gadget/libcomposite.ko",
+      "bytes": 106456,
+      "sha256": "8f772014041fd5dd11a476bbb420f81c08f899a849317bbb6871e5ce070089a4",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": []
+    },
+    {
+      "path": "kernel/drivers/usb/gadget/function/u_serial.ko",
+      "bytes": 33576,
+      "sha256": "31e8de88619ace8dbb019062e90ce2e0f276b0b57ce014c6da679e618e6b619b",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/usb/gadget/libcomposite.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/usb/gadget/function/usb_f_acm.ko",
+      "bytes": 21784,
+      "sha256": "ec3c29d18f60e12bee3350667a324c8cf731e199b2ef999f826cc9fc3a3b75fb",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/usb/gadget/function/u_serial.ko",
+        "kernel/drivers/usb/gadget/libcomposite.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/usb/gadget/function/u_ether.ko",
+      "bytes": 41416,
+      "sha256": "ceb56d8952abdafaad2f0b5835217e0afa5a250aff5134cb9a3c0cd3d901435a",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/usb/gadget/libcomposite.ko"
+      ]
+    },
+    {
+      "path": "kernel/drivers/usb/gadget/function/usb_f_ncm.ko",
+      "bytes": 43456,
+      "sha256": "eec88aa99c0d2f722f2132e55680e6111b403c37ae88e64ae1c158b2ef47256d",
+      "vermagic": "7.3.0-rc6-dpdiag-g6ae444199945 SMP preempt mod_unload aarch64",
+      "dependencies": [
+        "kernel/drivers/usb/gadget/function/u_ether.ko",
+        "kernel/drivers/usb/gadget/libcomposite.ko"
+      ]
+    }
+  ],
+  "note": "Dependency evidence only; module paths refer to the unchanged complete Boot producer. No runtime activation is performed."
+}
