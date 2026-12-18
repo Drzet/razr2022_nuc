@@ -1,0 +1,14 @@
+# Oneli corrected-release offline module stage
+Kernel 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1, release 7.3.0-rc6-dpdiag-g6ae444199945.
+Boot producer 17211909316. Exact module archive SHA256 bce36c9ca3db9578b17e69aefb77510255eedc5b5f71ad048485e4e7b2bf2c5b.
+Prior accepted diagnostic delivery e522dcbea66be697ca1c550ddd5afe6ad7df1b5c. No kernel or userspace executable rebuild.
+
+## Delivered
+- staged/lib/modules contains the full verified regular-file module tree, with original dependency/alias indexes. All 1172 .ko files independently checked AArch64 ELF relocatable type, release vermagic, and matching module index coverage; all 1185 regular files hashed, all 50 prior dock closure members verified. Removed only the non-runtime CI build symlink. Larger than a minimal subset but preserves the producer's generated module indexes without mutation.
+- staged/module-stage-manifest.json enumerates the byte count and SHA256 of every staged file. The stage program validates the pinned archive and closure, rejects wrong input, unsafe archive entries, missing dependencies and an existing destination. Repeated staging produced byte-identical manifest. No module insertion or live filesystem setup.
+- accepted-diagnostics.zip is the unchanged previous accepted artifact (SHA256 7871e4316ddf9afa93e7380edc483914819cb338865a4199669575342354b141), retaining existing ARM64 toolkit and qualified evidence.
+- source/check-firmware.py verifies an independently supplied ordinary firmware directory and trusted JSON checksum manifest. source/audit-mount.py validates owner-supplied mountinfo evidence. Neither reads a block device, mounts storage, obtains firmware from partitions, starts PAS, establishes firmware authenticity or proves earlier journal state. Their fixtures use synthetic input only. Real firmware bytes and a provenance manifest were not supplied; no private data is included.
+- For source reproduction, stage-modules.py takes the original module archive, prior module-closure.json and a new output directory; requires Python 3, zstd and readelf. Run test-consumer.py adjacent to the other source scripts for the negative fixtures.
+
+## Consumer acceptance boundary
+This archive is an offline staging input for Boot, not a bootable initramfs or installer and not a new root/serial access mechanism. Existing bounded display capture and passive role observation remain in the accepted diagnostics archive; this delivery does not change them. A valid owner-provisioned runtime, independently verified firmware source and read-only/no-replay state prior to PAS, and physical tests of dock reconnect, visible output, cleanup and return to ACM are required before the integrated consumer can be marked qualified. No handset or live USB, new serial login/recovery implementation, partition access, automatic firmware mount or PAS initialization, network-service setup, or kernel build was performed.
