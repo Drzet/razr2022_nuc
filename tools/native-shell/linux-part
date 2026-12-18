@@ -27,9 +27,7 @@ sgdisk $P -a 1 \
   -d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UD_TYPE -u 31:$UD_GUID -c 31:userdata \
   -A 31:set:3 -A 31:set:4 \
   -n $LX_N:$LX_START:$LX_END -t $LX_N:8300 -c $LX_N:linux \
-  -p $DEV | tail -5
-sgdisk $P -a 1 -d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UD_TYPE -u 31:$UD_GUID -c 31:userdata \
-  -A 31:set:3 -A 31:set:4 -n $LX_N:$LX_START:$LX_END -t $LX_N:8300 -c $LX_N:linux -i 31 $DEV | grep -E "unique|First|Last|Attribute|name"
+  -p -i 31 $DEV | grep -E "^ +(29|30|31|32|33) |unique GUID|First sector|Last sector|Attribute|Partition name|operation"
 if [ -z "$P" ]; then
   sgdisk -v $DEV | tail -2
   echo "now: mkfs.ext4 -L oneli-linux /dev/sde$LX_N (after the kernel sees it; reboot if not)"
