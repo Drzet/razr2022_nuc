@@ -38,5 +38,6 @@ sgdisk $P -a 1 \
 if [ -z "$P" ]; then
   sgdisk -v $DEV | tail -2
   echo "now: mkfs.ext4 -L oneli-linux /dev/sde$LX_N (after the kernel sees it; reboot if not)"
-  ls /sys/class/block/ | grep -x "sde$LX_N" || echo "kernel has not re-read the table yet: reboot (fastboot boot) before mkfs"
+  want=$(( (LX_END - LX_START + 1) * 8 )); have=$(cat /sys/class/block/sde$LX_N/size)
+  [ "$have" = "$want" ] && echo "kernel sees sde$LX_N at the new size" || echo "kernel still has the old table (sde$LX_N size $have, want $want): reboot (fastboot boot) before mkfs"
 fi
