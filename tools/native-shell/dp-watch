@@ -26,6 +26,10 @@ while [ $i -lt 600 ]; do
         n=0; while [ $n -lt $b ]; do printf "$c" >> $R; n=$((n+1)); done; done
       y=0; while [ $y -lt $H ]; do cat $R; y=$((y+1)); done > $FB 2>>$L
       log "test pattern written to $FB (${W}x${H})"
+      # fbdev can come up blanked with the DP stream off (dp_debug active=0x0);
+      # unblank forces the modeset.
+      echo 0 > /sys/class/graphics/${FB##*/}/blank 2>>$L
+      sleep 1; log "unblank: $(grep -m1 'active =' /sys/kernel/debug/dri/0/DP-1/dp_debug 2>/dev/null | tr -s ' ')"
       printf '\n\n   ONELI NATIVE LINUX ON DISPLAYPORT\n\n' > /dev/tty1
     fi
   fi
