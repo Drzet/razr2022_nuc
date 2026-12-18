@@ -1,0 +1,76 @@
+name: Oneli GPU opt-in DTB and read-only EGL readiness tests
+on:
+  push:
+    branches: [razr/oneli-dp-gpu]
+    paths:
+      - '.github/workflows/dp-gpu-optin.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: oneli-dp-gpu-optin-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KERNEL_SHA: 2edad5b0429f7a511ab8b4d357b8e60e09dce6fd
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+jobs:
+  dtb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          path: kernel
+          persist-credentials: false
+      - name: Cheap production harness fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          python3 -m py_compile tools/dp-gpu/gpu-egl-smoke.py tools/dp-gpu/gpu-hardware-readiness.py tools/dp-gpu/check-optin-dtb.py
+          python3 tools/dp-gpu/gpu-egl-smoke.py --selftest | tee evidence/egl-classifier.txt
+          python3 tools/dp-gpu/gpu-hardware-readiness.py --selftest | tee evidence/readiness-fixtures.txt
+          python3 tools/dp-gpu/check-optin-dtb.py --selftest | tee evidence/provider-negative-fixtures.txt
+          git -C kernel rev-parse HEAD | tee evidence/kernel-sha.txt
+          test "$(cat evidence/kernel-sha.txt)" = "$KERNEL_SHA"
+          test -n "$(grep -F '&gpucc' tools/dp-gpu/oneli-gpu-enable.dtsi)"
+          test -n "$(grep -F '&adreno_smmu' tools/dp-gpu/oneli-gpu-enable.dtsi)"
+          test -n "$(grep -F '&gmu' tools/dp-gpu/oneli-gpu-enable.dtsi)"
+      - name: Install DTB-only compiler prerequisites
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev device-tree-compiler
+      - name: Build only corrected experimental DTB
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p retained
+          cp kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts evidence/original-oneli.dts
+          cp tools/dp-gpu/oneli-gpu-enable.dtsi kernel/arch/arm64/boot/dts/qcom/oneli-gpu-optin.dtsi
+          printf '\n#include "oneli-gpu-optin.dtsi"\n' >> kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          make -C kernel O="$PWD/out" defconfig > evidence/configure.log 2>&1
+          make -C kernel O="$PWD/out" -j4 qcom/sm8475-motorola-oneli.dtb > evidence/dtb.log 2>&1 || { tail -100 evidence/dtb.log; exit 1; }
+          cp out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb retained/oneli-gpu-v2-providers-enabled.dtb
+          python3 tools/dp-gpu/check-optin-dtb.py retained/oneli-gpu-v2-providers-enabled.dtb | tee evidence/compiled-provider-check.txt
+          mv evidence/original-oneli.dts kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          rm kernel/arch/arm64/boot/dts/qcom/oneli-gpu-optin.dtsi
+          git -C kernel diff --exit-code -- arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          sha256sum retained/*.dtb tools/dp-gpu/*.py tools/dp-gpu/oneli-gpu-enable.dtsi | tee evidence/sha256.txt
+          echo GPU_OPTOUT_BASELINE_UNCHANGED_DTB_PASS
+      - name: Retain DTB and focused logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-gpu-optin-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            retained/
+          retention-days: 90
+          if-no-files-found: warn
