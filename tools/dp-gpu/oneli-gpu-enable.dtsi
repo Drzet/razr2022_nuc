@@ -1,21 +1,31 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * EXPERIMENTAL oneli A730v3 acceleration DTS fragment.
- * Integrate only in Boot's separately named GPU variant descended
- * from kernel ace8dc04c05158935aa8ee2071760acdface9289.
- * Do not include this in the working CPU DisplayPort image.
+ * Standalone GPU variant only, against CPU DisplayPort 6ae444199945.
+ * Do not include in the known-working CPU DisplayPort board image.
  *
- * The SoC DTS owns clocks, power domains, IOMMU and GX OPPs.
- * Signed ZAP host loader expects a730_zap.mdt and a730_zap.b01.
- * Secure-world acceptance is NOT demonstrated.
+ * Display deliberately disables the four Adreno/GMU provider nodes as
+ * a group.  They must be enabled together for the experimental variant.
+ * Inherited SMMU streams, clocks, CX/GX power domains and OPPs are kept.
+ * These DT statuses do not establish runtime SMMU/GMU or secure ZAP.
  */
+&gpucc {
+	status = "okay";
+};
+
+&adreno_smmu {
+	status = "okay";
+};
+
+&gmu {
+	status = "okay";
+};
+
 &gpu {
 	status = "okay";
 };
 
-/* Firmware-name is read from the existing zap-shader child. */
+/* Signed board-specific MDT and the adjacent a730_zap.b01 split segment. */
 &gpu_zap_shader {
 	firmware-name = "qcom/oneli/a730_zap.mdt";
 };
-
-/* GMU, GPUCC and Adreno SMMU retain original definitions. No fake votes. */
