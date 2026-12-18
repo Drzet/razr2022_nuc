@@ -2,6 +2,9 @@
 # Bring up UFS (read-only), stock DSP firmware, remoteprocs and battery.
 # Run by rc.local in the background; safe to re-run by hand.
 log() { echo "oneli-up: $*" > /dev/kmsg; echo "oneli-up: $*"; echo "  $*" > /dev/tty1 2>/dev/null; }
+# GPU variant: gpucc must exist before the 10 s deferred-probe timeout, or the
+# built-in GPU SMMU (3da0000) fails permanently with -110.
+[ "$(cat /sys/firmware/devicetree/base/soc@0/clock-controller@3d90000/status 2>/dev/null | tr -d '\0')" = okay ] && modprobe gpucc-sm8450 && log "gpucc loaded"
 modprobe phy-qcom-qmp-ufs && modprobe ufs_qcom || { log "ufs modules missing"; exit 1; }
 i=0; while [ $i -lt 100 ]; do
   P=$(grep -l '^PARTNAME=modem_a$' /sys/class/block/sd*/uevent 2>/dev/null | head -1); [ -n "$P" ] && break
