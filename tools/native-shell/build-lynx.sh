@@ -40,7 +40,7 @@ git -C $K -c advice.detachedHead=false checkout -q -f $KCOMMIT
 git -C $K reset -q --hard $KCOMMIT
 for p in $PATCHES; do echo "applying $p"; git -C $K apply "$HERE/patches/$p"; done
 mkdir -p $K/out; cp "$CFG" $K/out/.config
-printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\n' >> $K/out/.config
+printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\nCONFIG_UHID=m\n' >> $K/out/.config
 for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
 for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
@@ -58,7 +58,7 @@ echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
 WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
 # Optional (not auto-loaded): USB-C role + common USB Ethernet dongle drivers.
-OPT="pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config msm hci_uart btqca"
+OPT="uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config msm hci_uart btqca"
 : > bootmods
 for m in $WANT $OPT; do
   re=$(echo "$m" | sed 's/[-_]/[-_]/g')
@@ -153,6 +153,8 @@ file /bin/dongle-test $HERE/dongle-test 0755 0 0
 file /bin/dp-up $HERE/dp-up 0755 0 0
 file /bin/dp-watch $HERE/dp-watch 0755 0 0
 file /bin/dp-role-watch $HERE/dp-role-watch 0755 0 0
+file /bin/deb-enter $HERE/deb-enter 0755 0 0
+file /bin/bt-up $HERE/bt-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
 cat bootmods.list >> list

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Start D-Bus and bluetoothd inside the RAM Debian, then open bluetoothctl.
+deb-enter -c 'mkdir -p /run/dbus; [ -e /run/dbus/pid ] || dbus-daemon --system --fork; pidof bluetoothd >/dev/null || /usr/libexec/bluetooth/bluetoothd >/run/bluetoothd.log 2>&1 & sleep 1; exec bluetoothctl'
