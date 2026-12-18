@@ -1,0 +1,34 @@
+#!/bin/sh
+# Run before swapping to the dock (setsid dp-watch &). Logs Type-C/DP state
+# every second for 10 minutes; when DP connects, records modes/EDID, moves the
+# text console to the DP framebuffer and paints a test pattern on it.
+L=/run/dp-watch.log; : > $L
+C=/sys/class/drm/card0-DP-1
+log() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> $L; }
+rmmod onelifb 2>/dev/null && log "onelifb unloaded (console free for DP fb)"
+last=""; shown=0; i=0
+while [ $i -lt 600 ]; do
+  s="role=$(sed 's/.*\[\(.*\)\].*/\1/' /sys/class/typec/port0/data_role 2>/dev/null) dp=$(cat $C/status 2>/dev/null) usb=$(ls /sys/bus/usb/devices 2>/dev/null | grep -c -- -)"
+  [ "$s" != "$last" ] && { log "$s"; last="$s"; }
+  if [ "$(cat $C/status 2>/dev/null)" = connected ] && [ $shown = 0 ]; then
+    shown=1
+    log "modes: $(tr '\n' ' ' < $C/modes)"
+    log "edid bytes: $(wc -c < $C/edid)"
+    cp $C/edid /run/dp-edid.bin 2>/dev/null
+    FB=$(for f in /sys/class/graphics/fb*; do grep -q msmdrmfb $f/name 2>/dev/null && echo /dev/${f##*/}; done | head -1)
+    log "fb: $FB $(cat /sys/class/graphics/${FB##*/}/virtual_size 2>/dev/null)"
+    if [ -n "$FB" ]; then
+      # Colour bars: 8 bands of 32-bit pixels, repeated to fill the framebuffer.
+      W=$(cut -d, -f1 /sys/class/graphics/${FB##*/}/virtual_size); H=$(cut -d, -f2 /sys/class/graphics/${FB##*/}/virtual_size)
+      b=$((W/8)); row=""
+      for c in '\377\377\377\000' '\000\377\377\000' '\377\377\000\000' '\000\377\000\000' '\377\000\377\000' '\000\000\377\000' '\377\000\000\000' '\000\000\000\000'; do
+        px=$(printf "$c"); seg=""; n=0; while [ $n -lt $b ]; do seg="$seg$px"; n=$((n+1)); done; row="$row$seg"; done
+      y=0; while [ $y -lt $H ]; do printf '%s' "$row"; y=$((y+1)); done > $FB 2>>$L
+      log "test pattern written to $FB (${W}x${H})"
+      printf '\n\n   ONELI NATIVE LINUX ON DISPLAYPORT\n\n' > /dev/tty1
+    fi
+  fi
+  sleep 1; i=$((i+1))
+done
+dmesg > /run/dp-dmesg.log
+log "done"
