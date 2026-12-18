@@ -20,3 +20,18 @@ modprobe pmic_glink; modprobe qcom_battmgr
 sleep 3
 for r in /sys/class/remoteproc/*; do log "$(cat $r/name) $(cat $r/state)"; done
 log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null)%"
+
+# Full stack at boot (combined kernel). Boot with "oneli.manual" on the kernel
+# cmdline to stop here and run dp-up etc. by hand.
+grep -qw oneli.manual /proc/cmdline && { log "manual mode"; exit 0; }
+[ -x /bin/dp-up ] || exit 0
+log "dp-up (DP/USB-C/GPU/NIC)"; /bin/dp-up > /run/dp-up.out 2>&1
+log "drm: $(ls /sys/class/drm | tr '\n' ' ')"
+# BT: busybox modprobe takes one module per call. Pairing + bdaddr: bt-up.
+for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
+# Dock Ethernet: any wired NIC gets 172.16.43.1/24 when it appears (no udev).
+( while :; do for n in /sys/class/net/eth* /sys/class/net/enx*; do
+    [ -e "$n" ] || continue; i=${n##*/}
+    ip -4 addr show dev $i | grep -q inet || { ip link set $i up; ip addr add 172.16.43.1/24 dev $i && log "$i 172.16.43.1"; }
+  done; sleep 2; done ) </dev/null >/dev/null 2>&1 &
+log "ready"
