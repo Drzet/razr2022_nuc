@@ -145,6 +145,41 @@ static void on_signal(int sig)
 	reboot(sig == SIGUSR2 ? RB_POWER_OFF : RB_AUTOBOOT);
 }
 
+static volatile sig_atomic_t want_handoff;
+static void on_hup(int sig) { (void)sig; want_handoff = 1; }
+
+/*
+ * Hand PID 1 over to Debian's systemd on the persistent root at /debian
+ * (requested by oneli-up with SIGHUP once the hardware is up). Like
+ * switch_root: stop everything we started, move the API mounts and the
+ * firmware mount into the new root, make it / and exec systemd. Any failure
+ * before the exec returns to the RAM shell; a failed exec reboots.
+ */
+static void handoff(void)
+{
+	static const char *mv[] = { "/dev", "/proc", "/sys", "/run", "/mnt/fw", NULL };
+	char p[64];
+	want_handoff = 0;
+	if (access("/debian/lib/systemd/systemd", X_OK)) { klog("oneli-shell: no /debian systemd, staying\n"); return; }
+	klog("oneli-shell: handing over to Debian systemd\n");
+	kill(-1, SIGTERM); sleep(1); kill(-1, SIGKILL);
+	while (waitpid(-1, NULL, WNOHANG) > 0) ;
+	for (int i = 0; mv[i]; i++) {
+		snprintf(p, sizeof(p), "/debian%s", mv[i]); mkdir(p, 0755);
+		if (mount(mv[i], p, NULL, MS_MOVE, NULL)) klog("oneli-shell: move %s: %s\n", mv[i], strerror(errno));
+	}
+	umount2("/tmp", MNT_DETACH);
+	if (chdir("/debian") || mount(".", "/", NULL, MS_MOVE, NULL) || chroot(".") || chdir("/")) {
+		klog("oneli-shell: switch to /debian failed: %s, rebooting\n", strerror(errno));
+		sync(); sleep(2); reboot(RB_AUTOBOOT);
+	}
+	char *a[] = { "/lib/systemd/systemd", NULL };
+	char *env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "TERM=linux", NULL };
+	execve(a[0], a, env);
+	klog("oneli-shell: exec systemd failed: %s, rebooting\n", strerror(errno));
+	sync(); sleep(2); reboot(RB_AUTOBOOT);
+}
+
 static void safety_timer(void)
 {
 	pid_t p = fork();
@@ -207,6 +242,8 @@ int main(void)
 	signal(SIGTERM, on_signal);
 	signal(SIGUSR2, on_signal);
 	signal(SIGUSR1, on_signal);
+	struct sigaction sa; memset(&sa, 0, sizeof(sa)); sa.sa_handler = on_hup;
+	sigaction(SIGHUP, &sa, NULL);   /* no SA_RESTART: wait() returns EINTR */
 
 	/*
 	 * Respawn the ACM shell forever. Unplugging USB hangs up ttyGS0 and
@@ -217,6 +254,7 @@ int main(void)
 		pid_t sh = run_shell(); int st;
 		for (;;) {
 			pid_t w = wait(&st);
+			if (want_handoff) handoff();
 			if (w == sh) break;
 			if (w < 0 && errno == ECHILD) break;
 		}

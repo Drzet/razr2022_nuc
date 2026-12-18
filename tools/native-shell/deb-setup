@@ -1,0 +1,74 @@
+#!/bin/bash
+# One-time setup of the persistent Debian (/debian) to run as the real system
+# (systemd as PID 1, handed over by the ramdisk init). Run INSIDE it:
+#   deb-enter -c "bash /tmp/deb-setup"
+# Networking (systemd-networkd):
+#   usb0   172.16.42.1/24 static (USB gadget to Lynx), as before
+#   any other wired NIC: DHCP, plus link-local; also 172.16.43.1/24 for the
+#          direct cable to Lynx's Windows Ethernet (172.16.43.2)
+# SSH: openssh-server, keys only (no passwords). Serial console on ttyGS0.
+set -e
+missing=""
+for c in /lib/systemd/systemd /lib/systemd/systemd-networkd /usr/sbin/sshd /sbin/agetty; do
+  [ -x $c ] || missing="$missing $c"; done
+if [ -n "$missing" ]; then
+  echo "missing:$missing"
+  echo "install first (needs network):  apt-get install -y systemd systemd-sysv systemd-resolved openssh-server"
+  exit 1
+fi
+echo oneli > /etc/hostname
+grep -q oneli /etc/hosts || echo "127.0.1.1 oneli" >> /etc/hosts
+mkdir -p /etc/oneli /etc/systemd/network /etc/modprobe.d /etc/ssh/sshd_config.d
+
+cat > /etc/systemd/network/10-usb0.network <<'N'
+[Match]
+Name=usb0
+[Link]
+RequiredForOnline=no
+[Network]
+Address=172.16.42.1/24
+ConfigureWithoutCarrier=yes
+LinkLocalAddressing=no
+[Route]
+Gateway=172.16.42.2
+Metric=2048
+N
+cat > /etc/systemd/network/20-wired.network <<'N'
+[Match]
+Type=ether
+Name=!usb0
+[Network]
+DHCP=yes
+LinkLocalAddressing=ipv4
+Address=172.16.43.1/24
+[DHCPv4]
+RouteMetric=100
+N
+systemctl enable systemd-networkd.service
+if [ -x /lib/systemd/systemd-resolved ]; then
+  systemctl enable systemd-resolved.service
+  ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+else
+  rm -f /etc/resolv.conf; printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
+fi
+
+# SSH: keys only. Put Lynx's public key in /root/.ssh/authorized_keys (see below).
+cat > /etc/ssh/sshd_config.d/oneli.conf <<'N'
+PermitRootLogin prohibit-password
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+N
+mkdir -p /root/.ssh && chmod 700 /root/.ssh && touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
+systemctl enable ssh.service
+
+# Serial console on the USB ACM gadget; root has no password on the console only.
+systemctl enable serial-getty@ttyGS0.service
+passwd -d root >/dev/null
+# Console logins only: no empty-password root over the network (sshd above refuses passwords).
+
+# Wi-Fi is not ready (firmware asserts on interface up): keep udev from loading it.
+echo "blacklist ath11k_pci" > /etc/modprobe.d/oneli.conf
+# Root is mounted by the ramdisk; nothing for systemd to mount or fsck.
+printf '# root (userdata, ext4) is mounted by the oneli ramdisk\n' > /etc/fstab
+systemctl mask systemd-remount-fs.service 2>/dev/null || true
+echo "done. Before rebooting, add Lynx's key: /root/.ssh/authorized_keys"
