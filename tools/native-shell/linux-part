@@ -1,5 +1,5 @@
 #!/bin/bash
-# Shrink oneli userdata (sde31) and add an ext4 "linux" partition after it.
+# Shrink oneli userdata (sde31) to 24.7 GiB and add a 200 GiB an ext4 "linux" partition after it.
 # Run INSIDE the RAM Debian (needs sgdisk):  deb-enter -c "bash /tmp/linux-part"
 # Dry run by default (sgdisk --pretend). WRITE=1 to write the GPT.
 # Restore: RAM-boot, write back ~/oneli/backup/sde-gpt-{head,tail}.bin, fastboot -w.
@@ -7,8 +7,8 @@ set -euo pipefail
 DEV=/dev/sde
 # 4K logical sectors (sgdisk units). Values read from this phone on 18 Dec 2026.
 UD_START=2924800; UD_END_OLD=61822970
-UD_END_NEW=45045759            # userdata -> 160.7 GiB
-LX_N=33; LX_START=45045760; LX_END=61822970   # linux -> ~64 GiB, 1 MiB aligned
+UD_END_NEW=9394175             # userdata -> 24.7 GiB (Android unused)
+LX_N=33; LX_START=9394176; LX_END=61822970    # linux -> 200 GiB, 1 MiB aligned
 UD_TYPE=1B81E7E6-F50D-419B-A739-2AEEF8DA3335
 UD_GUID=C6F9B057-95BF-8DCB-2948-1413654F787E
 
