@@ -60,7 +60,7 @@ def render_nodes(root=Path("/dev/dri")):
 def classify(hwrc, hw, swrc, sw):
     renderer = str(hw.get("renderer", ""))
     sr = str(sw.get("renderer", ""))
-    if (hwrc != 0 or not re.search(r"(?i)(adreno|\\bfd730\\b)", renderer)
+    if (hwrc != 0 or not re.search(r"(?i)(adreno|\bfd730\b)", renderer)
             or any(x in renderer.lower() for x in SOFTWARE)
             or hw.get("frames_verified") != hw.get("frames_requested")):
         return "hardware_not_verified"
