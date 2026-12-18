@@ -1,0 +1,120 @@
+name: Oneli DP A730 isolated kernel and EGL toolkit qualification
+on:
+  push:
+    branches: [razr/oneli-dp-gpu]
+    paths:
+      - '.github/workflows/dp-gpu.yml'
+      - 'tools/dp-gpu/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-dp-gpu-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KERNEL_SHA: 09e6b526cda4e79ebdaf9dac7b2acded9eab841f
+  BASE_SHA: ace8dc04c05158935aa8ee2071760acdface9289
+  ARCH: arm64
+  CROSS_COMPILE: aarch64-linux-gnu-
+jobs:
+  gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: ${{ env.KERNEL_SHA }}
+          fetch-depth: 30
+          path: kernel
+          persist-credentials: false
+      - name: Verify exact source, isolated scope, and test workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence work release
+          test "$(git -C kernel rev-parse HEAD)" = "$KERNEL_SHA"
+          git -C kernel merge-base --is-ancestor "$BASE_SHA" "$KERNEL_SHA"
+          git -C kernel diff --check "$BASE_SHA" "$KERNEL_SHA"
+          git -C kernel diff "$BASE_SHA" "$KERNEL_SHA" --name-only | tee evidence/source-delta.txt
+          if grep -E '^(arch/arm64/boot/dts|drivers/gpu/drm/msm/disp|drivers/usb)/' evidence/source-delta.txt; then exit 1; fi
+          grep -Fq 'ADRENO_CHIP_IDS(0x07030001, 0x07030002)' kernel/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+          grep -Fq 'ret = a6xx_gmu_pwrlevels_probe(gmu);' kernel/drivers/gpu/drm/msm/adreno/a6xx_gmu.c
+          grep -Fq 'status = "disabled";' kernel/arch/arm64/boot/dts/qcom/sm8475.dtsi
+          grep -Fq '&gpu_zap_shader' tools/dp-gpu/oneli-gpu-enable.dtsi
+          python3 -m py_compile tools/dp-gpu/gpu-egl-smoke.py
+          python3 tools/dp-gpu/gpu-egl-smoke.py --selftest | tee evidence/egl-selftest.txt
+          echo "GPU_CHEAP_TESTS_PASS" | tee evidence/cheap-result.txt
+      - name: Get accepted display configuration and ARM64 tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev dwarves rsync kmod zstd device-tree-compiler unzip
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17178034145/zip > work/accepted-dp.zip
+          echo '4ae367677196b6c374745fbf090b5b6769e6cd33c9bb448fd0f25f525416cb01  work/accepted-dp.zip' | sha256sum -c -
+          unzip -p work/accepted-dp.zip kernel.config > work/accepted-dp.config
+          test -s work/accepted-dp.config
+          sha256sum work/accepted-dp.config > evidence/accepted-config.sha256
+      - name: Compile A730 variant against exact accepted display config
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          cp work/accepted-dp.config build/.config
+          make -C kernel O="$PWD/build" olddefconfig > evidence/config.log 2>&1
+          cmp build/.config work/accepted-dp.config
+          grep -E '^CONFIG_DRM_MSM=[ym]' build/.config
+          grep -E '^CONFIG_DRM_MSM_KMS=[ym]' build/.config
+          cp build/.config release/kernel.config
+          make -C kernel O="$PWD/build" -j4 drivers/gpu/drm/msm/adreno/a6xx_catalog.o drivers/gpu/drm/msm/adreno/a6xx_gmu.o > evidence/gpu-objects.log 2>&1 || { tail -n 80 evidence/gpu-objects.log; exit 1; }
+          for name in a6xx_catalog a6xx_gmu; do
+            obj="build/drivers/gpu/drm/msm/adreno/$name.o"
+            test -s "$obj"
+            aarch64-linux-gnu-readelf -h "$obj" | grep -F AArch64
+            sha256sum "$obj"
+          done | tee evidence/objects.sha256
+      - name: Compile experimental opt-in DTB without modifying committed board DTS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts work/oneli-original.dts
+          cp tools/dp-gpu/oneli-gpu-enable.dtsi kernel/arch/arm64/boot/dts/qcom/oneli-gpu-optin.dtsi
+          printf '\n#include "oneli-gpu-optin.dtsi"\n' >> kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          make -C kernel O="$PWD/build" -j4 qcom/sm8475-motorola-oneli.dtb > evidence/gpu-dtb.log 2>&1 || { tail -n 100 evidence/gpu-dtb.log; exit 1; }
+          cp build/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb release/oneli-gpu-experimental.dtb
+          dtc -I dtb -O dts release/oneli-gpu-experimental.dtb > evidence/resolved-gpu.dts 2> evidence/dtc-warnings.txt
+          grep -Fq 'qcom/oneli/a730_zap.mdt' evidence/resolved-gpu.dts
+          mv work/oneli-original.dts kernel/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+          rm kernel/arch/arm64/boot/dts/qcom/oneli-gpu-optin.dtsi
+      - name: Build integrated Image and complete ARM64 modules
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C kernel O="$PWD/build" -j4 Image modules > evidence/full-build.log 2>&1 || { tail -n 100 evidence/full-build.log; exit 1; }
+          test -s build/Module.symvers
+          test -s build/arch/arm64/boot/Image
+          cp build/arch/arm64/boot/Image release/Image
+          cp build/Module.symvers release/Module.symvers
+          make -C kernel O="$PWD/build" -s kernelrelease > release/kernel.release
+          make -C kernel O="$PWD/build" INSTALL_MOD_PATH="$PWD/work/installed" INSTALL_MOD_STRIP=1 modules_install > evidence/modules-install.log 2>&1
+          rel="$(cat release/kernel.release)"
+          test -s "work/installed/lib/modules/$rel/modules.dep"
+          tar -I 'zstd -T0 -6' -cf release/modules.tar.zst -C work/installed lib/modules
+          (cd release && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Retain evidence, exact kernel and module package
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-dp-gpu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evidence/
+            release/
+          retention-days: 90
+          if-no-files-found: warn
