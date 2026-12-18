@@ -20,10 +20,11 @@ while [ $i -lt 600 ]; do
     if [ -n "$FB" ]; then
       # Colour bars: 8 bands of 32-bit pixels, repeated to fill the framebuffer.
       W=$(cut -d, -f1 /sys/class/graphics/${FB##*/}/virtual_size); H=$(cut -d, -f2 /sys/class/graphics/${FB##*/}/virtual_size)
-      b=$((W/8)); row=""
+      # Build one row in a file (shell variables cannot hold NUL bytes).
+      b=$((W/8)); R=/run/dp-row.bin; : > $R
       for c in '\377\377\377\000' '\000\377\377\000' '\377\377\000\000' '\000\377\000\000' '\377\000\377\000' '\000\000\377\000' '\377\000\000\000' '\000\000\000\000'; do
-        px=$(printf "$c"); seg=""; n=0; while [ $n -lt $b ]; do seg="$seg$px"; n=$((n+1)); done; row="$row$seg"; done
-      y=0; while [ $y -lt $H ]; do printf '%s' "$row"; y=$((y+1)); done > $FB 2>>$L
+        n=0; while [ $n -lt $b ]; do printf "$c" >> $R; n=$((n+1)); done; done
+      y=0; while [ $y -lt $H ]; do cat $R; y=$((y+1)); done > $FB 2>>$L
       log "test pattern written to $FB (${W}x${H})"
       printf '\n\n   ONELI NATIVE LINUX ON DISPLAYPORT\n\n' > /dev/tty1
     fi
