@@ -16,6 +16,8 @@ if modprobe typec_ucsi dyndbg='format oneli-ucsi +p' 2>>$L && modprobe ucsi_glin
 [ -w "$D" ] && printf '%s\n' 'format oneli-ucsi +p' > $D 2>>$L
 echo "debug sites: $(grep -c 'oneli-ucsi' $D 2>/dev/null) ($(grep 'oneli-ucsi' $D 2>/dev/null | grep -c '=p'))" | tee -a $L
 m pmic_glink_altmode
+# Dock USB devices are not autoloaded (no udev): preload dock NIC drivers.
+for x in r8152 ax88179_178a cdc_ether cdc_ncm; do modprobe $x 2>/dev/null; done
 sleep 3
 echo "--- drm"; ls /sys/class/drm 2>/dev/null; for c in /sys/class/drm/card*-DP-*; do [ -e "$c" ] && echo "$c $(cat $c/status)"; done
 echo "--- typec"; for f in data_role power_role; do echo "$f $(cat /sys/class/typec/port0/$f 2>/dev/null)"; done; ls /sys/class/typec
