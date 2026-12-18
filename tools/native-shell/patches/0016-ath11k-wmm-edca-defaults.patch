@@ -1,0 +1,47 @@
+From 196af9457de605748667f4d899de0f4073585e13 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 20:30:19 +0000
+Subject: [PATCH] wifi: ath11k: send EDCA defaults for unconfigured ACs in WMM
+ update (oneli experiment)
+
+The first WMI_VDEV_SET_WMM_PARAMS after vdev create carries AIFS/CWmin/CWmax
+of 0 for the three ACs mac80211 has not configured yet. Motorola's
+WCN6855 firmware WLAN.HSP.2.0 asserts (RDDM) 0.6 s after exactly that
+command, with nothing else sent in between.
+---
+ drivers/net/wireless/ath/ath11k/wmi.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/drivers/net/wireless/ath/ath11k/wmi.c b/drivers/net/wireless/ath/ath11k/wmi.c
+index bbca275a8289..1c9e88890274 100644
+--- a/drivers/net/wireless/ath/ath11k/wmi.c
++++ b/drivers/net/wireless/ath/ath11k/wmi.c
+@@ -2738,6 +2738,25 @@ int ath11k_wmi_send_wmm_update_cmd_tlv(struct ath11k *ar, u32 vdev_id,
+ 		wmm_param->cwmin = wmi_wmm_arg->cwmin;
+ 		wmm_param->cwmax = wmi_wmm_arg->cwmax;
+ 		wmm_param->txoplimit = wmi_wmm_arg->txop;
++		/*
++		 * mac80211 configures one AC at a time, so the first update
++		 * carries all-zero AIFS/CW for the ACs not set yet. Laptop
++		 * WCN6855 firmware tolerates that; the phone build
++		 * (WLAN.HSP.2.0) asserts ~0.6 s later. Send the 802.11 EDCA
++		 * defaults for an AC that has not been configured.
++		 */
++		if (!wmm_param->aifs && !wmm_param->cwmin && !wmm_param->cwmax) {
++			static const u8 def[WME_NUM_AC][3] = {
++				[WME_AC_BE] = { 3, 15, 255 },
++				[WME_AC_BK] = { 7, 15, 255 },
++				[WME_AC_VI] = { 2, 7, 15 },
++				[WME_AC_VO] = { 2, 3, 7 },
++			};
++
++			wmm_param->aifs = def[ac][0];
++			wmm_param->cwmin = def[ac][1];
++			wmm_param->cwmax = def[ac][2] == 255 ? 1023 : def[ac][2];
++		}
+ 		wmm_param->acm = wmi_wmm_arg->acm;
+ 		wmm_param->no_ack = wmi_wmm_arg->no_ack;
+ 
+-- 
+2.43.0
+

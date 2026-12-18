@@ -7,11 +7,12 @@
 #   + 0013 CDSP/SLPI, 0005 SM8475 PCIe0 PHY, 0008 WLAN_EN hog (Wi-Fi work base)
 #   + 0014 PCIe0 on the DWC internal MSI (ITS MSIs never arrive)
 #   + 0015 ath11k WCN6855 hw2.1 cold boot calibration (experiment; ath11k.cold_boot_cal=0 = off)
+#   + 0016 ath11k EDCA defaults for unconfigured ACs (phone fw asserts on all-zero WMM)
 # oneli-up then loads the whole stack at boot (gpucc, UFS, DSPs, battery, DP,
 # USB-C, GPU, dock NIC, BT); "oneli.manual" on the cmdline stops after DSPs.
 # Needs ART=~/oneli/dp-art2 (producer 17211909316), ~/oneli/gpufw, ~/oneli/btfw.
 set -euo pipefail
 export KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0015-ath11k-wcn6855-coldboot-cal.patch"
+export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0015-ath11k-wcn6855-coldboot-cal.patch 0016-ath11k-wmm-edca-defaults.patch"
 export ART=${ART:-~/oneli/dp-art2}
 exec bash "$(dirname "$0")/build-lynx.sh" "$@"
