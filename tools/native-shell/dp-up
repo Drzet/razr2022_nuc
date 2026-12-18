@@ -10,6 +10,9 @@ m() { if modprobe "$1" 2>>$L; then echo "ok   $1" | tee -a $L; else echo "FAIL $
 # enable at first load, per docs/usb/dp/recovery.md. Built-in DWC3 via control.
 D=/proc/dynamic_debug/control
 [ -w $D ] || D=/sys/kernel/debug/dynamic_debug/control
+# gpucc first: GPU SMMU, GMU power domains and the GPU need it (GPU variant);
+# without it the GPU bind fails -ENODEV and takes the whole msm device down.
+[ -d /sys/firmware/devicetree/base/soc@0/clock-controller@3d90000 ] && m gpucc-sm8450
 for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
          dispcc-sm8450 ubwc_config msm; do m $x; done
 if modprobe typec_ucsi dyndbg='format oneli-ucsi +p' 2>>$L && modprobe ucsi_glink dyndbg='format oneli-ucsi +p' 2>>$L; then echo "ok   ucsi (oneli-ucsi debug)" | tee -a $L; else echo "FAIL ucsi" | tee -a $L; fi
