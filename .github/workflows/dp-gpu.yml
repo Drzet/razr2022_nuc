@@ -13,8 +13,8 @@ concurrency:
   group: oneli-dp-gpu-${{ github.ref }}
   cancel-in-progress: true
 env:
-  KERNEL_SHA: 09e6b526cda4e79ebdaf9dac7b2acded9eab841f
-  BASE_SHA: ace8dc04c05158935aa8ee2071760acdface9289
+  KERNEL_SHA: 2edad5b0429f7a511ab8b4d357b8e60e09dce6fd
+  BASE_SHA: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
   ARCH: arm64
   CROSS_COMPILE: aarch64-linux-gnu-
 jobs:
@@ -57,8 +57,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev dwarves rsync kmod zstd device-tree-compiler unzip
-          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17178034145/zip > work/accepted-dp.zip
-          echo '4ae367677196b6c374745fbf090b5b6769e6cd33c9bb448fd0f25f525416cb01  work/accepted-dp.zip' | sha256sum -c -
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip > work/accepted-dp.zip
+          echo '86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc  work/accepted-dp.zip' | sha256sum -c -
           unzip -p work/accepted-dp.zip kernel.config > work/accepted-dp.config
           test -s work/accepted-dp.config
           sha256sum work/accepted-dp.config > evidence/accepted-config.sha256
