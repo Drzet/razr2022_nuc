@@ -1,6 +1,6 @@
 # Boot 8 · hardware-reconciled CPU display release — 18 December 2026
 
-**Clean CPU-display kernel producer QUALIFIED and independently verified. Consumer binding remains CLOSED pending release-bound Userspace delivery.** Revised queue `d37fbcba13a8dd1438283f76b6f04337dea2261b`; isolated project/kernel branch `razr/oneli-dp-boot`. No handset access, partition writes, private firmware transfers, manual replacement modules or promotion.
+**Clean CPU-display producer QUALIFIED; release-matched consumer component join VERIFIED and retained. Boot owns the outstanding runtime and final image gate; no further Userspace delivery awaited.** Revised queue `d37fbcba13a8dd1438283f76b6f04337dea2261b`; isolated project/kernel branch `razr/oneli-dp-boot`. No handset access, partition writes, private firmware transfers, manual replacement modules or promotion.
 
 ## Hardware evidence and reconciliation
 
@@ -30,7 +30,21 @@ New graph checker `4b6542406be88bf339b405bd1500b7360b5bdc6f` rejected the earlie
 
 This is an offline producer qualification. No new hardware or final consumer/packaging acceptance is claimed. No further CPU-display kernel compilation is required for this pinned source.
 
-Consumer `dfb3d469f4194dca5e81a315d6b8bd0641422d72` remains provisional against the older release as of reviewed evidence. Latest Userspace branch `docs/handoffs/dp-userspace-contract.md` reviewed: contract explicitly remains provisional and release/module/firmware binding pending. A corrected release-bound consumer manifest and complete dependency/firmware readiness evidence are required. No final package, placement/readback, or runtime UFS/firmware claim is made. Owner-local private inputs remain outside scope; no private transfer. Keep the previous confirmed recovery baseline. Subsequent physical evaluation must distinguish 720p, actual advertised higher modes/visible output, repeated dock/PC role recovery, and teardown, with independently recorded cleanup/recovery. Do not infer success from listings or source compilation.
+## Runtime integration acceptance — component scope, 18 December 2026
+
+Coordinator's revised instruction: consume Userspace `335538f2fc14fffc8766984f5871e7f45f5d97f7`; Boot now owns remaining runtime integration, not waiting for another Userspace delivery. No kernel rebuild or handset operation.
+
+- Userspace diagnostic ZIP `libfile_1d0891d36ee08191ae895a59ca1fc456`, SHA256 `7871e4316ddf9afa93e7380edc483914819cb338865a4199669575342354b141`; module-stage ZIP `libfile_6f1258397e20819191615cdd1dd9ab76`, SHA256 `759436fa8f4fd98a679f7430b82bc3dac3e585bf6aafc6e53bc0d5444c56cf22`. Both independently materialized and matched the handoff. The nested diagnostic ZIP is byte-identical. Producer 17211909316 was independently downloaded again and matched all 11 manifest members.
+- Independent verifier compared every staged regular file directly to the original module tar, confirmed 1,185 files / 1,172 AArch64 relocatable modules with matching release marker, verified every module index entry, all 50 closure files/dependencies, and all 51 diagnostic checksum entries (50 modules + modules.dep). Verified all 14 diagnostic tar entries (including 9 regular files) and 1,196 stage archive manifest members. Original toolkit historical checksum list is not a current archive manifest; full pinned ZIP protects its bytes. Tests reject wrong identity, corruption, traversal, duplicate paths and special ZIP types (6 host tests PASS).
+- Consolidated **data-only component ZIP**: `oneli-verified-dock-components-g6ae444199945.zip`, 19,713,229 bytes, SHA256 `ba4cc945f34d52a58e4acc8d20ebd95e7c32abccec9b0a813edc48781d77b8ab`, Library ID `libfile_0c222f81aed48191ac1cd8be298c07f5`, backing file `file_00000000244481f4adf13f54fda4d62e`, version 0. 1,199 archive members verified byte-for-byte including modes; repeat serialization identical; separate durable Library materialization independently compared equal. This is an offline component bundle with common data tree (modules + diagnostic toolkit), manifests and evidence, **not** a bootable RAM environment or installer. No init, login, firmware or boot carrier added.
+- Verifier, retention script, tests and result [`90ce5a88e90416411787136d1bd256f30ebfde78`](https://github.com/Drzet/razr2022_nuc/tree/90ce5a88e90416411787136d1bd256f30ebfde78/tests/dp/boot-consumer); all five committed files independently read back by blob identity. Existing producer, diagnostic and module-stage artifacts preserved.
+
+### Remaining concrete gates
+
+Claude's demonstrated shell source at `af9fadb9125e094ee480e831cae469bd7a437772`, `tools/native-shell/README.md`, describes a prior kernel and an owner-local build path that would rebuild kernel components, with unauthenticated privileged serial access and blank-password root SSH in its later variant. That configuration is not accepted for carry-forward. Existing native-shell hardware evidence remains valid for that particular historical image, not a release binding. Secure console/session policy and a separately qualified boot consumer using the existing corrected producer are not established by either delivered archive.
+
+Missing owner-local evidence/inputs in the supplied artifacts: actual trusted firmware provenance manifest and firmware bytes available to the authorized runtime, verified read-only/no-journal-replay evidence before remoteproc startup, and the owner-approved exact native-runtime/boot carrier with a verified secure access configuration. No private firmware, stock carrier or owner-local credentials were requested or accessed. The latter must be separately confirmed; no assumption that absence here means absent on the owner's host. No deployable image, final packing/placement or runtime UFS/firmware/session claim is made. Offline component integrity does not establish the physical dock reconnection, higher visible display modes, independent cleanup or recovery. Those remain hardware qualification items after an approved runtime exists.
+
 
 ---
 
