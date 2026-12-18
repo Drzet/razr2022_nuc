@@ -11,7 +11,7 @@ set -euo pipefail
 # ART = its producer artifact (kernel.config) and PATCHES="0001.. 0006.. 0007..".
 KCOMMIT=${KCOMMIT:-c16cf8c8efab18142f931a9f703bf5281098691a}
 # DEBIAN_TAR=~/oneli/deb-gpu.tar puts the RAM Debian into the ramdisk (/debian).
-# RD_COMP=lz4|zstd forces the ramdisk compression (default: lz4; zstd with Debian if RD_ZSTD).
+# RD_COMP=lz4|zstd ramdisk compression (default lz4; zstd hangs at the M logo on oneli).
 # Extra config lines, e.g. EXTRA_CONFIG="CONFIG_DYNAMIC_DEBUG=y CONFIG_ATH11K_DEBUG=y"
 EXTRA_CONFIG=${EXTRA_CONFIG:-}
 # Optional kernel patches from patches/, space separated, e.g. PATCHES=0001-oneli-ufs.patch
@@ -196,7 +196,8 @@ if [ -n "${DEBIAN_TAR:-}" ]; then
     debstage/debian/usr/share/doc/* debstage/debian/usr/share/man/* debstage/debian/usr/share/info/*
   (cd debstage && sudo find debian | sudo cpio -o -H newc --quiet) > debian.cpio
   cat ramdisk.cpio debian.cpio > ramdisk-all.cpio
-  if [ "${RD_COMP:-auto}" != lz4 ] && grep -q '^CONFIG_RD_ZSTD=y' $K/out/.config; then
+  # zstd initramfs hangs at the M logo on oneli (18 Dec, even a 28 MB ramdisk): lz4 unless forced
+  if [ "${RD_COMP:-lz4}" = zstd ]; then
     zstd -q -19 -T0 -f ramdisk-all.cpio -o ramdisk-all.zst; RD=ramdisk-all.zst
   else
     lz4 -l -9 -f ramdisk-all.cpio ramdisk-all.lz4 >/dev/null; RD=ramdisk-all.lz4
