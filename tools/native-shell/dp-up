@@ -6,8 +6,16 @@
 # panel from the bootloader: the splash console stops updating after that.
 L=/run/dp.log; : > $L
 m() { if modprobe "$1" 2>>$L; then echo "ok   $1" | tee -a $L; else echo "FAIL $1" | tee -a $L; fi; }
+# USB 3 diagnostic markers (Boot 6ae44419 carries the instrumentation):
+# enable at first load, per docs/usb/dp/recovery.md. Built-in DWC3 via control.
+D=/proc/dynamic_debug/control
+[ -w $D ] || D=/sys/kernel/debug/dynamic_debug/control
 for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
-         dispcc-sm8450 msm ucsi_glink pmic_glink_altmode; do m $x; done
+         dispcc-sm8450 ubwc_config msm; do m $x; done
+if modprobe typec_ucsi dyndbg='format oneli-ucsi +p' 2>>$L && modprobe ucsi_glink dyndbg='format oneli-ucsi +p' 2>>$L; then echo "ok   ucsi (oneli-ucsi debug)" | tee -a $L; else echo "FAIL ucsi" | tee -a $L; fi
+[ -w "$D" ] && printf '%s\n' 'format oneli-ucsi +p' > $D 2>>$L
+echo "debug sites: $(grep -c 'oneli-ucsi' $D 2>/dev/null) ($(grep 'oneli-ucsi' $D 2>/dev/null | grep -c '=p'))" | tee -a $L
+m pmic_glink_altmode
 sleep 3
 echo "--- drm"; ls /sys/class/drm 2>/dev/null; for c in /sys/class/drm/card*-DP-*; do [ -e "$c" ] && echo "$c $(cat $c/status)"; done
 echo "--- typec"; for f in data_role power_role; do echo "$f $(cat /sys/class/typec/port0/$f 2>/dev/null)"; done; ls /sys/class/typec
