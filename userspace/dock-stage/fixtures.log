@@ -1,0 +1,3 @@
+FIRMWARE_FIXTURES_PASS matching, changed, missing, symlink, unlisted segment, invalid name; wrong archive rejected without destination
+MOUNT_EVIDENCE_FIXTURES_PASS ro/no-recovery evidence, writable, missing option, wrong source, ambiguous and absent
+STALE_DESTINATION_REJECTED
