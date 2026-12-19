@@ -1,6 +1,6 @@
 # Razr 2022 NUC
 
-Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).
+**Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).**
 
 **Status (19 Dec 2026):** Debian 13 + KDE Plasma runs natively on the phone, GPU-accelerated, on an external monitor via a USB-C dock. See [docs/STATUS.md](docs/STATUS.md).
 
