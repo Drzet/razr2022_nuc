@@ -4,7 +4,7 @@ Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Ge
 
 [Working native USB shell and hardware progress](docs/NATIVE_SHELL.md) · [USB-only reference source](tools/native-shell/README.md)
 
-[First external 720p video and wired dock traffic reported](docs/DP_REVIEW_2026-12-18.md)
+[First external 720p video and wired dock traffic reported](docs/history/DP_REVIEW_2026-12-18.md)
 
 **Current priority** · [External DisplayPort over USB-C](docs/DP_ALT_MODE.md), powered-dock operation and subsequent GPU acceleration. Astra coordinates.
 
