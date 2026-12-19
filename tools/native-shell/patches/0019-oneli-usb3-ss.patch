@@ -1,6 +1,6 @@
-From b377ab3b0ba26c684a72f991a6852ff8582f10b6 Mon Sep 17 00:00:00 2001
+From 6ce3e158a8646be8dd455389f38f8e3860179188 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Sat, 19 Dec 2026 00:23:40 +0000
+Date: Sat, 19 Dec 2026 01:15:01 +0000
 Subject: [PATCH] arm64: dts: qcom: oneli: USB 3 through the dock (DWC3 SS PHY
  + graph back; DP stays on 2 lanes, pin assignment D)
 
@@ -9,12 +9,12 @@ Subject: [PATCH] arm64: dts: qcom: oneli: USB 3 through the dock (DWC3 SS PHY
  1 file changed, 29 insertions(+)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-index 535dcda1574d..8e3ccbadc1d5 100644
+index 2f0743c1730b..dc9761db17a3 100644
 --- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-@@ -674,3 +674,32 @@ &pcie0 {
- 	/delete-property/ msi-map;
- 	/delete-property/ msi-map-mask;
+@@ -684,3 +684,32 @@ &pcie0 {
+ &oneli_bluetooth {
+ 	local-bd-address = [ b7 00 00 11 0e 02 ];
  };
 +
 +/*
