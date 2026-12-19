@@ -9,9 +9,10 @@
 #   + 0018 ath11k.nm_modem host-cap override parameter (default: unchanged)
 # oneli-up then loads the whole stack at boot (gpucc, UFS, DSPs, battery, DP,
 # USB-C, GPU, dock NIC, BT); "oneli.manual" on the cmdline stops after DSPs.
+# EXTRA_PATCHES="0019-oneli-usb3-ss.patch" adds experiments on top.
 # Needs ART=~/oneli/dp-art2 (producer 17211909316), ~/oneli/gpufw, ~/oneli/btfw.
 set -euo pipefail
 export KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch"
+export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch ${EXTRA_PATCHES:-}"
 export ART=${ART:-~/oneli/dp-art2}
 exec bash "$(dirname "$0")/build-lynx.sh" "$@"
