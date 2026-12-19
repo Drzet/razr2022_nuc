@@ -13,8 +13,11 @@ Debian 13 + KDE Plasma (SDDM, user `zet`) runs on the external monitor through a
 | USB | USB 3 through the dock (RTL8153 at 5000M); USB ACM serial console (`ttyGS0`) |
 | Networking | NetworkManager on dock Ethernet (DHCP, gigabit); `usb0` 172.16.42.1 (systemd-networkd) for the lab-PC link; SSH keys only |
 | Bluetooth | Works (HID keyboard); fixed address `02:0E:11:00:00:B7` from the device tree |
-| Power key | Short press opens KDE's shutdown dialog |
-| Power-off | Works when not on a charger; in the dock the charger powers the phone back on |
+| Power key | Short press opens KDE's shutdown dialog; 5 s long press powers off; phantom presses after a reboot are filtered (0028) |
+| Charging mode | Shut down in the dock → charger powers the phone on in charging mode (battery on the internal screen); power key starts Linux in place; charger removed → power off |
+| Dock | Undock/re-dock in session and at the login screen, dock power pulled/restored, monitor plugged later |
+| Storage | USB sticks incl. exFAT/NTFS |
+| USB Wi-Fi | RTL8822BU sticks (TP-Link Archer T3U Plus) via rtw88, from 40d2d44 (not yet tested) |
 
 ## What is installed on the phone
 
@@ -32,14 +35,20 @@ Android is removed. The partition table is stock. Boot partition `boot_a` and `u
 - 0020 Bluetooth address in DT
 - 0021 power key + volume-down
 - 0019 USB 3 through the dock
+- 0022 DP re-plug (link-status BAD → compositor retrains)
+- 0023 Bluetooth UART pin bias and speed cap
+- 0024 `/proc/bootconfig` (charging-mode detection)
+- 0026 USB host start waits for DP alt mode
+- 0027 USB connect-debounce retry
+- 0028 power-key phantom-press filter
 
-All verified on hardware on 19 Dec.
+Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + producer settings + `configs/oneli-trim.config` (about 400 modules; selection in [oneli-module-selection.md](oneli-module-selection.md)). All verified on hardware on 19 Dec except the trimmed module set, which is being tested.
 
-**Boot flow:** the ramdisk init brings up hardware (DSPs, battery, DP/USB-C, GPU, BT modules), cycles USB 2 hub ports that have a SuperSpeed peer so dock devices move to USB 3, then hands PID 1 to Debian's systemd on `userdata` (ext4 label `oneli-linux`, 220 GiB). Opt-out: kernel cmdline `oneli.shell` or `/etc/oneli/no-systemd`.
+**Boot flow:** the ramdisk init brings up hardware strictly in order (UFS, firmware, DSPs, battery, charging-mode check, Bluetooth, DP/USB-C, GPU, dock NICs), then hands PID 1 to Debian's systemd on `userdata` (ext4 label `oneli-linux`, 220 GiB). Opt-out: kernel cmdline `oneli.shell` or `/etc/oneli/no-systemd`.
 
 ## Build and flash
 
-On the lab PC: `bash tools/native-shell/build-combined.sh` (needs the producer artifact in `ART` and firmware staged on the host), then `fastboot flash boot_a <image>`.
+On the lab PC: `bash tools/native-shell/build-combined.sh` (needs the producer artifact in `ART` and firmware staged on the host), then `fastboot flash boot_a <image> && fastboot --set-active=a`, then `bash tools/native-shell/push-modules` to install the full module set. `RELEASE=1` builds drop the lab root shell on USB serial and the ramdisk SSH.
 
 Experiments: `EXTRA_PATCHES=...`. Wi-Fi debug: `EXTRA_CONFIG="CONFIG_ATH11K_DEBUG=y CONFIG_DEV_COREDUMP=y"`.
 
@@ -48,6 +57,7 @@ See [tools/native-shell/README.md](../tools/native-shell/README.md) and [NATIVE_
 ## Recovery
 
 - Hold Volume Down at power-on for fastboot, then `fastboot boot` an older image for the RAM shell.
+- Boot loops use up the slot's retry counter; at zero the bootloader falls to the empty slot b. Flash again and `fastboot --set-active=a`.
 - Undo the install: flash stock `boot.img` to `boot_a`, then `fastboot -w`.
 - See also [RECOVERY.md](RECOVERY.md).
 
@@ -62,6 +72,8 @@ These are backed up privately, off-repo. The stock firmware package for the inst
 
 **Do not change the sde (UFS LUN 4) GPT:** three different layouts were rejected by the bootloader (cause unknown, see [notes/claude-2026-12-18-n.md](notes/claude-2026-12-18-n.md)).
 
+Detailed working notes (current state, deferred items, ruled-out causes): [native-status.md](native-status.md).
+
 ## Open items
 
-See [NEXT_TASKS.md](NEXT_TASKS.md). In short: charger mode, dock hot-plug USB 3, Wi-Fi (WCN6855 reaches mission mode with stock `amss20.bin`, QMI/BDF OK, `wlan0` appears, but firmware asserts ~0.7 s after the first vdev create; `ath11k_pci` is blacklisted; see note m), internal panel, audio, hardware video decode, volume-up, modem, mDNS.
+See [NEXT_TASKS.md](NEXT_TASKS.md). In short: built-in Wi-Fi (WCN6855 reaches mission mode with stock `amss20.bin`, QMI/BDF OK, `wlan0` appears, but firmware asserts ~0.7 s after the first vdev create; `ath11k_pci` is blacklisted; see note m), internal panel, audio, hardware video decode, volume-up, modem, mDNS.
