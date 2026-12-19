@@ -1,5 +1,7 @@
 # Motorola Razr 2022 (oneli): native Linux hardware audit
 
+> Historical 11 October snapshot. Source evidence is retained; build baselines, next steps and support claims describe that date. See [current hardware status](HARDWARE_STATUS.md) and the [active queue](NEXT_TASKS.md).
+
 **Research snapshot:** 11 October 2026. **Device firmware and hardware revision:** not yet read. **Native kernel boot:** not attempted/verified.
 
 This is a **source-linked investigation**, not a claim that every subsystem already functions on mainline Linux. Exact Git commit hashes and per-component evidence appear in the XLSX and JSON.

@@ -1,8 +1,10 @@
 # Oneli project status · 18 December 2026
 
-## External video and dock traffic reported
+**Start with the [current hardware matrix](HARDWARE_STATUS.md)** for handset results and release gaps. The records below retain acceptance decisions for their original builds.
 
-Claude reports visible 720p on two monitors and concurrent USB2 host plus Ethernet after UCSI reload. The tested system included a replacement UBWC module. Reproducible assembly, reliable reconnect, visible 1080p60 and accelerated rendering remain open. [Evidence and acceptance](DP_REVIEW_2026-12-18.md) · [Astra's queue](NEXT_TASKS.md) · [trial plan](DP_ALT_MODE.md).
+## First external video and dock traffic · 18 December checkpoint
+
+Claude reports visible 720p on two monitors and concurrent USB2 host plus Ethernet after UCSI reload. The tested system included a replacement UBWC module. This early checkpoint predates the later visible 1440p and accelerated desktop tests. [Evidence and acceptance](DP_REVIEW_2026-12-18.md) · [Astra's queue](NEXT_TASKS.md) · [trial plan](DP_ALT_MODE.md).
 
 ## Interactive native Linux · Reported on hardware
 
