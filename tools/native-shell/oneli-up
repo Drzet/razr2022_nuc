@@ -23,6 +23,15 @@ if ! grep -q " /debian " /proc/mounts; then
     mount -t ext4 -o noatime /dev/$d /debian 2>/dev/null && { log "debian on $d ($n)"; break; }
   done
 fi
+# Lab: keep the ramdisk's kernel log on disk, synced every 0.5 s, so a reset
+# before the Debian handoff leaves a trace (/var/log/oneli-ramdisk/kmsg.N,
+# last 6 boots). Opt out: /debian/etc/oneli/no-ramdisk-log.
+if grep -q " /debian " /proc/mounts && [ ! -e /debian/etc/oneli/no-ramdisk-log ] && [ ! -e /etc/oneli-release ]; then
+  L=/debian/var/log/oneli-ramdisk; mkdir -p $L
+  n=$(( ($(cat $L/last 2>/dev/null || echo 0) + 1) % 6 )); echo $n > $L/last
+  (cat /dev/kmsg > $L/kmsg.$n &) ; (while :; do sync -f $L/last 2>/dev/null || sync; sleep 0.5; done &)
+  log "ramdisk log -> /var/log/oneli-ramdisk/kmsg.$n"
+fi
 modprobe qrtr; modprobe qrtr-smd; modprobe qcom_pd_mapper
 modprobe qcom_q6v5_pas
 modprobe pmic_glink; modprobe qcom_battmgr
