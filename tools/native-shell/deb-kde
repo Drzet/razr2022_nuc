@@ -22,5 +22,11 @@ systemctl enable NetworkManager.service
 # KDE's login screen replaces the temporary sway service.
 systemctl disable oneli-sway.service 2>/dev/null || true
 systemctl enable sddm.service
+# SDDM must not start before the DP output has modes (it never rescans).
+mkdir -p /etc/systemd/system/sddm.service.d
+cat > /etc/systemd/system/sddm.service.d/oneli-wait-dp.conf <<'C'
+[Service]
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do [ -s /sys/class/drm/card0-DP-1/modes ] && exit 0; sleep 0.5; done; exit 0'
+C
 systemctl set-default graphical.target
 echo "done. Set the password: passwd $U   then reboot (or: systemctl stop oneli-sway; systemctl restart networkd; systemctl start sddm)"
