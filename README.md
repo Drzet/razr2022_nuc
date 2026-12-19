@@ -2,25 +2,15 @@
 
 Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).
 
-[Working native USB shell and hardware progress](docs/NATIVE_SHELL.md) · [USB-only reference source](tools/native-shell/README.md)
-
-[First external 720p video and wired dock traffic reported](docs/history/DP_REVIEW_2026-12-18.md)
-
-**Current priority** · [External DisplayPort over USB-C](docs/DP_ALT_MODE.md), powered-dock operation and subsequent GPU acceleration. Astra coordinates.
+**Status (19 Dec 2026):** Debian 13 + KDE Plasma runs natively on the phone, GPU-accelerated, on an external monitor via a USB-C dock. See [docs/STATUS.md](docs/STATUS.md).
 
 ## Start here
 
-Agents start with [rules](AGENTS.md) and [assignments](docs/NEXT_TASKS.md). Read only your assigned handoff and relevant references.
-
-## Reference
-
-- [Resume on a different machine](docs/PORTABILITY.md) · [Stock recovery and native boot assessment](docs/RECOVERY.md)
-
-- [Project status](docs/STATUS.md)
-- [Cleanup and retained/retired work](docs/CLEANUP_2026-10-13.md)
-- [Repository architecture and integration workflow](docs/WORKFLOW.md)
-- [Hardware evidence and subsystem investigations](docs/README.md)
-- [Subsystem handoff template](docs/templates/subsystem-handoff.md)
+- [Current status](docs/STATUS.md) · [Next tasks](docs/NEXT_TASKS.md) · [Agent rules](AGENTS.md)
+- Build: `bash tools/native-shell/build-combined.sh` (see [tools/native-shell/](tools/native-shell/))
+- [Engineering notes](docs/notes/) (newest: `claude-2026-12-18-n.md`)
+- [Old rounds, reviews and previous status](docs/history/)
+- [Recovery](docs/RECOVERY.md) · [Resume on a different machine](docs/PORTABILITY.md) · [Workflow](docs/WORKFLOW.md) · [Hardware evidence index](docs/README.md)
 
 ## Repository layout
 
