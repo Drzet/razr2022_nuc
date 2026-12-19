@@ -1,0 +1,65 @@
+#!/bin/sh
+# Bring up UFS (read-only), stock DSP firmware, remoteprocs and battery.
+# Run by rc.local in the background; safe to re-run by hand.
+log() { echo "oneli-up: $*" > /dev/kmsg; echo "oneli-up: $*"; echo "  $*" > /dev/tty1 2>/dev/null; }
+# GPU variant: gpucc must exist before the 10 s deferred-probe timeout, or the
+# built-in GPU SMMU (3da0000) fails permanently with -110.
+[ "$(cat /sys/firmware/devicetree/base/soc@0/clock-controller@3d90000/status 2>/dev/null | tr -d '\0')" = okay ] && modprobe gpucc-sm8450 && log "gpucc loaded"
+modprobe phy-qcom-qmp-ufs && modprobe ufs_qcom || { log "ufs modules missing"; exit 1; }
+i=0; while [ $i -lt 100 ]; do
+  P=$(grep -l '^PARTNAME=modem_a$' /sys/class/block/sd*/uevent 2>/dev/null | head -1); [ -n "$P" ] && break
+  sleep 0.2; i=$((i+1)); done
+[ -n "$P" ] || { log "modem_a not found"; exit 1; }
+DEV=/dev/$(basename $(dirname $P))
+mkdir -p /mnt/fw
+grep -q " /mnt/fw " /proc/mounts || mount -t ext4 -o ro,noload $DEV /mnt/fw || { log "mount $DEV failed"; exit 1; }
+echo -n /mnt/fw/image > /sys/module/firmware_class/parameters/path
+# Persistent Debian: ext4 in "userdata" (Android removed, 18 Dec) or a "linux"
+# partition, mounted at /debian. Mounting as ext4 fails cleanly on Android's f2fs.
+if ! grep -q " /debian " /proc/mounts; then
+  for n in linux userdata; do
+    L=$(grep -l "^PARTNAME=$n\$" /sys/class/block/sd*/uevent 2>/dev/null | head -1); [ -n "$L" ] || continue
+    d=$(basename $(dirname $L)); mkdir -p /debian
+    mount -t ext4 -o noatime /dev/$d /debian 2>/dev/null && { log "debian on $d ($n)"; break; }
+  done
+fi
+modprobe qrtr; modprobe qrtr-smd; modprobe qcom_pd_mapper
+modprobe qcom_q6v5_pas
+modprobe pmic_glink; modprobe qcom_battmgr
+sleep 3
+for r in /sys/class/remoteproc/*; do log "$(cat $r/name) $(cat $r/state)"; done
+log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null)%"
+
+# Full stack at boot (combined kernel). Boot with "oneli.manual" on the kernel
+# cmdline to stop here and run dp-up etc. by hand.
+grep -qw oneli.manual /proc/cmdline && { log "manual mode"; exit 0; }
+[ -x /bin/dp-up ] || exit 0
+log "dp-up (DP/USB-C/GPU/NIC)"; /bin/dp-up > /run/dp-up.out 2>&1
+log "drm: $(ls /sys/class/drm | tr '\n' ' ')"
+# USB 3 (0019): devices behind the dock enumerate on USB 2 before the
+# SuperSpeed lanes are up. Cycle every hub port that has a USB 2 device and a
+# SuperSpeed peer port, so SS-capable devices come back on SuperSpeed.
+# Synchronous: the systemd handoff below kills background jobs.
+sleep 3; for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
+    [ -e "$P/peer" ] && [ -e "$P/device" ] && [ -w "$P/disable" ] || continue
+    [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
+    echo 1 > $P/disable; sleep 1; echo 0 > $P/disable; log "usb3: cycled ${P##*/}"
+  done
+# BT: busybox modprobe takes one module per call. Pairing + bdaddr: bt-up.
+for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
+# Hand over to Debian's systemd on /debian (persistent root) unless told not to:
+# "oneli.shell" on the cmdline, or /debian/etc/oneli/no-systemd. The modules and
+# ramdisk firmware are synced into Debian first, so its udev can autoload.
+R=$(uname -r)
+if grep -q " /debian " /proc/mounts && [ -x /debian/lib/systemd/systemd ] && \
+   ! grep -qw oneli.shell /proc/cmdline && [ ! -e /debian/etc/oneli/no-systemd ]; then
+  rm -rf /debian/lib/modules/$R; mkdir -p /debian/lib/modules; cp -a /lib/modules/$R /debian/lib/modules/
+  mkdir -p /debian/lib/firmware; cp -a /lib/firmware/. /debian/lib/firmware/ 2>/dev/null
+  sync; log "handing over to Debian systemd"; kill -HUP 1; exit 0
+fi
+# Dock Ethernet: any wired NIC gets 172.16.43.1/24 when it appears (no udev).
+( while :; do for n in /sys/class/net/eth* /sys/class/net/enx*; do
+    [ -e "$n" ] || continue; i=${n##*/}
+    ip -4 addr show dev $i | grep -q inet || { ip link set $i up; ip addr add 172.16.43.1/24 dev $i && log "$i 172.16.43.1"; }
+  done; sleep 2; done ) </dev/null >/dev/null 2>&1 &
+log "ready"

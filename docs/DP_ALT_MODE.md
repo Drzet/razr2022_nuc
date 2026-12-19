@@ -2,7 +2,7 @@
 
 ## Current target · 18 December
 
-[First video and dock evidence](DP_REVIEW_2026-12-18.md) supersedes the starting assumptions below. Reproduce the corrected stack, then demonstrate visible 1080p60. Record initial modes before any detect request. Exercise dock → PC → dock repeatedly, including both orientations and a sink swap while docked. Track USB role and DP independently. Record teardown errors and restore ACM. Separate any UCSI reload or manual detect from unaided success. Treat 1440p60 as an additional advertised-mode test.
+[First video and dock evidence](history/DP_REVIEW_2026-12-18.md) supersedes the starting assumptions below. Reproduce the corrected stack, then demonstrate visible 1080p60. Record initial modes before any detect request. Exercise dock → PC → dock repeatedly, including both orientations and a sink swap while docked. Track USB role and DP independently. Record teardown errors and restore ACM. Separate any UCSI reload or manual detect from unaided success. Treat 1440p60 as an additional advertised-mode test.
 
 ## Original hardware target
 

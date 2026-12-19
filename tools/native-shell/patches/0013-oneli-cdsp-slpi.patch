@@ -1,0 +1,37 @@
+From 9ec65bc66078a0d66bfbdb1a87b0a6308f0b784e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 19:20:12 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: enable CDSP and SLPI remoteprocs
+ (stock split firmware)
+
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts      | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 8f00d5d50e5e..c6e706f9f8d7 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -634,3 +634,19 @@ &gpu {
+ &gpu_zap_shader {
+ 	firmware-name = "a730_zap.mdt";
+ };
++
++/*
++ * CDSP and SLPI on the stock split firmware (found via firmware_class.path).
++ * ADSP is enabled in sm8475-motorola-oneli-dp-transport.dtsi. Carve-outs match
++ * stock (SLPI 0x88000000/25M, CDSP 0x89900000/32M). Modem stays off (RMTFS
++ * carve-out unknown).
++ */
++&remoteproc_cdsp {
++	firmware-name = "cdsp.mdt";
++	status = "okay";
++};
++
++&remoteproc_slpi {
++	firmware-name = "slpi.mdt";
++	status = "okay";
++};
+-- 
+2.43.0
+

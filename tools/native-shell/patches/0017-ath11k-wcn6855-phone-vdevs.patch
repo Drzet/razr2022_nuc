@@ -1,0 +1,41 @@
+From 54d0383f3f70c41145731a5657bb3fbecebf7e56 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 20:49:08 +0000
+Subject: [PATCH] wifi: ath11k: WCN6855 hw2.1: 3 vdevs, no dual station (oneli
+ phone firmware)
+
+Motorola's WCN6855 firmware WLAN.HSP.2.0 asserts within a second of the
+first vdev create. The same pattern is reported upstream for non-laptop
+WCN685x firmware with num_vdevs = 4 (WCN6851 on SM8350 HDK: 'it crashes the
+original firmware that came with the board', reverted to 2 + 1), and the
+dual-station series broke a QCM6490 phone. Use the pre-dual-station
+configuration for this firmware.
+---
+ drivers/net/wireless/ath/ath11k/core.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath11k/core.c b/drivers/net/wireless/ath/ath11k/core.c
+index 2e9901a7a5f6..941f6ed8de19 100644
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -535,7 +535,7 @@ static const struct ath11k_hw_params ath11k_hw_params[] = {
+ 		.coldboot_cal_ftm = false,
+ 		.cbcal_restart_fw = true,
+ 		.fw_mem_mode = 0,
+-		.num_vdevs = 4,
++		.num_vdevs = 2 + 1,
+ 		.num_peers = 512,
+ 		.supports_suspend = true,
+ 		.hal_desc_sz = sizeof(struct hal_rx_desc_wcn6855),
+@@ -569,7 +569,7 @@ static const struct ath11k_hw_params ath11k_hw_params[] = {
+ 		.tx_ring_size = DP_TCL_DATA_RING_SIZE,
+ 		.smp2p_wow_exit = false,
+ 		.support_fw_mac_sequence = true,
+-		.support_dual_stations = true,
++		.support_dual_stations = false,
+ 		.pdev_suspend = false,
+ 		.cfr_support = true,
+ 		.cfr_num_stream_bufs = 255,
+-- 
+2.43.0
+

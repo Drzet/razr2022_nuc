@@ -81,7 +81,7 @@ User-transcribed schematic findings, 2026-10-15. Individual sheet numbers for th
 - [Power rail contract v2](https://github.com/Drzet/razr2022_nuc/blob/razr/power/docs/power_oneli_rail_contract_v2_2026-10-11.md): lists earlier **HDK-inferred** PMIC parent mappings needing replacement where the schematic differs.
 - [DisplayPort four-DTBO AUX matrix](https://github.com/Drzet/razr2022_nuc/blob/razr/displayport/docs/displayport_oneli_four_dtbo_aux_matrix_2026-10-11.md): stock GPIO2/71 and explicit FSA4480 disablement.
 - [PTN3222 experimental kernel candidate](https://github.com/Drzet/linux/blob/61202a82ad004302fcc04e321075e190f00b29ed/drivers/phy/phy-nxp-ptn3222.c): existing CUK/HUK identity check and oneli profile.
-- [PTN3222 coordinator review](https://github.com/Drzet/razr2022_nuc/blob/main/docs/USB_REVIEW_2026-10-14.md): tested, offline-accepted lifecycle adaptation, not integrated.
+- [PTN3222 coordinator review](https://github.com/Drzet/razr2022_nuc/blob/main/docs/history/USB_REVIEW_2026-10-14.md): tested, offline-accepted lifecycle adaptation, not integrated.
 - [Power charger/policy review](https://github.com/Drzet/razr2022_nuc/blob/razr/power/docs/power_oneli_sgm41516d_policy_stock_review_2026-10-12.md): Motorola dual-pack regulation and switch-control dependencies.
 - [Current authoritative queue](https://github.com/Drzet/razr2022_nuc/blob/main/docs/NEXT_TASKS.md), [status](https://github.com/Drzet/razr2022_nuc/blob/main/docs/STATUS.md): only assigned tasks may trigger implementation, and the on-device boot/integration claims remain untested.
 

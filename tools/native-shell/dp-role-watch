@@ -1,0 +1,96 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Passive bounded RAM capture. Never writes roles, modules, gadget or power.
+set -eu
+fixture=
+if [ "${1:-}" = --fixture ]; then
+    [ "$#" -eq 4 ] || exit 2
+    fixture=$2; shift 2
+    [ -d "$fixture/sys" ] && [ -d "$fixture/proc" ] && [ -d "$fixture/run" ] || exit 2
+fi
+[ "$#" -eq 2 ] || { echo 'usage: dp-role-watch SECONDS TAG' >&2; exit 2; }
+seconds=$1; tag=$2
+case "$seconds" in ''|*[!0-9]*) exit 2;; esac
+[ "${#seconds}" -le 3 ] && [ "$seconds" -ge 1 ] && [ "$seconds" -le 600 ] || exit 2
+case "$tag" in ''|*[!A-Za-z0-9_-]*) exit 2;; esac
+[ "${#tag}" -le 32 ] || exit 2
+sys=$fixture/sys; proc=$fixture/proc; rundir=$fixture/run
+umask 077
+out=$rundir/usb-role-$tag
+mkdir "$out" || exit 1
+now() { cut -d' ' -f1 "$proc/uptime"; }
+readval() { cat "$1" 2>/dev/null || printf 'unavailable'; }
+snap() {
+    for p in "$sys"/class/typec/port*; do
+        [ -r "$p/data_role" ] || continue
+        n=${p##*/}
+        partner=0; [ ! -e "$sys/class/typec/$n-partner" ] || partner=1
+        printf '%s partner=%s data=%s power=%s orientation=%s; ' "$n" "$partner" "$(readval "$p/data_role")" "$(readval "$p/power_role")" "$(readval "$p/orientation")"
+    done
+    for p in "$sys"/class/usb_role/*; do
+        [ -r "$p/role" ] || continue
+        printf 'usb_role:%s=%s; ' "${p##*/}" "$(readval "$p/role")"
+    done
+    for p in "$sys"/class/udc/*; do
+        [ -r "$p/state" ] || continue
+        printf 'udc:%s=%s; ' "${p##*/}" "$(readval "$p/state")"
+    done
+    for p in "$sys"/kernel/config/usb_gadget/*; do
+        [ -r "$p/UDC" ] || continue
+        printf 'gadget:%s=%s; ' "${p##*/}" "$(readval "$p/UDC")"
+    done
+    for p in "$sys"/bus/usb/devices/*; do
+        [ -r "$p/idVendor" ] && [ -r "$p/idProduct" ] || continue
+        printf 'usb:%s=%s:%s; ' "${p##*/}" "$(readval "$p/idVendor")" "$(readval "$p/idProduct")"
+    done
+    for p in "$sys"/class/drm/card*-DP-*; do
+        [ -r "$p/status" ] || continue
+        printf 'dp:%s=%s; ' "${p##*/}" "$(readval "$p/status")"
+    done
+    for p in "$sys"/class/net/*; do
+        [ -r "$p/operstate" ] || continue
+        printf 'net:%s=%s; ' "${p##*/}" "$(readval "$p/operstate")"
+    done
+    printf '\n'
+}
+debugsites() {
+    for ctl in "$proc/dynamic_debug/control" "$sys/kernel/debug/dynamic_debug/control"; do
+        [ -r "$ctl" ] || continue
+        grep -F 'oneli-ucsi' "$ctl" || :
+        return
+    done
+    echo 'dynamic debug control unavailable'
+}
+logs() {
+    if [ -n "$fixture" ]; then raw=$(cat "$fixture/dmesg" 2>/dev/null) || { echo 'fixture dmesg unavailable'; return; }
+    else raw=$(dmesg 2>/dev/null) || { echo 'dmesg unavailable'; return; }
+    fi
+    # Do not retain raw messages (e.g. USB serial numbers or network addresses).
+    matches=$(printf '%s\n' "$raw" | grep -iE 'oneli-ucsi|failed to read CCI|failed to send UCSI|timeout waiting for UCSI|GET_CONNECTOR_STATUS failed|Early connector change event|pmic_glink_altmode.*(port|mux|HPD|orientation)|new [a-z-]+ USB device number|USB disconnect, device number|failed to initialize (host|peripheral)|DWC3 controller soft reset failed|failed to register partner' || :)
+    printf 'uptime=%s ring_first=%s\n' "$(now)" "$(printf '%s\n' "$raw" | head -n 1 | sed -n 's/^\(\[[^]]*\]\).*/\1/p')"
+    count=$(printf '%s\n' "$matches" | wc -l)
+    printf 'matching_lines=%s max_retained=1500\n' "$count"
+    [ "$count" -le 1500 ] || echo 'TRUNCATED: cannot infer absence from this snapshot'
+    printf '%s\n' "$matches" | tail -n 1500
+}
+finish() {
+    logs > "$out/final-kernel.log"
+    debugsites > "$out/final-sites.txt"
+    printf '%s end\n' "$(now)" >> "$out/state.log"
+}
+trap 'finish; exit 130' INT TERM HUP
+printf 'release=%s\nstart=%s\nseconds=%s\n' "$(uname -r)" "$(now)" "$seconds" > "$out/session.txt"
+debugsites > "$out/initial-sites.txt"
+i=0; last=
+while [ "$i" -lt "$seconds" ]; do
+    state=$(snap)
+    if [ "$state" != "$last" ] || [ "$i" -eq 0 ]; then
+        printf '%s %s\n' "$(now)" "$state" >> "$out/state.log"
+        last=$state
+    fi
+    if [ $((i % 15)) -eq 0 ]; then logs > "$out/kernel-$i.log"; fi
+    i=$((i + 1))
+    [ -n "$fixture" ] || sleep 1
+done
+finish
+printf '%s\n' "$out"

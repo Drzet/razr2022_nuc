@@ -1,0 +1,49 @@
+From 8e823b6f9af29bfd64942d52a768be13f9866316 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 23:54:34 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: hog WLAN_EN high instead of pwrseq
+ (bring-up)
+
+pwrseq toggling GPIO80 around ath11k probe drops the PCIe link
+(mhi: Device link is not accessible). Same workaround as the Xiaomi thor
+SM8475 port (wl-en-hog), where WCN6855 then works with linux-firmware.
+---
+ .../arm64/boot/dts/qcom/sm8475-motorola-oneli.dts | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 8b5cebf6fe5b..ca737ddf1672 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -420,6 +420,19 @@ &dispcc {
+ &tlmm {
+ 	gpio-reserved-ranges = <28 4>, <36 4>;
+ 
++	/*
++	 * Keep WLAN_EN (GPIO80) high for the whole boot, as the Xiaomi thor
++	 * SM8475 port does: pwrseq toggling it around ath11k probe drops the
++	 * PCIe link ("mhi: Device link is not accessible"). Bring-up only;
++	 * suspend/SSR need it back under pwrseq.
++	 */
++	oneli-wlan-en-hog {
++		gpio-hog;
++		gpios = <80 GPIO_ACTIVE_HIGH>;
++		output-high;
++		line-name = "wlan-en";
++	};
++
+ 	oneli_radio_wlan_en: oneli-radio-wlan-en-state {
+ 		pins = "gpio80";
+ 		function = "gpio";
+@@ -464,7 +477,7 @@ oneli_wcn6855: wcn6855-pmu {
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&oneli_radio_wlan_en>, <&oneli_radio_bt_en>,
+ 			    <&oneli_radio_xo>, <&oneli_radio_swctrl>;
+-		wlan-enable-gpios = <&tlmm 80 GPIO_ACTIVE_HIGH>;
++		/* WLAN_EN is hogged high in &tlmm (see there). */
+ 		bt-enable-gpios = <&tlmm 81 GPIO_ACTIVE_HIGH>;
+ 		/* The binding permits SWCTRL82; upstream treats it as state. */
+ 		swctrl-gpios = <&tlmm 82 GPIO_ACTIVE_HIGH>;
+-- 
+2.43.0
+

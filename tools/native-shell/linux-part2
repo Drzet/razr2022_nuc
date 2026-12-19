@@ -1,0 +1,62 @@
+#!/bin/bash
+# Second attempt at a Linux partition on sde (UFS LUN 4), one change at a time.
+# Run INSIDE the RAM Debian:  deb-enter -c "VARIANT=0 bash /tmp/linux-part2"
+# Dry run by default (sgdisk --pretend); WRITE=1 writes. Then test with
+# `fastboot reboot bootloader`: normal screen, `getvar reason` without
+# "persist is empty", `slot-count: 2`. Revert any time:
+#   fastboot flash partition gpt.bin   (stock package, same build LS34.1-42-14-11)
+#
+# Lesson from 18 Dec: entry 29 (pad4) moved to the end of the disk, out of LBA
+# order, and the bootloader could not use the whole sde table. Keep entries in
+# LBA order and change as little as possible.
+#   VARIANT=0  shrink userdata only, nothing else (freed space unpartitioned)
+#   VARIANT=A  drop pad4's entry; super->29, userdata->30 (shrunk), linux->31, ramdump stays 32
+#   VARIANT=B  keep pad4/super/userdata(shrunk) at 29/30/31; ramdump's entry becomes linux (32)
+#   VARIANT=C  stock gpt.bin has NO ramdump (31 entries, userdata to the disk end):
+#              shrink userdata, add linux as entry 32; nothing deleted or renumbered.
+#              The last 128 MiB (where ramdump was) stay unpartitioned.
+set -euo pipefail
+DEV=/dev/sde; V=${VARIANT:?VARIANT=0|A|B|C}
+UD_START=2924800; UD_END_OLD=61822970; UD_END_NEW=9394175   # userdata 224.7 -> 24.7 GiB
+[ "$V" = C ] && UD_END_OLD=61855738                          # stock gpt.bin: userdata runs to the end
+LX_START=9394176; LX_END=61822970                            # linux 200 GiB
+info() { sgdisk -i $1 $DEV; }
+field() { echo "$1" | sed -n "s/^$2: *//p" | cut -d' ' -f1; }
+need() { local n=$1 name=$2 first=$3 last=$4 i; i=$(info $n)
+  echo "$i" | grep -q "Partition name: '$name'" || { echo "entry $n is not $name"; exit 1; }
+  [ "$(field "$i" 'First sector')" = $first ] && [ "$(field "$i" 'Last sector')" = $last ] || { echo "$name range changed"; exit 1; }; }
+
+[ "$(cat /sys/block/sde/queue/logical_block_size)" = 4096 ] || { echo "sector size changed"; exit 1; }
+grep -q "^/dev/sde" /proc/mounts && { echo "something on sde is mounted"; exit 1; }
+# Stock layout only (as restored from gpt.bin):
+need 28 xbl_sc_logs 41024 41151; need 29 pad4 41152 41215; need 30 super 41216 2924799
+need 31 userdata $UD_START $UD_END_OLD
+if [ "$V" = C ]; then info 32 | grep -q "does not exist" || { echo "entry 32 exists"; exit 1; }
+  sgdisk -p $DEV | grep -iE "holds up to|First usable|last usable"
+else need 32 ramdump 61822971 61855738; fi
+U=$(info 31); UT=$(field "$U" 'Partition GUID code'); UG=$(field "$U" 'Partition unique GUID')
+UA=$(field "$U" 'Attribute flags'); echo "userdata type $UT guid $UG attrs $UA"
+attrs() { local n=$1 a=$((16#$UA)) b o=""; for b in $(seq 0 63); do (( (a>>b)&1 )) && o="$o -A $n:set:$b"; done; echo $o; }
+
+P=--pretend; [ "${WRITE:-0}" = 1 ] && P=
+case $V in
+0) OPS="-d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UT -u 31:$UG -c 31:userdata $(attrs 31)" ;;
+A) OPS="-d 29 --transpose=29:30 --transpose=30:31 \
+     -d 30 -n 30:$UD_START:$UD_END_NEW -t 30:$UT -u 30:$UG -c 30:userdata $(attrs 30) \
+     -n 31:$LX_START:$LX_END -t 31:8300 -c 31:linux" ;;
+B) OPS="-d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UT -u 31:$UG -c 31:userdata $(attrs 31) \
+     -d 32 -n 32:$LX_START:$LX_END -t 32:8300 -c 32:linux" ;;
+C) # stock gpt.bin: 31 entries. The table the phone had before (with ramdump)
+   # held 32 - still one 4K sector (32 x 128 B), so the first usable LBA stays.
+   OPS="--resize-table=32 -d 31 -n 31:$UD_START:$UD_END_NEW -t 31:$UT -u 31:$UG -c 31:userdata $(attrs 31) \
+     -n 32:$LX_START:$LX_END -t 32:8300 -c 32:linux" ;;
+*) echo "VARIANT=0|A|B|C"; exit 1 ;;
+esac
+echo "== variant $V $( [ -n "$P" ] && echo DRY RUN || echo WRITING )"
+sgdisk $P -a 1 $OPS -p $DEV | grep -iE "^ +(27|28|29|30|31|32) |operation|Could not|rror|holds up to|usable"
+if [ -z "$P" ]; then
+  sgdisk -v $DEV | tail -2
+  # keep a copy of what we wrote, for comparison if the bootloader rejects it
+  dd if=$DEV bs=4096 count=3 2>/dev/null > /tmp/sde-gpt-variant$V-head.bin
+  echo "saved /tmp/sde-gpt-variant$V-head.bin; next: fastboot reboot bootloader and check"
+fi

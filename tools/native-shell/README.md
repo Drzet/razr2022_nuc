@@ -1,10 +1,29 @@
-# USB-only RAM shell reference
+# oneli native RAM shell (owner-directed; Claude code, owner builds on Lynx)
 
-Imported from [Claude's first handset shell](https://github.com/Drzet/razr2022_nuc/tree/8370ef414e615023805eb10610b3da2e907855d7/tools/native-shell). See [integration status](../../docs/NATIVE_SHELL.md) for the reported image, differences from the qualified profile and later hardware patches.
+- **Kernel:** the exact TLMM producer that booted natively (`c16cf8c8`, LED 1+2, USB `1209:0001`).
+- **Init:** `init.c`, a static ARM64 binary. It:
+  1. mounts proc, sys, devtmpfs, devpts, tmp, run, debugfs and configfs;
+  2. loads `libcomposite`, `u_serial` and `usb_f_acm` from the ramdisk;
+  3. binds a CDC-ACM gadget (`1209:0001`);
+  4. runs a **root BusyBox shell on ttyGS0**.
 
-This is a development reference. The scripts use a fixed workspace, replace prior outputs and install build dependencies. Preserve existing inputs and results. Use the project's reviewed packaging and recovery process for any future trial.
+  `/sys` is writable. There is no network service and nothing from storage is mounted.
+- **Safety:** the phone reboots when the shell exits (`exit`) and after 30 min regardless.
+- **Build (Lynx, WSL):** unzip the TLMM producer artifact, then `ART=<dir> bash build-lynx.sh`. The script:
+  - checks the artifact `SHA256SUMS`;
+  - builds the three gadget modules from the same commit with the artifact config and `Module.symvers`, and refuses a release mismatch;
+  - builds a static BusyBox 1.36.1 (SHA-256 pinned);
+  - creates an LZ4 initramfs and packs a v4 boot image with `pack-v4.py` (empty cmdline, os 12.0.0/2025-09, unsigned, as earlier images).
+- **Use (cat5):** `fastboot boot oneli-shell.img`, then `screen /dev/ttyACM0 115200` (or `picocom /dev/ttyACM0`).
 
-- The build uses the producer Image and extracts libcomposite, u_serial and usb_f_acm from modules.tar.zst. It compares module release strings and builds a static BusyBox 1.36.1.
-- PID 1 exposes a root ACM terminal without network services or automatic storage mounts. The shell can change system state. Use only on an owner-controlled USB link.
-- The original PID 1 requests reboot on shell exit and has a 30-minute recovery timer. Later branch versions behave differently.
-- The source here carries no later display, networking, storage or WLAN changes.
+## NCM + SSH (v2)
+build-lynx.sh now rebuilds the kernel (c16cf8c8, producer kernel.config +
+`CONFIG_USB_CONFIGFS_NCM=y`) and adds dropbear 2026.95 (blank root password,
+RAM image on a point-to-point cable only). The gadget is ACM + NCM in one
+configuration; the ACM shell stays as fallback.
+
+On cat5:
+
+    IF=$(ip -br link | awk '/02:0e:11:00:00:02/{print $1}'); sudo ip addr add 172.16.42.2/24 dev $IF; sudo ip link set $IF up; ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1
+
+Copy files with `scp -O` (no sftp-server on the phone).
