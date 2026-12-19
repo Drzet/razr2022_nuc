@@ -39,11 +39,12 @@ log "drm: $(ls /sys/class/drm | tr '\n' ' ')"
 # USB 3 (0019): devices behind the dock enumerate on USB 2 before the
 # SuperSpeed lanes are up. Cycle every hub port that has a USB 2 device and a
 # SuperSpeed peer port, so SS-capable devices come back on SuperSpeed.
-( sleep 3; for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
+# Synchronous: the systemd handoff below kills background jobs.
+sleep 3; for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
     [ -e "$P/peer" ] && [ -e "$P/device" ] && [ -w "$P/disable" ] || continue
     [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
     echo 1 > $P/disable; sleep 1; echo 0 > $P/disable; log "usb3: cycled ${P##*/}"
-  done ) &
+  done
 # BT: busybox modprobe takes one module per call. Pairing + bdaddr: bt-up.
 for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
 # Hand over to Debian's systemd on /debian (persistent root) unless told not to:
