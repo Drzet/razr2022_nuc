@@ -24,10 +24,12 @@ RemainAfterExit=yes
 U
 cat > /etc/systemd/system/oneli-bt-late.timer <<'T'
 [Unit]
-Description=oneli: start Bluetooth 40 s after boot
+Description=oneli: start Bluetooth 40 s after systemd started
 
 [Timer]
-OnBootSec=40s
+# Relative to systemd start, not kernel boot: after an in-place start from
+# charging mode the kernel has been up for minutes.
+OnStartupSec=40s
 
 [Install]
 WantedBy=timers.target
