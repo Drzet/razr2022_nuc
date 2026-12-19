@@ -1,0 +1,14 @@
+#!/bin/bash
+# Snapshot of the dock/DP/USB-C state, for a failed (or good) dock plug.
+# Run on the phone as root right after the plug:  dock-diag > /root/dock-$(date +%H%M%S).txt
+# No private identifiers are collected (no serials, no MACs).
+echo "== $(date -Is) uptime $(cut -d' ' -f1 /proc/uptime)s"
+echo "== typec"; for f in /sys/class/typec/port0/{data_role,power_role,orientation} /sys/class/typec/port0-partner/{type,usb_power_delivery_revision}; do [ -e $f ] && echo "$f: $(cat $f 2>/dev/null)"; done
+echo "== drm"; for c in /sys/class/drm/card0-DP-*; do echo "${c##*/}: $(cat $c/status) $(cat $c/enabled) modes=$(wc -l < $c/modes) edid=$(wc -c < $c/edid)"; done
+D=$(ls /sys/kernel/debug/dri/*/DP-1/dp_debug 2>/dev/null | head -1)
+[ -n "$D" ] && grep -E "num_lanes|rate|active =|hpd|link_status|state" $D | head -12
+echo "== usb"; lsusb -t 2>/dev/null | head -12
+echo "== kernel (dp/ucsi/altmode/usb, last 60)"
+dmesg | grep -iE "dp|ucsi|altmode|pmic_glink|hpd|ps5169|qmp|dwc3|usb [0-9]|link train|enc[0-9]|drm" | grep -v "oneli-ucsi status" | tail -60
+echo "== compositor"; journalctl -b --no-pager --since "-3 min" -u sddm 2>/dev/null | tail -8
+journalctl -b --no-pager --since "-3 min" _COMM=kwin_wayland 2>/dev/null | grep -iE "output|drm|connector|mode|hotplug" | tail -12
