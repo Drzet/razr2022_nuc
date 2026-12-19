@@ -15,9 +15,15 @@ D=/proc/dynamic_debug/control
 [ -d /sys/firmware/devicetree/base/soc@0/clock-controller@3d90000 ] && m gpucc-sm8450
 for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
          dispcc-sm8450 ubwc_config msm; do m $x; done
-if modprobe typec_ucsi dyndbg='format oneli-ucsi +p' 2>>$L && modprobe ucsi_glink dyndbg='format oneli-ucsi +p' 2>>$L; then echo "ok   ucsi (oneli-ucsi debug)" | tee -a $L; else echo "FAIL ucsi" | tee -a $L; fi
-[ -w "$D" ] && printf '%s\n' 'format oneli-ucsi +p' > $D 2>>$L
-echo "debug sites: $(grep -c 'oneli-ucsi' $D 2>/dev/null) ($(grep 'oneli-ucsi' $D 2>/dev/null | grep -c '=p'))" | tee -a $L
+# Verbose USB-C/role tracing ("oneli-ucsi ...") is opt-in for lab work:
+# create /debian/etc/oneli/ucsi-debug (or /etc/oneli/ucsi-debug in Debian).
+if [ -e /debian/etc/oneli/ucsi-debug ]; then
+  if modprobe typec_ucsi dyndbg='format oneli-ucsi +p' 2>>$L && modprobe ucsi_glink dyndbg='format oneli-ucsi +p' 2>>$L; then echo "ok   ucsi (oneli-ucsi debug)" | tee -a $L; else echo "FAIL ucsi" | tee -a $L; fi
+  [ -w "$D" ] && printf '%s\n' 'format oneli-ucsi +p' > $D 2>>$L
+  echo "debug sites: $(grep -c 'oneli-ucsi' $D 2>/dev/null) ($(grep 'oneli-ucsi' $D 2>/dev/null | grep -c '=p'))" | tee -a $L
+else
+  m typec_ucsi; m ucsi_glink
+fi
 m pmic_glink_altmode
 # Dock USB devices are not autoloaded (no udev): preload dock NIC drivers.
 for x in r8152 ax88179_178a cdc_ether cdc_ncm; do modprobe $x 2>/dev/null; done
