@@ -7,12 +7,14 @@ set -euo pipefail
 H=${1:-root@192.168.3.111}
 T=$(ls -t ~/oneli/shell/modules-*.tar | head -1)
 REL=$(basename "$T" .tar); REL=${REL#modules-}
-echo "pushing $T ($REL) to $H"
+ID=$(cat ~/oneli/shell/modules-$REL.id 2>/dev/null) || { echo "no build id for $REL (rebuild)"; exit 1; }
+[ ~/oneli/shell/modules-$REL.id -nt "$T" ] || [ ! ~/oneli/shell/modules-$REL.id -ot "$T" ] || { echo "build id older than $T"; exit 1; }
+echo "pushing $T ($REL, build id $ID) to $H"
 scp -q "$T" "$H":/tmp/oneli-modules.tar
 # Extract beside, then copy: never let tar replace Debian's /lib -> usr/lib symlink.
 ssh "$H" "set -e; rm -rf /tmp/oneli-mx; mkdir /tmp/oneli-mx
   tar -C /tmp/oneli-mx -xf /tmp/oneli-modules.tar
   D=/lib/modules/$REL; rm -rf \$D; cp -a /tmp/oneli-mx/lib/modules/$REL /lib/modules/
-  md5sum \$D/modules.dep | cut -d' ' -f1 > \$D/.oneli-build
+  echo $ID > \$D/.oneli-build
   rm -rf /tmp/oneli-mx /tmp/oneli-modules.tar; depmod -a $REL
   echo \"modules: \$(find \$D -name '*.ko*' | wc -l) installed; running kernel \$(uname -r)\""
