@@ -11,7 +11,7 @@ set -e
 cat > /usr/local/sbin/oneli-dp-hotplug <<'S'
 #!/bin/sh
 # called (detached) from udev on DRM change events
-sleep 3
+sleep 2
 st=$(cat /sys/class/drm/card0-DP-1/status 2>/dev/null)
 last=$(cat /run/oneli-dp-status 2>/dev/null)
 echo "$st" > /run/oneli-dp-status
@@ -22,7 +22,7 @@ for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
   [ "$(loginctl show-session $s -p Type --value)" = wayland ] || continue
   u=$(loginctl show-session $s -p Name --value); id=$(id -u "$u")
   K="runuser -u $u -- env XDG_RUNTIME_DIR=/run/user/$id WAYLAND_DISPLAY=wayland-0 kscreen-doctor"
-  sleep 2
+  sleep 1
   # kscreen-doctor colours its output: strip ANSI codes; current mode is
   # marked '*', the preferred one '!' (fallback if nothing is current).
   O=$($K -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g')
@@ -30,7 +30,7 @@ for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
   [ -n "$cur" ] || cur=$(echo "$O" | grep -o '[0-9]*:[0-9]*x[0-9]*@[0-9]*[*]*!' | head -1 | sed 's/^[0-9]*://; s/[*!]*$//')
   alt=1920x1080@60; [ "$cur" = "$alt" ] && alt=1280x720@60
   logger -t oneli-dp-hotplug "DP connected in $u's session: modeset kick $cur -> $alt -> $cur"
-  $K output.DP-1.mode.$alt >/dev/null 2>&1; sleep 3
+  $K output.DP-1.mode.$alt >/dev/null 2>&1; sleep 1
   [ -n "$cur" ] && $K output.DP-1.mode.$cur >/dev/null 2>&1
   exit 0
 done
