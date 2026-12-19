@@ -13,6 +13,6 @@
 # Needs ART=~/oneli/dp-art2 (producer 17211909316), ~/oneli/gpufw, ~/oneli/btfw.
 set -euo pipefail
 export KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch ${EXTRA_PATCHES:-}"
+export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch 0020-oneli-bt-bdaddr.patch ${EXTRA_PATCHES:-}"
 export ART=${ART:-~/oneli/dp-art2}
 exec bash "$(dirname "$0")/build-lynx.sh" "$@"
