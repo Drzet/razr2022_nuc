@@ -56,6 +56,16 @@ fi
 # cmdline to stop here and run dp-up etc. by hand.
 grep -qw oneli.manual /proc/cmdline && { log "manual mode"; exit 0; }
 [ -x /bin/dp-up ] || exit 0
+# Bluetooth here, sequentially, before display/GPU/USB-C/Wi-Fi PCIe come up:
+# started in parallel with the Debian boot it reset the phone (19 Dec; clean
+# with BT late). Wait for the QCA firmware download to finish so it never runs
+# across the systemd handoff (that wedged hci0). Opt out: /debian/etc/oneli/bt-late
+# (then deb-bt-late's timer loads it in Debian).
+if [ ! -e /debian/etc/oneli/bt-late ]; then
+  modprobe hci_uart 2>/dev/null; modprobe hidp 2>/dev/null; modprobe uhid 2>/dev/null
+  i=0; while [ $i -lt 60 ] && ! dmesg | grep -q "QCA setup on UART is completed"; do sleep 0.1; i=$((i+1)); done
+  if dmesg | grep -q "QCA setup on UART is completed"; then log "bluetooth ready ($((i*100)) ms)"; else log "bluetooth: setup not completed after 6 s"; fi
+fi
 log "dp-up (DP/USB-C/GPU/NIC)"; /bin/dp-up > /run/dp-up.out 2>&1
 log "drm: $(ls /sys/class/drm | tr '\n' ' ')"
 # USB port cycling (19 Dec) is OFF: it hid an unexplained USB 2-first
@@ -99,7 +109,7 @@ fi
 # BT only when staying in the RAM shell. With the BD address in DT (0020) the
 # controller powers up and downloads firmware as soon as hci_uart loads; if
 # that is still running at the systemd handoff, hci0 is left wedged (19 Dec).
-# Under Debian, udev loads hci_uart after the handoff instead.
+# (Normally already loaded above, before dp-up; modprobe is a no-op then.)
 for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
 # Dock Ethernet: any wired NIC gets 172.16.43.1/24 when it appears (no udev).
 ( while :; do for n in /sys/class/net/eth* /sys/class/net/enx*; do
