@@ -35,7 +35,11 @@ patch set listed in the script, config `BASE=union`).
 - Bus-powered USB-C → DP adapters: link trains, no picture (adapter drops
   off the link); 4-lane DisplayPort (needed for 1440p > 60 Hz) not supported yet.
 - Through an HDMI dock the monitor decides the limit (often 1440p@60).
-- Unplugging the dock's power resets every device behind the dock (hardware).
+- Unplugging the dock's power resets every device behind the dock (hardware);
+  unmount USB storage first.
+- After a dock reset a USB device can come back on USB 2 (480M). The udev rule
+  from `deb-usb3-hotplug` cycles such ports; if a device stays on USB 2,
+  re-plug it. Root cause not yet understood.
 - Suspend is disabled (the phone does not resume).
 - Not yet: internal screen, audio, modem/calls, cameras, sensors.
 
@@ -45,7 +49,10 @@ patch set listed in the script, config `BASE=union`).
 2. Phone in fastboot (Volume Down at power-on): `fastboot boot <img>` to test,
    then `fastboot flash boot_a <img>`.
 3. After each new build: `tools/native-shell/push-modules` copies the full module
-   set into Debian (the boot image carries only the boot drivers).
+   set into Debian (the boot image carries only the boot drivers). The boot log
+   says `oneli-up: modules: full set kept (N)` when it matches the flashed build.
+4. Once per Debian install: run `deb-usb3-hotplug` on the phone (USB 3 for
+   devices hot-plugged behind the dock).
 
 ## Recovery
 - Volume Down at power-on → fastboot → flash a previous image.
