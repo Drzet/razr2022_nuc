@@ -1,0 +1,25 @@
+#!/bin/bash
+# Bluetooth at boot on the oneli Debian: the WCN6855 comes up "unconfigured"
+# (placeholder BD address, no local-bd-address in the DT yet), so give it a
+# fixed locally administered address before bluetoothd starts.
+# Run on the phone as root:  bash /tmp/deb-bt
+set -e
+command -v btmgmt >/dev/null || apt-get install -y -q bluez
+cat > /etc/systemd/system/oneli-bt-addr.service <<'U'
+[Unit]
+Description=Set the oneli Bluetooth address (WCN6855 unconfigured)
+Before=bluetooth.service
+Wants=bluetooth.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for i in $(seq 40); do [ -e /sys/class/bluetooth/hci0 ] && break; sleep 0.5; done; btmgmt --index 0 public-addr 02:0E:11:00:00:B7 || true'
+[Install]
+WantedBy=multi-user.target
+U
+mkdir -p /etc/bluetooth
+grep -q '^AutoEnable' /etc/bluetooth/main.conf 2>/dev/null || printf '\n[Policy]\nAutoEnable=true\n' >> /etc/bluetooth/main.conf
+systemctl daemon-reload
+systemctl enable oneli-bt-addr.service bluetooth.service
+systemctl restart oneli-bt-addr.service bluetooth.service
+sleep 2; btmgmt --index 0 info | head -4
