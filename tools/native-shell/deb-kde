@@ -1,0 +1,32 @@
+#!/bin/bash
+# KDE Plasma desktop on the oneli Debian (DP output), with a normal user.
+# Run on the phone as root:  USERNAME=zet bash /tmp/deb-kde
+# Needs internet (dock Ethernet). Several GB; takes a while.
+set -e
+U=${USERNAME:-zet}
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q task-kde-desktop sudo
+# Desktop user (KDE's login screen does not allow root). Password: `passwd $U` afterwards.
+id "$U" >/dev/null 2>&1 || useradd -m -s /bin/bash "$U"
+for g in sudo video render input audio bluetooth netdev plugdev; do getent group $g >/dev/null && usermod -aG $g "$U"; done
+# Networking: NetworkManager (KDE's tray applet) takes the wired NICs;
+# systemd-networkd keeps only usb0 (USB link to Lynx, 172.16.42.1).
+mkdir -p /etc/NetworkManager/conf.d
+cat > /etc/NetworkManager/conf.d/10-oneli.conf <<'C'
+[keyfile]
+unmanaged-devices=interface-name:usb0
+C
+rm -f /etc/systemd/network/20-wired.network
+systemctl enable NetworkManager.service
+# KDE's login screen replaces the temporary sway service.
+systemctl disable oneli-sway.service 2>/dev/null || true
+systemctl enable sddm.service
+# SDDM must not start before the DP output has modes (it never rescans).
+mkdir -p /etc/systemd/system/sddm.service.d
+cat > /etc/systemd/system/sddm.service.d/oneli-wait-dp.conf <<'C'
+[Service]
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do [ -s /sys/class/drm/card0-DP-1/modes ] && exit 0; sleep 0.5; done; exit 0'
+C
+systemctl set-default graphical.target
+echo "done. Set the password: passwd $U   then reboot (or: systemctl stop oneli-sway; systemctl restart networkd; systemctl start sddm)"

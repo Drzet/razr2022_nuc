@@ -1,0 +1,34 @@
+From 5ff7239db76007fa07acf8fb0e825099dbaae6a8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 20:21:30 +0000
+Subject: [PATCH] wifi: ath11k: WCN6855 hw2.1: cold boot calibration with FW
+ restart (oneli experiment)
+
+Phone WCN6855 (stock name QCA6490) firmware WLAN.HSP.2.0 from Motorola
+reaches mission mode and accepts BDF/regdb, then asserts ~0.7 s after the
+first vdev create. Android's cnss2 runs a cold boot calibration pass and
+restarts the firmware before mission mode; ath11k skips that for WCN6855.
+Try the QCN9074-style flow. ath11k.cold_boot_cal=0 turns it off again.
+---
+ drivers/net/wireless/ath/ath11k/core.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath11k/core.c b/drivers/net/wireless/ath/ath11k/core.c
+index 8039124e7832..2e9901a7a5f6 100644
+--- a/drivers/net/wireless/ath/ath11k/core.c
++++ b/drivers/net/wireless/ath/ath11k/core.c
+@@ -531,9 +531,9 @@ static const struct ath11k_hw_params ath11k_hw_params[] = {
+ 		.supports_shadow_regs = true,
+ 		.idle_ps = true,
+ 		.supports_sta_ps = true,
+-		.coldboot_cal_mm = false,
++		.coldboot_cal_mm = true,
+ 		.coldboot_cal_ftm = false,
+-		.cbcal_restart_fw = false,
++		.cbcal_restart_fw = true,
+ 		.fw_mem_mode = 0,
+ 		.num_vdevs = 4,
+ 		.num_peers = 512,
+-- 
+2.43.0
+

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Format oneli "userdata" as ext4 and unpack the Debian tarball from stdin into it.
+# DESTROYS Android's data partition. Run on the phone (ramdisk shell), e.g. from Lynx:
+#   sudo cat ~/oneli/deb-gpu.tar | ssh root@172.16.42.1 'WIPE=1 sh /tmp/deb-install'
+# Needs mkfs.ext4 from the RAM Debian (/debian tmpfs copy) or the ramdisk.
+set -e
+U=$(grep -l '^PARTNAME=userdata$' /sys/class/block/sd*/uevent | head -1); [ -n "$U" ] || { echo "no userdata"; exit 1; }
+D=/dev/$(basename $(dirname $U)); echo "userdata = $D ($(( $(cat /sys/class/block/${D#/dev/}/size) / 2097152 )) GiB)"
+grep -q "^$D " /proc/mounts && { echo "$D is mounted"; exit 1; }
+[ "${WIPE:-0}" = 1 ] || { echo "dry run: set WIPE=1 to format $D as ext4 and install Debian"; exit 0; }
+MK=$(command -v mkfs.ext4 || true); [ -n "$MK" ] || MK="chroot /debian mkfs.ext4"
+[ -d /debian/dev/block ] || mount -o bind /dev /debian/dev 2>/dev/null || true
+$MK -q -F -L oneli-linux $D
+mkdir -p /mnt/linux && mount -t ext4 -o noatime $D /mnt/linux
+tar -x -C /mnt/linux && sync && df -h /mnt/linux | tail -1 && umount /mnt/linux && echo INSTALLED

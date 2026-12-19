@@ -67,7 +67,7 @@
   ],
   "optional_reference_not_required": "Actual PVT index-3 overlay apply to both original stock base FDTs remains separate reference-only work",
   "coordinator_review": {
-    "review": "docs/SEVENTH_REVIEW.md",
+    "review": "docs/history/SEVENTH_REVIEW.md",
     "accepted": "host-validated-device-handoff-unresolved",
     "zip_hashes_checked": true,
     "userspace_internal_checksums": 15,

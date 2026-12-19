@@ -1,0 +1,27 @@
+From 7d4d00e637b5787a295be83203fa1fae0794941d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 15:41:31 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8475-oneli: allow DP HBR3 (experimental)
+
+---
+ arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index df9c0f25df54..b66836f5adbd 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -765,3 +765,10 @@ rx-pins {
+ &oneli_bluetooth {
+ 	max-speed = <3200000>;
+ };
++
++/* HBR3 (8.1 Gbps/lane): the msm DP driver caps at HBR2 unless the endpoint
++ * lists link-frequencies; the QMP combo PHY has HBR3 tables. 2 lanes HBR3
++ * allows 2560x1440@120 next to USB 3. Experimental (sink/dock must do HBR3). */
++&mdss_dp0_out {
++	link-frequencies = /bits/ 64 <1620000000 2700000000 5400000000 8100000000>;
++};
+-- 
+2.43.0
+

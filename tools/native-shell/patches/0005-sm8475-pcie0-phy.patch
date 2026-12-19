@@ -1,0 +1,31 @@
+From aa23ef5b12c0fb0d2f2b730d975eda93240403b0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 22:53:54 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8475: use the SM8475 PCIe0 PHY compatible
+
+The QMP driver has a dedicated SM8475 gen3x1 config (own serdes, rx and
+pcs_misc tables); the inherited SM8450 compatible programs the SM8450
+sequence. Same 5 clocks per binding.
+---
+ arch/arm64/boot/dts/qcom/sm8475.dtsi | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475.dtsi b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+index 5376f55537cd..9d44d44ce68c 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+@@ -85,6 +85,11 @@ &gpucc {
+  * Keep the fallback only for initial board bring-up. Recheck before
+  * enabling more pinctrl clients.
+  */
++/* SM8475 PCIe0 PHY uses its own serdes/rx/pcs_misc tables (driver cfg exists). */
++&pcie0_phy {
++	compatible = "qcom,sm8475-qmp-gen3x1-pcie-phy";
++};
++
+ &tlmm {
+ 	compatible = "qcom,sm8475-tlmm", "qcom,sm8450-tlmm";
+ };
+-- 
+2.43.0
+

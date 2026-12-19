@@ -1,0 +1,34 @@
+#!/bin/bash
+# USB 3 on dock hot-plug (Debian side, no kernel change). When the dock is
+# plugged in while running, its devices enumerate on USB 2 before the
+# SuperSpeed lanes are up (the boot-time cycle in oneli-up only runs once).
+# On any USB device add: wait for things to settle, then cycle each hub port
+# that has a USB 2 (480M) device and a SuperSpeed peer port. Each port at
+# most once per minute (a USB 2-only device can't loop), one run at a time.
+# Run on the phone as root:  bash /tmp/deb-usb3-hotplug
+set -e
+cat > /usr/local/sbin/oneli-usb3-replug <<'S'
+#!/bin/sh
+exec 9>/run/oneli-usb3-replug.lock
+flock -n 9 || exit 0          # one run at a time; later events are covered
+sleep 3
+mkdir -p /run/oneli-usb3
+now=$(date +%s)
+for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
+  [ -e "$P/peer" ] && [ -e "$P/device" ] && [ -w "$P/disable" ] || continue
+  [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
+  # never a hub: cycling the root port drops the whole dock (19 Dec)
+  [ "$(cat $P/device/bDeviceClass 2>/dev/null)" = 09 ] && continue
+  st=/run/oneli-usb3/${P##*/}; last=$(cat $st 2>/dev/null || echo 0)
+  [ $((now - last)) -ge 60 ] || continue
+  echo $now > $st
+  echo 1 > $P/disable; sleep 1; echo 0 > $P/disable
+  logger -t oneli-usb3 "cycled ${P##*/} ($(cat $P/device/product 2>/dev/null))"
+done
+S
+chmod 0755 /usr/local/sbin/oneli-usb3-replug
+cat > /etc/udev/rules.d/90-oneli-usb3-hotplug.rules <<'R'
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", RUN+="/usr/bin/systemd-run --no-block --collect /usr/local/sbin/oneli-usb3-replug"
+R
+udevadm control --reload
+echo "installed: hot-plug the dock, then: lsusb -t; journalctl -t oneli-usb3"

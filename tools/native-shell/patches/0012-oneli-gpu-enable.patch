@@ -1,0 +1,46 @@
+From 797a8865ca10f4bae0ab8a5d76bc4c1fc6d76ad7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 18:32:23 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: experimental GPU enable (GPU1
+ fragment), stock zap shader
+
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   | 25 +++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 68e4025ae32e..8f00d5d50e5e 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -609,3 +609,28 @@ led-0 {
+ /* External scanout profile: transport must precede Display. */
+ #include "sm8475-motorola-oneli-dp-transport.dtsi"
+ #include "sm8475-motorola-oneli-dp-display.dtsi"
++
++/*
++ * Experimental GPU enable (GPU1 fragment oneli-gpu-enable.dtsi). GPUCC,
++ * GPU SMMU, GMU and GPU must be enabled together. The signed zap shader is
++ * the stock split image on modem_a (found via firmware_class.path).
++ */
++&gpucc {
++	status = "okay";
++};
++
++&adreno_smmu {
++	status = "okay";
++};
++
++&gmu {
++	status = "okay";
++};
++
++&gpu {
++	status = "okay";
++};
++
++&gpu_zap_shader {
++	firmware-name = "a730_zap.mdt";
++};
+-- 
+2.43.0
+

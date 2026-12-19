@@ -1,0 +1,34 @@
+#!/bin/sh
+# Load the integrated DP Alt Mode stack in provider -> consumer order (per the
+# dp-usb / dp-display handoffs), then report state. Needs the full module set
+# of the running kernel in /lib/modules (copy modules-<rel>.tar first) and
+# oneli-up done (UFS ro firmware, ADSP, pmic_glink). Loading msm takes the
+# panel from the bootloader: the splash console stops updating after that.
+L=/run/dp.log; : > $L
+m() { if modprobe "$1" 2>>$L; then echo "ok   $1" | tee -a $L; else echo "FAIL $1" | tee -a $L; fi; }
+# USB 3 diagnostic markers (Boot 6ae44419 carries the instrumentation):
+# enable at first load, per docs/usb/dp/recovery.md. Built-in DWC3 via control.
+D=/proc/dynamic_debug/control
+[ -w $D ] || D=/sys/kernel/debug/dynamic_debug/control
+# gpucc first: GPU SMMU, GMU power domains and the GPU need it (GPU variant);
+# without it the GPU bind fails -ENODEV and takes the whole msm device down.
+[ -d /sys/firmware/devicetree/base/soc@0/clock-controller@3d90000 ] && m gpucc-sm8450
+for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
+         dispcc-sm8450 ubwc_config msm; do m $x; done
+# Verbose USB-C/role tracing ("oneli-ucsi ...") is opt-in for lab work:
+# create /debian/etc/oneli/ucsi-debug (or /etc/oneli/ucsi-debug in Debian).
+if [ -e /debian/etc/oneli/ucsi-debug ]; then
+  if modprobe typec_ucsi dyndbg='format oneli-ucsi +p' 2>>$L && modprobe ucsi_glink dyndbg='format oneli-ucsi +p' 2>>$L; then echo "ok   ucsi (oneli-ucsi debug)" | tee -a $L; else echo "FAIL ucsi" | tee -a $L; fi
+  [ -w "$D" ] && printf '%s\n' 'format oneli-ucsi +p' > $D 2>>$L
+  echo "debug sites: $(grep -c 'oneli-ucsi' $D 2>/dev/null) ($(grep 'oneli-ucsi' $D 2>/dev/null | grep -c '=p'))" | tee -a $L
+else
+  m typec_ucsi; m ucsi_glink
+fi
+m pmic_glink_altmode
+# Dock USB devices are not autoloaded (no udev): preload dock NIC drivers.
+for x in r8152 ax88179_178a cdc_ether cdc_ncm; do modprobe $x 2>/dev/null; done
+sleep 3
+echo "--- drm"; ls /sys/class/drm 2>/dev/null; for c in /sys/class/drm/card*-DP-*; do [ -e "$c" ] && echo "$c $(cat $c/status)"; done
+echo "--- typec"; for f in data_role power_role; do echo "$f $(cat /sys/class/typec/port0/$f 2>/dev/null)"; done; ls /sys/class/typec
+echo "--- deferred"; cat /sys/kernel/debug/devices_deferred 2>/dev/null
+echo "--- dmesg"; dmesg | grep -iE "msm|dpu|_dp|qmp|ps5169|sbu|altmode|ucsi|hpd|drm" | tail -25

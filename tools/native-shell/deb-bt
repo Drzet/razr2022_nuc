@@ -1,0 +1,14 @@
+#!/bin/bash
+# Bluetooth at boot on the oneli Debian. The BD address now comes from the
+# device tree (patch 0020, local-bd-address), so the controller is configured
+# at probe: only bluetoothd with AutoEnable is needed.
+# Run on the phone as root:  bash /tmp/deb-bt
+set -e
+command -v bluetoothctl >/dev/null || apt-get install -y -q bluez
+systemctl disable --now oneli-bt-addr.service 2>/dev/null || true
+rm -f /etc/systemd/system/oneli-bt-addr.service
+grep -q '^AutoEnable' /etc/bluetooth/main.conf 2>/dev/null || printf '\n[Policy]\nAutoEnable=true\n' >> /etc/bluetooth/main.conf
+systemctl daemon-reload
+systemctl enable bluetooth.service
+systemctl restart bluetooth.service
+sleep 2; bluetoothctl show | grep -E "Controller|Powered"

@@ -1,0 +1,38 @@
+#!/bin/bash
+# GPU sway + foot on the DP output as a systemd service (Debian as PID 1).
+# Run on the phone as root:  bash /tmp/deb-desktop
+set -e
+[ -x /usr/bin/sway ] && [ -x /usr/bin/seatd ] || { echo "need sway and seatd (apt-get install -y sway seatd foot)"; exit 1; }
+mkdir -p /etc/oneli
+cat > /etc/oneli/sway.cfg <<'C'
+output * bg #203040 solid_color
+exec foot
+C
+# seatd: Debian's seatd package may not ship a unit; provide one.
+[ -f /lib/systemd/system/seatd.service ] || cat > /etc/systemd/system/seatd.service <<'U'
+[Unit]
+Description=Seat management daemon
+[Service]
+ExecStart=/usr/bin/seatd -g video
+Restart=always
+[Install]
+WantedBy=multi-user.target
+U
+cat > /etc/systemd/system/oneli-sway.service <<'U'
+[Unit]
+Description=sway on the DP output (oneli)
+Wants=seatd.service
+After=seatd.service systemd-udev-settle.service systemd-user-sessions.service
+[Service]
+RuntimeDirectory=oneli-sway
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/oneli-sway LIBSEAT_BACKEND=seatd WLR_LIBINPUT_NO_DEVICES=1
+ExecStart=/usr/bin/sway -c /etc/oneli/sway.cfg
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload
+systemctl enable --now seatd.service oneli-sway.service
+sleep 4; systemctl --no-pager -l status oneli-sway.service | tail -8

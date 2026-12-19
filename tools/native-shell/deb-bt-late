@@ -1,0 +1,42 @@
+#!/bin/sh
+# Run once on the phone's Debian (as root). Start Bluetooth late: loading
+# hci_uart during boot (udev autoload, in parallel with the rest of the boot)
+# reset the phone on the first boot after charging mode or a flash (19 Dec;
+# 3/3 clean with BT blocked; a manual load on the idle desktop survived).
+# udev no longer autoloads it (blacklist: aliases only, explicit modprobe
+# still works); oneli-bt-late.timer loads it 40 s after boot.
+set -e
+rm -f /etc/modprobe.d/oneli-nobt.conf /etc/modules-load.d/oneli-bt.conf
+printf 'blacklist hci_uart\nblacklist btqca\n' > /etc/modprobe.d/oneli-bt-late.conf
+# Fixed time after boot (a timer), not a target: targets can be held back by
+# unrelated waits (systemd-networkd-wait-online held graphical.target 2 min).
+systemctl disable oneli-bt-late.service 2>/dev/null || true
+cat > /etc/systemd/system/oneli-bt-late.service <<'U'
+[Unit]
+Description=oneli: start Bluetooth after boot has settled
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/modprobe hci_uart
+ExecStart=/sbin/modprobe hidp
+ExecStart=/sbin/modprobe uhid
+RemainAfterExit=yes
+U
+cat > /etc/systemd/system/oneli-bt-late.timer <<'T'
+[Unit]
+Description=oneli: start Bluetooth 40 s after systemd started
+
+[Timer]
+# Relative to systemd start, not kernel boot: after an in-place start from
+# charging mode the kernel has been up for minutes.
+OnStartupSec=40s
+
+[Install]
+WantedBy=timers.target
+T
+# usb0 (172.16.42.1) has no cable in the dock; NetworkManager-wait-online
+# already covers network-online.target for the dock Ethernet.
+systemctl mask systemd-networkd-wait-online.service
+systemctl daemon-reload
+systemctl enable oneli-bt-late.timer
+echo "installed: Bluetooth starts 40 s after boot; networkd wait-online masked"

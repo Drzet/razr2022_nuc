@@ -1,0 +1,67 @@
+From 0e0462cd7610d41a3286873c26db85c6ac34bc50 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 14:15:39 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: Bluetooth UART per-pin bias and
+ max-speed
+
+The QUP SE20 UART default state set function only; RX had no pull while the
+WCN6855 sleeps (HCI IBS), so the line can float. Use the per-pin bias other
+WCN6855-on-UART boards use (CTS bus-hold, RTS/TX 2 mA no pull, RX pull-up)
+and set max-speed 3.2 Mbaud explicitly.
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   | 42 +++++++++++++++++++
+ 1 file changed, 42 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 58aef520bfc8..df9c0f25df54 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -723,3 +723,45 @@ oneli_dwc3_ss: endpoint {
+ &usb_1_qmpphy_usb_ss_in {
+ 	remote-endpoint = <&oneli_dwc3_ss>;
+ };
++
++/*
++ * Bluetooth UART (QUP SE20, 4-wire: gpio76 CTS, 77 RTS, 78 TX, 79 RX). The
++ * SoC default state had no per-pin bias: RX floats while the WCN6855 is in
++ * in-band sleep, which can corrupt frames (lost key-up events, dropped LE
++ * links). Same per-pin configuration as other WCN6855-on-UART boards
++ * (e.g. ThinkPad X13s): CTS bus-hold, RTS/TX 2 mA no pull, RX pull-up.
++ */
++&qup_uart20_default {
++	/delete-property/ pins;
++	/delete-property/ function;
++
++	cts-pins {
++		pins = "gpio76";
++		function = "qup20";
++		bias-bus-hold;
++	};
++
++	rts-pins {
++		pins = "gpio77";
++		function = "qup20";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	tx-pins {
++		pins = "gpio78";
++		function = "qup20";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
++	rx-pins {
++		pins = "gpio79";
++		function = "qup20";
++		bias-pull-up;
++	};
++};
++
++&oneli_bluetooth {
++	max-speed = <3200000>;
++};
+-- 
+2.43.0
+

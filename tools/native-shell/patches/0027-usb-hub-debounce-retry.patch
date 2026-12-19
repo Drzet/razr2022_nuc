@@ -1,0 +1,44 @@
+From 66e370398941aa0bff2db14d3cda3ed782fa628a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 18:21:56 +0000
+Subject: [PATCH] usb: hub: retry the connect debounce once after a timeout
+ (oneli)
+
+hub_port_connect_change() clears the connection change bit while
+debouncing; if the lines are still flapping when the 2 s window ends the
+port is given up and not looked at again, even though the lines settle a
+moment later. A USB-C dock restarting its internal hub (DP alt mode entry,
+power changes) does exactly that.
+
+Pause 500 ms and debounce once more before giving up.
+---
+ drivers/usb/core/hub.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/drivers/usb/core/hub.c b/drivers/usb/core/hub.c
+index b446905b48be..6c799943925d 100644
+--- a/drivers/usb/core/hub.c
++++ b/drivers/usb/core/hub.c
+@@ -5435,6 +5435,19 @@ static void hub_port_connect(struct usb_hub *hub, int port1, u16 portstatus,
+ 	if (portchange & (USB_PORT_STAT_C_CONNECTION |
+ 				USB_PORT_STAT_C_ENABLE)) {
+ 		status = hub_port_debounce_be_stable(hub, port1);
++		/*
++		 * oneli: a USB-C dock restarting its internal hub (DP alt mode
++		 * entry, power changes) can make the lines flap for longer than
++		 * one debounce window. The change bit is cleared while
++		 * debouncing, so after a failure the port would never be looked
++		 * at again although the lines settle a moment later. Give it
++		 * one more window after a short pause before giving up.
++		 */
++		if (status == -ETIMEDOUT) {
++			dev_info(&port_dev->dev, "connect-debounce timed out, retrying once\n");
++			msleep(500);
++			status = hub_port_debounce_be_stable(hub, port1);
++		}
+ 		if (status < 0) {
+ 			if (status != -ENODEV &&
+ 				port1 != unreliable_port &&
+-- 
+2.43.0
+

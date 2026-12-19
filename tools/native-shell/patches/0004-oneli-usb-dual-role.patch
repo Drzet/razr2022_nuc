@@ -1,0 +1,60 @@
+From 3c684f52da416c54162d60fba033466ae68bdfc1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 22:30:12 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: USB dual role via pmic-glink
+ connector (HS only)
+
+Boots as peripheral (role-switch-default-mode); ucsi_glink drives the
+role through the connector graph as on SM8450 HDK. SS port removed.
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   | 21 +++++++++++++++----
+ 1 file changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 856186e6bf1a..8b5cebf6fe5b 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -68,6 +68,7 @@ port@0 {
+ 					reg = <0>;
+ 
+ 					usb_hs_connector: endpoint {
++						remote-endpoint = <&usb_1_dwc3_hs>;
+ 					};
+ 				};
+ 			};
+@@ -353,16 +354,28 @@ &usb_1_hsphy {
+ 	status = "okay";
+ };
+ 
++/*
++ * Dual role, HS only (no SS lane). Boots as peripheral exactly like the
++ * fixed-peripheral diagnostic; the role only changes when ucsi_glink is
++ * loaded by hand and the ADSP PPM reports a partner (as on SM8450 HDK).
++ */
+ &usb_1 {
+-	dr_mode = "peripheral";
+-	/delete-property/ usb-role-switch;
++	/delete-property/ dr_mode;
++	usb-role-switch;
++	role-switch-default-mode = "peripheral";
+ 	maximum-speed = "high-speed";
+ 	qcom,select-utmi-as-pipe-clk;
+ 	phys = <&usb_1_hsphy>;
+ 	phy-names = "usb2-phy";
+ 	status = "okay";
+-	/* Remove inactive graph links on both sides; no supplier to wait for. */
+-	/delete-node/ ports;
++
++	ports {
++		/delete-node/ port@1;
++	};
++};
++
++&usb_1_dwc3_hs {
++	remote-endpoint = <&usb_hs_connector>;
+ };
+ 
+ &usb_1_qmpphy_usb_ss_in {
+-- 
+2.43.0
+
