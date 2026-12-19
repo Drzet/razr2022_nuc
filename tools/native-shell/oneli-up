@@ -45,8 +45,6 @@ sleep 3; for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
     [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
     echo 1 > $P/disable; sleep 1; echo 0 > $P/disable; log "usb3: cycled ${P##*/}"
   done
-# BT: busybox modprobe takes one module per call. Pairing + bdaddr: bt-up.
-for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
 # Hand over to Debian's systemd on /debian (persistent root) unless told not to:
 # "oneli.shell" on the cmdline, or /debian/etc/oneli/no-systemd. The modules and
 # ramdisk firmware are synced into Debian first, so its udev can autoload.
@@ -57,6 +55,11 @@ if grep -q " /debian " /proc/mounts && [ -x /debian/lib/systemd/systemd ] && \
   mkdir -p /debian/lib/firmware; cp -a /lib/firmware/. /debian/lib/firmware/ 2>/dev/null
   sync; log "handing over to Debian systemd"; kill -HUP 1; exit 0
 fi
+# BT only when staying in the RAM shell. With the BD address in DT (0020) the
+# controller powers up and downloads firmware as soon as hci_uart loads; if
+# that is still running at the systemd handoff, hci0 is left wedged (19 Dec).
+# Under Debian, udev loads hci_uart after the handoff instead.
+for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
 # Dock Ethernet: any wired NIC gets 172.16.43.1/24 when it appears (no udev).
 ( while :; do for n in /sys/class/net/eth* /sys/class/net/enx*; do
     [ -e "$n" ] || continue; i=${n##*/}
