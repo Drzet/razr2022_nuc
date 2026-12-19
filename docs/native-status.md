@@ -59,6 +59,7 @@ Lab diagnostics (off by default): `/etc/oneli/ucsi-debug` (oneli-ucsi tracing), 
 - **Built-in Wi-Fi (ath11k, WCN6855)**: firmware asserts ~0.7 s after the first vdev create (note m).
 - **USB-C → DP adapter (Microsoft 1859)**: link trains, black picture, AUX dies after ~30 s, occasional reset on plug; Plasma dies with it. Suspects: adapter power/VCONN (PMIC Type-C registers are not readable from Linux), 4-lane mode.
 - **4-lane DP over USB-C**: msm DP takes max lanes from DT only (`data-lanes = <0 1>`); needs DT `<0 1 2 3>` + lane cap from the altmode state. Gives 1440p@144 on a DP input. Through the dock's HDMI the monitors only offer 1440p@60.
+- **Hardware video decode (iris):** prior art on SM8475. Thread: https://kernelthread.org/t/20261213202621.158194-1-dev%40farias.me (Zenfone 9: `qcom,sm8450-iris` compatible, milos-based platform data, fw `vpu20_4v.mbn`, decode H.264/HEVC/VP9 bit-exact). Encoder fix in Seeker0472/liuqin-nixos (patches 0043–0045). Benefits mpv (`--hwdec=v4l2m2m`) and possibly Firefox only. Vivaldi has VA-API only (`vaInitialize failed`, decoder list empty), so it would stay software. Browser rendering is already GPU (ANGLE on freedreno: compositing, raster, WebGL, WebGPU), checked 19 Dec.
 - Audio over DP, internal panel/touch, cameras, modem, sensors, suspend (deep suspend never resumes).
 
 ## Ruled out on 19 Dec (do not re-test)
