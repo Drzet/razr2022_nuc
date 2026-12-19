@@ -37,6 +37,10 @@ log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null
 # /proc/bootconfig comes from patch 0024; "oneli.charger" forces it for tests.
 if grep -aqE 'androidboot\.mode *= *"?charger' /proc/bootconfig 2>/dev/null || grep -qw oneli.charger /proc/cmdline; then
   log "charger mode"; touch /run/oneli-no-safety
+  # No USB device in charging mode: unbind the gadget so the phone does not
+  # sit on a dock's USB 2 lines as a device for minutes (the dock's hub then
+  # stayed broken after the power-key reboot: endless connect-debounce).
+  echo "" > /cfg/usb_gadget/oneli/UDC 2>/dev/null && log "charger mode: USB gadget unbound"
   /bin/oneli-charger > /run/oneli-charger.log 2>&1 &
   exit 0
 fi
