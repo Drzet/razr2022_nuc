@@ -33,7 +33,17 @@ Lab diagnostics (off by default): `/etc/oneli/ucsi-debug` (oneli-ucsi tracing), 
 ## Next (in order)
 1. **Owner: build + flash + `push-modules` the clean lab build** (40d2d44: trim config, rtw88 for the TP-Link Archer T3U Plus USB Wi-Fi stick, 0029 dropped, debug opt-in); test the Wi-Fi stick; then a longer test phase.
 2. After the test phase: alpha1 — `RELEASE=1` build, final test round (boot, charging mode → key, re-dock at login and in session, BT keyboard, USB stick, Wi-Fi stick), update `docs/releases/oneli-linux-alpha1.md` (known issues changed a lot on 19 Dec), firmware check before anything public (GPU/BT firmware in the ramdisk must match linux-firmware), tag on the built commit (owner pushes tags).
-3. Decide whether to keep 0027 (debounce retry, harmless) in the release.
+3. **Repo tidy-up before alpha1 (the repo is already public; visitors will arrive with the release):**
+   - a front-page README for newcomers: what works, hardware needed (dock), how to install, risks, recovery, links to the release notes;
+   - **no LICENSE file yet:** the owner picks one (kernel patches are GPL-2.0 anyway);
+   - strip the old multi-agent process language (rounds, assignments, Astra/Sol reviews) from the current docs, or label it clearly as history;
+   - decide on the files the housekeeping agent was unsure about (WORKFLOW.md, the dated Oct evidence files, docs/archive, docs/handoffs);
+   - check for stale links inside docs/history;
+   - check that README, STATUS and NEXT_TASKS agree with native-status;
+   - privacy scan of all history: on 19 Dec, serial and Wi-Fi MAC patterns were found in 0 commits on all branches; the owner should also grep for the IMEI and the real BT MAC (Claude doesn't have them);
+   - no firmware blobs in the tree or its history.
+   PR #17 (housekeeping) and the branch archiving (commands in docs/history/ARCHIVED_BRANCHES.md) come first.
+4. Decide whether to keep 0027 (debounce retry, harmless) in the release.
 
 ## Open questions / deferred
 - **Why Bluetooth start-up during the parallel Debian boot reset the phone.** Solved by ordering (BT in the ramdisk before dp-up); the collision partner is unknown. Lead: the WCN6855 Wi-Fi PCIe controller (1c00000.pcie, same chip and power unit) probes just before the handoff. WCN6855 PMU node is copied from sm8450-hdk (GPIO 80/81/82/204, rails s10b/s11b/s12b/s2e/s1c/l7e).
