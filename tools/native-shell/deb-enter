@@ -1,0 +1,9 @@
+#!/bin/sh
+# Enter the RAM Debian at /debian (tmpfs). Bind mounts are made once.
+D=/debian
+[ -x $D/bin/bash ] || { echo "no Debian at $D"; exit 1; }
+for m in proc sys dev dev/pts run tmp; do
+  grep -q " $D/$m " /proc/mounts || { mkdir -p $D/$m; mount -o bind /$m $D/$m; }
+done
+cp /etc/resolv.conf $D/etc/resolv.conf 2>/dev/null
+exec chroot $D /usr/bin/env -i HOME=/root TERM=${TERM:-xterm} PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin PS1='oneli-deb:\w# ' /bin/bash -l "$@"

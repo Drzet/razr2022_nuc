@@ -1,0 +1,14 @@
+#!/bin/sh
+# From the ramdisk shell: `sway-up` (re-runs itself inside the RAM Debian).
+# GPU (FD725) sway with a foot terminal on the DP output. Needs udevd (no udev in
+# the ramdisk), seatd, /dev/shm (wlroots shm format table). Input may arrive later
+# (BT keyboard), so don't refuse to start without devices.
+if [ ! -x /usr/bin/sway ]; then cp "$0" /debian/tmp/sway-up && exec deb-enter -c "sh /tmp/sway-up"; fi
+mkdir -p /dev/shm; mountpoint -q /dev/shm || mount -t tmpfs -o mode=1777 tmpfs /dev/shm
+mkdir -p /run/udev /tmp/xdg; chmod 700 /tmp/xdg
+pgrep -x systemd-udevd >/dev/null || /usr/lib/systemd/systemd-udevd --daemon
+udevadm trigger --action=add; udevadm settle -t 10
+pgrep -x seatd >/dev/null || { seatd -g video >/tmp/seatd.log 2>&1 & sleep 1; }
+printf 'output * bg #203040 solid_color\nexec foot\n' > /tmp/sway.cfg
+WLR_LIBINPUT_NO_DEVICES=1 XDG_RUNTIME_DIR=/tmp/xdg LIBSEAT_BACKEND=seatd setsid sway -c /tmp/sway.cfg >/tmp/sway.log 2>&1 &
+sleep 5; grep -iE "renderer|gles|error" /tmp/sway.log | head

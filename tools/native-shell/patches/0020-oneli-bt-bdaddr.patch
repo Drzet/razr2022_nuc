@@ -1,0 +1,31 @@
+From 3354eafd577686b16c2d5de43d9b18daa8582091 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 01:14:35 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: local-bd-address for the WCN6855
+ (fixed locally administered address)
+
+---
+ arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 535dcda1574d..2f0743c1730b 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -674,3 +674,13 @@ &pcie0 {
+ 	/delete-property/ msi-map;
+ 	/delete-property/ msi-map-mask;
+ };
++
++/*
++ * The WCN6855 carries a placeholder BD address, so without this the
++ * controller registers unconfigured. Fixed locally administered address
++ * 02:0E:11:00:00:B7 (byte order little-endian). The phone's real address is
++ * a private identifier and is not committed; a local overlay can replace it.
++ */
++&oneli_bluetooth {
++	local-bd-address = [ b7 00 00 11 0e 02 ];
++};
+-- 
+2.43.0
+
