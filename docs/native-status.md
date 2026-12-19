@@ -1,15 +1,19 @@
-# oneli native Linux: status (19 Dec 2026, 22:45)
+# oneli native Linux: status (19 Dec 2026, 23:15)
 
-Repo `Drzet/razr2022_nuc`, branch `claude/native-shell` @ 40d2d44 (kernel changes are patch files in `tools/native-shell/patches`; owner builds and flashes on Lynx). Historical detail: `claude/notes` notes (h)–(o). Read this doc first after any context compaction.
+Repo `Drzet/razr2022_nuc`, branch `claude/native-shell` (code last changed in 40d2d44; later commits are docs only) (kernel changes are patch files in `tools/native-shell/patches`; owner builds and flashes on Lynx). Historical detail: `claude/notes` notes (h)–(o). Read this doc first after any context compaction.
 
 ## Working rules (owner)
 - Owner builds, flashes, tests; Claude codes. One build per batch, no interim flashes. Look for existing fixes before guessing; no workarounds where a real fix is possible; isolate by build/variable, not by theory.
-- Never push to `main`; `claude/*` branches only; `main` via PRs the owner merges (housekeeping PR #17 still open).
+- Never push to `main`; `claude/*` branches only; `main` via PRs the owner merges (PR #17 merged 19 Dec; old branches archived as `archive/*` tags).
 - Never publish Motorola firmware or private identifiers (serial, IMEI, Wi-Fi/BT MACs). Locally administered BT address 02:0E:11:00:00:B7 is fine.
 - Never write the bootloader chain (xbl, abl, tz, hyp, devcfg, …) or per-device partitions (modemst1/2, fsc, persist, prodpersist, utags/utagsBackup, hw, devinfo); backups on Lynx `~/oneli/backup` (private). **Do not change the sde GPT layout** (three layouts were rejected); A/B attribute bits are fine.
 - Always give full commands (`cd ~/oneli/razr2022_nuc && …`). Owner is a night owl: do not end sessions by clock.
 
 ## Current state (verified on the phone, 19 Dec evening)
+**Running now:** image `~/oneli/shell/oneli-shell-923cfdfe.img` (built 19 Dec 22:40 from 40d2d44, lab build: USB root console + ramdisk SSH), kernel `7.3.0-rc6-dpdiag-g6ae444199945-dirty`, full module set pushed (421 modules, id `1ff526b58aac5fa25e9c9decc755ae7c`, phone stamp matches).
+
+**Not working / not enabled:** built-in Wi-Fi (ath11k not loaded), internal panel and touch, audio over DP, cameras, modem, sensors, hardware video decode, volume-up, suspend, mDNS, 4-lane DP, the USB-C→DP adapter. Untested: the USB Wi-Fi stick radio. Details are under "Open questions / deferred".
+
 **Debian 13 + KDE Plasma (Wayland, SDDM, user `zet`)** on `userdata` (sde31, ext4 `oneli-linux`, 220 GiB), external monitor through a USB-C dock (DP alt mode pin D, 2 lanes HBR2, up to 2560x1440@60 via the dock's HDMI), Adreno 730 accelerated (freedreno FD725). Android removed, partition table stock.
 
 Boot: `boot_a` (Android boot image v4, ~47 MiB of 96 MiB) → ramdisk `init.c` → `rc.local` → `oneli-up` (strictly sequential): USB gadget → UFS → mount `modem_a` firmware (ro) → mount Debian → DSPs (ADSP/CDSP/SLPI) → battery manager → charging-mode check → **Bluetooth (hci_uart, waits for "QCA setup on UART is completed")** → `dp-up` (USB-C/UCSI, display, GPU, dock NICs) → sync modules/firmware → **handoff PID 1 to Debian systemd**. Opt-outs: `oneli.shell` (cmdline) or `/etc/oneli/no-systemd`.
