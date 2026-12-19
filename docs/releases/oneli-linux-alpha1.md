@@ -44,8 +44,10 @@ patch set listed in the script, config `BASE=union`).
 - Not yet: internal screen, audio, modem/calls, cameras, sensors.
 
 ## Install / update
-1. Build on a Linux machine (WSL works): `bash tools/native-shell/build-combined.sh`
-   (see `docs` for the one-time inputs).
+1. Build on a Linux machine (WSL works): `RELEASE=1 bash tools/native-shell/build-combined.sh`
+   (see `docs` for the one-time inputs). Without `RELEASE=1` you get the lab
+   build: a root shell on the USB serial port and SSH without a password in the
+   ramdisk (boot, charging mode), for bring-up and recovery only.
 2. Phone in fastboot (Volume Down at power-on): `fastboot boot <img>` to test,
    then `fastboot flash boot_a <img>`.
 3. After each new build: `tools/native-shell/push-modules` copies the full module

@@ -146,7 +146,12 @@ sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_TC=y/# 
 make -s -C $BB -j$(nproc) busybox CROSS_COMPILE=aarch64-linux-gnu-
 
 echo "== init"
-aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation -o init "$HERE/init.c"
+# RELEASE=1: no root shell on the USB serial gadget, no ramdisk SSH, root locked
+# (the lab build has both, without a password, for bring-up and recovery).
+RELEASE=${RELEASE:-0}
+aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation $([ "$RELEASE" = 1 ] && echo -DONELI_RELEASE) -o init "$HERE/init.c"
+echo "init: $([ "$RELEASE" = 1 ] && echo RELEASE build, no ramdisk shell/ssh || echo LAB build, root shell on USB serial + ssh without password)"
+: > oneli-release
 
 echo "== ramdisk"
 cat > list <<L
@@ -177,6 +182,7 @@ file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
 file /bin/oneli-up $HERE/oneli-up 0755 0 0
 file /etc/oneli-modules.md5 $W/oneli-modules.md5 0644 0 0
+$([ "$RELEASE" = 1 ] && echo "file /etc/oneli-release $W/oneli-release 0644 0 0")
 file /bin/oneli-charger $HERE/oneli-charger 0755 0 0
 file /bin/dongle-test $HERE/dongle-test 0755 0 0
 file /bin/dp-up $HERE/dp-up 0755 0 0

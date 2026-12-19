@@ -23,5 +23,7 @@ export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patc
 export ART=${ART:-~/oneli/dp-art2}
 # Full config (19 Dec): arm64 defconfig + desktop fragment + the producer's settings.
 export BASE=${BASE:-union}
+# RELEASE=1 for releases: no root shell on USB serial, no ramdisk SSH, root locked.
+export RELEASE=${RELEASE:-0}
 export EXTRA_CONFIG="CONFIG_NETCONSOLE=m CONFIG_NETCONSOLE_DYNAMIC=y ${EXTRA_CONFIG:-}"
 exec bash "$(dirname "$0")/build-lynx.sh" "$@"
