@@ -79,6 +79,10 @@ if grep -q " /debian " /proc/mounts && [ -x /debian/lib/systemd/systemd ] && \
     log "modules: new build (build ${B:-?}, Debian ${S:-none}), boot subset only - run push-modules on Lynx"
   fi
   mkdir -p /debian/lib/firmware; cp -a /lib/firmware/. /debian/lib/firmware/ 2>/dev/null
+  # rc.local pointed kernel module autoload at BusyBox (/bin/modprobe); Debian's
+  # is /sbin/modprobe. Without this every on-demand load (fs-exfat on mount,
+  # crypto, net protocols) fails silently after the handoff.
+  echo /sbin/modprobe > /proc/sys/kernel/modprobe
   sync; log "handing over to Debian systemd"; kill -HUP 1; exit 0
 fi
 # BT only when staying in the RAM shell. With the BD address in DT (0020) the
