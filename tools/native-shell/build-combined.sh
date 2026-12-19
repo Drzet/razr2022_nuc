@@ -18,11 +18,12 @@
 # 0026/0027 (19 Dec, lab): USB host starts after the dock enters DP alt mode (the dock
 #   restarts its hub then); hub retries a timed-out connect debounce once.
 # 0028 (lab): power key ignores a lone release in the first 30 s after probe (phantom press).
+# 0029 (lab): UCSI polls a connection whose partner type stays unknown, then resets the connector.
 # EXTRA_PATCHES="..." adds experiments on top; EXTRA_CONFIG="..." adds config lines.
 # Needs ART=~/oneli/dp-art2 (producer 17211909316), ~/oneli/gpufw, ~/oneli/btfw.
 set -euo pipefail
 export KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch 0020-oneli-bt-bdaddr.patch 0021-oneli-pwrkey-resin.patch 0019-oneli-usb3-ss.patch 0022-msm-dp-replug-link-status-bad.patch 0023-oneli-bt-uart-pins.patch 0024-oneli-raw-bootconfig-proc.patch 0026-ucsi-defer-host-until-altmode.patch 0027-usb-hub-debounce-retry.patch 0028-pm8941-pwrkey-boot-lone-release.patch ${EXTRA_PATCHES:-}"
+export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch 0020-oneli-bt-bdaddr.patch 0021-oneli-pwrkey-resin.patch 0019-oneli-usb3-ss.patch 0022-msm-dp-replug-link-status-bad.patch 0023-oneli-bt-uart-pins.patch 0024-oneli-raw-bootconfig-proc.patch 0026-ucsi-defer-host-until-altmode.patch 0027-usb-hub-debounce-retry.patch 0028-pm8941-pwrkey-boot-lone-release.patch 0029-ucsi-unknown-partner-recover.patch ${EXTRA_PATCHES:-}"
 export ART=${ART:-~/oneli/dp-art2}
 # Full config (19 Dec): arm64 defconfig + desktop fragment + the producer's settings.
 export BASE=${BASE:-union}
