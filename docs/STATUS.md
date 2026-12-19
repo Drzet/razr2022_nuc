@@ -4,7 +4,7 @@ Native Linux on the Motorola Razr 2022 (`oneli`, SM8475). Previous status pages 
 
 ## What works
 
-Debian 13 + KDE Plasma (SDDM, user `zet`) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
+Debian 13 + KDE Plasma (SDDM, ) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
 
 | Area | State |
 | --- | --- |
@@ -12,7 +12,7 @@ Debian 13 + KDE Plasma (SDDM, user `zet`) runs on the external monitor through a
 | GPU | Adreno FD725, Mesa freedreno |
 | USB | USB 3 through the dock (RTL8153 at 5000M); USB ACM serial console (`ttyGS0`) |
 | Networking | NetworkManager on dock Ethernet (DHCP, gigabit); `usb0` 172.16.42.1 (systemd-networkd) for the lab-PC link; SSH keys only |
-| Bluetooth | Works (HID keyboard); fixed address `02:0E:11:00:00:B7` from the device tree |
+| Bluetooth | Works (HID keyboard); fixed address from the device tree |
 | Power key | Short press opens KDE's shutdown dialog; 5 s long press powers off; phantom presses after a reboot are filtered (0028) |
 | Charging mode | Shut down in the dock → charger powers the phone on in charging mode (battery on the internal screen); power key starts Linux in place; charger removed → power off |
 | Dock | Undock/re-dock in session and at the login screen, dock power pulled/restored, monitor plugged later |
@@ -48,7 +48,7 @@ Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + p
 
 ## Build and flash
 
-On the lab PC: `bash tools/native-shell/build-combined.sh` (needs the producer artifact in `ART` and firmware staged on the host), then `fastboot flash boot_a <image> && fastboot --set-active=a`, then `bash tools/native-shell/push-modules` to install the full module set. `RELEASE=1` builds drop the lab root shell on USB serial and the ramdisk SSH.
+On the PC: `bash tools/native-shell/build-combined.sh` (needs the producer artifact in `ART` and firmware staged on the host), then `fastboot flash boot_a <image> && fastboot --set-active=a`, then `bash tools/native-shell/push-modules` to install the full module set. `RELEASE=1` builds drop the lab root shell on USB serial and the ramdisk SSH.
 
 Experiments: `EXTRA_PATCHES=...`. Wi-Fi debug: `EXTRA_CONFIG="CONFIG_ATH11K_DEBUG=y CONFIG_DEV_COREDUMP=y"`.
 
