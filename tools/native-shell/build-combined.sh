@@ -12,7 +12,8 @@
 # 0019 (USB 3 via the dock), 0020 (BT address), 0021 (power key) verified on hardware 19 Dec.
 # 0022 (DP re-plug: link-status BAD -> compositor retrains), 0023 (BT UART20 per-pin
 #   bias + max-speed, as on X13s WCN6855) and the config below are the 19 Dec batch.
-# CONFIG_BOOT_CONFIG(+FORCE): read androidboot.* (charger mode) from /proc/bootconfig.
+# Not CONFIG_BOOT_CONFIG: the oneli FDT adapter (ARM64_ONELI_FDT_TEST) depends on !BOOT_CONFIG.
+#   Charger-mode detection needs another route (read the bootconfig trailer ourselves).
 # CONFIG_NETCONSOLE=m: kernel log over the dock NIC, to catch the traceless resets.
 # EXTRA_PATCHES="..." adds experiments on top; EXTRA_CONFIG="..." adds config lines.
 # Needs ART=~/oneli/dp-art2 (producer 17211909316), ~/oneli/gpufw, ~/oneli/btfw.
@@ -20,5 +21,5 @@ set -euo pipefail
 export KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
 export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch 0020-oneli-bt-bdaddr.patch 0021-oneli-pwrkey-resin.patch 0019-oneli-usb3-ss.patch 0022-msm-dp-replug-link-status-bad.patch 0023-oneli-bt-uart-pins.patch ${EXTRA_PATCHES:-}"
 export ART=${ART:-~/oneli/dp-art2}
-export EXTRA_CONFIG="CONFIG_BOOT_CONFIG=y CONFIG_BOOT_CONFIG_FORCE=y CONFIG_NETCONSOLE=m CONFIG_NETCONSOLE_DYNAMIC=y ${EXTRA_CONFIG:-}"
+export EXTRA_CONFIG="CONFIG_NETCONSOLE=m CONFIG_NETCONSOLE_DYNAMIC=y ${EXTRA_CONFIG:-}"
 exec bash "$(dirname "$0")/build-lynx.sh" "$@"
