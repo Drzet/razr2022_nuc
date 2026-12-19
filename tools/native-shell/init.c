@@ -234,6 +234,15 @@ int main(void)
 
 	load("libcomposite.ko"); load("u_serial.ko"); load("usb_f_acm.ko");
 	load("u_ether.ko"); load("usb_f_ncm.ko");
+	/*
+	 * With USB 3 enabled (patch 0019) DWC3 needs the QMP combo PHY as its
+	 * usb3-phy; it is a module, so load it (and its deps) before waiting for
+	 * the UDC, or the gadget never appears and we reboot with "no UDC".
+	 * Harmless without 0019: dp-up loads it later anyway.
+	 */
+	pid_t m = fork();
+	if (m == 0) { char *a[] = { "modprobe", "phy-qcom-qmp-combo", NULL }; char *e[] = { "PATH=/bin", NULL }; execve("/bin/modprobe", a, e); _exit(127); }
+	if (m > 0) waitpid(m, NULL, 0);
 	safety_timer();
 	gadget();
 	rc_local();
