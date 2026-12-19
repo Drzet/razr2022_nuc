@@ -1,6 +1,6 @@
-From d8d75dee4756c1a03560856753711e4e13267916 Mon Sep 17 00:00:00 2001
+From ea749d1566e8fc2bbe604622a3715408edca1df3 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Sat, 19 Dec 2026 18:21:56 +0000
+Date: Sat, 19 Dec 2026 18:22:56 +0000
 Subject: [PATCH] usb: typec: ucsi: defer the host role until the partner's alt
  mode is up (oneli)
 
@@ -17,15 +17,15 @@ alt mode, or 2 s at most for partners without one, before switching the
 role (a partner task polling every 50 ms). Other roles are applied at once
 and cancel a pending host start.
 ---
- drivers/usb/typec/ucsi/ucsi.c | 58 +++++++++++++++++++++++++++++++++--
+ drivers/usb/typec/ucsi/ucsi.c | 60 +++++++++++++++++++++++++++++++++--
  drivers/usb/typec/ucsi/ucsi.h |  4 +++
- 2 files changed, 60 insertions(+), 2 deletions(-)
+ 2 files changed, 62 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 793bae33b0cb..22e453eb8ba1 100644
+index 793bae33b0cb..96bebc35a065 100644
 --- a/drivers/usb/typec/ucsi/ucsi.c
 +++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -358,6 +358,60 @@ static int ucsi_partner_task(struct ucsi_connector *con,
+@@ -358,6 +358,62 @@ static int ucsi_partner_task(struct ucsi_connector *con,
  	return 0;
  }
  
@@ -66,7 +66,9 @@ index 793bae33b0cb..22e453eb8ba1 100644
 +{
 +	if (role == USB_ROLE_HOST && con->partner &&
 +	    !UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE)) {
-+		if (!con->oneli_host_pending) {
++		/* a pending start long past its deadline was lost: re-arm */
++		if (!con->oneli_host_pending ||
++		    time_after(jiffies, con->oneli_host_deadline + ONELI_HOST_WAIT)) {
 +			con->oneli_host_pending = true;
 +			con->oneli_host_deadline = jiffies + ONELI_HOST_WAIT;
 +			/* polls every 50 ms; enough retries to outlast the deadline */
@@ -86,7 +88,7 @@ index 793bae33b0cb..22e453eb8ba1 100644
  /* -------------------------------------------------------------------------- */
  
  void ucsi_altmode_update_active(struct ucsi_connector *con)
-@@ -1405,7 +1459,7 @@ static void ucsi_partner_change(struct ucsi_connector *con)
+@@ -1405,7 +1461,7 @@ static void ucsi_partner_change(struct ucsi_connector *con)
  
  	dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
  		con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
@@ -95,7 +97,7 @@ index 793bae33b0cb..22e453eb8ba1 100644
  	dev_dbg(con->ucsi->dev, "oneli-ucsi role-result port=%u role=%d ret=%d\n",
  		con->num, u_role, ret);
  	if (ret)
-@@ -2038,7 +2092,7 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+@@ -2038,7 +2094,7 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
  	} else {
  		dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
  			con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
