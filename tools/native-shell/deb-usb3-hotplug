@@ -17,6 +17,8 @@ now=$(date +%s)
 for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
   [ -e "$P/peer" ] && [ -e "$P/device" ] && [ -w "$P/disable" ] || continue
   [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
+  # never a hub: cycling the root port drops the whole dock (19 Dec)
+  [ "$(cat $P/device/bDeviceClass 2>/dev/null)" = 09 ] && continue
   st=/run/oneli-usb3/${P##*/}; last=$(cat $st 2>/dev/null || echo 0)
   [ $((now - last)) -ge 60 ] || continue
   echo $now > $st

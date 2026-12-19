@@ -43,6 +43,8 @@ log "drm: $(ls /sys/class/drm | tr '\n' ' ')"
 sleep 3; for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
     [ -e "$P/peer" ] && [ -e "$P/device" ] && [ -w "$P/disable" ] || continue
     [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
+    # never a hub: cycling the root port drops the whole dock (19 Dec)
+    [ "$(cat $P/device/bDeviceClass 2>/dev/null)" = 09 ] && continue
     echo 1 > $P/disable; sleep 1; echo 0 > $P/disable; log "usb3: cycled ${P##*/}"
   done
 # Hand over to Debian's systemd on /debian (persistent root) unless told not to:
