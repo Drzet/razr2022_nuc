@@ -2,7 +2,8 @@
 # Off-mode charging (started by oneli-up on a charger boot). DSPs and the
 # battery manager are already up, so the ADSP firmware runs the charger.
 #  - shows battery level and charger state on the internal screen
-#  - power key press and release: reboot (the bootloader then boots the normal system)
+#  - power key press and release: start Linux in place (no reboot: re-run
+#    oneli-up past the charger branch; DSPs and the USB-C link stay up)
 #  - charger gone for ~15 s: power off
 log() { echo "oneli-charger: $*" > /dev/kmsg; echo "oneli-charger: $*"; }
 show() { printf '\033[2J\033[H\n\n  CHARGING\n\n  battery %s%%  %s\n\n  power key: start Linux\n' "$1" "$2" > /dev/tty1 2>/dev/null; }
@@ -18,7 +19,14 @@ if [ -n "$EV" ]; then
   # latched release for the next boot, which pm8941-pwrkey turns into a full
   # press (it simulates a press for a lone release) and logind powers off.
   # A press + release is 4 input_events of 24 bytes (KEY 1, SYN, KEY 0, SYN).
-  ( dd if=$EV bs=24 count=4 of=/dev/null 2>/dev/null && { log "power key: rebooting into the normal system"; sync; reboot; } ) &
+  # No reboot: a reboot restarted the ADSP firmware with the dock still
+  # attached, and it then reported the link with an unknown partner and never
+  # entered DP alt mode (no USB host, no picture). Continue the normal boot
+  # from here instead; the charger loop below is stopped.
+  P=$$
+  ( dd if=$EV bs=24 count=4 of=/dev/null 2>/dev/null && {
+      log "power key: starting Linux in place"; rm -f /run/oneli-no-safety; kill $P
+      ONELI_CONTINUE=1 exec /bin/oneli-up >> /run/oneli-up.log 2>&1; } ) &
   log "power key on $EV"
 else
   log "no pmic_pwrkey input device"

@@ -26,7 +26,7 @@ fi
 # Lab: keep the ramdisk's kernel log on disk, synced every 0.5 s, so a reset
 # before the Debian handoff leaves a trace (/var/log/oneli-ramdisk/kmsg.N,
 # last 6 boots). Opt out: /debian/etc/oneli/no-ramdisk-log.
-if grep -q " /debian " /proc/mounts && [ ! -e /debian/etc/oneli/no-ramdisk-log ] && [ ! -e /etc/oneli-release ]; then
+if [ -z "$ONELI_CONTINUE" ] && grep -q " /debian " /proc/mounts && [ ! -e /debian/etc/oneli/no-ramdisk-log ] && [ ! -e /etc/oneli-release ]; then
   L=/debian/var/log/oneli-ramdisk; mkdir -p $L
   n=$(( ($(cat $L/last 2>/dev/null || echo 0) + 1) % 6 )); echo $n > $L/last
   (cat /dev/kmsg > $L/kmsg.$n &) ; (while :; do sync -f $L/last 2>/dev/null || sync; sleep 0.5; done &)
@@ -44,7 +44,9 @@ log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null
 # Stay in the ramdisk and only charge; oneli-charger shows the battery level,
 # powers off when the charger goes away and reboots normally on the power key.
 # /proc/bootconfig comes from patch 0024; "oneli.charger" forces it for tests.
-if grep -aqE 'androidboot\.mode *= *"?charger' /proc/bootconfig 2>/dev/null || grep -qw oneli.charger /proc/cmdline; then
+# ONELI_CONTINUE=1: oneli-charger re-runs us to start Linux in place (power
+# key in charging mode), so skip the charger branch then.
+if [ -z "$ONELI_CONTINUE" ] && { grep -aqE 'androidboot\.mode *= *"?charger' /proc/bootconfig 2>/dev/null || grep -qw oneli.charger /proc/cmdline; }; then
   log "charger mode"; touch /run/oneli-no-safety
   /bin/oneli-charger > /run/oneli-charger.log 2>&1 &
   exit 0
