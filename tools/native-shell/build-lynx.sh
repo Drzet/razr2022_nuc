@@ -44,12 +44,17 @@ git -C $K reset -q --hard $KCOMMIT
 for p in $PATCHES; do echo "applying $p"; git -C $K apply "$HERE/patches/$p"; done
 mkdir -p $K/out
 # BASE=producer: the boot-test producer config alone (historical, minimal).
-# BASE=union: arm64 defconfig, then configs/oneli-desktop.config, then every
+# BASE=union: arm64 defconfig limited to ARCH_QCOM, then configs/oneli-desktop.config, then every
 # option the producer config sets (its values win, so everything that boots
 # today keeps its y/m choice; its "is not set" lines are not carried over).
 BASE=${BASE:-producer}
 if [ "$BASE" = union ]; then
   make -s -C $K O=out defconfig
+  # Only the Qualcomm platform: drop the other SoC families' drivers (and
+  # PCIe GPU drivers) that defconfig builds for other boards.
+  grep -oE '^config ARCH_[A-Z0-9_]+' $K/arch/arm64/Kconfig.platforms | awk '{print $2}' | grep -vx ARCH_QCOM | \
+    sed 's/.*/# CONFIG_& is not set/' >> $K/out/.config
+  printf '# CONFIG_DRM_AMDGPU is not set\n# CONFIG_DRM_RADEON is not set\n# CONFIG_DRM_NOUVEAU is not set\n' >> $K/out/.config
   cat "$HERE/configs/oneli-desktop.config" >> $K/out/.config
   grep -E '^CONFIG_[A-Za-z0-9_]+=' "$CFG" >> $K/out/.config
 else
