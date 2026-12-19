@@ -52,7 +52,7 @@ if [ "$BASE" = union ]; then
   make -s -C $K O=out defconfig
   # Only the Qualcomm platform: drop the other SoC families' drivers (and
   # PCIe GPU drivers) that defconfig builds for other boards.
-  grep -oE '^config ARCH_[A-Z0-9_]+' $K/arch/arm64/Kconfig.platforms | awk '{print $2}' | grep -vx ARCH_QCOM | \
+  grep -oE '^(menu)?config ARCH_[A-Z0-9_]+' $K/arch/arm64/Kconfig.platforms | awk '{print $2}' | grep -vx ARCH_QCOM | \
     sed 's/.*/# CONFIG_& is not set/' >> $K/out/.config
   printf '# CONFIG_DRM_AMDGPU is not set\n# CONFIG_DRM_RADEON is not set\n# CONFIG_DRM_NOUVEAU is not set\n' >> $K/out/.config
   cat "$HERE/configs/oneli-desktop.config" >> $K/out/.config
