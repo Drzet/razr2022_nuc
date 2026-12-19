@@ -42,13 +42,31 @@ git -C $K cat-file -e $KCOMMIT 2>/dev/null || git -C $K fetch -q --depth 1 origi
 git -C $K -c advice.detachedHead=false checkout -q -f $KCOMMIT
 git -C $K reset -q --hard $KCOMMIT
 for p in $PATCHES; do echo "applying $p"; git -C $K apply "$HERE/patches/$p"; done
-mkdir -p $K/out; cp "$CFG" $K/out/.config
+mkdir -p $K/out
+# BASE=producer: the boot-test producer config alone (historical, minimal).
+# BASE=union: arm64 defconfig, then configs/oneli-desktop.config, then every
+# option the producer config sets (its values win, so everything that boots
+# today keeps its y/m choice; its "is not set" lines are not carried over).
+BASE=${BASE:-producer}
+if [ "$BASE" = union ]; then
+  make -s -C $K O=out defconfig
+  cat "$HERE/configs/oneli-desktop.config" >> $K/out/.config
+  grep -E '^CONFIG_[A-Za-z0-9_]+=' "$CFG" >> $K/out/.config
+else
+  cp "$CFG" $K/out/.config
+fi
 printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\nCONFIG_UHID=m\n' >> $K/out/.config
 for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
 for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
   grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
-echo "config delta vs producer:"; diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) || true
+grep -q '^CONFIG_BOOT_CONFIG=y' $K/out/.config && { echo "CONFIG CHECK FAILED: BOOT_CONFIG must stay off (FDT adapter)"; exit 1; }
+diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) > $W/config-delta.txt || true
+echo "config ($BASE): $(grep -c '^CONFIG_.*=[ym]$' $K/out/.config) enabled options, $(grep -c '^>' $W/config-delta.txt) lines added / $(grep -c '^<' $W/config-delta.txt) removed vs producer (full diff: $W/config-delta.txt)"
+if [ "$BASE" = union ]; then
+  grep -E '^CONFIG_' "$HERE/configs/oneli-desktop.config" | while read l; do
+    grep -qx "$l" $K/out/.config || echo "  desktop option not applied: $l -> $(grep -E "^${l%%=*}=" $K/out/.config || echo 'not set')"; done
+fi
 make -s -C $K O=out -j$(nproc) Image modules
 cp $K/out/arch/arm64/boot/Image Image
 REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
@@ -215,6 +233,7 @@ ls -l ramdisk.cpio $RD
 
 echo "== boot image"
 python3 "$HERE/pack-v4.py" Image $RD oneli-shell.img
+SZ=$(stat -c %s oneli-shell.img); [ $SZ -le 100663296 ] || { echo "IMAGE TOO LARGE: $SZ bytes > boot_a (96 MiB)"; exit 1; }
 H=$(sha256sum oneli-shell.img | cut -c1-8); mv oneli-shell.img oneli-shell-$H.img
 sha256sum oneli-shell-$H.img
 echo "DONE: $W/oneli-shell-$H.img"

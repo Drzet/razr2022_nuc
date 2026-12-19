@@ -15,12 +15,13 @@
 # Not CONFIG_BOOT_CONFIG: the oneli FDT adapter (ARM64_ONELI_FDT_TEST) depends on !BOOT_CONFIG.
 #   0024 keeps the raw bootconfig as /proc/bootconfig instead (charger mode -> oneli-charger).
 # CONFIG_NETCONSOLE=m: kernel log over the dock NIC, to catch the traceless resets.
-# CONFIG_EXFAT_FS/NTFS3_FS=m: USB sticks and disks formatted on Windows/macOS (exFAT was missing).
 # EXTRA_PATCHES="..." adds experiments on top; EXTRA_CONFIG="..." adds config lines.
 # Needs ART=~/oneli/dp-art2 (producer 17211909316), ~/oneli/gpufw, ~/oneli/btfw.
 set -euo pipefail
 export KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
 export PATCHES="0010-ucsi-connect-without-change.patch 0011-gpu1-a730v3-gmu.patch 0012-oneli-gpu-enable.patch 0013-oneli-cdsp-slpi.patch 0005-sm8475-pcie0-phy.patch 0008-oneli-wlan-en-hog.patch 0014-oneli-pcie0-dwc-msi.patch 0018-ath11k-nm-modem-param.patch 0020-oneli-bt-bdaddr.patch 0021-oneli-pwrkey-resin.patch 0019-oneli-usb3-ss.patch 0022-msm-dp-replug-link-status-bad.patch 0023-oneli-bt-uart-pins.patch 0024-oneli-raw-bootconfig-proc.patch ${EXTRA_PATCHES:-}"
 export ART=${ART:-~/oneli/dp-art2}
-export EXTRA_CONFIG="CONFIG_NETCONSOLE=m CONFIG_NETCONSOLE_DYNAMIC=y CONFIG_EXFAT_FS=m CONFIG_NTFS3_FS=m ${EXTRA_CONFIG:-}"
+# Full config (19 Dec): arm64 defconfig + desktop fragment + the producer's settings.
+export BASE=${BASE:-union}
+export EXTRA_CONFIG="CONFIG_NETCONSOLE=m CONFIG_NETCONSOLE_DYNAMIC=y ${EXTRA_CONFIG:-}"
 exec bash "$(dirname "$0")/build-lynx.sh" "$@"
