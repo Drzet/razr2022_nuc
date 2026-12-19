@@ -2,8 +2,10 @@
 # Workaround for the DP re-plug black screen (19 Dec): after an undock the DPU
 # encoder disable times out ("enc35 timeout pending") and the compositor that
 # was running never gets a frame done again; a fresh compositor recovers.
-# On a DP connect, if only the SDDM greeter is running (nobody logged in),
-# restart SDDM. A logged-in Plasma session is left alone (not yet tested).
+# On a DP connect: if only the SDDM greeter is running (nobody logged in),
+# restart SDDM; in a logged-in Plasma (Wayland) session, force a full modeset
+# (switch to another mode and back with kscreen-doctor), which retrains the
+# link - plain disable/enable does not (tested 19 Dec).
 # Run on the phone as root:  bash /tmp/deb-dp-hotplug
 set -e
 cat > /usr/local/sbin/oneli-dp-hotplug <<'S'
@@ -14,10 +16,19 @@ st=$(cat /sys/class/drm/card0-DP-1/status 2>/dev/null)
 last=$(cat /run/oneli-dp-status 2>/dev/null)
 echo "$st" > /run/oneli-dp-status
 [ "$st" = connected ] && [ "$last" != connected ] || exit 0
-# a logged-in graphical user session? then leave it to KWin
+# a logged-in Plasma (Wayland) session? then kick a modeset as that user
 for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
-  [ "$(loginctl show-session $s -p Class --value)" = user ] && \
-  [ "$(loginctl show-session $s -p Type --value)" = wayland ] && exit 0
+  [ "$(loginctl show-session $s -p Class --value)" = user ] || continue
+  [ "$(loginctl show-session $s -p Type --value)" = wayland ] || continue
+  u=$(loginctl show-session $s -p Name --value); id=$(id -u "$u")
+  K="runuser -u $u -- env XDG_RUNTIME_DIR=/run/user/$id WAYLAND_DISPLAY=wayland-0 kscreen-doctor"
+  sleep 2
+  cur=$($K -o 2>/dev/null | grep -o '[0-9]*:[0-9]*x[0-9]*@[0-9]*\*' | head -1 | sed 's/^[0-9]*://; s/\*$//')
+  alt=1920x1080@60; [ "$cur" = "$alt" ] && alt=1280x720@60
+  logger -t oneli-dp-hotplug "DP connected in $u's session: modeset kick $cur -> $alt -> $cur"
+  $K output.DP-1.mode.$alt >/dev/null 2>&1; sleep 3
+  [ -n "$cur" ] && $K output.DP-1.mode.$cur >/dev/null 2>&1
+  exit 0
 done
 logger -t oneli-dp-hotplug "DP connected with only the greeter running: restarting sddm"
 systemctl restart sddm
