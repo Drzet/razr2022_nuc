@@ -79,6 +79,7 @@ REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
 echo "== all modules -> modules-$REL.tar (copy to phone separately)"
 rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRIP=1 modules_install
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
+md5sum modroot/lib/modules/$REL/modules.dep | cut -d" " -f1 > oneli-modules.md5; echo "modules build id $(cat oneli-modules.md5)"
 
 echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
@@ -175,6 +176,7 @@ file /lib/libc.so.6 $(readlink -f $SYS/libc.so.6) 0755 0 0
 file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
 file /bin/oneli-up $HERE/oneli-up 0755 0 0
+file /etc/oneli-modules.md5 $W/oneli-modules.md5 0644 0 0
 file /bin/oneli-charger $HERE/oneli-charger 0755 0 0
 file /bin/dongle-test $HERE/dongle-test 0755 0 0
 file /bin/dp-up $HERE/dp-up 0755 0 0

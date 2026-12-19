@@ -68,12 +68,14 @@ if grep -q " /debian " /proc/mounts && [ -x /debian/lib/systemd/systemd ] && \
   # from push-modules (Lynx). Keep Debian's set while it belongs to this exact
   # build (stamp = md5 of the build's modules.dep); replace it only for a new
   # build, so stale modules from an older build never load.
-  B=$(md5sum /lib/modules/$R/modules.dep | cut -d' ' -f1); D=/debian/lib/modules/$R
-  if [ "$(cat $D/.oneli-build 2>/dev/null)" = "$B" ]; then
+  # /etc/oneli-modules.md5 is written by the build (md5 of the build's
+  # modules.dep, computed on the build host, same value push-modules writes).
+  B=$(cat /etc/oneli-modules.md5 2>/dev/null); D=/debian/lib/modules/$R; S=$(cat $D/.oneli-build 2>/dev/null)
+  if [ -n "$B" ] && [ "$S" = "$B" ]; then
     cp -a /lib/modules/$R/. $D/; log "modules: full set kept ($(find $D -name '*.ko*' | wc -l))"
   else
     rm -rf $D; mkdir -p /debian/lib/modules; cp -a /lib/modules/$R /debian/lib/modules/; echo $B > $D/.oneli-build
-    log "modules: new build, boot subset only - run push-modules on Lynx"
+    log "modules: new build (build ${B:-?}, Debian ${S:-none}), boot subset only - run push-modules on Lynx"
   fi
   mkdir -p /debian/lib/firmware; cp -a /lib/firmware/. /debian/lib/firmware/ 2>/dev/null
   sync; log "handing over to Debian systemd"; kill -HUP 1; exit 0
