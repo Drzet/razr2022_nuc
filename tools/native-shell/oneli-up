@@ -30,6 +30,17 @@ sleep 3
 for r in /sys/class/remoteproc/*; do log "$(cat $r/name) $(cat $r/state)"; done
 log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null)%"
 
+# Charger boot: the bootloader starts us with androidboot.mode=charger when a
+# charger powers on a switched-off phone (also: shutdown while in the dock).
+# Stay in the ramdisk and only charge; oneli-charger shows the battery level,
+# powers off when the charger goes away and reboots normally on the power key.
+# /proc/bootconfig comes from patch 0024; "oneli.charger" forces it for tests.
+if grep -aqE 'androidboot\.mode *= *"?charger' /proc/bootconfig 2>/dev/null || grep -qw oneli.charger /proc/cmdline; then
+  log "charger mode"; touch /run/oneli-no-safety
+  /bin/oneli-charger > /run/oneli-charger.log 2>&1 &
+  exit 0
+fi
+
 # Full stack at boot (combined kernel). Boot with "oneli.manual" on the kernel
 # cmdline to stop here and run dp-up etc. by hand.
 grep -qw oneli.manual /proc/cmdline && { log "manual mode"; exit 0; }

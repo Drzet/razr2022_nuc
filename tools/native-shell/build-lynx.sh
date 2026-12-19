@@ -152,6 +152,7 @@ file /lib/libc.so.6 $(readlink -f $SYS/libc.so.6) 0755 0 0
 file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
 file /bin/oneli-up $HERE/oneli-up 0755 0 0
+file /bin/oneli-charger $HERE/oneli-charger 0755 0 0
 file /bin/dongle-test $HERE/dongle-test 0755 0 0
 file /bin/dp-up $HERE/dp-up 0755 0 0
 file /bin/dp-watch $HERE/dp-watch 0755 0 0

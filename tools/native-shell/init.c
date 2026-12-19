@@ -185,6 +185,8 @@ static void safety_timer(void)
 	pid_t p = fork();
 	if (p == 0) {
 		sleep(SAFETY_MIN * 60);
+		/* Charger mode (oneli-charger) owns power-off/reboot itself. */
+		while (!access("/run/oneli-no-safety", F_OK)) sleep(60);
 		klog("oneli-shell: %d min safety timer expired\n", SAFETY_MIN);
 		sync(); reboot(RB_AUTOBOOT); _exit(0);
 	}

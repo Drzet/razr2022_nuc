@@ -1,0 +1,72 @@
+From 716f9e0366b77dcdb569b4da51e6a516627bd5e2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 14:57:52 +0000
+Subject: [PATCH] init: keep raw bootconfig as /proc/bootconfig without
+ CONFIG_BOOT_CONFIG (oneli)
+
+The oneli bootloader passes androidboot.* (including androidboot.mode=charger) only as bootconfig appended to the initrd. CONFIG_BOOT_CONFIG cannot be enabled with the oneli FDT adapter (ARM64_ONELI_FDT_TEST depends on !BOOT_CONFIG), and without it the data is cut off and dropped. Keep a copy of the raw text and expose it root-only (0400: it carries the serial number) as /proc/bootconfig so the ramdisk can detect a charger boot.
+---
+ init/main.c | 36 +++++++++++++++++++++++++++++++++++-
+ 1 file changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/init/main.c b/init/main.c
+index 31f2bf54976a..411bc4a168a2 100644
+--- a/init/main.c
++++ b/init/main.c
+@@ -17,6 +17,7 @@
+ #include <linux/extable.h>
+ #include <linux/module.h>
+ #include <linux/proc_fs.h>
++#include <linux/seq_file.h>
+ #include <linux/binfmts.h>
+ #include <linux/kernel.h>
+ #include <linux/syscalls.h>
+@@ -446,11 +447,44 @@ static void __init exit_boot_config(void)
+ 
+ #else	/* !CONFIG_BOOT_CONFIG */
+ 
++/*
++ * oneli: the bootloader passes androidboot.* (boot mode, e.g. "charger") only
++ * as bootconfig, and CONFIG_BOOT_CONFIG cannot be enabled together with the
++ * oneli FDT adapter. Keep the raw text and show it read-only to root as
++ * /proc/bootconfig, so userspace can tell a charger boot from a normal one.
++ */
++static char *raw_bootconfig __ro_after_init;
++static size_t raw_bootconfig_size __ro_after_init;
++
+ static void __init setup_boot_config(void)
+ {
++	size_t size = 0;
++	char *data;
++
+ 	/* Remove bootconfig data from initrd */
+-	get_boot_config_from_initrd(NULL);
++	data = get_boot_config_from_initrd(&size);
++	if (!data || !size)
++		return;
++	raw_bootconfig = memblock_alloc(size, SMP_CACHE_BYTES);
++	if (!raw_bootconfig)
++		return;
++	memcpy(raw_bootconfig, data, size);
++	raw_bootconfig_size = strnlen(raw_bootconfig, size);
++}
++
++static int raw_bootconfig_show(struct seq_file *m, void *v)
++{
++	seq_write(m, raw_bootconfig, raw_bootconfig_size);
++	return 0;
++}
++
++static int __init raw_bootconfig_proc_init(void)
++{
++	if (raw_bootconfig)
++		proc_create_single("bootconfig", 0400, NULL, raw_bootconfig_show);
++	return 0;
+ }
++fs_initcall(raw_bootconfig_proc_init);
+ 
+ static int __init warn_bootconfig(char *str)
+ {
+-- 
+2.43.0
+

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Off-mode charging (started by oneli-up on a charger boot). DSPs and the
+# battery manager are already up, so the ADSP firmware runs the charger.
+#  - shows battery level and charger state on the internal screen
+#  - power key press: reboot (the bootloader then boots the normal system)
+#  - charger gone for ~15 s: power off
+log() { echo "oneli-charger: $*" > /dev/kmsg; echo "oneli-charger: $*"; }
+show() { printf '\033[2J\033[H\n\n  CHARGING\n\n  battery %s%%  %s\n\n  power key: start Linux\n' "$1" "$2" > /dev/tty1 2>/dev/null; }
+online() { for f in /sys/class/power_supply/*/online; do [ "$(cat $f 2>/dev/null)" = 1 ] && return 0; done; return 1; }
+
+modprobe qcom-pon 2>/dev/null; modprobe pm8941-pwrkey 2>/dev/null; sleep 1
+EV=
+for e in /sys/class/input/event*; do
+  [ "$(cat $e/device/name 2>/dev/null)" = pmic_pwrkey ] && EV=/dev/input/${e##*/}
+done
+if [ -n "$EV" ]; then
+  # One input_event (24 bytes on arm64) = the key went down.
+  ( dd if=$EV bs=24 count=1 of=/dev/null 2>/dev/null && { log "power key: rebooting into the normal system"; sync; reboot; } ) &
+  log "power key on $EV"
+else
+  log "no pmic_pwrkey input device"
+fi
+
+gone=0
+while :; do
+  cap=$(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null)
+  st=$(cat /sys/class/power_supply/qcom-battmgr-bat/status 2>/dev/null)
+  show "${cap:-?}" "${st:-}"
+  if online; then gone=0; else gone=$((gone+1)); fi
+  [ $gone -ge 3 ] && { log "charger removed: powering off"; sync; poweroff; exit 0; }
+  sleep 5
+done
