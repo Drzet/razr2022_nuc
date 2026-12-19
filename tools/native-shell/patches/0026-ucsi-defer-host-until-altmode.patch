@@ -1,0 +1,124 @@
+From d8d75dee4756c1a03560856753711e4e13267916 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 18:21:56 +0000
+Subject: [PATCH] usb: typec: ucsi: defer the host role until the partner's alt
+ mode is up (oneli)
+
+The oneli USB-C dock restarts its internal hub when it enters DisplayPort
+alt mode, about 0.1-1.1 s after connect (after a PD power-level change at
+boot). When the host controller is already enumerating the hub at that
+moment, the USB 2 root port sees the lines flap for longer than the hub
+driver's debounce window ("usb1-port1: connect-debounce failed"), the port
+is never revisited and the dock's Ethernet and storage are missing; in a
+milder variant the devices land on USB 2.
+
+For a host role, wait until the connector status reports the partner in
+alt mode, or 2 s at most for partners without one, before switching the
+role (a partner task polling every 50 ms). Other roles are applied at once
+and cancel a pending host start.
+---
+ drivers/usb/typec/ucsi/ucsi.c | 58 +++++++++++++++++++++++++++++++++--
+ drivers/usb/typec/ucsi/ucsi.h |  4 +++
+ 2 files changed, 60 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index 793bae33b0cb..22e453eb8ba1 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -358,6 +358,60 @@ static int ucsi_partner_task(struct ucsi_connector *con,
+ 	return 0;
+ }
+ 
++/*
++ * oneli: a USB-C dock restarts its internal hub when it enters DisplayPort
++ * alt mode (seen on the oneli dock ~0.1-1.1 s after connect, after a PD
++ * power-level change). If the host controller is already enumerating the
++ * hub at that moment, the USB 2 root port sees the lines flap for longer
++ * than the hub driver's debounce window ("connect-debounce failed"), the
++ * port is never looked at again and the dock's devices are missing.
++ *
++ * So for a host role, wait until the partner reports alt mode before
++ * starting the host, or ONELI_HOST_WAIT at most (plain USB devices and
++ * docks without alt mode). Other roles are applied at once and cancel a
++ * pending host start. Runs with con->lock held (partner task).
++ */
++#define ONELI_HOST_WAIT		(2 * HZ)
++#define ONELI_HOST_POLL		(HZ / 20)
++
++static int ucsi_oneli_host_task(struct ucsi_connector *con)
++{
++	int ret;
++
++	if (!con->oneli_host_pending)
++		return 0;
++	if (!UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE) &&
++	    time_before(jiffies, con->oneli_host_deadline))
++		return -EBUSY;
++
++	con->oneli_host_pending = false;
++	ret = usb_role_switch_set_role(con->usb_role_sw, USB_ROLE_HOST);
++	dev_dbg(con->ucsi->dev, "oneli-ucsi host-start port=%u altmode=%u ret=%d\n",
++		con->num, (unsigned int)UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE), ret);
++	return 0;
++}
++
++static int ucsi_oneli_set_role(struct ucsi_connector *con, enum usb_role role)
++{
++	if (role == USB_ROLE_HOST && con->partner &&
++	    !UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE)) {
++		if (!con->oneli_host_pending) {
++			con->oneli_host_pending = true;
++			con->oneli_host_deadline = jiffies + ONELI_HOST_WAIT;
++			/* polls every 50 ms; enough retries to outlast the deadline */
++			ucsi_partner_task(con, ucsi_oneli_host_task,
++					  2 * ONELI_HOST_WAIT / ONELI_HOST_POLL,
++					  ONELI_HOST_POLL);
++			dev_dbg(con->ucsi->dev, "oneli-ucsi host-deferred port=%u\n",
++				con->num);
++		}
++		return 0;
++	}
++
++	con->oneli_host_pending = false;
++	return usb_role_switch_set_role(con->usb_role_sw, role);
++}
++
+ /* -------------------------------------------------------------------------- */
+ 
+ void ucsi_altmode_update_active(struct ucsi_connector *con)
+@@ -1405,7 +1459,7 @@ static void ucsi_partner_change(struct ucsi_connector *con)
+ 
+ 	dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
+ 		con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
+-	ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
++	ret = ucsi_oneli_set_role(con, u_role);
+ 	dev_dbg(con->ucsi->dev, "oneli-ucsi role-result port=%u role=%d ret=%d\n",
+ 		con->num, u_role, ret);
+ 	if (ret)
+@@ -2038,7 +2092,7 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 	} else {
+ 		dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
+ 			con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
+-		ret = usb_role_switch_set_role(con->usb_role_sw, u_role);
++		ret = ucsi_oneli_set_role(con, u_role);
+ 		dev_dbg(con->ucsi->dev, "oneli-ucsi role-result port=%u role=%d ret=%d\n",
+ 			con->num, u_role, ret);
+ 		if (ret) {
+diff --git a/drivers/usb/typec/ucsi/ucsi.h b/drivers/usb/typec/ucsi/ucsi.h
+index dc594388dcd0..745791d5c415 100644
+--- a/drivers/usb/typec/ucsi/ucsi.h
++++ b/drivers/usb/typec/ucsi/ucsi.h
+@@ -536,6 +536,10 @@ struct ucsi_connector {
+ 	struct workqueue_struct *wq;
+ 	struct list_head partner_tasks;
+ 
++	/* oneli: USB host start deferred until the partner's alt mode is up */
++	bool oneli_host_pending;
++	unsigned long oneli_host_deadline;
++
+ 	struct typec_port *port;
+ 	struct typec_partner *partner;
+ 	struct typec_cable *cable;
+-- 
+2.43.0
+
