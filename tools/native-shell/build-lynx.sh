@@ -57,6 +57,9 @@ if [ "$BASE" = union ]; then
   printf '# CONFIG_DRM_AMDGPU is not set\n# CONFIG_DRM_RADEON is not set\n# CONFIG_DRM_NOUVEAU is not set\n' >> $K/out/.config
   cat "$HERE/configs/oneli-desktop.config" >> $K/out/.config
   grep -E '^CONFIG_[A-Za-z0-9_]+=' "$CFG" >> $K/out/.config
+  # Last: drop modules for hardware this phone and its dock cannot have
+  # (docs/oneli-module-selection.md); TRIM=0 to build the full set.
+  [ "${TRIM:-1}" = 1 ] && cat "$HERE/configs/oneli-trim.config" >> $K/out/.config
 else
   cp "$CFG" $K/out/.config
 fi
