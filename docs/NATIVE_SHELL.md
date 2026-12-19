@@ -1,5 +1,7 @@
 # Native shell and hardware integration · 17 December 2026
 
+> This record covers the 17 December USB-only reference and earlier experiments. See [current hardware status](HARDWARE_STATUS.md) for later dock, GPU and Debian results.
+
 ## USB-only reference on main
 
 [First shell source](https://github.com/Drzet/razr2022_nuc/tree/8370ef414e615023805eb10610b3da2e907855d7/tools/native-shell) and [handset report](https://github.com/Drzet/razr2022_nuc/blob/8f9d35aa4c9a4ae286710ad817bb86384b2326c7/docs/notes/claude-2026-12-16-f.md) use TLMM kernel [c16cf8c8](https://github.com/Drzet/linux/commit/c16cf8c8efab18142f931a9f703bf5281098691a), producer 17033697085. Claude reports image SHA-256 `8a88addc30d900aae5b5d9260911dd16b66977244ffa11025bbd58e460ea9af6`, interactive root BusyBox 1.36.1 over ACM and successful top, dmesg and free. The report places gadget binding at 0.516 s. The private image was not independently rehashed in this review. Assignment 19 remains the independently recorded diagnostic baseline.

@@ -1,5 +1,7 @@
 # Motorola Razr 2022 (oneli): USB/Type-C integration investigation
 
+> Historical 11 October snapshot. Source evidence is retained; build baselines, next steps and support claims describe that date. See [current hardware status](HARDWARE_STATUS.md) and the [active queue](NEXT_TASKS.md).
+
 Date: 2026-10-11. Stage: source researched; one binding patch implemented; no kernel build or on-device validation.
 
 ## Scope, pinned evidence and precedence

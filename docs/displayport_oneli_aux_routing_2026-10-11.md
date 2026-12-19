@@ -1,5 +1,7 @@
 # Motorola oneli: DP AUX switch software truth table and Type-C handoff
 
+> Historical 11 October snapshot. Source evidence is retained; build baselines, next steps and support claims describe that date. See [current hardware status](HARDWARE_STATUS.md) and the [active queue](NEXT_TASKS.md).
+
 **Date:** 2026-10-11. **Research state:** pinned-source audit complete for *vendor GPIO software behaviour*. **Runtime state:** not tested; phone unavailable. **Kernel baseline:** `a5ebb76233b79db01e82e061173cb73c6d2b5c6b`. **Kernel DisplayPort branch:** `razr/displayport` at baseline, **no kernel patch**.
 
 ## Source provenance and critical distinction
