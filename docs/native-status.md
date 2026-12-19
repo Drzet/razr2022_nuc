@@ -1,0 +1,60 @@
+# oneli native Linux: status (19 Dec 2026, 22:45)
+
+Repo `Drzet/razr2022_nuc`, branch `claude/native-shell` @ 40d2d44 (kernel changes are patch files in `tools/native-shell/patches`; owner builds and flashes on Lynx). Historical detail: `claude/notes` notes (h)–(o). Read this doc first after any context compaction.
+
+## Working rules (owner)
+- Owner builds, flashes, tests; Claude codes. One build per batch, no interim flashes. Look for existing fixes before guessing; no workarounds where a real fix is possible; isolate by build/variable, not by theory.
+- Never push to `main`; `claude/*` branches only; `main` via PRs the owner merges (housekeeping PR #17 still open).
+- Never publish Motorola firmware or private identifiers (serial, IMEI, Wi-Fi/BT MACs). Locally administered BT address 02:0E:11:00:00:B7 is fine.
+- Never write the bootloader chain (xbl, abl, tz, hyp, devcfg, …) or per-device partitions (modemst1/2, fsc, persist, prodpersist, utags/utagsBackup, hw, devinfo); backups on Lynx `~/oneli/backup` (private). **Do not change the sde GPT layout** (three layouts were rejected); A/B attribute bits are fine.
+- Always give full commands (`cd ~/oneli/razr2022_nuc && …`). Owner is a night owl: do not end sessions by clock.
+
+## Current state (verified on the phone, 19 Dec evening)
+**Debian 13 + KDE Plasma (Wayland, SDDM, user `zet`)** on `userdata` (sde31, ext4 `oneli-linux`, 220 GiB), external monitor through a USB-C dock (DP alt mode pin D, 2 lanes HBR2, up to 2560x1440@60 via the dock's HDMI), Adreno 730 accelerated (freedreno FD725). Android removed, partition table stock.
+
+Boot: `boot_a` (Android boot image v4, ~47 MiB of 96 MiB) → ramdisk `init.c` → `rc.local` → `oneli-up` (strictly sequential): USB gadget → UFS → mount `modem_a` firmware (ro) → mount Debian → DSPs (ADSP/CDSP/SLPI) → battery manager → charging-mode check → **Bluetooth (hci_uart, waits for "QCA setup on UART is completed")** → `dp-up` (USB-C/UCSI, display, GPU, dock NICs) → sync modules/firmware → **handoff PID 1 to Debian systemd**. Opt-outs: `oneli.shell` (cmdline) or `/etc/oneli/no-systemd`.
+
+Kernel = `build-combined.sh` default: Drzet/linux 6ae44419 + patches 0010 0011 0012 0013 0005 0008 0014 0018 0020 0021 0019 0022 0023 0024 0026 0027 0028; config `BASE=union` (arm64 defconfig limited to ARCH_QCOM + `configs/oneli-desktop.config` + producer settings) + `configs/oneli-trim.config` last (`TRIM=0` = full set).
+
+What works:
+- Dock: hot-plug, undock/re-dock (in session: 0022 link-status BAD → compositor retrains; at the login screen: `deb-greeter-replug` restarts SDDM, the greeter exits when its last screen goes), dock power pulled/restored, monitor plugged later.
+- USB 3 (5 Gb/s) behind the dock; 0026 starts the USB host only after the dock entered DP alt mode (the dock restarts its hub then). Ethernet (RTL8153, NetworkManager, DHCP reservation 192.168.3.111), USB storage incl. exFAT/NTFS, USB audio/HID.
+- Bluetooth (WCN6855 over UART20, keyboard works at the login screen).
+- Power key: KDE dialog in session; logind ignores short presses, 5 s long press powers off (`deb-powerkey`); 0028 drops a lone release in the first 30 s after probe (phantom press).
+- **Charging mode**: shutdown in the dock → charger restarts the phone with `androidboot.mode=charger` (/proc/bootconfig, 0024) → `oneli-charger` (battery on the internal screen, USB gadget stays); power key press+release → **Linux starts in place** (fe449e6: no reboot, ADSP keeps its USB-C link); charger removed ~15 s → power off.
+- A/B: `oneli-ab-successful.service` marks boot_a successful each boot.
+- Kernel modules: boot image carries only the boot subset; `push-modules` (Lynx) installs the full set; `oneli-up` keeps it while the build id matches (`/etc/oneli-modules.md5` in the ramdisk, md5 over all module files), else replaces it with the boot subset. Kernel modprobe path reset to `/sbin/modprobe` at handoff (c84c920).
+- SSH: keys only, `ssh root@192.168.3.111` (dock Ethernet) or `ssh root@172.16.42.1` (phone on Lynx USB). Lab builds also have a root shell on USB serial (ttyGS0) and passwordless SSH in the ramdisk; `RELEASE=1` builds have neither.
+
+Debian-side config installed (scripts in `tools/native-shell/`): `deb-bt-late` (blacklist hci_uart/btqca so udev never starts BT in parallel; timer `OnStartupSec=40s` as fallback when `/etc/oneli/bt-late` exists), `deb-powerkey`, `deb-greeter-replug`, systemd-networkd-wait-online masked, sleep targets masked, SDDM Wayland greeter + wait-for-DP drop-in, non-free-firmware enabled with firmware-realtek + firmware-atheros.
+
+Lab diagnostics (off by default): `/etc/oneli/ucsi-debug` (oneli-ucsi tracing), `/etc/oneli/ramdisk-log` (ramdisk kmsg to `/var/log/oneli-ramdisk/kmsg.N`, synced 0.5 s; stops at handoff, the journal is RAM-only until ~9 s later).
+
+## Next (in order)
+1. **Owner: build + flash + `push-modules` the clean lab build** (40d2d44: trim config, rtw88 for the TP-Link Archer T3U Plus USB Wi-Fi stick, 0029 dropped, debug opt-in); test the Wi-Fi stick; then a longer test phase.
+2. After the test phase: alpha1 — `RELEASE=1` build, final test round (boot, charging mode → key, re-dock at login and in session, BT keyboard, USB stick, Wi-Fi stick), update `docs/releases/oneli-linux-alpha1.md` (known issues changed a lot on 19 Dec), firmware check before anything public (GPU/BT firmware in the ramdisk must match linux-firmware), tag on the built commit (owner pushes tags).
+3. Decide whether to keep 0027 (debounce retry, harmless) in the release.
+
+## Open questions / deferred
+- **Why Bluetooth start-up during the parallel Debian boot reset the phone.** Solved by ordering (BT in the ramdisk before dp-up); the collision partner is unknown. Lead: the WCN6855 Wi-Fi PCIe controller (1c00000.pcie, same chip and power unit) probes just before the handoff. WCN6855 PMU node is copied from sm8450-hdk (GPIO 80/81/82/204, rails s10b/s11b/s12b/s2e/s1c/l7e).
+- **Rare first-boot USB-C stall after a reboot with the dock attached** (ADSP restart while attached → partner type 0, or endless USB 2 `connect-debounce`): only seen on reboots out of charging mode, avoided by the in-place start; menu restarts tested clean. 0029 (CONNECTOR_RESET) was accepted by the PPM and ignored; kept in patches/ for reference only.
+- **Built-in Wi-Fi (ath11k, WCN6855)**: firmware asserts ~0.7 s after the first vdev create (note m).
+- **USB-C → DP adapter (Microsoft 1859)**: link trains, black picture, AUX dies after ~30 s, occasional reset on plug; Plasma dies with it. Suspects: adapter power/VCONN (PMIC Type-C registers are not readable from Linux), 4-lane mode.
+- **4-lane DP over USB-C**: msm DP takes max lanes from DT only (`data-lanes = <0 1>`); needs DT `<0 1 2 3>` + lane cap from the altmode state. Gives 1440p@144 on a DP input. Through the dock's HDMI the monitors only offer 1440p@60.
+- Audio over DP, internal panel/touch, cameras, modem, sensors, suspend (deep suspend never resumes).
+
+## Ruled out on 19 Dec (do not re-test)
+UFS write load (3×1 GiB direct survives); PTN3222 repeater config (host-mode registers even in bad boots); USB port cycling (breaks the dock; off); module set as reset cause; snapshot/I²C reads; CONFIG_BOOT_CONFIG (incompatible with the FDT adapter → 0024).
+
+## Recovery
+- Fastboot: Volume Down at power-on. Flash an older image from `~/oneli/shell`.
+- Boot loops burn `slot-retry-count:a`; at 0 slot a is marked unbootable and the bootloader falls to the empty slot b (instant loop, no text): `fastboot flash boot_a <img> && fastboot --set-active=a && fastboot reboot`.
+- Rescue without Debian: `cd ~/oneli/shell && python3 ~/oneli/razr2022_nuc/tools/native-shell/pack-v4.py Image ramdisk.lz4 rescue.img oneli.shell && sudo fastboot boot rescue.img` (lab ramdisk SSH at 172.16.42.1, Debian mounted at /debian).
+- Hung display stack: `echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger`. No picture but KWin dead: `systemctl restart sddm`.
+- Stock Android: stock boot.img to boot_a + `fastboot -w`; partition tables `fastboot flash partition gpt.bin` from the stock package (Lynx Windows `C:\ProgramData\RSA\Download`).
+
+## Lab setup (Lynx, WSL)
+- Phone on USB: Windows `usbipd attach --wsl --busid 1-1 --auto-attach`; WSL `sudo ip link set enx020e11000002 up; sudo ip addr replace 172.16.42.2/24 dev enx020e11000002`.
+- Build: `cd ~/oneli/razr2022_nuc && git pull -q && bash tools/native-shell/build-combined.sh 2>&1 | grep -E "init:|build id|config \(|CHECK|TOO LARGE|DONE"`; flash `sudo fastboot flash boot_a ~/oneli/shell/oneli-shell-<hash>.img && sudo fastboot --set-active=a && sudo fastboot reboot`; then `bash tools/native-shell/push-modules` (or `push-modules root@172.16.42.1`). Options: `RELEASE=1`, `TRIM=0`, `EXTRA_PATCHES=`, `EXTRA_CONFIG=`.
+
+Prior art: `claude/sm8475-prior-art.md`; repo `docs/sm8475-prior-art.md`.
