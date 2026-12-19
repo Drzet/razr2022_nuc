@@ -42,7 +42,8 @@ Lab diagnostics (off by default): `/etc/oneli/ucsi-debug` (oneli-ucsi tracing), 
    - check that README, STATUS and NEXT_TASKS agree with native-status;
    - privacy scan of all history: on 19 Dec, serial and Wi-Fi MAC patterns were found in 0 commits on all branches; the owner should also grep for the IMEI and the real BT MAC (Claude doesn't have them);
    - no firmware blobs in the tree or its history.
-   PR #17 (housekeeping) and the branch archiving (commands in docs/history/ARCHIVED_BRANCHES.md) come first.
+   - Done 19 Dec 23:00: PR #17 merged; 46 branches archived as `archive/*` tags. Full history scanned: 0 Luhn-valid IMEI-shaped numbers. The only real MAC found is the dock's Realtek NIC (00:e0:4c:…, in note i), which is not the phone; redact it in the tree, no history rewrite needed.
+   - Still left: the six `razr/oneli-dp-*` branches (Astra DP rounds, 17–18 Dec, not on the archive list, 5–34 commits not in main) and the merged `claude/housekeeping` branch.
 4. Decide whether to keep 0027 (debounce retry, harmless) in the release.
 
 ## Open questions / deferred
