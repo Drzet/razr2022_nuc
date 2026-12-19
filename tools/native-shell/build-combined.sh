@@ -10,7 +10,7 @@
 # oneli-up then loads the whole stack at boot (gpucc, UFS, DSPs, battery, DP,
 # USB-C, GPU, dock NIC, BT); "oneli.manual" on the cmdline stops after DSPs.
 # 0019 (USB 3 via the dock), 0020 (BT address), 0021 (power key) verified on hardware 19 Dec.
-# 0022 (DP re-plug: link-status BAD -> compositor retrains), 0023 (BT UART20 per-pin
+# 0022 v2 (DP re-plug: link-status BAD from a work item -> compositor retrains), 0023 (BT UART20 per-pin
 #   bias + max-speed, as on X13s WCN6855) and the config below are the 19 Dec batch.
 # Not CONFIG_BOOT_CONFIG: the oneli FDT adapter (ARM64_ONELI_FDT_TEST) depends on !BOOT_CONFIG.
 #   Charger-mode detection needs another route (read the bootconfig trailer ourselves).
