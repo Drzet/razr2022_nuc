@@ -1,0 +1,74 @@
+From 56503bcf6f521c04665bb78f869fe8fae4691021 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 18:56:31 +0000
+Subject: [PATCH] Input: pm8941-pwrkey: drop a lone release shortly after probe
+ (oneli)
+
+The interrupt handler turns a release without a preceding press into a
+full press. On oneli the press that powers the phone on, or leaves the
+ramdisk's charging screen, is consumed before Linux owns the key; its
+release is latched by the PMIC and arrives after probe. The simulated
+press reached the login screen, which powered the phone off again; in the
+dock the charger then restarts it, which looks like a boot loop.
+
+During the first 30 s after probe, ignore such a lone release (logged).
+Presses and releases after that, and every real press, are unchanged.
+---
+ drivers/input/misc/pm8941-pwrkey.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/drivers/input/misc/pm8941-pwrkey.c b/drivers/input/misc/pm8941-pwrkey.c
+index 53249d2c081f..e80ba22bc029 100644
+--- a/drivers/input/misc/pm8941-pwrkey.c
++++ b/drivers/input/misc/pm8941-pwrkey.c
+@@ -65,6 +65,8 @@ struct pm8941_data {
+ 	const char	*phys;
+ };
+ 
++#define ONELI_PWRKEY_QUIET_S	30
++
+ struct pm8941_pwrkey {
+ 	struct device *dev;
+ 	int irq;
+@@ -81,6 +83,7 @@ struct pm8941_pwrkey {
+ 	u32 sw_debounce_time_us;
+ 	ktime_t sw_debounce_end_time;
+ 	bool last_status;
++	ktime_t boot_quiet_end;	/* oneli: no simulated press before this */
+ 	const struct pm8941_data *data;
+ };
+ 
+@@ -171,6 +174,22 @@ static irqreturn_t pm8941_pwrkey_irq(int irq, void *_data)
+ 		pwrkey->sw_debounce_end_time = ktime_add_us(ktime_get(),
+ 						pwrkey->sw_debounce_time_us);
+ 
++	/*
++	 * oneli: a release that arrives soon after probe without a press is the
++	 * tail of the press that powered the phone on or left charging mode (the
++	 * bootloader/ramdisk saw the press, the PMIC latched the release). Turning
++	 * it into a full press made the login screen power the phone off again
++	 * ("boot loop"). Drop it during the first ONELI_PWRKEY_QUIET_S seconds.
++	 */
++	if (!pwrkey->last_status && !sts &&
++	    ktime_before(ktime_get(), pwrkey->boot_quiet_end)) {
++		dev_info(pwrkey->dev, "ignoring lone release %lld ms after probe\n",
++			 ktime_ms_delta(ktime_get(),
++					ktime_sub_ms(pwrkey->boot_quiet_end,
++						     ONELI_PWRKEY_QUIET_S * MSEC_PER_SEC)));
++		return IRQ_HANDLED;
++	}
++
+ 	/*
+ 	 * Simulate a press event in case a release event occurred without a
+ 	 * corresponding press event.
+@@ -377,6 +396,7 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
+ 		}
+ 	}
+ 
++	pwrkey->boot_quiet_end = ktime_add_ms(ktime_get(), ONELI_PWRKEY_QUIET_S * MSEC_PER_SEC);
+ 	error = devm_request_threaded_irq(&pdev->dev, pwrkey->irq,
+ 					  NULL, pm8941_pwrkey_irq,
+ 					  IRQF_ONESHOT,
+-- 
+2.43.0
+

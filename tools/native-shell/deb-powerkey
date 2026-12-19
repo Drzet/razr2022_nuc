@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run once on the phone's Debian (as root). logind: a short power key press is
+# ignored (KDE handles it inside the session: shutdown dialog); only a 5 s long
+# press powers off. A phantom press at boot (pm8941-pwrkey turns a latched
+# release into a press) otherwise powered the phone off at the login screen.
+set -e
+mkdir -p /etc/systemd/logind.conf.d
+printf '[Login]\nHandlePowerKey=ignore\nHandlePowerKeyLongPress=poweroff\n' > /etc/systemd/logind.conf.d/oneli-powerkey.conf
+echo "installed: /etc/systemd/logind.conf.d/oneli-powerkey.conf (active after the next boot)"

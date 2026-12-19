@@ -1,0 +1,24 @@
+#!/bin/sh
+# Run once on the phone's Debian (as root). The SDDM greeter exits when its
+# last screen disappears (undock at the login screen: "Adding view for ''",
+# "Greeter stopped") and SDDM does not start it again when the monitor
+# returns, so the re-docked screen stays black. On a DRM hotplug with a
+# connected output, restart SDDM if neither a greeter nor a user session is
+# running. Inside a Plasma session nothing is done (KWin keeps running; the
+# kernel's link-status BAD path, patch 0022, restores the picture).
+set -e
+cat > /usr/local/sbin/oneli-greeter-replug <<'S'
+#!/bin/sh
+sleep 2
+grep -qx connected /sys/class/drm/card0-DP-1/status 2>/dev/null || exit 0
+pgrep -x kwin_wayland >/dev/null && exit 0
+loginctl list-sessions --no-legend 2>/dev/null | awk '$3!="sddm"' | grep -q seat0 && exit 0
+logger -t oneli-greeter "monitor back without a greeter: restarting sddm"
+systemctl restart sddm
+S
+chmod 0755 /usr/local/sbin/oneli-greeter-replug
+cat > /etc/udev/rules.d/90-oneli-greeter-replug.rules <<'R'
+ACTION=="change", SUBSYSTEM=="drm", ENV{HOTPLUG}=="1", RUN+="/usr/bin/systemd-run --no-block --collect /usr/local/sbin/oneli-greeter-replug"
+R
+udevadm control --reload
+echo "installed: greeter comes back when the monitor returns"

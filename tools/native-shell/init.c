@@ -185,6 +185,8 @@ static void safety_timer(void)
 	pid_t p = fork();
 	if (p == 0) {
 		sleep(SAFETY_MIN * 60);
+		/* Charger mode (oneli-charger) owns power-off/reboot itself. */
+		while (!access("/run/oneli-no-safety", F_OK)) sleep(60);
 		klog("oneli-shell: %d min safety timer expired\n", SAFETY_MIN);
 		sync(); reboot(RB_AUTOBOOT); _exit(0);
 	}
@@ -254,6 +256,19 @@ int main(void)
 	struct sigaction sa; memset(&sa, 0, sizeof(sa)); sa.sa_handler = on_hup;
 	sigaction(SIGHUP, &sa, NULL);   /* no SA_RESTART: wait() returns EINTR */
 
+#ifdef ONELI_RELEASE
+	/*
+	 * Release build: no shell on the USB serial gadget. PID 1 only reaps
+	 * children and waits for oneli-up's SIGHUP (handoff) or reboot/poweroff
+	 * signals; the 1 s poll covers a SIGHUP that arrives between checks.
+	 */
+	for (;;) {
+		int st;
+		pid_t w = wait(&st);
+		if (want_handoff) handoff();
+		if (w < 0 && errno == ECHILD) sleep(1);
+	}
+#endif
 	/*
 	 * Respawn the ACM shell forever. Unplugging USB hangs up ttyGS0 and
 	 * the shell exits; that must not reboot the phone (USB-C host tests

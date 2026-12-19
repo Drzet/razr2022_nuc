@@ -42,13 +42,39 @@ git -C $K cat-file -e $KCOMMIT 2>/dev/null || git -C $K fetch -q --depth 1 origi
 git -C $K -c advice.detachedHead=false checkout -q -f $KCOMMIT
 git -C $K reset -q --hard $KCOMMIT
 for p in $PATCHES; do echo "applying $p"; git -C $K apply "$HERE/patches/$p"; done
-mkdir -p $K/out; cp "$CFG" $K/out/.config
+mkdir -p $K/out
+# BASE=producer: the boot-test producer config alone (historical, minimal).
+# BASE=union: arm64 defconfig limited to ARCH_QCOM, then configs/oneli-desktop.config, then every
+# option the producer config sets (its values win, so everything that boots
+# today keeps its y/m choice; its "is not set" lines are not carried over).
+BASE=${BASE:-producer}
+if [ "$BASE" = union ]; then
+  make -s -C $K O=out defconfig
+  # Only the Qualcomm platform: drop the other SoC families' drivers (and
+  # PCIe GPU drivers) that defconfig builds for other boards.
+  grep -oE '^(menu)?config ARCH_[A-Z0-9_]+' $K/arch/arm64/Kconfig.platforms | awk '{print $2}' | grep -vx ARCH_QCOM | \
+    sed 's/.*/# CONFIG_& is not set/' >> $K/out/.config
+  printf '# CONFIG_DRM_AMDGPU is not set\n# CONFIG_DRM_RADEON is not set\n# CONFIG_DRM_NOUVEAU is not set\n' >> $K/out/.config
+  cat "$HERE/configs/oneli-desktop.config" >> $K/out/.config
+  grep -E '^CONFIG_[A-Za-z0-9_]+=' "$CFG" >> $K/out/.config
+  # Last: drop modules for hardware this phone and its dock cannot have
+  # (docs/oneli-module-selection.md); TRIM=0 to build the full set.
+  [ "${TRIM:-1}" = 1 ] && cat "$HERE/configs/oneli-trim.config" >> $K/out/.config
+else
+  cp "$CFG" $K/out/.config
+fi
 printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\nCONFIG_UHID=m\n' >> $K/out/.config
 for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
 for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
   grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
-echo "config delta vs producer:"; diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) || true
+grep -q '^CONFIG_BOOT_CONFIG=y' $K/out/.config && { echo "CONFIG CHECK FAILED: BOOT_CONFIG must stay off (FDT adapter)"; exit 1; }
+diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) > $W/config-delta.txt || true
+echo "config ($BASE): $(grep -c '^CONFIG_.*=[ym]$' $K/out/.config) enabled options, $(grep -c '^>' $W/config-delta.txt) lines added / $(grep -c '^<' $W/config-delta.txt) removed vs producer (full diff: $W/config-delta.txt)"
+if [ "$BASE" = union ]; then
+  grep -E '^CONFIG_' "$HERE/configs/oneli-desktop.config" | while read l; do
+    grep -qx "$l" $K/out/.config || echo "  desktop option not applied: $l -> $(grep -E "^${l%%=*}=" $K/out/.config || echo 'not set')"; done
+fi
 make -s -C $K O=out -j$(nproc) Image modules
 cp $K/out/arch/arm64/boot/Image Image
 REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
@@ -56,6 +82,10 @@ REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
 echo "== all modules -> modules-$REL.tar (copy to phone separately)"
 rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRIP=1 modules_install
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
+# Build id: over every module file, so a rebuilt module changes it even when
+# the module list (modules.dep) stays the same. push-modules writes this value.
+(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
+cp oneli-modules.md5 modules-$REL.id; echo "modules build id $(cat oneli-modules.md5)"
 
 echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
@@ -122,7 +152,12 @@ sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_TC=y/# 
 make -s -C $BB -j$(nproc) busybox CROSS_COMPILE=aarch64-linux-gnu-
 
 echo "== init"
-aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation -o init "$HERE/init.c"
+# RELEASE=1: no root shell on the USB serial gadget, no ramdisk SSH, root locked
+# (the lab build has both, without a password, for bring-up and recovery).
+RELEASE=${RELEASE:-0}
+aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation $([ "$RELEASE" = 1 ] && echo -DONELI_RELEASE) -o init "$HERE/init.c"
+echo "init: $([ "$RELEASE" = 1 ] && echo RELEASE build, no ramdisk shell/ssh || echo LAB build, root shell on USB serial + ssh without password)"
+: > oneli-release
 
 echo "== ramdisk"
 cat > list <<L
@@ -152,6 +187,9 @@ file /lib/libc.so.6 $(readlink -f $SYS/libc.so.6) 0755 0 0
 file /etc/rc.local $HERE/rc.local 0755 0 0
 file /etc/profile $HERE/profile 0644 0 0
 file /bin/oneli-up $HERE/oneli-up 0755 0 0
+file /etc/oneli-modules.md5 $W/oneli-modules.md5 0644 0 0
+$([ "$RELEASE" = 1 ] && echo "file /etc/oneli-release $W/oneli-release 0644 0 0")
+file /bin/oneli-charger $HERE/oneli-charger 0755 0 0
 file /bin/dongle-test $HERE/dongle-test 0755 0 0
 file /bin/dp-up $HERE/dp-up 0755 0 0
 file /bin/dp-watch $HERE/dp-watch 0755 0 0
@@ -214,6 +252,7 @@ ls -l ramdisk.cpio $RD
 
 echo "== boot image"
 python3 "$HERE/pack-v4.py" Image $RD oneli-shell.img
+SZ=$(stat -c %s oneli-shell.img); [ $SZ -le 100663296 ] || { echo "IMAGE TOO LARGE: $SZ bytes > boot_a (96 MiB)"; exit 1; }
 H=$(sha256sum oneli-shell.img | cut -c1-8); mv oneli-shell.img oneli-shell-$H.img
 sha256sum oneli-shell-$H.img
 echo "DONE: $W/oneli-shell-$H.img"

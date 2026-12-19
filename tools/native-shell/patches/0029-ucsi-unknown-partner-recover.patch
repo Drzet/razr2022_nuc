@@ -1,0 +1,103 @@
+From bdfd0bff869cf949300cd85baabd0bdae4b9090a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 20:35:15 +0000
+Subject: [PATCH] usb: typec: ucsi: recover a connection whose partner type
+ stays unknown (oneli)
+
+After a reboot from the ramdisk's charging screen with the dock attached
+throughout, the ADSP PPM reports the existing connection with partner type
+0 and then goes quiet: no data role, no DP alt mode, no further connector
+change (seen: 5004/type 0, then 0000/type 0, nothing else). The USB host
+never starts and DisplayPort is never entered until the dock is re-plugged.
+
+When init finds a connected partner of unknown type, poll the connector
+status every 500 ms; apply the role once the type is known. If it is still
+unknown after 4 s, send one CONNECTOR_RESET so the PPM renegotiates the
+connection as on a re-plug.
+---
+ drivers/usb/typec/ucsi/ucsi.c | 47 +++++++++++++++++++++++++++++++++++
+ drivers/usb/typec/ucsi/ucsi.h |  3 +++
+ 2 files changed, 50 insertions(+)
+
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index 96bebc35a065..9c167fa6f1d2 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -1936,6 +1936,49 @@ static struct fwnode_handle *ucsi_find_fwnode(struct ucsi_connector *con)
+ 	return NULL;
+ }
+ 
++/*
++ * oneli: after a reboot from the ramdisk's charging screen, with the dock
++ * attached throughout, the ADSP PPM reports the connection with an unknown
++ * partner type and then stops: no data role, no DP alt mode, no further
++ * notification (no USB host, no Ethernet, no picture until a re-plug).
++ * Poll the status for a while; if the type stays unknown, reset the
++ * connector once so the PPM renegotiates as on a re-plug.
++ */
++#define ONELI_TYPE_POLL		(HZ / 2)
++#define ONELI_TYPE_WAIT		(4 * HZ)
++
++static int ucsi_oneli_partner_type_task(struct ucsi_connector *con)
++{
++	int ret;
++
++	if (!UCSI_CONSTAT(con, CONNECTED) || con->oneli_type_reset_done)
++		return 0;
++
++	if (!UCSI_CONSTAT(con, PARTNER_TYPE)) {
++		ret = ucsi_get_connector_status(con, false);
++		if (ret)
++			return -EBUSY;
++	}
++
++	if (UCSI_CONSTAT(con, PARTNER_TYPE)) {
++		dev_dbg(con->ucsi->dev, "oneli-ucsi partner-type-late port=%u type=%u\n",
++			con->num, (unsigned int)UCSI_CONSTAT(con, PARTNER_TYPE));
++		ucsi_partner_change(con);
++		return 0;
++	}
++
++	if (time_before(jiffies, con->oneli_type_deadline))
++		return -EBUSY;
++
++	con->oneli_type_reset_done = true;
++	ret = ucsi_send_command(con->ucsi, UCSI_CONNECTOR_RESET |
++				UCSI_CONNECTOR_NUMBER(con->num), NULL, 0);
++	dev_info(con->ucsi->dev,
++		 "con%d: partner type still unknown after %d s, connector reset: %d\n",
++		 con->num, ONELI_TYPE_WAIT / HZ, ret < 0 ? ret : 0);
++	return 0;
++}
++
+ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ {
+ 	struct typec_capability *cap = &con->typec_cap;
+@@ -2091,6 +2134,10 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 	if (UCSI_CONSTAT(con, CONNECTED) && !UCSI_CONSTAT(con, PARTNER_TYPE)) {
+ 		dev_dbg(ucsi->dev, "con%d: partner type unknown at init, keeping USB role\n",
+ 			con->num);
++		con->oneli_type_deadline = jiffies + ONELI_TYPE_WAIT;
++		con->oneli_type_reset_done = false;
++		ucsi_partner_task(con, ucsi_oneli_partner_type_task,
++				  2 * ONELI_TYPE_WAIT / ONELI_TYPE_POLL, ONELI_TYPE_POLL);
+ 	} else {
+ 		dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
+ 			con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
+diff --git a/drivers/usb/typec/ucsi/ucsi.h b/drivers/usb/typec/ucsi/ucsi.h
+index 745791d5c415..b390d8376831 100644
+--- a/drivers/usb/typec/ucsi/ucsi.h
++++ b/drivers/usb/typec/ucsi/ucsi.h
+@@ -539,6 +539,9 @@ struct ucsi_connector {
+ 	/* oneli: USB host start deferred until the partner's alt mode is up */
+ 	bool oneli_host_pending;
+ 	unsigned long oneli_host_deadline;
++	/* oneli: partner type still unknown after init (stale PPM state) */
++	unsigned long oneli_type_deadline;
++	bool oneli_type_reset_done;
+ 
+ 	struct typec_port *port;
+ 	struct typec_partner *partner;
+-- 
+2.43.0
+

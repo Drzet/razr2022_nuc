@@ -1,0 +1,20 @@
+#!/bin/bash
+# Install the A/B "boot successful" marker as a boot service on the oneli Debian.
+# Run on the phone as root after copying ab-mark-successful to /tmp:
+#   bash /tmp/deb-ab
+set -e
+install -m 0755 /tmp/ab-mark-successful /usr/local/sbin/ab-mark-successful
+cat > /etc/systemd/system/oneli-ab-successful.service <<'U'
+[Unit]
+Description=Mark A/B slot a as successfully booted (like Android's boot control)
+After=multi-user.target
+[Service]
+Type=oneshot
+Environment=WRITE=1 SLOT=a
+ExecStart=/usr/local/sbin/ab-mark-successful
+[Install]
+WantedBy=multi-user.target
+U
+systemctl daemon-reload
+systemctl enable oneli-ab-successful.service
+echo "installed; runs at every boot (no-op once the flag is set)"

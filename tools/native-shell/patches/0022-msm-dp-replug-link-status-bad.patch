@@ -1,0 +1,120 @@
+From adf7386cc7f62ddac204ee4e21720c9d0dc3a480 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 14:42:38 +0000
+Subject: [PATCH] drm/msm/dp: mark link-status BAD on replug with an active
+ stream
+
+On oneli (SM8475, USB-C dock) an undock/re-dock within a few seconds leaves
+the stream marked on (power_on) because userspace has not disabled the
+output yet. On replug the HPD plug handler only re-reads DPCD/EDID; the
+enable path skips link training while power_on is set, so the sink shows
+no signal although connector and CRTC report active. A forced modeset
+recovers.
+
+Remember an unplug that happened with the stream on, and on the next plug
+set the connector's link-status to BAD and send a hotplug event, so the
+compositor performs a full modeset and retrains the link.
+
+This is done from a work item: the plug handler runs from ->hpd_notify(),
+which drm_bridge_connector calls from ->detect() with connection_mutex
+held, so setting the property inline deadlocks (v1 hung the first
+compositor probe after login). Only a real unplug-while-on arms it, so
+ordinary detect calls with the output on do not mark the link BAD.
+---
+ drivers/gpu/drm/msm/dp/dp_display.c | 37 +++++++++++++++++++++++++++++
+ 1 file changed, 37 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
+index 095a50bdfe44..5b89cc17ad65 100644
+--- a/drivers/gpu/drm/msm/dp/dp_display.c
++++ b/drivers/gpu/drm/msm/dp/dp_display.c
+@@ -14,7 +14,9 @@
+ #include <linux/string_choices.h>
+ #include <drm/display/drm_dp_aux_bus.h>
+ #include <drm/display/drm_hdmi_audio_helper.h>
++#include <drm/drm_connector.h>
+ #include <drm/drm_edid.h>
++#include <drm/drm_probe_helper.h>
+ 
+ #include "msm_drv.h"
+ #include "msm_kms.h"
+@@ -56,6 +58,10 @@ struct msm_dp_display_private {
+ 	struct mutex plugged_lock;
+ 	bool plugged;
+ 
++	/* unplugged while the stream was on; see msm_dp_link_bad_work() */
++	bool replug_pending;
++	struct work_struct link_bad_work;
++
+ 	struct drm_device *drm_dev;
+ 
+ 	struct drm_dp_aux *aux;
+@@ -407,6 +413,19 @@ static int msm_dp_display_handle_irq_hpd(struct msm_dp_display_private *dp)
+ 	return 0;
+ }
+ 
++static void msm_dp_link_bad_work(struct work_struct *work)
++{
++	struct msm_dp_display_private *dp =
++		container_of(work, struct msm_dp_display_private, link_bad_work);
++	struct drm_connector *connector = dp->msm_dp_display.connector;
++
++	if (!connector || !dp->msm_dp_display.power_on)
++		return;
++	drm_dbg_dp(dp->drm_dev, "replug with active stream: link-status BAD\n");
++	drm_connector_set_link_status_property(connector, DRM_MODE_LINK_STATUS_BAD);
++	drm_kms_helper_connector_hotplug_event(connector);
++}
++
+ static int msm_dp_hpd_plug_handle(struct msm_dp_display_private *dp)
+ {
+ 	int ret;
+@@ -430,6 +449,19 @@ static int msm_dp_hpd_plug_handle(struct msm_dp_display_private *dp)
+ 
+ 	ret = msm_dp_display_process_hpd_high(dp);
+ 
++	/*
++	 * Re-plugged while the stream is still marked on (userspace did not
++	 * disable the output during the short unplug): the sink lost the link,
++	 * but the stream path skips training while power_on is set. Report the
++	 * link as BAD from a work item: this runs from ->hpd_notify(), which
++	 * the bridge connector calls from ->detect() with connection_mutex
++	 * already held, so the property cannot be set here directly.
++	 */
++	if (!ret && dp->replug_pending && dp->msm_dp_display.power_on &&
++	    dp->msm_dp_display.connector)
++		schedule_work(&dp->link_bad_work);
++	dp->replug_pending = false;
++
+ 	drm_dbg_dp(dp->drm_dev, "After, type=%d sink_count=%d\n",
+ 			dp->msm_dp_display.connector_type,
+ 			dp->link->sink_count);
+@@ -459,6 +491,9 @@ static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
+ 
+ 	dp->panel->video_test = false;
+ 
++	if (dp->msm_dp_display.power_on)
++		dp->replug_pending = true;
++
+ 	msm_dp_aux_enable_xfers(dp->aux, false);
+ 
+ 	drm_dbg_dp(dp->drm_dev, "Before, type=%d sink_count=%d\n",
+@@ -1232,6 +1267,7 @@ static int msm_dp_display_probe(struct platform_device *pdev)
+ 
+ 	dp->msm_dp_display.pdev = pdev;
+ 	dp->id = desc->id;
++	INIT_WORK(&dp->link_bad_work, msm_dp_link_bad_work);
+ 	dp->msm_dp_display.connector_type = msm_dp_display_get_connector_type(pdev, desc);
+ 	dp->wide_bus_supported = desc->wide_bus_supported;
+ 	dp->msm_dp_display.is_edp =
+@@ -1289,6 +1325,7 @@ static void msm_dp_display_remove(struct platform_device *pdev)
+ 	struct msm_dp_display_private *dp = dev_get_dp_display_private(&pdev->dev);
+ 
+ 	component_del(&pdev->dev, &msm_dp_display_comp_ops);
++	cancel_work_sync(&dp->link_bad_work);
+ 	msm_dp_display_deinit_sub_modules(dp);
+ 	platform_set_drvdata(pdev, NULL);
+ }
+-- 
+2.43.0
+

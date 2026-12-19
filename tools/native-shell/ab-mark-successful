@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Mark the current A/B slot successful, as Android's boot control HAL does.
+
+Qualcomm A/B flags live in bits 48-55 of the boot_<slot> GPT entry's attributes:
+  48-49 priority, 50 active, 51-53 retry count, 54 successful, 55 unbootable.
+Without "successful", every boot spends one retry; at zero the bootloader says
+"No bootable A/B slot" and stops in fastboot.
+
+Only the attribute field of one entry is changed; the entry-array CRC and the
+header CRC are recomputed in the primary and the backup GPT. Nothing else is
+written. Dry run unless WRITE=1. Refuses if the existing CRCs do not verify or
+primary and backup entry arrays differ.
+Recovery if ever needed: fastboot flash partition gpt.bin (stock package).
+"""
+import os, struct, sys, zlib, glob
+
+SLOT = os.environ.get("SLOT", "a")
+NAME = f"boot_{SLOT}"
+SUCCESS, UNBOOTABLE = 1 << 54, 1 << 55
+
+def find_part():
+    for u in glob.glob("/sys/class/block/sd*/uevent"):
+        if f"PARTNAME={NAME}\n" in open(u).read():
+            part = os.path.basename(os.path.dirname(u))
+            disk = part.rstrip("0123456789")
+            return disk, int(part[len(disk):])
+    sys.exit(f"{NAME} not found")
+
+if os.environ.get("TEST_DEV"):   # offline test: TEST_DEV=<image> TEST_BS=512 TEST_NUM=<n>
+    dev, bs, num = os.environ["TEST_DEV"], int(os.environ["TEST_BS"]), int(os.environ["TEST_NUM"])
+else:
+    disk, num = find_part()
+    dev = f"/dev/{disk}"
+    bs = int(open(f"/sys/block/{disk}/queue/logical_block_size").read())
+fd = os.open(dev, os.O_RDWR if os.environ.get("WRITE") == "1" else os.O_RDONLY)
+
+def read(lba, n): return os.pread(fd, n, lba * bs)
+
+def header(lba):
+    h = bytearray(read(lba, bs))
+    if h[:8] != b"EFI PART": sys.exit(f"no GPT header at LBA {lba}")
+    hsize = struct.unpack_from("<I", h, 12)[0]
+    crc = struct.unpack_from("<I", h, 16)[0]
+    chk = bytearray(h[:hsize]); chk[16:20] = b"\0\0\0\0"
+    if zlib.crc32(chk) & 0xffffffff != crc: sys.exit(f"header CRC mismatch at LBA {lba}")
+    alt, elba = struct.unpack_from("<QQ", h, 32)[0], struct.unpack_from("<Q", h, 72)[0]
+    nent, esz, ecrc = struct.unpack_from("<III", h, 80)
+    ents = bytearray(read(elba, nent * esz))
+    if zlib.crc32(ents) & 0xffffffff != ecrc: sys.exit(f"entry CRC mismatch (header LBA {lba})")
+    return h, hsize, alt, elba, nent, esz, ents
+
+ph, phs, alt, pel, nent, esz, pents = header(1)
+bh, bhs, _, bel, bnent, besz, bents = header(alt)
+if (nent, esz) != (bnent, besz) or pents != bents: sys.exit("primary and backup entry arrays differ")
+
+off = (num - 1) * esz
+name = pents[off + 56: off + 56 + 72].decode("utf-16-le").rstrip("\0")
+if name != NAME: sys.exit(f"entry {num} is {name!r}, expected {NAME}")
+old = struct.unpack_from("<Q", pents, off + 48)[0]
+new = (old | SUCCESS) & ~UNBOOTABLE
+f = lambda a: f"0x{a:016X} (prio {(a>>48)&3}, active {(a>>50)&1}, retry {(a>>51)&7}, successful {(a>>54)&1}, unbootable {(a>>55)&1})"
+print(f"{dev} entry {num} {NAME}\n  now {f(old)}\n  new {f(new)}")
+if new == old: print("already successful, nothing to do"); sys.exit(0)
+if os.environ.get("WRITE") != "1": print("dry run (WRITE=1 to write)"); sys.exit(0)
+
+struct.pack_into("<Q", pents, off + 48, new)
+ecrc = zlib.crc32(pents) & 0xffffffff
+for h, hs, elba, lba in ((ph, phs, pel, 1), (bh, bhs, bel, alt)):
+    struct.pack_into("<I", h, 88, ecrc)
+    struct.pack_into("<I", h, 16, 0)
+    struct.pack_into("<I", h, 16, zlib.crc32(bytes(h[:hs])) & 0xffffffff)
+    os.pwrite(fd, bytes(pents), elba * bs)
+    os.pwrite(fd, bytes(h), lba * bs)
+os.fsync(fd)
+header(1); header(alt)   # re-verify what is on disk now
+print("written and verified")

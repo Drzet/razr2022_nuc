@@ -23,6 +23,15 @@ if ! grep -q " /debian " /proc/mounts; then
     mount -t ext4 -o noatime /dev/$d /debian 2>/dev/null && { log "debian on $d ($n)"; break; }
   done
 fi
+# Lab diagnostics, opt-in: keep the ramdisk's kernel log on disk, synced every
+# 0.5 s, so a reset before the Debian handoff leaves a trace
+# (/var/log/oneli-ramdisk/kmsg.N, last 6 boots). Enable: /etc/oneli/ramdisk-log.
+if [ -z "$ONELI_CONTINUE" ] && grep -q " /debian " /proc/mounts && [ -e /debian/etc/oneli/ramdisk-log ] && [ ! -e /etc/oneli-release ]; then
+  L=/debian/var/log/oneli-ramdisk; mkdir -p $L
+  n=$(( ($(cat $L/last 2>/dev/null || echo 0) + 1) % 6 )); echo $n > $L/last
+  (cat /dev/kmsg > $L/kmsg.$n &) ; (while :; do sync -f $L/last 2>/dev/null || sync; sleep 0.5; done &)
+  log "ramdisk log -> /var/log/oneli-ramdisk/kmsg.$n"
+fi
 modprobe qrtr; modprobe qrtr-smd; modprobe qcom_pd_mapper
 modprobe qcom_q6v5_pas
 modprobe pmic_glink; modprobe qcom_battmgr
@@ -30,33 +39,78 @@ sleep 3
 for r in /sys/class/remoteproc/*; do log "$(cat $r/name) $(cat $r/state)"; done
 log "battery $(cat /sys/class/power_supply/qcom-battmgr-bat/capacity 2>/dev/null)%"
 
+# Charger boot: the bootloader starts us with androidboot.mode=charger when a
+# charger powers on a switched-off phone (also: shutdown while in the dock).
+# Stay in the ramdisk and only charge; oneli-charger shows the battery level,
+# powers off when the charger goes away and reboots normally on the power key.
+# /proc/bootconfig comes from patch 0024; "oneli.charger" forces it for tests.
+# ONELI_CONTINUE=1: oneli-charger re-runs us to start Linux in place (power
+# key in charging mode), so skip the charger branch then.
+if [ -z "$ONELI_CONTINUE" ] && { grep -aqE 'androidboot\.mode *= *"?charger' /proc/bootconfig 2>/dev/null || grep -qw oneli.charger /proc/cmdline; }; then
+  log "charger mode"; touch /run/oneli-no-safety
+  /bin/oneli-charger > /run/oneli-charger.log 2>&1 &
+  exit 0
+fi
+
 # Full stack at boot (combined kernel). Boot with "oneli.manual" on the kernel
 # cmdline to stop here and run dp-up etc. by hand.
 grep -qw oneli.manual /proc/cmdline && { log "manual mode"; exit 0; }
 [ -x /bin/dp-up ] || exit 0
+# Bluetooth here, sequentially, before display/GPU/USB-C/Wi-Fi PCIe come up:
+# started in parallel with the Debian boot it reset the phone (19 Dec; clean
+# with BT late). Wait for the QCA firmware download to finish so it never runs
+# across the systemd handoff (that wedged hci0). Opt out: /debian/etc/oneli/bt-late
+# (then deb-bt-late's timer loads it in Debian).
+if [ ! -e /debian/etc/oneli/bt-late ]; then
+  modprobe hci_uart 2>/dev/null; modprobe hidp 2>/dev/null; modprobe uhid 2>/dev/null
+  i=0; while [ $i -lt 60 ] && ! dmesg | grep -q "QCA setup on UART is completed"; do sleep 0.1; i=$((i+1)); done
+  if dmesg | grep -q "QCA setup on UART is completed"; then log "bluetooth ready ($((i*100)) ms)"; else log "bluetooth: setup not completed after 6 s"; fi
+fi
 log "dp-up (DP/USB-C/GPU/NIC)"; /bin/dp-up > /run/dp-up.out 2>&1
 log "drm: $(ls /sys/class/drm | tr '\n' ' ')"
-# USB 3 (0019): devices behind the dock enumerate on USB 2 before the
-# SuperSpeed lanes are up. Cycle every hub port that has a USB 2 device and a
-# SuperSpeed peer port, so SS-capable devices come back on SuperSpeed.
-# Synchronous: the systemd handoff below kills background jobs.
-sleep 3; for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
+# USB port cycling (19 Dec) is OFF: it hid an unexplained USB 2-first
+# enumeration and repeatedly broke the dock (whole dock dropped, devices left
+# on USB 2, Ethernet gone). Opt-in for experiments only: /debian/etc/oneli/usb3-cycle.
+# Log the enumeration state instead, for the root-cause analysis.
+log "usb: $(for d in /sys/bus/usb/devices/[0-9]-[0-9]*; do [ -e $d/speed ] && printf '%s@%s ' ${d##*/} $(cat $d/speed); done)"
+[ -e /debian/etc/oneli/usb3-cycle ] && sleep 3 && for P in /sys/bus/usb/devices/*-*:1.0/*-port*; do
     [ -e "$P/peer" ] && [ -e "$P/device" ] && [ -w "$P/disable" ] || continue
     [ "$(cat $P/device/speed 2>/dev/null)" = 480 ] || continue
+    # never a hub: cycling the root port drops the whole dock (19 Dec)
+    [ "$(cat $P/device/bDeviceClass 2>/dev/null)" = 09 ] && continue
     echo 1 > $P/disable; sleep 1; echo 0 > $P/disable; log "usb3: cycled ${P##*/}"
   done
-# BT: busybox modprobe takes one module per call. Pairing + bdaddr: bt-up.
-for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
 # Hand over to Debian's systemd on /debian (persistent root) unless told not to:
 # "oneli.shell" on the cmdline, or /debian/etc/oneli/no-systemd. The modules and
 # ramdisk firmware are synced into Debian first, so its udev can autoload.
 R=$(uname -r)
 if grep -q " /debian " /proc/mounts && [ -x /debian/lib/systemd/systemd ] && \
    ! grep -qw oneli.shell /proc/cmdline && [ ! -e /debian/etc/oneli/no-systemd ]; then
-  rm -rf /debian/lib/modules/$R; mkdir -p /debian/lib/modules; cp -a /lib/modules/$R /debian/lib/modules/
+  # The ramdisk carries only the boot subset of modules; the full set comes
+  # from push-modules (Lynx). Keep Debian's set while it belongs to this exact
+  # build (stamp = md5 of the build's modules.dep); replace it only for a new
+  # build, so stale modules from an older build never load.
+  # /etc/oneli-modules.md5 is written by the build (md5 of the build's
+  # modules.dep, computed on the build host, same value push-modules writes).
+  B=$(cat /etc/oneli-modules.md5 2>/dev/null); D=/debian/lib/modules/$R; S=$(cat $D/.oneli-build 2>/dev/null)
+  if [ -n "$B" ] && [ "$S" = "$B" ]; then
+    cp -a /lib/modules/$R/. $D/; log "modules: full set kept ($(find $D -name '*.ko*' | wc -l))"
+  else
+    rm -rf $D; mkdir -p /debian/lib/modules; cp -a /lib/modules/$R /debian/lib/modules/; echo $B > $D/.oneli-build
+    log "modules: new build (build ${B:-?}, Debian ${S:-none}), boot subset only - run push-modules on Lynx"
+  fi
   mkdir -p /debian/lib/firmware; cp -a /lib/firmware/. /debian/lib/firmware/ 2>/dev/null
+  # rc.local pointed kernel module autoload at BusyBox (/bin/modprobe); Debian's
+  # is /sbin/modprobe. Without this every on-demand load (fs-exfat on mount,
+  # crypto, net protocols) fails silently after the handoff.
+  echo /sbin/modprobe > /proc/sys/kernel/modprobe
   sync; log "handing over to Debian systemd"; kill -HUP 1; exit 0
 fi
+# BT only when staying in the RAM shell. With the BD address in DT (0020) the
+# controller powers up and downloads firmware as soon as hci_uart loads; if
+# that is still running at the systemd handoff, hci0 is left wedged (19 Dec).
+# (Normally already loaded above, before dp-up; modprobe is a no-op then.)
+for m in hci_uart btqca uhid hidp; do modprobe $m 2>/dev/null; done
 # Dock Ethernet: any wired NIC gets 172.16.43.1/24 when it appears (no udev).
 ( while :; do for n in /sys/class/net/eth* /sys/class/net/enx*; do
     [ -e "$n" ] || continue; i=${n##*/}
