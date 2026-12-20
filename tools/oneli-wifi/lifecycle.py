@@ -1,7 +1,7 @@
 """Controlled Oneli local driver registration and passive readiness qualification.
 
-Only the ordinary local driver registration is initiated. The interface remains
-down and unmanaged. No radio activation, network requests, or fault triggers.
+The default is local driver registration and a down-state observation.
+Explicit normal health checks are delegated to the scoped health module.
 """
 import re
 import subprocess
@@ -167,8 +167,8 @@ class LocalDriver:
 
 
 def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, owner_seconds=0, preflight_done=False,
-                         monotonic=time.monotonic, sleep=time.sleep, epoch=time.time, notify=None, guard=None, timeline_origin=None):
-    """One bounded normal registration attempt; no interface activation."""
+                         monotonic=time.monotonic, sleep=time.sleep, epoch=time.time, notify=None, guard=None, timeline_origin=None, health_check=None):
+    """One bounded normal registration, optionally followed by normal health checks."""
     kit.need(profile in kit.VERSIONS, "invalid profile")
     kit.need(type(ready_seconds) is int and 1 <= ready_seconds <= 120 and
              type(idle_seconds) is int and 1 <= idle_seconds <= 60 and
@@ -264,7 +264,10 @@ def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, 
             report["status"] = "diagnostic marker; review required"
         elif report["status"] == "down-state observation complete" and not report["expected_identity_marker_observed"]:
             report["status"] = "identity marker unverified"
-    if owner_seconds and report["status"] == "down-state observation complete":
+    if health_check is not None and report["status"] == "down-state observation complete":
+        health_check.run(driver, profile, since, report, monotonic=monotonic, sleep=sleep,
+                         origin=origin, guard=guard)
+    elif owner_seconds and report["status"] == "down-state observation complete":
         if notify is not None:
             notify("Passive ordinary-use observation window open (" + str(owner_seconds) + " seconds). The toolkit does not initiate radio activity.")
         observe_owner_use(driver, profile, since, owner_seconds, report,

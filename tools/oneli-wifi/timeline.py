@@ -118,12 +118,30 @@ def build(profile, registration, cleanup_ok, cleanup_elapsed, preflight_ok):
             else:
                 stable = (activation_observed and isinstance(up_end, (int,float)) and up_end-up >= 10 and
                           report.get("phase_evidence",{}).get("interface up") == "pass")
-                add("interface up", "pass" if stable else "unknown" if up is not None else "skipped",
-                    up_end if stable else None)
-                add("scan", "skipped")
-                add("association", "pass" if stable and report.get("ordinary_evidence",{}).get("association_observed") is True else "unknown")
-                add("traffic", "unknown")
-                add("coexistence", "unknown")
+                health = report.get("health_checks")
+                attempted = (health or {}).get("interface up", {})
+                # Generic failed normal activation is distinct from a scoped RDDM.
+                if activation_observed and attempted.get("status") == "failure":
+                    add("interface up", "failure", attempted.get("elapsed"),
+                        attempted.get("reason"))
+                else:
+                    add("interface up", "pass" if stable else "unknown" if up is not None else "skipped",
+                        up_end if stable else None)
+                    if health is not None:
+                        for name in ("scan", "association", "traffic", "coexistence"):
+                            event = health.get(name, {})
+                            status = event.get("status", "skipped")
+                            if not stable and status in ("pass", "failure"):
+                                status = "unknown"
+                            add(name, status, event.get("elapsed"),
+                                event.get("reason") if status == "failure" else None)
+                            if status == "failure":
+                                break
+                    else:
+                        add("scan", "skipped")
+                        add("association", "pass" if stable and report.get("ordinary_evidence",{}).get("association_observed") is True else "unknown")
+                        add("traffic", "unknown")
+                        add("coexistence", "unknown")
     add("cleanup", "pass" if cleanup_ok else "failure", cleanup_elapsed,
         None if cleanup_ok else "restoration failed")
     # Verify exported evidence follows the exact consumer's validation contract.

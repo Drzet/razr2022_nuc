@@ -2,8 +2,8 @@
 """Reversible, owner-run firmware lookup and device-specific NM preparation.
 
 Default is inspection only. Explicit registration mode can load and remove
-only the assigned initially absent local driver modules once. No radio activation,
-scan, association or traffic is initiated by the toolkit. Uncertain driver state
+only the assigned initially absent local driver modules once. Opt-in health-check
+mode performs ordinary local Wi-Fi operations. Uncertain driver state
 retains temporary inputs and isolation rather than mixing firmware or modifying
 an external device.
 """
@@ -25,6 +25,7 @@ import time
 
 import kit
 import lifecycle
+import health
 import timeline
 import qualification
 import runtime
@@ -326,11 +327,12 @@ class LinuxMaintenance:
 
 
 def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
-                  monotonic=time.monotonic, sleep=time.sleep, driver=None, owner_seconds=0, notify=None):
+                  monotonic=time.monotonic, sleep=time.sleep, driver=None, owner_seconds=0, notify=None, health_check=None):
     """Transaction, with external driver changes treated as an unsafe race."""
     kit.need(type(seconds) is int and 1 <= seconds <= 120, "duration outside bounds")
     kit.need(type(owner_seconds) is int and (owner_seconds == 0 or driver is not None and 10 <= owner_seconds <= 120),
              "invalid owner observation window")
+    kit.need(health_check is None or driver is not None and owner_seconds == 0, "health checks require driver registration and no passive window")
     result = {"profile": profile, "status": "not started", "predicted_selection": False,
               "loaded_identity_proven": False, "network_isolation_declared": False,
               "network_isolation_effective": False, "firmware_restored": False,
@@ -344,6 +346,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
     original = None
     custom = None
     driver_attempted = False
+    health_attempted = False
     timeline_origin = monotonic()
     phase = "lock"
     try:
@@ -358,6 +361,8 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
         # network/firmware changes; load_once also rechecks the module baseline.
         if driver is not None:
             driver.preflight()
+        if health_check is not None:
+            health_check.preflight()
         phase = "stage"
         staged = True
         custom = backend.prepare_stage(inputs, manifest, profile, original)
@@ -385,8 +390,9 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
                 backend.verify_baseline(original)
                 kit.need(backend.current_path() == custom, "external firmware parameter change")
             driver_attempted = True
+            health_attempted = health_check is not None
             result["registration"] = lifecycle.observe_registration(
-                driver, profile, preflight_done=True, owner_seconds=owner_seconds, monotonic=monotonic, sleep=sleep, notify=notify, guard=guard, timeline_origin=timeline_origin)
+                driver, profile, preflight_done=True, owner_seconds=owner_seconds, monotonic=monotonic, sleep=sleep, notify=notify, guard=guard, timeline_origin=timeline_origin, health_check=health_check)
             result["status"] = result["registration"]["status"]
             result["network_isolation_effective"] = result["registration"]["network_isolation_effective"]
         start = monotonic()
@@ -420,6 +426,14 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
             # preparation-only session. If it happened, avoid mixed loads and
             # possible automatic activation on removing NM exclusion.
             external = True
+            health_restored = True
+            if health_attempted:
+                health_restored = False
+                try:
+                    health_restored = health_check.cleanup()
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+                    pass
+                result["health_restored"] = health_restored
             if driver_attempted:
                 result["driver_restored"] = False
                 try:
@@ -427,7 +441,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
                 except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
                     pass
             try:
-                external = backend.driver_present() or (driver_attempted and not result["driver_restored"])
+                external = backend.driver_present() or (driver_attempted and not result["driver_restored"]) or not health_restored
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
                 pass
             if not external:
@@ -491,6 +505,11 @@ def recover_session(backend, session):
         kit.need(not backend.driver_present(), "driver present")
         kit.need(backend.wired_ok(), "wired link unverified")
         custom, original = backend.attach_retained(session)
+        # If a health-check profile retained after abnormal termination,
+        # refuse to declare recovery without independent confirmation.
+        if isinstance(backend, LinuxMaintenance):
+            profiles = backend.command(["nmcli", "-g", "NAME", "connection", "show"]).decode().splitlines()
+            kit.need(session + "-health" not in profiles, "temporary health profile remains")
         backend.verify_baseline(original)
         actual = backend.current_path()
         kit.need(actual in (original, custom), "custom path changed externally")
@@ -529,6 +548,11 @@ def main():
     prepare.add_argument("--selector", choices=qualification.SELECTORS, required=True)
     prepare.add_argument("--seconds", type=int, default=30)
     prepare.add_argument("--register-driver", action="store_true", help="one local driver registration with passive idle observation; no radio activation")
+    prepare.add_argument("--reference-report", type=Path, help="optional previous opposite-profile report for automatic comparison")
+    prepare.add_argument("--health-check", action="store_true", help="bounded ordinary local Wi-Fi health checks")
+    prepare.add_argument("--connection-uuid", help="optional saved owner Wi-Fi connection UUID")
+    prepare.add_argument("--local-peer", help="optional authorized directly connected private IPv4 peer")
+    prepare.add_argument("--bluetooth-coexistence", action="store_true", help="check local peer while an existing Bluetooth connection remains connected")
     prepare.add_argument("--observe-owner-use", type=int, default=0, metavar="SECONDS", help="optional bounded passive observation of independently initiated ordinary use")
     recovery = sub.add_parser("recover")
     recovery.add_argument("session")
@@ -552,6 +576,20 @@ def main():
             return 0 if (not a.apply or result["status"] == "recovered" and result["lock_released"]) else 2
         m = kit.validate(a.inputs, json.loads(a.manifest.read_text()))
         kit.need(a.observe_owner_use == 0 or a.register_driver and 10 <= a.observe_owner_use <= 120, "invalid owner observation window")
+        kit.need(not a.health_check or a.register_driver and not a.observe_owner_use,
+                 "health checks require driver registration and no passive window")
+        kit.need(a.health_check or not (a.connection_uuid or a.local_peer or a.bluetooth_coexistence),
+                 "optional health checks require --health-check")
+        reference = None
+        if a.reference_report:
+            kit.need(a.register_driver, "comparison requires a registration session")
+            reference = json.loads(a.reference_report.read_text())
+            opposite = "B" if a.profile == "A" else "A"
+            kit.need(isinstance(reference, dict) and reference.get("profile") == opposite,
+                     "reference must be a previous opposite-profile report")
+            kit.evaluate(opposite, reference["events"])
+        health_check = health.LocalHealth(backend, a.connection_uuid, a.local_peer,
+                                        a.bluetooth_coexistence) if a.health_check else None
         if not a.apply:
             result = {"profile": a.profile, "public_source": m.get("public_source", "checkout"),
                       "dry_run": True, "validated": True, "system_modified": False,
@@ -559,9 +597,12 @@ def main():
         else:
             result = apply_session(backend, a.inputs, m, a.profile, a.selector, a.seconds,
                                    driver=lifecycle.LocalDriver(backend) if a.register_driver else None, owner_seconds=a.observe_owner_use,
-                                   notify=lambda message: print(message, file=sys.stderr, flush=True))
+                                   notify=lambda message: print(message, file=sys.stderr, flush=True), health_check=health_check)
+            if reference is not None:
+                first, second = (result, reference) if a.profile == "A" else (reference, result)
+                result["comparison"] = qualification.compare(first, second)
         print(json.dumps(result, indent=2, sort_keys=True))
-        return 0 if (not a.apply or result["status"] in ("preparation interval complete", "down-state observation complete", "ordinary-use observation complete") and
+        return 0 if (not a.apply or result["status"] in ("preparation interval complete", "down-state observation complete", "ordinary-use observation complete", "normal health checks complete") and
                      result["firmware_restored"] and result["network_config_restored"] and
                      result["staging_removed"] and result["lock_released"] and result["wired_after"] is True) else 2
     except KeyboardInterrupt:

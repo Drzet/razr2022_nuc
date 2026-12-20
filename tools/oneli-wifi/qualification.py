@@ -101,7 +101,13 @@ def predict(root, release, custom, selector, profile, manifest):
 
 def compare(a, b):
     """Compare activation only when both baselines and preceding evidence qualify."""
-    aa, bb = kit.evaluate("A", a), kit.evaluate("B", b)
+    def events(profile, value):
+        if isinstance(value, dict):
+            kit.need(value.get("profile") == profile and isinstance(value.get("events"), list),
+                     "report profile or event array invalid")
+            return value["events"]
+        return value
+    aa, bb = kit.evaluate("A", events("A", a)), kit.evaluate("B", events("B", b))
     def stable(r):
         return r["phases"]["interface up"]["status"] == "pass"
     def invalid(r):
