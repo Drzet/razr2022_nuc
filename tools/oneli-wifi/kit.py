@@ -53,17 +53,20 @@ def expected_paths(profile):
 
 def git_bytes(root, args):
     return subprocess.run(["git", "-C", str(root), *args], check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30).stdout
 
 def verify_public(root):
     repo = root / "public"
     need(repo.is_dir() and not repo.is_symlink(), "missing public checkout")
     need(git_bytes(repo, ["rev-parse", "HEAD"]).decode().strip() == REV, "wrong public revision")
-    for name in NAMES[:2]:
+    for name in (*NAMES[:2], "Notice.txt"):
         path = PUB / name
         actual = safe(repo, str(path))
         expected = git_bytes(repo, ["show", REV + ":" + str(path)])
         need(hashlib.sha256(expected).hexdigest() == sha(actual), "public file differs from pinned Git blob")
+    return {"revision": REV, "files": {name: sha(safe(repo, str(PUB / name)))
+                                      for name in (*NAMES[:2], "Notice.txt")},
+            "licence_review_required": True}
 
 def make_manifest(root, synthetic=False):
     if not synthetic:
@@ -168,7 +171,7 @@ def evaluate(profile, events):
         need(not failed or phase == "cleanup", "operation after failed phase")
         seen.add(phase)
         reason = e.get("reason", "none")
-        need(reason in ("none", "SBL stall", "RDDM", "timeout", "early activation", "selection ambiguous", "identity mismatch", "operator stopped"), "unknown reason")
+        need(reason in ("none", "SBL stall", "RDDM", "timeout", "early activation", "selection ambiguous", "identity mismatch", "operator stopped", "missing firmware", "restoration failed"), "unknown reason")
         if status == "pass":
             need(reason == "none", "pass with failure reason")
         if phase == "firmware ready":
@@ -204,6 +207,8 @@ def main():
             q.add_argument("manifest", type=Path)
             q.add_argument("profile", choices=VERSIONS)
             q.add_argument("--stage", type=Path, help="explicitly create a fresh local staging directory")
+    q = sub.add_parser("provenance", help="verify pinned public pair and Notice.txt, report hashes")
+    q.add_argument("root", type=Path)
     q = sub.add_parser("audit")
     q.add_argument("root", type=Path)
     q.add_argument("release")
@@ -223,6 +228,8 @@ def main():
             m = validate(a.root, json.loads(a.manifest.read_text()), a.synthetic)
             out = stage(a.root, m, a.profile, a.stage) if a.stage else {
                 "profile": a.profile, "validated": True, "dry_run": True, "loaded_identity_proven": False}
+        elif a.cmd == "provenance":
+            out = verify_public(a.root)
         elif a.cmd == "audit":
             out = audit(a.root, a.release, a.custom_path)
         else:
@@ -231,7 +238,7 @@ def main():
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)
         return 130
-    except (ValueError, KeyError, TypeError, OSError, subprocess.CalledProcessError) as e:
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as e:
         # Avoid publishing local paths, exception contents, or raw evidence.
         print("FAILED: " + (str(e) if isinstance(e, ValueError) and not isinstance(e, json.JSONDecodeError) else type(e).__name__), file=sys.stderr)
         return 2

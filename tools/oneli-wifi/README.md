@@ -1,17 +1,23 @@
 # Oneli offline Wi-Fi comparison kit
 
-Scope: input preparation, conservative candidate inventory, and structured evidence evaluation. Not a live radio driver or activation runner. No system files, kernel parameters, interfaces or network settings are changed. Run as an ordinary user. Keep firmware inputs, manifests and raw device logs outside Git.
+Scope: offline input preparation, read-only candidate precedence prediction, synthetic transaction/failure fixtures, and structured or passive log evidence summarization. Not a live radio driver, activation runner or system-state restoration tool. No system files, kernel parameters, interfaces or network settings are changed. Run as an ordinary user. Keep firmware inputs, manifests and raw device logs outside Git.
 
 ## Provenance and controlled variables
 
 - A is owner-local Motorola stock amss20.bin/m3.bin from the same extraction, reported HSP.2.0.c10; the manifest verifies bytes against the local inventory, not their authenticity.
-- B is linux-firmware commit e477bd5942f436029cee23a9c4cfec2ea36e38c0, ath11k/WCN6855/hw2.0/nfa765/{amss,m3}.bin, HSP.1.1-04685 IOE. Pinned WHENCE lists the hw2.1 files as links to hw2.0. See https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/e477bd5942f436029cee23a9c4cfec2ea36e38c0/WHENCE and the adjacent nfa765/Notice.txt. The latter was not retrievable during offline preparation; do not redistribute firmware.
+- B is linux-firmware commit e477bd5942f436029cee23a9c4cfec2ea36e38c0, ath11k/WCN6855/hw2.0/nfa765/{amss,m3}.bin, HSP.1.1-04685 IOE. Pinned WHENCE lists the hw2.1 files as links to hw2.0. See https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/e477bd5942f436029cee23a9c4cfec2ea36e38c0/WHENCE and the adjacent nfa765/Notice.txt. Both the public pair and Notice.txt are checked against the pinned Git objects by the provenance command; actual files were unavailable during offline qualification. Do not redistribute firmware.
 - Both use the exact same owner-local stock bdwlang.elf.oneli.epa and regdb.bin. Claude note m reports testing the v2 ELF. No change to calibration, Bluetooth, driver settings, kernel or startup.
 - Prepare the public checkout on a host with access to linux-firmware, using a fresh directory. Review the pinned Notice.txt locally.
 
 ```sh
-git clone https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git inputs/public
+git clone https://gitlab.com/kernel-firmware/linux-firmware.git inputs/public
 git -C inputs/public checkout --detach e477bd5942f436029cee23a9c4cfec2ea36e38c0
+```
+
+The upstream repository is identified in the official [kernel mirror README](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware.git); the [introduction record](https://lists.infradead.org/pipermail/ath11k/2025-August/007765.html) confirms the nominated build. Both upstream GitLab and kernel.googlesource Git access failed certificate validation in the qualification environment. TLS verification must remain enabled. On an owner-controlled host with trusted network access, retain the following hash record and review Notice.txt locally:
+
+```sh
+python3 kit.py provenance inputs > provenance.json
 ```
 
 Place private files in inputs/stock: amss20.bin, m3.bin, bdwlang.elf.oneli.epa, regdb.bin. No symlink inputs. Create and retain manifest locally; the public pair is verified against Git object bytes before SHA-256 is recorded. Keep the same manifest for both profiles.
@@ -32,11 +38,34 @@ At Drzet/linux commit 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1, core.h's ath11k_
 python3 kit.py audit / "$(uname -r)"
 ```
 
-Pass the actual custom firmware_class path via --custom-path when configured. This read-only inventory is deliberately conservative: any competing candidate or loaded module is ambiguous. It checks common raw/compressed candidate names and broken symlinks, not every possible kernel lookup, cached or built-in firmware. It does not prove actual selection or enforce NetworkManager state. The coordinator must review the actual driver load path and owner-run selection control before approval. Do not disable networking globally; retain wired access.
+Pass the actual custom firmware_class path via --custom-path when configured. This read-only inventory is deliberately conservative: any competing candidate or loaded module is ambiguous. It checks common raw/compressed candidate names and broken symlinks, not every possible kernel lookup, cached or built-in firmware. It does not prove actual selection or enforce NetworkManager state. The coordinator must review the actual driver load path and independently verify system state before approval. Do not disable networking globally; retain wired access.
+
+## Read-only prediction and offline fixtures
+
+Given a captured filesystem root, release string, validated inputs/manifest and independently established firmware-name assumption, predict candidate precedence. This new command separates API2 container and board candidates from raw expected pair selection, reports internal hashes, and treats compressed-only, broken, mismatched or ambiguous candidates as inconclusive. It does not prove cache, built-in, platform fallback, exact live selector, or actual firmware consumption. It never changes the inspected tree. A clear prediction is not an authorization or a live selection result.
+
+```sh
+python3 qualification.py predict CAPTURE_ROOT RELEASE inputs manifest.json A --selector base
+python3 qualification.py predict CAPTURE_ROOT RELEASE inputs manifest.json B --selector nfa765
+python3 model.py A success
+python3 model.py B fallback
+python3 -m unittest -v
+```
+
+The model uses exclusively fake state and time. In-memory isolation, restoration, failure, and optional-stage results are synthetic; no Linux driver, NetworkManager, AP, Bluetooth or device I/O is implemented. Both profiles exercise all nine scenarios, including interruption and failed restoration. Optional-stage simulation is off by default. It cannot operate or crash a real device.
+
+An existing owner-local text log can be summarized without exporting raw text, network identifiers or device identifiers. The summary counts marker-bearing lines, not confirmed failures or timing; even a negative/historical mention contributes to counts.
+
+```sh
+python3 summarize.py PRIVATE_LOG > summary.json
+python3 qualification.py compare example-A.json example-B.json
+```
+
+A comparison remains inconclusive if restoration or preflight is unverified. Example inputs deliberately have unknown cleanup.
 
 ## Comparison evidence
 
-Use separate clean boots. Owner-controlled procedure only after coordinator approval: confirm preflight, PCIe, MHI, QMI, actual firmware version, interface remains down for 60 s, then observe interface up for at least 10 s before considering optional scan/association/traffic/coexistence. Stop at RDDM, SBL stall, timeout, premature activation or ambiguity. Do not repeatedly reload. Record cleanup honestly. This kit does NOT perform these actions or assert restoration of live driver state.
+Use separate clean boots. Owner-controlled procedure only after coordinator approval: confirm preflight, PCIe, MHI, QMI, actual firmware version, interface remains down for 60 s, then observe interface up for at least 10 s before considering optional scan/association/traffic/coexistence. Stop at RDDM, SBL stall, timeout, premature activation or ambiguity. Do not repeatedly reload. Record cleanup honestly. This kit does NOT perform these actions or assert restoration of live driver state. The owner conducts approved ordinary-operation checks separately using existing supported system interfaces. Do not use this package as an executable fault-reproduction workflow; failures are represented as offline mock fixtures and reported observations.
 
 Record only allow-listed JSON events (see example). Elapsed time is monotonic seconds since experiment start. Use unknown/skipped when not demonstrated; a firmware version indication is not independent proof of matching M3 or board bytes. Never export MAC, SSID, serial, IP, raw dumps or logs.
 
