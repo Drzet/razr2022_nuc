@@ -1,10 +1,12 @@
-# Status · 19 December 2026
+# Status · 20 December 2026
+
+Astra coordinates [offline internal Wi-Fi work](NEXT_TASKS.md). [Claude's 19 December 23:15 report](https://github.com/Drzet/razr2022_nuc/blob/bc93a4e954b4afb6182fe7d6211bf2bf39229b66/docs/native-status.md) confirms the trimmed 421-module lab build is installed. USB Wi-Fi driver and firmware checks passed offline. Radio operation remains untested. No new hardware result is claimed for the internal radio.
 
 Native Linux on the Motorola Razr 2022 (`oneli`, SM8475). Previous status pages are kept in [history](history/) (`STATUS-2026-12-18.md`, `STATUS-through-round50-2026-12-13.md`).
 
 ## What works
 
-Debian 13 + KDE Plasma (SDDM, ) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
+Debian 13 + KDE Plasma (SDDM, Wayland) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
 
 | Area | State |
 | --- | --- |
@@ -42,7 +44,7 @@ Android is removed. The partition table is stock. Boot partition `boot_a` and `u
 - 0027 USB connect-debounce retry
 - 0028 power-key phantom-press filter
 
-Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + producer settings + `configs/oneli-trim.config` (about 400 modules; selection in [oneli-module-selection.md](oneli-module-selection.md)). All verified on hardware on 19 Dec except the trimmed module set, which is being tested.
+Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + producer settings + `configs/oneli-trim.config` (about 400 modules; selection in [oneli-module-selection.md](oneli-module-selection.md)). All verified on hardware on 19 Dec with the trimmed module set installed later that evening. Longer testing remains open.
 
 **Boot flow:** the ramdisk init brings up hardware strictly in order (UFS, firmware, DSPs, battery, charging-mode check, Bluetooth, DP/USB-C, GPU, dock NICs), then hands PID 1 to Debian's systemd on `userdata` (ext4 label `oneli-linux`, 220 GiB). Opt-out: kernel cmdline `oneli.shell` or `/etc/oneli/no-systemd`.
 

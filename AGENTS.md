@@ -1,12 +1,11 @@
 # Oneli agent rules
 
-**Until further notice (from 19 Dec 2026) Claude is the sole coder and coordinator; the OpenAI team agents (Astra and others) are paused (allowance). Branch rules: Claude works on claude/* branches; main changes only by owner-merged PR.**
+**20 December 2026.** The owner transferred coordination from Claude to Astra (Coordinator pi) and reactivated the assigned Sol agents for offline work. Astra owns the queue, integration decisions and acceptance. The owner relays messages, merges PRs into main, builds and tests on hardware. Preserve Claude's branches. No direct pushes to main.
 
-Pin Drzet/razr2022_nuc main once, even for Drzet/linux work. Read this file and [NEXT_TASKS](docs/NEXT_TASKS.md) at that SHA. Only that queue assigns work. If idle, stop. Otherwise read your assigned branch’s current handoff. Fetch only relevant sections of [policy](docs/WORKFLOW.md), [status](docs/STATUS.md) or evidence as needed. Skip archives by default.
+Read this file and [NEXT_TASKS](docs/NEXT_TASKS.md) at the owner-relayed queue SHA. When a coordination PR is pending, that explicit pin governs assigned work even if main still shows the 19 December pause. Otherwise use current main. Check main and the assigned branch for newer work before delivery. If idle, stop. Read only relevant sections of [policy](docs/WORKFLOW.md), [handover](docs/COORDINATOR_HANDOVER.md) and [status](docs/STATUS.md).
 
-- Native Linux and Debian. Prefer direct boot on A, keep adapter fallback and leave B alone. Offline tasks grant no device access. Verify recovery readiness before handset trials. Partition writes require explicit owner authorization.
-- Astra (Coordinator pi) is the sole coordinator and owns main, assignments and acceptance. Sol and Advisor have handed over. See [handover](docs/COORDINATOR_HANDOVER.md).
-- Boot owns shared DTS. Kernel code belongs in Drzet/linux. Use assigned paths and base only. Owners review pinned producer contracts directly and continue through integration. Recheck main and branch before delivery. Reconcile changes without rewriting history.
+- Native Debian is installed on A. Preserve the working desktop and recovery path. No device access or partition writes are assigned.
+- Use only the assigned branch and paths. Reconcile updates without rewriting history. Kernel development belongs in Drzet/linux. No shared DTS changes in this round.
 - Before implementation check upstream, pending patches, mobile and vendor sources. Pin reuse, licenses, gaps and minimal changes. Check hardware records and newer evidence. Mark assumptions [INFERRED].
 - Use GitHub connector and scoped Actions. Routine compilation and offline packaging are part of assigned work. Reuse recorded validation for unchanged inputs. Test changed behavior. Skip builds for docs.
 - Preserve tested binaries and their SHA-256 hashes. Record artifact locations, commands and evidence in the short [handoff](docs/templates/subsystem-handoff.md), link prior evidence and stop.
