@@ -29,7 +29,11 @@ done
 for f in board.bin regdb.bin; do
   [ -f $H/$f ] || { echo "missing $H/$f: copy the Motorola file from the phone (BOARD=/REGDB=)"; exit 1; }
 done
-strings $H/amss.bin | grep -q 'WLAN.HSP.1.1-04685' || echo "warning: amss.bin is not the validated WLAN.HSP.1.1-04685 build"
+# Validated 20 Dec 2026 (linux-firmware nfa765, WLAN.HSP.1.1-04685). FORCE=1 skips the check.
+( cd $H && printf '%s  %s\n' \
+    cac34489268cbb4735c445160c98583e5d741fd00c440331b9e0663bc2eafec4 amss.bin \
+    9be43a8d9dc9454a629d65368df7ccd532d8768a0ac1fd935f57bcd37cbefecd m3.bin | sha256sum -c --quiet ) \
+  || [ "$FORCE" = 1 ] || { echo "amss.bin/m3.bin differ from the validated build (FORCE=1 to accept)"; exit 1; }
 
 # 2. firmware_class.path points at $T for everything loaded afterwards, so
 #    link every stock firmware file at the top level back to the stock tree.
