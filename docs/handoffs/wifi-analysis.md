@@ -1,0 +1,8 @@
+# Wi-Fi analysis · 20 December 2026 · offline review delivered
+
+**Verdict:** accept the nominated paired comparison as the next compatibility discriminator, not as proof of Astra's root-cause hypothesis. Diting demonstrates mobile firmware working under ath11k; IOE is separately supported by the same device's board-data trial. Oneli's older SBL stall and reported later failure are different observations. No verified exact Oneli IOE trial was found. [INFERRED] A firmware/host contract mismatch remains plausible; WMI initialization, board/regulatory selection and coexistence remain distinct alternatives.
+
+- Pinned queue f38ebdac317be9d65025b5940288f6463e74e289; kernel 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1; installed baseline bc93a4e954b4afb6182fe7d6211bf2bf39229b66. Detailed [source evidence and decision table](../wifi/independent-wcn6855-review.md), report commit bf8c94f8859ede244b4881c067e6b156cf616187.
+- Reviewed diting a5fd2b50, upstream firmware 71b945d2 and WHENCE e477bd59, Motorola public 0450c507 / fb04b344 / ba4e9823. Vendor snapshots are not verified matching Android 14 release. Board files stay at base firmware path; regdb may not. API2, higher-priority firmware directories and helper overwrite can invalidate selection claims.
+- Validation: 10/10 offline literal-source assertions passed. No builds, toolkit implementation, private inputs or handset operation. No binaries to retain. Installed config, actual selected pair, exact Android release source and live observations are unverified; cannot conclude root cause.
+- Stop: Astra reviews this evidence alongside Sol 1. Maintain wired recovery path and stock desktop; avoid any comparison with ambiguous inputs. No release action.
