@@ -1,6 +1,6 @@
 # Oneli offline Wi-Fi comparison kit
 
-Scope: offline input preparation, read-only candidate precedence prediction, synthetic transaction/failure fixtures, structured log evidence summarization, and bounded owner-run passive observation of local system state. Not a live firmware selector or activation/restoration controller. No system files, kernel parameters, interfaces or network settings are changed. Run as an ordinary user. Keep firmware inputs, manifests and raw device logs outside Git.
+Scope: offline input preparation, read-only candidate precedence prediction, synthetic transaction/failure fixtures, structured log evidence summarization, and bounded owner-run passive observation of local system state. Includes an opt-in, reversible local firmware-path and per-boot NetworkManager preparation transaction, not an automated driver activation or fault-reproduction controller. No system files, kernel parameters, interfaces or network settings are changed. Run as an ordinary user. Keep firmware inputs, manifests and raw device logs outside Git.
 
 ## Provenance and controlled variables
 
@@ -72,6 +72,24 @@ python3 qualification.py compare example-A.json example-B.json
 
 A comparison remains inconclusive if restoration or preflight is unverified. Example inputs deliberately have unknown cleanup.
 
+## Reversible local preparation and recovery
+
+maintenance.py implements a real, scoped preparation session with a dry-run default. The apply gate accepts only the assigned motorola,oneli DT identity, missing WLAN driver/binding/interface, known WLAN PCI function present, an initially empty firmware custom path, and a named, connected wired interface. The explicit wireless name must be owner-confirmed. It stages a validated complete pair under a private per-boot directory, predicts candidate precedence including API2 conflicts, requests a single device-specific runtime NM exclusion and reloads only NM configuration. It checks merged config, selects and reads back the temporary firmware-loader path, then monitors the unchanged wired and unloaded-driver state during a bounded interval. A live interface's effective unmanaged state cannot be verified before enumeration; a scoped declaration is not proof of such isolation. The utility does not introduce or load a driver, initiate radio activity, or automate the failing activation.
+
+Pinned kernel source: [firmware search path](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/base/firmware_loader/main.c), [string parameter copy/store](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/kernel/params.c). [NetworkManager runtime configuration](https://networkmanager.dev/docs/api/latest/NetworkManager.conf.html) and [reload conf](https://networkmanager.dev/docs/api/latest/nmcli.html) are supported interfaces. Clearing an empty parameter uses a counted NUL write, not a newline; actual handset behavior is not yet verified.
+
+Dry-run validates inputs and does not alter the system:
+
+```sh
+python3 maintenance.py prepare inputs manifest.json B --selector base --wireless WIRELESS_IFACE --wired WIRED_IFACE
+```
+
+After coordinator review, the operator may explicitly authorize the same **preparation-only** command with --apply, with appropriate local privileges. Do not load the driver during the preparation interval. On normal exit or a handled interruption, the session restores its own firmware-path change, removes its exact NM configuration file, reloads config, and removes private staging. State changes by external actors are never silently overwritten; if a driver appears, cleanup is intentionally deferred and the retained /run session is reported. Never delete retained firmware manually while it might be referenced.
+
+For a retained preparation with the driver absent, use the recovery subcommand with the reported session name and actual interface names. It validates the session and its exact exclusion ownership, refuses an external path or active driver, and restores only its own changes. Recovery defaults to dry-run; --apply requires explicit operator approval. A normal reboot also clears the per-boot staging and runtime configuration; no persistent boot change is installed by this toolkit. A recovery refusal is not restoration success.
+
+The real adapter is tested on temporary synthetic system paths and mocked status/reload interfaces, plus transaction failure injection. Restoration of kernel/NM state is still hardware-unverified. This is not authorization to automate radio activation or to operate during an external driver-load race.
+
 ## Owner-run passive readiness observation
 
 runtime.py validates the non-synthetic manifest, inspects current firmware lookup candidates without changing them, reads local interface flags/carrier and NetworkManager status, and samples only when the wireless interface is already down and unmanaged and the wired link is present. It stops on ambiguous prediction, unknown/changed state, interruption, or its bounded observation duration. The only subprocesses query device status and existing kernel journal records. The network manager, kernel path, modules and interfaces are never changed, and actual live identity and hardware restoration remain unverified. Wire carrier and NetworkManager state are indicators, not a proof of traffic. An operator must independently establish the approved system state using normal controls; the observer never initiates radio activity.
@@ -84,7 +102,7 @@ Use the independently established selector and actual interface names, not guess
 
 ## Comparison evidence
 
-Use separate clean boots. Owner-controlled procedure only after coordinator approval: confirm preflight, PCIe, MHI, QMI, actual firmware version, interface remains down for 60 s, then observe interface up for at least 10 s before considering optional scan/association/traffic/coexistence. Stop at RDDM, SBL stall, timeout, premature activation or ambiguity. Do not repeatedly reload. Record cleanup honestly. This kit does NOT perform these actions or assert restoration of live driver state. The owner conducts approved ordinary-operation checks separately using existing supported system interfaces. Do not use this package as an executable fault-reproduction workflow; failures are represented as offline mock fixtures and reported observations.
+Use separate clean boots. Owner-controlled procedure only after coordinator approval: confirm preflight, PCIe, MHI, QMI, actual firmware version, interface remains down for 60 s, then observe interface up for at least 10 s before considering optional scan/association/traffic/coexistence. Stop at RDDM, SBL stall, timeout, premature activation or ambiguity. Do not repeatedly reload. Record cleanup honestly. The passive observer and preparation transaction do NOT automate these radio operations or assert restoration of live driver state. The owner conducts approved ordinary-operation checks separately using existing supported system interfaces. Do not use this package as an executable fault-reproduction workflow; failures are represented as offline mock fixtures and reported observations.
 
 Record only allow-listed JSON events (see example). Elapsed time is monotonic seconds since experiment start. Use unknown/skipped when not demonstrated; a firmware version indication is not independent proof of matching M3 or board bytes. Never export MAC, SSID, serial, IP, raw dumps or logs.
 
