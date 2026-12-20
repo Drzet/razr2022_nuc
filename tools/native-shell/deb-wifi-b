@@ -1,0 +1,68 @@
+#!/bin/sh
+# Run once on the phone's Debian (as root). Internal Wi-Fi (WCN6855, ath11k_pci)
+# with "profile B", as validated by Kot on 20 Dec 2026 (docs/handoffs/
+# oneli-wifi-docked-2026-12-20.md):
+#   - linux-firmware NFA765 amss.bin + m3.bin (WLAN.HSP.1.1-04685)
+#   - Motorola board.bin + regdb.bin from the phone itself (never committed)
+#   - the system board-2.bin bundle moved aside at each start (with it, 2.4 GHz only)
+#   - ath11k_pci kept from udev autoload; a oneshot loads it after udev, before
+#     NetworkManager, once the dock is up (max 10 s), long after Bluetooth.
+#
+# Inputs (nothing proprietary is shipped with this script):
+#   NFA=<dir with amss.bin and m3.bin>   default: /lib/firmware/ath11k/WCN6855/hw2.0/nfa765
+#   BOARD=<board.bin>  REGDB=<regdb.bin> default: already in the staged tree
+# Idempotent: re-running rewrites the unit and the links, keeps the staged files.
+set -e
+T=/etc/oneli/wifi-b
+H=$T/ath11k/WCN6855/hw2.1
+SYS=/lib/firmware/ath11k/WCN6855/hw2.1
+NFA=${NFA:-/lib/firmware/ath11k/WCN6855/hw2.0/nfa765}
+mkdir -p $H
+
+# 1. Firmware files in the staged tree.
+for f in amss.bin m3.bin; do
+  [ -f $H/$f ] || { [ -f $NFA/$f ] && cp $NFA/$f $H/$f; } || { echo "missing $f (set NFA=)"; exit 1; }
+done
+[ -n "$BOARD" ] && cp "$BOARD" $H/board.bin
+[ -n "$REGDB" ] && cp "$REGDB" $H/regdb.bin
+for f in board.bin regdb.bin; do
+  [ -f $H/$f ] || { echo "missing $H/$f: copy the Motorola file from the phone (BOARD=/REGDB=)"; exit 1; }
+done
+strings $H/amss.bin | grep -q 'WLAN.HSP.1.1-04685' || echo "warning: amss.bin is not the validated WLAN.HSP.1.1-04685 build"
+
+# 2. firmware_class.path points at $T for everything loaded afterwards, so
+#    link every stock firmware file at the top level back to the stock tree.
+if [ -d /mnt/fw/image ]; then
+  for f in /mnt/fw/image/*; do [ -e "$T/${f##*/}" ] || ln -s "$f" "$T/${f##*/}"; done
+fi
+
+# 3. Keep udev from loading the driver before the firmware path is set.
+echo 'blacklist ath11k_pci' > /etc/modprobe.d/oneli-wifi-b.conf
+
+# 4. Back up the system bundle once (the start-up check compares against it).
+[ -f $SYS/board-2.bin ] && [ ! -f $SYS/board-2.bin.oneli-test-backup ] && cp $SYS/board-2.bin $SYS/board-2.bin.oneli-test-backup
+
+# 5. The unit. Dock wait: the USB 2 companion hub of the dock (35d6:2510) and
+#    any enx* network interface (the dock NIC); not fatal, undocked boots get Wi-Fi.
+cat > /etc/systemd/system/oneli-wifi-b.service <<'EOF'
+[Unit]
+Description=Oneli internal Wi-Fi with profile B
+After=systemd-udev-trigger.service systemd-modules-load.service
+Before=NetworkManager.service
+ConditionPathExists=/etc/oneli/wifi-b/ath11k/WCN6855/hw2.1/amss.bin
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/bin/test ! -d /sys/module/ath11k_pci
+ExecStartPre=/bin/sh -ec 'cd /lib/firmware/ath11k/WCN6855/hw2.1; if [ -e board-2.bin ] || [ -L board-2.bin ]; then cmp -s board-2.bin board-2.bin.oneli-test-backup || { echo Board-file-differs-from-backup; exit 1; }; mv -f board-2.bin /run/oneli-wifi-b-board-2.bin; fi; test ! -e board-2.bin'
+ExecStartPre=/bin/sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do if ls /sys/class/net | grep -q ^enx && lsusb -d 35d6:2510 >/dev/null 2>&1; then echo Dock-USB-ready; exit 0; fi; sleep 1; done; echo Dock-USB-wait-expired-starting-WiFi'
+ExecStart=/bin/sh -ec 'echo -n /etc/oneli/wifi-b > /sys/module/firmware_class/parameters/path; /sbin/modprobe qrtr_mhi; /sbin/modprobe ath11k_pci'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+rm -rf /etc/systemd/system/oneli-wifi-b.service.d
+systemctl daemon-reload
+systemctl enable oneli-wifi-b.service
+echo "installed: oneli-wifi-b.service (active after the next boot); check: journalctl -b -u oneli-wifi-b; iw dev wlp1s0 link"
