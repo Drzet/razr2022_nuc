@@ -1,9 +1,9 @@
 # Documentation index
 
 - [STATUS.md](STATUS.md): current state (what works, install, build/flash, recovery, storage policy)
-- [NEXT_TASKS.md](NEXT_TASKS.md): open items
+- [NEXT_TASKS.md](NEXT_TASKS.md) · [Profile B evidence and earlier reviews](WIFI_REVIEW_2026-12-20.md)
 - [NATIVE_SHELL.md](NATIVE_SHELL.md), [DP_ALT_MODE.md](DP_ALT_MODE.md), [BUILD_CI.md](BUILD_CI.md), [RECOVERY.md](RECOVERY.md), [PORTABILITY.md](PORTABILITY.md), [COORDINATOR_HANDOVER.md](COORDINATOR_HANDOVER.md), [WORKFLOW.md](WORKFLOW.md), [sm8475-prior-art.md](sm8475-prior-art.md)
-- [notes/](notes/): engineering notes (newest: `claude-2026-12-18-n.md`)
+- [notes/](notes/): engineering notes
 - [history/](history/): old review/assignment rounds, previous status and task lists ([archived branches](history/ARCHIVED_BRANCHES.md))
 - Build: `bash tools/native-shell/build-combined.sh` (see [../tools/native-shell/](../tools/native-shell/))
 

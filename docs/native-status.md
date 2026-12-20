@@ -2,7 +2,9 @@
 
 Repo `Drzet/razr2022_nuc`, branch `claude/native-shell` @ 40d2d44 (kernel changes are patch files in `tools/native-shell/patches`; owner builds and flashes on Lynx). Historical detail: `claude/notes` notes (h)–(o). Read this doc first after any context compaction.
 
-## Working rules (owner)
+> Historical snapshot. See [current status](STATUS.md), [active queue](NEXT_TASKS.md) and [20 December lab notes](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md). The older Wi-Fi failure and assignments below are superseded.
+
+## Working rules (19 December snapshot)
 - Owner builds, flashes, tests; Claude codes. One build per batch, no interim flashes. Look for existing fixes before guessing; no workarounds where a real fix is possible; isolate by build/variable, not by theory.
 - Never push to `main`; `claude/*` branches only; `main` via PRs the owner merges (housekeeping PR #17 still open).
 - Never publish Motorola firmware or private identifiers (serial, IMEI, Wi-Fi/BT MACs). Locally administered BT address 02:0E:11:00:00:B7 is fine.

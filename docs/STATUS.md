@@ -1,23 +1,32 @@
-# Status · 19 December 2026
+# Status · 20 December 2026
+
+**Lab result.** The installed 421-module build now has working internal Wi-Fi. The main alpha1 blocker is a hard reset when docking after USB network activity. End USB network sessions before unplugging. [Test plan](NEXT_TASKS.md) · [20 December engineering notes](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md)
 
 Native Linux on the Motorola Razr 2022 (`oneli`, SM8475). Previous status pages are kept in [history](history/) (`STATUS-2026-12-18.md`, `STATUS-through-round50-2026-12-13.md`).
 
 ## What works
 
-Debian 13 + KDE Plasma (SDDM, ) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
+Debian 13 + KDE Plasma (SDDM, Wayland) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
 
 | Area | State |
 | --- | --- |
 | Display | External monitor via USB-C dock, DP alt mode, 2 lanes HBR2 |
 | GPU | Adreno FD725, Mesa freedreno |
 | USB | USB 3 through the dock (RTL8153 at 5000M); USB ACM serial console (`ttyGS0`) |
+| Internal Wi-Fi | WCN6855 hw2.1, `wlp1s0`, NFA765 04685 IOE with Motorola board and regulatory data. [5 GHz association without Ethernet](https://github.com/Drzet/razr2022_nuc/blob/b579466eda57f1ca40772feeb72598dabc44c149/docs/handoffs/oneli-wifi-docked-2026-12-20.md). Throughput and long-term reliability remain open. |
 | Networking | NetworkManager on dock Ethernet (DHCP, gigabit); `usb0` 172.16.42.1 (systemd-networkd) for the lab-PC link; SSH keys only |
-| Bluetooth | Works (HID keyboard); fixed address from the device tree |
+| Bluetooth | Keyboard worked alongside Wi-Fi and Ethernet on the final docked boot. One intermediate failure remains unexplained. |
 | Power key | Short press opens KDE's shutdown dialog; 5 s long press powers off; phantom presses after a reboot are filtered (0028) |
 | Charging mode | Shut down in the dock → charger powers the phone on in charging mode (battery on the internal screen); power key starts Linux in place; charger removed → power off |
-| Dock | Undock/re-dock in session and at the login screen, dock power pulled/restored, monitor plugged later |
+| Dock | Desktop and greeter reconnect demonstrated. Intermittent partial enumeration and the PC-to-dock reset remain open. |
 | Storage | USB sticks incl. exFAT/NTFS |
 | USB Wi-Fi | RTL8822BU sticks (TP-Link Archer T3U Plus) via rtw88, from 40d2d44 (not yet tested) |
+
+## Evidence and release limits
+
+- [Desktop installation](notes/claude-2026-12-18-n.md), [1440p output](notes/claude-2026-12-18-j.md) and [Freedreno rendering](notes/claude-2026-12-18-l.md) were demonstrated on the development handset. Release packaging, recovery and sustained operation still need qualification. USB 5000M describes bus speed.
+- [Corrected CPU display components](https://github.com/Drzet/razr2022_nuc/commit/28b7df35e327068a7943ad0c39ed3afbb25e56cc) and [GPU variant](https://github.com/Drzet/razr2022_nuc/commit/cb2282669fbba2b502309065d95e6d6937fa9581) are separate build evidence. The installed image uses the combined patch series below.
+- [Profile B](WIFI_REVIEW_2026-12-20.md) is a local Debian setup. The service loads the blacklisted driver explicitly after firmware selection. The [installer candidate](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/tools/native-shell/deb-wifi-b) differs from the tested unit and drop-ins. Keep the working setup until the candidate is qualified.
 
 ## What is installed on the phone
 
@@ -42,7 +51,7 @@ Android is removed. The partition table is stock. Boot partition `boot_a` and `u
 - 0027 USB connect-debounce retry
 - 0028 power-key phantom-press filter
 
-Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + producer settings + `configs/oneli-trim.config` (about 400 modules; selection in [oneli-module-selection.md](oneli-module-selection.md)). All verified on hardware on 19 Dec except the trimmed module set, which is being tested.
+Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + producer settings + `configs/oneli-trim.config` (about 400 modules; selection in [oneli-module-selection.md](oneli-module-selection.md)). All verified on hardware on 19 Dec with the trimmed module set installed later that evening. Longer testing remains open.
 
 **Boot flow:** the ramdisk init brings up hardware strictly in order (UFS, firmware, DSPs, battery, charging-mode check, Bluetooth, DP/USB-C, GPU, dock NICs), then hands PID 1 to Debian's systemd on `userdata` (ext4 label `oneli-linux`, 220 GiB). Opt-out: kernel cmdline `oneli.shell` or `/etc/oneli/no-systemd`.
 
@@ -72,8 +81,8 @@ These are backed up privately, off-repo. The stock firmware package for the inst
 
 **Do not change the sde (UFS LUN 4) GPT:** three different layouts were rejected by the bootloader (cause unknown, see [notes/claude-2026-12-18-n.md](notes/claude-2026-12-18-n.md)).
 
-Detailed working notes (current state, deferred items, ruled-out causes): [native-status.md](native-status.md).
+[Historical working notes](native-status.md) · [Current engineering record](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md).
 
 ## Open items
 
-See [NEXT_TASKS.md](NEXT_TASKS.md). In short: built-in Wi-Fi (WCN6855 reaches mission mode with stock `amss20.bin`, QMI/BDF OK, `wlan0` appears, but firmware asserts ~0.7 s after the first vdev create; `ath11k_pci` is blacklisted; see note m), internal panel, audio, hardware video decode, volume-up, modem, mDNS.
+[Current priorities and deferred hardware](NEXT_TASKS.md).
