@@ -125,3 +125,14 @@ python3 package.py
 ```
 
 Examples are synthetic scenarios, not trial results. A reports RDDM after activation; B reports a stable activation with later phases skipped. No claim that this is actual B behavior.
+
+## Unattended offline integration tests
+
+No device, privileges, firmware download, external process, wall-clock sleep or operator input is needed for the integration suite. Run from the extracted toolkit directory:
+
+```sh
+python3 -m unittest -v test_full_session
+python3 -m unittest -v
+```
+
+The first command runs the complete real transaction and comparator against fresh private filesystem fixtures with fake time and strict mocked command responses. Both profiles and both documented initial lookup paths are covered. Cases include clean registration and observed ordinary use, missing input, competing API2 candidate, SBL marker/registration timeout, incorrect identity, early activity, observed scoped or unscoped diagnostic failure, missing milestone evidence, no activity, interrupted registration, wired loss, external firmware-path change, unavailable optional observations and failed restoration. It verifies the returned timeline via the real comparator, driver removal before path restoration, exclusion removal, preservation of unrelated firmware, retention on uncertain cleanup, and omission of fixture identifiers. The pre-existing in-memory model also exercises all four optional activity phase outcomes as synthetic evidence. Test success is offline qualification, not a live operator-triggering test or proof of fresh scanning/traffic/coexistence.

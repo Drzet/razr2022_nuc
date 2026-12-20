@@ -470,7 +470,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
             except (OSError, RuntimeError, KeyboardInterrupt):
                 pass
     if driver is not None:
-        cleanup_ok = (result.get("driver_restored") is True and result["firmware_restored"] and
+        cleanup_ok = ((not driver_attempted or result.get("driver_restored") is True) and result["firmware_restored"] and
                       result["network_config_restored"] and result["staging_removed"] and
                       result["lock_released"] and result["wired_after"] is True)
         result["events"] = timeline.build(profile, result.get("registration"), cleanup_ok,
