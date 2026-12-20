@@ -1,46 +1,38 @@
-# Oneli · 20 December 2026 · internal Wi-Fi
+# Oneli · 20 December 2026 · dock reliability
 
-Astra coordinates. [Handover](COORDINATOR_HANDOVER.md) · [rules](../AGENTS.md) · [previous queue](https://github.com/Drzet/razr2022_nuc/blob/664d88d898ec345764afa0c416e0c453b75f750d/docs/NEXT_TASKS.md). [Coordinator review](WIFI_REVIEW_2026-12-20.md) supersedes the initial dispatch below. Sol 2 complete. Sol 1 offline evidence accepted, runtime tooling incomplete. Preserve both handoffs. Only the remaining toolkit work is open. No hardware session is scheduled.
+Astra coordinates. The [Wi-Fi investigation](WIFI_REVIEW_2026-12-20.md) is closed at lab scope. Both Sol agents stand down. Preserve the [previous assignments](https://github.com/Drzet/razr2022_nuc/blob/25b321c2c73e066d77dcf9222ac21f4c0d56de97/docs/NEXT_TASKS.md). The priorities below grant no device access or deployment authority. The owner runs hardware tests.
 
-## Common experiment
+## 1. Resolve the PC-to-dock reset before alpha1
 
-Determine whether changing the firmware pair alone alters the reproducible failure after the first virtual interface is created. [Note m](notes/claude-2026-12-18-m.md) records stock firmware reaching mission mode and crashing about 0.7 s after activation. The generic laptop firmware stalled earlier in SBL. [INFERRED] Firmware compatibility is a hypothesis. The last logged WMM command does not establish cause.
+[Engineering record](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md) reports three resets in three transitions with queued USB gadget traffic and none in four clean controls. In the isolation run the handset survived 30 seconds unplugged and reset on dock insertion. A reboot loop followed one incident. Empty pstore and missing journal entries leave the failing code path unknown.
 
-Use the [combined build](../tools/native-shell/build-combined.sh), [existing helper](../tools/native-shell/wifi-up) and [kernel source](https://github.com/Drzet/linux/tree/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/net/wireless/ath/ath11k). Preserve the same Oneli board data, regulatory data, calibration, driver settings, Bluetooth state and startup sequence. No foreign board data. First planned pair, each on a separate clean boot:
+**Interim practice.** End USB network sessions before unplugging. A closed client can leave the phone retransmitting queued data. Prefer dock Ethernet or internal Wi-Fi for diagnostics. Avoid repeated known-failing transitions without working evidence capture.
 
-- **A** — owner-local Motorola amss20.bin and matching m3.bin, reported HSP.2.0.c10.
-- **B** — linux-firmware WCN6855 nfa765 HSP.1.1-04685 IOE AMSS and matching M3. Verify the [upstream file mapping](https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/e477bd5942f436029cee23a9c4cfec2ea36e38c0/WHENCE). Record revision, provenance, licence and hashes. Treat earlier ChromeOS and generic builds as reserve options only.
+- Review ongoing USB teardown work before starting another patch. Trace the order of NCM disconnect, request completion, UDC shutdown, the 0026 role-switch hook and DWC3 host startup. [INFERRED] Outstanding gadget work may overlap the switch. Check upstream fixes, including b2fdb6d0, against the exact tree. A mutex lifetime fix alone does not establish the cause.
+- First verify the running configuration, lockup detector availability and whether ramoops has usable reserved memory and survives reboot. Record monotonic role, UDC, network queue and controller events independently of the disappearing USB connection. Prefer one diagnostic build with separately identifiable changes. Keep a bootable fallback.
+- Use existing failed runs as the baseline. If evidence still requires another observation, limit it to one supervised transition after capture and recovery are ready. Stop on reset or unstable boot. Compare a targeted fix with clean transitions and normal USB network use, then check return to gadget mode. Require repeated successful handovers, responsive display, both dock hubs, Ethernet and no new teardown errors before closing.
 
-Both roles use phase names preflight, PCIe, MHI, QMI, firmware ready, idle, interface up, scan, association, traffic, coexistence, cleanup. Distinguish observed pass, failure, unknown and skipped. Record the first failed phase, elapsed time and actual firmware identity. No hardware action, kernel rebuild, system installation, automatic startup change, publishing firmware or credentials, or edits to Claude's branches. Keep raw logs and device identifiers private.
+## 2. Track partial enumeration separately
 
-## Sol 1 · firmware profiles and test runner
+The USB 3 hub appeared without its Ethernet child and USB 2 companion even with Wi-Fi disabled. Capture role, USB tree, port events and driver binding before replug. Distinguish a missing child, a missing driver and a missing network lease. Compare docked boot, in-place charger start and hotplug. The successful boot already had both devices when checked, so the ten-second wait remains unproven.
 
-Branch `sol/oneli-wifi-kit`. Own `tools/oneli-wifi/` including tests and instructions, plus `docs/handoffs/wifi-kit.md`.
+## 3. Preserve Profile B and check Bluetooth
 
-1. Build a self-contained offline toolkit with a reproducible public input recipe and local-only Motorola inputs. Validate manifest, path resolution, hashes, complete pairs and board/regulatory selection. No firmware in Git. Support synthetic fixtures without private files.
-2. Prepare a reversible owner-run selector and preflight. Account for the existing helper overwriting files, firmware_class path, firmware-2.bin precedence, compressed files, symlinks, fallback directories, board-2.bin, already loaded drivers and NetworkManager activation. Avoid persistent system changes. Stop on ambiguous selection. Record which evidence proves loaded identity and which proves only staging.
-3. Provide one invocation per profile, dry-run by default. Separate activation from scanning. Observe 60 seconds idle, then bounded interface-up observation before any scan. Provide optional owner-controlled association, traffic and Bluetooth checks only after stable activation. Preserve Ethernet access. Stop on firmware crash, retain sanitised evidence and restore transient changes on exit or interruption. No repeated reload loop.
-4. Exercise success, missing/corrupt/mixed inputs, unintended fallback, early activation, SBL stall, post-activation RDDM, timeout, redaction and cleanup in isolation. Deliver tested source, reproducible archive with checksum, example comparison and short operator guide. Record missing live evidence explicitly. Do not wait for handset access.
+Stop the ramdisk sync from reinstating the conflicting board bundle for this profile. Preserve unrelated firmware and the rollback copy. Validate a clean install and upgrade with owner-local board data. Check both bands, actual association without Ethernet, keyboard input and wired access across docked and undocked boots. Investigate duplicate module loads separately if Bluetooth fails again.
 
-## Sol 2 · independent driver and firmware investigation
+## 4. Release and subsequent work
 
-Branch `sol/oneli-wifi-analysis`. Own `docs/wifi/`, any offline analysis fixtures under `tools/oneli-wifi-analysis/` and `docs/handoffs/wifi-analysis.md`.
+Keep the working lab image. Check the release build without lab access services, charging-mode boot, dock reconnect at login and in Plasma, USB storage, optional USB Wi-Fi, recovery and sustained operation. Review firmware licences and privacy, reconcile release notes and select the project licence before the owner tags alpha1.
 
-1. Trace the actual patched kernel from firmware selection through MHI, QMI, board and regulatory selection, WMI resource setup and first vdev activation. Identify the evidence needed to distinguish pre-boot failure, activation and a later asynchronous failure. Check the trimmed build's module and tracing prerequisites from available evidence. Mark anything requiring live confirmation.
-2. Compare [diting](https://github.com/royka1/diting-ubuntu) r42 patches 0087/0088 and their follow-ups, upstream NFA765 support and available Motorola CNSS2/qcacld sources. Pin commits, paths and licences. Separate transferable changes from Xiaomi board assumptions. Check whether earlier Oneli trials identify the exact IOE pair and whether firmware selection can be demonstrated without rebuilding.
-3. Rank remaining explanations against the negative trials in note m. Include Bluetooth/shared power and modem coexistence only where evidence warrants. Produce a decision table covering both profiles, unexpected control success, selection ambiguity, SBL stall and repeatable RDDM. Specify the smallest discriminating follow-up and exact trace points if a later debug build is justified.
-4. Verify claims with reproducible source checks or offline fixtures. Deliver the evidence table, independent review of selection risks, outstanding uncertainties and recommendation. No duplicate runner, production patch, driver build or hardware work.
-
-## Integration and release
-
-Astra reviews the two handoffs together before proposing the owner-run A/B test. Keep the working desktop and Ethernet available. The owner retains the alpha1 track independently of internal Wi-Fi. Remaining work includes USB Wi-Fi radio testing, longer stability checks, release-mode validation, firmware redistribution review, release notes and tagging. No release action assigned.
+After dock stability, prioritise Iris hardware video decoding. Establish direct H.264 decode first, then browser acceleration and latency. Keep GPU rendering and video decode results distinct.
 
 ## Deferred
 
-- **Why Bluetooth start-up during the parallel Debian boot reset the phone** (avoided by starting BT in the ramdisk). Leads and the next check are in native-status.md.
+
+- **Why Bluetooth start-up during the parallel Debian boot reset the phone** (avoided by starting BT in the ramdisk). See [timing evidence](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md).
 - **Rare USB-C stall** after a reboot with the dock attached (avoided by starting Linux in place from charging mode).
 - **4-lane DisplayPort** (1440p@144 on a DP input).
 - **USB-C → DP adapter** (black picture, AUX dies).
 - **Audio** (DP audio needs ADSP AudioReach; USB audio via the dock works).
-- **Internal panel, hardware video decode, volume-up, modem, mDNS, suspend.**
+- **Internal panel, touch, cameras, sensors, volume-up, modem, mDNS, suspend.**
 - **Bluetooth address:** a real address only via a local overlay, never committed.
