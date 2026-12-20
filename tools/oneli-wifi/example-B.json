@@ -1,0 +1,14 @@
+[
+{"phase":"preflight","status":"pass","elapsed":0},
+{"phase":"PCIe","status":"pass","elapsed":1},
+{"phase":"MHI","status":"pass","elapsed":2},
+{"phase":"QMI","status":"pass","elapsed":3},
+{"phase":"firmware ready","status":"pass","elapsed":4,"identity":"WLAN.HSP.1.1-04685-QCAHSPSWPL_V1_V2_SILICONZ_IOE-1"},
+{"phase":"idle","status":"pass","elapsed":64},
+{"phase":"interface up","status":"pass","elapsed":74},
+{"phase":"scan","status":"skipped","elapsed":74},
+{"phase":"association","status":"skipped","elapsed":74},
+{"phase":"traffic","status":"skipped","elapsed":74},
+{"phase":"coexistence","status":"skipped","elapsed":74},
+{"phase":"cleanup","status":"unknown","elapsed":75}
+]

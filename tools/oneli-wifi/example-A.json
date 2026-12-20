@@ -1,0 +1,10 @@
+[
+{"phase":"preflight","status":"pass","elapsed":0},
+{"phase":"PCIe","status":"pass","elapsed":1},
+{"phase":"MHI","status":"pass","elapsed":2},
+{"phase":"QMI","status":"pass","elapsed":3},
+{"phase":"firmware ready","status":"pass","elapsed":4,"identity":"WLAN.HSP.2.0.c10-00412-QCAHSPSWPL_V1_V2_SILICONZ-1.78809.5"},
+{"phase":"idle","status":"pass","elapsed":64},
+{"phase":"interface up","status":"failure","elapsed":64.7,"reason":"RDDM"},
+{"phase":"cleanup","status":"unknown","elapsed":65}
+]

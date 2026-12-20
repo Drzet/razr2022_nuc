@@ -1,0 +1,7 @@
+# Wi-Fi kit · 20 December · partial offline delivery
+
+Base f38ebdac317be9d65025b5940288f6463e74e289. Scope: standalone tooling in tools/oneli-wifi, no kernel/desktop changes. [Instructions](../../tools/oneli-wifi/README.md). WHENCE at e477bd5942f436029cee23a9c4cfec2ea36e38c0 confirms NFA765 HSP.1.1-04685 IOE pair and hw2.1 links. Compared Claude note m, wifi-up and Drzet/linux 6ae444199945 (core.c, core.h, fw.c, fw.h, mhi.c, qmi.c, firmware_loader/main.c). [INFERRED] Actual installed selection still requires live confirmation.
+
+Host Python 3.12.16: 16 synthetic tests pass; examples evaluate; archive generated twice with identical SHA-256, ZIP integrity checked. Archive and checksum retained beside source. No actual firmware or device logs are included. Real public checkout blocked by Git TLS certificate chain error; no verification bypass attempted. Owner-local Motorola files not present. Actual binary hashes, local Notice.txt review and live identity remain outstanding.
+
+Implemented manifest verification, local staged pair, conservative lookup inventory and phase-evidence checking. No automated live selector/activation, scan, association or restore of live driver state implemented; preserve Ethernet and avoid changing the working system. This is NOT the complete runtime runner. Before a hardware campaign, coordinator must complete/review that control and validate NetworkManager isolation and actual custom firmware path. No handset operations or release changes performed.
