@@ -9,19 +9,20 @@
 #     NetworkManager, once the dock is up (max 10 s), long after Bluetooth.
 #
 # Inputs (nothing proprietary is shipped with this script):
-#   NFA=<dir with amss.bin and m3.bin>   default: /lib/firmware/ath11k/WCN6855/hw2.0/nfa765
+#   NFA=<dir with amss.bin and m3.bin>   from linux-firmware ath11k/WCN6855/hw2.0/nfa765/
+#     (Debian 13's firmware-atheros does not ship nfa765; default: the copy kept in the staged tree)
 #   BOARD=<board.bin>  REGDB=<regdb.bin> default: already in the staged tree
 # Idempotent: re-running rewrites the unit and the links, keeps the staged files.
 set -e
 T=/etc/oneli/wifi-b
 H=$T/ath11k/WCN6855/hw2.1
 SYS=/lib/firmware/ath11k/WCN6855/hw2.1
-NFA=${NFA:-/lib/firmware/ath11k/WCN6855/hw2.0/nfa765}
 mkdir -p $H
+NFA=${NFA:-$H/nfa765}
 
 # 1. Firmware files in the staged tree.
 for f in amss.bin m3.bin; do
-  [ -f $H/$f ] || { [ -f $NFA/$f ] && cp $NFA/$f $H/$f; } || { echo "missing $f (set NFA=)"; exit 1; }
+  [ -f $H/$f ] || { [ -f $NFA/$f ] && cp $NFA/$f $H/$f; } || { echo "missing $f: get it from linux-firmware ath11k/WCN6855/hw2.0/nfa765/ and set NFA=<dir>"; exit 1; }
 done
 [ -n "$BOARD" ] && cp "$BOARD" $H/board.bin
 [ -n "$REGDB" ] && cp "$REGDB" $H/regdb.bin
