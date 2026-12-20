@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Reversible, owner-run firmware lookup and device-specific NM preparation.
 
-No driver loading/unloading, radio activation, scan, association or fault trigger.
-Default is inspection only. An applied session is allowed only while the WLAN
-driver is absent; if an external driver load occurs, retain the temporary inputs
-and isolation rather than silently mixing firmware or changing an active device.
+Default is inspection only. Explicit registration mode can load and remove
+only the assigned initially absent local driver modules once. No radio activation,
+scan, association or traffic is initiated by the toolkit. Uncertain driver state
+retains temporary inputs and isolation rather than mixing firmware or modifying
+an external device.
 """
 import argparse
 import configparser
@@ -23,6 +24,7 @@ import tempfile
 import time
 
 import kit
+import lifecycle
 import qualification
 import runtime
 
@@ -169,9 +171,9 @@ class LinuxMaintenance:
                  "runtime exclusion absent from merged configuration")
 
     @staticmethod
-    def command(args):
+    def command(args, timeout=8):
         return subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              check=True, timeout=8,
+                              check=True, timeout=timeout,
                               env={**os.environ, "LC_ALL": "C"}).stdout
 
     def reload_nm(self):
@@ -233,9 +235,11 @@ class LinuxMaintenance:
 
 
 def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
-                  monotonic=time.monotonic, sleep=time.sleep):
+                  monotonic=time.monotonic, sleep=time.sleep, driver=None, owner_seconds=0, notify=None):
     """Transaction, with external driver changes treated as an unsafe race."""
     kit.need(type(seconds) is int and 1 <= seconds <= 120, "duration outside bounds")
+    kit.need(type(owner_seconds) is int and (owner_seconds == 0 or driver is not None and 10 <= owner_seconds <= 120),
+             "invalid owner observation window")
     result = {"profile": profile, "status": "not started", "predicted_selection": False,
               "loaded_identity_proven": False, "network_isolation_declared": False,
               "network_isolation_effective": False, "firmware_restored": False,
@@ -248,6 +252,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
     path_attempted = False
     original = None
     custom = None
+    driver_attempted = False
     phase = "lock"
     try:
         backend.acquire()
@@ -276,8 +281,14 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
                  "firmware lookup ambiguous after selection")
         result["predicted_selection"] = True
         phase = "observation"
+        if driver is not None:
+            driver_attempted = True
+            result["registration"] = lifecycle.observe_registration(
+                driver, profile, owner_seconds=owner_seconds, monotonic=monotonic, sleep=sleep, notify=notify)
+            result["status"] = result["registration"]["status"]
+            result["network_isolation_effective"] = result["registration"]["network_isolation_effective"]
         start = monotonic()
-        for _ in range(seconds + 1):
+        for _ in (range(seconds + 1) if driver is None else ()):
             if backend.driver_present():
                 result["status"] = "external driver load; retained"
                 break
@@ -306,8 +317,14 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
             # preparation-only session. If it happened, avoid mixed loads and
             # possible automatic activation on removing NM exclusion.
             external = True
+            if driver_attempted:
+                result["driver_restored"] = False
+                try:
+                    result["driver_restored"] = driver.cleanup()
+                except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+                    pass
             try:
-                external = backend.driver_present()
+                external = backend.driver_present() or (driver_attempted and not result["driver_restored"])
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
                 pass
             if not external:
@@ -399,6 +416,8 @@ def main():
     prepare.add_argument("profile", choices=kit.VERSIONS)
     prepare.add_argument("--selector", choices=qualification.SELECTORS, required=True)
     prepare.add_argument("--seconds", type=int, default=30)
+    prepare.add_argument("--register-driver", action="store_true", help="one local driver registration with passive idle observation; no radio activation")
+    prepare.add_argument("--observe-owner-use", type=int, default=0, metavar="SECONDS", help="optional bounded passive observation of independently initiated ordinary use")
     recovery = sub.add_parser("recover")
     recovery.add_argument("session")
     for q in (prepare, recovery):
@@ -420,14 +439,17 @@ def main():
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0 if (not a.apply or result["status"] == "recovered" and result["lock_released"]) else 2
         m = kit.validate(a.inputs, json.loads(a.manifest.read_text()))
+        kit.need(a.observe_owner_use == 0 or a.register_driver and 10 <= a.observe_owner_use <= 120, "invalid owner observation window")
         if not a.apply:
             result = {"profile": a.profile, "public_source": m.get("public_source", "checkout"),
                       "dry_run": True, "validated": True, "system_modified": False,
                       "loaded_identity_proven": False}
         else:
-            result = apply_session(backend, a.inputs, m, a.profile, a.selector, a.seconds)
+            result = apply_session(backend, a.inputs, m, a.profile, a.selector, a.seconds,
+                                   driver=lifecycle.LocalDriver(backend) if a.register_driver else None, owner_seconds=a.observe_owner_use,
+                                   notify=lambda message: print(message, file=sys.stderr, flush=True))
         print(json.dumps(result, indent=2, sort_keys=True))
-        return 0 if (not a.apply or result["status"] == "preparation interval complete" and
+        return 0 if (not a.apply or result["status"] in ("preparation interval complete", "down-state observation complete", "ordinary-use observation complete") and
                      result["firmware_restored"] and result["network_config_restored"] and
                      result["staging_removed"] and result["lock_released"] and result["wired_after"] is True) else 2
     except KeyboardInterrupt:
