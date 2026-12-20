@@ -100,7 +100,7 @@ def predict(root, release, custom, selector, profile, manifest):
 
 
 def compare(a, b):
-    """Compare sanitized observations without elevating inference to fact."""
+    """Compare activation only when both baselines and preceding evidence qualify."""
     aa, bb = kit.evaluate("A", a), kit.evaluate("B", b)
     def stable(r):
         return r["phases"]["interface up"]["status"] == "pass"
@@ -110,23 +110,42 @@ def compare(a, b):
                 phases["cleanup"]["status"] != "pass" or
                 any(x.get("reason") in ("identity mismatch", "selection ambiguous",
                                        "early activation") for x in phases.values()))
+    def activation_ready(r):
+        phases = r["phases"]
+        if (r["firmware_identity"] != kit.VERSIONS[r["profile"]] or
+                not all(phases[name]["status"] == "pass" for name in kit.PHASES[:6])):
+            return False
+        # evaluate() enforces an affirmative boot chain and >=60s idle for a pass;
+        # repeat the time check explicitly when comparing activation failures.
+        ready, idle, activation = (phases[n] for n in ("firmware ready", "idle", "interface up"))
+        return (idle["elapsed"] - ready["elapsed"] >= 60 and
+                activation["status"] in ("pass", "failure") and
+                activation["elapsed"] >= idle["elapsed"])
+    def classify(r):
+        if invalid(r) or not activation_ready(r):
+            return "inconclusive"
+        event = r["phases"]["interface up"]
+        if event["status"] == "pass":
+            return "stable activation observed"
+        return ("activation failure; RDDM reported" if event.get("reason") == "RDDM"
+                else "activation failure; RDDM unverified")
+    ready_a, ready_b = activation_ready(aa), activation_ready(bb)
     if invalid(aa) or invalid(bb):
         verdict = "inconclusive: baseline, identity, or restoration unverified"
+    elif not (ready_a and ready_b):
+        if ready_a and bb["first_failed_phase"] in kit.PHASES[1:6]:
+            verdict = "inconclusive: different failure phases; alternate activation readiness unverified"
+        else:
+            verdict = "inconclusive: preceding phase, identity, idle interval, or activation outcome unverified"
     elif stable(aa):
         verdict = "control stable: historical outcome not established for this session"
-    elif aa["first_failed_phase"] != "interface up":
-        verdict = "inconclusive: control activation outcome not established"
     elif stable(bb):
         verdict = "different observed activation outcome; cause not established"
-    elif bb["first_failed_phase"] is None:
-        verdict = "inconclusive: alternate activation outcome unobserved"
-    elif bb["first_failed_phase"] == "interface up":
-        verdict = "both failed at activation; pair change alone not sufficient"
     else:
-        verdict = "different failure phases; no common cause established"
+        verdict = "both failed at activation; pair change alone did not establish stable activation"
     return {"A": aa, "B": bb, "verdict": verdict,
+            "activation_evidence": {"A": classify(aa), "B": classify(bb)},
             "cannot_prove": ["matching M3 consumption", "board/regulatory consumption", "root cause"]}
-
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)

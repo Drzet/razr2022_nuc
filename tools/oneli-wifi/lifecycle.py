@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import kit
+import timeline
 
 DRIVERS = ("ath11k", "ath11k_pci")
 MODULE_FILE = re.compile(r"([A-Za-z0-9_-]+)\.ko(?:\.(?:xz|zst|gz))?\Z")
@@ -90,10 +91,28 @@ class LocalDriver:
     def markers(self, since):
         return self.backend.observer.markers(since)
 
+    def trace_evidence(self, since, origin, end):
+        """Read bounded existing journal entries; no driver settings are changed."""
+        try:
+            pci = []
+            for d in self.backend.path("/sys/bus/pci/devices").iterdir():
+                if ((d / "vendor").read_text().strip() == "0x17cb" and
+                        (d / "device").read_text().strip() == "0x1103"):
+                    pci.append(d.name)
+            if len(pci) != 1:
+                return {"available": False}
+            data = self.backend.command(["journalctl", "--dmesg", "--boot", "--since",
+                                         "@" + str(int(since)), "--lines=512", "--no-pager",
+                                         "--output=json"], timeout=5)
+            return timeline.parse_journal(data, pci[0], origin, end)
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            return {"available": False}
+
     def ordinary_evidence(self):
         """Read-only link and local activity predicates; no packets or discovery."""
         associated = None
         bluetooth_connected = None
+        scan_cache_count = None
         try:
             raw = self.backend.command(["iw", "dev", self.backend.wifi, "link"], timeout=3)
             first = raw.decode("utf-8", "replace").splitlines()
@@ -111,6 +130,13 @@ class LocalDriver:
                 bluetooth_connected = True
         except (OSError, subprocess.SubprocessError):
             pass
+        try:
+            # NL80211_CMD_GET_SCAN: existing cache only, never a scan trigger.
+            raw = self.backend.command(["iw", "dev", self.backend.wifi, "scan", "dump"], timeout=3)
+            scan_cache_count = sum(bool(re.match(r"^BSS (?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}(?:[ (]|$)", line))
+                                   for line in raw.decode("utf-8", "replace").splitlines())
+        except (OSError, subprocess.SubprocessError):
+            pass
         counters = {}
         for field in ("rx_bytes", "tx_bytes"):
             try:
@@ -120,7 +146,8 @@ class LocalDriver:
                     counters[field] = value
             except (OSError, ValueError):
                 pass
-        return {"associated": associated, "bluetooth_connected": bluetooth_connected, "counters": counters}
+        return {"associated": associated, "bluetooth_connected": bluetooth_connected,
+                "scan_cache_count": scan_cache_count, "counters": counters}
 
     def cleanup(self):
         """Remove only the two originally absent local driver modules, no force."""
@@ -139,8 +166,8 @@ class LocalDriver:
         return self.inventory() == self.baseline and not self.backend.driver_present()
 
 
-def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, owner_seconds=0,
-                         monotonic=time.monotonic, sleep=time.sleep, epoch=time.time, notify=None):
+def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, owner_seconds=0, preflight_done=False,
+                         monotonic=time.monotonic, sleep=time.sleep, epoch=time.time, notify=None, guard=None, timeline_origin=None):
     """One bounded normal registration attempt; no interface activation."""
     kit.need(profile in kit.VERSIONS, "invalid profile")
     kit.need(type(ready_seconds) is int and 1 <= ready_seconds <= 120 and
@@ -156,12 +183,19 @@ def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, 
                                  "association": "skipped", "traffic": "skipped", "coexistence": "skipped"}}
     since = epoch()
     start = monotonic()
+    origin = start if timeline_origin is None else timeline_origin
+    report["observation_times"] = {}
     idle_start = None
     diagnostics = {"available": False}
     last_diagnostics = None
-    driver.preflight()
+    if not preflight_done:
+        driver.preflight()
+    if guard is not None:
+        guard()
     driver.load_once()
     for _ in range(ready_seconds + idle_seconds + 2):
+        if guard is not None:
+            guard()
         sample = driver.snapshot()
         now = monotonic()
         if sample["wired"]["carrier"] is not True or sample["wired"]["admin"] != "up" or sample["networkmanager"]["wired"] not in ("connected", "connected (externally)"):
@@ -195,6 +229,7 @@ def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, 
             report["network_isolation_effective"] = True
             if idle_start is None and report["expected_identity_marker_observed"]:
                 idle_start = now
+                report["observation_times"]["idle_start"] = now - origin
             if idle_start is None:
                 if now - start >= ready_seconds:
                     report["status"] = "identity marker unverified"
@@ -203,6 +238,7 @@ def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, 
                 report["idle_seconds_observed"] = round(max(0, now - idle_start), 3)
             if idle_start is not None and now - idle_start >= idle_seconds:
                 report["phase_evidence"]["idle"] = "pass"
+                report["observation_times"]["idle_end"] = now - origin
                 report["status"] = "down-state observation complete"
                 break
         elif idle_start is not None:
@@ -232,16 +268,21 @@ def observe_registration(driver, profile, ready_seconds=90, idle_seconds=60, *, 
         if notify is not None:
             notify("Passive ordinary-use observation window open (" + str(owner_seconds) + " seconds). The toolkit does not initiate radio activity.")
         observe_owner_use(driver, profile, since, owner_seconds, report,
-                          monotonic=monotonic, sleep=sleep)
+                          monotonic=monotonic, sleep=sleep, guard=guard, origin=origin)
+    report["trace_evidence"] = driver.trace_evidence(since, origin, monotonic())
     return report
 
-def observe_owner_use(driver, profile, since, duration, report, *, monotonic, sleep):
+def observe_owner_use(driver, profile, since, duration, report, *, monotonic, sleep, guard=None, origin=None):
     """Observe independently initiated ordinary activity; never initiate it."""
     start = monotonic()
+    origin = start if origin is None else origin
+    report.setdefault("observation_times", {})
     up_since = None
     evidence_start = None
     report["status"] = "ordinary use not observed"
     for _ in range(duration + 1):
+        if guard is not None:
+            guard()
         sample = driver.snapshot()
         now = monotonic()
         if sample["wired"]["carrier"] is not True or sample["wired"]["admin"] != "up" or sample["networkmanager"]["wired"] not in ("connected", "connected (externally)"):
@@ -266,11 +307,13 @@ def observe_owner_use(driver, profile, since, duration, report, *, monotonic, sl
         if admin == "up":
             if up_since is None:
                 up_since = now
+                report["observation_times"]["up_start"] = now - origin
                 evidence_start = driver.ordinary_evidence()
             if sample["wifi"]["carrier"] is True:
                 report["carrier_observed"] = True
             if now - up_since >= 10:
                 report["phase_evidence"]["interface up"] = "pass"
+                report["observation_times"]["up_end"] = now - origin
                 evidence_end = driver.ordinary_evidence()
                 start_counts = (evidence_start or {}).get("counters", {})
                 end_counts = evidence_end.get("counters", {})
@@ -278,6 +321,8 @@ def observe_owner_use(driver, profile, since, duration, report, *, monotonic, sl
                            all(end_counts[k] > start_counts[k] for k in ("rx_bytes", "tx_bytes")))
                 report["ordinary_evidence"] = {
                     "association_observed": evidence_end["associated"],
+                    "scan_cache_entries": evidence_end.get("scan_cache_count"),
+                    "fresh_scan_proven": False,
                     "bidirectional_counter_increase": bool(changed),
                     "bluetooth_connection_observed": evidence_end["bluetooth_connected"],
                     "simultaneous_wifi_bt_observed": evidence_end["associated"] is True and evidence_end["bluetooth_connected"] is True,
@@ -301,4 +346,5 @@ def observe_owner_use(driver, profile, since, duration, report, *, monotonic, sl
         if now - start >= duration:
             break
         sleep(1.0)
+    report["observation_times"]["owner_end"] = monotonic() - origin
     return report

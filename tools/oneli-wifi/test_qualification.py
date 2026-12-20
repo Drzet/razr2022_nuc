@@ -205,3 +205,37 @@ class PublicProvenanceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ComparisonRegressionTests(unittest.TestCase):
+    def test_incomplete_activation_failure_is_inconclusive(self):
+        events = [{"phase": "preflight", "status": "pass", "elapsed": 0},
+                  {"phase": "interface up", "status": "failure", "elapsed": 1},
+                  {"phase": "cleanup", "status": "pass", "elapsed": 2}]
+        result = q.compare(events, events)
+        self.assertTrue(result["verdict"].startswith("inconclusive"))
+        self.assertEqual(result["activation_evidence"], {"A": "inconclusive", "B": "inconclusive"})
+
+    def test_matching_identity_without_idle_still_inconclusive(self):
+        a = model.scenario("A", "RDDM")["events"]
+        b = [e for e in model.scenario("B", "RDDM")["events"] if e["phase"] != "idle"]
+        result = q.compare(a, b)
+        self.assertTrue(result["verdict"].startswith("inconclusive"))
+        self.assertEqual(result["activation_evidence"]["B"], "inconclusive")
+
+    def test_activation_failure_is_not_automatically_rddm(self):
+        a = model.scenario("A", "RDDM")["events"]
+        b = model.scenario("B", "RDDM")["events"]
+        for e in b:
+            if e["phase"] == "interface up":
+                e["reason"] = "timeout"
+        result = q.compare(a, b)
+        self.assertIn("both failed at activation", result["verdict"])
+        self.assertEqual(result["activation_evidence"]["A"], "activation failure; RDDM reported")
+        self.assertEqual(result["activation_evidence"]["B"], "activation failure; RDDM unverified")
+
+    def test_alternate_early_failure_is_inconclusive(self):
+        result = q.compare(model.scenario("A","RDDM")["events"],
+                           model.scenario("B","SBL stall")["events"])
+        self.assertTrue(result["verdict"].startswith("inconclusive"))
+        self.assertIn("different failure phases", result["verdict"])

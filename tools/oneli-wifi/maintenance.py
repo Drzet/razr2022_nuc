@@ -25,6 +25,7 @@ import time
 
 import kit
 import lifecycle
+import timeline
 import qualification
 import runtime
 
@@ -32,6 +33,7 @@ PARAMETER = Path("/sys/module/firmware_class/parameters/path")
 NM_DIR = Path("/run/NetworkManager/conf.d")
 MODULES = (Path("/sys/module/ath11k"), Path("/sys/module/ath11k_pci"))
 LOCK = Path("/run/oneli-wifi-kit.lock")
+BASELINE_PATHS = ("", "/mnt/fw/image")
 
 
 def encode_parameter(value):
@@ -53,6 +55,44 @@ def decode_parameter(raw):
     return value
 
 
+def validate_original(value):
+    encode_parameter(value)
+    kit.need(value in BASELINE_PATHS, "unexpected firmware path")
+    return value
+
+
+def mirror_baseline(source, destination):
+    """Delegate every non-overridden existing firmware lookup to the RO source.
+
+    Descend only into the real directories already made by kit.stage; untouched
+    directory subtrees are linked as a whole. Never modify the original tree.
+    """
+    kit.need(source.is_dir() and not source.is_symlink(), "baseline firmware tree unavailable")
+    kit.need(destination.is_dir() and not destination.is_symlink(), "invalid staged firmware tree")
+    original_root = source.resolve(strict=True)
+    allowed = {kit.DEST / n for n in kit.NAMES} | {kit.DEST / "nfa765" / n for n in kit.NAMES}
+
+    def merge(src, dst, relative):
+        kit.need(src.resolve(strict=True).is_relative_to(original_root),
+                 "baseline overlay directory resolves outside baseline")
+        for entry in src.iterdir():
+            target = dst / entry.name
+            rel = relative / entry.name
+            if target.exists() or target.is_symlink():
+                if target.is_dir() and not target.is_symlink():
+                    kit.need(entry.is_dir(), "baseline directory conflict")
+                    merge(entry, target, rel)
+                else:
+                    kit.need(rel in allowed and target.is_file() and not target.is_symlink()
+                             and not entry.is_dir(), "unexpected overlay conflict")
+                    # Only the selected validated firmware files replace existing names.
+            else:
+                # Link the original pathname rather than copying contents or
+                # reinterpreting relative symlinks; kernel lookup semantics stay intact.
+                target.symlink_to(entry.absolute())
+    merge(source, destination, Path())
+
+
 class LinuxMaintenance:
     """Fixed local configuration operations, isolated from test interfaces."""
     def __init__(self, wifi, wired, root=Path("/")):
@@ -64,6 +104,7 @@ class LinuxMaintenance:
         self.nm_file = None
         self.nm_bytes = None
         self.nm_inode = None
+        self.baseline_identity = None
         self.created_dir = False
         self.lock_fd = None
 
@@ -74,8 +115,16 @@ class LinuxMaintenance:
         compatible = self.path("/sys/firmware/devicetree/base/compatible").read_bytes()
         kit.need(b"motorola,oneli" in compatible.split(b"\0"), "not the assigned Oneli platform")
 
+    def verify_loader_namespace(self):
+        # Firmware loader resolves paths from init's mount namespace.
+        kit.need(os.readlink(self.path("/proc/self/ns/mnt")) ==
+                 os.readlink(self.path("/proc/1/ns/mnt")), "not in init mount namespace")
+        a, b = self.root.stat(), self.path("/proc/1/root").stat()
+        kit.need((a.st_dev, a.st_ino) == (b.st_dev, b.st_ino), "not in init filesystem root")
+
     def acquire(self):
         self.verify_platform()
+        self.verify_loader_namespace()
         kit.need(os.geteuid() == 0, "apply requires administrative privileges")
         fd = os.open(self.path(LOCK), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
@@ -124,11 +173,39 @@ class LinuxMaintenance:
         finally:
             os.close(fd)
 
-    def prepare_stage(self, inputs, manifest, profile):
+    def baseline_snapshot(self, original):
+        validate_original(original)
+        if not original:
+            return None
+        source = self.path(original)
+        kit.need(source.is_dir() and not source.is_symlink() and
+                 os.statvfs(source).f_flag & os.ST_RDONLY,
+                 "documented baseline firmware tree must be mounted read-only")
+        st = source.stat()
+        return [st.st_dev, st.st_ino]
+
+    def verify_baseline(self, original):
+        kit.need(self.baseline_snapshot(original) == self.baseline_identity, "baseline tree changed")
+
+    def prepare_stage(self, inputs, manifest, profile, original):
+        self.baseline_identity = self.baseline_snapshot(original)
         self.work = Path(tempfile.mkdtemp(prefix="oneli-wifi-kit-", dir=self.path("/run")))
         destination = self.work / "firmware"
+        custom = "/" + str(destination.relative_to(self.root))
+        # Persist exact recovery metadata before any live parameter or NM mutation.
+        state = {"schema": 1, "session": self.work.name, "original_path": original,
+                 "custom_path": custom, "wireless": self.wifi, "wired": self.wired,
+                 "baseline_identity": self.baseline_identity}
+        fd = os.open(self.work / "state.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(state, f, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
         kit.stage(inputs, manifest, profile, destination)
-        return "/" + str(destination.relative_to(self.root))
+        if original:
+            mirror_baseline(self.path(original), destination)
+        self.verify_baseline(original)
+        return custom
 
     def predict(self, manifest, profile, selector, custom):
         return qualification.predict(self.root, platform.release(), custom, selector, profile, manifest)
@@ -213,6 +290,20 @@ class LinuxMaintenance:
         kit.need(stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid() and
                  st.st_mode & 0o077 == 0, "retained directory not private")
         self.work = work
+        record = work / "state.json"
+        rs = record.lstat()
+        kit.need(stat.S_ISREG(rs.st_mode) and rs.st_uid == os.geteuid() and
+                 rs.st_nlink == 1 and rs.st_mode & 0o077 == 0, "retained state not private")
+        state = json.loads(record.read_bytes())
+        custom = "/run/" + session + "/firmware"
+        kit.need(isinstance(state, dict) and set(state) == {"schema", "session", "original_path",
+                 "custom_path", "wireless", "wired", "baseline_identity"} and state["schema"] == 1 and
+                 state["session"] == session and state["custom_path"] == custom and
+                 state["wireless"] == self.wifi and state["wired"] == self.wired,
+                 "retained state mismatch")
+        original = validate_original(state["original_path"])
+        self.baseline_identity = state["baseline_identity"]
+        self.verify_baseline(original)
         nm = work / "nm.conf"
         live = self.path(NM_DIR) / ("99-" + session + ".conf")
         if nm.exists() or nm.is_symlink() or live.exists() or live.is_symlink():
@@ -228,7 +319,7 @@ class LinuxMaintenance:
                 ls = live.lstat()
                 kit.need(stat.S_ISREG(ls.st_mode) and (ls.st_dev, ls.st_ino) == self.nm_inode,
                          "runtime exclusion changed externally")
-        return "/run/" + session + "/firmware"
+        return custom, original
 
     def retained_session(self):
         return self.work.name if self.work is not None else None
@@ -253,6 +344,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
     original = None
     custom = None
     driver_attempted = False
+    timeline_origin = monotonic()
     phase = "lock"
     try:
         backend.acquire()
@@ -261,10 +353,14 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
         kit.need(backend.wired_ok(), "wired state unverified")
         kit.need(not backend.driver_present(), "wireless driver or interface already present")
         original = backend.current_path()
-        kit.need(original == "", "custom firmware path already in use")
+        validate_original(original)
+        # Prerequisite checks are performed before staging or applying any
+        # network/firmware changes; load_once also rechecks the module baseline.
+        if driver is not None:
+            driver.preflight()
         phase = "stage"
         staged = True
-        custom = backend.prepare_stage(inputs, manifest, profile)
+        custom = backend.prepare_stage(inputs, manifest, profile, original)
         encode_parameter(custom)
         kit.need(backend.predict(manifest, profile, selector, custom)["prediction_clear"],
                  "firmware lookup ambiguous")
@@ -272,8 +368,10 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
         nm_attempted = True
         backend.install_exclusion()
         result["network_isolation_declared"] = True
-        kit.need(backend.wired_ok() and not backend.driver_present(), "state changed during preparation")
+        kit.need(backend.wired_ok() and not backend.driver_present() and backend.current_path() == original,
+                 "state changed during preparation")
         phase = "firmware selection"
+        backend.verify_baseline(original)
         path_attempted = True
         backend.set_path(custom)
         kit.need(backend.current_path() == custom, "firmware path readback mismatch")
@@ -282,9 +380,13 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
         result["predicted_selection"] = True
         phase = "observation"
         if driver is not None:
+            timeline_origin = monotonic()
+            def guard():
+                backend.verify_baseline(original)
+                kit.need(backend.current_path() == custom, "external firmware parameter change")
             driver_attempted = True
             result["registration"] = lifecycle.observe_registration(
-                driver, profile, owner_seconds=owner_seconds, monotonic=monotonic, sleep=sleep, notify=notify)
+                driver, profile, preflight_done=True, owner_seconds=owner_seconds, monotonic=monotonic, sleep=sleep, notify=notify, guard=guard, timeline_origin=timeline_origin)
             result["status"] = result["registration"]["status"]
             result["network_isolation_effective"] = result["registration"]["network_isolation_effective"]
         start = monotonic()
@@ -292,6 +394,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
             if backend.driver_present():
                 result["status"] = "external driver load; retained"
                 break
+            backend.verify_baseline(original)
             if backend.current_path() != custom:
                 result["status"] = "external firmware parameter change"
                 break
@@ -331,6 +434,7 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
                 try:
                     if path_attempted:
                         kit.need(not backend.driver_present(), "driver state changed during cleanup")
+                        backend.verify_baseline(original)
                         actual = backend.current_path()
                         if actual == custom:
                             backend.set_path(original)
@@ -365,6 +469,13 @@ def apply_session(backend, inputs, manifest, profile, selector, seconds, *,
                 result["lock_released"] = True
             except (OSError, RuntimeError, KeyboardInterrupt):
                 pass
+    if driver is not None:
+        cleanup_ok = (result.get("driver_restored") is True and result["firmware_restored"] and
+                      result["network_config_restored"] and result["staging_removed"] and
+                      result["lock_released"] and result["wired_after"] is True)
+        result["events"] = timeline.build(profile, result.get("registration"), cleanup_ok,
+                                          max(0.0, monotonic() - timeline_origin),
+                                          result["predicted_selection"])
     return result
 
 
@@ -379,13 +490,14 @@ def recover_session(backend, session):
         locked = True
         kit.need(not backend.driver_present(), "driver present")
         kit.need(backend.wired_ok(), "wired link unverified")
-        custom = backend.attach_retained(session)
+        custom, original = backend.attach_retained(session)
+        backend.verify_baseline(original)
         actual = backend.current_path()
-        kit.need(actual in ("", custom), "custom path changed externally")
+        kit.need(actual in (original, custom), "custom path changed externally")
         kit.need(not backend.driver_present(), "driver state changed")
         if actual == custom:
-            backend.set_path("")
-        kit.need(backend.current_path() == "", "firmware path not restored")
+            backend.set_path(original)
+        kit.need(backend.current_path() == original, "firmware path not restored")
         out["firmware_restored"] = True
         kit.need(not backend.driver_present(), "driver state changed")
         backend.remove_exclusion()
@@ -395,7 +507,7 @@ def recover_session(backend, session):
         out["status"] = "recovered"
     except KeyboardInterrupt:
         out["status"] = "interrupted"
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.SubprocessError):
         pass
     finally:
         if locked:

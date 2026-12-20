@@ -41,6 +41,8 @@ class FakeDriver:
         return self.bound
     def markers(self, since):
         return self.evidence
+    def trace_evidence(self, since, origin, end):
+        return {"available": False}
     def ordinary_evidence(self):
         return {"associated": None, "bluetooth_connected": None, "counters": {}}
     def cleanup(self):
@@ -238,17 +240,20 @@ class PassiveEvidenceTests(unittest.TestCase):
             backend.wifi = "wlan0"
             backend.path.side_effect = lambda p: root / str(p).lstrip("/")
             backend.command.side_effect = [b"Connected to aa:bb:cc:dd:ee:ff (on wlan0)\nSSID: owner-secret",
-                                           b"Device 11:22:33:44:55:66 headset-secret"]
+                                           b"Device 11:22:33:44:55:66 headset-secret",
+                                           b"BSS aa:bb:cc:dd:ee:ff(on wlan0)\nSSID: private-network"]
             d = l.LocalDriver(backend)
             r = d.ordinary_evidence()
             self.assertTrue(r["associated"])
             self.assertTrue(r["bluetooth_connected"])
+            self.assertEqual(r["scan_cache_count"], 1)
             self.assertEqual(r["counters"], {"rx_bytes": 25, "tx_bytes": 30})
             self.assertNotIn("secret", json.dumps(r))
             self.assertNotIn("aa:bb", json.dumps(r))
             self.assertEqual([c.args[0] for c in backend.command.call_args_list],
                              [["iw", "dev", "wlan0", "link"],
-                              ["bluetoothctl", "--timeout", "3", "devices", "Connected"]])
+                              ["bluetoothctl", "--timeout", "3", "devices", "Connected"],
+                              ["iw", "dev", "wlan0", "scan", "dump"]])
     def test_only_passive_normal_activity_reported(self):
         d = FakeDriver()
         active = snap(admin="up")
