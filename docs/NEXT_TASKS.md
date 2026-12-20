@@ -1,6 +1,6 @@
 # Oneli · 20 December 2026 · internal Wi-Fi
 
-Astra coordinates. [Handover](COORDINATOR_HANDOVER.md) · [rules](../AGENTS.md) · [previous queue](https://github.com/Drzet/razr2022_nuc/blob/664d88d898ec345764afa0c416e0c453b75f750d/docs/NEXT_TASKS.md). The owner relays both assignments in parallel. Start from the relayed coordination commit. Use separate branches and deliver one verified commit series per role. Do not wait for the other Sol. Report once at completion or on a concrete external blocker with the completed work preserved.
+Astra coordinates. [Handover](COORDINATOR_HANDOVER.md) · [rules](../AGENTS.md) · [previous queue](https://github.com/Drzet/razr2022_nuc/blob/664d88d898ec345764afa0c416e0c453b75f750d/docs/NEXT_TASKS.md). [Coordinator review](WIFI_REVIEW_2026-12-20.md) supersedes the initial dispatch below. Sol 2 complete. Sol 1 offline evidence accepted, runtime tooling incomplete. Preserve both handoffs. Only the remaining toolkit work is open. No hardware session is scheduled.
 
 ## Common experiment
 
