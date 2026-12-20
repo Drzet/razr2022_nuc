@@ -92,6 +92,7 @@ def predict(root, release, custom, selector, profile, manifest):
     return {"profile": profile, "selector_assumption": selector, "files": files,
             "prediction_clear": not blockers, "blockers": blockers,
             "synthetic_manifest": manifest.get("synthetic", "unknown"),
+            "public_source": manifest.get("public_source", "checkout"),
             "loaded_identity_proven": False,
             "limitations": ["firmware selector is caller-provided, not live device-tree evidence",
                             "actual loader config, built-in/cache/platform fallback and runtime state unverified",

@@ -4,7 +4,8 @@ import zipfile
 
 root = Path(__file__).resolve().parent
 names = ("README.md", "example-A.json", "example-B.json", "kit.py", "package.py", "test_kit.py", "qualification.py", "model.py", "summarize.py",
-         "test_qualification.py", "test_summarize.py")
+         "test_qualification.py", "test_summarize.py", "runtime.py",
+         "test_public_sources.py", "test_runtime.py")
 out = root / "oneli-wifi-kit.zip"
 with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as archive:
     for name in sorted(names):

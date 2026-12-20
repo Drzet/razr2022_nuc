@@ -1,13 +1,13 @@
 # Oneli offline Wi-Fi comparison kit
 
-Scope: offline input preparation, read-only candidate precedence prediction, synthetic transaction/failure fixtures, and structured or passive log evidence summarization. Not a live radio driver, activation runner or system-state restoration tool. No system files, kernel parameters, interfaces or network settings are changed. Run as an ordinary user. Keep firmware inputs, manifests and raw device logs outside Git.
+Scope: offline input preparation, read-only candidate precedence prediction, synthetic transaction/failure fixtures, structured log evidence summarization, and bounded owner-run passive observation of local system state. Not a live firmware selector or activation/restoration controller. No system files, kernel parameters, interfaces or network settings are changed. Run as an ordinary user. Keep firmware inputs, manifests and raw device logs outside Git.
 
 ## Provenance and controlled variables
 
 - A is owner-local Motorola stock amss20.bin/m3.bin from the same extraction, reported HSP.2.0.c10; the manifest verifies bytes against the local inventory, not their authenticity.
-- B is linux-firmware commit e477bd5942f436029cee23a9c4cfec2ea36e38c0, ath11k/WCN6855/hw2.0/nfa765/{amss,m3}.bin, HSP.1.1-04685 IOE. Pinned WHENCE lists the hw2.1 files as links to hw2.0. See https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/e477bd5942f436029cee23a9c4cfec2ea36e38c0/WHENCE and the adjacent nfa765/Notice.txt. Both the public pair and Notice.txt are checked against the pinned Git objects by the provenance command; actual files were unavailable during offline qualification. Do not redistribute firmware.
+- B is linux-firmware commit e477bd5942f436029cee23a9c4cfec2ea36e38c0, ath11k/WCN6855/hw2.0/nfa765/{amss,m3}.bin, HSP.1.1-04685 IOE. Pinned WHENCE lists the hw2.1 files as links to hw2.0. See https://kernel.googlesource.com/pub/scm/linux/kernel/git/firmware/linux-firmware/+/e477bd5942f436029cee23a9c4cfec2ea36e38c0/WHENCE and the adjacent nfa765/Notice.txt. The public pair and Notice.txt can be checked against pinned Git objects, or against the independently verified exact release bytes supplied by the owner. Local-file verification is explicitly distinguished from a pinned repository checkout. Do not redistribute firmware.
 - Both use the exact same owner-local stock bdwlang.elf.oneli.epa and regdb.bin. Claude note m reports testing the v2 ELF. No change to calibration, Bluetooth, driver settings, kernel or startup.
-- Prepare the public checkout on a host with access to linux-firmware, using a fresh directory. Review the pinned Notice.txt locally.
+- For strict checkout mode (default), prepare the public checkout using a fresh directory. Review Notice.txt locally.
 
 ```sh
 git clone https://gitlab.com/kernel-firmware/linux-firmware.git inputs/public
@@ -20,7 +20,16 @@ The upstream repository is identified in the official [kernel mirror README](htt
 python3 kit.py provenance inputs > provenance.json
 ```
 
-Place private files in inputs/stock: amss20.bin, m3.bin, bdwlang.elf.oneli.epa, regdb.bin. No symlink inputs. Create and retain manifest locally; the public pair is verified against Git object bytes before SHA-256 is recorded. Keep the same manifest for both profiles.
+Alternatively, place exactly the reviewed replacement amss.bin, m3.bin and Notice.txt in inputs/public/ (no repository, no nested ath11k path). The local verifier checks each file size and complete SHA-256 against the independently verified original 04685 IOE release. It never falls back to another source. Read the [provenance record](https://github.com/Drzet/razr2022_nuc/blob/d1538a0f08702dcd5617b512a27ea802f9cdb296/docs/handoffs/wifi-kit.md).
+
+```sh
+python3 kit.py provenance inputs --public-source local-files > provenance.json
+python3 kit.py manifest inputs --public-source local-files > manifest.json
+```
+
+Schema 2 records public_source as checkout or local-files. Legacy schema 1 is checkout-only. Manifest validation repeats the correct verifier, including Notice.txt; a wrong or mixed file never qualifies even if supplied as a new manifest. The local-file mode has an upstream introduction byte match, not independent retrieval of the pinned Git tree.
+
+Place private files in inputs/stock: amss20.bin, m3.bin, bdwlang.elf.oneli.epa, regdb.bin. No symlink inputs. Create and retain the manifest locally. Keep the same manifest for both profiles; do not regenerate it if the inputs change without requalifying them. In checkout mode create it with the default command below; for local-files use the explicit source command above.
 
 ```sh
 python3 kit.py manifest inputs > manifest.json
@@ -62,6 +71,16 @@ python3 qualification.py compare example-A.json example-B.json
 ```
 
 A comparison remains inconclusive if restoration or preflight is unverified. Example inputs deliberately have unknown cleanup.
+
+## Owner-run passive readiness observation
+
+runtime.py validates the non-synthetic manifest, inspects current firmware lookup candidates without changing them, reads local interface flags/carrier and NetworkManager status, and samples only when the wireless interface is already down and unmanaged and the wired link is present. It stops on ambiguous prediction, unknown/changed state, interruption, or its bounded observation duration. The only subprocesses query device status and existing kernel journal records. The network manager, kernel path, modules and interfaces are never changed, and actual live identity and hardware restoration remain unverified. Wire carrier and NetworkManager state are indicators, not a proof of traffic. An operator must independently establish the approved system state using normal controls; the observer never initiates radio activity.
+
+```sh
+python3 runtime.py inputs manifest.json A --selector base --wireless WIRELESS_IFACE --wired WIRED_IFACE --seconds 60
+```
+
+Use the independently established selector and actual interface names, not guessed names. The default duration is 60 seconds, maximum 120. The JSON includes bounded samples and marker counts only. No raw logs or interface names are emitted. Resource cleanup of the observer is not network/driver restoration. The observer is tested using mock command responses and temporary synthetic sysfs and firmware paths, not a handset. A profile prediction, observed state, or diagnostic marker cannot prove which pair was consumed. Do not treat this passive observation as complete readiness for an autonomous activation run.
 
 ## Comparison evidence
 

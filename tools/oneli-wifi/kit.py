@@ -16,6 +16,15 @@ REV = "e477bd5942f436029cee23a9c4cfec2ea36e38c0"
 DEST = Path("ath11k/WCN6855/hw2.1")
 PUB = Path("ath11k/WCN6855/hw2.0/nfa765")
 NAMES = ("amss.bin", "m3.bin", "board.bin", "regdb.bin")
+PUBLIC_SOURCES = ("checkout", "local-files")
+# Full blob IDs were independently checked against upstream introduction
+# 71b945d2190cbaf6bebe8c1a8b0b41a71d65ec31; see the canonical handoff.
+# Local-file provenance is not a claim that a Git checkout at REV was inspected.
+LOCAL_PUBLIC = {
+    "amss.bin": (5005312, "cac34489268cbb4735c445160c98583e5d741fd00c440331b9e0663bc2eafec4"),
+    "m3.bin": (266684, "9be43a8d9dc9454a629d65368df7ccd532d8768a0ac1fd935f57bcd37cbefecd"),
+    "Notice.txt": (152394, "770720d03de70ff503c6d9bb6f6932fc7833d078647fe8352c6d5d49d44bbc5f"),
+}
 PHASES = ("preflight", "PCIe", "MHI", "QMI", "firmware ready", "idle", "interface up",
           "scan", "association", "traffic", "coexistence", "cleanup")
 VERSIONS = {"A": "WLAN.HSP.2.0.c10-00412-QCAHSPSWPL_V1_V2_SILICONZ-1.78809.5",
@@ -45,10 +54,12 @@ def safe(root, rel):
     need(candidate.resolve().is_relative_to(root), "escaped input root")
     return candidate
 
-def expected_paths(profile):
+def expected_paths(profile, public_source="checkout"):
+    need(public_source in PUBLIC_SOURCES, "invalid public source")
+    public_dir = Path("public") / PUB if public_source == "checkout" else Path("public")
     common = {"board.bin": "stock/bdwlang.elf.oneli.epa", "regdb.bin": "stock/regdb.bin"}
     pair = ({"amss.bin": "stock/amss20.bin", "m3.bin": "stock/m3.bin"} if profile == "A"
-            else {n: "public/" + str(PUB / n) for n in NAMES[:2]})
+            else {n: str(public_dir / n) for n in NAMES[:2]})
     return pair | common
 
 def git_bytes(root, args):
@@ -64,32 +75,55 @@ def verify_public(root):
         actual = safe(repo, str(path))
         expected = git_bytes(repo, ["show", REV + ":" + str(path)])
         need(hashlib.sha256(expected).hexdigest() == sha(actual), "public file differs from pinned Git blob")
-    return {"revision": REV, "files": {name: sha(safe(repo, str(PUB / name)))
+    return {"revision": REV, "source": "checkout", "files": {name: sha(safe(repo, str(PUB / name)))
                                       for name in (*NAMES[:2], "Notice.txt")},
             "licence_review_required": True}
 
-def make_manifest(root, synthetic=False):
+def verify_local_public(root):
+    files = {}
+    for name, (expected_size, expected_hash) in LOCAL_PUBLIC.items():
+        p = safe(root, str(Path("public") / name))
+        need(p.stat().st_size == expected_size and sha(p) == expected_hash,
+             "local public input differs from verified release: " + name)
+        files[name] = expected_hash
+    return {"revision": REV, "source": "local-files", "files": files,
+            "licence_review_required": True,
+            "upstream_introduction": "71b945d2190cbaf6bebe8c1a8b0b41a71d65ec31",
+            "checkout_verified": False}
+
+def verify_public_source(root, source):
+    need(source in PUBLIC_SOURCES, "invalid public source")
+    return verify_public(root) if source == "checkout" else verify_local_public(root)
+
+def make_manifest(root, synthetic=False, public_source="checkout"):
+    need(public_source in PUBLIC_SOURCES, "invalid public source")
     if not synthetic:
-        verify_public(root)
-    out = {"schema": 1, "synthetic": synthetic, "public_revision": REV, "profiles": {}}
+        verify_public_source(root, public_source)
+    out = {"schema": 2, "synthetic": synthetic, "public_revision": REV,
+           "public_source": public_source, "profiles": {}}
     for profile in VERSIONS:
         out["profiles"][profile] = {}
-        for name, rel in expected_paths(profile).items():
+        for name, rel in expected_paths(profile, public_source).items():
             p = safe(root, rel)
             out["profiles"][profile][name] = {"path": rel, "sha256": sha(p), "size": p.stat().st_size}
     return out
 
 def validate(root, manifest, allow_synthetic=False):
-    need(isinstance(manifest, dict) and set(manifest) == {"schema", "synthetic", "public_revision", "profiles"}, "manifest schema")
-    need(manifest["schema"] == 1 and type(manifest["synthetic"]) is bool and manifest["public_revision"] == REV, "manifest identity")
+    need(isinstance(manifest, dict), "manifest schema")
+    legacy = {"schema", "synthetic", "public_revision", "profiles"}
+    schema = manifest.get("schema")
+    need(type(schema) is int and ((schema == 1 and set(manifest) == legacy) or
+         (schema == 2 and set(manifest) == legacy | {"public_source"})), "manifest schema")
+    source = manifest.get("public_source", "checkout")
+    need(source in PUBLIC_SOURCES and type(manifest["synthetic"]) is bool and manifest["public_revision"] == REV, "manifest identity")
     need(not manifest["synthetic"] or allow_synthetic, "synthetic fixture requires explicit permission")
     need(set(manifest["profiles"]) == set(VERSIONS), "incomplete profiles")
     if not manifest["synthetic"]:
-        verify_public(root)
+        verify_public_source(root, source)
     for profile in VERSIONS:
         entries = manifest["profiles"][profile]
         need(set(entries) == set(NAMES), "incomplete or extra input")
-        for name, rel in expected_paths(profile).items():
+        for name, rel in expected_paths(profile, source).items():
             e = entries[name]
             need(set(e) == {"path", "sha256", "size"} and e["path"] == rel, "mixed or unexpected source mapping")
             need(type(e["size"]) is int and e["size"] > 0 and isinstance(e["sha256"], str) and HEX.fullmatch(e["sha256"]), "invalid hash/size")
@@ -150,7 +184,7 @@ def stage(root, manifest, profile, destination):
     finally:
         if tmp.exists():
             shutil.rmtree(tmp)
-    return {"staged": True, "profile": profile, "loaded_identity_proven": False}
+    return {"staged": True, "profile": profile, "public_source": manifest.get("public_source", "checkout"), "loaded_identity_proven": False}
 
 def evaluate(profile, events):
     """Evidence events are manually transcribed, allow-listed, and contain no raw logs."""
@@ -203,12 +237,15 @@ def main():
         q = sub.add_parser(cmd)
         q.add_argument("root", type=Path)
         q.add_argument("--synthetic", action="store_true")
+        if cmd == "manifest":
+            q.add_argument("--public-source", choices=PUBLIC_SOURCES, default="checkout")
         if cmd == "prepare":
             q.add_argument("manifest", type=Path)
             q.add_argument("profile", choices=VERSIONS)
             q.add_argument("--stage", type=Path, help="explicitly create a fresh local staging directory")
     q = sub.add_parser("provenance", help="verify pinned public pair and Notice.txt, report hashes")
     q.add_argument("root", type=Path)
+    q.add_argument("--public-source", choices=PUBLIC_SOURCES, default="checkout")
     q = sub.add_parser("audit")
     q.add_argument("root", type=Path)
     q.add_argument("release")
@@ -223,13 +260,13 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     try:
         if a.cmd == "manifest":
-            out = make_manifest(a.root, a.synthetic)
+            out = make_manifest(a.root, a.synthetic, a.public_source)
         elif a.cmd == "prepare":
             m = validate(a.root, json.loads(a.manifest.read_text()), a.synthetic)
             out = stage(a.root, m, a.profile, a.stage) if a.stage else {
-                "profile": a.profile, "validated": True, "dry_run": True, "loaded_identity_proven": False}
+                "profile": a.profile, "validated": True, "dry_run": True, "public_source": m.get("public_source", "checkout"), "loaded_identity_proven": False}
         elif a.cmd == "provenance":
-            out = verify_public(a.root)
+            out = verify_public_source(a.root, a.public_source)
         elif a.cmd == "audit":
             out = audit(a.root, a.release, a.custom_path)
         else:
