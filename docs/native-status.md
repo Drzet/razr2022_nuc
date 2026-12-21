@@ -95,6 +95,11 @@ UFS write load (3×1 GiB direct survives); PTN3222 repeater config (host-mode re
 - Hung display stack: `echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger`. No picture but KWin dead: `systemctl restart sddm`.
 - Stock Android: stock boot.img to boot_a + `fastboot -w`; partition tables `fastboot flash partition gpt.bin` from the stock package (Lynx Windows `C:\ProgramData\RSA\Download`).
 
+## Lab setup (cat5 native build, since 21 Dec)
+- Astra's branch (053610c) makes build-lynx.sh architecture-aware via `build-host.sh`: on arm64, native gcc, SYS=/usr/lib/aarch64-linux-gnu, JOBS=2 by default; on amd64, cross as before. The build command is unchanged.
+- Inputs needed in ~/oneli on cat5: `dp-art2/` (kernel.config from razr2022_nuc Actions artifact 17211909316: `gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip`), `gpufw/gmu_gen70000.bin` (linux-firmware qcom/), `btfw/{hpbtfw21.tlv,hpnv21g.bin,hpnv21.bin}` (linux-firmware qca/).
+- 21 Dec, 21:35: Lynx would not wake remotely. Its private backups (~/oneli/backup, the stock package, older images) are on Lynx only; keep a second copy once it's back.
+
 ## Lab setup (Lynx, WSL)
 - Phone on USB: Windows `usbipd attach --wsl --busid 1-1 --auto-attach`; WSL `sudo ip link set enx020e11000002 up; sudo ip addr replace 172.16.42.2/24 dev enx020e11000002`.
 - Build: `cd ~/oneli/razr2022_nuc && git pull -q && bash tools/native-shell/build-combined.sh 2>&1 | grep -E "init:|build id|config \(|CHECK|TOO LARGE|DONE"`; flash `sudo fastboot flash boot_a ~/oneli/shell/oneli-shell-<hash>.img && sudo fastboot --set-active=a && sudo fastboot reboot`; then `bash tools/native-shell/push-modules` (or `push-modules root@172.16.42.1`). Options: `RELEASE=1`, `TRIM=0`, `EXTRA_PATCHES=`, `EXTRA_CONFIG=`.
