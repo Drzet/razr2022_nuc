@@ -1,0 +1,479 @@
+Subject: [PATCH] media: iris: add optional Oneli Iris2 decoder and board resources
+
+Adapt royka1/linux-diting changes to Drzet/linux 6ae444199945.
+Sources (same file licences, see the individual source commits):
+080cdf3aa2826f1d8ea7745391af10e56e01461d media: iris: Add SM8450 platform data
+83d573c34d0e4f43d1185953574594343d4a08b3 media: iris: Fix decoding with the Gen2 firmware of SM8450
+aeeebfd184ce38fdd56e008886f3ad4e63245777 arm64: dts: qcom: sm8450: Add the IRIS video codec; enable it on Diting
+381c42ccb0cf4bb65b4940a2a5525a1a3cb3fd5d arm64: dts: qcom: sm8450: iris: Raise MXC to the corner the core needs
+e840b8d6c073ffd2d703cf6586dc8d97972cf421 media: iris: Do not register the encoder on SM8450 for now
+7cf6b6afebbea37944900cd61701f1452d23cd9c media: iris: SM8450: take the Iris2 power-down sequence and the vendor limits
+097f58a06c8bbf2ade4ddca421719e5abd673a5e media: iris: SM8450: admit the sessions the firmware serves
+
+Keep the sm8250 descriptor intact. Use the Gen2 field on this tree,
+a single decode session and the existing oneli carveout and firmware
+search path. Use NONE/NULL/0 for RESUME as on Drzet/linux daf47c502fe9.
+No encoder registration, secure encoder context or default build change.
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 68e4025..08be2be 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -103,6 +103,79 @@
+ 	};
+ };
+ 
++&soc {
++	video-codec@aa00000 {
++		compatible = "qcom,sm8450-iris";
++
++		reg = <0 0x0aa00000 0 0xf0000>;
++		interrupts = <GIC_SPI 174 IRQ_TYPE_LEVEL_HIGH>;
++
++		power-domains = <&videocc VIDEO_CC_MVS0C_GDSC>,
++				<&videocc VIDEO_CC_MVS0_GDSC>,
++				<&rpmhpd RPMHPD_MXC>,
++				<&rpmhpd RPMHPD_MMCX>;
++		power-domain-names = "venus",
++				     "vcodec0",
++				     "mxc",
++				     "mmcx";
++		operating-points-v2 = <&iris_opp_table>;
++
++		clocks = <&gcc GCC_VIDEO_AXI0_CLK>,
++			 <&videocc VIDEO_CC_MVS0C_CLK>,
++			 <&videocc VIDEO_CC_MVS0_CLK>;
++		clock-names = "iface",
++			      "core",
++			      "vcodec0_core";
++
++		interconnects = <&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ACTIVE_ONLY
++				 &config_noc SLAVE_VENUS_CFG QCOM_ICC_TAG_ACTIVE_ONLY>,
++				<&mmss_noc MASTER_VIDEO QCOM_ICC_TAG_ALWAYS
++				 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++		interconnect-names = "cpu-cfg",
++				     "video-mem";
++
++		memory-region = <&video_mem>;
++
++		resets = <&gcc GCC_VIDEO_AXI0_CLK_ARES>;
++		reset-names = "bus";
++
++		iommus = <&apps_smmu 0x2180 0x400>,
++			 <&apps_smmu 0x2187 0x400>;
++		dma-coherent;
++
++		firmware-name = "vpu20_4v.mbn";
++		status = "okay";
++
++		iris_opp_table: opp-table {
++			compatible = "operating-points-v2";
++
++			opp-240000000 {
++				opp-hz = /bits/ 64 <240000000>;
++				required-opps = <&rpmhpd_opp_svs>,
++						<&rpmhpd_opp_low_svs>;
++			};
++
++			opp-338000000 {
++				opp-hz = /bits/ 64 <338000000>;
++				required-opps = <&rpmhpd_opp_svs>,
++						<&rpmhpd_opp_svs>;
++			};
++
++			opp-366000000 {
++				opp-hz = /bits/ 64 <366000000>;
++				required-opps = <&rpmhpd_opp_svs_l1>,
++						<&rpmhpd_opp_svs_l1>;
++			};
++
++			opp-444000000 {
++				opp-hz = /bits/ 64 <444000000>;
++				required-opps = <&rpmhpd_opp_nom>,
++						<&rpmhpd_opp_nom>;
++			};
++		};
++	};
++};
++
+ /*
+  * [INFERRED] Motorola RPMh radio rails, now enabled for a controlled
+  * development integration; source envelopes, not measured voltages.
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
+index 3b8fbef..963976d 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
+@@ -1897,70 +1897,85 @@ static const u32 sm8550_enc_op_int_buf_tbl[] = {
+ 	BUF_SCRATCH_2,
+ };
+ 
+-const struct iris_firmware_data iris_hfi_gen2_data = {
+-	.init_hfi_ops = iris_hfi_gen2_sys_ops_init,
+-
+-	.core_arch = VIDEO_ARCH_LX,
+-
+-	.inst_fw_caps_dec = inst_fw_cap_sm8550_dec,
+-	.inst_fw_caps_dec_size = ARRAY_SIZE(inst_fw_cap_sm8550_dec),
+-	.inst_fw_caps_enc = inst_fw_cap_sm8550_enc,
+-	.inst_fw_caps_enc_size = ARRAY_SIZE(inst_fw_cap_sm8550_enc),
+-
+-	.dec_input_config_params_default =
+-		sm8550_vdec_input_config_params_default,
+-	.dec_input_config_params_default_size =
+-		ARRAY_SIZE(sm8550_vdec_input_config_params_default),
+-	.dec_input_config_params_hevc =
+-		sm8550_vdec_input_config_param_hevc,
+-	.dec_input_config_params_hevc_size =
+-		ARRAY_SIZE(sm8550_vdec_input_config_param_hevc),
+-	.dec_input_config_params_vp9 =
+-		sm8550_vdec_input_config_param_vp9,
+-	.dec_input_config_params_vp9_size =
+-		ARRAY_SIZE(sm8550_vdec_input_config_param_vp9),
+-	.dec_input_config_params_av1 =
+-		sm8550_vdec_input_config_param_av1,
+-	.dec_input_config_params_av1_size =
+-		ARRAY_SIZE(sm8550_vdec_input_config_param_av1),
+-	.dec_output_config_params =
+-		sm8550_vdec_output_config_params,
+-	.dec_output_config_params_size =
+-		ARRAY_SIZE(sm8550_vdec_output_config_params),
+-
+-	.enc_input_config_params =
+-		sm8550_venc_input_config_params,
+-	.enc_input_config_params_size =
+-		ARRAY_SIZE(sm8550_venc_input_config_params),
+-	.enc_output_config_params =
+-		sm8550_venc_output_config_params,
+-	.enc_output_config_params_size =
+-		ARRAY_SIZE(sm8550_venc_output_config_params),
++static const u32 sm8450_dec_ip_int_buf_tbl[] = {
++	BUF_BIN,
++	BUF_COMV,
++	BUF_NON_COMV,
++	BUF_LINE,
++};
+ 
+-	.dec_input_prop = sm8550_vdec_subscribe_input_properties,
+-	.dec_input_prop_size = ARRAY_SIZE(sm8550_vdec_subscribe_input_properties),
+-	.dec_output_prop_avc = sm8550_vdec_subscribe_output_properties_avc,
+-	.dec_output_prop_avc_size =
+-		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_avc),
+-	.dec_output_prop_hevc = sm8550_vdec_subscribe_output_properties_hevc,
+-	.dec_output_prop_hevc_size =
+-		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_hevc),
+-	.dec_output_prop_vp9 = sm8550_vdec_subscribe_output_properties_vp9,
+-	.dec_output_prop_vp9_size =
+-		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_vp9),
+-	.dec_output_prop_av1 = sm8550_vdec_subscribe_output_properties_av1,
+-	.dec_output_prop_av1_size =
+-		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_av1),
++#define IRIS_HFI_GEN2_COMMON_DATA \
++	.init_hfi_ops = iris_hfi_gen2_sys_ops_init, \
++	.core_arch = VIDEO_ARCH_LX, \
++	.inst_fw_caps_dec = inst_fw_cap_sm8550_dec, \
++	.inst_fw_caps_dec_size = ARRAY_SIZE(inst_fw_cap_sm8550_dec), \
++	.inst_fw_caps_enc = inst_fw_cap_sm8550_enc, \
++	.inst_fw_caps_enc_size = ARRAY_SIZE(inst_fw_cap_sm8550_enc), \
++	.dec_input_config_params_default = \
++		sm8550_vdec_input_config_params_default, \
++	.dec_input_config_params_default_size = \
++		ARRAY_SIZE(sm8550_vdec_input_config_params_default), \
++	.dec_input_config_params_hevc = \
++		sm8550_vdec_input_config_param_hevc, \
++	.dec_input_config_params_hevc_size = \
++		ARRAY_SIZE(sm8550_vdec_input_config_param_hevc), \
++	.dec_input_config_params_vp9 = \
++		sm8550_vdec_input_config_param_vp9, \
++	.dec_input_config_params_vp9_size = \
++		ARRAY_SIZE(sm8550_vdec_input_config_param_vp9), \
++	.dec_input_config_params_av1 = \
++		sm8550_vdec_input_config_param_av1, \
++	.dec_input_config_params_av1_size = \
++		ARRAY_SIZE(sm8550_vdec_input_config_param_av1), \
++	.dec_output_config_params = \
++		sm8550_vdec_output_config_params, \
++	.dec_output_config_params_size = \
++		ARRAY_SIZE(sm8550_vdec_output_config_params), \
++	.enc_input_config_params = \
++		sm8550_venc_input_config_params, \
++	.enc_input_config_params_size = \
++		ARRAY_SIZE(sm8550_venc_input_config_params), \
++	.enc_output_config_params = \
++		sm8550_venc_output_config_params, \
++	.enc_output_config_params_size = \
++		ARRAY_SIZE(sm8550_venc_output_config_params), \
++	.dec_input_prop = sm8550_vdec_subscribe_input_properties, \
++	.dec_input_prop_size = ARRAY_SIZE(sm8550_vdec_subscribe_input_properties), \
++	.dec_output_prop_avc = sm8550_vdec_subscribe_output_properties_avc, \
++	.dec_output_prop_avc_size = \
++		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_avc), \
++	.dec_output_prop_hevc = sm8550_vdec_subscribe_output_properties_hevc, \
++	.dec_output_prop_hevc_size = \
++		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_hevc), \
++	.dec_output_prop_vp9 = sm8550_vdec_subscribe_output_properties_vp9, \
++	.dec_output_prop_vp9_size = \
++		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_vp9), \
++	.dec_output_prop_av1 = sm8550_vdec_subscribe_output_properties_av1, \
++	.dec_output_prop_av1_size = \
++		ARRAY_SIZE(sm8550_vdec_subscribe_output_properties_av1), \
++	.dec_op_int_buf_tbl = sm8550_dec_op_int_buf_tbl, \
++	.dec_op_int_buf_tbl_size = ARRAY_SIZE(sm8550_dec_op_int_buf_tbl), \
++	.enc_ip_int_buf_tbl = sm8550_enc_ip_int_buf_tbl, \
++	.enc_ip_int_buf_tbl_size = ARRAY_SIZE(sm8550_enc_ip_int_buf_tbl), \
++	.enc_op_int_buf_tbl = sm8550_enc_op_int_buf_tbl, \
++	.enc_op_int_buf_tbl_size = ARRAY_SIZE(sm8550_enc_op_int_buf_tbl)
+ 
++const struct iris_firmware_data iris_hfi_gen2_data = {
++	IRIS_HFI_GEN2_COMMON_DATA,
+ 	.dec_ip_int_buf_tbl = sm8550_dec_ip_int_buf_tbl,
+ 	.dec_ip_int_buf_tbl_size = ARRAY_SIZE(sm8550_dec_ip_int_buf_tbl),
+-	.dec_op_int_buf_tbl = sm8550_dec_op_int_buf_tbl,
+-	.dec_op_int_buf_tbl_size = ARRAY_SIZE(sm8550_dec_op_int_buf_tbl),
++};
+ 
+-	.enc_ip_int_buf_tbl = sm8550_enc_ip_int_buf_tbl,
+-	.enc_ip_int_buf_tbl_size = ARRAY_SIZE(sm8550_enc_ip_int_buf_tbl),
+-	.enc_op_int_buf_tbl = sm8550_enc_op_int_buf_tbl,
+-	.enc_op_int_buf_tbl_size = ARRAY_SIZE(sm8550_enc_op_int_buf_tbl),
++/*
++ * Gen2 firmware of the VPU 2.0 core (SM8450, SM8475): no partial data
++ * buffer, and HFI_CMD_RESUME is sent without a payload, as the vendor
++ * driver does. With a payload the firmware does not resume decoding.
++ */
++const struct iris_firmware_data iris_hfi_gen2_vpu2_data = {
++	IRIS_HFI_GEN2_COMMON_DATA,
++	.dec_ip_int_buf_tbl = sm8450_dec_ip_int_buf_tbl,
++	.dec_ip_int_buf_tbl_size = ARRAY_SIZE(sm8450_dec_ip_int_buf_tbl),
++	.resume_without_payload = true,
+ };
+ 
+ const struct iris_firmware_data iris_hfi_milos_data = {
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
+index 388a36f..59f6c39 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
+@@ -1178,6 +1178,7 @@ static int iris_hfi_gen2_session_pause(struct iris_inst *inst, u32 plane)
+ static int iris_hfi_gen2_session_resume_drc(struct iris_inst *inst, u32 plane)
+ {
+ 	struct iris_inst_hfi_gen2 *inst_hfi_gen2 = to_iris_inst_hfi_gen2(inst);
++	bool no_payload = inst->core->iris_firmware_data->resume_without_payload;
+ 	u32 payload = HFI_CMD_SETTINGS_CHANGE;
+ 
+ 	iris_hfi_gen2_packet_session_command(inst,
+@@ -1186,9 +1187,9 @@ static int iris_hfi_gen2_session_resume_drc(struct iris_inst *inst, u32 plane)
+ 					     HFI_HOST_FLAGS_INTR_REQUIRED),
+ 					     iris_hfi_gen2_get_port(inst, plane),
+ 					     inst->session_id,
+-					     HFI_PAYLOAD_U32,
+-					     &payload,
+-					     sizeof(u32));
++					     no_payload ? HFI_PAYLOAD_NONE : HFI_PAYLOAD_U32,
++					     no_payload ? NULL : &payload,
++					     no_payload ? 0 : sizeof(u32));
+ 
+ 	return iris_hfi_queue_cmd_write(inst->core, inst_hfi_gen2->packet,
+ 					inst_hfi_gen2->packet->size);
+@@ -1197,6 +1198,7 @@ static int iris_hfi_gen2_session_resume_drc(struct iris_inst *inst, u32 plane)
+ static int iris_hfi_gen2_session_resume_drain(struct iris_inst *inst, u32 plane)
+ {
+ 	struct iris_inst_hfi_gen2 *inst_hfi_gen2 = to_iris_inst_hfi_gen2(inst);
++	bool no_payload = inst->core->iris_firmware_data->resume_without_payload;
+ 	u32 payload = HFI_CMD_DRAIN;
+ 
+ 	iris_hfi_gen2_packet_session_command(inst,
+@@ -1205,9 +1207,9 @@ static int iris_hfi_gen2_session_resume_drain(struct iris_inst *inst, u32 plane)
+ 					     HFI_HOST_FLAGS_INTR_REQUIRED),
+ 					     iris_hfi_gen2_get_port(inst, plane),
+ 					     inst->session_id,
+-					     HFI_PAYLOAD_U32,
+-					     &payload,
+-					     sizeof(u32));
++					     no_payload ? HFI_PAYLOAD_NONE : HFI_PAYLOAD_U32,
++					     no_payload ? NULL : &payload,
++					     no_payload ? 0 : sizeof(u32));
+ 
+ 	return iris_hfi_queue_cmd_write(inst->core, inst_hfi_gen2->packet,
+ 					inst_hfi_gen2->packet->size);
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
+index ec11415..419fadf 100644
+--- a/drivers/media/platform/qcom/iris/iris_platform_common.h
++++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
+@@ -52,12 +52,14 @@ enum pipe_type {
+ 
+ extern const struct iris_firmware_data iris_hfi_gen1_data;
+ extern const struct iris_firmware_data iris_hfi_gen2_data;
++extern const struct iris_firmware_data iris_hfi_gen2_vpu2_data;
+ extern const struct iris_firmware_data iris_hfi_milos_data;
+ 
+ extern const struct iris_platform_data milos_data;
+ extern const struct iris_platform_data qcs8300_data;
+ extern const struct iris_platform_data sc7280_data;
+ extern const struct iris_platform_data sm8250_data;
++extern const struct iris_platform_data sm8450_data;
+ extern const struct iris_platform_data sm8550_data;
+ extern const struct iris_platform_data sm8650_data;
+ extern const struct iris_platform_data sm8750_data;
+@@ -283,6 +285,9 @@ struct iris_firmware_data {
+ 	unsigned int enc_ip_int_buf_tbl_size;
+ 	const u32 *enc_op_int_buf_tbl;
+ 	unsigned int enc_op_int_buf_tbl_size;
++
++	/* HFI_CMD_RESUME without payload (Gen2 firmware of VPU 2.0 SoCs) */
++	bool resume_without_payload;
+ };
+ 
+ struct iris_firmware_desc {
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_vpu2.c b/drivers/media/platform/qcom/iris/iris_platform_vpu2.c
+index bbdbf21..486b42a 100644
+--- a/drivers/media/platform/qcom/iris/iris_platform_vpu2.c
++++ b/drivers/media/platform/qcom/iris/iris_platform_vpu2.c
+@@ -41,6 +41,12 @@ static const struct iris_firmware_desc iris_vpu20_p4_gen1_desc = {
+ 	.fwname = "qcom/vpu/vpu20_p4.mbn",
+ };
+ 
++static const struct iris_firmware_desc iris_vpu20_p4_gen2_desc = {
++	.firmware_data = &iris_hfi_gen2_vpu2_data,
++	.get_vpu_buffer_size = iris_vpu_buf_size,
++	.fwname = "qcom/vpu/vpu20_p4_gen2.mbn",
++};
++
+ static const u32 iris_fmts_vpu2_dec[] = {
+ 	[IRIS_FMT_H264] = V4L2_PIX_FMT_H264,
+ 	[IRIS_FMT_HEVC] = V4L2_PIX_FMT_HEVC,
+@@ -66,6 +72,10 @@ static const struct icc_info iris_icc_info_vpu2[] = {
+ 
+ static const char * const iris_clk_reset_table_vpu2[] = { "bus", "core" };
+ 
++static const char * const sm8450_clk_reset_table[] = { "bus" };
++
++static const char * const sm8450_opp_pd_table[] = { "mxc", "mmcx" };
++
+ static const char * const iris_pmdomain_table_vpu2[] = { "venus", "vcodec0" };
+ 
+ static const struct tz_cp_config tz_cp_config_vpu2[] = {
+@@ -163,3 +173,55 @@ const struct iris_platform_data sm8250_data = {
+ 	.max_core_mbpf = NUM_MBS_8K,
+ 	.max_core_mbps = ((7680 * 4320) / 256) * 60,
+ };
++
++/*
++ * Frame limits and cycle costs from the Waipio video driver that ships
++ * with SM8450 (msm_vidc_waipio.c).
++ */
++static struct platform_inst_caps platform_inst_cap_sm8450 = {
++	.min_frame_width = 96,
++	.max_frame_width = 8192,
++	.min_frame_height = 96,
++	.max_frame_height = 8192,
++	.max_mbpf = ((8192 * 4320) / 256) * 2,
++	.mb_cycles_vsp = 25,
++	.mb_cycles_vpp = 200,
++	.mb_cycles_fw = 326389,
++	.mb_cycles_fw_vpp = 44156,
++	.max_frame_rate = MAXIMUM_FPS,
++	.max_operating_rate = MAXIMUM_FPS,
++};
++
++/*
++ * SM8450 and SM8475 have the IRIS2 (VPU 2.0) core of SM8250, but their
++ * firmware speaks the Gen2 HFI.
++ */
++const struct iris_platform_data sm8450_data = {
++	.firmware_desc_gen2 = &iris_vpu20_p4_gen2_desc,
++	.vpu_ops = &sm8450_vpu_ops,
++	.icc_tbl = iris_icc_info_vpu2,
++	.icc_tbl_size = ARRAY_SIZE(iris_icc_info_vpu2),
++	.clk_rst_tbl = sm8450_clk_reset_table,
++	.clk_rst_tbl_size = ARRAY_SIZE(sm8450_clk_reset_table),
++	.bw_tbl_dec = sm8250_bw_table_dec,
++	.bw_tbl_dec_size = ARRAY_SIZE(sm8250_bw_table_dec),
++	.pmdomain_tbl = iris_pmdomain_table_vpu2,
++	.pmdomain_tbl_size = ARRAY_SIZE(iris_pmdomain_table_vpu2),
++	.opp_pd_tbl = sm8450_opp_pd_table,
++	.opp_pd_tbl_size = ARRAY_SIZE(sm8450_opp_pd_table),
++	.clk_tbl = sm8250_clk_table,
++	.clk_tbl_size = ARRAY_SIZE(sm8250_clk_table),
++	.opp_clk_tbl = sm8250_opp_clk_table,
++	/* Upper bound of DMA address range */
++	.dma_mask = 0xe0000000 - 1,
++	.inst_iris_fmts = iris_fmts_vpu2_dec,
++	.inst_iris_fmts_size = ARRAY_SIZE(iris_fmts_vpu2_dec),
++	.inst_caps = &platform_inst_cap_sm8450,
++	.tz_cp_config_data = tz_cp_config_vpu2,
++	.tz_cp_config_data_size = ARRAY_SIZE(tz_cp_config_vpu2),
++	.num_vpp_pipe = 4,
++	.no_encoder = true,
++	.max_session_count = 1,
++	.max_core_mbpf = ((3840 * 2176) / 256) * 4,
++	.max_core_mbps = ((3840 * 2176) / 256) * 240,
++};
+diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
+index d5f3d85..7f4419d 100644
+--- a/drivers/media/platform/qcom/iris/iris_probe.c
++++ b/drivers/media/platform/qcom/iris/iris_probe.c
+@@ -374,6 +374,10 @@ static const struct of_device_id iris_dt_match[] = {
+ 		.compatible = "qcom,sm8250-venus",
+ 		.data = &sm8250_data,
+ 	},
++	{
++		.compatible = "qcom,sm8450-iris",
++		.data = &sm8450_data,
++	},
+ 	{
+ 		.compatible = "qcom,sm8550-iris",
+ 		.data = &sm8550_data,
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu2.c b/drivers/media/platform/qcom/iris/iris_vpu2.c
+index b8714dc..e656309 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu2.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu2.c
+@@ -46,3 +46,17 @@ const struct vpu_ops iris_vpu2_ops = {
+ 	.calc_freq = iris_vpu2_calc_freq,
+ 	.set_hwmode = iris_vpu_set_hwmode,
+ };
++
++/*
++ * SM8450 and SM8475 carry the Iris2 core. Its power-down sequence is the one
++ * the vendor driver shares with the newer cores, so it comes from the VPU3
++ * path; the clocks stay sized with the VPU 2.0 formula above.
++ */
++const struct vpu_ops sm8450_vpu_ops = {
++	.power_off_hw = iris_vpu3_power_off_hardware,
++	.power_on_hw = iris_vpu_power_on_hw,
++	.power_off_controller = iris_vpu_power_off_controller,
++	.power_on_controller = iris_vpu_power_on_controller,
++	.calc_freq = iris_vpu2_calc_freq,
++	.set_hwmode = iris_vpu_set_hwmode,
++};
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu3x.c b/drivers/media/platform/qcom/iris/iris_vpu3x.c
+index 3dad47b..fa42993 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu3x.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu3x.c
+@@ -27,7 +27,7 @@ static bool iris_vpu3x_hw_power_collapsed(struct iris_core *core)
+ 	return pwr_status ? false : true;
+ }
+ 
+-static void iris_vpu3_power_off_hardware(struct iris_core *core)
++void iris_vpu3_power_off_hardware(struct iris_core *core)
+ {
+ 	u32 reg_val = 0, value, i;
+ 	int ret;
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu_common.h b/drivers/media/platform/qcom/iris/iris_vpu_common.h
+index 09799a3..32b02ea 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu_common.h
++++ b/drivers/media/platform/qcom/iris/iris_vpu_common.h
+@@ -13,6 +13,7 @@ extern const struct vpu_ops iris_vpu3_ops;
+ extern const struct vpu_ops iris_vpu33_ops;
+ extern const struct vpu_ops iris_vpu35_ops;
+ extern const struct vpu_ops iris_vpu4x_ops;
++extern const struct vpu_ops sm8450_vpu_ops;
+ 
+ struct vpu_ops {
+ 	void (*power_off_hw)(struct iris_core *core);
+@@ -36,6 +37,7 @@ int iris_vpu_switch_to_hwmode(struct iris_core *core);
+ int iris_vpu_power_on(struct iris_core *core);
+ int iris_vpu_power_off_controller(struct iris_core *core);
+ void iris_vpu_power_off_hw(struct iris_core *core);
++void iris_vpu3_power_off_hardware(struct iris_core *core);
+ void iris_vpu_power_off(struct iris_core *core);
+ int iris_vpu35_vpu4x_power_off_controller(struct iris_core *core);
+ int iris_vpu35_vpu4x_power_on_controller(struct iris_core *core);
