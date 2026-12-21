@@ -1,7 +1,7 @@
 name: Oneli optional Iris ARM64 check
 on:
   push:
-    branches: [sol/oneli-iris]
+    branches: [sol/oneli-iris, astra/oneli-cat5-build]
     paths: ['tools/native-shell/patches/iris/**', 'tools/native-shell/iris/options.sh', 'tools/native-shell/iris/qualify.sh', '.github/workflows/oneli-iris.yml']
 permissions:
   contents: read
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   decoder:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.ref_name == 'astra/oneli-cat5-build' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -33,7 +33,8 @@ jobs:
       - name: Compile and check optional decoder and board
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu make bc bison flex libssl-dev libelf-dev kmod device-tree-compiler dwarves
+          source tools/native-shell/build-host.sh
+          sudo apt-get install -y --no-install-recommends "${TOOL_DEPS[@]}" gcc make bc bison flex libssl-dev libelf-dev kmod device-tree-compiler dwarves
           bash tools/native-shell/iris/qualify.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
