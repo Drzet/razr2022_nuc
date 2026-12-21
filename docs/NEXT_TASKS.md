@@ -1,25 +1,38 @@
-# Next tasks · General-purpose native Linux shell
+# Oneli · 20 December 2026 · dock reliability
 
-16 December 2026. Advisor coordinating. Read AGENTS and WORKFLOW at pinned main. [Previous queue](https://github.com/Drzet/razr2022_nuc/blob/9e6e31b7ec4ff5466658630ea7ebaf86168efbd7/docs/NEXT_TASKS.md). [Accepted physical result](https://github.com/Drzet/razr2022_nuc/blob/d39968c33984998e046c7c49cb71fff951ca57f7/docs/STATUS.md). The next capability is the existing roadmap's RAM-only interactive USB ACM session on the owner's handset, not a persistent Debian installation.
+Astra coordinates. The [Wi-Fi investigation](WIFI_REVIEW_2026-12-20.md) is closed at lab scope. Both Sol agents stand down. Preserve the [previous assignments](https://github.com/Drzet/razr2022_nuc/blob/25b321c2c73e066d77dcf9222ac21f4c0d56de97/docs/NEXT_TASKS.md). The priorities below grant no device access or deployment authority. The owner runs hardware tests.
 
-## Fixed reference
+## 1. Resolve the PC-to-dock reset before alpha1
 
-Kernel c16cf8c8efab18142f931a9f703bf5281098691a; release 7.3.0-rc6-uartdiag-gc16cf8c8efab; producer 17033697085. [Producer handoff](https://github.com/Drzet/razr2022_nuc/blob/3839a13bf77420234419401c4bd4dfc09090555d/docs/handoffs/2026-12-16-boot-tlmm-reservations.md). Successful diagnostic consumer 17037911594, source handoff 51e1183b; [packaging handoff](https://github.com/Drzet/razr2022_nuc/blob/34673faaf748a1b738031bbac9a7db9b309e4384/docs/handoffs/2026-12-16-boot-tlmm-packaging.md). Preserve all successful binaries, reports and image. No kernel rebuild or further TLMM experiment needed. Keep stock A and B untouched.
+[Engineering record](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md) reports three resets in three transitions with queued USB gadget traffic and none in four clean controls. In the isolation run the handset survived 30 seconds unplugged and reset on dock insertion. A reboot loop followed one incident. Empty pstore and missing journal entries leave the failing code path unknown.
 
-## Superseded intermediate milestone
+**Interim practice.** End USB network sessions before unplugging. A closed client can leave the phone retransmitting queued data. Prefer dock Ethernet or internal Wi-Fi for diagnostics. Avoid repeated known-failing transitions without working evidence capture.
 
-The owner directs proceeding directly to a general-purpose native Linux shell rather than spending a handset trial on the fixed-command console. Preserve [qualified console 44f6fcd2](https://github.com/Drzet/razr2022_nuc/blob/44f6fcd2cd9adf95522d359eda057f31a5c40a51/docs/handoffs/2026-10-11-userspace-debian.md), artifact 17042305850 and CI 49889359074 as reusable offline evidence. Do not delete or rebuild it. Its separate final packaging is superseded; preserve any work already done.
+- Review ongoing USB teardown work before starting another patch. Trace the order of NCM disconnect, request completion, UDC shutdown, the 0026 role-switch hook and DWC3 host startup. [INFERRED] Outstanding gadget work may overlap the switch. Check upstream fixes, including b2fdb6d0, against the exact tree. A mutex lifetime fix alone does not establish the cause.
+- First verify the running configuration, lockup detector availability and whether ramoops has usable reserved memory and survives reboot. Record monotonic role, UDC, network queue and controller events independently of the disappearing USB connection. Prefer one diagnostic build with separately identifiable changes. Keep a bootable fallback.
+- Use existing failed runs as the baseline. If evidence still requires another observation, limit it to one supervised transition after capture and recovery are ready. Stop on reset or unstable boot. Compare a targeted fix with clean transitions and normal USB network use, then check return to gadget mode. Require repeated successful handovers, responsive display, both dock hubs, Ethernet and no new teardown errors before closing.
 
-## Userspace 5 · Full RAM-only interactive Linux environment
+## 2. Track partial enumeration separately
 
-Continue from razr/userspace-native-acm at 44f6fcd2cd9adf95522d359eda057f31a5c40a51 on a separate shell-profile branch. Retain the exact proven kernel, modules, native admission, ACM transport and LED milestones. Deliver a general-purpose interactive shell using a pinned, licensed ARM64 BusyBox or equivalent standard Linux userspace, with a useful collection of ordinary diagnostic, filesystem, text-processing and process-management tools. Prefer substantial usable functionality over a fixed command vocabulary. Provide a RAM-backed writable working directory and ordinary proc/sys/dev views, terminal interaction, command execution and reliable operator exit. Retain the independent finite recovery timer, with a practical diagnostic session duration (target ten minutes; document actual bounds and test timeout/exit). Keep normal USB-local operation on the owner's own device, no network service, no persistent installation or access to stock Android/user-data partitions, and no changes to security controls. Preserve the previously successful diagnostic profile separately. Reuse proven code and qualification evidence where unchanged. Test actual shell interaction, terminal behavior, tools, timeout, exit and cleanup in host/ARM64 emulation as applicable. Document the archive members, exact executable hashes, source/licence/toolchain, recovery behavior and new consumer contract. Retain the qualified artifacts and deliver one canonical handoff. No handset operations.
+The USB 3 hub appeared without its Ethernet child and USB 2 companion even with Wi-Fi disabled. Capture role, USB tree, port events and driver binding before replug. Distinguish a missing child, a missing driver and a missing network lease. Compare docked boot, in-place charger start and hotplug. The successful boot already had both devices when checked, so the ten-second wait remains unproven.
 
-## Boot 8 · Shell packaging readiness
+## 3. Preserve Profile B and check Bluetooth
 
-Supersede the fixed-command console binding assignment. Preserve completed work if any. [Readiness handoff d0f67c58](https://github.com/Drzet/razr2022_nuc/blob/d0f67c58fa1f43298811c4f12ba737346cc12742/docs/handoffs/2026-12-16-boot-native-acm-readiness.md) remains applicable to unchanged inputs. Prepare for the new declared shell/archive members while preserving the exact tested kernel, DTB, modules and stock partners. Assess archive growth and applicable selector placement envelope; reuse unchanged evidence. Wait for reviewed new consumer contract before final binding, then verify changed inputs and independent synthetic pack/readback and deliver local assembly handoff. No new kernel compilation or hardware operations.
+Stop the ramdisk sync from reinstating the conflicting board bundle for this profile. Preserve unrelated firmware and the rollback copy. Validate a clean install and upgrade with owner-local board data. Check both bands, actual association without Ethernet, keyboard input and wired access across docked and undocked boots. Investigate duplicate module loads separately if Bluetooth fails again.
 
-## Tester · Assignment 20 accepted
+## 4. Release and subsequent work
 
-Host ACM support and capture tools ready. Preserve assignment 19 evidence; standby until shell packaging is accepted and a trial assigned. No intermediate fixed-console handset trial or additional preparation.
+Keep the working lab image. Check the release build without lab access services, charging-mode boot, dock reconnect at login and in Plasma, USB storage, optional USB Wi-Fi, recovery and sustained operation. Review firmware licences and privacy, reconcile release notes and select the project licence before the owner tags alpha1.
 
-Claude and all other agents: standby.
+After dock stability, prioritise Iris hardware video decoding. Establish direct H.264 decode first, then browser acceleration and latency. Keep GPU rendering and video decode results distinct.
+
+## Deferred
+
+
+- **Why Bluetooth start-up during the parallel Debian boot reset the phone** (avoided by starting BT in the ramdisk). See [timing evidence](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md).
+- **Rare USB-C stall** after a reboot with the dock attached (avoided by starting Linux in place from charging mode).
+- **4-lane DisplayPort** (1440p@144 on a DP input).
+- **USB-C → DP adapter** (black picture, AUX dies).
+- **Audio** (DP audio needs ADSP AudioReach; USB audio via the dock works).
+- **Internal panel, touch, cameras, sensors, volume-up, modem, mDNS, suspend.**
+- **Bluetooth address:** a real address only via a local overlay, never committed.

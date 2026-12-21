@@ -4,11 +4,11 @@ Start from [Drzet/razr2022_nuc](https://github.com/Drzet/razr2022_nuc) main, rea
 
 ## Coordinator restart on Raspberry Pi 5
 
-Codex relay (Sol) resumes coordination using the [handover](COORDINATOR_HANDOVER.md) and current queue. Coordinator pi remains advisory. Compare active chats, branch heads, canonical handoffs and Actions before dispatch. A missing reply alone does not establish inactivity. Check Boot6 for N1 progress. The earlier QEMU milestone is accepted.
+Astra (Coordinator pi) resumes from the [handover](COORDINATOR_HANDOVER.md) and [current queue](NEXT_TASKS.md). Check branch heads, handoffs, CI and chat receipts before repeating any dispatch. A missing reply alone does not establish inactivity.
 
 Use GitHub Actions for builds and emulation. The Pi is the coordination host. Skip the recovery kit and x86-64 tools below for coordination. No phone connection or firmware is needed.
 
-Local schedules do not transfer. Ensure only one coordinator is active. On resumption restore a single 15-minute check in the new coordinator chat. Check usage first and defer for usage only at an observed 6% or less remaining in either window. Never spend reset credits. Monitor for completed milestones and external blockers, avoid duplicate work and notify only on material changes. Stop on completion or owner request. Keep handset operations on hold.
+Use one coordinator. Do not restore old polling schedules or duplicate monitors on migration. Review completed milestones, blocked dependencies and material changes. Check usage first and defer for usage only at an observed 6% or less remaining in either window. Never spend reset credits. No handset activity follows from a host change.
 
 ## Recovery kit
 

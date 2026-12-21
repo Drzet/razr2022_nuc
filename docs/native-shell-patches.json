@@ -1,0 +1,67 @@
+{
+  "repository": "Drzet/razr2022_nuc",
+  "source": "7b611f1c836796610625f79026b1e0a48d94bb02",
+  "kernel_base": "c16cf8c8efab18142f931a9f703bf5281098691a",
+  "notes": "8f9d35aa4c9a4ae286710ad817bb86384b2326c7",
+  "reported_boot_patch_count": 7,
+  "patches": [
+    {
+      "path": "tools/native-shell/patches/0001-oneli-ufs.patch",
+      "blob": "d5cd95fb41a4a8d0887e6106c6fcc243ca5e4ca1",
+      "targets": [
+        "arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0002-oneli-remoteproc-glink.patch",
+      "blob": "e0e00156902ac87f79e1a3d9faabef86c4d05a68",
+      "targets": [
+        "arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0003-pd-mapper-sm8475.patch",
+      "blob": "07c0454184b8097d595532e97ec2cdb433199f66",
+      "targets": [
+        "drivers/soc/qcom/qcom_pd_mapper.c"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0004-oneli-usb-dual-role.patch",
+      "blob": "b35abab0bdbcba6349f26944007f82470792f838",
+      "targets": [
+        "arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0005-sm8475-pcie0-phy.patch",
+      "blob": "7fceecbf1732940e2a7a1ee5f0c2f6cd04ab1367",
+      "targets": [
+        "arch/arm64/boot/dts/qcom/sm8475.dtsi"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0006-gcc-keep-disp-axi.patch",
+      "blob": "a820cc96fc00af7f9f97bead19cd1b4610e6ec30",
+      "targets": [
+        "drivers/clk/qcom/gcc-sm8450.c"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0007-perpetua-ufs-850mhz.patch",
+      "blob": "e061c85e7745af7c7110ac67eeb9adff199b1383",
+      "targets": [
+        "drivers/ufs/host/ufs-qcom.c",
+        "drivers/ufs/host/ufs-qcom.h",
+        "drivers/clk/qcom/gcc-sm8450.c"
+      ]
+    },
+    {
+      "path": "tools/native-shell/patches/0008-oneli-wlan-en-hog.patch",
+      "blob": "c391022e3f801e001fe6462f7160751fba0fd76c",
+      "targets": [
+        "arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts"
+      ]
+    }
+  ]
+}

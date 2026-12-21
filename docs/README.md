@@ -1,4 +1,13 @@
-# Razr 2022 Linux hardware audit (11 October 2026)
+# Documentation index
+
+- [STATUS.md](STATUS.md): current state (what works, install, build/flash, recovery, storage policy)
+- [NEXT_TASKS.md](NEXT_TASKS.md) · [Profile B evidence and earlier reviews](WIFI_REVIEW_2026-12-20.md)
+- [NATIVE_SHELL.md](NATIVE_SHELL.md), [DP_ALT_MODE.md](DP_ALT_MODE.md), [BUILD_CI.md](BUILD_CI.md), [RECOVERY.md](RECOVERY.md), [PORTABILITY.md](PORTABILITY.md), [COORDINATOR_HANDOVER.md](COORDINATOR_HANDOVER.md), [WORKFLOW.md](WORKFLOW.md), [sm8475-prior-art.md](sm8475-prior-art.md)
+- [notes/](notes/): engineering notes
+- [history/](history/): old review/assignment rounds, previous status and task lists ([archived branches](history/ARCHIVED_BRANCHES.md))
+- Build: `bash tools/native-shell/build-combined.sh` (see [../tools/native-shell/](../tools/native-shell/))
+
+## Hardware audit (October 2026) (11 October 2026)
 
 Source-backed research for building a native mainline Linux kernel for Motorola Razr 2022 (`oneli`). This is a **documentation snapshot, not a verified boot**.
 
@@ -32,7 +41,6 @@ All source links use pinned Motorola or upstream Linux commit IDs where availabl
 ## Project coordination
 
 - [Current assignments](NEXT_TASKS.md) — sole active queue
-- [Cleanup disposition](CLEANUP_2026-10-13.md) — retained work and superseded VPU prototype
 
 - [Status and milestones](STATUS.md)
 - [Architecture and integration workflow](WORKFLOW.md)

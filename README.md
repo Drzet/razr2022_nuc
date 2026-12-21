@@ -1,20 +1,18 @@
 # Razr 2022 NUC
 
-Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).
+**Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).**
+
+**Lab status · 20 December 2026.** Debian 13 runs KDE Plasma with GPU acceleration at 2560×1440 over a USB-C dock. Internal 5 GHz Wi-Fi, dock Ethernet and a Bluetooth keyboard worked together on the development handset. [Hardware results and limitations](docs/STATUS.md).
+
+**Known reset risk.** End active USB network sessions before disconnecting the lab PC and docking. [Dock reliability investigation](docs/NEXT_TASKS.md).
 
 ## Start here
 
-Agents start with [rules](AGENTS.md) and [assignments](docs/NEXT_TASKS.md). Read only your assigned handoff and relevant references.
-
-## Reference
-
-- [Resume on a different machine](docs/PORTABILITY.md) · [Stock recovery and native boot assessment](docs/RECOVERY.md)
-
-- [Project status](docs/STATUS.md)
-- [Cleanup and retained/retired work](docs/CLEANUP_2026-10-13.md)
-- [Repository architecture and integration workflow](docs/WORKFLOW.md)
-- [Hardware evidence and subsystem investigations](docs/README.md)
-- [Subsystem handoff template](docs/templates/subsystem-handoff.md)
+- [Current status](docs/STATUS.md) · [Next tasks](docs/NEXT_TASKS.md) · [Agent rules](AGENTS.md)
+- Build: `bash tools/native-shell/build-combined.sh` (see [tools/native-shell/](tools/native-shell/))
+- [Engineering notes](docs/notes/)
+- [Old rounds, reviews and previous status](docs/history/)
+- [Recovery](docs/RECOVERY.md) · [Resume on a different machine](docs/PORTABILITY.md) · [Workflow](docs/WORKFLOW.md) · [Hardware evidence index](docs/README.md)
 
 ## Repository layout
 
@@ -32,4 +30,4 @@ Kernel source, drivers, bindings and device trees belong in the [Drzet/linux](ht
 
 The [hardware audit overview](docs/razr2022_linux_audit_readme_2026-10-11.md) summarises the findings. The [machine-readable hardware database](docs/razr2022_native_linux_hardware_database_2026-10-11.json) contains components, upstream driver mappings, device-tree records, board revisions and source links. [Focused investigations](docs/README.md#focused-investigations) may contain newer findings awaiting reconciliation into that database.
 
-Research snapshot: **11 October 2026**, supplemented by dated investigations. Combined ARM64 kernel/modules, device-tree validation, project-kernel QEMU and diagnostic-v2 host packaging have passed within their recorded scopes. Timed handset diagnostics support mainline execution. Native DT delivery and a USB shell remain unverified. Current status and assignments above supersede historical plans.
+The October inventory is historical. Use [current status](docs/STATUS.md) for handset results and [next tasks](docs/NEXT_TASKS.md) for release priorities.
