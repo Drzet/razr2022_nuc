@@ -50,7 +50,7 @@ check_ram_tools() {
   done
   LC_ALL=C readelf -l dropbearmulti | grep -F '/lib/ld-linux-aarch64.so.1]' >/dev/null
   # The ramdisk only carries libc and the loader.
-  if LC_ALL=C readelf -d dropbearmulti | grep NEEDED | grep -vF '[libc.so.6]' >&2; then
+  if LC_ALL=C readelf -d dropbearmulti | grep NEEDED | grep -vF -e '[libc.so.6]' -e '[ld-linux-aarch64.so.1]' >&2; then
     echo "Unexpected Dropbear dependency" >&2; exit 1
   fi
 }
