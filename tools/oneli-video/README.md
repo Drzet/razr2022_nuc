@@ -50,6 +50,10 @@ conservative project guard, not a calibrated phone safety policy.
 
 `python3 tools/oneli-video/decode.py h264.mp4 h264-run`
 
+Use `--direct-only` with a fresh output directory to check V4L2 before
+installing the bridge. That result covers only the two direct runs.
+The standard command also checks VA-API. Use a new directory each time.
+
 Unique decoder discovery, software framehash, explicitly requested V4L2 decoder,
 separate restart and VA-API forced hardware-frame output with NV12 download.
 Compares ordered SHA-256 of every decoded frame after identical planar YUV
@@ -75,6 +79,10 @@ rather than proof of acceleration. Separate profiles are discarded; installed
 user data is not changed. Repeat with supported HEVC and VP9 clips. See
 [Moonlight follow-up](moonlight.md). No browser or Moonlight hardware results
 have been obtained.
+
+Browser runs exit nonzero on a blocked stage, incomplete playback, missing
+hardware trace, bridge activity in the CPU control or no paired samples.
+A zero exit still requires visual/error review of the sampled frames.
 
 ## Offline checks
 

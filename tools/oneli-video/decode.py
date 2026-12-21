@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Bounded, owner-run decoder test. No install, privileges, or configuration changes."""
 import argparse
-import glob
 import json
 import os
 from pathlib import Path
@@ -37,14 +36,13 @@ def discover(out, codec):
     if not shutil.which("v4l2-ctl"):
         return []
     found = []
-    for node in sorted(glob.glob("/dev/video[0-9]*")):
+    for name in sorted(Path("/sys/class/video4linux").glob("video*/name")):
+        if name.read_text().strip() != "qcom-iris-decoder":
+            continue
+        node = "/dev/" + name.parent.name
         p = out / (Path(node).name+".txt")
-        r = run(["v4l2-ctl", "-d", node, "-D", "--list-formats-out-mplane",
-                 "--list-formats-mplane"], p, 5)
-        # v4l2-ctl versions differ in option spelling; use standard --list-formats-out.
-        if r["returncode"]:
-            r = run(["v4l2-ctl", "-d", node, "-D", "--list-formats-out",
-                     "--list-formats"], p, 5)
+        r = run(["v4l2-ctl", "-d", node, "-D", "--list-formats-out",
+                 "--list-formats"], p, 5, dict(os.environ, LC_ALL="C"))
         t = p.read_text(errors="replace")
         if not r["returncode"] and "Iris Decoder" in t and "Memory-to-Memory" in t and FOURCC[codec] in t and re.search(r"NV12|NM12", t):
             found.append(node)
@@ -79,11 +77,16 @@ def frame_test(out, clip, codec, mode, render, nodes):
     log = (out/(mode+".log")).read_text(errors="replace")
     frames = hashes(digest)
     r["frames"] = len(frames)
-    r["verified_device_log"] = (any(n in log and ("Iris Decoder" in log or "iris" in log.lower()) for n in nodes)
-                                if mode != "software" else False)
-    if mode == "vaapi":
+    r["verified_device_log"] = False
+    if mode == "direct":
+        selected = re.findall(r"Using device (/dev/video[0-9]+)\s", log)
+        r["verified_device_log"] = (selected == nodes and len(nodes) == 1 and
+                                    "on card 'Iris Decoder'" in log)
+    elif mode == "vaapi":
         r["bridge_pictures"] = log.count("Oneli: decoded CAPTURE picture")
-        r["verified_device_log"] = r["verified_device_log"] and r["bridge_pictures"] > 0
+        r["verified_device_log"] = (len(nodes) == 1 and
+            f"Opened V4L2 device: {nodes[0]} (Iris Decoder)" in log and
+            "Started CAPTURE streaming" in log and r["bridge_pictures"] > 0)
     r["framehash_fps_including_readback"] = len(frames)/r["seconds"]
     r["battery_after_c"] = battery()
     return r
@@ -93,7 +96,9 @@ def main():
     ap.add_argument("clip", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("--render", help="Explicit MSM DRM render node, discovered below")
-    ap.add_argument("--software-only", action="store_true")
+    phase = ap.add_mutually_exclusive_group()
+    phase.add_argument("--software-only", action="store_true")
+    phase.add_argument("--direct-only", action="store_true", help="Stop after two direct V4L2 runs")
     args = ap.parse_args()
     clip = args.clip.resolve(strict=True)
     out = args.out.resolve()
@@ -108,7 +113,7 @@ def main():
     duration = float(info["format"]["duration"])
     if codec not in CODECS or s["pix_fmt"] not in ("yuv420p","yuvj420p") or not 0 < duration <= 8 or s["width"] > 1920 or s["height"] > 1080:
         raise SystemExit("Use a local, <=8 s, <=1080p, 8-bit 4:2:0 H.264/HEVC/VP9 clip")
-    nodes = [] if args.software_only else discover(out, codec)
+    nodes = []
     render = args.render
     if not render:
         candidates = ["/dev/dri/"+p.name for p in Path("/sys/class/drm").glob("renderD*")
@@ -137,11 +142,22 @@ def main():
     if args.software_only:
         save()
         return 0
+    # Opening the V4L2 node may boot the firmware, even for QUERYCAP.
+    if not cool():
+        report["blocker"] = "Battery guard stopped discovery"
+        save()
+        return 2
+    nodes = discover(out, codec)
+    report["decoder_nodes"] = nodes
     if len(nodes)!=1:
         report["blocker"] = "No unique capability-qualified Iris decoder node"
         save()
         return 2
-    for mode in ("direct","direct-restart","vaapi"):
+    stages = ["direct", "direct-restart"]
+    if not args.direct_only:
+        stages.append("vaapi")
+    report["requested_hardware_stages"] = stages
+    for mode in stages:
         if not cool():
             report["blocker"] = "Battery guard stopped remaining tests"
             break
@@ -166,7 +182,7 @@ def main():
             report["blocker"] = "Failed "+mode+"; later stages not attempted"
             break
         time.sleep(3)
-    report["hardware_results"] = "pass" if all(modes.get(m,{}).get("pass") for m in ("direct","direct-restart","vaapi")) else "incomplete"
+    report["hardware_results"] = "pass" if all(modes.get(m,{}).get("pass") for m in stages) else "incomplete"
     save()
     return 0 if report["hardware_results"] == "pass" else 2
 

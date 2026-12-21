@@ -146,20 +146,37 @@ def main():
     if not executable:raise SystemExit("Browser executable missing")
     out=args.out.resolve();out.mkdir()
     runs={}
+    blocker = None
     for mode in ("software","hardware"):
         t=battery()
-        if t is None or t>=40:break
+        if t is None or t>=40:
+            blocker = "Battery unavailable or >=40 C before " + mode
+            break
         dest=out/mode;dest.mkdir()
         runs[mode]=check(clip,dest,executable,args.browser,mode=="hardware")
+        run = runs[mode]
+        if run.get("reason") != "ended" or not run.get("samples"):
+            blocker = mode + " playback incomplete or no rendered samples"
+            break
+        if mode == "software" and (run["bridge_pictures"] or run["bridge_started_capture"]):
+            blocker = "Software control used the bridge"
+            break
+        if mode == "hardware" and not run["hardware_trace"]:
+            blocker = "Missing Iris hardware playback trace"
+            break
         time.sleep(3)
     sw=runs.get("software",{});hw=runs.get("hardware",{})
     a,b=sw.get("samples",{}),hw.get("samples",{})
     common=sorted(a.keys() & b.keys())
     errors=[sum(abs(x-y) for x,y in zip(a[k],b[k]))/len(a[k]) for k in common if len(a[k])==432 and len(b[k])==432]
+    if not errors and not blocker:
+        blocker = "No comparable rendered timestamps"
     comparison={"matched_timestamps":len(errors),"mean_absolute_rgb_error":sum(errors)/len(errors) if errors else None,
                 "software_finished":sw.get("reason")=="ended","hardware_finished":hw.get("reason")=="ended",
                 "software_bridge_active":sw.get("hardware_trace"),"hardware_bridge_active":hw.get("hardware_trace"),
                 "software_dropped":sw.get("dropped"),"hardware_dropped":hw.get("dropped"),
-                "status":"evidence collected; browser trace and rendered sample comparison require review"}
+                "blocker":blocker, "status":"incomplete" if blocker else "compare rendered samples before acceptance"}
     (out/"comparison.json").write_text(json.dumps(comparison,indent=2))
+    if blocker:
+        raise SystemExit(blocker)
 if __name__=="__main__":main()

@@ -33,3 +33,16 @@ Build input commit `b7f81742272995e3bd9f631bc089127cd0d9753a`; [run 50885658535]
 - `libva-v4l2-stateful_0.1.0+oneli1_arm64.deb` (27908 bytes): `eb83c65b2f89edf39d5f1e75a8ddb04fcc24c485872b1e57e2b2b86da75619f1`.
 - dbgsym package (128528 bytes): `24bac4dd07c7305e36bbb4d5c116e2f23bfdf8d780048b42fb7a437c1eb55dca`.
 - Extracted driver is AArch64 ELF shared object, build ID `7044f3f92e41e68221331a464c9ae735b27256f3`; exported `__vaDriverInit_1_0`; `msm_drv_video.so` points to `v4l2_drv_video.so`. Package runtime dependencies libc6 >=2.28 and libgbm1 >=10.2~0. No functional hardware claim. The remaining external blocker is a working Iris decoder on Oneli plus owner-run playback; Moonlight assessment also requires the owner stream host.
+
+## Astra integration review · 21 December 2026
+
+Accepted for offline integration with [Iris](oneli-iris.md). The [kernel delivery](https://github.com/Drzet/razr2022_nuc/commit/c0b69acd676a9a539f42e1732a295a35eb37cca8) and [userspace delivery](https://github.com/Drzet/razr2022_nuc/commit/f6f86ebe70a3b02f5bbb5ba8a57863209047a1ac) shared Claude's 4e3f699b0034 base and had no overlapping files. Apply the combined branch once. No changes to the default kernel, driver binary, package or global browser settings.
+
+Astra independently verified the Actions ZIP and both package digests above, ELF architecture, dependencies, VA entry point, MSM symlink and logging markers. The kernel names the sysfs device qcom-iris-decoder and reports Iris Decoder via QUERYCAP. On the x86-64 host, FFmpeg 7.1.6 decoded 120 frames of 1080p60 H.264 with B frames. All 120 frame hashes matched a separate raw YUV pass. The updated harness checks temperature before opening a decoder, filters discovery by sysfs, checks the selected FFmpeg node and distinguishes incomplete browser evidence. Both scripts stopped on missing battery telemetry on the host. These tests cover CPU and guard behavior only.
+
+1. Keep Claude's reset trials separate. Follow the Iris handoff for the optional build, full modules, rollback and registration check.
+2. With a short local clip as specified in the [kit](../../tools/oneli-video/README.md), run direct V4L2 first without requiring the VA package. Use a fresh directory and review the report and kernel logs.
+
+   `python3 tools/oneli-video/decode.py h264.mp4 h264-direct --direct-only`
+
+3. After successful direct and reopen results, check package conflicts, install the regular ARM64 package under owner control and run the full command with a new directory. Then collect Firefox and Vivaldi comparisons. The two processes exercise close and reopen. They do not prove an in-stream resolution change. Moonlight latency is a later manual measurement requiring a paired host.
