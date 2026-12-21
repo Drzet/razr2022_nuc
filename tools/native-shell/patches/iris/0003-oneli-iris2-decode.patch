@@ -11,7 +11,7 @@ e840b8d6c073ffd2d703cf6586dc8d97972cf421 media: iris: Do not register the encode
 097f58a06c8bbf2ade4ddca421719e5abd673a5e media: iris: SM8450: admit the sessions the firmware serves
 
 Keep the sm8250 descriptor intact. Use the Gen2 field on this tree,
-a single decode session and the existing oneli carveout and firmware
+the Diting session ceiling and the existing oneli carveout and firmware
 search path. Use NONE/NULL/0 for RESUME as on Drzet/linux daf47c502fe9.
 No encoder registration, secure encoder context or default build change.
 
@@ -324,7 +324,7 @@ index ec11415..419fadf 100644
  
  struct iris_firmware_desc {
 diff --git a/drivers/media/platform/qcom/iris/iris_platform_vpu2.c b/drivers/media/platform/qcom/iris/iris_platform_vpu2.c
-index bbdbf21..486b42a 100644
+index bbdbf21..adfc7db 100644
 --- a/drivers/media/platform/qcom/iris/iris_platform_vpu2.c
 +++ b/drivers/media/platform/qcom/iris/iris_platform_vpu2.c
 @@ -41,6 +41,12 @@ static const struct iris_firmware_desc iris_vpu20_p4_gen1_desc = {
@@ -403,7 +403,7 @@ index bbdbf21..486b42a 100644
 +	.tz_cp_config_data_size = ARRAY_SIZE(tz_cp_config_vpu2),
 +	.num_vpp_pipe = 4,
 +	.no_encoder = true,
-+	.max_session_count = 1,
++	.max_session_count = 16,
 +	.max_core_mbpf = ((3840 * 2176) / 256) * 4,
 +	.max_core_mbps = ((3840 * 2176) / 256) * 240,
 +};

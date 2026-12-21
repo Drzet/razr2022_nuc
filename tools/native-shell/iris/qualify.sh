@@ -44,5 +44,18 @@ test "$(fdtget "$dtb" "$n" firmware-name)" = vpu20_4v.mbn
 test "$(fdtget "$dtb" "$n" status)" = okay
 test "$(fdtget -t x "$dtb" "$n" memory-region)" = "$(fdtget -t x "$dtb" /reserved-memory/memory@9fd00000 phandle)"
 test "$(fdtget -t x "$dtb" /reserved-memory/memory@9fd00000 reg)" = '0 9fd00000 0 700000'
+test "$(fdtget -t x "$dtb" "$n" reg)" = '0 aa00000 0 f0000'
+test "$(fdtget -t x "$dtb" "$n" interrupts)" = '0 ae 4'
+test "$(fdtget "$dtb" "$n" clock-names)" = 'iface core vcodec0_core'
+test "$(fdtget "$dtb" "$n" power-domain-names)" = 'venus vcodec0 mxc mmcx'
+test "$(fdtget "$dtb" "$n" reset-names)" = bus
+test "$(fdtget "$dtb" "$n" interconnect-names)" = 'cpu-cfg video-mem'
+test "$(fdtget "$dtb" /soc@0/clock-controller@aaf0000 compatible)" = qcom,sm8475-videocc
+read -r a b c d e f < <(fdtget -t x "$dtb" "$n" iommus)
+test "$a" = "$d"
+test "$b $c $e $f" = '2180 400 2187 400'
+for hz in 240000000 338000000 366000000 444000000; do
+  test "$(fdtget -t u "$dtb" "$n/opp-table/opp-$hz" opp-hz)" = "0 $hz"
+done
 sha256sum * | tee ../manifest
 mv ../manifest SHA256SUMS
