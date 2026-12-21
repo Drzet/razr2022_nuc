@@ -1,0 +1,141 @@
+--- a/src/v4l2-backend.c
++++ b/src/v4l2-backend.c
+@@ -20,6 +20,7 @@
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <poll.h>
++#include <glob.h>
+ #include <linux/videodev2.h>
+ #include <linux/dma-buf.h>
+ 
+@@ -32,36 +33,55 @@
+  */
+ int v4l2_open_device(V4L2Driver *drv)
+ {
+-    /* Try common decoder device paths */
+-    const char *device_paths[] = {
+-        "/dev/video0",
+-        "/dev/video-dec0",
+-        NULL
+-    };
+-
+-    for (int i = 0; device_paths[i]; i++) {
+-        int fd = open(device_paths[i], O_RDWR | O_NONBLOCK);
++    glob_t nodes = {0};
++    if (glob("/dev/video[0-9]*", 0, NULL, &nodes) != 0) {
++        globfree(&nodes);
++        return -1;
++    }
++    for (size_t i = 0; i < nodes.gl_pathc; i++) {
++        const char *path = nodes.gl_pathv[i];
++        if (drv->v4l2_device[0] && strcmp(path, drv->v4l2_device))
++            continue;
++        int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+         if (fd < 0)
+             continue;
+-
+-        /* Verify it's a M2M decoder */
+-        struct v4l2_capability cap;
++        struct v4l2_capability cap = {0};
+         if (ioctl(fd, VIDIOC_QUERYCAP, &cap) < 0) {
+             close(fd);
+             continue;
+         }
+-
+-        /* Check for M2M capability */
+-        if (!(cap.capabilities & V4L2_CAP_VIDEO_M2M_MPLANE) &&
+-            !(cap.capabilities & V4L2_CAP_VIDEO_M2M)) {
++        unsigned int caps = cap.capabilities & V4L2_CAP_DEVICE_CAPS ?
++                            cap.device_caps : cap.capabilities;
++        if (!(caps & V4L2_CAP_VIDEO_M2M_MPLANE) ||
++            !(caps & V4L2_CAP_STREAMING) ||
++            (!strstr((char *)cap.driver, "iris") &&
++             !strstr((char *)cap.card, "Iris Decoder"))) {
+             close(fd);
+             continue;
+         }
+-
+-        LOG("Opened V4L2 device: %s (%s)", device_paths[i], cap.card);
+-        strncpy(drv->v4l2_device, device_paths[i], sizeof(drv->v4l2_device) - 1);
++        bool compressed = false;
++        bool nv12 = false;
++        struct v4l2_fmtdesc fmt = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE };
++        for (; ioctl(fd, VIDIOC_ENUM_FMT, &fmt) == 0; fmt.index++)
++            if (fmt.pixelformat == V4L2_PIX_FMT_H264 ||
++                fmt.pixelformat == V4L2_PIX_FMT_HEVC ||
++                fmt.pixelformat == V4L2_PIX_FMT_VP9)
++                compressed = true;
++        fmt = (struct v4l2_fmtdesc){ .type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE };
++        for (; ioctl(fd, VIDIOC_ENUM_FMT, &fmt) == 0; fmt.index++)
++            if (fmt.pixelformat == V4L2_PIX_FMT_NV12 ||
++                fmt.pixelformat == V4L2_PIX_FMT_NV12M)
++                nv12 = true;
++        if (!compressed || !nv12 || strlen(path) >= sizeof(drv->v4l2_device)) {
++            close(fd);
++            continue;
++        }
++        LOG("Opened V4L2 device: %s (%s)", path, cap.card);
++        strcpy(drv->v4l2_device, path);
++        globfree(&nodes);
+         return fd;
+     }
++    globfree(&nodes);
+ 
+     LOG("No V4L2 M2M decoder found");
+     return -1;
+@@ -93,30 +113,15 @@
+         /* Map V4L2 formats to VA-API profiles */
+         switch (fmtdesc.pixelformat) {
+         case V4L2_PIX_FMT_H264:
+-        case V4L2_PIX_FMT_H264_SLICE:
+             drv->supported_profiles[num_profiles++] = VAProfileH264ConstrainedBaseline;
+             drv->supported_profiles[num_profiles++] = VAProfileH264Main;
+             drv->supported_profiles[num_profiles++] = VAProfileH264High;
+             break;
+         case V4L2_PIX_FMT_HEVC:
+             drv->supported_profiles[num_profiles++] = VAProfileHEVCMain;
+-            drv->supported_profiles[num_profiles++] = VAProfileHEVCMain10;
+-            break;
+-        case V4L2_PIX_FMT_VP8:
+-            drv->supported_profiles[num_profiles++] = VAProfileVP8Version0_3;
+             break;
+         case V4L2_PIX_FMT_VP9:
+             drv->supported_profiles[num_profiles++] = VAProfileVP9Profile0;
+-            drv->supported_profiles[num_profiles++] = VAProfileVP9Profile2;
+-            break;
+-        case V4L2_PIX_FMT_AV1:
+-            drv->supported_profiles[num_profiles++] = VAProfileAV1Profile0;
+-            break;
+-        case V4L2_PIX_FMT_MPEG2:
+-            drv->supported_profiles[num_profiles++] = VAProfileMPEG2Main;
+-            break;
+-        case V4L2_PIX_FMT_MPEG4:
+-            drv->supported_profiles[num_profiles++] = VAProfileMPEG4AdvancedSimple;
+             break;
+         default:
+             break;
+@@ -127,7 +132,7 @@
+ 
+     drv->num_supported_profiles = num_profiles;
+     LOG("Detected %d supported VA-API profiles", num_profiles);
+-    return 0;
++    return num_profiles ? 0 : -1;
+ }
+ 
+ /*
+@@ -708,6 +713,7 @@
+                 buf.index, (unsigned long long)ts, planes[0].bytesused, buf.flags);
+ 
+         if (good) {
++            LOG("Oneli: decoded CAPTURE picture ts=%llu", (unsigned long long)ts);
+             pthread_mutex_lock(&surface->mutex);
+             surface->capture_idx = -1;
+             surface->decoded = true;
+@@ -740,6 +746,7 @@
+         surface->capture_idx = buf.index;
+     }
+     surface->decoded = true;
++    LOG("Oneli: decoded CAPTURE picture ts=%llu", (unsigned long long)ts);
+     pthread_cond_broadcast(&surface->cond);
+     pthread_mutex_unlock(&surface->mutex);
+ 

@@ -1,0 +1,27 @@
+name: Oneli userspace ARM64 package
+on:
+  workflow_dispatch:
+  push:
+    branches: [sol/oneli-video-userspace]
+    paths: ['tools/oneli-video/**', '.github/workflows/oneli-video-userspace.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    container: debian:trixie
+    steps:
+      - name: Install build dependencies
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git build-essential debhelper meson ninja-build pkgconf libva-dev libdrm-dev libgbm-dev
+      - uses: actions/checkout@v4
+      - name: Build ARM64 package
+        run: bash tools/oneli-video/build-deb.sh "$GITHUB_WORKSPACE/video-packages"
+      - name: Inspect package
+        run: |
+          dpkg-deb -c video-packages/libva-v4l2-stateful_*.deb
+          (cd video-packages && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oneli-video-arm64
+          path: video-packages/
