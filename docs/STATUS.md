@@ -1,4 +1,4 @@
-# Status · 20 December 2026
+# Status · 21 December 2026
 
 **Lab result.** The installed 421-module build now has working internal Wi-Fi. The main alpha1 blocker is a hard reset when docking after USB network activity. End USB network sessions before unplugging. [Test plan](NEXT_TASKS.md) · [20 December engineering notes](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md)
 
@@ -21,6 +21,14 @@ Debian 13 + KDE Plasma (SDDM, Wayland) runs on the external monitor through a US
 | Dock | Desktop and greeter reconnect demonstrated. Intermittent partial enumeration and the PC-to-dock reset remain open. |
 | Storage | USB sticks incl. exFAT/NTFS |
 | USB Wi-Fi | RTL8822BU sticks (TP-Link Archer T3U Plus) via rtw88, from 40d2d44 (not yet tested) |
+
+## Graphics and video checks · 21 December
+
+The owner tested Debian arm64 on `7.3.0-rc6-dpdiag-g6ae444199945-dirty`.
+
+- **Vulkan** — After installing the matching trixie-backports driver, `vulkaninfo --summary` identified GPU0 as Turnip Adreno 725 (device `0x7030002`, Mesa `26.1.6-1~bpo13+1`, device API 1.4.354, instance 1.4.309). GPU1 was the CPU renderer llvmpipe. Device discovery passed. A Vulkan drawing test on Turnip is still outstanding.
+- **Video** — The installed module tree contains `qcom-iris.ko` and Venus modules. Iris aliases include neither SM8450 nor SM8475. The live device-tree name search for video, Venus and Iris returned only `thermal-zones/video-thermal`. No `/dev/video*` node was present. The owner located [Motorola firmware](../firmware/README.md) and reported installing the diagnostic tools. Hardware decode and VA-API playback remain unverified.
+- **Next evidence** — Record the selected GPU and visible output from `vkcube`. For video, first verify Iris binding and direct H.264 frame output on a future candidate. See the [proposed work](NEXT_TASKS.md#video-acceleration-proposal).
 
 ## Evidence and release limits
 

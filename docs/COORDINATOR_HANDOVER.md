@@ -1,8 +1,12 @@
-# Coordination · 20 December 2026
+# Coordination · 21 December 2026
 
 The owner transferred coordination from Claude to **Astra (Coordinator pi)**. This supersedes the [19 December pause](https://github.com/Drzet/razr2022_nuc/blob/664d88d898ec345764afa0c416e0c453b75f750d/AGENTS.md) and [previous handover](https://github.com/Drzet/razr2022_nuc/blob/664d88d898ec345764afa0c416e0c453b75f750d/docs/COORDINATOR_HANDOVER.md). Claude's branches remain intact. The owner merges PRs, runs hardware sessions and controls releases. No earlier agent assignments or polling jobs resume automatically.
 
 Start at [NEXT_TASKS](NEXT_TASKS.md). The Wi-Fi experiment is closed. Preserve Kot’s working Profile B and coordinate existing USB teardown work before dispatching anything new. The owner relays assignments. Report completion or a concrete blocker with evidence.
+
+## 21 December update
+
+The owner reports cold-boot resets even without the dock. Claude is to review those separately. The [graphics and video checks](STATUS.md) confirm Vulkan device discovery and local VPU firmware files. Iris still lacks a usable decoder device. The [two proposed offline tasks](NEXT_TASKS.md#video-acceleration-proposal) await owner relay.
 
 ## Baseline to preserve
 

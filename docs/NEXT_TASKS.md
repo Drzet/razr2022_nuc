@@ -1,6 +1,6 @@
-# Oneli · 20 December 2026 · dock reliability
+# Oneli · 21 December 2026 · dock reliability and video preparation
 
-Astra coordinates. The [Wi-Fi investigation](WIFI_REVIEW_2026-12-20.md) is closed at lab scope. Both Sol agents stand down. Preserve the [previous assignments](https://github.com/Drzet/razr2022_nuc/blob/25b321c2c73e066d77dcf9222ac21f4c0d56de97/docs/NEXT_TASKS.md). The priorities below grant no device access or deployment authority. The owner runs hardware tests.
+Astra coordinates. The [Wi-Fi investigation](WIFI_REVIEW_2026-12-20.md) is closed at lab scope. Both Sol Wi-Fi assignments are closed. Preserve the [previous assignments](https://github.com/Drzet/razr2022_nuc/blob/25b321c2c73e066d77dcf9222ac21f4c0d56de97/docs/NEXT_TASKS.md). The priorities below grant no device access or deployment authority. The owner runs hardware tests.
 
 ## 1. Resolve the PC-to-dock reset before alpha1
 
@@ -24,7 +24,16 @@ Stop the ramdisk sync from reinstating the conflicting board bundle for this pro
 
 Keep the working lab image. Check the release build without lab access services, charging-mode boot, dock reconnect at login and in Plasma, USB storage, optional USB Wi-Fi, recovery and sustained operation. Review firmware licences and privacy, reconcile release notes and select the project licence before the owner tags alpha1.
 
-After dock stability, prioritise Iris hardware video decoding. Establish direct H.264 decode first, then browser acceleration and latency. Keep GPU rendering and video decode results distinct.
+## Video acceleration proposal
+
+Astra proposes two parallel offline tasks while Claude investigates cold-boot resets outside the dock. The reset cause remains open. [PR #21](https://github.com/Drzet/razr2022_nuc/pull/21) covers ramdisk error handling. Keep reset work separate from decoder changes. Dock stability remains an alpha1 priority.
+
+**Pending owner relay.** Neither task is active. Assign branch and path scope before dispatch. Preserve the installed desktop and existing shared DTS restrictions. Start from the [21 December handset findings](STATUS.md) and [combined build](COORDINATOR_HANDOVER.md).
+
+- **Sol 1 — Iris decoder.** Reconcile the [October driver work](history/COORDINATOR_VPU_REVIEW_2026-10-18.md) with the patched kernel and current SM8475 implementations. Prepare an isolated decode-only candidate with board resources, driver matching, firmware lookup and module staging. Document exact build inputs, compile results, remaining hardware checks and rollback. Reuse the [owner-local firmware](../firmware/README.md). Leave encoding disabled.
+- **Sol 2 — Playback.** Prepare a reproducible Debian arm64 test kit for direct V4L2 H.264 decode and a CPU reference. Review [diting’s VA-API bridge](https://github.com/royka1/diting-ubuntu/tree/main/ubuntu-diting/packages/libva-v4l2-stateful) for browser playback. Include device selection, frame verification, dropped frames, CPU use, software fallback detection and a later Moonlight latency check. Work independently of kernel delivery.
+
+The first owner-run milestone is verified 1080p60 H.264 output from Iris. Confirm driver binding, firmware initialization, correct frames and clean drain/restart. Then check 8-bit HEVC and VP9, browser VA-API playback and streaming latency. Vulkan enumeration, smooth software playback and advertised profiles alone cannot establish hardware decoding.
 
 ## Deferred
 
