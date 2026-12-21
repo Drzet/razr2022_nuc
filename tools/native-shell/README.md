@@ -1,14 +1,24 @@
 # oneli native RAM shell (owner-directed; Claude code, owner builds on Lynx)
 
-- **Kernel:** the exact TLMM producer that booted natively (`c16cf8c8`, LED 1+2, USB `1209:0001`).
-- **Init:** `init.c`, a static ARM64 binary. It:
-  1. mounts proc, sys, devtmpfs, devpts, tmp, run, debugfs and configfs;
-  2. loads `libcomposite`, `u_serial` and `usb_f_acm` from the ramdisk;
-  3. binds a CDC-ACM gadget (`1209:0001`);
-  4. runs a **root BusyBox shell on ttyGS0**.
+## Debian startup
 
-  `/sys` is writable. There is no network service and nothing from storage is mounted.
-- **Safety:** the phone reboots when the shell exits (`exit`) and after 30 min regardless.
+PID 1 waits up to 25 seconds for a USB controller. Missing controller or
+failed bind selects `none`. All three modes (`none`, `acm`, `ncm`) reach
+the same module-tree check in rc.local, even if usb0 setup fails.
+Only lab builds offer an ACM shell on a bound gadget or Dropbear over NCM.
+
+The 30-minute reboot timer applies only to standalone images without
+`/bin/oneli-up`. Lab shell exit respawns the shell. Explicit reboot and
+poweroff signals and charger handling remain available.
+
+Missing root or systemd leaves the ramdisk running. After teardown starts,
+a failed root switch or systemd exec reports the stage and errno to tty1
+and kmsg where available, syncs and leaves PID 1 stopped in a wait loop.
+There is no interactive shell at that point. Manual reset may be necessary.
+These messages are volatile. A successful exec ends ramdisk supervision.
+
+## Historical TLMM RAM-only prototype
+
 - **Build (Lynx, WSL):** unzip the TLMM producer artifact, then `ART=<dir> bash build-lynx.sh`. The script:
   - checks the artifact `SHA256SUMS`;
   - builds the three gadget modules from the same commit with the artifact config and `Module.symvers`, and refuses a release mismatch;

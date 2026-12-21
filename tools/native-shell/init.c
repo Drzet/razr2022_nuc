@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * oneli native RAM shell PID 1 (owner-directed, RAM-only).
- * Mounts proc/sys/dev/tmp, loads the USB ACM gadget modules shipped in the
- * ramdisk, binds a CDC-ACM gadget, and runs a root BusyBox shell on ttyGS0.
- * If usb_f_ncm.ko is present, an NCM network function is added to the same
- * configuration and /etc/rc.local (in the ramdisk) brings up usb0 + dropbear.
- * Safety: the phone reboots after SAFETY_MIN minutes regardless, and when
- * reboot/poweroff is run (signals to PID 1). The ACM shell respawns when USB
- * is unplugged. Nothing is mounted from storage.
+ * Oneli ramdisk PID 1. USB is optional. rc.local starts oneli-up on
+ * desktop images, which can request handoff to Debian via SIGHUP.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -39,18 +33,14 @@ static void klog(const char *fmt, ...)
 	if (fd >= 0) { (void)!write(fd, b, n > 0 && n < (int)sizeof(b) ? n : 0); close(fd); }
 }
 
-static void put(const char *path, const char *val)
+static int put(const char *path, const char *val)
 {
 	int fd = open(path, O_WRONLY | O_CLOEXEC);
-	if (fd < 0 || write(fd, val, strlen(val)) < 0) klog("oneli-shell: write %s failed: %s\n", path, strerror(errno));
+	ssize_t n = fd < 0 ? -1 : write(fd, val, strlen(val));
+	if (n != (ssize_t)strlen(val))
+		klog("oneli-shell: write %s failed: %s\n", path, n < 0 ? strerror(errno) : "short write");
 	if (fd >= 0) close(fd);
-}
-
-static void die_reboot(const char *why)
-{
-	klog("oneli-shell: %s, rebooting\n", why);
-	sync(); sleep(2); reboot(RB_AUTOBOOT);
-	for (;;) pause();
+	return n == (ssize_t)strlen(val);
 }
 
 /* Find a module file anywhere under dir (ramdisk only). */
@@ -80,7 +70,7 @@ static void load(const char *name)
 	if (fd >= 0) close(fd);
 }
 
-static int have_ncm;
+static int have_ncm, gadget_bound;
 
 static int first_udc(char *out, size_t n)
 {
@@ -121,8 +111,12 @@ static void gadget(void)
 	char udc[128];
 	/* 25 s: covers a deferred dwc3 probe that waits out deferred_probe_timeout. */
 	for (int i = 0; i < 250 && !first_udc(udc, sizeof(udc)); i++) usleep(100000);
-	if (!first_udc(udc, sizeof(udc))) die_reboot("no UDC");
-	put(G "/UDC", udc);
+	if (!first_udc(udc, sizeof(udc))) {
+		klog("oneli-shell: no UDC, continuing without gadget\n");
+		return;
+	}
+	if (!put(G "/UDC", udc)) return;
+	gadget_bound = 1;
 	klog("oneli-shell: gadget bound to %s", udc);
 }
 
@@ -131,11 +125,15 @@ static void rc_local(void)
 	if (access("/etc/rc.local", X_OK)) return;
 	pid_t p = fork();
 	if (p == 0) {
-		char *a[] = { "sh", "/etc/rc.local", have_ncm ? "ncm" : "acm", NULL };
+		char *a[] = { "sh", "/etc/rc.local", !gadget_bound ? "none" : have_ncm ? "ncm" : "acm", NULL };
 		char *env[] = { "PATH=/bin:/sbin", "HOME=/root", NULL };
 		execve("/bin/sh", a, env); _exit(127);
 	}
-	if (p > 0) { int st; waitpid(p, &st, 0); klog("oneli-shell: rc.local exit %d\n", WIFEXITED(st) ? WEXITSTATUS(st) : -1); }
+	if (p < 0) { klog("oneli-shell: fork rc.local: %s\n", strerror(errno)); return; }
+	int st;
+	while (waitpid(p, &st, 0) < 0)
+		if (errno != EINTR) return;
+	klog("oneli-shell: rc.local exit %d\n", WIFEXITED(st) ? WEXITSTATUS(st) : -1);
 }
 
 static void on_signal(int sig)
@@ -148,36 +146,62 @@ static void on_signal(int sig)
 static volatile sig_atomic_t want_handoff;
 static void on_hup(int sig) { (void)sig; want_handoff = 1; }
 
+/* Keep both sinks across MS_MOVE and chroot. Successful exec closes them. */
+static int console_fd = -1, log_fd = -1;
+
+static void report_error(const char *stage, int err)
+{
+	const char *fmt = "oneli-shell: %s: %s (errno %d)\n";
+	if (console_fd >= 0) dprintf(console_fd, fmt, stage, strerror(err), err);
+	if (log_fd >= 0) dprintf(log_fd, fmt, stage, strerror(err), err);
+}
+
+static _Noreturn void stop_handoff(const char *stage)
+{
+	report_error(stage, errno);
+	sync();
+	/* No usable RAM shell after teardown. Keep PID 1 alive. */
+	for (;;) {
+		if (waitpid(-1, NULL, 0) < 0 && errno == ECHILD) pause();
+	}
+}
+
 /*
  * Hand PID 1 over to Debian's systemd on the persistent root at /debian
  * (requested by oneli-up with SIGHUP once the hardware is up). Like
  * switch_root: stop everything we started, move the API mounts and the
- * firmware mount into the new root, make it / and exec systemd. Any failure
- * before the exec returns to the RAM shell; a failed exec reboots.
+ * firmware mount into the new root, make it / and exec systemd.
  */
 static void handoff(void)
 {
 	static const char *mv[] = { "/dev", "/proc", "/sys", "/run", "/mnt/fw", NULL };
 	char p[64];
 	want_handoff = 0;
-	if (access("/debian/lib/systemd/systemd", X_OK)) { klog("oneli-shell: no /debian systemd, staying\n"); return; }
+	int flags = O_WRONLY | O_CLOEXEC | O_NOCTTY | O_NONBLOCK;
+	console_fd = open("/dev/tty1", flags);
+	log_fd = open("/dev/kmsg", flags);
+	if (access("/debian/lib/systemd/systemd", X_OK)) {
+		report_error("systemd unavailable, staying in ramdisk", errno);
+		if (console_fd >= 0) close(console_fd);
+		if (log_fd >= 0) close(log_fd);
+		return;
+	}
 	klog("oneli-shell: handing over to Debian systemd\n");
 	kill(-1, SIGTERM); sleep(1); kill(-1, SIGKILL);
 	while (waitpid(-1, NULL, WNOHANG) > 0) ;
 	for (int i = 0; mv[i]; i++) {
 		snprintf(p, sizeof(p), "/debian%s", mv[i]); mkdir(p, 0755);
-		if (mount(mv[i], p, NULL, MS_MOVE, NULL)) klog("oneli-shell: move %s: %s\n", mv[i], strerror(errno));
+		if (mount(mv[i], p, NULL, MS_MOVE, NULL)) report_error(p, errno);
 	}
 	umount2("/tmp", MNT_DETACH);
-	if (chdir("/debian") || mount(".", "/", NULL, MS_MOVE, NULL) || chroot(".") || chdir("/")) {
-		klog("oneli-shell: switch to /debian failed: %s, rebooting\n", strerror(errno));
-		sync(); sleep(2); reboot(RB_AUTOBOOT);
-	}
+	if (chdir("/debian")) stop_handoff("stopped at chdir /debian");
+	if (mount(".", "/", NULL, MS_MOVE, NULL)) stop_handoff("stopped at root move");
+	if (chroot(".")) stop_handoff("stopped at chroot");
+	if (chdir("/")) stop_handoff("stopped at chdir /");
 	char *a[] = { "/lib/systemd/systemd", NULL };
 	char *env[] = { "PATH=/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/root", "TERM=linux", NULL };
 	execve(a[0], a, env);
-	klog("oneli-shell: exec systemd failed: %s, rebooting\n", strerror(errno));
-	sync(); sleep(2); reboot(RB_AUTOBOOT);
+	stop_handoff("stopped at exec systemd");
 }
 
 static void safety_timer(void)
@@ -192,6 +216,7 @@ static void safety_timer(void)
 	}
 }
 
+#ifndef ONELI_RELEASE
 static pid_t run_shell(void)
 {
 	pid_t p = fork();
@@ -206,14 +231,15 @@ static pid_t run_shell(void)
 		t.c_cc[VMIN] = 1; t.c_cc[VTIME] = 0; tcsetattr(fd, TCSANOW, &t); }
 	for (int i = 0; i < 3; i++) dup2(fd, i);
 	if (fd > 2) close(fd);
-	static const char banner[] = "\r\noneli native Linux RAM shell. Root, RAM only, nothing mounted from storage.\r\n"
-		"SSH (if NCM): ssh root@172.16.42.1, blank password. 'reboot' returns to stock. Safety reboot after 30 min.\r\n";
+	static const char banner[] = "\r\noneli native Linux RAM shell. Root.\r\n";
 	(void)!write(1, banner, sizeof(banner) - 1);
 	char *argv[] = { "sh", "-l", NULL };
 	char *env[] = { "PATH=/bin:/sbin", "HOME=/root", "TERM=vt100", "PS1=oneli:\\w# ", "ENV=/etc/profile", NULL };
 	execve("/bin/sh", argv, env);
 	_exit(127);
 }
+
+#endif
 
 int main(void)
 {
@@ -239,50 +265,33 @@ int main(void)
 	/*
 	 * With USB 3 enabled (patch 0019) DWC3 needs the QMP combo PHY as its
 	 * usb3-phy; it is a module, so load it (and its deps) before waiting for
-	 * the UDC, or the gadget never appears and we reboot with "no UDC".
+	 * the UDC.
 	 * Harmless without 0019: dp-up loads it later anyway.
 	 */
 	pid_t m = fork();
 	if (m == 0) { char *a[] = { "modprobe", "phy-qcom-qmp-combo", NULL }; char *e[] = { "PATH=/bin", NULL }; execve("/bin/modprobe", a, e); _exit(127); }
 	if (m > 0) waitpid(m, NULL, 0);
-	safety_timer();
+	if (access("/bin/oneli-up", F_OK) && errno == ENOENT) safety_timer();
 	gadget();
-	rc_local();
 
 	/* busybox reboot/poweroff signal PID 1: TERM = reboot, USR2 = poweroff. */
 	signal(SIGTERM, on_signal);
 	signal(SIGUSR2, on_signal);
 	signal(SIGUSR1, on_signal);
 	struct sigaction sa; memset(&sa, 0, sizeof(sa)); sa.sa_handler = on_hup;
-	sigaction(SIGHUP, &sa, NULL);   /* no SA_RESTART: wait() returns EINTR */
+	sigaction(SIGHUP, &sa, NULL);   /* rc_local retries waitpid on EINTR. */
 
-#ifdef ONELI_RELEASE
-	/*
-	 * Release build: no shell on the USB serial gadget. PID 1 only reaps
-	 * children and waits for oneli-up's SIGHUP (handoff) or reboot/poweroff
-	 * signals; the 1 s poll covers a SIGHUP that arrives between checks.
-	 */
+	rc_local();
+	pid_t sh = -1;
 	for (;;) {
-		int st;
-		pid_t w = wait(&st);
 		if (want_handoff) handoff();
-		if (w < 0 && errno == ECHILD) sleep(1);
-	}
+#ifndef ONELI_RELEASE
+		if (gadget_bound && sh < 0) sh = run_shell();
 #endif
-	/*
-	 * Respawn the ACM shell forever. Unplugging USB hangs up ttyGS0 and
-	 * the shell exits; that must not reboot the phone (USB-C host tests
-	 * unplug on purpose). Reboot only via reboot/poweroff or the timer.
-	 */
-	for (;;) {
-		pid_t sh = run_shell(); int st;
-		for (;;) {
-			pid_t w = wait(&st);
-			if (want_handoff) handoff();
-			if (w == sh) break;
-			if (w < 0 && errno == ECHILD) break;
-		}
-		klog("oneli-shell: ACM shell ended, respawning\n");
-		sleep(1);
+		pid_t w;
+		while ((w = waitpid(-1, NULL, WNOHANG)) > 0)
+			if (w == sh) sh = -1;
+		/* Bound the race between checking want_handoff and sleeping. */
+		if (!want_handoff) sleep(1);
 	}
 }
