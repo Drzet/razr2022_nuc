@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the oneli native RAM shell boot image on Lynx (WSL Ubuntu).
+# Build the oneli native RAM shell boot image on Lynx (amd64) or cat5 (arm64).
 # Inputs: the TLMM producer artifact (exact kernel + modules that blinked),
 # pinned BusyBox source.
 # The kernel is rebuilt from Drzet/linux@c16cf8c8 with the producer's exact
@@ -24,9 +24,9 @@ BB=busybox-1.36.1
 BB_SHA=b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=~/oneli/shell; mkdir -p "$W"; cd "$W"
-export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make gcc lz4 bzip2 zstd kmod python3 curl git \
-  bc bison flex libssl-dev libelf-dev cpio >/dev/null
+source "$HERE/build-host.sh"
+install_build_tools
+check_build_tools
 
 echo "== kernel artifact (only kernel.config is used)"
 CFG=$(find "$ART" -name kernel.config | head -1)
@@ -75,7 +75,7 @@ if [ "$BASE" = union ]; then
   grep -E '^CONFIG_' "$HERE/configs/oneli-desktop.config" | while read l; do
     grep -qx "$l" $K/out/.config || echo "  desktop option not applied: $l -> $(grep -E "^${l%%=*}=" $K/out/.config || echo 'not set')"; done
 fi
-make -s -C $K O=out -j$(nproc) Image modules
+make -s -C $K O=out -j"$JOBS" Image modules
 cp $K/out/arch/arm64/boot/Image Image
 REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
 
@@ -120,7 +120,7 @@ cp $HERE/onelifb/onelifb.ko onelifb.ko
 echo "== gadget modules"
 for m in libcomposite u_serial usb_f_acm u_ether usb_f_ncm; do
   f=$(find $K/out/drivers/usb/gadget -name "$m.ko" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
-  aarch64-linux-gnu-strip --strip-debug -o "$m.ko" "$f"
+  "${CROSS_COMPILE}strip" --strip-debug -o "$m.ko" "$f"
   v=$(modinfo -F vermagic "./$m.ko" | cut -d' ' -f1); echo "$m vermagic $v"
   [ "$v" = "$REL" ] || { echo "RELEASE MISMATCH $v != $REL"; exit 1; }
 done
@@ -128,7 +128,7 @@ done
 echo "== dropbear $DB_TAG"
 if [ ! -d dropbear ]; then git -c advice.detachedHead=false clone -q --depth 1 --branch $DB_TAG https://github.com/mkj/dropbear; fi
 [ "$(git -C dropbear rev-parse HEAD)" = $DB_COMMIT ] || { echo "dropbear commit mismatch"; exit 1; }
-aarch64-linux-gnu-gcc -O2 -c "$HERE/nocrypt.c" -o nocrypt.o
+"${CROSS_COMPILE}gcc" -O2 -c "$HERE/nocrypt.c" -o nocrypt.o
 cat > dropbear/localoptions.h <<'O'
 #define DSS_PRIV_FILENAME "/etc/dropbear/dropbear_dss_host_key"
 #define RSA_PRIV_FILENAME "/etc/dropbear/dropbear_rsa_host_key"
@@ -136,12 +136,12 @@ cat > dropbear/localoptions.h <<'O'
 #define ED25519_PRIV_FILENAME "/etc/dropbear/dropbear_ed25519_host_key"
 #define DROPBEAR_SFTPSERVER 0
 O
-( cd dropbear && [ -f Makefile ] || LIBS=$W/nocrypt.o ./configure -q --host=aarch64-linux-gnu --disable-zlib \
+( cd dropbear && [ -f Makefile ] || CC="${CROSS_COMPILE}gcc" LIBS=$W/nocrypt.o ./configure -q "${DB_HOST[@]}" --disable-zlib \
     --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
     --disable-pututline --disable-pututxline --disable-syslog )
-make -s -C dropbear -j$(nproc) PROGRAMS="dropbear dropbearkey scp" MULTI=1
-aarch64-linux-gnu-strip -o dropbearmulti dropbear/dropbearmulti
-SYS=/usr/aarch64-linux-gnu/lib
+make -s -C dropbear -j"$JOBS" PROGRAMS="dropbear dropbearkey scp" MULTI=1
+"${CROSS_COMPILE}strip" -o dropbearmulti dropbear/dropbearmulti
+
 
 echo "== busybox"
 [ -f $BB.tar.bz2 ] || curl -fsSLO https://busybox.net/downloads/$BB.tar.bz2
@@ -149,15 +149,17 @@ echo "$BB_SHA  $BB.tar.bz2" | sha256sum -c -
 [ -d $BB ] || tar xjf $BB.tar.bz2
 make -s -C $BB defconfig
 sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' $BB/.config
-make -s -C $BB -j$(nproc) busybox CROSS_COMPILE=aarch64-linux-gnu-
+make -s -C $BB -j"$JOBS" busybox CROSS_COMPILE="$CROSS_COMPILE"
 
 echo "== init"
 # RELEASE=1: no root shell on the USB serial gadget, no ramdisk SSH, root locked
 # (the lab build has both, without a password, for bring-up and recovery).
 RELEASE=${RELEASE:-0}
-aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation $([ "$RELEASE" = 1 ] && echo -DONELI_RELEASE) -o init "$HERE/init.c"
+"${CROSS_COMPILE}gcc" -static -O2 -Wall -Wno-format-truncation $([ "$RELEASE" = 1 ] && echo -DONELI_RELEASE) -o init "$HERE/init.c"
 echo "init: $([ "$RELEASE" = 1 ] && echo RELEASE build, no ramdisk shell/ssh || echo LAB build, root shell on USB serial + ssh without password)"
 : > oneli-release
+
+check_ram_tools
 
 echo "== ramdisk"
 cat > list <<L

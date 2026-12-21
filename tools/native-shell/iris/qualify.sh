@@ -6,7 +6,7 @@ HERE=$PWD/tools/native-shell
 K=$PWD/kernel
 W=$PWD/work
 CFG=$W/kernel.config
-export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+source "$HERE/build-host.sh"
 test -z "$(git -C "$K" status --porcelain)"
 source "$HERE/iris/options.sh"
 source <(sed -n '/^export /p' "$HERE/build-combined.sh")
@@ -25,18 +25,18 @@ sed -i '$d' "$W/recipe"
 source "$W/recipe"
 cp "$K/out/.config" evidence/resolved.config
 dt=qcom/sm8475-motorola-oneli.dtb
-make -s -C "$K" O=out -j"$(nproc)" modules_prepare "$dt" drivers/clk/qcom/videocc-sm8450.o
+make -s -C "$K" O=out -j"$JOBS" modules_prepare "$dt" drivers/clk/qcom/videocc-sm8450.o
 cp "$K/out/arch/arm64/boot/dts/$dt" evidence/
 # Compile only Iris. MODPOST uses the producer symbol set, not a full desktop build.
 cp "$W/Module.symvers" "$K/out/"
 cp -r "$K/drivers/media/platform/qcom/iris" "$W/iris"
-make -C "$K" O=out M="$W/iris" -j"$(nproc)" modules
+make -C "$K" O=out M="$W/iris" -j"$JOBS" modules
 cp "$W/iris/qcom-iris.ko" evidence/
 cd evidence
 modinfo ./qcom-iris.ko > module.txt
 grep 'qcom,sm8450-iris' module.txt
 grep 'vermagic:.*-dpdiag-iris1' module.txt
-aarch64-linux-gnu-readelf -h qcom-iris.ko | grep AArch64
+"${CROSS_COMPILE}readelf" -h qcom-iris.ko | grep AArch64
 dtb=sm8475-motorola-oneli.dtb
 n=/soc@0/video-codec@aa00000
 test "$(fdtget "$dtb" "$n" compatible)" = qcom,sm8450-iris

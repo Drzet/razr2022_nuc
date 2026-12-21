@@ -71,6 +71,14 @@ def archive(path):
     print(f"PASS {rel} {len(hashes)} modules, stamp {stamp}, tar SHA256 {digest}")
 
 
+def checked_firmware(search, fwdir):
+    # Wi-Fi Profile B points the loader at a directory of stock symlinks.
+    candidate = Path(search) / FW
+    require(candidate.is_absolute() and candidate.is_file() and
+            candidate.samefile(fwdir / FW), "VPU firmware path does not resolve to the stock file")
+    return candidate
+
+
 def live():
     rel = os.uname().release
     release_check(rel)
@@ -81,9 +89,8 @@ def live():
     for key, expected in (("compatible", COMPAT), ("firmware-name", FW.encode()), ("status", b"okay")):
         require((node / key).read_bytes().rstrip(b"\0") == expected, "DT mismatch " + key)
     fwdir = Path("/mnt/fw/image")
-    require(Path("/sys/module/firmware_class/parameters/path").read_text().strip() == str(fwdir),
-            "check firmware search path")
-    blob = (fwdir / FW).read_bytes()
+    search = Path("/sys/module/firmware_class/parameters/path").read_text().strip()
+    blob = checked_firmware(search, fwdir).read_bytes()
     require(blob[:4] == b"\x7fELF", "missing ELF firmware header")
     print("Local firmware SHA256", hashlib.sha256(blob).hexdigest())
     names = {p.parent.name: p.read_text().strip() for p in
