@@ -1,0 +1,54 @@
+From 9958bda1f9e96e67469a30d9acc34c656d3c709f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 17:47:03 +0000
+Subject: [PATCH] usb: dwc3: init connect_mutex in core probe (backport of
+ upstream b2fdb6d0)
+
+dwc3_gadget_exit() destroyed dwc->connect_mutex before usb_del_gadget(),
+which ends up in dwc3_gadget_pullup() taking the destroyed mutex. It runs
+on every device->host role switch on oneli. Initialise connect_mutex
+together with dwc->mutex in core probe and drop the per-gadget init and
+destroy, so it stays valid across role switches.
+
+Upstream: b2fdb6d0bb14 (Marek Szyprowski), adapted to 6ae444199945.
+Harmless without CONFIG_DEBUG_MUTEXES; kept as hygiene for the dock work.
+---
+ drivers/usb/dwc3/core.c   | 1 +
+ drivers/usb/dwc3/gadget.c | 2 --
+ 2 files changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/drivers/usb/dwc3/core.c b/drivers/usb/dwc3/core.c
+index 1b3baf4cb274..3faec63d6d17 100644
+--- a/drivers/usb/dwc3/core.c
++++ b/drivers/usb/dwc3/core.c
+@@ -2384,6 +2384,7 @@ int dwc3_core_probe(const struct dwc3_probe_data *data)
+ 	}
+ 
+ 	mutex_init(&dwc->mutex);
++	mutex_init(&dwc->connect_mutex);
+ 
+ 	pm_runtime_get_noresume(dev);
+ 	pm_runtime_set_active(dev);
+diff --git a/drivers/usb/dwc3/gadget.c b/drivers/usb/dwc3/gadget.c
+index ee837235630a..8fd1fd9b0db3 100644
+--- a/drivers/usb/dwc3/gadget.c
++++ b/drivers/usb/dwc3/gadget.c
+@@ -4879,7 +4879,6 @@ int dwc3_gadget_init(struct dwc3 *dwc)
+ 
+ 	init_completion(&dwc->ep0_in_setup);
+ 	INIT_WORK(&dwc->err_recovery_work, dwc3_err_recovery_work);
+-	mutex_init(&dwc->connect_mutex);
+ 	dwc->gadget = kzalloc_obj(struct usb_gadget);
+ 	if (!dwc->gadget) {
+ 		ret = -ENOMEM;
+@@ -4977,7 +4976,6 @@ void dwc3_gadget_exit(struct dwc3 *dwc)
+ 		return;
+ 
+ 	cancel_work_sync(&dwc->err_recovery_work);
+-	mutex_destroy(&dwc->connect_mutex);
+ 	dwc3_enable_susphy(dwc, true);
+ 	usb_del_gadget(dwc->gadget);
+ 	dwc3_gadget_free_endpoints(dwc);
+-- 
+2.43.0
+
