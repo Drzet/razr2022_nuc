@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only check of full-tunnel WireGuard routing. Run as root.
+
+  route-check [WG_INTERFACE]
+Finds an endpoint routed into its own tunnel, IPv6 passing beside the tunnel and
+missing kernel policy routing. Prints interface names only: no address, key,
+endpoint or DNS server. Sends no traffic and changes nothing.
+"""
+import ipaddress
+import json
+import re
+import subprocess
+import sys
+
+bad = 0
+
+
+def say(ok, text):
+    global bad
+    bad += ok is False
+    print({True: "ok   ", False: "FAIL ", None: "NOTE "}[ok] + text)
+
+
+def run(*a):
+    try:
+        p = subprocess.run(a, capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:
+        return None, a[0] + " not installed"
+    return (p.stdout if p.returncode == 0 else None), p.stderr.strip()
+
+
+def dev(family, dst, mark=None):
+    out, _ = run("ip", "-j", family, "route", "get", dst, *(["mark", mark] if mark else []))
+    try:
+        return json.loads(out)[0].get("dev") if out else None
+    except (ValueError, IndexError):
+        return None
+
+
+rules = {}
+for fam, name in (("-4", "IPv4"), ("-6", "IPv6")):
+    out, err = run("ip", fam, "rule")
+    rules[fam] = out is not None
+    say(rules[fam], f"{name} policy routing " + ("available" if rules[fam] else "unavailable: CONFIG_IP" + ("V6" if fam == "-6" else "") + "_MULTIPLE_TABLES"))
+out, err = run("wg", "show", "interfaces")
+if out is None:
+    sys.exit("STOP: " + ("run as root" if "permitted" in err else err))
+names = out.split()
+wanted = sys.argv[1:] or names
+if not names:
+    say(None, "no WireGuard interface is up, only the kernel part was checked")
+for wg in wanted:
+    if wg not in names:
+        sys.exit("STOP: no such WireGuard interface")
+    mark = (run("wg", "show", wg, "fwmark")[0] or "off").strip()
+    allowed = run("wg", "show", wg, "allowed-ips")[0] or ""
+    full4, full6 = "0.0.0.0/0" in allowed or "0.0.0.0/1" in allowed, "::/0" in allowed or "::/1" in allowed
+    say(None, f"{wg}: full tunnel IPv4 {'yes' if full4 else 'no'}, IPv6 {'yes' if full6 else 'no'}, mark {'set' if mark != 'off' else 'off'}")
+    for line in (run("wg", "show", wg, "endpoints")[0] or "").splitlines():
+        m = re.search(r"\t\[?([0-9a-fA-F:.]+)\]?:\d+$", line)
+        if not m:
+            say(None, f"{wg}: a peer has no endpoint yet")
+            continue
+        fam = "-6" if ipaddress.ip_address(m[1]).version == 6 else "-4"
+        via = dev(fam, m[1], None if mark == "off" else mark)
+        say(via is not None and via not in names, f"{wg}: endpoint leaves on {via}" if via and via not in names
+            else f"{wg}: endpoint is routed into {via}: loop, no traffic can pass" if via else f"{wg}: endpoint has no route")
+    if full4:
+        via = dev("-4", "192.0.2.1")
+        say(via == wg, f"{wg}: ordinary IPv4 uses {via}")
+    if full4 or full6:
+        via = dev("-6", "2001:db8::1")
+        say(via in (None, "lo", wg), f"{wg}: IPv6 uses the tunnel" if via == wg else f"{wg}: no IPv6 route, nothing leaks"
+            if via in (None, "lo") else f"{wg}: IPv6 leaves on {via}, outside the tunnel")
+        out, _ = run("resolvectl", "domain")
+        if out is None:
+            say(None, "DNS not checked: systemd-resolved is not answering")
+        else:
+            own = [l.split("(")[1].split(")")[0] for l in out.splitlines() if l.startswith("Link") and re.search(r":.*~\.(\s|$)", l)]
+            say(True if own == [wg] else None, f"DNS default route: {', '.join(own) or 'no link claims it'}")
+print("PASS" if not bad else f"FAIL: {bad}")
+sys.exit(bool(bad))

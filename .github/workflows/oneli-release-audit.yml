@@ -1,0 +1,113 @@
+name: Oneli release audit
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/native-shell/optional/release-audit/**', '.github/workflows/oneli-release-audit.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-release-audit-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  A: tools/native-shell/optional/release-audit
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lz4 wireguard-tools
+          python3 $A/test_release.py
+          sudo modprobe wireguard
+          sudo bash $A/test_route.sh
+  producer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+          path: kernel
+          persist-credentials: false
+      - name: Regenerate kernel.config from source
+        run: |
+          sudo apt-get update -qq
+          source tools/native-shell/build-host.sh
+          sudo apt-get install -y -qq --no-install-recommends "${TOOL_DEPS[@]}" gcc make bc bison flex libssl-dev libelf-dev kmod device-tree-compiler dwarves unzip
+          bash $A/producer/regen-config.sh kernel regenerated.config
+          cmp regenerated.config $A/producer/kernel.config
+          echo "::notice::kernel.config regenerated from source, identical to the recorded producer"
+      - name: Iris qualification from the checkout, without the download
+        run: |
+          mkdir work
+          bash $A/producer/stage-producer.sh work
+          bash tools/native-shell/iris/qualify.sh
+          echo "::notice::Iris qualification passed on repository inputs, qcom-iris.ko $(sha256sum evidence/qcom-iris.ko | cut -c1-64)"
+      - name: Compare with the original artifact while it exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip > producer.zip; then
+            bash $A/producer/stage-producer.sh compared producer.zip
+            echo "::notice::original producer ZIP verified and identical to the repository inputs"
+          else
+            echo "::warning::original artifact not available, comparison skipped"
+          fi
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          U=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
+          echo "::notice::tags $(git ls-remote --tags $U | grep -v '{}' | cut -f2 | tail -6 | tr '\n' ' ')"
+          git clone -q --depth 1 --filter=blob:none --no-checkout -b "$(git ls-remote --tags $U | grep -v '{}' | cut -f2 | sed 's,refs/tags/,,' | tail -1)" $U fw && cd fw
+          s() { git show "HEAD:$1" | sha256sum | cut -c1-64; }
+          echo "::notice::commit $(git rev-parse HEAD) gmu $(s qcom/gmu_gen70000.bin)"
+          echo "::notice::hpbtfw21 $(s qca/hpbtfw21.tlv) hpnv21g $(s qca/hpnv21g.bin) hpnv21 $(s qca/hpnv21.bin)"
+          echo "::notice::nfa765 $(git ls-tree -r --name-only HEAD ath11k/WCN6855 | tr '\n' ' ')"
+          echo "::notice::amss $(s ath11k/WCN6855/hw2.0/nfa765/amss.bin) m3 $(s ath11k/WCN6855/hw2.0/nfa765/m3.bin)"
+          git show HEAD:WHENCE > W
+          echo "::notice::gmu licence $(awk '/^-----/{b=""} {b=b $0 "|"} /gmu_gen70000/{f=1} /^Licen[cs]e:/{if(f){print; f=0}}' W | head -2 | tr '\n' ' ')"
+          echo "::notice::bt licence $(awk '/hpbtfw21.tlv/{f=1} /^Licen[cs]e:/{if(f){print; exit}}' W)"
+          echo "::notice::ath11k licence $(awk '/WCN6855\/hw2.0\/nfa765\/amss.bin/{f=1} /^Licen[cs]e:/{if(f){print; exit}}' W)"
+          echo "::notice::licence files $(git ls-tree --name-only HEAD | grep -i '^LICEN' | grep -iE 'qcom|qual|ath' | tr '\n' ' ')"
+          echo "::notice::whence links $(grep -E '^Link:.*(gmu_gen70000|WCN6855/hw2.1)' W | tr '\n' ' ')"
+  rootfs:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq debootstrap debian-archive-keyring
+          sudo bash $A/make-rootfs.sh oneli-debian.tar | tee rootfs.log
+          echo "::notice::clean ARM64 rootfs: $(tail -1 rootfs.log | cut -c1-64), $(wc -l < oneli-debian.tar.packages) packages, $(grep -E '^(PASS|FAIL):' rootfs.log)"
+  release:
+    # Full kernel build, about an hour. Manual, or on a commit that asks for it.
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release-build]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash $A/build-release.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-release-candidate-unbooted
+          path: out/
+          if-no-files-found: error

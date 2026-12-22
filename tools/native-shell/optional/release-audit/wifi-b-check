@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only check of the Profile B Wi-Fi setup on the phone's Debian.
+
+  wifi-b-check [ROOT]      ROOT defaults to /, or a mounted or copied tree
+Run it before and after a system upgrade. Reports whether Wi-Fi will start at
+the next boot and whether the other firmware users still find their files.
+Prints no addresses, network names or file contents. Changes nothing.
+"""
+import hashlib
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else "/")
+live = ROOT == Path("/")
+T = "etc/oneli/wifi-b"
+H = T + "/ath11k/WCN6855/hw2.1"
+SYS = "lib/firmware/ath11k/WCN6855/hw2.1"
+UNIT = "etc/systemd/system/oneli-wifi-b.service"
+PIN = {"amss.bin": "cac34489268cbb4735c445160c98583e5d741fd00c440331b9e0663bc2eafec4",
+       "m3.bin": "9be43a8d9dc9454a629d65368df7ccd532d8768a0ac1fd935f57bcd37cbefecd"}
+# One name per consumer that loads after Wi-Fi has moved the search path.
+STOCK = {"vpu20_4v.mbn": "video decoder", "adsp.mdt": "ADSP restart", "cdsp.mdt": "CDSP restart",
+         "slpi.mdt": "SLPI restart", "a730_sqe.fw": "GPU", "a730_zap.mdt": "GPU"}
+bad = 0
+
+
+def say(ok, text):
+    global bad
+    bad += ok is False
+    print({True: "ok   ", False: "FAIL ", None: "NOTE "}[ok] + text)
+
+
+def inside(rel):
+    """Resolve below ROOT, following absolute links as the phone would."""
+    p, hops = ROOT / rel, 0
+    parts, cur = list(Path(rel).parts), ROOT
+    while parts:
+        cur = cur / parts.pop(0)
+        while cur.is_symlink():
+            hops += 1
+            if hops > 20:
+                return p
+            to = os.readlink(cur)
+            if to.startswith("/"):
+                parts = list(Path(to).parts)[1:] + parts
+                cur = ROOT
+                cur = cur / parts.pop(0)
+            else:
+                cur = Path(os.path.normpath(cur.parent / to))
+    return cur
+
+
+def digest(rel):
+    try:
+        return hashlib.sha256(inside(rel).read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+for n, want in PIN.items():
+    got = digest(f"{H}/{n}")
+    say(got == want, f"{n} is the qualified build" if got == want else f"{n} {'missing' if got is None else 'differs from the qualified build'}")
+for n in ("board.bin", "regdb.bin"):
+    say(bool(digest(f"{H}/{n}")), f"{n} from the phone is present")
+
+unit = inside(UNIT)
+text = unit.read_text() if unit.is_file() else ""
+drops = sorted(inside(UNIT + ".d").glob("*.conf")) if inside(UNIT + ".d").is_dir() else []
+allt = text + "".join(d.read_text() for d in drops)
+say(bool(text), "service installed")
+say(None if text else False, f"variant: {'tested unit with ' + str(len(drops)) + ' drop-ins' if drops else 'consolidated installer unit'}"
+    + ("" if drops else ", not separately qualified on hardware"))
+enabled = list((ROOT / "etc/systemd/system").glob("*.wants/oneli-wifi-b.service"))
+say(bool(enabled), "service enabled" if enabled else "service not enabled")
+say("/etc/oneli/wifi-b" in allt and "firmware_class" in allt, "service selects the Profile B firmware path")
+rules = "\n".join(p.read_text(errors="replace") for d in ("etc/modprobe.d",) for p in sorted((ROOT / d).glob("*.conf")))
+say("blacklist ath11k_pci" in rules, "udev is kept from loading the driver early")
+
+bundle, backup = digest(f"{SYS}/board-2.bin"), digest(f"{SYS}/board-2.bin.oneli-test-backup")
+if bundle is None:
+    say(True, "system board bundle is out of the way")
+elif bundle == backup:
+    say(True, "system board bundle matches the backup, the service will move it")
+else:
+    say(False, "system board bundle " + ("differs from" if backup else "has no") + " backup: the service will stop and Wi-Fi "
+        "stays off. Usual cause: a firmware-atheros upgrade. Review it, then refresh the backup from it")
+
+stock = inside("mnt/fw/image")
+if not stock.is_dir():
+    say(None if not live else False, "stock firmware tree not mounted here, links not checked")
+else:
+    lost = [f.name for f in stock.iterdir() if not inside(f"{T}/{f.name}").exists()]
+    say(not lost, "every stock file is reachable through the Profile B path" if not lost
+        else f"{len(lost)} stock files are not linked, first: {sorted(lost)[0]}")
+    for n, who in STOCK.items():
+        if (stock / n).exists():
+            say(inside(f"{T}/{n}").exists(), f"{who}: {n}")
+if live:
+    path = Path("/sys/module/firmware_class/parameters/path").read_text().strip()
+    say(path == "/etc/oneli/wifi-b" or None, f"active firmware path: {path or 'default'}")
+    say(Path("/sys/module/ath11k_pci").is_dir() or None, "driver loaded now" if Path("/sys/module/ath11k_pci").is_dir() else "driver not loaded now")
+print("PASS" if not bad else f"FAIL: {bad}")
+sys.exit(bool(bad))

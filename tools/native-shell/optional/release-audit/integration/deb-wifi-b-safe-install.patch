@@ -1,0 +1,44 @@
+diff --git a/tools/native-shell/deb-wifi-b b/tools/native-shell/deb-wifi-b
+index c0adbcb..b4f505f 100755
+--- a/tools/native-shell/deb-wifi-b
++++ b/tools/native-shell/deb-wifi-b
+@@ -15,6 +15,17 @@
+ # Idempotent: re-running rewrites the unit and the links, keeps the staged files.
+ set -e
+ T=/etc/oneli/wifi-b
++U=/etc/systemd/system/oneli-wifi-b.service
++P=/etc/oneli/wifi-b-previous
++# REMOVE=1: put back the unit and drop-ins this script replaced. Firmware stays.
++if [ "$REMOVE" = 1 ]; then
++  [ -f $P/oneli-wifi-b.service ] || { echo "no previous setup saved in $P"; exit 1; }
++  rm -rf $U $U.d; cp -a $P/. /etc/systemd/system/; systemctl daemon-reload
++  systemctl enable oneli-wifi-b.service; echo "previous setup restored (active after the next boot)"; exit 0
++fi
++# Without the stock tree step 2 would link nothing, and the DSPs, GPU and video
++# decoder would lose their firmware once the service moves the search path.
++[ -n "$(ls /mnt/fw/image 2>/dev/null)" ] || { echo "stock firmware is not mounted at /mnt/fw/image, nothing changed"; exit 1; }
+ H=$T/ath11k/WCN6855/hw2.1
+ SYS=/lib/firmware/ath11k/WCN6855/hw2.1
+ mkdir -p $H
+@@ -37,9 +48,7 @@ done
+ 
+ # 2. firmware_class.path points at $T for everything loaded afterwards, so
+ #    link every stock firmware file at the top level back to the stock tree.
+-if [ -d /mnt/fw/image ]; then
+-  for f in /mnt/fw/image/*; do [ -e "$T/${f##*/}" ] || ln -s "$f" "$T/${f##*/}"; done
+-fi
++for f in /mnt/fw/image/*; do [ -e "$T/${f##*/}" ] || ln -s "$f" "$T/${f##*/}"; done
+ 
+ # 3. Keep udev from loading the driver before the firmware path is set.
+ echo 'blacklist ath11k_pci' > /etc/modprobe.d/oneli-wifi-b.conf
+@@ -49,6 +58,10 @@ echo 'blacklist ath11k_pci' > /etc/modprobe.d/oneli-wifi-b.conf
+ 
+ # 5. The unit. Dock wait: the USB 2 companion hub of the dock (35d6:2510) and
+ #    any enx* network interface (the dock NIC); not fatal, undocked boots get Wi-Fi.
++#    Keep the first setup found here, unit and drop-ins, for REMOVE=1.
++if [ -f $U ] && [ ! -e $P ]; then
++  mkdir -p $P; cp -a $U $P/; [ ! -d $U.d ] || cp -a $U.d $P/
++fi
+ cat > /etc/systemd/system/oneli-wifi-b.service <<'EOF'
+ [Unit]
+ Description=Oneli internal Wi-Fi with profile B

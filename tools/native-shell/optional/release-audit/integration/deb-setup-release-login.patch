@@ -1,0 +1,23 @@
+diff --git a/tools/native-shell/deb-setup b/tools/native-shell/deb-setup
+index 198ee69..b236262 100755
+--- a/tools/native-shell/deb-setup
++++ b/tools/native-shell/deb-setup
+@@ -69,9 +69,15 @@ N
+ mkdir -p /root/.ssh && chmod 700 /root/.ssh && touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
+ systemctl enable ssh.service
+ 
+-# Serial console on the USB ACM gadget; root has no password on the console only.
+-systemctl enable serial-getty@ttyGS0.service
+-passwd -d root >/dev/null
++# Lab: serial console on the USB ACM gadget; root has no password on the console only.
++# RELEASE=1: no serial login and no root password. Add a key before the first start.
++if [ "${RELEASE:-0}" = 1 ]; then
++  systemctl disable serial-getty@ttyGS0.service 2>/dev/null || true
++  usermod -p '*' root
++else
++  systemctl enable serial-getty@ttyGS0.service
++  passwd -d root >/dev/null
++fi
+ # Console logins only: no empty-password root over the network (sshd above refuses passwords).
+ 
+ # Wi-Fi is not ready (firmware asserts on interface up): keep udev from loading it.
