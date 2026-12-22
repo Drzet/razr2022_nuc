@@ -10,7 +10,7 @@ OUT=~/oneli/private/iris; mkdir -p -m 700 "$OUT"; cd "$OUT"; DEB=libva-v4l2-stat
 addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
 S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
 if [ "${1:-}" = build ]; then
-  DEB=libva-v4l2-stateful_0.1.0+oneli5_arm64.deb; rm -rf pkg
+  DEB=libva-v4l2-stateful_0.1.0+oneli6_arm64.deb; rm -rf pkg
   sudo apt-get install -y -q build-essential git debhelper meson ninja-build pkgconf libva-dev libdrm-dev libgbm-dev </dev/null >apt.log 2>&1 || { tail -5 apt.log; echo "STOP: build tools missing"; exit 1; }
   bash "$REPO/tools/oneli-video/build-deb.sh" "$OUT/pkg" > build-va.log 2>&1 || { tail -20 build-va.log; echo "STOP: package build failed"; exit 1; }
   cp "pkg/$DEB" . && sha256sum "$DEB"

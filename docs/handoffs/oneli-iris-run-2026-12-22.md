@@ -134,3 +134,8 @@ Open: wrong decode or wrong display. Package 0.1.0+oneli5 can record the decoder
 A capture of Sunshine's stream made on x86 shows no unusual header. Next: `stream-dissect` replays the recording with one change at a time (reference count, level, buffer size, start codes, markers, slices, bit rate).
 
 **Steam, for later:** the native ARM64 client's Remote Play uses V4L2 directly, not VA-API ([steam-for-linux #13689](https://github.com/ValveSoftware/steam-for-linux/issues/13689); Valve does not support it on ARM). It would then use decoder-owned buffers, which the GPU reads as empty here, so that kernel problem needs a real fix, not only the VA-API workaround [INFERRED, not tested].
+
+**Artifacts, cause found, 22 Dec 19:40.** `stream-dissect` on the recorded stream, 60 frames on the chip: as recorded 2 right; **with four-byte start codes 60 right**; reference count, level, stated buffer size, frame markers, repeated headers, padding: still 2 right. Re-encoded with 1, 3 or 4 slices or constant bit rate: 60 right.
+The VA-API driver wrote `00 00 01` everywhere. The standards require one more zero byte before parameter sets and before the first slice of a picture. My test clip decoded even without it, so not every stream shows the fault; why is not traced.
+Fix: `0008-four-byte-start-codes.patch`, H.264 and HEVC, package 0.1.0+oneli6. The live test is still to be run.
+Also seen: repeated kernel warnings from the packaged Moonlight's V4L2 run (19:01). `kernel-warnings` lists them; they may bear on the empty decoder-owned buffers.

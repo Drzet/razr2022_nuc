@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Kernel warnings since boot that involve the video decoder, each kind once."""
+import re, subprocess
+t = subprocess.run(["sudo", "dmesg"], capture_output=True, text=True).stdout.splitlines()
+blocks, cur = [], None
+for l in t:
+    b = re.sub(r"^\[\s*[\d.]+\] ", "", l)
+    if "cut here" in b: cur = [l]; blocks.append(cur)
+    elif cur is not None:
+        cur.append(b)
+        if "end trace" in b: cur = None
+kinds = {}
+for b in blocks:
+    if not any(re.search(r"iris|videobuf|vb2|v4l2", x) for x in b if "Modules linked" not in x): continue
+    k = next((re.sub(r"CPU#?:? ?\d+|PID: \d+|/\d+$", "", x) for x in b if "WARNING" in x), b[1] if len(b) > 1 else "?"); kinds.setdefault(k, []).append(b)
+print(f"decoder warnings: {sum(map(len, kinds.values()))} in {len(kinds)} kind(s), of {len(blocks)} kernel warnings")
+for k, bs in kinds.items():
+    print(f"{len(bs)}x, first {bs[0][0].split(']')[0]}]"); hide = re.compile(r"Modules linked|Hardware name|^[xsp]\w+ ?:|cut here|end trace|Code:")
+    for x in [x for x in bs[0] if not hide.search(x)][:20]: print("  " + x[:130])

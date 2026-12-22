@@ -3,7 +3,7 @@
 # install it, then repeat the FFmpeg and browser tests. Asks for the password.
 set -eu
 [ "$(id -u)" != 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "STOP: run as the desktop user in a terminal on the desktop"; exit 1; }
-K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli5_arm64.deb
+K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli6_arm64.deb
 [ -s "$W/clip.mp4" ] || { echo "STOP: $W/clip.mp4 is missing"; exit 1; }
 # Development packages must match the installed libraries (Mesa is from backports).
 v() { dpkg-query -W -f '${Version}' "$1"; }

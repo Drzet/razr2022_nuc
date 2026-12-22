@@ -28,4 +28,4 @@ elif a and b: print("RESULT: the chip decodes this stream wrongly, also without 
 elif a and v: print("RESULT: wrong through VA-API, right directly: our driver")
 elif a: print("RESULT: wrong only live: timing or buffer reuse in our driver")
 elif b or v: print("RESULT: live pictures are right, a replay is not, see above")
-else: print("RESULT: every decoded picture is right, the damage happens on the way to the screen")
+else: print("RESULT: PASS, every decoded picture is right. Anything wrong on screen comes after decoding")
