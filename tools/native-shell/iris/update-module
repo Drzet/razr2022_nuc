@@ -7,8 +7,9 @@
 set -eu
 T=$(cd "$(dirname "$0")/.." && pwd); K=~/oneli/linux-ncm; REL=7.3.0-rc6-dpdiag-iris1-g6ae444199945-dirty
 SUB=kernel/drivers/media/platform/qcom/iris/qcom-iris.ko
-S() { ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
-link() { local i; for i in $(seq 60); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && return 0; sleep 3; done; echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq 60); do S true 2>/dev/null && return 0; sleep 3; done; echo "STOP: phone not reachable on cat5 USB"; exit 1; }
 [ "$(cat $K/out/include/config/kernel.release)" = $REL ] || { echo "STOP: the build tree is not the Iris build"; exit 1; }
 # Rebuild the driver source from the pinned commit and all Iris patches, so an
 # earlier state of patch 0005 cannot linger.

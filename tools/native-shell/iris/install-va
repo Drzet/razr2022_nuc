@@ -4,7 +4,8 @@
 # Remove again with: apt-get remove libva-v4l2-stateful
 set -eu
 OUT=~/oneli/private/iris; mkdir -p -m 700 "$OUT"; cd "$OUT"; DEB=libva-v4l2-stateful_0.1.0+oneli1_arm64.deb
-S() { ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
 [ -s va.zip ] || gh api repos/Drzet/razr2022_nuc/actions/artifacts/17474292435/zip > va.zip || { rm -f va.zip; echo "STOP: download failed"; exit 1; }
 echo "8ae7dad261b8b61398a3ed51fa54cf29a43ef5bafaa3772ce2c461ceed82ef8c  va.zip" | sha256sum -c
 python3 - "$DEB" <<'P'
@@ -14,7 +15,7 @@ if len(n) != 1: sys.exit("STOP: package not in the archive")
 open(sys.argv[1], "wb").write(z.read(n[0]))
 P
 echo "eb83c65b2f89edf39d5f1e75a8ddb04fcc24c485872b1e57e2b2b86da75619f1  $DEB" | sha256sum -c
-ok=; for i in $(seq 40); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && ok=1 && break; sleep 3; done
+ok=; for i in $(seq 40); do S true 2>/dev/null && ok=1 && break; sleep 3; done
 [ "$ok" ] || { echo "STOP: phone not reachable on cat5 USB"; exit 1; }
 S "cat > /tmp/$DEB" < "$DEB"
 S "for f in \$(dpkg-deb --fsys-tarfile /tmp/$DEB | tar -t | grep '_drv_video.so\$' | sed 's/^\\.//'); do o=\$(dpkg -S \$f 2>/dev/null | cut -d: -f1); [ -z \"\$o\" ] && [ ! -e \$f ] || [ \"\$o\" = libva-v4l2-stateful ] || { echo \"STOP: \$f already exists (owner: \${o:-none})\"; exit 1; }; done

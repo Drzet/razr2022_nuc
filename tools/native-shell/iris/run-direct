@@ -6,11 +6,12 @@
 set -u
 cd "$(dirname "$0")/../../.."; MODE=${*:---direct-only}
 OUT=~/oneli/private/iris; mkdir -p -m 700 "$OUT"; CLIP=$OUT/h264-1080p60.mp4; N=run-$(date +%F-%H%M%S)
-S() { ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
 command -v ffmpeg >/dev/null || sudo apt-get install -y -q ffmpeg >/dev/null || { echo "STOP: no ffmpeg on this host"; exit 1; }
 [ -s "$CLIP" ] || ffmpeg -nostdin -v error -y -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 5 -c:v libx264 -preset veryfast -profile:v high -pix_fmt yuv420p -bf 2 -g 60 -b:v 12M "$CLIP" || { rm -f "$CLIP"; echo "STOP: clip not made"; exit 1; }
 # cat5 can lose the usb0 address at any time: set it before every step.
-link() { local i; for i in $(seq 40); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && return 0; sleep 3; done; echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+link() { local i; for i in $(seq 40); do S true 2>/dev/null && return 0; sleep 3; done; echo "STOP: phone not reachable on cat5 USB"; exit 1; }
 link
 S 'm=; for t in ffmpeg ffprobe v4l2-ctl; do command -v $t >/dev/null || m="$m $t"; done; [ -z "$m" ] && exit 0
    echo "installing on the phone, missing:$m"; apt-get install -y -q ffmpeg v4l-utils </dev/null >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }' || { echo "STOP: test tools missing on the phone"; exit 1; }
