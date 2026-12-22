@@ -1,0 +1,19 @@
+Give every surface its own buffer by default and let the decoder write into it,
+the path Chromium already takes. Buffers allocated by the decoder and exported
+to Firefox 153 show up as all zeros on oneli (22 Dec 2026), although the CPU
+reads them correctly. V4L2VA_OWN_BUFFERS=0 restores the old path.
+
+--- a/src/vabackend.c
++++ b/src/vabackend.c
+@@ -448,8 +448,9 @@ static VAStatus v4l2_CreateSurfaces(
+         drv->surfaces[SURFACE_INDEX(id)] = surface;
+         surfaces[i] = id;
+ 
+-        /* Testing: take the Chromium (DMABUF) path with any application */
+-        if (getenv("V4L2VA_OWN_BUFFERS") != NULL)
++        /* Without a buffer of its own the surface uses decoder buffers */
++        const char *own = getenv("V4L2VA_OWN_BUFFERS");
++        if (own == NULL || strcmp(own, "0") != 0)
+             surface_alloc_own(drv, surface);
+     }
+ 

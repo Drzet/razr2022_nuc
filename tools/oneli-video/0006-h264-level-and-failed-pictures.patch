@@ -1,0 +1,134 @@
+Fix the H.264 level written into the rebuilt sequence header, and do not wait
+for pictures the decoder has already given up on.
+
+The level came from picture size times reference frames alone. A 1080p stream
+with one reference frame, the usual output of game streaming encoders, was
+labelled level 2.2, whose picture buffer cannot hold one 1080p frame. Moonlight
+on oneli (22 Dec 2026): pictures came back empty and each cost up to 1.5 s.
+
+diff --git a/src/h264.c b/src/h264.c
+index 942b9db..1570ac6 100644
+--- a/src/h264.c
++++ b/src/h264.c
+@@ -101,31 +101,29 @@ static int h264_detect_profile(VAPictureParameterBufferH264 *pic) {
+ }
+ 
+ /*
+- * Calculate H.264 level from resolution and reference frames
+- * Based on ITU-T H.264 Table A-1
++ * Lowest H.264 level (Table A-1) that allows this frame size, its reference
++ * frames and 60 frames per second. The frame size matters on its own: 1080p
++ * with one reference must not become level 2.2, whose picture buffer cannot
++ * hold a single 1080p frame, so every P frame would lose its reference.
+  */
+ static int h264_calc_level(VAPictureParameterBufferH264 *pic) {
+-    int width_mbs = pic->picture_width_in_mbs_minus1 + 1;
+-    int height_mbs = pic->picture_height_in_mbs_minus1 + 1;
+-    int total_mbs = width_mbs * height_mbs;
+-    int max_dpb_mbs = total_mbs * (pic->num_ref_frames + 1);
+-
+-    /* Level determination based on MaxMBPS and MaxDpbMbs */
+-    if (max_dpb_mbs <= 396)        return 10;   /* 176x144 */
+-    if (max_dpb_mbs <= 900)        return 11;   /* 352x288 */
+-    if (max_dpb_mbs <= 2376)       return 12;   /* 352x288 */
+-    if (max_dpb_mbs <= 4752)       return 20;   /* 352x288 */
+-    if (max_dpb_mbs <= 8100)       return 21;   /* 720x480 */
+-    if (max_dpb_mbs <= 18000)      return 22;   /* 720x480 */
+-    if (max_dpb_mbs <= 20480)      return 30;   /* 1280x720 */
+-    if (max_dpb_mbs <= 36864)      return 31;   /* 1280x720 */
+-    if (max_dpb_mbs <= 32768)      return 32;   /* 1280x1024 */
+-    if (max_dpb_mbs <= 110400)     return 40;   /* 1920x1080 */
+-    if (max_dpb_mbs <= 184320)     return 41;   /* 1920x1080 */
+-    if (max_dpb_mbs <= 184320)     return 42;   /* 1920x1080 */
+-    if (max_dpb_mbs <= 696320)     return 50;   /* 2560x1920 */
+-    if (max_dpb_mbs <= 696320)     return 51;   /* 4096x2160 */
+-    return 52;                                   /* 4096x2160 @ 60fps */
++    static const struct { int level, mbps, fs, dpb; } t[] = {
++        { 10,    1485,     99,    396 }, { 11,    3000,    396,    900 },
++        { 12,    6000,    396,   2376 }, { 13,   11880,    396,   2376 },
++        { 20,   11880,    396,   2376 }, { 21,   19800,    792,   4752 },
++        { 22,   20250,   1620,   8100 }, { 30,   40500,   1620,   8100 },
++        { 31,  108000,   3600,  18000 }, { 32,  216000,   5120,  20480 },
++        { 40,  245760,   8192,  32768 }, { 42,  522240,   8704,  34816 },
++        { 50,  589824,  22080, 110400 }, { 51,  983040,  36864, 184320 },
++        { 52, 2073600,  36864, 184320 },
++    };
++    int fs = (pic->picture_width_in_mbs_minus1 + 1) * (pic->picture_height_in_mbs_minus1 + 1);
++    int refs = pic->num_ref_frames > 0 ? pic->num_ref_frames : 1;
++
++    for (unsigned int i = 0; i < sizeof(t) / sizeof(t[0]); i++)
++        if (fs <= t[i].fs && fs * 60 <= t[i].mbps && fs * refs <= t[i].dpb)
++            return t[i].level;
++    return 52;
+ }
+ 
+ /*
+diff --git a/src/v4l2-backend.c b/src/v4l2-backend.c
+index e7bf6ce..6192d33 100644
+--- a/src/v4l2-backend.c
++++ b/src/v4l2-backend.c
+@@ -708,9 +708,12 @@ int v4l2_dequeue_any(V4L2Context *ctx, int timeout_ms)
+                 ioctl(owner->own_fd, DMA_BUF_IOCTL_SYNC, &sync);
+             }
+         }
+-        if (!good)
++        if (!good) {
+             LOG("CAPTURE buffer %u (ts %llu, %u bytes, flags 0x%x) has no picture",
+                 buf.index, (unsigned long long)ts, planes[0].bytesused, buf.flags);
++            if (surface != NULL)
++                surface->failed = true;     /* nobody needs to wait for it */
++        }
+ 
+         if (good) {
+             LOG("Oneli: decoded CAPTURE picture ts=%llu", (unsigned long long)ts);
+@@ -730,6 +733,8 @@ int v4l2_dequeue_any(V4L2Context *ctx, int timeout_ms)
+         (buf.flags & V4L2_BUF_FLAG_ERROR)) {
+         LOG("CAPTURE buffer %u (ts %llu, %u bytes, flags 0x%x) has no surface, requeue",
+             buf.index, (unsigned long long)ts, planes[0].bytesused, buf.flags);
++        if (surface != NULL)
++            surface->failed = true;
+         v4l2_requeue_capture(ctx, buf.index);
+         return 0;
+     }
+diff --git a/src/vabackend.c b/src/vabackend.c
+index ee77cdc..9596d56 100644
+--- a/src/vabackend.c
++++ b/src/vabackend.c
+@@ -837,6 +837,7 @@ static VAStatus v4l2_BeginPicture(
+     surface->context = context;
+     surface->decoded = false;
+     surface->no_output = false;
++    surface->failed = false;
+ 
+     pthread_mutex_unlock(&context->mutex);
+ 
+@@ -951,7 +952,7 @@ static VAStatus v4l2_EndPicture(
+     V4L2Surface *target = context->render_target;
+     if (context->cap_dmabuf && target != NULL && target->own_ptr != NULL &&
+         !target->no_output) {
+-        for (int i = 0; i < 100 && !target->decoded; i++)
++        for (int i = 0; i < 100 && !target->decoded && !target->failed; i++)
+             v4l2_dequeue_any(context, 10);
+         if (!target->decoded)
+             LOG("EndPicture: picture for surface %p did not arrive", (void *)target);
+@@ -984,7 +985,7 @@ static VAStatus v4l2_SyncSurface(
+     V4L2Context *context = surface->context;
+     int retries = 50;  /* 500ms max wait */
+ 
+-    while (!surface->decoded && !surface->no_output && retries-- > 0) {
++    while (!surface->decoded && !surface->no_output && !surface->failed && retries-- > 0) {
+         pthread_mutex_unlock(&surface->mutex);
+ 
+         /* Any picture that arrives goes to its own surface */
+diff --git a/src/vabackend.h b/src/vabackend.h
+index d94d606..7995cef 100644
+--- a/src/vabackend.h
++++ b/src/vabackend.h
+@@ -93,6 +93,7 @@ typedef struct V4L2Surface {
+     int             dmabuf_fd;      /* DMABuf fd for zero-copy */
+     bool            decoded;        /* Has valid decoded content */
+     bool            no_output;      /* Frame decoded but no CAPTURE output (show_frame=0) */
++    bool            failed;         /* The decoder returned this frame without a picture */
+     VAImageID       cached_image;   /* Cached image buffer for this surface */
+     /*
+      * Surface-owned NV12 buffer, for callers that export a surface before
