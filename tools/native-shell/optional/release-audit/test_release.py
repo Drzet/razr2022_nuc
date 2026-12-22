@@ -135,6 +135,11 @@ class Image(Scratch):
         self.assertIn("serial root shell", out)
         self.assertIn("marker missing", out)
 
+    def test_rescue_command_line_only_in_lab(self):
+        b = Build(self.d, "x", release=False)
+        b.cmdline = "oneli.shell"
+        self.assertEqual(b.write().check("--profile", "lab")[0], 0)
+
     def test_faults(self):
         cases = {
             "command line": lambda b: setattr(b, "cmdline", "oneli.shell"),

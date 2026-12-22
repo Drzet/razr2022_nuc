@@ -149,8 +149,11 @@ def cmd_image(a):
     release = a.profile == "release"
     print(f"image {im['sha256']}\nkernel release {rel}\n")
     check(im["size"] <= BOOT_A, f"fits boot_a ({im['size']} bytes)")
-    check(im["signature"] == 0 and im["cmdline"] == "", "header: unsigned, empty command line",
-          f"header carries a signature or command line: {im['cmdline']!r}")
+    if not release and im["cmdline"] == "oneli.shell":
+        say("NOTE", "rescue image: stays in the RAM shell, Debian is mounted but not started")
+    else:
+        check(im["signature"] == 0 and im["cmdline"] == "", "header: unsigned, empty command line",
+              f"header carries a signature or command line: {im['cmdline']!r}")
 
     # Module archive, stamp and boot subset
     mrel, mods = read_modules(a.modules)

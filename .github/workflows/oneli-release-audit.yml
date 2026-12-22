@@ -102,3 +102,8 @@ jobs:
           name: oneli-release-candidate-unbooted
           path: out/
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-lab-rescue-unbooted
+          path: out-rescue/
+          if-no-files-found: error

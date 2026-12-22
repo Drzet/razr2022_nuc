@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Build the base Debian tarball for deb-install on a clean ARM64 host. Host only.
 #   sudo make-rootfs.sh OUT.tar [SNAPSHOT, e.g. 20261220T000000Z]
-# Uses the project's deb-setup, deb-ab and deb-powerkey unchanged, plus the
+# Uses the project's deb-setup, deb-ab, deb-powerkey and deb-bt-late unchanged, plus the
 # release login change from integration/ until deb-setup has it. No firmware, no
 # kernel modules, no keys, no accounts. KDE is added on the phone with deb-kde.
 set -euo pipefail
@@ -19,12 +19,15 @@ printf 'deb http://deb.debian.org/debian trixie main contrib non-free-firmware\n
 mount -t proc proc "$R/proc"
 cp "$N/deb-setup" "$R/tmp/deb-setup"
 grep -q 'RELEASE:-0' "$R/tmp/deb-setup" || patch -s "$R/tmp/deb-setup" "$here/integration/deb-setup-release-login.patch"
-cp "$N/deb-ab" "$N/ab-mark-successful" "$N/deb-powerkey" "$R/tmp/"
+cp "$N/deb-ab" "$N/ab-mark-successful" "$N/deb-powerkey" "$N/deb-bt-late" "$R/tmp/"
 # In a chroot systemctl only creates links. daemon-reload has no manager to talk to.
 export SYSTEMD_OFFLINE=1
 chroot "$R" env RELEASE=1 bash /tmp/deb-setup
 chroot "$R" bash /tmp/deb-ab
 chroot "$R" sh /tmp/deb-powerkey
+chroot "$R" sh /tmp/deb-bt-late
+# The phone does not resume. The lab phone has these masked by hand.
+chroot "$R" systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
 # Each installation makes its own SSH host keys on the first start.
 cat > "$R/etc/systemd/system/oneli-ssh-keys.service" <<'U'
 [Unit]
