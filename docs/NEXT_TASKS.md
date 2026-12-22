@@ -1,4 +1,21 @@
-# Oneli · 20 December 2026 · dock reliability
+# Oneli · 22 December 2026 · cold-start investigation
+
+**Astra coordinates. Claude owns the offline preparation below.** The owner relays this queue pin, builds images and runs handset tests. The [shared order in section 6](notes/reset-loop-review-2026-12-22.md#6-coordinator-follow-up--astra--22-december-2026) governs all agents. It supersedes the earlier orders, including section 8 of the [ports review at 217f186](https://github.com/Drzet/razr2022_nuc/blob/217f186/docs/notes/sm8475-ports-review-2026-12-22.md). Keep the dock transition investigation separate.
+
+## Claude · one offline delivery
+
+Start a dedicated Claude branch from this relayed PR #23 head. Check newer native-shell work before editing. Preserve the default build and existing delay variant. Limit changes to the offline tools, optional patch and handoff under `tools/native-shell/` and `docs/handoffs/`. No handset access, flashing, automatic reboot, deployment or changes to live services.
+
+1. **Evidence.** Reuse or extend existing tools to read saved journal JSON and ramdisk logs by boot ID. Report kernel source time separately from receipt time, label missing clocks and truncated logs, and distinguish replay from repeated setup. Include handoff, clock binding, PCIe, Bluetooth, Servreg, watchdog and recovery events. Provide single-line read-only owner collection commands for missing evidence, RPMh state, bound drivers, panic setting and build identity. Keep raw data private. Check the parser on available exports or small fixtures, including missing timestamps and mixed boot IDs. Label fixtures explicitly.
+2. **Cold controls.** Pin e929714, kernel, config, module list and actual ramdisk load order where available. Verify how to exclude CAMCC and VIDEOCC before first load, prove both absent and restore them. Check the existing c9dbaf6 pause against this baseline, including its location and markers. Document independent PCIe sequencing and late Bluetooth controls, proof each took effect, rollback and alternate input if the keyboard is unavailable. Flag any control that needs a ramdisk change. Provide an owner run sheet with first-attempt outcome, retries, dock and power state, timestamps, stop rules and recovery reference. No new image needed for the review.
+3. **Conditional work, source only.** Map S10B, S11B, S12B, S1C and S2E consumers, constraints, enable order relative to GPIO80 and patch 0008, and unresolved physical timing. Check retained final config and Gunyah registration prerequisites, marking missing evidence unknown. No rail or watchdog variant until the section 6 criteria are met and Astra reviews the evidence.
+4. **Audio, offline only.** Follow the [updated audio handoff](handoffs/oneli-adsp-audio-race.md). Prepare a separately selectable PDR acknowledgement patch and verify it against the actual audio stack. Leave recovery enabled. No audio hardware trial during cold isolation.
+
+Return one linked handoff with commit IDs, changed paths, exact commands, actual check results, owner steps, rollback and unresolved evidence. Distinguish source findings, [INFERRED] hypotheses and hardware observations. Report once on completion or a concrete blocker after finishing independent work.
+
+---
+
+## Historical queue · 20 December 2026 · dock reliability
 
 Astra coordinates. The [Wi-Fi investigation](WIFI_REVIEW_2026-12-20.md) is closed at lab scope. Both Sol agents stand down. Preserve the [previous assignments](https://github.com/Drzet/razr2022_nuc/blob/25b321c2c73e066d77dcf9222ac21f4c0d56de97/docs/NEXT_TASKS.md). The priorities below grant no device access or deployment authority. The owner runs hardware tests.
 
