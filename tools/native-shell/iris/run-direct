@@ -6,17 +6,23 @@
 set -u
 cd "$(dirname "$0")/../../.."; MODE=${*:---direct-only}
 OUT=~/oneli/private/iris; mkdir -p -m 700 "$OUT"; CLIP=$OUT/h264-1080p60.mp4; N=run-$(date +%F-%H%M%S)
-S() { ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+S() { ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
 command -v ffmpeg >/dev/null || sudo apt-get install -y -q ffmpeg >/dev/null || { echo "STOP: no ffmpeg on this host"; exit 1; }
 [ -s "$CLIP" ] || ffmpeg -nostdin -v error -y -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 5 -c:v libx264 -preset veryfast -profile:v high -pix_fmt yuv420p -bf 2 -g 60 -b:v 12M "$CLIP" || { rm -f "$CLIP"; echo "STOP: clip not made"; exit 1; }
-for i in $(seq 40); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && ok=1 && break; sleep 3; done
-[ "${ok:-}" ] || { echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+# cat5 can lose the usb0 address at any time: set it before every step.
+link() { local i; for i in $(seq 40); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && return 0; sleep 3; done; echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+link
 S 'm=; for t in ffmpeg ffprobe v4l2-ctl; do command -v $t >/dev/null || m="$m $t"; done; [ -z "$m" ] && exit 0
    echo "installing on the phone, missing:$m"; apt-get install -y -q ffmpeg v4l-utils </dev/null >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }' || { echo "STOP: test tools missing on the phone"; exit 1; }
 S 'mkdir -p /root/iris-test && cat > /root/iris-test/decode.py' < tools/oneli-video/decode.py && S 'cat > /root/iris-test/clip.mp4' < "$CLIP" || { echo "STOP: copy failed"; exit 1; }
-S "cd /root/iris-test; dmesg | tail -1 > /tmp/mark; python3 decode.py clip.mp4 $N $MODE; echo exit \$?; dmesg | awk -v m=\"\$(cat /tmp/mark)\" 'f; \$0 == m {f=1}' > $N/dmesg.txt; tar -czf - $N" > "$OUT/$N.raw"
-# the stream is "exit N\n" followed by the archive
-head -c 200 "$OUT/$N.raw" | head -1 | tr -cd '[:print:]\n'; tail -c +$(( $(head -1 "$OUT/$N.raw" | wc -c) + 1 )) "$OUT/$N.raw" | tar -C "$OUT" -xzf - && rm "$OUT/$N.raw"
+# Detached on the phone, so a lost USB link does not stop or hide the test.
+S "cd /root/iris-test; dmesg | tail -1 > /tmp/mark; nohup sh -c 'python3 decode.py clip.mp4 $N $MODE; echo exit \$? > $N.exit' > $N.out 2>&1 < /dev/null &" || { echo "STOP: test not started"; exit 1; }
+echo "testing on the phone, up to 3 minutes"; x=
+for i in $(seq 45); do sleep 4; link; x=$(S "cat /root/iris-test/$N.exit" 2>/dev/null) && [ -n "$x" ] && break; done
+[ -n "$x" ] && echo "$x" || echo "no result after 3 minutes"
+S "cd /root/iris-test; cat $N.out; dmesg | awk -v m=\"\$(cat /tmp/mark)\" 'f; \$0 == m {f=1}' > $N/dmesg.txt"
+g=; for i in 1 2 3; do link; S "tar -C /root/iris-test -czf - $N" > "$OUT/$N.tgz" && tar -C "$OUT" -xzf "$OUT/$N.tgz" && g=1 && break; done; rm -f "$OUT/$N.tgz"
+[ $g ] || { echo "STOP: results not copied, still on the phone in /root/iris-test/$N"; exit 1; }
 python3 - "$OUT/$N" <<'P'
 import json, sys, pathlib
 d = pathlib.Path(sys.argv[1]); r = json.loads((d / "report.json").read_text())
@@ -27,3 +33,4 @@ if r["hardware_results"] != "pass":
     for f in sorted(d.rglob("*.log"), key=lambda f: f.stat().st_mtime)[-1:]: print(*f.read_text(errors="replace").splitlines()[-15:], sep="\n")
 print("--- kernel"); print(*(d / "dmesg.txt").read_text(errors="replace").splitlines()[-20:], sep="\n"); print("saved:", d)
 P
+[ ! -f "$OUT/$N/vaapi/vaapi.log" ] || python3 tools/native-shell/iris/va-trace.py "$OUT/$N"
