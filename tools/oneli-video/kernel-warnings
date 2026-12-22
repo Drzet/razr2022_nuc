@@ -1,28 +1,16 @@
 #!/usr/bin/env python3
-"""Kernel warnings since boot that involve video or graphics memory, each kind
-once, with what came just before, and a count of graphics faults."""
+"""Short count of kernel warnings and graphics memory faults since boot."""
 import re, subprocess
-# The journal keeps what the kernel's own ring buffer has already dropped.
 t = subprocess.run(["sudo", "journalctl", "-k", "-b", "-o", "short-monotonic", "--no-hostname"], capture_output=True, text=True).stdout.splitlines()
-blocks, cur = [], None
+n = {}
 for l in t:
-    b = re.sub(r"^\[\s*[\d.]+\] (kernel: )?", "", l)
-    if "cut here" in b: cur = [l]; blocks.append(cur)
-    elif cur is not None:
-        cur.append(b)
-        if "end trace" in b: cur = None
-kinds = {}
-for b in blocks:
-    if not any(re.search(r"iris|videobuf|vb2|v4l2|msm|iommu", x) for x in b if "Modules linked" not in x): continue
-    k = next((re.sub(r"CPU#?:? ?\d+|PID: \d+|/\d+$", "", x) for x in b if "WARNING" in x), b[1] if len(b) > 1 else "?"); kinds.setdefault(k, []).append(b)
-print(f"video and graphics memory warnings: {sum(map(len, kinds.values()))} in {len(kinds)} kind(s), of {len(blocks)} kernel warnings")
-for k, bs in kinds.items():
-    print(f"{len(bs)}x, first {bs[0][0].split(']')[0]}]"); hide = re.compile(r"Modules linked|Hardware name|^[xsp]\w+ ?:|cut here|end trace|Code:")
-    for x in [x for x in bs[0] if not hide.search(x)][:20]: print("  " + x[:130])
-f = re.compile(r"gpu fault|arm-smmu|[Uu]nhandled context fault|failed to map|adreno .*(fault|hang)|msm.*(fault|error|ERROR)", re.I); n = {}
-for l in t:
-    if f.search(l): k = re.sub(r"0x[0-9a-f]+|\b[0-9a-f]{8,}\b|\d{3,}", "#", re.sub(r"^\[\s*[\d.]+\] (kernel: )?", "", l))[:130]; n.setdefault(k, [0, l.split("]")[0] + "]"]); n[k][0] += 1
-print("graphics memory messages:", len(n) or "none")
-for k, (c, w) in sorted(n.items(), key=lambda x: -x[1][0])[:12]: print(f"  {c}x, first {w} {k}")
-if kinds:
-    b = max(kinds.values(), key=len); i = t.index(b[0][0]); print("just before the first warning:"); [print("  " + l[:140]) for l in t[max(0, i - 6):i]]
+    m = re.match(r"\[\s*([\d.]+)\] (?:kernel: )?(.*)", l)
+    if not m: continue
+    s, b = m[1], m[2]
+    if w := re.search(r"WARNING: (\S+) at (\S+?)\+.*?: (.+)/\d+", b): k = f"warning {w[1]} {w[2]} ({w[3]})"
+    elif w := re.search(r"gpu fault: .*dir=(\w+) type=(\w+) source=(\w+)", b): k = f"gpu fault {w[1]} {w[2]} {w[3]}"
+    elif re.search(r"\*ERROR\*|hangcheck", b): k = re.sub(r"0x[0-9a-f]+|[0-9a-f]{6,}|\d+", "#", b)[:110]
+    else: continue
+    c = n.setdefault(k, [0, s, s]); c[0] += 1; c[2] = s
+for k, (c, a, z) in sorted(n.items(), key=lambda x: float(x[1][1])): print(f"{c}x, {a} to {z} s: {k}")
+print("no warnings or graphics faults" if not n else f"{len(n)} kinds")

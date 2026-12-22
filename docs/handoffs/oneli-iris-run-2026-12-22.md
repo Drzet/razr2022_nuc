@@ -148,3 +148,14 @@ Also seen: repeated kernel warnings from the packaged Moonlight's V4L2 run (19:0
 - Not shown: 60 FPS (cat5 encodes about 33), delay with the real host, HEVC streams, long runs.
 
 **Decoder-owned buffers, lead.** During the packaged Moonlight's run the kernel warned repeatedly in `__arm_lpae_unmap`, called from `msm_gem_close` -> `msm_gem_vma_unmap`: closing a shared buffer found no page-table entries for it in the graphics address space. If those buffers were never fully mapped for the GPU, it would read nothing, which fits the empty pictures [INFERRED]. `kernel-warnings` now also reads the journal and lists graphics faults. No kernel change made or built.
+
+## Empty decoder-owned buffers: cause found, 22 Dec 19:55
+
+- **Evidence on the phone:** 123 `gpu fault ... dir=READ type=TRANSLATION source=UCHE`, first at 1123 s, and more than 7,000 `__arm_lpae_unmap` warnings, all from the Firefox and packaged-Moonlight runs that used decoder-owned buffers. None listed after the driver switched to surface-owned buffers.
+- **Mechanism** [SOURCE, our tree]: `CONFIG_DMABUF_DEBUG` is on by default when `DEBUG_KERNEL` is on, which the arm64 defconfig sets. `dma_buf_wrap_sg_table()` then hands importers a page list with length 0. `msm_iommu_pagetable_map()` walks that length, maps nothing and reports success. The GPU reads unmapped memory.
+- **Known upstream**, with the same faults and warnings on another Snapdragon playing V4L2 decoder buffers: Rob Clark's series "drm/msm: DMABUF_DEBUG fixes" ([test report](http://www.mail-archive.com/freedreno@lists.freedesktop.org/msg47617.html)), and a revert of the default ([qualcomm-linux #1967](https://github.com/qualcomm-linux/kernel-topics/pull/1967)).
+- **Proposed fix, not applied or built:** `CONFIG_DMABUF_DEBUG=n`. It touches only built-in code, so it needs a new boot image. Alternative: backport the upstream series.
+- **Still to confirm:** the option on the running kernel (`zcat /proc/config.gz | grep DMABUF_DEBUG`).
+- **Expected effect:** Firefox and the packaged Moonlight work without the surface-owned workaround, and so may Steam's V4L2 path. Not tested.
+
+Also in the log, unexplained: 16 GMU OOB timeouts at about 1663 s and 3 display hangcheck recoveries at about 1673 s (near 18:10), before the four-setting Firefox test. Similar to the GMU stall of 20 Dec.
