@@ -4,16 +4,16 @@
 
   scan-owner.py FILE_OR_DIR...
 
-Searches bootloader, ADSP and configuration images, including LZMA-compressed
-UEFI volumes, for part names and policy words in ASCII and UTF-16. Prints file
+Searches bootloader, ADSP and configuration images, including UEFI
+volumes compressed with LZMA or gzip, for part names and policy words in ASCII and UTF-16. Prints file
 names, sizes, SHA-256 and the short matching strings only. No image content is
 written. A missing name does not prove a missing function.
 """
-import hashlib, json, lzma, re, sys
+import hashlib, json, lzma, re, sys, zlib
 from pathlib import Path
 
 STRONG = rb"sgm4|sgm_?41|bq2560|bq2589|bq27|flip|paired|low_load|high_load|loaden|NM40|NM50|SB18D|dual_?batt|slave_?ch|sec(ond)?_?batt"
-WEAK = rb"charger|chg_?en|battery_?prof|smb5|smb1|fuel_?gauge"
+WEAK = rb"charger|/i2c/|chg_?en|battery_?prof|smb5|smb1|fuel_?gauge"
 TEXT = re.compile(rb"[\x20-\x7e]{4,160}")
 WIDE = re.compile(rb"(?:[\x20-\x7e]\x00){4,160}")
 
@@ -33,6 +33,16 @@ def streams(data, depth=0):
                         yield "lzma@%#x/%s" % (at, tag), d
             except lzma.LZMAError:
                 pass
+        at += 3
+    at = 0
+    while (at := data.find(b"\x1f\x8b\x08", at)) >= 0:
+        try:
+            out = zlib.decompressobj(31).decompress(data[at:], 64 << 20)
+            if len(out) > 4096:
+                for tag, d in streams(out, depth + 1):
+                    yield "gzip@%#x/%s" % (at, tag), d
+        except zlib.error:
+            pass
         at += 3
 
 
@@ -56,7 +66,7 @@ for p in files:
                 weak.add(s.decode()[:90])
     if strong or weak or unpacked:
         print(json.dumps({"file": p.name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-                          "lzma_streams": unpacked, "strong": sorted(strong)[:80], "weak_count": len(weak),
-                          "weak": sorted(weak)[:45]}))
+                          "unpacked_streams": unpacked, "strong": sorted(strong)[:80], "weak_count": len(weak),
+                          "weak": sorted(weak)[:160]}))
     else:
         print(json.dumps({"file": p.name, "bytes": len(data), "none": True}))
