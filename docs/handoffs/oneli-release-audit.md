@@ -23,7 +23,7 @@ Publication review of `kernel.config`: generated from GPL source, no paths, name
 
 ## Findings
 
-1. **Root has no password on the USB serial login of the installed Debian.** `RELEASE=1` closes only the ramdisk, `deb-setup` still opens this. Fix: `integration/deb-setup-release-login.patch`.
+1. **`deb-setup` leaves root without a password on the USB serial login of Debian**, so the installed system probably has it too (not read from the phone). `RELEASE=1` closes only the ramdisk. Fix: `integration/deb-setup-release-login.patch`.
 2. **The way back can lose modules.** All lab builds share one kernel name. `oneli-up` deletes a set that does not match the started image, reproduced with its own code. Releases get their own name, so old and new sets coexist.
 3. **Wi-Fi firmware instructions no longer work.** linux-firmware replaced the qualified pair in tag 20260410 and again on 15 December. `deb-wifi-b` correctly refuses it. `stage-firmware.sh` pins 20250917.
 4. **A firmware-atheros upgrade can switch Wi-Fi off**, because the changed board bundle no longer matches the backup. `wifi-b-check` detects it, the procedure has the remedy.
@@ -50,7 +50,7 @@ In Drzet/linux the build pin 6ae44419 hangs on the branch `razr/oneli-dp-boot` a
 ## For Astra
 
 - Apply the four diffs in `integration/` separately. `oneli-iris-local-producer.patch` goes on top of [PR 25](https://github.com/Drzet/razr2022_nuc/pull/25). Its trigger changes read correctly. Manual dispatch still needs a check after merge.
-- Issue #13 can close: the 12 October QEMU run passed, per [the accepted record](../../configs/accepted-integration-2026-10-12.json). Its artifacts have expired.
+- Issue #13 can close: the 12 October QEMU run passed, per [the accepted record](../../configs/accepted-integration-2026-10-12.json). Its artifacts are no longer available.
 - Shared resources: firmware search path with Iris, camera and GPU. No DTS, clock or power change.
 - Dock MAC redacted, tracked Python cache removed, ignore rules added. History unchanged.
 
