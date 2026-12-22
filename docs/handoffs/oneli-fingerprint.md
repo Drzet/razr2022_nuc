@@ -4,10 +4,11 @@
 
 **Remaining blocker.** Linux has never spoken to Oneli's own TA. Until that works and rejection is measured here, enrolment, KDE login, screen unlock and sudo stay untouched. Passwords remain the only login.
 
-- Branch `claude/oneli-fingerprint`, based on main `ffad8f70`. Listed by Astra in [PR #24](https://github.com/Drzet/razr2022_nuc/pull/24) as separate work. The default build is unchanged.
+- **Status.** Astra accepted the offline delivery on 22 December and approved the optional DTS patch for more *offline* work. Hardware stays deferred until cold-start isolation is complete.
+- Branch `claude/oneli-fingerprint`. Kernel stack: merged main `b4e0fc0531`. Default build unchanged; `EXTRA_PATCHES` stays optional.
 - Changed paths: `tools/fingerprint/`, two `oneli-fingerprint-*` workflows, `docs/evidence/`, this file.
-- Tested at `9a346184`: [build and checks](https://github.com/Drzet/razr2022_nuc/actions/runs/51074921761), [stock inventory](https://github.com/Drzet/razr2022_nuc/actions/runs/51074921556). No handset was used.
-- **Stop condition.** Offline work ends here. Next is Astra's review of the shared DTS patch, then owner step 1 below, after cold isolation.
+- Tested: `af52fd95`, [build and checks](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890) on `b4e0fc0531`: kernel, both modules, binding check, DTB alone and with the camera patches, probe mock test. Stock inventory at [`9a346184`](https://github.com/Drzet/razr2022_nuc/actions/runs/51074921556). No handset was used.
+- **Stop condition.** Offline work ends here. Next: the power agent answers section 5, then owner step 1 after cold isolation.
 
 ## 1. Which sensor
 
@@ -50,23 +51,70 @@ liuqin and OpenDuo use the same command numbers for build info, sensor init, cap
 |---|---|---|
 | `patches/0001`, `0002` | QSEECOM TEE driver, plus ELF64 TA loading | Image, module link and modpost pass |
 | `patches/0003` | Power, reset and IRQ only, `/dev/fpc1020` | As above, binding check passes |
-| `patches/0004` | Oneli DT node and L9C. **Shared DTS: needs Astra's review** | DTB builds, reserved GPIO ranges confirmed in the output |
-| `options.sh` | Selects all four for an optional build | Applies on the default stack here and on Astra's `3b351ed` |
+| `patches/0004` | Oneli DT node and L9C. **Approved for offline work only** | DTB builds alone and with the camera agent's nine patches (`79d6d85`). Reserved GPIO ranges confirmed in both |
+| `patches/0005` | **New.** Fixes how 0001 allocates and wipes the buffer for each TA command, see section 8 | Builds. Not run on a device |
+| `check-rails.py` | Lists who shares L9C and BOB in a built DTB, and fails if L9C gains another user | Passes on the combined DTB |
+| `options.sh` | Selects all five for an optional build | Applies on the 18 default patches of `b4e0fc0531` |
 | `oneli-fp-probe.c` | Two diagnostic modes. Contains no enrol, match, database, Keymaster or RPMB command | Mock test confirms the exact command sequence |
 | `fpctzapp64.sha256`, `60-…rules`, `oneli-fp-modprobe.conf` | TA identity, root-only nodes, no automatic loading | Hashes match October. Rules and blacklist not tested on a device |
 
-Artifact [17556100814](https://github.com/Drzet/razr2022_nuc/actions/runs/51074921761/artifacts/17556100814), kept 90 days. Probe SHA-256 `491c8c51aded203f8ccbd9eb63a47609851da6cdc548173103657ac75df68124`. **Do not install its `.ko` or DTB files**: they come from a reduced CI config and will not match a lab kernel. The probe is static and usable.
+Artifact [17566829564](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890/artifacts/17566829564), kept 90 days. It replaces 17556100814, which lacks 0005. Probe SHA-256 `491c8c51aded203f8ccbd9eb63a47609851da6cdc548173103657ac75df68124`, unchanged. **Do not install its `.ko` or DTB files**: they come from a reduced CI config and will not match a lab kernel. The probe is static and usable. The full lab build and a combined camera + fingerprint kernel have not been built.
 
 **Not built:** the Oneli port of liuqin's enrol/match client and the libfprint driver. They depend on the replies from step 2. liuqin's driver targets libfprint-TOD 1.95.1, while Debian 13 has 1.94.9 without TOD, so OpenDuo's packaging is the better base there. Check licences before mixing: liuqin's client is BSD-2-Clause and its driver LGPL-2.1+, OpenDuo is GPL-3.0+.
 
-## 5. Owner validation plan
+## 5. Power: L9C, BOB and the cameras
+
+**For the power agent. Astra still has to assign the rail owner:** package P currently excludes regulator writes.
+
+**Result.** The fingerprint patch keeps Motorola's 3.3 V and does not touch BOB. The present BOB setting leaves only **16 mV** nominal above L9C. That is probably less than the regulator needs under load, but it is 20 mV more than stock's own explicit votes. The likely effect is a lower, noisier sensor supply, not overvoltage. **[INFERRED]**
+
+| Rail | Stock request | Our Linux | Note |
+|---|---|---|---|
+| L9C (PM8350C LDO9) | 3.300 V, max 3.308 V, HPM | 3.300 V → **3.304 V** on the 8 mV grid | Off until the sensor device is opened |
+| BOB (PM8350C) | 3.296 V, plus 3.008 V AUTO while active. Range 3.008–3.960 V | min 3.320 V → **3.320 V** on the 32 mV grid, AUTO | Already in the default build |
+| Nominal margin | **−4 mV** | **+16 mV** | BOB minus L9C |
+
+Sources: Motorola [regulators](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-regulators.dtsi) and [fingerprint overlay](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-fingerprint.dtsi), also found in the extracted stock DTs; our `sm8475-motorola-oneli.dts`.
+
+**Dropout**
+
+- **I found no public dropout figure for this LDO.** Do not treat 16 mV as sufficient.
+- Stock cannot work from its explicit votes alone. **[INFERRED]** Power firmware (AOP) raises BOB for its child LDOs. Qualcomm's vendor binding describes a headroom vote for this, but the published Oneli DT does not set one, so the firmware default is unknown.
+- Mainline sends no headroom vote and defines no dropout for these LDOs. Enabling L9C will therefore not raise BOB from the Linux side.
+- Sensor current is unknown. Motorola's driver names a load value but never applies it.
+- Stock also lists L9C at 2.96 V for an SD slot the Razr is not known to have. **[INFERRED]** An inherited entry. It means the real stock L9C voltage is not proven.
+- liuqin runs its FPC1264 at 2.96–3.008 V. That is a different, confirmed part. **Do not lower Oneli's voltage** on that basis while our part number is unknown.
+
+**Cameras**
+
+- Cameras **do not use L9C**, and no GPIO overlaps.
+- They **do share BOB**: WL2864C input 2, and the fixed 2.8 V supplies on GPIO121 (front) and GPIO122 (main). The current camera patches describe the first two.
+- Stock load requests for the ultrawide camera add up to about 258 mA on BOB-fed rails (VIO 7, AVDD 132, focus 119).
+- 2.8 V camera rails have 520 mV nominal margin at 3.320 V, so **the cameras do not need a higher BOB**. The risk runs the other way: camera load steps could use up L9C's small margin.
+
+**Decision needed: BOB floor**
+
+| Option | L9C margin | Consequence |
+|---|---|---|
+| **A. Keep 3.320 V** (current) | 16 mV | No new risk to other rails. Sensor supply may sag |
+| **B. Raise to 3.416 V** | 112 mV | Within stock's 3.960 V limit. Sony's SM8450 phones use this setting (3.400 V requested) with the same PMIC. Costs some power |
+
+BOB also feeds UFS (L7B), the USB repeater and DP switch (L2B) and the radio (L7E). **B must be its own shared change with its own cold-start test, never part of the fingerprint kit.** My recommendation: keep A for steps 1 and 2, where L9C stays off, and decide before step 3.
+
+**What would settle it**
+
+1. PM8350C LDO dropout and default headroom from Qualcomm documentation, or
+2. L9C and BOB measured with the sensor active, once with cameras closed and once with the ultrawide camera streaming. L9C should stay close to 3.30 V.
+3. Confirmation from the schematic that L6/L9/L11 are fed from BOB on this board.
+
+## 6. Owner validation plan
 
 Do not start during cold isolation. Each step needs owner approval. Stop at the first failure, and keep the current image as fallback.
 
-**Step 1 · Kernel only.** Build on the lab host after Astra's review:
+**Step 1 · Kernel only.** Build on the lab host:
 
 ```
-cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add ~/oneli/fp-build origin/astra/coordination-20261222 && cd ~/oneli/fp-build && git checkout origin/claude/oneli-fingerprint -- tools/fingerprint && ( . tools/fingerprint/options.sh && bash tools/native-shell/build-combined.sh )
+cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add --detach ~/oneli/fp-build-b4e0fc0 b4e0fc0531 && cd ~/oneli/fp-build-b4e0fc0 && git checkout origin/claude/oneli-fingerprint -- tools/fingerprint && ( . tools/fingerprint/options.sh && bash tools/native-shell/build-combined.sh )
 ```
 
 **Before the first boot**, copy `oneli-fp-modprobe.conf` to `/etc/modprobe.d/` and `60-oneli-fingerprint.rules` to `/etc/udev/rules.d/` on the phone. Then flash and push modules the usual way.
@@ -80,7 +128,7 @@ P=$PWD; cd /mnt/fw/image && sha256sum -c $P/fpctzapp64.sha256 && cd $P && ls -L 
 
 Pass: nine `OK` lines, all nodes `root root` with mode 0600, `build_info=…` and `result=OK`. Send the output to the fingerprint agent. If a hash differs, stop.
 
-**Step 3 · Sensor under TrustZone.**
+**Step 3 · Sensor under TrustZone.** This is the first step that switches L9C on. **Wait for the power agent's answer in section 5.** Keep cameras closed for the first run.
 
 ```
 modprobe fpc1264_tee && ./oneli-fp-probe --sensor-info; cat /sys/devices/platform/fingerprint/power_state; dmesg | tail -30
@@ -88,7 +136,7 @@ modprobe fpc1264_tee && ./oneli-fp-probe --sensor-info; cat /sys/devices/platfor
 
 Pass: status 0 for init, OTP and sleep, `result=OK`, then `off`. The power button still works.
 
-**Step 4 · Enrolment test.** Needs the ported client and **separate approval for the RPMB write**. Enrol one finger through `fprintd-enroll`. No PAM changes.
+**Step 4 · Enrolment test.** Needs the ported client and **separate approval for the RPMB write**. That approval must also cover Android: Gatekeeper state is shared with the stock system, and nobody has tested what happens to it after switching back. Enrol one finger through `fprintd-enroll`. No PAM changes.
 
 **Step 5 · Rejection gate, with `fprintd-verify` only.**
 
@@ -113,7 +161,7 @@ Do not enable `pam-auth-update --enable fprintd`, because it changes every servi
 
 **Rollback.** `systemctl mask --now fprintd`, remove the PAM lines, `rmmod fpc1264_tee qseecomtee`, flash the previous image. RPMB state from step 4 remains.
 
-## 6. Passkeys (WebAuthn/FIDO2)
+## 7. Passkeys (WebAuthn/FIDO2)
 
 Separate from fingerprint login. A fingerprint only confirms the user. A passkey also needs a provider to hold the private key.
 
@@ -123,12 +171,27 @@ Separate from fingerprint login. A fingerprint only confirms the user. A passkey
 
 **Recommendation:** use a hardware security key or an established password manager now. Review credentialsd after step 6.
 
-## 7. Open questions
+## 8. Supplementary source review
+
+All four discussions were read in full on 22 December.
+
+| Source | What it adds | Effect here |
+|---|---|---|
+| [liuqin kernel PR #7](https://github.com/yzddmr6/linux-sm8450-liuqin/pull/7) (closed; its work was merged through #8) | The reviewer objected to releasing GPIO36–39 and enabling SPI10, and suspected that of causing the boot failures and memory corruption reported there. The cause was never proven. | Confirms our GPIO-only choice |
+| Same, final version | Requires `CAP_SYS_ADMIN` on the client device too, not only the supplicant device. Never accepted on a device in that form. | Our 0001 gates only the supplicant device. The client relies on the root-only node. Decide before step 4 which service account may use it |
+| [liuqin kernel PR #8](https://github.com/yzddmr6/linux-sm8450-liuqin/pull/8) (merged) | Unlock, wrong-finger rejection and login after reboot passed on one tablet. **An earlier fingerprint kernel reset without a panic trace, cause unresolved.** | Another reason not to mix this kit into cold isolation. Step 1 keeps the modules unloaded |
+| [liuqin userspace PR #11](https://github.com/yzddmr6/xiaomipad-6pro-mainline/pull/11) (closed) | The reviewer asked whether Gatekeeper/RPMB writes could damage a co-installed Android, and objected to a polkit rule that allowed one user without a password. No written answer appears there. | Added to the step 4 approval. Do not copy that polkit rule |
+| [perpetua #240](https://github.com/denialwm/linux-perpetua/issues/240) (closed) | Plans a different interface (`fpc-qsee`, `/dev/qseecom_app`) for the same tablet. Confirms split ELF64 loading, 4 MiB image alignment and an RPMB listener (0x2000) for Keymaster. | 0002 covers ELF64. 0001 over-allocates to reach 4 MiB alignment: about 6.5 MiB contiguous for our 2.5 MB TA. The interface is still not settled, so ours stays out of the default build |
+| [samcday/linux PR #23](https://github.com/samcday/linux/pull/23) (branch read) | Pixel 3a: fingerprint setup succeeded, then the loader stalled and the watchdog reset the phone. Reusing one memory pool stopped it. It also wipes each command buffer. | **Our 0001 had the old behaviour. Backported as 0005.** [INFERRED] It may be related to the liuqin reset; nothing proves it |
+| Same | Range checks and single-file TA loading | Not taken. Our TA is split and the checks matter mainly for 32-bit SCM calls. Take them if 0001 is refreshed |
+| [SM8450 issue #57](https://github.com/omnipha/linux-qualcomm-sm8450/issues/57) (search extract only) | Gatekeeper token creation fails with −30 when no RPMB listener runs | Confirms that enrolment cannot avoid RPMB |
+
+## 9. Open questions
 
 1. Exact FPC part number (schematic search or step 2).
 2. Does `fpctzapp64` accept the shared command set?
 3. Does Oneli's Keymaster accept liuqin's Gatekeeper sequence? Stock also runs a KeyMint service.
-4. GPIO40/42 and L9C: confirm no conflict with the panel and camera work.
-5. BOB's configured 3.32 V minimum leaves little headroom above the 3.3 V sensor supply.
+4. GPIO40/42: no conflict with the camera patches. Still to confirm against the panel work.
+5. L9C/BOB margin: section 5, for the power agent.
 
-**Limits.** Findings about other projects come from their repositories. GitHub's web pages for liuqin PRs #7, #8 and #11 and [perpetua #240](https://github.com/denialwm/linux-perpetua/issues/240) could not be opened, so review comments there are unread. Issue #240 discusses this same interface and should be read before step 2.
+**Limits.** Findings about other projects come from their repositories and discussions, not from tests here. Power figures are device tree requests and register-grid arithmetic. Nothing was measured.
