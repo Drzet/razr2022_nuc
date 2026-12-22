@@ -8,7 +8,11 @@ K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-s
 # Development packages must match the installed libraries (Mesa is from backports).
 v() { dpkg-query -W -f '${Version}' "$1"; }
 echo "installing build tools"
-sudo apt-get install -y -q build-essential git debhelper meson ninja-build pkgconf vainfo ffmpeg v4l-utils "libgbm-dev=$(v libgbm1)" "libdrm-dev=$(v libdrm2)" "libva-dev=$(v libva2)" < /dev/null > "$W/apt.log" 2>&1 || { tail -15 "$W/apt.log"; echo "STOP: packages missing"; exit 1; }
+P=(build-essential git debhelper meson ninja-build pkgconf vainfo ffmpeg v4l-utils "libgbm-dev=$(v libgbm1)" "libdrm-dev=$(v libdrm2)" "libva-dev=$(v libva2)")
+# Dry run first: nothing already installed may be upgraded, downgraded or removed.
+sim=$(apt-get -s install --no-upgrade "${P[@]}" 2>&1) || { echo "$sim" | tail -10; echo "STOP: packages cannot be installed, nothing changed"; exit 1; }
+if echo "$sim" | grep -E '^(Remv |Inst [^ ]+ \[)'; then echo "STOP: this would change the installed packages above, nothing changed"; exit 1; fi
+sudo apt-get install -y -q --no-upgrade "${P[@]}" < /dev/null > "$W/apt.log" 2>&1 || { tail -15 "$W/apt.log"; echo "STOP: packages missing"; exit 1; }
 echo "building"
 rm -rf "$O"; s=$SECONDS; bash "$K/build-deb.sh" "$O" > "$W/build.log" 2>&1 || { tail -15 "$W/build.log"; echo "STOP: build failed"; exit 1; }
 echo "built on the phone in $((SECONDS - s)) s"
