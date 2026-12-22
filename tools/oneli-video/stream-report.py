@@ -21,7 +21,7 @@ a, b = shot("hardware"), shot("software"); diff = None
 if a and b and len(a) == len(b): diff = sum(abs(x - y) for x, y in zip(a, b)) / len(a); print(f"screenshots: difference {diff:.1f} of 255, mean RGB chip {[sum(a[i::3]) // (len(a) // 3) for i in range(3)]}, CPU {[sum(b[i::3]) // (len(b) // 3) for i in range(3)]}")
 else: print("screenshots: none, judge by eye")
 h = fps["hardware"]; ok = bool(h) and irq["hardware"] >= 300 and h.get("shown", 0) >= 0.95 * h.get("in", 99) and (diff is None or diff < 12)
-print("RESULT:", ("PASS, played on the video chip" + ("" if diff is not None else " if the picture was right")) if ok else "CHECK", "|", d)
+print("RESULT:", ("PASS for speed, played on the video chip. Judge the picture by eye or with VERIFY=1") if ok else "CHECK", "|", d)
 if not ok:
     print("chip run, decoder and picture messages:"); n = {}
     for l in (d / "hardware.log").read_text(errors="replace").splitlines():

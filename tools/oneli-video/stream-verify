@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Compare what the video chip produced during a live stream with a software
+decode of exactly the same input (made with V4L2VA_DUMP). Then replay that
+input through the chip without Moonlight."""
+import pathlib, subprocess, sys, zlib
+d = pathlib.Path(sys.argv[1]); bits = max(d.glob("*.bits"), key=lambda p: p.stat().st_size, default=None)
+if not bits: sys.exit("RESULT: no recording, the stream did not use the VA-API driver")
+live = [l.split() for l in bits.with_suffix(".crc").read_text().splitlines()]
+W, H = map(int, live[0][3].split("x")); N = W * H * 3 // 2
+def decode(*pre):
+    c = ["ffmpeg", "-nostdin", "-v", "error", *pre, "-f", "h264", "-i", str(bits), "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "nv12", "-"]
+    err = open(d / "replay.err", "w+"); p = subprocess.Popen(c, stdout=subprocess.PIPE, stderr=err); out = []
+    while len(b := p.stdout.read(N)) == N: out.append(zlib.crc32(b))
+    p.wait(); err.seek(0); return out, len(err.read().splitlines())
+def compare(name, got, want):
+    n = min(len(got), len(want)); bad = [i for i in range(n) if got[i] != want[i]]
+    runs = sum(1 for k, i in enumerate(bad) if k == 0 or bad[k - 1] != i - 1)
+    print(f"{name}: {len(got)} pictures, {len(bad)} of {n} differ from software" + (f", first at {bad[0]}, in {runs} stretch(es)" if bad else ""))
+    return len(bad) + abs(len(got) - len(want))
+sw, errs = decode(); empty = sum(l[0] != "ok" for l in live)
+print(f"recorded: {len(live)} frames {W}x{H}, {bits.stat().st_size / 1e6:.1f} MB, {empty} without a picture")
+print(f"software decode: {len(sw)} pictures, {errs} error lines")
+a = compare("chip, live in Moonlight", [int(l[1], 16) if l[0] == "ok" else None for l in live], sw)
+b = compare("chip, replay direct", decode("-c:v", "h264_v4l2m2m")[0], sw) if pathlib.Path("/dev/video0").exists() else 0
+v = compare("chip, replay VA-API", decode("-hwaccel", "vaapi", "-hwaccel_device", "/dev/dri/renderD128")[0], sw) if pathlib.Path("/dev/video0").exists() else 0
+if errs: print("RESULT: the input handed to the chip is damaged, before decoding")
+elif a and b: print("RESULT: the chip decodes this stream wrongly, also without Moonlight and VA-API")
+elif a and v: print("RESULT: wrong through VA-API, right directly: our driver")
+elif a: print("RESULT: wrong only live: timing or buffer reuse in our driver")
+elif b or v: print("RESULT: live pictures are right, a replay is not, see above")
+else: print("RESULT: every decoded picture is right, the damage happens on the way to the screen")

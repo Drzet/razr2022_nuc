@@ -119,3 +119,13 @@ Next: `moonlight-build` compiles 6.2.0 with VA-API on the phone (same recipe bui
 **Cause:** the VA-API driver writes its own H.264 sequence header and chose the level from picture size times references. 1080p with one reference became level 2.2, whose picture buffer cannot hold one 1080p frame [reproduced here with the driver's own function; that this makes Iris reject P frames is INFERRED from the log: the logged failure is a smaller, dependent frame between good full ones]. The first test clip has more references, so it never hit this.
 **Fix, package 0.1.0+oneli4:** `0006-h264-level-and-failed-pictures.patch`, level 4.2 for 1080p60, and no waiting for frames the decoder has rejected. `phone-update` now also decodes a clip encoded like a game stream.
 cat5 needs about 45 ms per frame, hence about 35 FPS.
+
+**oneli4, 22 Dec 19:19-19:21.** The stall is gone, the level fix is confirmed. FFmpeg VA-API: 300 of 300 bit exact for the first clip and for the game-stream clip, no empty pictures.
+
+| Moonlight with VA-API | Arrived FPS | Shown FPS | Late | Decode ms | Iris interrupts | CPU s |
+|---|---|---|---|---|---|---|
+| chip | 30.8 | 30.8 | 0 % | 4.6 | 1386 | 13.1 |
+| CPU | 33.0 | 33.0 | 0 % | 5.3 | 0 | 19.5 |
+
+**Not a pass: the owner sees many artifacts in the chip run, "rainbow squares in random spots".** The script printed PASS because it judged speed and one coarse screenshot (difference 7.3); wording corrected.
+Open: wrong decode or wrong display. Package 0.1.0+oneli5 can record the decoder input and a CRC of each picture (`V4L2VA_DUMP`, off by default). `VERIFY=1 moonlight-stream` compares them with a software decode of the same input and replays that input through the chip, directly and through VA-API.

@@ -2,6 +2,7 @@
 # Docked phone, desktop user: stream H.264 1080p60 from cat5's stream-host,
 # first decoded by the video chip, then by the CPU. 20 seconds each.
 # Usage: moonlight-stream PIN ADDRESS...
+# VERIFY=1: chip only, record the decoder input and check every picture.
 set -eu
 [ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || { echo "STOP: run as the desktop user"; exit 1; }
 [ $# -ge 2 ] || { echo "usage: moonlight-stream PIN ADDRESS..."; exit 1; }
@@ -18,7 +19,9 @@ if ! paired; then
 fi
 irq() { awk '/iris/{for(i=2;i<=9;i++)s+=$i}END{print s+0}' /proc/interrupts; }
 cpu() { awk '/^cpu /{print $2+$3+$4+$7+$8}' /proc/stat; }
-for m in hardware software; do
+MODES="hardware software"
+if [ -n "${VERIFY:-}" ]; then MODES=hardware; mkdir "$O/dump"; export V4L2VA_DUMP=$O/dump; fi
+for m in $MODES; do
   echo "streaming, $m decoding, 20 seconds, look at the picture"
   a=$(irq); c=$(cpu)
   V4L2VA_LOG=1 timeout --foreground -s INT -k 8 24 "$M" stream "$H" Test --1080 --fps 60 --bitrate 20000 --video-codec H.264 --video-decoder $m --performance-overlay --display-mode fullscreen --no-vsync --quit-after > "$O/$m.log" 2>&1 &
@@ -28,4 +31,5 @@ for m in hardware software; do
   wait $p || true
   echo "$(( $(irq) - a )) $(( $(cpu) - c )) $(getconf CLK_TCK)" > "$O/$m.count"; sleep 3
 done
+if [ -n "${VERIFY:-}" ]; then grep -E "Rendering frame rate|Incoming frame rate" "$O/hardware.log" || true; echo "checking every picture"; unset V4L2VA_DUMP; python3 "$K/stream-verify" "$O/dump"; exit; fi
 python3 "$K/stream-report.py" "$O"

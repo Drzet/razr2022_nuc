@@ -3,7 +3,7 @@
 # install it, then repeat the FFmpeg and browser tests. Asks for the password.
 set -eu
 [ "$(id -u)" != 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "STOP: run as the desktop user in a terminal on the desktop"; exit 1; }
-K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli4_arm64.deb
+K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli5_arm64.deb
 [ -s "$W/clip.mp4" ] || { echo "STOP: $W/clip.mp4 is missing"; exit 1; }
 # Development packages must match the installed libraries (Mesa is from backports).
 v() { dpkg-query -W -f '${Version}' "$1"; }
@@ -18,6 +18,7 @@ rm -rf "$O"; s=$SECONDS; bash "$K/build-deb.sh" "$O" > "$W/build.log" 2>&1 || { 
 echo "built on the phone in $((SECONDS - s)) s"
 sudo apt-get install -y -q "$O/$DEB" < /dev/null > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: install failed"; exit 1; }
 sync; dpkg-query -W libva-v4l2-stateful
+[ "${1:-}" != --package-only ] || exit 0
 cp "$K/browser.py" "$K/decode.py" "$W/"; cp "$K/run-browser" "$W/run"; cd "$W"; N=va-$(date +%s)
 # Second clip: what a game streaming encoder sends (baseline, one reference
 # frame, several slices, no B frames).
