@@ -1,0 +1,24 @@
+#!/bin/sh
+# Desktop session on the phone. Plays the clip with and without the video chip.
+cd "$(dirname "$0")" || exit 1
+[ -n "$WAYLAND_DISPLAY" ] || { echo "STOP: run this in a terminal on the phone's desktop"; exit 1; }
+[ -r /dev/video0 ] && [ -w /dev/video0 ] || { echo "STOP: $(id -un) cannot open /dev/video0"; ls -l /dev/video0; exit 1; }
+for b in ${*:-firefox vivaldi}; do
+  o=$b-$(date +%H%M%S); echo "== $b"; python3 browser.py clip.mp4 "$o" --browser "$b" 2>&1 | tail -3
+  python3 - "$o" <<'P'
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+if (d / "comparison.json").exists():
+    c = json.loads((d / "comparison.json").read_text())
+    for m in ("software", "hardware"):
+        f = d / m / "result.json"
+        if f.exists():
+            r = json.loads(f.read_text())
+            print(f"{m}: {r.get('reason')}, frames {r.get('total')}, dropped {r.get('dropped')}, {r.get('seconds') or 0:.1f} s, CPU {r.get('cpu_busy_seconds')} s, chip pictures {r['bridge_pictures']}, error {r.get('error')}")
+    print("stills compared:", c["matched_timestamps"], "of 6, mean difference", c["mean_absolute_rgb_error"])
+    h = d / "hardware/result.json"; h = json.loads(h.read_text()) if h.exists() else {}
+    n, e = h.get("bridge_pictures", 0), c["mean_absolute_rgb_error"]
+    print("RESULT:", c["blocker"] or ("PASS, played on the video chip" if n >= 0.9 * (h.get("total") or 1) and e < 3 and c["matched_timestamps"] == 6 and (h.get("dropped") or 0) <= 15
+          else f"CHECK: {n} chip pictures for {h.get('total')} frames, difference {e:.2f}, dropped {h.get('dropped')}"))
+P
+done

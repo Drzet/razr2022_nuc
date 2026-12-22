@@ -15,36 +15,45 @@ import time
 from decode import battery
 
 PAGE = """<!doctype html><meta charset=utf-8><title>Oneli decoder test</title>
-<video id=v muted playsinline controls src="/clip"></video>
-<canvas id=c width=16 height=9 hidden></canvas>
+<video id=vid muted playsinline src="/clip" width=1280></video><canvas id=cv width=64 height=36 hidden></canvas>
 <script>
-const v=document.querySelector('#v'), ctx=c.getContext('2d',{willReadFrequently:true});
-let samples={}, start=performance.now(), error=null, finished=false;
-function frame(now,m){
-  ctx.drawImage(v,0,0,16,9);
-  const pixels=ctx.getImageData(0,0,16,9).data;
-  // Keep a small actual rendered-frame sample for the CPU comparison.
-  samples[m.mediaTime.toFixed(4)]=Array.from(pixels.filter((_,i)=>i%4!==3));
-  if(!finished)v.requestVideoFrameCallback(frame);
-}
+const v=document.querySelector('#vid'), ctx=document.querySelector('#cv').getContext('2d',{willReadFrequently:true});
+let samples={}, stats={}, error=null, finished=false, stage='load';
+const timer=(p,ms,what)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(what+' timed out'),ms))]);
+const once=n=>new Promise((r,x)=>{v.addEventListener(n,r,{once:true});v.addEventListener('error',()=>x(v.error?.message),{once:true})});
 async function done(reason){
   if(finished)return;finished=true;
-  let q=v.getVideoPlaybackQuality();
   await fetch('/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-    reason,error,seconds:(performance.now()-start)/1000,currentTime:v.currentTime,
-    duration:v.duration,width:v.videoWidth,height:v.videoHeight,
-    total:q.totalVideoFrames,dropped:q.droppedVideoFrames,samples
-  })});
+    reason,error,stage,width:v.videoWidth,height:v.videoHeight,samples,...stats})});
 }
-v.onended=()=>done('ended');v.onerror=()=>{error=v.error?.message;done('error')};
-if(!v.requestVideoFrameCallback){error='frame callback unavailable';done('error');}
-else{v.requestVideoFrameCallback(frame);v.play().catch(e=>{error=String(e);done('error')});}
-setTimeout(()=>done('timeout'),15000);
+async function main(){
+  await timer(new Promise(r=>v.readyState>3?r():v.addEventListener('canplaythrough',r,{once:true})),8000,'load');
+  // 1. Plain playback. Nothing is read back, so dropped frames are the browser's own.
+  stage='play'; await fetch('/mark?start'); const t0=performance.now(), end=once('ended'); await v.play(); await timer(end,15000,'playback');
+  stats.seconds=(performance.now()-t0)/1000; await fetch('/mark?end');
+  const q=v.getVideoPlaybackQuality(); stats.total=q.totalVideoFrames; stats.dropped=q.droppedVideoFrames;
+  // 2. Paused stills at fixed times, compared between software and hardware.
+  for(const t of [0.505,1.255,2.005,2.755,3.505,4.255]){
+    if(t>=v.duration)break;
+    stage='seek '+t; const s=once('seeked'); let m=new Promise(r=>v.requestVideoFrameCallback((n,d)=>r(d.mediaTime)));
+    v.currentTime=t; await timer(s,5000,stage); const at=await timer(m,5000,stage+' frame'); await new Promise(r=>setTimeout(r,250));
+    ctx.drawImage(v,0,0,64,36); const p=ctx.getImageData(0,0,64,36).data;
+    samples[at.toFixed(3)]=Array.from(p.filter((_,i)=>i%4!==3));
+  }
+  stage='end';
+}
+main().then(()=>done('ended')).catch(e=>{error=String(e);done('error')});
 </script>"""
+
+def busy():
+    """Busy CPU seconds of the whole phone since boot."""
+    f = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
+    return (sum(f) - f[3] - f[4]) / os.sysconf("SC_CLK_TCK")
 
 def check(clip, out, executable, family, hardware):
     event = threading.Event()
     result = {}
+    marks = {}
     def handler_factory():
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -55,6 +64,9 @@ def check(clip, out, executable, family, hardware):
                     self.send_header("Content-Length",str(len(page)))
                     self.end_headers(); self.wfile.write(page)
                     return
+                if self.path.startswith("/mark?"):
+                    marks[self.path[6:]] = busy()
+                    self.send_response(204);self.end_headers();return
                 if self.path != "/clip":
                     self.send_error(404); return
                 size=clip.stat().st_size
@@ -83,13 +95,16 @@ def check(clip, out, executable, family, hardware):
                 if self.path!="/report" or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}":
                     self.send_error(403);return
                 n=int(self.headers.get("Content-Length","0"))
-                if not 0<n<=4_000_000:
+                if not 0<n<=8_000_000:
                     self.send_error(413);return
                 try: result.update(json.loads(self.rfile.read(n)))
                 except (ValueError,TypeError):
                     self.send_error(400);return
                 event.set();self.send_response(204);self.end_headers()
             def log_message(self,*args):pass
+            def handle(self):
+                try: super().handle()
+                except (ConnectionResetError, BrokenPipeError): pass
         return Handler
     with http.server.ThreadingHTTPServer(("127.0.0.1",0),handler_factory()) as server, tempfile.TemporaryDirectory(prefix="oneli-browser-") as profile:
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -114,7 +129,7 @@ def check(clip, out, executable, family, hardware):
         with log.open("wb") as f:
             p=subprocess.Popen(cmd,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
             try:
-                event.wait(22)
+                event.wait(60)
             finally:
                 if p.poll() is None:
                     os.killpg(p.pid,signal.SIGTERM)
@@ -128,6 +143,8 @@ def check(clip, out, executable, family, hardware):
     result["bridge_decoder_open"]="Opened V4L2 device:" in text and "Iris Decoder" in text
     result["bridge_pictures"]=text.count("Oneli: decoded CAPTURE picture")
     result["hardware_trace"]=result["bridge_started_capture"] and result["bridge_decoder_open"] and result["bridge_pictures"] > 0
+    if "start" in marks and "end" in marks:
+        result["cpu_busy_seconds"] = round(marks["end"] - marks["start"], 2)
     result["battery_after_c"]=battery()
     (out/"result.json").write_text(json.dumps(result,indent=2))
     return result
@@ -168,7 +185,7 @@ def main():
     sw=runs.get("software",{});hw=runs.get("hardware",{})
     a,b=sw.get("samples",{}),hw.get("samples",{})
     common=sorted(a.keys() & b.keys())
-    errors=[sum(abs(x-y) for x,y in zip(a[k],b[k]))/len(a[k]) for k in common if len(a[k])==432 and len(b[k])==432]
+    errors=[sum(abs(x-y) for x,y in zip(a[k],b[k]))/len(a[k]) for k in common if len(a[k])==len(b[k])==6912]
     if not errors and not blocker:
         blocker = "No comparable rendered timestamps"
     comparison={"matched_timestamps":len(errors),"mean_absolute_rgb_error":sum(errors)/len(errors) if errors else None,

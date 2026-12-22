@@ -37,3 +37,14 @@ Fix: `iris/0005`, adapted from Diting 0083, now in `options.sh`. Compiles with c
 **VA-API passed, 22 Dec 17:55, package 0.1.0+oneli2 built on cat5.** 32 CAPTURE buffers. H.264 1080p60: 300 of 300 frames, all bit exact, decode order, no timeout, no kernel messages. 52 FPS including hashing and readback, 6.6 CPU s (software 99 FPS, 7.3 s), battery 31.0 C. The buffer reading above is confirmed by this result. HEVC and VP9 not tested yet.
 
 Next: browser. `stage-browser` copies the kit to the desktop user; then `~/video-test/run` in a terminal on the docked phone. Reference [SOURCE, Diting]: Firefox needs only `media.hardware-video-decoding.force-enabled`, Chromium-based browsers need VA-API feature flags. The kit sets both in throwaway profiles.
+
+**Browser, first run, 22 Dec 18:02, docked: decoded on the chip, test inconclusive.**
+
+| Browser | Mode | Frames | Dropped | Chip pictures | Matched samples, mean RGB difference |
+|---|---|---|---|---|---|
+| Firefox | software | 301 | 161 | 0 | |
+| Firefox | hardware | 410 | 277 | 300 | 3, 117.9 |
+| Vivaldi | software | 300 | 113 | 0 | |
+| Vivaldi | hardware | 300 | 105 | 300 | 15, 8.5 |
+
+Both browsers opened Iris and got all 300 pictures through VA-API. Drops are as high in software, because the page read every frame back during playback, so neither the drops nor the few matched samples say anything about the picture. `browser.py` now plays the clip without readback, records whole-system CPU time, then compares six paused stills. Checked here with headless Chromium in software only.
