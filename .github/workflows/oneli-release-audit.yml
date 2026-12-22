@@ -71,19 +71,14 @@ jobs:
           persist-credentials: false
       - run: |
           U=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
-          echo "::notice::tags $(git ls-remote --tags $U | grep -v '{}' | cut -f2 | tail -6 | tr '\n' ' ')"
-          git clone -q --depth 1 --filter=blob:none --no-checkout -b "$(git ls-remote --tags $U | grep -v '{}' | cut -f2 | sed 's,refs/tags/,,' | tail -1)" $U fw && cd fw
-          s() { git show "HEAD:$1" | sha256sum | cut -c1-64; }
-          echo "::notice::commit $(git rev-parse HEAD) gmu $(s qcom/gmu_gen70000.bin)"
-          echo "::notice::hpbtfw21 $(s qca/hpbtfw21.tlv) hpnv21g $(s qca/hpnv21g.bin) hpnv21 $(s qca/hpnv21.bin)"
-          echo "::notice::nfa765 $(git ls-tree -r --name-only HEAD ath11k/WCN6855 | tr '\n' ' ')"
-          echo "::notice::amss $(s ath11k/WCN6855/hw2.0/nfa765/amss.bin) m3 $(s ath11k/WCN6855/hw2.0/nfa765/m3.bin)"
-          git show HEAD:WHENCE > W
-          echo "::notice::gmu licence $(awk '/^-----/{b=""} {b=b $0 "|"} /gmu_gen70000/{f=1} /^Licen[cs]e:/{if(f){print; f=0}}' W | head -2 | tr '\n' ' ')"
-          echo "::notice::bt licence $(awk '/hpbtfw21.tlv/{f=1} /^Licen[cs]e:/{if(f){print; exit}}' W)"
-          echo "::notice::ath11k licence $(awk '/WCN6855\/hw2.0\/nfa765\/amss.bin/{f=1} /^Licen[cs]e:/{if(f){print; exit}}' W)"
-          echo "::notice::licence files $(git ls-tree --name-only HEAD | grep -i '^LICEN' | grep -iE 'qcom|qual|ath' | tr '\n' ' ')"
-          echo "::notice::whence links $(grep -E '^Link:.*(gmu_gen70000|WCN6855/hw2.1)' W | tr '\n' ' ')"
+          git clone -q --filter=blob:none --no-checkout $U fw && cd fw
+          echo "::notice::licence files $(git ls-tree -r --name-only 20261124 | grep -iE '(LICEN[CS]E|NOTICE)[^/]*(qcom|qca|QualcommAtheros_ath10k)' | tr '\n' ' ')"
+          for f in amss.bin m3.bin; do
+            for c in $(git log --format=%H -- ath11k/WCN6855/hw2.0/nfa765/$f); do echo "$f ${c:0:12} $(git log -1 --format=%cs $c) $(git describe --contains --tags $c 2>/dev/null) $(git show $c:ath11k/WCN6855/hw2.0/nfa765/$f | sha256sum | cut -c1-12)"; done
+          done > h; echo "::notice::nfa765 history $(tr '\n' ';' < h)"
+          echo "::notice::bt strings $(git show 20261124:qca/hpbtfw21.tlv | strings | grep -E 'BTFW|HSP' | head -3 | tr '\n' ' ')"
+          for f in qcom/gmu_gen70000.bin qca/hpbtfw21.tlv qca/hpnv21g.bin qca/hpnv21.bin; do echo "$f $(git log -3 --format='%h %cs' 20261124 -- $f | tr '\n' ',')"; done > h
+          echo "::notice::gpu bt history $(tr '\n' ';' < h) after tag: $(git log --oneline 20261124..HEAD -- qcom/gmu_gen70000.bin qca/hpbtfw21.tlv qca/hpnv21g.bin qca/hpnv21.bin | tr '\n' ';')"
   rootfs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
