@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only report of both Oneli battery packs, their charger and switches.
+
+  oneli-packs                 one report (root needed for pins and I2C)
+  oneli-packs --json          the same as one JSON line
+  oneli-packs --watch 30      one JSON line every 30 s until Ctrl-C (minimum 10)
+  oneli-packs --no-i2c        leave the flip gauge and charger chips alone
+
+Each value carries its source. A value that cannot be read is an error entry,
+never a zero. The program opens sysfs and debugfs files for reading and sends
+SMBus *read* transfers only. It has no code path that sets a register, GPIO,
+regulator or charger property. See docs/handoffs/oneli-pack-telemetry.md.
+"""
+import argparse, ctypes, errno, fcntl, json, os, re, sys, time
+from pathlib import Path
+
+GAUGE, CHARGER = 0x55, 0x6b
+BUS_NODE = "i2c@988000"
+# Motorola's limits for the flip pack, cape-oneli-common-overlay.dtsi @90fa7be1.
+FLIP_MAX_MA, FLIP_MAX_MV, FLIP_DESIGN_MAH = 1214, 4480, 712
+# Design charge in uAh on stock Android, 11 Oct 2026: 2660000 main, 3372000 both.
+BOTH_PACKS_FROM = 3000000
+
+I2C_SLAVE, I2C_SMBUS = 0x0703, 0x0720
+SMBUS_READ, BYTE_DATA, WORD_DATA = 1, 2, 3
+
+
+class SmbusData(ctypes.Union):
+    _fields_ = [("byte", ctypes.c_uint8), ("word", ctypes.c_uint16), ("block", ctypes.c_uint8 * 34)]
+
+
+class SmbusCall(ctypes.Structure):
+    _fields_ = [("read_write", ctypes.c_uint8), ("command", ctypes.c_uint8),
+                ("size", ctypes.c_uint32), ("data", ctypes.POINTER(SmbusData))]
+
+
+class Smbus:
+    """Read-only SMBus access. I2C_SLAVE (not FORCE) refuses a chip a driver owns."""
+
+    def __init__(self, node, addr):
+        self.fd = os.open(node, os.O_RDWR | os.O_CLOEXEC)  # i2c-dev needs RDWR even to read
+        try:
+            fcntl.ioctl(self.fd, I2C_SLAVE, addr)
+        except OSError:
+            os.close(self.fd)
+            raise
+
+    def _read(self, reg, size):
+        data = SmbusData()
+        fcntl.ioctl(self.fd, I2C_SMBUS, SmbusCall(SMBUS_READ, reg, size, ctypes.pointer(data)))
+        return data
+
+    def byte(self, reg):
+        return self._read(reg, BYTE_DATA).byte
+
+    def word(self, reg):
+        return self._read(reg, WORD_DATA).word
+
+    def close(self):
+        os.close(self.fd)
+
+
+def why(e):
+    code = getattr(e, "errno", None)
+    text = {errno.EAGAIN: "ADSP charger service is down", errno.ETIMEDOUT: "no reply",
+            errno.EBUSY: "a kernel driver owns this chip", errno.ENXIO: "chip does not answer",
+            errno.EREMOTEIO: "chip does not answer", errno.ENOENT: "not present in this kernel",
+            errno.EACCES: "needs root", errno.EPERM: "needs root", errno.ENODATA: "firmware has no value"}
+    return text.get(code, os.strerror(code) if code else str(e))
+
+
+s16 = lambda v: v - 65536 if v & 0x8000 else v
+
+
+# ---- main pack: ADSP firmware over PMIC GLINK -----------------------------
+def supply(root, name, props):
+    base, out = root / "sys/class/power_supply" / name, {}
+    if not base.is_dir():
+        return {"error": "not present in this kernel, or the ADSP is not running"}
+    for prop in props:
+        try:
+            raw = (base / prop).read_text().strip()
+            out[prop] = int(raw) if re.fullmatch(r"-?\d+", raw) else raw
+        except (OSError, UnicodeDecodeError) as e:
+            out[prop] = {"error": why(e)}
+    return out
+
+
+def fix_temp(t):
+    """qcom_battmgr divides an unsigned value, so below 0 C it reports about 4.29e8."""
+    if isinstance(t, int) and t > 0x7fffffff // 10:
+        return round((t * 10 - 2 ** 32) / 10), True
+    return t, False
+
+
+def main_pack(root):
+    p = supply(root, "qcom-battmgr-bat", (
+        "status", "present", "health", "charge_type", "capacity", "voltage_now", "voltage_ocv", "voltage_max",
+        "current_now", "power_now", "temp", "charge_counter", "charge_full", "charge_full_design",
+        "cycle_count", "state_of_health", "model_name"))
+    if "error" in p:
+        return p
+    num = lambda k: p[k] if isinstance(p.get(k), int) else None
+    p["temp"], wrapped = fix_temp(p["temp"])
+    if wrapped:
+        p["temp_note"] = "corrected: this kernel wraps temperatures below 0 C"
+    design = num("charge_full_design")
+    p["coverage"] = ("unknown: no design value" if not design else "main pack only" if design < BOTH_PACKS_FROM
+                     else "UNEXPECTED: looks like both packs together")
+    return p
+
+
+# ---- control pins: PMIC GPIO state in debugfs ------------------------------
+PINS = (("flip_charge_enable", "pmic@2", 2, "low"),    # CHG_EN, active low
+        ("flip_switch_low", "pmic@3", 1, "high"),      # Motorola low-load switch
+        ("flip_switch_high", "pmic@3", 3, "high"))     # Motorola high-load switch
+
+
+def pins(root):
+    try:
+        text = (root / "sys/kernel/debug/gpio").read_text()
+    except OSError as e:
+        return {"error": why(e)}
+    out = {}
+    for name, pmic, num, active in PINS:
+        block = next((b for b in re.split(r"\n(?=gpiochip)", text) if pmic + ":gpio@8800" in b.split("\n")[0]), "")
+        m = re.search(r"^ gpio%d\s*:(.*)$" % num, block, re.M)
+        if not m:
+            out[name] = {"error": "pin not listed"}
+            continue
+        f = m[1].split()
+        if f[:1] == ["---"]:
+            out[name] = {"pin": "off", "asserted": None,
+                         "note": "PMIC does not drive it, board resistors decide"}
+        elif f[:1] == ["analog-pass"]:
+            out[name] = {"pin": "analog", "asserted": None}
+        else:
+            driven = f[0] == "out" and f[2:3] == ["normal"]
+            out[name] = {"pin": " ".join(f[:2]), "asserted": (f[1] == active) if driven else None}
+            if not driven:
+                out[name]["note"] = "input or special function, level not set by Linux"
+    return out
+
+
+# ---- flip pack: TI gauge and SG Micro charger on I2C -----------------------
+def find_bus(root):
+    for d in sorted((root / "sys/bus/i2c/devices").glob("i2c-*")):
+        node = d / "of_node"
+        if node.exists() and os.path.basename(os.path.realpath(node)) == BUS_NODE:
+            return "/dev/" + d.name
+    return None
+
+
+def gauge(bus):
+    r = {n: bus.word(a) for n, a in (("temp", 0x02), ("mv", 0x04), ("flags", 0x06), ("rem", 0x0c),
+                                     ("full", 0x0e), ("ma", 0x10), ("soc", 0x1c), ("chip", 0x1e), ("soh", 0x20))}
+    if all(v in (0, 0xffff) for v in r.values()):
+        return {"error": "all registers read the same: bus stuck or chip unpowered"}
+    f = r["flags"]
+    out = {"voltage_uv": r["mv"] * 1000, "current_ua": s16(r["ma"]) * 1000,
+           "temp_dc": r["temp"] - 2731, "chip_temp_dc": r["chip"] - 2731, "capacity": r["soc"],
+           "remaining_uah": r["rem"] * 1000, "full_uah": r["full"] * 1000, "health_pct": r["soh"] & 0xff,
+           "flags": "0x%04x" % f}
+    bad = [t for bit, t in ((5, "gauge lost its setup (ITPOR)"), (4, "gauge is in setup mode")) if f >> bit & 1]
+    if not f >> 3 & 1:
+        bad.append("gauge detects no battery")
+    out["state"] = [t for bit, t in ((15, "too hot"), (14, "too cold"), (9, "full"), (2, "low"), (1, "empty"))
+                    if f >> bit & 1]
+    if bad:
+        out["invalid"] = bad  # voltage stays usable, charge figures do not
+    if not 2000 <= r["mv"] <= 5000 or not -400 <= out["temp_dc"] <= 1000 or r["soc"] > 100:
+        out.setdefault("invalid", []).append("value out of range")
+    return out
+
+
+def charger(bus):
+    # 0x09 holds latched faults: reading it once clears what an earlier fault left behind.
+    r = [bus.byte(a) for a in range(0x0c)]
+    if len(set(r)) == 1:
+        return {"error": "all registers read the same: bus stuck or chip unpowered"}
+    vreg = r[4] >> 3
+    out = {"registers": " ".join("%02x" % v for v in r),
+           "part_bits": "expected" if r[0xb] & 0x78 == 0x68 else "UNEXPECTED",
+           "input_present": bool(r[8] >> 2 & 1), "vbus_good": bool(r[0xa] >> 7),
+           "charging": ("no", "pre-charge", "fast", "done")[r[8] >> 3 & 3],
+           "suspended": bool(r[0] >> 7), "charge_bit": bool(r[1] >> 4 & 1), "boost_bit": bool(r[1] >> 5 & 1),
+           "limit_charge_ma": (r[2] & 0x3f) * 60,
+           "limit_charge_mv": 4352 if vreg == 15 else 3856 + 32 * vreg if vreg < 25 else None,
+           "limit_input_ma": 3800 if r[0] & 0x1f == 31 else 100 + 100 * (r[0] & 0x1f),
+           "watchdog_s": (0, 40, 80, 160)[r[5] >> 4 & 3],
+           "thermal_limit": bool(r[8] >> 1 & 1), "faults_latched": "0x%02x" % r[9]}
+    return out
+
+
+def flip_pack(root, node, opener=Smbus):
+    node = node or find_bus(root)
+    if not node:
+        e = {"error": "bus %s is not enabled in this kernel (optional patch 0001)" % BUS_NODE}
+        return {"gauge": e, "charger": dict(e)}
+    out = {"bus": node}
+    for name, addr, fn in (("gauge", GAUGE, gauge), ("charger", CHARGER, charger)):
+        try:
+            bus = opener(node, addr)
+            try:
+                out[name] = fn(bus)
+            finally:
+                bus.close()
+        except OSError as e:
+            out[name] = {"error": why(e)}
+    return out
+
+
+# ---- rails: requests only --------------------------------------------------
+def rails(root):
+    out = {}
+    for d in sorted((root / "sys/class/regulator").glob("regulator.*")):
+        try:
+            name = (d / "name").read_text().strip()
+        except OSError:
+            continue
+        if name not in ("oneli-bobc-from-variable-bplus", "oneli-l9c-fingerprint"):
+            continue
+        row = {}
+        for k in ("microvolts", "state", "opmode", "num_users"):
+            try:
+                row[k] = (d / k).read_text().strip()
+            except OSError as e:
+                row[k] = {"error": why(e)}
+        out["BOB" if "bobc" in name else "L9C"] = row
+    return out or {"error": "neither rail is described in this kernel"}
+
+
+def adsp(root):
+    for d in (root / "sys/class/remoteproc").glob("remoteproc*"):
+        try:
+            if (d / "name").read_text().strip() == "adsp":
+                return (d / "state").read_text().strip()
+        except OSError:
+            pass
+    return {"error": "no ADSP remoteproc"}
+
+
+# ---- interpretation --------------------------------------------------------
+def combine(main, flip):
+    """Motorola's formula: capacity weighted by each pack's full charge."""
+    a = [main.get(k) for k in ("capacity", "charge_full", "charge_counter")]
+    b = [flip.get(k) for k in ("capacity", "full_uah", "remaining_uah")]
+    if flip.get("invalid") or not all(isinstance(v, int) for v in a + b) or a[1] <= 0 or b[1] <= 0:
+        return {"error": "needs valid figures from both packs"}
+    return {"capacity": (a[0] * a[1] + b[0] * b[1]) // (a[1] + b[1]), "full_uah": a[1] + b[1],
+            "charge_uah": a[2] + b[2], "note": "estimate, Motorola's formula"}
+
+
+def warnings(r):
+    w, g, c, p = [], r["flip"]["gauge"], r["flip"]["charger"], r["pins"]
+    pin = lambda n: p.get(n, {}).get("asserted") if isinstance(p.get(n), dict) else None
+    if "error" in g and "error" in c:
+        w.append("The flip pack is not visible. The battery percentage covers the main pack only.")
+    if "error" not in c:
+        if c["charging"] in ("pre-charge", "fast"):
+            w.append("The flip pack is charging without Motorola's supervision.")
+        if c["limit_charge_ma"] > FLIP_MAX_MA:
+            w.append("The flip charger is set to %d mA. Motorola's maximum is %d mA." %
+                     (c["limit_charge_ma"], FLIP_MAX_MA))
+        if c["limit_charge_mv"] and c["limit_charge_mv"] > FLIP_MAX_MV:
+            w.append("The flip charger is set above %d mV." % FLIP_MAX_MV)
+        if c["part_bits"] != "expected":
+            w.append("The charger's part bits are not those of an SGM41516D. Do not trust its decoding.")
+    if "error" not in g:
+        for t in g.get("invalid", []):
+            w.append("Flip gauge: " + t + ".")
+        if g["voltage_uv"] < 3000000:
+            w.append("The flip pack is below 3.0 V.")
+        if g["voltage_uv"] > FLIP_MAX_MV * 1000:
+            w.append("The flip pack is above %d mV." % FLIP_MAX_MV)
+        if not 0 <= g["temp_dc"] <= 600:
+            w.append("The flip pack is outside 0 to 60 C.")
+    if pin("flip_charge_enable"):
+        w.append("The flip charger's enable pin is on.")
+    for n in ("flip_switch_low", "flip_switch_high"):
+        if pin(n):
+            w.append(n + " is on: the packs are connected and nothing in Linux supervises it.")
+    if r["adsp"] != "running":
+        w.append("The ADSP is not running, so main-pack values are missing.")
+    if str(r["main"].get("coverage", "")).startswith("UNEXPECTED"):
+        w.append("The main reading looks like both packs. Do not add the flip pack to it.")
+    return w
+
+
+def report(root, node=None, i2c=True, opener=Smbus):
+    r = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "uptime_s": round(time.clock_gettime(time.CLOCK_BOOTTIME)),
+         "kernel": os.uname().release, "adsp": adsp(root), "main": main_pack(root),
+         "usb": supply(root, "qcom-battmgr-usb", ("online", "usb_type", "voltage_now", "voltage_max", "current_now",
+                                                  "current_max", "input_current_limit")),
+         "wireless": supply(root, "qcom-battmgr-wls", ("online", "voltage_now", "current_now")),
+         "pins": pins(root)}
+    skipped = {"error": "skipped (--no-i2c)"}
+    r["flip"] = flip_pack(root, node, opener) if i2c else {"gauge": skipped, "charger": dict(skipped)}
+    r["combined"] = combine(r["main"], r["flip"]["gauge"])
+    r["rails_requested"] = rails(root)
+    r["warnings"] = warnings(r)
+    return r
+
+
+def frozen(history, r, seconds):
+    """A live pack's voltage or current moves. Flag a source that repeats itself."""
+    out = []
+    for name, src, keys in (("main", r["main"], ("voltage_now", "current_now")),
+                            ("flip", r["flip"]["gauge"], ("voltage_uv", "current_ua"))):
+        now = tuple(src.get(k) for k in keys)
+        if not all(isinstance(v, int) for v in now):
+            history.pop(name, None)
+            continue
+        if history.get(name, (None,))[0] != now:
+            history[name] = (now, r["uptime_s"])
+        elif r["uptime_s"] - history[name][1] >= seconds:
+            out.append("%s values have not changed for %d s, possibly stale." %
+                       (name, r["uptime_s"] - history[name][1]))
+    return out
+
+
+SOURCES = {
+    "main": "ADSP firmware, qcom_battmgr. Current above 0 = charging",
+    "usb": "ADSP firmware, USB input",
+    "wireless": "ADSP firmware. Hardware not confirmed on this phone",
+    "pins": "PMIC pin setup as found when the pin driver loaded",
+    "gauge": "BQ27426 at 0x55, read directly. Current above 0 = charging",
+    "charger": "SGM41516D at 0x6b, read directly",
+    "rails_requested": "Linux requests, not measured voltages",
+    "combined": "calculated here"}
+
+
+def text(r):
+    units = (("_uv", 1e6, "V"), ("_ua", 1e3, "mA"), ("_uah", 1e3, "mAh"), ("_dc", 10, "C"))
+    micro = {"voltage_now": (1e6, "V"), "voltage_ocv": (1e6, "V"), "voltage_max": (1e6, "V"),
+             "current_now": (1e3, "mA"), "current_max": (1e3, "mA"), "input_current_limit": (1e3, "mA"),
+             "power_now": (1e6, "W"), "charge_counter": (1e3, "mAh"), "charge_full": (1e3, "mAh"),
+             "charge_full_design": (1e3, "mAh"), "temp": (10, "C"), "microvolts": (1e6, "V")}
+
+    def show(k, v):
+        if isinstance(v, dict):
+            return "-- " + v["error"] if "error" in v else ", ".join("%s" % x for x in v.values() if x is not None)
+        n = v if isinstance(v, int) and not isinstance(v, bool) else int(v) if isinstance(v, str) and v.isdigit() \
+            and k in micro else None
+        if n is not None:
+            div, u = micro.get(k) or next(((d, u) for s, d, u in units if k.endswith(s)), (None, None))
+            if div:
+                return "%g %s" % (round(n / div, 3), u)
+        return ", ".join(map(str, v)) or "none" if isinstance(v, list) else str(v)
+
+    lines = ["Oneli battery packs, %s, up %d s, ADSP %s" % (r["time"], r["uptime_s"], show("", r["adsp"]))]
+    for title, key, d in (("MAIN PACK", "main", r["main"]), ("FLIP PACK, gauge", "gauge", r["flip"]["gauge"]),
+                          ("FLIP PACK, charger", "charger", r["flip"]["charger"]),
+                          ("FLIP PACK, control pins", "pins", r["pins"]),
+                          ("BOTH PACKS", "combined", r["combined"]), ("USB INPUT", "usb", r["usb"]),
+                          ("WIRELESS INPUT", "wireless", r["wireless"]),
+                          ("SHARED RAILS", "rails_requested", r["rails_requested"])):
+        lines += ["", "%s  [%s]" % (title, SOURCES[key])]
+        lines += ["  -- " + d["error"]] if "error" in d else ["  %-20s %s" % (k, show(k, v)) for k, v in d.items()]
+    lines += ["", "WARNINGS"] + ["  ! " + w for w in r["warnings"] or ["none"]]
+    return "\n".join(lines)
+
+
+def cli():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--watch", type=int, metavar="SECONDS")
+    ap.add_argument("--no-i2c", action="store_true")
+    ap.add_argument("--bus", help="I2C device, for tests only (default: found by its device tree node)")
+    ap.add_argument("--root", type=Path, default=Path("/"), help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    if a.watch is not None and a.watch < 10:
+        ap.error("--watch needs at least 10 seconds: every main-pack value is a request to the ADSP")
+    history = {}
+    try:
+        while True:
+            r = report(a.root, a.bus, not a.no_i2c)
+            r["warnings"] += frozen(history, r, 300)
+            print(json.dumps(r) if a.json or a.watch else text(r), flush=True)
+            if not a.watch:
+                return
+            time.sleep(a.watch)
+    except (KeyboardInterrupt, BrokenPipeError):
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    cli()

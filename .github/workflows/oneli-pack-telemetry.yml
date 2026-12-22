@@ -1,0 +1,95 @@
+name: Oneli pack telemetry (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/pack-telemetry, main]
+    paths:
+      - '.github/workflows/oneli-pack-telemetry.yml'
+      - 'tools/native-shell/optional/pack-telemetry/**'
+permissions:
+  contents: read
+env:
+  KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+  FINGERPRINT: abef9540e598c12224b77b5f377779d4b42ecd3e # coexistence check only
+  CAMERA: 4edca339c4071a5ca3076a5643dc0c681dc459d4 # coexistence check only
+  D: tools/native-shell/optional/pack-telemetry
+jobs:
+  collector:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Unit tests
+        run: python3 $D/test_packs.py -v
+      - name: Real i2c-dev path against emulated chips, with write tracing
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -y -q i2c-tools "linux-modules-extra-$(uname -r)"
+          sudo modprobe i2c-dev; sudo modprobe i2c-stub chip_addr=0x55,0x6b
+          N=$(grep -l 'SMBus stub' /sys/bus/i2c/devices/i2c-*/name | grep -o 'i2c-[0-9]*' | head -1); export B=${N#i2c-}; echo "stub on $N"
+          python3 $D/test_packs.py --seed > seed.sh; sudo B=$B bash -e seed.sh
+          dump() { sudo i2cdump -y "$B" 0x55 b; sudo i2cdump -y "$B" 0x6b b; }
+          dump > before.txt
+          T=/sys/kernel/tracing; sudo mount -t tracefs none $T 2>/dev/null || true
+          echo 1 | sudo tee $T/events/smbus/enable $T/events/i2c/enable >/dev/null; echo | sudo tee $T/trace >/dev/null
+          sudo python3 $D/test_packs.py --stub "/dev/$N" -v Stub
+          sudo python3 $D/oneli-packs --bus "/dev/$N"
+          sudo cat $T/trace > trace.txt; echo 0 | sudo tee $T/events/smbus/enable $T/events/i2c/enable >/dev/null
+          echo "reads $(grep -c 'smbus_read:' trace.txt), writes $(grep -cE 'smbus_write:|i2c_write:' trace.txt || true)"
+          grep -q 'smbus_read:' trace.txt; ! grep -E 'smbus_write:|i2c_write:' trace.txt
+          dump > after.txt; cmp before.txt after.txt
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flex bison bc libssl-dev libelf-dev gcc-aarch64-linux-gnu device-tree-compiler
+      - name: Default stack, then the two optional patches
+        run: |
+          set -euo pipefail
+          git init -q k; git -C k fetch -q --depth 1 https://github.com/Drzet/linux "$KCOMMIT"; git -C k checkout -q FETCH_HEAD
+          S=$PWD/tools/native-shell
+          L=$(sed -n 's/^export PATCHES="\(.*\) \${EXTRA_PATCHES.*/\1/p' "$S/build-combined.sh"); test -n "$L"
+          for p in $L; do git -C k apply "$S/patches/$p"; done
+          (. $D/options.sh; for p in $EXTRA_PATCHES; do echo "$p"; git -C k apply "$S/patches/$p"; done)
+      - name: Temperature test, real KUnit run
+        run: |
+          set -euo pipefail
+          cd k; printf 'CONFIG_KUNIT=y\nCONFIG_POWER_SUPPLY=y\nCONFIG_BATTERY_QCOM_BATTMGR_KUNIT_TEST=y\n' > kc
+          python3 tools/testing/kunit/kunit.py run --kunitconfig kc --build_dir ../um 'qcom*battmgr*' | tee ../kunit.txt
+          grep -qE 'Testing complete.*(passed: 3|Ran 3 tests: passed: 3)' ../kunit.txt
+          make -s mrproper
+      - name: Build the changed objects and the device tree
+        env: {ARCH: arm64, CROSS_COMPILE: aarch64-linux-gnu-}
+        run: |
+          set -euo pipefail
+          make -s -C k defconfig
+          grep -E '^CONFIG_(I2C_CHARDEV=y|DEBUG_FS=y|I2C_QCOM_GENI=|BATTERY_QCOM_BATTMGR=)' k/.config
+          make -s -C k -j"$(nproc)" modules_prepare
+          make -C k -j"$(nproc)" W=1 drivers/power/supply/qcom_battmgr.o drivers/i2c/busses/i2c-qcom-geni.o drivers/i2c/i2c-dev.o
+          check() {
+            make -s -C k qcom/sm8475-motorola-oneli.dtb; dtc -q -I dtb -O dts k/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb > "$1"
+            python3 - "$1" <<'P'
+          import re, sys
+          t = open(sys.argv[1]).read()
+          n = re.search(r"\n(\t+)i2c@988000 \{.*?\n\1\};", t, re.S)[0]
+          assert 'status = "okay"' in n and n.count("{") == 1, n          # bus on, no device below it
+          assert not re.search(r"bq27426|sgm4151|sgm41542", t)
+          assert re.search(r"gpio-reserved-ranges = <0x1c 0x0?4 0x24 0x0?4>", t)
+          bob = re.search(r'regulator-name = "oneli-bobc[^}]*', t)[0]
+          assert "regulator-min-microvolt = <0x32a8c0>" in bob, bob          # 3.320 V, unchanged
+          print("ok", sys.argv[1])
+          P
+          }
+          check alone.dts
+          for x in "$FINGERPRINT tools/fingerprint/patches" "$CAMERA tools/native-shell/patches/camera"; do
+            set -- $x; rm -rf o; git init -q o; git -C o fetch -q --depth 1 https://github.com/Drzet/razr2022_nuc "$1"; git -C o checkout -q FETCH_HEAD
+            for p in o/$2/*.patch; do git -C k apply "$PWD/$p"; done
+          done
+          check with-fingerprint-and-camera.dts
+          sha256sum k/drivers/power/supply/qcom_battmgr.o ./*.dts
