@@ -134,6 +134,10 @@ class Parser(unittest.TestCase):
 
 
 FIELDS = "MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_TRANSPORT,_SOURCE_MONOTONIC_TIMESTAMP,_SOURCE_BOOTTIME_TIMESTAMP"
+INIT, HAND = "oneli-shell: init started", "oneli-shell: handing over to Debian systemd"
+S30, DONE = "oneli-up: handoff delay: 30s, start", "oneli-up: handoff delay: done"
+PAUSE_OK = [(1.2, INIT), (15.0, S30), (20.0, "oneli-up: handoff delay: 5/30s"), (45.1, DONE), (45.2, "oneli-up: handing over to Debian systemd"), (45.3, HAND)]
+CONTROLS = (["clocks-off"], ["camcc-off"], ["videocc-off"], ["pcie-off"], ["pause", "30"], ["bt-late"])
 SHELLS = [s for s in (["dash"], ["busybox", "ash"], ["bash", "--posix"]) if shutil.which(s[0])]
 
 
@@ -144,7 +148,8 @@ class Control(unittest.TestCase):
                   "sys/bus/platform/devices/ade0000.clock-controller", "sys/bus/platform/devices/aaf0000.clock-controller",
                   "sys/bus/platform/devices/1c00000.pcie", "sys/bus/platform/drivers/qcom-rpmhpd/17a00000.rsc:power-controller"):
             os.makedirs(os.path.join(self.r, p))
-        self.w("proc/uptime", "5.0 1.0\n"); self.w("proc/sys/kernel/panic", "0\n")
+        self.boot("1"); self.dmesg()
+        self.w("proc/uptime", "300.0 1.0\n"); self.w("proc/sys/kernel/panic", "0\n")
         self.w("etc/modprobe.d/oneli-wifi-b.conf", "blacklist ath11k_pci\n")
         self.w("etc/modprobe.d/oneli-bt-late.conf", "blacklist hci_uart\nblacklist btqca\n")
         self.w("etc/systemd/system/timers.target.wants/oneli-bt-late.timer", "")
@@ -152,40 +157,167 @@ class Control(unittest.TestCase):
     def tearDown(self): shutil.rmtree(self.r)
     def w(self, p, s):
         with open(os.path.join(self.r, p), "w") as f: f.write(s)
+    def boot(self, n): self.w("proc/sys/kernel/random/boot_id", f"0000000{n}-synthetic\n")
+    def dmesg(self, *rows):
+        """SYNTHETIC kernel log; rows are (seconds, text)."""
+        rows = rows or ((1.2, INIT), (13.1, HAND))
+        self.w("dmesg", "".join(f"[{t:12.6f}] {m}\n" for t, m in rows))
+    def bind(self, dev, drv):
+        os.symlink(f"../../drivers/{drv}", f"{self.r}/sys/bus/platform/devices/{dev}/driver")
+    def result(self, sh, want, *has):
+        o = self.c(sh, "status", rc={"APPLIED": 0, "BASELINE": 0, "NOT APPLIED": 1, "INCONCLUSIVE": 3}[want])
+        self.assertRegex(o, rf"\nRESULT: {want}, [^\n]*\n$")
+        for h in has: self.assertIn(h, o)
+        if want != "APPLIED": self.assertNotIn("RESULT: APPLIED", o)
+        return o
     def tree(self):
         return {os.path.relpath(os.path.join(d, f), self.r): open(os.path.join(d, f)).read()
                 for d, _, fs in os.walk(self.r) for f in fs}
-    def c(self, sh, *a, ok=True):
+    def c(self, sh, *a, ok=True, rc=None, path=None):
         # exactly as the owner runs it: script on stdin, nothing installed
-        r = subprocess.run([*sh, "-s", *a], stdin=open(HERE + "/cold-control"), env={**os.environ, "ROOT": self.r}, capture_output=True, text=True)
-        self.assertEqual(r.returncode == 0, ok, f"{sh} {a}: {r.stdout}{r.stderr}"); return r.stdout + r.stderr
+        env = {**os.environ, "ROOT": self.r, "DMESG": f"cat {self.r}/dmesg"}
+        if path: env["PATH"] = path + ":" + env["PATH"]
+        with open(HERE + "/cold-control") as f:
+            r = subprocess.run([*sh, "-s", *a], stdin=f, env=env, capture_output=True, text=True)
+        m = f"{sh} {a}: {r.returncode} {r.stdout}{r.stderr}"
+        if rc is None: self.assertEqual(r.returncode == 0, ok, m)
+        else: self.assertEqual(r.returncode, rc, m)
+        return r.stdout + r.stderr
 
     def test_each_control_round_trips(self):
         for sh in SHELLS:
-            for a in (["clocks-off"], ["camcc-off"], ["videocc-off"], ["pcie-off"], ["pause", "30"], ["bt-late"]):
+            for a in CONTROLS:
                 before = self.tree(); self.c(sh, *a); mid = self.tree()
-                self.assertNotEqual(before, mid)
+                self.assertEqual(mid["etc/oneli/cold-control"], f"{' '.join(a)}\nset-in-boot 00000001-synthetic\n")
+                self.assertEqual(len(mid), len(before) + 2)
                 self.c(sh, "clocks-off", ok=False); self.assertEqual(mid, self.tree(), "second control refused, nothing written")
                 self.c(sh, "restore"); self.assertEqual(before, self.tree(), f"{a} not fully removed")
 
-    def test_status_writes_nothing_and_proves(self):
+    def test_status_writes_nothing(self):
         for sh in SHELLS:
-            b = self.tree(); o = self.c(sh, "status"); self.assertEqual(b, self.tree())
-            self.assertIn("none, baseline", o); self.assertIn("state_synced: 0", o)
-            self.c(sh, "clocks-off"); o = self.c(sh, "status")
-            self.assertEqual(o.count("ok: "), 2, o)
-            os.makedirs(self.r + "/sys/module/camcc_sm8450"); o = self.c(sh, "status")
-            self.assertIn("FAIL: camcc_sm8450 is loaded", o); os.rmdir(self.r + "/sys/module/camcc_sm8450"); self.c(sh, "restore")
+            b = self.tree(); o = self.result(sh, "BASELINE", "state_synced: 0"); self.assertEqual(b, self.tree())
+            self.c(sh, "clocks-off"); b = self.tree(); self.boot("2"); b["proc/sys/kernel/random/boot_id"] = "00000002-synthetic\n"
+            self.result(sh, "APPLIED"); self.assertEqual(b, self.tree()); self.c(sh, "restore"); self.boot("1")
+
+    def test_same_boot_never_counts(self):
+        self.dmesg(*PAUSE_OK)
+        for sh in SHELLS:
+            for a in CONTROLS:
+                self.c(sh, *a); o = self.result(sh, "NOT APPLIED", "still the boot in which")
+                self.assertNotIn("  ok:", o); self.c(sh, "restore")
+
+    def test_boot_id_required(self):
+        for sh in SHELLS:
+            self.w("proc/sys/kernel/random/boot_id", ""); b = self.tree()
+            self.assertIn("nothing was set", self.c(sh, "clocks-off", ok=False)); self.assertEqual(b, self.tree())
+            self.boot("1"); self.c(sh, "clocks-off"); self.w("proc/sys/kernel/random/boot_id", "")
+            self.result(sh, "INCONCLUSIVE", "boot ID missing"); self.boot("2")
+            self.w("etc/oneli/cold-control", "clocks-off\n"); self.result(sh, "INCONCLUSIVE", "boot ID missing")
+            self.c(sh, "restore"); self.boot("1")
+
+    def test_module_and_device_both_needed(self):
+        cases = {"clocks-off": [("camcc_sm8450", "ade0000.clock-controller"), ("videocc_sm8450", "aaf0000.clock-controller")],
+                 "camcc-off": [("camcc_sm8450", "ade0000.clock-controller")], "videocc-off": [("videocc_sm8450", "aaf0000.clock-controller")],
+                 "pcie-off": [("pci_pwrctrl_pwrseq", "1c00000.pcie")]}
+        for sh in SHELLS:
+            for ctl, pairs in cases.items():
+                self.boot("1"); self.c(sh, ctl); self.boot("2")
+                self.assertEqual(self.result(sh, "APPLIED").count("  ok: "), 1 + 2 * len(pairs))
+                for mod, dev in pairs:
+                    d = f"{self.r}/sys/bus/platform/devices/{dev}"
+                    os.mkdir(f"{self.r}/sys/module/{mod}"); self.result(sh, "NOT APPLIED", f"module {mod} is loaded"); os.rmdir(f"{self.r}/sys/module/{mod}")
+                    # bound without a module directory, e.g. a built-in driver
+                    self.bind(dev, "some-driver"); self.result(sh, "NOT APPLIED", "bound to some-driver"); os.remove(d + "/driver")
+                    os.rmdir(d); self.result(sh, "INCONCLUSIVE", f"device {dev} does not exist")
+                    os.mkdir(f"{self.r}/sys/module/{mod}"); self.result(sh, "NOT APPLIED"); os.rmdir(f"{self.r}/sys/module/{mod}"); os.mkdir(d)
+                os.rename(self.r + "/sys/module", self.r + "/m"); self.result(sh, "INCONCLUSIVE", "module list not readable"); os.rename(self.r + "/m", self.r + "/sys/module")
+                self.c(sh, "restore")
+
+    def test_pause_needs_both_markers(self):
+        st, dn = (15.0, S30), (45.1, DONE)
+        for sh in SHELLS:
+            self.boot("1"); self.c(sh, "pause", "30"); self.boot("2")
+            for want, why, rows in [
+                ("APPLIED", "30.1 s apart", PAUSE_OK),
+                ("NOT APPLIED", "done marker is missing", [(1.2, INIT), st, (45.3, HAND)]),
+                ("NOT APPLIED", "start marker is missing", [(1.2, INIT), dn, (45.3, HAND)]),
+                ("NOT APPLIED", "neither pause marker", [(1.2, INIT), (13.1, HAND)]),
+                ("NOT APPLIED", "before the start marker", [(1.2, INIT), (14.0, DONE), st, (45.3, HAND)]),
+                ("NOT APPLIED", "paused for 10 s, 30 s was set", [(1.2, INIT), (15.0, S30.replace("30s", "10s")), dn, (45.3, HAND)]),
+                ("NOT APPLIED", "lasted only 5.0 s", [(1.2, INIT), st, (20.0, DONE), (20.2, HAND)]),
+                ("NOT APPLIED", "handoff came before the end", [(1.2, INIT), st, (16.0, HAND), dn]),
+                ("INCONCLUSIVE", "no handoff line", [(1.2, INIT), st, dn]),
+                ("INCONCLUSIVE", "does not reach back", [st, dn, (45.3, HAND)]),
+            ]:
+                self.dmesg(*rows); self.result(sh, want, why)
+            self.c(sh, "restore"); self.dmesg()
+
+    def test_bluetooth_order(self):
+        setup, qca, ready = "Bluetooth: hci0: setting up wcn6855", "Bluetooth: hci0: QCA setup on UART is completed", "oneli-up: bluetooth ready (900 ms)"
+        for sh in SHELLS:
+            self.boot("1"); self.c(sh, "bt-late"); self.boot("2")
+            for want, why, rows in [
+                ("APPLIED", "completed at 58.000 s, after the handoff", [(1.2, INIT), (13.1, HAND), (55.0, setup), (58.0, qca)]),
+                ("NOT APPLIED", "before the handoff", [(1.2, INIT), (8.0, setup), (9.0, qca), (9.1, ready), (13.1, HAND)]),
+                ("NOT APPLIED", "before the handoff", [(1.2, INIT), (8.0, setup), (13.1, HAND), (58.0, qca)]),
+                ("NOT APPLIED", "before the handoff", [(1.2, INIT), (8.0, "oneli-up: bluetooth: setup not completed after 6 s"), (13.1, HAND), (58.0, qca)]),
+                ("NOT APPLIED", "did not complete", [(1.2, INIT), (13.1, HAND), (55.0, setup)]),
+                ("INCONCLUSIVE", "no handoff line", [(1.2, INIT), (58.0, qca)]),
+                ("INCONCLUSIVE", "does not reach back", [(13.1, HAND), (58.0, qca)]),
+            ]:
+                self.dmesg(*rows); self.result(sh, want, why)
+            self.w("proc/uptime", "30.0 1.0\n"); self.dmesg((1.2, INIT), (13.1, HAND)); self.result(sh, "INCONCLUSIVE", "run status again")
+            self.w("proc/uptime", "300.0 1.0\n"); self.c(sh, "restore"); self.dmesg()
+
+    def test_failed_restore_keeps_the_record(self):
+        files = {"clocks-off": "etc/modprobe.d/oneli-cold-control.conf", "pause 30": "etc/oneli/handoff-delay", "bt-late": "etc/oneli/bt-late"}
+        for sh in SHELLS:
+            for a, f in files.items():
+                self.c(sh, *a.split()); rec = self.tree()["etc/oneli/cold-control"]; p = f"{self.r}/{f}"
+                # rm -f really fails: a non-empty directory sits at that path
+                os.remove(p); os.makedirs(p + "/x")
+                self.assertIn("RESTORE FAILED", self.c(sh, "restore", ok=False))
+                self.assertEqual(self.tree()["etc/oneli/cold-control"], rec); self.assertTrue(os.path.isdir(p))
+                self.c(sh, "camcc-off", ok=False)
+                shutil.rmtree(p); self.w(f, ""); self.assertIn("removed and checked", self.c(sh, "restore"))
+                self.assertFalse(os.path.exists(p)); self.result(sh, "BASELINE")
+            self.w("etc/oneli/cold-control", "something-else\nset-in-boot x\n")
+            self.assertIn("not known", self.c(sh, "restore", ok=False)); self.assertIn("etc/oneli/cold-control", self.tree())
+            os.remove(self.r + "/etc/oneli/cold-control")
+
+    def test_rm_that_lies(self):
+        """rm reports success but removes nothing. BusyBox ash uses its own rm, so it is not covered here."""
+        os.mkdir(self.r + "/bin")
+        for body, left in (("exit 0", 2), ('case "$2" in */cold-control) exit 0;; esac; exec /bin/rm "$@"', 1)):
+            self.w("bin/rm", "#!/bin/sh\n" + body + "\n"); os.chmod(self.r + "/bin/rm", 0o755)
+            for sh in [s for s in SHELLS if s[0] != "busybox"]:
+                n = len(self.tree()); self.c(sh, "clocks-off")
+                self.assertIn("RESTORE FAILED", self.c(sh, "restore", ok=False, path=self.r + "/bin"))
+                self.assertEqual(len(self.tree()), n + left); self.assertIn("etc/oneli/cold-control", self.tree())
+                self.c(sh, "restore"); self.assertEqual(len(self.tree()), n)
+
+    def test_leftovers_are_not_a_baseline(self):
+        for sh in SHELLS:
+            for f in ("etc/modprobe.d/oneli-cold-control.conf", "etc/oneli/handoff-delay", "etc/oneli/bt-late"):
+                self.w(f, "x\n"); self.result(sh, "NOT APPLIED", "without a record"); self.c(sh, "clocks-off", ok=False); os.remove(f"{self.r}/{f}")
+            self.boot("1"); self.c(sh, "clocks-off"); self.boot("2"); os.remove(self.r + "/etc/modprobe.d/oneli-cold-control.conf")
+            self.result(sh, "NOT APPLIED", "is gone"); self.c(sh, "restore"); self.boot("1")
+
+    def test_markers_match_the_boot_scripts(self):
+        """The proof reads these texts; they must still be what the ramdisk prints."""
+        up, init = open(HERE + "/../oneli-up").read(), open(HERE + "/../init.c").read()
+        for t in ('log "handoff delay: ${W}s, start"', 'log "handoff delay: done"', 'log "bluetooth ready (', 'log "bluetooth: setup not completed',
+                  'echo "oneli-up: $*" > /dev/kmsg', "/debian/etc/oneli/handoff-delay", "/debian/etc/oneli/bt-late"): self.assertIn(t, up)
+        for t in ("oneli-shell: init started", "oneli-shell: handing over to Debian systemd"): self.assertIn(t, init)
 
     def test_refusals(self):
         for sh in SHELLS:
             for a in (["pause"], ["pause", "x"], ["pause", "0"], ["pause", "500"], ["restore"], ["bogus"]): self.c(sh, *a, ok=False)
             self.w("etc/modprobe.d/oneli-test-fastrpc.conf", "install fastrpc /bin/false\n")
             self.assertIn("not clean", self.c(sh, "clocks-off", ok=False)); os.remove(self.r + "/etc/modprobe.d/oneli-test-fastrpc.conf")
-            self.w("etc/oneli/handoff-delay", "30\n"); self.c(sh, "clocks-off", ok=False); os.remove(self.r + "/etc/oneli/handoff-delay")
-            os.rename(self.r + "/etc/systemd/system/timers.target.wants/oneli-bt-late.timer", self.r + "/t")
-            self.assertIn("not enabled", self.c(sh, "bt-late", ok=False))
-            os.rename(self.r + "/t", self.r + "/etc/systemd/system/timers.target.wants/oneli-bt-late.timer")
+            t = self.r + "/etc/systemd/system/timers.target.wants/oneli-bt-late.timer"
+            os.rename(t, self.r + "/t"); b = self.tree()
+            self.assertIn("not enabled", self.c(sh, "bt-late", ok=False)); self.assertEqual(b, self.tree()); os.rename(self.r + "/t", t)
 
     @unittest.skipUnless(shutil.which("modprobe") and shutil.which("depmod") and shutil.which("cc"), "kmod or cc not installed")
     def test_real_modprobe_honours_the_rule(self):

@@ -1,5 +1,7 @@
 # Cold-start preparation · 22 December 2026 · ready for owner evidence
 
+**Update after Astra's review of c78704a.** `cold-control` corrected: it checks the boot ID, needs module and device proof together, checks restoration, and checks the pause and Bluetooth order itself. Patch 0036 is deferred indefinitely. Radio and watchdog variants are not approved.
+
 Claude, for the [assignment at 8b1bf5e](https://github.com/Drzet/razr2022_nuc/blob/8b1bf5e7002bdefa3dc0458ea6c40ef9f6124c79/docs/NEXT_TASKS.md). Offline work only. No handset access. The default build and all scripts used at start-up are unchanged. Test order: [section 6](../notes/reset-loop-review-2026-12-22.md#6-coordinator-follow-up--astra--22-december-2026).
 
 Labels: **[SOURCE]** read in pinned source or our compiled DTB. **[CHECKED]** run offline here. **[HARDWARE]** earlier recorded result. **[INFERRED]** hypothesis.
@@ -10,8 +12,8 @@ Labels: **[SOURCE]** read in pinned source or our compiled DTB. **[CHECKED]** ru
 |---|---|---|
 | Evidence | [`diag/bootlog.py`](../../tools/native-shell/diag/bootlog.py), collection commands below | Works on synthetic fixtures. No real phone log was available here |
 | Cold controls | [`diag/cold-control`](../../tools/native-shell/diag/cold-control), run sheet below | Ready. Only the pause needs a ramdisk change |
-| Conditional | Rail map and watchdog prerequisites below | No variant built. Three facts need the phone |
-| Audio | [`optional/0036`](../../tools/native-shell/patches/optional/0036-pdr-ack-service-up-before-notifying.patch), [audio handoff](oneli-adsp-audio-race.md) | Compiles. Expected benefit is now low |
+| Conditional | Rail map and watchdog prerequisites below | No variant built, none approved. Three facts need the phone |
+| Audio | [`optional/0036`](../../tools/native-shell/patches/optional/0036-pdr-ack-service-up-before-notifying.patch), [audio handoff](oneli-adsp-audio-race.md) | Accepted offline. **Deferred indefinitely** unless a log shows that failure path |
 
 **Corrections to my [ports review](https://github.com/Drzet/razr2022_nuc/blob/217f186/docs/notes/sm8475-ports-review-2026-12-22.md):**
 
@@ -129,10 +131,21 @@ All are set from Debian with one command and removed with `restore`. The script 
 
 | Control | Effect | Proof in `status` | Ramdisk change |
 |---|---|---|---|
-| `clocks-off`, `camcc-off`, `videocc-off` | modprobe rule, in force before Debian's first load | Module absent for the whole boot, device not bound | No |
-| `pause 30` | Waits after the module sync, just before the modprobe path change and the handoff signal | `handoff delay` start and done lines | **Yes** |
-| `pcie-off` | Blocks `pci_pwrctrl_pwrseq` | Module absent, PCIe0 host not bound | No |
-| `bt-late` | Skips ramdisk Bluetooth. The installed timer loads it 40 s after systemd starts | Setup line comes after the handoff line | No |
+| `clocks-off`, `camcc-off`, `videocc-off` | modprobe rule, in force before Debian's first load | For each clock driver: module absent **and** its device present without a driver | No |
+| `pause 30` | Waits after the module sync, just before the modprobe path change and the handoff signal | Both markers, right length, at least N s apart, handoff after them | **Yes** |
+| `pcie-off` | Blocks `pci_pwrctrl_pwrseq` | Module absent **and** PCIe0 device present without a driver | No |
+| `bt-late` | Skips ramdisk Bluetooth. The installed timer loads it 40 s after systemd starts | No Bluetooth line before the handoff, completed setup after it | No |
+
+`status` ends with one line:
+
+| RESULT | Meaning |
+|---|---|
+| `BASELINE` | No control set and nothing left over |
+| `APPLIED` | Different boot ID than when the control was set, and every proof is ok. **Only this makes a start count** |
+| `NOT APPLIED` | Still the same boot, or a proof failed |
+| `INCONCLUSIVE` | Something could not be checked, for example a missing device or a kernel log that no longer reaches back to the start |
+
+`restore` checks that the file is really gone. If not, it prints `RESTORE FAILED` and keeps the record, so the control stays visible and a second one is refused.
 
 What to keep in mind when reading results [SOURCE]:
 
@@ -145,7 +158,7 @@ What to keep in mind when reading results [SOURCE]:
 **Before starting**
 
 1. Collect all of section 1. Note the installed image.
-2. `status` must say `none, baseline`. The only oneli rules should be `oneli-wifi-b.conf` and `oneli-bt-late.conf`. Tell Astra if others are listed.
+2. `status` must end with `RESULT: BASELINE`. The only oneli rules should be `oneli-wifi-b.conf` and `oneli-bt-late.conf`. Tell Astra if others are listed.
 3. Slot line must show `successful 1`, `unbootable 0`. If not, start normally once and check again. Do not continue at retry 2 or lower.
 4. `/etc/oneli/ramdisk-log` must exist. `status` lists it under switches.
 5. Have the recovery image ready: [RECOVERY.md](../RECOVERY.md) and "Rescue without Debian" in [native-status](../native-status.md).
@@ -164,19 +177,19 @@ What to keep in mind when reading results [SOURCE]:
 2. Set it: `ssh root@192.168.3.111 sh -s clocks-off < tools/native-shell/diag/cold-control`
 3. Shut down and cold start as above. Fill in one row.
 4. Read the counter again. The difference, modulo 6, is the number of starts. More than 1 means it looped.
-5. Run `status`. Every proof line must say `ok`, otherwise the start does not count.
+5. Run `status` within a few minutes, while the kernel log still holds the start. For `bt-late` wait 2 minutes. It must end with `RESULT: APPLIED`, otherwise the start does not count.
 6. Collect the journal and ramdisk logs before the next start. Only six ramdisk logs are kept.
 7. Repeat up to three clean starts.
-8. Restore: `ssh root@192.168.3.111 sh -s restore < tools/native-shell/diag/cold-control`, then one normal start and `status`.
+8. Restore: `ssh root@192.168.3.111 sh -s restore < tools/native-shell/diag/cold-control`, then one normal start and `status`. It must say `restored`, and after the start `RESULT: BASELINE`. On `RESTORE FAILED` stop and tell Astra.
 
-| # | Control | Date, time | First attempt: clean or reset | Reset at, s after key | Automatic retries | Unplugged | Battery % | Boot ID | Proof ok | Slot retry |
+| # | Control | Date, time | First attempt: clean or reset | Reset at, s after key | Automatic retries | Unplugged | Battery % | Boot ID | RESULT | Slot retry |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | baseline | | | | | | | | | |
 
 **Stop rules**
 
 - Stop at the first reset of a variant. Let it settle, collect logs, then restore.
-- Stop at slot retry 2 or lower, if the phone gets hot, or if `status` shows a failed proof.
+- Stop at slot retry 2 or lower, if the phone gets hot, or if `status` does not say `APPLIED`.
 - After three clean starts, repeat the baseline before drawing a conclusion.
 - Automatic retries and warm reboots do not count as cold starts.
 
@@ -240,9 +253,14 @@ If it is ever built, the driver switches an inherited watchdog off when it start
 
 | Check | Result |
 |---|---|
-| `python3 -B tools/native-shell/diag/test_diag.py` | 12 of 12 pass. Covers replay against repeat, mixed boot IDs, missing times, truncation, gaps, duplicates and masking |
+| `python3 -B tools/native-shell/diag/test_diag.py` | 21 of 21 pass: 8 for the log reader, 13 for the controls |
+| Regression value | The first 12 control tests, run against the c78704a script: 10 fail, as intended |
 | Journal format | Fixture written to a real journal and exported by `journalctl` 255. The phone has 257 |
-| `cold-control` | Every control sets and restores byte for byte under dash, BusyBox ash and bash. A second control is refused |
+| `cold-control`, setting and restoring | Byte for byte under dash, BusyBox ash and bash. A second control is refused |
+| Same boot, or no boot ID | Never `APPLIED` |
+| Clock and PCIe proof | Module loaded, device bound without a module, and device missing each tested for every driver |
+| Failed restore | Undeletable file, and an `rm` that reports success but removes nothing: record kept, clear failure. The second case is not covered for BusyBox, which uses its own `rm` |
+| Pause and Bluetooth order | 10 and 8 log cases, with mawk, gawk and BusyBox awk. The marker texts are checked against `oneli-up` and `init.c` |
 | modprobe rule | Real `modprobe` lookup by the drivers' match strings returns `/bin/false`. GPUCC is unaffected |
 | Pause block | Run from the real script under BusyBox: no file, 0 and text give no pause, 6 gives 6 s with both markers |
 | `repack-file` | Synthetic image: kernel identical, only `bin/oneli-up` changed |
@@ -257,4 +275,4 @@ All fixtures are synthetic and labelled so.
 - Unknown until collected: image hash, module stamp, final config, `state_synced`, Gunyah device.
 - No log covers the seconds after the handoff. A synced logger that survives the handoff would close that gap. It changes start-up timing, so I have not added one. Astra decides.
 
-**Decision for Astra:** review the collected evidence, then release step 3 of section 6.
+**Next:** the owner collects section 1. Astra then decides on step 3 of section 6.

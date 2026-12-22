@@ -10,6 +10,8 @@
 
 ## Prepared · 0036 · 22 December (Claude)
 
+**Astra, after review of c78704a: deferred indefinitely** unless evidence supports this failure path. No builds. The recipes below are kept for reference.
+
 **Result.** [`optional/0036`](../../tools/native-shell/patches/optional/0036-pdr-ack-service-up-before-notifying.patch) acknowledges "service up" before notifying clients. It is in no build list. It compiles and does what it says. I now expect little from it, and recommend no trial unless the log check below supports it.
 
 **Why the expectation dropped**
@@ -74,7 +76,7 @@ EXTRA_CONFIG="CONFIG_QCOM_APR=m CONFIG_SND_SOC_QDSP6=m CONFIG_SND_SOC_SM8250=m C
 
 - These lines restore the audio options that the default trim list removes. Checked with the stand-in base: same config as before the audio was dropped.
 - Both builds have the same release name and overwrite the same module files. After each build copy the image, `modules-*.tar`, `modules-*.id` and `~/oneli/linux-ncm/out/.config` to its own folder. The two configs must be identical.
-- `pdr_interface` is also in the ramdisk. Flash the image and push its own modules together, then check the stamp with `cold-control status`.
+- `pdr_interface` is also in the ramdisk. Flash the image and push its own modules together, then check the module stamp in the `cold-control status` output.
 - The 00:30 result is not a matched control: its image and module stamp are not recorded and its times are receipt times.
 - Compare service-up, q6apm readiness, Servreg timeouts, resets, battery and charging readings. Recovery stays enabled. Stop on a reset or lost battery data.
 - Return: flash the baseline image, push its modules, confirm the stamp.
