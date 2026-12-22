@@ -23,9 +23,9 @@ MAIN = {"status": "Not charging", "present": "1", "health": "Good", "charge_type
         "voltage_now": "4022000", "voltage_ocv": "4050000", "voltage_max": "4480000", "current_now": "-292000",
         "power_now": "0", "temp": "270", "charge_counter": "1555000", "charge_full": "1776000",
         "charge_full_design": "2660000", "cycle_count": "5", "state_of_health": "100", "model_name": "NM50"}
-PMIC = "gpiochip%d: GPIOs 1-9, parent: platform/c440000.spmi:pmic@%d:gpio@8800, c440000.spmi:pmic@%d:gpio@8800, can sleep:"
-ON = " gpio%d :%s vin-0 no pull                     push-pull  low     atest-1 dtest-0"
-OFF = " gpio%d : ---"
+ON = "%d (gpio%d):  gpio%d :%s vin-0 no pull                     push-pull  low     atest-1 dtest-0"
+OFF = "%d (gpio%d):  gpio%d : ---"
+HEAD = "Pin config settings per pin group\nFormat: group (name): configs"
 
 
 def tree(main=MAIN, ce=" out  high normal", low=" ---", high=" ---", bus=True):
@@ -35,9 +35,10 @@ def tree(main=MAIN, ce=" out  high normal", low=" ---", high=" ---", bus=True):
     for k, v in (main or {}).items():
         put("sys/class/power_supply/qcom-battmgr-bat/" + k, v)
     put("sys/class/remoteproc/remoteproc0/name", "adsp"); put("sys/class/remoteproc/remoteproc0/state", "running")
-    line = lambda n, s: OFF % n if s == " ---" else ON % (n, s)
-    put("sys/kernel/debug/gpio", "\n".join([PMIC % (1, 2, 2), OFF % 1, line(2, ce), OFF % 3, "",
-                                              PMIC % (2, 3, 3), line(1, low), OFF % 2, line(3, high)]))
+    line = lambda n, s: OFF % (n - 1, n, n) if s == " ---" else ON % (n - 1, n, n, s)
+    pmic = "sys/kernel/debug/pinctrl/c440000.spmi:pmic@%d:gpio@8800/pinconf-groups"
+    put(pmic % 2, "\n".join([HEAD, line(1, " ---"), line(2, ce), line(3, " ---")]))
+    put(pmic % 3, "\n".join([HEAD, line(1, low), line(2, " ---"), line(3, high)]))
     put("sys/class/regulator/regulator.7/name", "oneli-bobc-from-variable-bplus")
     put("sys/class/regulator/regulator.7/microvolts", "3320000")
     if bus:
@@ -135,6 +136,7 @@ class Tests(unittest.TestCase):
     def test_source_has_no_write_path(self):
         src = (HERE / "oneli-packs").read_text()
         self.assertNotRegex(src, r"write_text|write_bytes|os\.write|I2C_SLAVE_FORCE|0x0706|I2C_RDWR|open\([^)]*['\"][wa+]")
+        self.assertNotIn('debug/gpio"', src)  # would read the SoC pin controller
         self.assertEqual(len(re.findall(r"I2C_SMBUS, SmbusCall\(SMBUS_READ,", src)), 1)
         self.assertEqual(src.count("SmbusCall("), 1 + 0 + src.count("class SmbusCall("))
 

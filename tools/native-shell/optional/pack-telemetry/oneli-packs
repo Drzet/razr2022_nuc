@@ -118,14 +118,17 @@ PINS = (("flip_charge_enable", "pmic@2", 2, "low"),    # CHG_EN, active low
 
 
 def pins(root):
-    try:
-        text = (root / "sys/kernel/debug/gpio").read_text()
-    except OSError as e:
-        return {"error": why(e)}
-    out = {}
+    """Only the two PMICs' own files. Never /sys/kernel/debug/gpio: that also reads the
+    SoC pin controller, where touching a secured pin has reset this phone."""
+    base, out = root / "sys/kernel/debug/pinctrl", {}
     for name, pmic, num, active in PINS:
-        block = next((b for b in re.split(r"\n(?=gpiochip)", text) if pmic + ":gpio@8800" in b.split("\n")[0]), "")
-        m = re.search(r"^ gpio%d\s*:(.*)$" % num, block, re.M)
+        try:
+            files = [d / "pinconf-groups" for d in base.iterdir() if d.name.endswith(pmic + ":gpio@8800")]
+            block = files[0].read_text() if files else ""
+        except OSError as e:
+            out[name] = {"error": why(e)}
+            continue
+        m = re.search(r"^\d+ \(gpio%d\):\s*gpio%d\s*:(.*)$" % (num, num), block, re.M)
         if not m:
             out[name] = {"error": "pin not listed"}
             continue

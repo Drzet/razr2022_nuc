@@ -25,8 +25,13 @@ jobs:
       - name: Real i2c-dev path against emulated chips, with write tracing
         run: |
           set -euo pipefail
-          sudo apt-get update -q; sudo apt-get install -y -q i2c-tools "linux-modules-extra-$(uname -r)"
-          sudo modprobe i2c-dev; sudo modprobe i2c-stub chip_addr=0x55,0x6b
+          sudo apt-get update -q; sudo apt-get install -y -q i2c-tools "linux-headers-$(uname -r)"
+          sudo modprobe i2c-dev || test -e /sys/class/i2c-dev
+          if ! sudo modprobe i2c-stub chip_addr=0x55,0x6b; then
+            mkdir stub; curl -sfL "https://raw.githubusercontent.com/Drzet/linux/$KCOMMIT/drivers/i2c/i2c-stub.c" -o stub/i2c-stub.c
+            echo 'obj-m := i2c-stub.o' > stub/Makefile; make -C "/lib/modules/$(uname -r)/build" M="$PWD/stub" modules
+            sudo insmod stub/i2c-stub.ko chip_addr=0x55,0x6b
+          fi
           N=$(grep -l 'SMBus stub' /sys/bus/i2c/devices/i2c-*/name | grep -o 'i2c-[0-9]*' | head -1); export B=${N#i2c-}; echo "stub on $N"
           python3 $D/test_packs.py --seed > seed.sh; sudo B=$B bash -e seed.sh
           dump() { sudo i2cdump -y "$B" 0x55 b; sudo i2cdump -y "$B" 0x6b b; }
