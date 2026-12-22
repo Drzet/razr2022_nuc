@@ -102,3 +102,13 @@ Follow-up 18:42, same video still playing: 275 Iris interrupts in 5 s, about two
 
 **Stream test, first try, 22 Dec 18:56:** the phone could not reach Sunshine on cat5 over Wi-Fi (different /24 networks) or WireGuard. No stream, no decoder result. `cable-link` now sets temporary addresses for a direct cable between the dock and cat5 (172.16.43.1 and .2); both stream scripts call it.
 Second try, 18:59: cable link up on both ends, cat5 still not reachable. The owner names ufw on cat5. Test rule, phone to cat5 over the cable only: `sudo ufw allow from 172.16.43.1 to 172.16.43.2`; `stream-host stop` removes it.
+
+**Moonlight stream, 22 Dec 19:01, docked, cable to cat5, 1080p H.264, packaged Moonlight 6.2.0 (V4L2, no VA-API).** Sunshine and network worked: 0 % lost.
+
+| Decoding | Arrived FPS | Shown FPS | Late | Decode ms | Iris interrupts | CPU s |
+|---|---|---|---|---|---|---|
+| chip, `h264_v4l2m2m` | 34.2 | 4.8 | 42 % | 5.4 | 1571 | 54.1 |
+| CPU | 36.0 | 36.0 | 0.2 % | 4.6 | 0 | 19.1 |
+
+The chip decoded, but this route displays badly and burns CPU; screenshots differ by 53.8 of 255. What was on screen is not reported yet, cause not traced. cat5 delivered about 35 FPS, not 60, so this is not a 60 FPS test.
+Next: `moonlight-build` compiles 6.2.0 with VA-API on the phone (same recipe builds on x86, 179 s on two cores), then the same stream again.

@@ -21,7 +21,7 @@ cpu() { awk '/^cpu /{print $2+$3+$4+$7+$8}' /proc/stat; }
 for m in hardware software; do
   echo "streaming, $m decoding, 20 seconds, look at the picture"
   a=$(irq); c=$(cpu)
-  timeout --foreground -s INT -k 8 24 "$M" stream "$H" Test --1080 --fps 60 --bitrate 20000 --video-codec H.264 --video-decoder $m --performance-overlay --display-mode fullscreen --no-vsync --quit-after > "$O/$m.log" 2>&1 &
+  V4L2VA_LOG=1 timeout --foreground -s INT -k 8 24 "$M" stream "$H" Test --1080 --fps 60 --bitrate 20000 --video-codec H.264 --video-decoder $m --performance-overlay --display-mode fullscreen --no-vsync --quit-after > "$O/$m.log" 2>&1 &
   # One signal only: Moonlight drops its statistics on a second one.
   p=$!; sleep 16
   if command -v spectacle >/dev/null; then timeout 6 spectacle -b -n -f -o "$O/$m.png" >/dev/null 2>&1 || true; fi
