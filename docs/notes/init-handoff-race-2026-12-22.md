@@ -84,6 +84,8 @@ Rollback: the installed image itself, saved and hashed on cat5. The candidate ke
 
 Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar SHA256 STAMP`. It stops unless both archive hashes and the stamp (md5 over all module files, as in build-lynx.sh) match, and unless the original init rebuilds the input image byte for byte.
 
+**Candidate built on cat5, 22 Dec 15:40:** `oneli-shell-69a1eefa.img`, 39772160 bytes, SHA-256 `69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264`, builder 4bf5ed7. All controls passed, including byte-for-byte reproduction of 54bee73a. Not flashed at the time of writing.
+
 ## Not known yet
 - Why the child is still waiting in some starts and not in others. USB state at power-on is the obvious suspect.
 - Whether the lost starts printed the line: the ramdisk logger is killed at the same moment.
