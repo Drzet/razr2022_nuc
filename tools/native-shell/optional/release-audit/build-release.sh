@@ -11,12 +11,12 @@ here=$(cd "$(dirname "$0")" && pwd); N=$(cd "$here/../.." && pwd); NAME=${1:-one
 [ ! -e out ] || { echo "STOP: ./out exists"; exit 1; }
 [ -z "$(git -C "$N" status --porcelain -- .)" ] || { echo "STOP: checkout has local changes"; exit 1; }
 mkdir -p out ~/oneli
-bash "$here/producer/stage-producer.sh" ~/oneli/dp-art2
+bash "$here/producer/stage-producer.sh" --config-only ~/oneli/dp-art2
 bash "$here/stage-firmware.sh" ~/oneli
 export LC_ALL=C TZ=UTC KBUILD_BUILD_USER=oneli KBUILD_BUILD_HOST=release
 SOURCE_DATE_EPOCH=$(git -C "$N" log -1 --format=%ct); export SOURCE_DATE_EPOCH
 KBUILD_BUILD_TIMESTAMP=$(date -u -d "@$SOURCE_DATE_EPOCH"); export KBUILD_BUILD_TIMESTAMP
-export RELEASE=1 BASE=union TRIM=1 EXTRA_PATCHES= EXTRA_CONFIG="CONFIG_LOCALVERSION=\"-$NAME\""
+export RELEASE=1 BASE=union TRIM=1 EXTRA_PATCHES="" EXTRA_CONFIG="CONFIG_LOCALVERSION=\"-$NAME\""
 unset DEBIAN_TAR RD_COMP KCOMMIT PATCHES
 bash "$N/build-combined.sh"
 W=~/oneli/shell; IMG=$(ls "$W"/oneli-shell-*.img); TAR=$(ls "$W"/modules-*.tar)

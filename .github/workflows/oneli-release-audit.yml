@@ -8,7 +8,7 @@ permissions:
   actions: read
 concurrency:
   group: oneli-release-audit-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 env:
   A: tools/native-shell/optional/release-audit
 jobs:
@@ -70,15 +70,9 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          U=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git
-          git clone -q --filter=blob:none --no-checkout $U fw && cd fw
-          echo "::notice::licence files $(git ls-tree -r --name-only 20261124 | grep -iE '(LICEN[CS]E|NOTICE)[^/]*(qcom|qca|QualcommAtheros_ath10k)' | tr '\n' ' ')"
-          for f in amss.bin m3.bin; do
-            for c in $(git log --format=%H -- ath11k/WCN6855/hw2.0/nfa765/$f); do echo "$f ${c:0:12} $(git log -1 --format=%cs $c) $(git describe --contains --tags $c 2>/dev/null) $(git show $c:ath11k/WCN6855/hw2.0/nfa765/$f | sha256sum | cut -c1-12)"; done
-          done > h; echo "::notice::nfa765 history $(tr '\n' ';' < h)"
-          echo "::notice::bt strings $(git show 20261124:qca/hpbtfw21.tlv | strings | grep -E 'BTFW|HSP' | head -3 | tr '\n' ' ')"
-          for f in qcom/gmu_gen70000.bin qca/hpbtfw21.tlv qca/hpnv21g.bin qca/hpnv21.bin; do echo "$f $(git log -3 --format='%h %cs' 20261124 -- $f | tr '\n' ',')"; done > h
-          echo "::notice::gpu bt history $(tr '\n' ';' < h) after tag: $(git log --oneline 20261124..HEAD -- qcom/gmu_gen70000.bin qca/hpbtfw21.tlv qca/hpnv21g.bin qca/hpnv21.bin | tr '\n' ';')"
+          bash $A/stage-firmware.sh fw
+          find fw -type f | sort
+          echo "::notice::pinned firmware and licence texts fetched, all hashes match"
   rootfs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
@@ -100,7 +94,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: bash $A/build-release.sh
+      - run: |
+          sudo apt-get update -qq
+          bash $A/build-release.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: oneli-release-candidate-unbooted

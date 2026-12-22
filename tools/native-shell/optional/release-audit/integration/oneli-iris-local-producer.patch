@@ -1,0 +1,26 @@
+--- a/.github/workflows/oneli-iris.yml
++++ b/.github/workflows/oneli-iris.yml
+@@ -6,7 +6,6 @@
+     paths: ['tools/native-shell/build-host.sh', 'tools/native-shell/patches/iris/**', 'tools/native-shell/iris/options.sh', 'tools/native-shell/iris/qualify.sh']
+ permissions:
+   contents: read
+-  actions: read
+ concurrency:
+   group: oneli-iris-${{ github.ref }}
+   cancel-in-progress: false
+@@ -28,13 +27,8 @@
+           ref: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+           path: kernel
+           persist-credentials: false
+-      - name: Recover reference configuration and symbols
+-        env:
+-          GH_TOKEN: ${{ github.token }}
+-        run: |
+-          mkdir work
+-          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip > work/ref.zip
+-          unzip -q work/ref.zip kernel.config Module.symvers -d work
++      - name: Stage reference configuration and symbols from the checkout
++        run: bash tools/native-shell/optional/release-audit/producer/stage-producer.sh work
+       - name: Compile and check optional decoder and board
+         run: |
+           sudo apt-get update -qq
