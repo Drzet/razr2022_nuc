@@ -17,14 +17,29 @@ stamp() { (cd "$D" && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5s
 A=$(stamp); C=$(LC_ALL=C; export LC_ALL; stamp)
 if [ "$A" = "$5" ] || [ "$C" = "$5" ]; then echo "modules tar: matches the phone's stamp ($(find "$D" -type f -name '*.ko*' | wc -l) modules)"
 else echo "STOP: modules tar stamp is $A (or $C)"; exit 1; fi
-cc_init() { ${CROSS_COMPILE:-}gcc -static -O2 -Wall -Wno-format-truncation -o "$2" "$1"; }
-git -C "$T" show $BASE:tools/native-shell/init.c > "$W/old.c"
-cc_init "$W/old.c" "$W/old"; cc_init "$T/init.c" "$W/new"
-echo "source change:"; diff "$W/old.c" "$T/init.c" || true
-# Control: rebuilding the original source must reproduce the input image.
-"$T/repack-file" "$IN" "$W/same.img" init="$W/old" >/dev/null
-[ "$(sha "$W/same.img")" = "$2" ] && echo "control: original init reproduces the input image exactly" ||
-  { echo "STOP: the original image was NOT reproduced (compiler or lz4 differs). No candidate written."; exit 1; }
-"$T/repack-file" "$IN" "$W/new.img" init="$W/new"
+# The compiled file records its source name, so both must be called init.c.
+cc_init() { (cd "$1" && ${CROSS_COMPILE:-}gcc -static -O2 -Wall -Wno-format-truncation -o init init.c); }
+mkdir "$W/old" "$W/new"
+git -C "$T" show $BASE:tools/native-shell/init.c > "$W/old/init.c"; cp "$T/init.c" "$W/new/init.c"
+cc_init "$W/old"; cc_init "$W/new"
+echo "source change:"; diff "$W/old/init.c" "$W/new/init.c" || true
+# Controls: the packing step alone, then the rebuilt original init.
+python3 - "$IN" "$W/orig" <<'P'
+import struct, subprocess, sys
+b = open(sys.argv[1], 'rb').read(); k, r = struct.unpack_from('<2I', b, 8); o = 4096 + (k + 4095) // 4096 * 4096
+c = subprocess.run(['lz4', '-dc'], input=b[o:o + r], stdout=subprocess.PIPE, check=True).stdout; p = 0
+while True:
+    f = [int(c[p + 6 + 8 * i:p + 14 + 8 * i], 16) for i in range(13)]; n = c[p + 110:p + 109 + f[11]].decode()
+    d = (p + 110 + f[11] + 3) & ~3
+    if n.lstrip('/') == 'init': open(sys.argv[2], 'wb').write(c[d:d + f[6]]); break
+    if n == 'TRAILER!!!': sys.exit('STOP: no init in the ramdisk')
+    p = (d + f[6] + 3) & ~3
+P
+"$T/repack-file" "$IN" "$W/pack.img" init="$W/orig" >/dev/null
+[ "$(sha "$W/pack.img")" = "$2" ] && echo "control 1: unpack and repack gives the same image" || { echo "STOP: repacking alone changes the image ($(lz4 --version | head -1)). No candidate written."; exit 1; }
+[ "$(sha "$W/orig")" = "$(sha "$W/old/init")" ] && echo "control 2: original init rebuilt byte for byte, so the original image is reproduced exactly" ||
+  { echo "STOP: the rebuilt original init differs. No candidate written."; ls -l "$W/orig" "$W/old/init"; gcc --version | head -1
+    strings -a "$W/orig" | grep -m2 'GCC: ' ; readelf -n "$W/orig" "$W/old/init" | grep 'Build ID'; exit 1; }
+"$T/repack-file" "$IN" "$W/new.img" init="$W/new/init"
 H=$(sha "$W/new.img"); O=$(dirname "$IN")/oneli-shell-$(echo "$H" | cut -c1-8).img
 cp "$W/new.img" "$O"; [ "$(sha "$O")" = "$H" ] && echo "CANDIDATE: $O"
