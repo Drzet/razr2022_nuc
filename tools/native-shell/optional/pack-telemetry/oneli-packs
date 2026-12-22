@@ -123,12 +123,12 @@ def pins(root):
     base, out = root / "sys/kernel/debug/pinctrl", {}
     for name, pmic, num, active in PINS:
         try:
-            files = [d / "pinconf-groups" for d in base.iterdir() if d.name.endswith(pmic + ":gpio@8800")]
+            files = [d / "pinconf-groups" for d in base.iterdir() if pmic + ":gpio@8800" in d.name]
             block = files[0].read_text() if files else ""
         except OSError as e:
             out[name] = {"error": why(e)}
             continue
-        m = re.search(r"^\d+ \(gpio%d\):\s*gpio%d\s*:(.*)$" % (num, num), block, re.M)
+        m = re.search(r"^\d+ \(gpio%d\):.*\bgpio%d\s*:(.*)$" % (num, num), block, re.M)
         if not m:
             out[name] = {"error": "pin not listed"}
             continue

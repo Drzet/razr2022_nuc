@@ -23,7 +23,7 @@ MAIN = {"status": "Not charging", "present": "1", "health": "Good", "charge_type
         "voltage_now": "4022000", "voltage_ocv": "4050000", "voltage_max": "4480000", "current_now": "-292000",
         "power_now": "0", "temp": "270", "charge_counter": "1555000", "charge_full": "1776000",
         "charge_full_design": "2660000", "cycle_count": "5", "state_of_health": "100", "model_name": "NM50"}
-ON = "%d (gpio%d):  gpio%d :%s vin-0 no pull                     push-pull  low     atest-1 dtest-0"
+ON = "%d (gpio%d): input bias disabled, output drive push pull, pin output (1 level) gpio%d :%s vin-0 no pull                     push-pull  low     atest-1 dtest-0"
 OFF = "%d (gpio%d):  gpio%d : ---"
 HEAD = "Pin config settings per pin group\nFormat: group (name): configs"
 
