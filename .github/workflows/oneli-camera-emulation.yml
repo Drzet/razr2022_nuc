@@ -1,0 +1,61 @@
+name: Oneli camera drivers and emulation
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/oneli-camera]
+    paths:
+      - '.github/workflows/oneli-camera-emulation.yml'
+      - 'tools/native-shell/patches/camera/**'
+      - 'tools/native-shell/camera/emul/**'
+      - 'tools/native-shell/camera/options.sh'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-camera-emul-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+defaults:
+  run:
+    shell: bash
+jobs:
+  drivers:
+    name: Drivers, schema and emulation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross bc bison flex libssl-dev libelf-dev device-tree-compiler qemu-system-arm cpio
+          pip install --break-system-packages -q dtschema==2025.8
+      - name: Apply the default stack and the camera patches
+        run: |
+          set -euo pipefail
+          git init -q k; git -C k fetch -q --depth 1 https://github.com/Drzet/linux "$KCOMMIT"; git -C k checkout -q FETCH_HEAD
+          P=$PWD/tools/native-shell/patches
+          L=$(sed -n 's/^export PATCHES="\(.*\) \${EXTRA_PATCHES.*/\1/p' tools/native-shell/build-combined.sh); test -n "$L"
+          export CAMERA_FRONT=1; source tools/native-shell/camera/options.sh
+          for p in $L $EXTRA_PATCHES; do echo "$p"; git -C k apply "$P/$p"; done
+      - name: Bindings and board check, both cameras
+        run: |
+          set -euo pipefail
+          export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
+          S=hynix,hi1336.yaml:ovti,ov32c4c.yaml:willsemi,wl2864c.yaml:dongwoon,dw9719.yaml:qcom,sm8450-camss.yaml
+          make -s -C k defconfig
+          make -s -C k dt_binding_check DT_SCHEMA_FILES=$S
+          make -s -C k CHECK_DTBS=y DT_SCHEMA_FILES=$S qcom/sm8475-motorola-oneli.dtb 2>&1 | tee dtbs.txt
+          ! grep -E 'camera@|isp@|regulator@29|actuator@' dtbs.txt
+          make -s -C k mrproper
+      - name: Run the drivers against emulated hardware
+        run: tools/native-shell/camera/emul/build.sh k emul
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: oneli-camera-emulation
+          path: emul/run/*.log
+          retention-days: 90

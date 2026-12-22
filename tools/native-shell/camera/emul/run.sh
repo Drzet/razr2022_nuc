@@ -3,8 +3,8 @@
 #   run.sh IMAGE [WORKDIR]     expects oneli-cam-emul.c built into IMAGE
 set -euo pipefail
 IMG=$(realpath "$1"); W=${2:-/tmp/oneli-cam-emul}; H=$(cd "$(dirname "$0")" && pwd); mkdir -p "$W"; cd "$W"
-Q="qemu-system-aarch64 -machine virt -cpu cortex-a57 -smp 2 -m 1024 -nographic -no-reboot"
-$Q -machine virt,dumpdtb=virt.dtb >/dev/null 2>&1
+Q="qemu-system-aarch64 -machine virt -cpu cortex-a57 -smp 2 -m 1024 -nographic -no-reboot -nic none"
+$Q -machine virt,dumpdtb=virt.dtb
 dtc -q -I dtb -O dts virt.dtb > virt.dts
 # An init that only waits: the test runs in the kernel and powers off itself
 printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' > init.c

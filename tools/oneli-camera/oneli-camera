@@ -69,8 +69,8 @@ raw() {
   media-ctl -d "$d" -l "\"$phy\":1->\"msm_csid0\":0[1]"
   media-ctl -d "$d" -l "\"msm_csid0\":1->\"msm_vfe0_rdi0\":0[1]"
   for p in "\"$s\":0" "\"$phy\":0" "\"$phy\":1" '"msm_csid0":0' '"msm_csid0":1' '"msm_vfe0_rdi0":0' '"msm_vfe0_rdi0":1'; do
-    media-ctl -d "$d" -V "$p[$f]"; done
-  v4l2-ctl -d "$(media-ctl -d "$d" -e "$s")" -c test_pattern=$([ $mode = bars ] && echo 1 || echo 0) 2>/dev/null || [ $mode != bars ]
+    media-ctl -d "$d" -V "${p}[$f]"; done
+  v4l2-ctl -d "$(media-ctl -d "$d" -e "$s")" -c test_pattern="$([ $mode = bars ] && echo 1 || echo 0)" 2>/dev/null || [ $mode != bars ]
   v=$(media-ctl -d "$d" -e msm_vfe0_video0)
   v4l2-ctl -d "$v" --set-fmt-video=width=$w,height=$h,pixelformat=$pix
   rm -f "$out"
