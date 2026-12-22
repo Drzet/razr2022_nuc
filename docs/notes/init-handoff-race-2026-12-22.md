@@ -1,6 +1,6 @@
 # Cold-start loops: init's reboot handler races the Debian handoff (22 Dec 2026)
 
-Status: **fix tested on the phone, provisional pass: six of six cold starts clean on the first attempt.** Normal-use validation is next.
+Status: **six of six cold starts clean on the first attempt, but the Wi-Fi state of those starts was not recorded.** Not closed until cold starts with Wi-Fi on are clean too.
 Source: read-only collection of 22 Dec 14:59 (image 54bee73a). The raw logs stay private.
 
 ## What the logs show
@@ -122,6 +122,8 @@ Image 69a1eefa, modules and rules unchanged, cat5 USB only, unplugged for every 
 - Slot retry stayed at 6, successful 1, throughout.
 - Before trial 2 the USB link lost its address on cat5 and the arm command did not get through. That was the host side; `cold-trial` now sets the address before every connection. No trial was affected.
 
-What this shows: with the original init, 12 of 29 starts after a power-off followed a lost one. At that rate six clean starts in a row have about a 4 % chance. Together with the reproduction of the reset by the real code, this supports the race as the cause of the cold-start loops. It is not proof: the sample is small, the earlier starts used several builds and connections, and the dock was not tested.
+**Correction, 22 Dec 16:45: Wi-Fi state was overlooked.** The owner found the phone without Wi-Fi after docking. The 15:20 state, on the original image, already listed `ath11k_pci` as not loaded. Claude missed that line, and `cold-trial` did not record Wi-Fi. So the trials probably ran without the Wi-Fi driver, and this result must not be read as covering starts with Wi-Fi on. Whether last night's lost starts had it is being checked in the saved journals. If they did, the comparison has two changes and is weak. `cold-trial` now requires `WIFI=on|off`, and records and checks Wi-Fi, failed services, oneli services and loaded modules.
+
+What this shows, subject to that correction: with the original init, 12 of 29 starts after a power-off followed a lost one. At that rate six clean starts in a row have about a 4 % chance. Together with the reproduction of the reset by the real code, this supports the race as the cause of the cold-start loops. It is not proof: the sample is small, the earlier starts used several builds and connections, and the dock was not tested.
 
 Still open: why the serial-shell child is sometimes still waiting at the handoff. With the guard it is harmless. The audio crashes are a separate fault and are not touched by this fix.

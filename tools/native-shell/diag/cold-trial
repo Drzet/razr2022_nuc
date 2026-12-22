@@ -1,12 +1,14 @@
 #!/bin/bash
 # Build host. One cold-start trial over cat5 USB (172.16.42.1), nothing else.
+#   WIFI=on|off must be set: the Wi-Fi state these trials are meant to cover.
 #   cold-trial status IMAGE          read-only state
 #   cold-trial arm    IMAGE          record state, power off in 60 s: unplug now
 #   cold-trial check  IMAGE N        after the start: compare, save, PASS or STOP
 # State and raw logs go to $OUT (default ~/oneli/private/cold-trials), never to GitHub.
 set -u
 CMD=${1:-}; IMG=${2:-}; N=${3:-}; OUT=${OUT:-$HOME/oneli/private/cold-trials}
-case "$CMD" in status|arm) ;; check) [[ $N =~ ^[1-9]$ ]] || { echo "give the trial number"; exit 2; } ;; *) sed -n '2,6p' "$0"; exit 2 ;; esac
+case "$CMD" in status|arm) ;; check) [[ $N =~ ^[1-9]$ ]] || { echo "give the trial number"; exit 2; } ;; *) sed -n '2,7p' "$0"; exit 2 ;; esac
+case "${WIFI:-}" in on|off) ;; *) echo "STOP: say which setup is tested: WIFI=on or WIFI=off before the command"; exit 2 ;; esac
 [ -f "$IMG" ] || { echo "STOP: image not found: $IMG"; exit 2; }
 umask 077; mkdir -p "$OUT"
 # cat5 loses the usb0 address whenever the phone re-enumerates: set it every time.
@@ -31,6 +33,10 @@ echo "prevoff=$(journalctl -b -1 --no-pager -o cat | grep -c 'Reached target pow
 echo "ab=$(python3 /usr/local/sbin/ab-mark-successful | sed -n 's/^ *now [^(]*(\(.*\))/\1/p')"
 echo "stamp=$(cat $R/lib/modules/$(uname -r)/.oneli-build)"
 echo "rules=$(ls $R/etc/modprobe.d | tr '\n' ' ')"; echo "switches=$(ls $R/etc/oneli | tr '\n' ' ')"
+echo "wifi=service $(systemctl is-enabled oneli-wifi-b 2>&1 | head -1), $(systemctl is-active oneli-wifi-b 2>&1 | head -1); driver $([ -d $R/sys/module/ath11k_pci ] && echo loaded || echo not loaded)"
+echo "failed=$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')"
+echo "services=$(systemctl list-unit-files 'oneli-*' --no-legend | awk '{print $1 ":" $2}' | sort | tr '\n' ' ')"
+echo "modules=$(cut -d' ' -f1 $R/proc/modules | sort | tr '\n' ' ')"
 echo "image=$(head -c $SIZE $R/dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64)"
 R
 state() { S "SIZE=$(stat -c %s "$IMG") sh -s" <<< "$REMOTE"; }
@@ -40,6 +46,9 @@ common() { # problems that stop any step
   [ "$(get "$1" stamp)" = 86af516204599e8586236fee9aacb032 ] || echo "module stamp differs; "
   [ "$(get "$1" rules)" = "oneli-bt-late.conf oneli-wifi-b.conf oneli.conf " ] || echo "unexpected modprobe rules: $(get "$1" rules); "
   [ "$(get "$1" switches)" = "ramdisk-log wifi-b " ] || echo "unexpected switches: $(get "$1" switches); "
+  local w want; w=$(get "$1" wifi); [ $WIFI = on ] && want="service enabled, active; driver loaded" || want="driver not loaded"
+  [[ $w == *"$want" ]] || echo "Wi-Fi is not in the declared state ($WIFI): $w; "
+  [ -z "$(get "$1" failed | tr -d ' ')" ] || echo "failed services: $(get "$1" failed); "
   local ab r; ab=$(get "$1" ab); r=$(sed -n 's/.*retry \([0-9]*\).*/\1/p' <<< "$ab")
   [[ $ab == *"successful 1, unbootable 0"* && ${r:-0} -gt 2 ]] || echo "slot margin: ${ab:-unreadable}; "
 }
@@ -66,6 +75,8 @@ check)
   [ "$(get "$new" handoff)" != 0 ] || P+="handoff line missing; "
   [ "$(get "$new" reason)/$(get "$new" mode)" = power_key_press/normal ] || P+="not a power-key cold start: $(get "$new" reason)/$(get "$new" mode); "
   [ "$(get "$new" uptime)" -ge 170 ] || P+="reconnected earlier than 3 minutes; "
+  [ "$(get "$new" services)" = "$(get "$b" services)" ] || P+="oneli services changed since arming; "
+  diff <(get "$b" modules | tr ' ' '\n') <(get "$new" modules | tr ' ' '\n') > "$d/modules.diff" || echo "note: loaded modules differ from the start before, see $d/modules.diff"
   [ -s "$d/journal.json.gz" ] && [ -s "$d/ramdisk.tar.gz" ] || P+="logs not saved; "
   { echo "trial $N"; echo "lost=$lost"; [ -z "$P" ] && echo "RESULT: PASS (trial $N)" || echo "RESULT: STOP - $P"; } | tee "$d/result.txt"
   mv "$b" "$d/armed.txt"; [ -z "$P" ] ;;
