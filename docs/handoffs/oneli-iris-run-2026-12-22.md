@@ -96,3 +96,6 @@ Next: Moonlight, starting with the read-only `moonlight-check`.
 Limits: one HEVC frame, and the test only imports the buffer, it does not look at the picture. This route shows decoder-owned buffers, the kind that came out empty in Firefox, so a real stream may be blank [INFERRED]. Fallback: v6.2.0 compiles with VA-API (checked on x86, not on the phone).
 
 **YouTube, 22 Dec 18:37, owner's photo:** VP9 8-bit 3840x2160 at 25 FPS, 0 of 838 frames dropped, viewport 1280x720. The browser and whether the chip decoded it are not shown.
+Follow-up 18:42, same video still playing: 275 Iris interrupts in 5 s, about two per frame at 25 FPS. **So VP9 4K25 on YouTube decodes on the chip in the owner's normal browser session**, without the test flags. Browser not named yet; correctness of the VP9 output not checked frame by frame.
+
+**Moonlight stream kit.** `stream-host` (cat5) unpacks Sunshine 2026.914.233613, checksum pinned, without installing it: software H.264, virtual 1080p screen with a moving picture, 3 hour limit. `moonlight-stream` (phone) pairs and streams 1080p60 H.264 with the chip, then with the CPU, 20 s each, and prints Moonlight's own statistics. Rehearsed end to end on x86 with software decoding; not yet run on cat5 or the phone. It compares decoders on one local network. It does not measure delay with the real host.

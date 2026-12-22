@@ -1,0 +1,75 @@
+#!/bin/bash
+# cat5: a stand-in streaming PC for Moonlight tests. Sunshine with software
+# H.264 on a virtual 1080p screen that plays a moving test picture.
+# Usage: stream-host start | stop     Everything stays in ~/oneli/sunshine.
+# Sunshine is unpacked there, not installed: no services, no extra privileges.
+set -eu
+D=${ONELI_SUN:-$HOME/oneli/sunshine}; V=2026.914.233613
+SUM=${SUN_SUM:-45f250a6bae3629bd67d6856356e5d838569fbe4f6128440124c727a3d5fef5e}
+URL=${SUN_URL:-https://github.com/LizardByte/Sunshine/releases/download/v$V/sunshine_$V-1%2Bdebiantrixie_arm64.deb}
+PKGS=${SUN_PKGS:-xvfb ffmpeg libcap2 libcurl4t64 libdrm2 libevdev2 libgbm1 libminiupnpc18 libnuma1 libopus0 libpipewire-0.3-0t64 libpulse0 libqt6svg6 libqt6widgets6 libva2 libva-drm2 libvulkan1 libwayland-client0 libx11-6 libxtst6}
+halt() { echo "STOP: $1"; exit 1; }
+stop() {
+  for n in sunshine picture screen; do
+    p=$(cat "$D/$n.pid" 2>/dev/null) || continue
+    if [ -r "/proc/$p/cmdline" ] && tr '\0' ' ' < "/proc/$p/cmdline" | grep -qE 'sunshine|ffplay|Xvfb'; then kill "$p" 2>/dev/null || true; fi
+    rm -f "$D/$n.pid"
+  done
+}
+case "${1:-}" in
+stop) stop; echo "stopped"; exit 0 ;;
+start) ;;
+*) echo "usage: stream-host start | stop"; exit 1 ;;
+esac
+[ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || halt "run as your normal user"
+mkdir -p "$D"; chmod 700 "$D"; stop; sleep 1
+sim=$(apt-get -s install --no-install-recommends --no-upgrade $PKGS 2>&1) || { echo "$sim" | tail -8; halt "packages cannot be installed, nothing changed"; }
+if echo "$sim" | grep -E '^(Remv |Inst [^ ]+ \[)'; then halt "this would change the installed packages above, nothing changed"; fi
+if echo "$sim" | grep -q '^Inst '; then
+  echo "installing libraries"; sudo apt-get install -y -q --no-install-recommends --no-upgrade $PKGS < /dev/null > "$D/apt.log" 2>&1 || { tail -5 "$D/apt.log"; halt "install failed"; }
+fi
+if ! echo "$SUM  $D/sunshine.deb" | sha256sum -c --status 2>/dev/null; then
+  echo "downloading Sunshine $V"
+  python3 -c 'import shutil,sys,urllib.request as u; shutil.copyfileobj(u.urlopen(sys.argv[1],timeout=60),open(sys.argv[2],"wb"))' "$URL" "$D/sunshine.deb" || halt "download failed"
+  echo "$SUM  $D/sunshine.deb" | sha256sum -c --quiet || halt "wrong checksum"
+fi
+[ -x "$D/root/usr/bin/sunshine" ] || dpkg-deb -x "$D/sunshine.deb" "$D/root"
+B=$D/root/usr/bin/sunshine
+if ldd "$B" | grep "not found"; then halt "missing libraries (above)"; fi
+[ -s "$D/picture.mp4" ] || ffmpeg -v error -nostdin -f lavfi -i testsrc2=size=960x540:rate=60 -t 10 -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$D/picture.mp4"
+cat > "$D/sunshine.conf" <<C
+sunshine_name = cat5-test
+capture = x11
+encoder = software
+sw_preset = ultrafast
+sw_tune = zerolatency
+min_threads = 3
+hevc_mode = 1
+av1_mode = 1
+stream_audio = disabled
+upnp = disabled
+origin_web_ui_allowed = pc
+file_state = $D/state.json
+file_apps = $D/apps.json
+log_path = $D/sunshine.log
+C
+echo '{"env":{},"apps":[{"name":"Test","auto-detach":"true"}]}' > "$D/apps.json"
+X=${SUN_DISPLAY:-:77}
+setsid nohup timeout 3h Xvfb "$X" -screen 0 1920x1080x24 -nolisten tcp > "$D/screen.log" 2>&1 < /dev/null & echo $! > "$D/screen.pid"
+sleep 2
+SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=x11 SDL_RENDER_DRIVER=software DISPLAY=$X setsid nohup timeout 3h ffplay -v error -an -loop 0 -left 480 -top 270 -noborder "$D/picture.mp4" > "$D/picture.log" 2>&1 < /dev/null & echo $! > "$D/picture.pid"
+PIN=$(printf %04d $((RANDOM % 10000))); rm -f "$D/pin"; mkfifo -m 600 "$D/pin"; exec 9<>"$D/pin"; echo "$PIN" >&9
+HOME=$D DISPLAY=$X env -u WAYLAND_DISPLAY setsid nohup timeout 3h "$B" -0 "$D/sunshine.conf" <&9 > "$D/sunshine.out" 2>&1 & echo $! > "$D/sunshine.pid"
+exec 9>&-
+for i in $(seq 20); do sleep 1; grep -q "Configuration UI available" "$D/sunshine.out" && break; done
+grep -q "Found H.264 encoder: libx264" "$D/sunshine.out" || { tail -8 "$D/sunshine.out"; stop; halt "Sunshine did not start"; }
+for n in screen picture sunshine; do kill -0 "$(cat "$D/$n.pid")" 2>/dev/null || { tail -5 "$D/$n.log"; stop; halt "$n did not stay up"; }; done
+# Cable from the phone's dock (phone 172.16.43.1): only when a wired port has a link.
+for n in /sys/class/net/e*; do
+  i=${n##*/}; [ "$(cat "$n/carrier" 2>/dev/null)" = 1 ] || continue
+  ip -4 addr show dev "$i" | grep -q "inet " || sudo ip addr add 172.16.43.2/24 dev "$i" || true
+done
+A=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth|usb)/{sub("/.*","",$4); printf "%s ", $4}')
+echo "READY, stops by itself after 3 hours. On the phone's desktop, run:"
+echo
+echo "cd ~/razr-build && git pull -q && tools/oneli-video/moonlight-stream $PIN $A"

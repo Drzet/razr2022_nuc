@@ -1,0 +1,30 @@
+#!/bin/bash
+# Docked phone, desktop user: stream H.264 1080p60 from cat5's stream-host,
+# first decoded by the video chip, then by the CPU. 20 seconds each.
+# Usage: moonlight-stream PIN ADDRESS...
+set -eu
+[ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || { echo "STOP: run as the desktop user"; exit 1; }
+[ $# -ge 2 ] || { echo "usage: moonlight-stream PIN ADDRESS..."; exit 1; }
+K=$(cd "$(dirname "$0")" && pwd); PIN=$1; shift; H=
+for a in "$@"; do timeout 3 bash -c "</dev/tcp/$a/47989" 2>/dev/null && { H=$a; break; }; done
+[ -n "$H" ] || { echo "STOP: the phone cannot reach cat5 at: $*"; ip -4 -br addr | grep -v ^lo; exit 1; }
+M=${MOONLIGHT:-$(dpkg -L moonlight-qt | grep -m1 -E '^/usr/bin/moonlight')}
+O=~/video-test/stream-$(date +%H%M%S); mkdir -p "$O"; echo "cat5 answers at $H (route: $(ip -4 route get "$H" | grep -oE 'dev [^ ]+' | head -1))"
+paired() { timeout -k 3 15 "$M" list "$H" 2>/dev/null | grep -qx Test; }
+if ! paired; then
+  echo "pairing, a Moonlight window opens for a few seconds"; timeout -k 3 20 "$M" pair "$H" --pin "$PIN" > "$O/pair.log" 2>&1 || true
+  paired || { echo "STOP: pairing failed. On cat5 run stream-host start again and use its new command."; exit 1; }
+fi
+irq() { awk '/iris/{for(i=2;i<=9;i++)s+=$i}END{print s+0}' /proc/interrupts; }
+cpu() { awk '/^cpu /{print $2+$3+$4+$7+$8}' /proc/stat; }
+for m in hardware software; do
+  echo "streaming, $m decoding, 20 seconds, look at the picture"
+  a=$(irq); c=$(cpu)
+  timeout --foreground -s INT -k 8 24 "$M" stream "$H" Test --1080 --fps 60 --bitrate 20000 --video-codec H.264 --video-decoder $m --performance-overlay --display-mode fullscreen --no-vsync --quit-after > "$O/$m.log" 2>&1 &
+  # One signal only: Moonlight drops its statistics on a second one.
+  p=$!; sleep 16
+  if command -v spectacle >/dev/null; then timeout 6 spectacle -b -n -f -o "$O/$m.png" >/dev/null 2>&1 || true; fi
+  wait $p || true
+  echo "$(( $(irq) - a )) $(( $(cpu) - c )) $(getconf CLK_TCK)" > "$O/$m.count"; sleep 3
+done
+python3 "$K/stream-report.py" "$O"
