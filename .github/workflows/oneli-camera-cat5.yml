@@ -51,6 +51,14 @@ jobs:
           set -euo pipefail
           cd /work/*/src; tools/oneli-camera/check-init tools/native-shell/init.c
           git diff --cached --stat "$(git rev-parse HEAD)" | tail -1
+      - name: The early init comparison against a really built image
+        run: |
+          set -euo pipefail
+          I=$(ls /work/*/home/oneli/shell/oneli-shell-*.img); H=$(sha256sum "$I" | cut -c1-64); mkdir /i; cd /i
+          for c in "$BASE" b4e0fc0531; do git -C "$GITHUB_WORKSPACE" show "$c:tools/native-shell/init.c" > init.c; gcc -static -O2 -Wall -Wno-format-truncation -o "init-$c" init.c; done
+          C=$GITHUB_WORKSPACE/tools/oneli-camera/camset
+          "$C" init "init-$BASE" "$I" "$H"
+          ! "$C" init init-b4e0fc0531 "$I" "$H"
       - name: Install and remove on a stand-in phone
         run: |
           set -euo pipefail
