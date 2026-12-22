@@ -158,4 +158,5 @@ Also seen: repeated kernel warnings from the packaged Moonlight's V4L2 run (19:0
 - **Still to confirm:** the option on the running kernel (`zcat /proc/config.gz | grep DMABUF_DEBUG`).
 - **Expected effect:** Firefox and the packaged Moonlight work without the surface-owned workaround, and so may Steam's V4L2 path. Not tested.
 
-Also in the log, unexplained: 16 GMU OOB timeouts at about 1663 s and 3 display hangcheck recoveries at about 1673 s (near 18:10), before the four-setting Firefox test. Similar to the GMU stall of 20 Dec.
+Also in the log, unexplained: 16 GMU OOB timeouts at about 1663 s and 3 GPU hangcheck recoveries (`recover_worker` in msm_gpu.c) at about 1673 s (near 18:10), before the four-setting Firefox test. Similar to the GMU stall of 20 Dec.
+Owner, 19:55: the display went off and on at that time; perhaps the HDMI cable moved in the dock. The GMU timeouts were logged about 10 s before the GPU resets. Whether a display link event came first is not checked yet.
