@@ -6,13 +6,14 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir "$t/bin" "$t/dev"; bad=0
 sed "s|/dev/media\*|$t/dev/media*|" "$here/oneli-camera" > "$t/oneli-camera"; chmod +x "$t/oneli-camera"; cp "$here/camcheck.py" "$here/rawview.py" "$t/"; touch "$t/dev/media0"
+export SIZE_FILE=$t/size
 cat > "$t/bin/media-ctl" <<'P'
 #!/bin/bash
 case "$*" in
  *" -p") printf 'driver          qcom-camss\n- entity 1: hi1336 20-0020 (1 pad)\n';;
- *--get-v4l2*) s=2104x1560; [ "$CASE" != pad ] || [[ $* != *csid0*:1* ]] || s=2104x1558
+ *--get-v4l2*) s=$(cat "$SIZE_FILE" 2>/dev/null || echo 2104x1560); [ "$CASE" != pad ] || [[ $* != *csid0*:1* ]] || s=2104x1558
    printf '\t\t[fmt:SGBRG10_1X10/%s@1/30 field:none colorspace:raw]\n' $s;;
- *" -V "*) [ "$CASE" != refuse ];;
+ *" -V "*) [ "$CASE" != refuse ] && sed 's/.*10_1X10.\([0-9x]*\).*/\1/' <<< "$*" > "$SIZE_FILE";;
  *" -e "*) echo /dev/x;;
 esac
 P
@@ -21,7 +22,8 @@ cat > "$t/bin/v4l2-ctl" <<'P'
 import os, sys, time
 import numpy as np
 c, a = os.environ["CASE"], " ".join(sys.argv[1:])
-W, H, S = 2104, 1560, 2640
+W, H = map(int, open(os.environ["SIZE_FILE"]).read().split("x"))
+S = (W * 10 // 8 + 15) // 16 * 16
 if "--get-fmt-video" in a:
     print(f"Format Video Capture Multiplanar:\n\tWidth/Height      : {W}/{H if c != 'node' else H - 2}\n\tPixel Format      : '{'pGAA' if c != 'fourcc' else 'pRAA'}' (10-bit Bayer)")
     print(f"\tField             : None\n\tNumber of planes  : 1\n\tPlane 0           :\n\t   Bytes per Line : {S}\n\t   Size Image     : {S * H if c != 'size' else S * H - 1}")
@@ -52,7 +54,7 @@ if "-l" in a: print("Available cameras:" + ("" if c == "nocam" else "\n1: Intern
 assert "--strict-formats" in a
 if c == "adjust": print("Adjusting camera configuration disallowed by --strict-formats argument"); sys.exit(1)
 n = int([x for x in a if x.startswith("-C")][0][2:]); out = [x for x in a if x.startswith("--file=")]
-size = 1280 * 720 * 4; r = np.random.default_rng(2); fps = 21 if c == "slow" else 30; t0 = time.time()
+w, h = (int(" ".join(a).split(k)[1].split(",")[0]) for k in ("width=", "height=")); size = w * h * 4; r = np.random.default_rng(2); fps = 21 if c == "slow" else 30; t0 = time.time()
 for i in range(n):
     if c == "lost" and i > n - 9: break
     if c == "vhang" and not out and i > 40: time.sleep(99)

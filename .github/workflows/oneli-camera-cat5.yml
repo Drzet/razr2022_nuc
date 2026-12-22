@@ -45,7 +45,7 @@ jobs:
           echo "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc  /ref.zip" | sha256sum -c
           unzip -q /ref.zip -d ~/oneli/dp-art2
       - name: Build the set
-        run: JOBS=$(nproc) MIN_FREE_GB=8 tools/oneli-camera/build-set "$BASE" /work
+        run: JOBS=$(nproc) MIN_FREE_GB=8 tools/oneli-camera/build-set "$BASE" "$GITHUB_SHA" /work --evidence-only
       - name: PID 1 correction in the compiled source
         run: |
           set -euo pipefail

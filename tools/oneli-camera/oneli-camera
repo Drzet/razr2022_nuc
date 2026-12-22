@@ -8,6 +8,11 @@
 #   raw [MODE] [N] [OUT]   N raw frames without libcamera; MODE: binned (default),
 #                          1080, full, bars (sensor test pattern), front
 #   video [WxH] [SEC]      libcamera capture, frame rate and CPU load
+#   health save|check      record how display, network, Bluetooth, services and the
+#                          kernel log look; compare later (same cables!)
+#   trial raw|video        the released test sequence. Stops for good at the first
+#                          failure, restart or regression. raw: sensor, test bars,
+#                          pictures, repeated captures. video: libcamera, bounded
 #   focus POS        lens position 0..1023 while a capture is running
 # raw and video end with PASS and status 0, or REJECT and status 1. A rejected
 # capture is never stored under the name asked for.
@@ -145,8 +150,73 @@ report() {
   echo "$out ($(wc -l < "$out") lines)"
 }
 
+D=/var/lib/oneli-camera; SYS=/sys; BOOT=/proc/sys/kernel/random/boot_id; MODULES=/proc/modules
+health_now() {
+  local c n
+  for c in "$SYS"/class/drm/card*-*/status; do [ ! -e "$c" ] || echo "display $(basename "$(dirname "$c")" | sed 's/^card[0-9]*-//') $(cat "$c")"; done
+  for n in "$SYS"/class/net/*/; do n=$(basename "$n"); case $n in lo|'*') ;; *) echo "network $n $(cat "$SYS/class/net/$n/operstate")";; esac; done
+  for n in "$SYS"/class/bluetooth/hci*; do [ ! -e "$n" ] || case $n in *:*) ;; *) echo "bluetooth $(basename "$n")";; esac; done
+  for n in "$SYS"/bus/usb/devices/*/speed; do [ ! -e "$n" ] || echo "usb speed $(cat "$n")"; done | sort | uniq -c
+  for n in "$SYS"/class/regulator/*/name; do [ "$(cat "$n" 2>/dev/null)" != oneli-bobc-from-variable-bplus ] || echo "supply BOB $(cat "$(dirname "$n")/microvolts" 2>/dev/null || echo unread)"; done
+  systemctl --failed --no-legend --plain 2>/dev/null | awk '{print "failed service", $1}'
+  echo "kernel faults $(dmesg | grep -ciE 'Oops|BUG:|Internal error|blocked for more than|rcu.*stall|Unhandled context fault|status stuck|firmware crashed' || true)"
+}
+health() {
+  root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
+  local i f0 f1
+  case ${1:-} in
+    save) health_now > "$D/health"; cat "$D/health";;
+    check) [ -f "$D/health" ] || die "no record, run 'health save' on the installed kernel first"
+      for i in 1 2 3 4 5 6 7 8 9 10; do health_now > "$D/health-now"
+        f0=$(sed -n 's/^kernel faults //p' "$D/health"); f1=$(sed -n 's/^kernel faults //p' "$D/health-now")
+        # fewer kernel faults than before is no regression
+        ! { [ "$f1" -le "$f0" ] && cmp -s <(grep -v '^kernel faults' "$D/health") <(grep -v '^kernel faults' "$D/health-now"); } || { echo "health: as recorded"; return 0; }; sleep "${HEALTH_WAIT:-2}"; done
+      echo "REGRESSION against the record (< before, > now):"; diff "$D/health" "$D/health-now" || true; return 1;;
+    *) die "health save|check";; esac
+}
+
+# One stage, in a process of its own: written to disk before and after, so that
+# a failure is always recorded and a restart is recognised
+stage() {
+  local name=$1 rc=0; shift
+  echo "== $name"; echo "begin $name $(cat "$BOOT")" >> "$D/trial"; sync
+  "$0" "$@" > "$D/results/$name.txt" 2>&1 || rc=$?
+  cat "$D/results/$name.txt"
+  [ $rc != 0 ] || health check || rc=9
+  if [ $rc != 0 ]; then echo "fail $name $(cat "$BOOT")" >> "$D/trial"; sync; die "trial ended at '$name'. Results: $D/results. Report, then roll back"; fi
+  echo "ok $name $(cat "$BOOT")" >> "$D/trial"; sync
+}
+picture() { # mode name frames
+  local out=$D/results/$2.raw log=$D/results/.$2 cmd
+  raw "$1" "$3" "$out" > "$log" || { cat "$log"; return 1; }
+  cat "$log"; [ -s "$out" ] || return 1
+  read -ra cmd < <(sed -n 's/^decode: python3 //p' "$log"); python3 "${cmd[@]}"; rm -f "$out" "$log"
+}
+trial() {
+  root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
+  [ -f "$D/health" ] || die "run 'health save' on the installed kernel first"
+  uname -r | grep -q -- '-camera1-' || die "not the ultrawide-only camera kernel: $(uname -r)"
+  grep -qx 'supply BOB 3320000' "$D/health" || die "BOB is not recorded at 3.320 V: $(grep BOB "$D/health" || echo "no reading")"
+  ! grep -E '^(qseecomtee|fpc1264_tee|iris) ' "$MODULES" || die "another experiment is loaded, camera only"
+  local what name boot now i; now=$(cat "$BOOT"); mkdir -p "$D/results"; touch "$D/trial"
+  read -r what name boot < <(tail -1 "$D/trial") || true
+  case ${what:-} in
+    begin) [ "$boot" = "$now" ] && die "'$name' was interrupted. Report before going on" || die "the phone RESTARTED during '$name'. Report, then roll back";;
+    fail) die "the trial ended at '$name'. Report, then roll back";;
+    ok) [ "$boot" = "$now" ] || [ "${2:-}" = --restarted ] || die "the phone restarted since '$name'. If you did that yourself: trial $1 --restarted";; esac
+  case ${1:-} in
+    raw) health check || die "display, network, services or kernel differ from the installed system"
+      stage sensor up; stage bars _picture bars bars 8; stage binned _picture binned binned 8
+      for i in 1 2 3; do stage "repeat$i" _picture binned "repeat$i" 8; done
+      stage 1080 _picture 1080 1080 8; stage full _picture full full 8; stage after-full _picture binned after-full 8;;
+    video) grep -q '^ok after-full ' "$D/trial" || die "trial raw has to pass first"
+      stage video720 video 1280x720 20; stage video1080 video 1920x1080 20; stage video720-again video 1280x720 20;;
+    *) die "trial raw|video";; esac
+  echo "PASS: trial $1 complete. Results: $D/results"
+}
+
 case ${1:-} in
-  up) up;; report) report "${2:-}";;
+  up) up;; health) health "${2:-}";; _picture) picture "$2" "$3" "$4";; trial) trial "${2:-}" "${3:-}";; report) report "${2:-}";;
   raw) shift; raw "$@";; video) shift; video "$@";;
   focus) focus "${2:?position 0..1023}";;
   *) sed -n '2,/^set -e/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 1;;

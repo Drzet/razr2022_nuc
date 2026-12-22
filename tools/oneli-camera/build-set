@@ -1,25 +1,37 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # Build the camera candidate on an exact, already qualified base commit.
-#   build-set BASE_COMMIT WORKDIR        e.g. build-set fc07972 ~/oneli/camera
+#   build-set BASE_COMMIT CAMERA_COMMIT WORKDIR INSTALLED.img SHA256
+#   build-set BASE_COMMIT CAMERA_COMMIT WORKDIR --evidence-only   (CI, never to boot)
 # For cat5 (native ARM64) and Lynx (cross). BASE is the commit whose init.c,
 # default patches and build scripts are used. The camera files are laid over it.
+#
+# CAMERA is pinned: this checkout must be exactly that commit. Before the long
+# build, init.c is compiled and compared with the init in the installed image.
 #
 # The build runs with its own home inside WORKDIR, so ~/oneli/linux-ncm,
 # ~/oneli/shell and the qualified image with its modules are not touched, and
 # "newest file" helpers such as push-modules never see the camera archive.
 # Inputs come from ~/oneli: dp-art2 (or ART), gpufw, btfw, wififw.
-# JOBS=N overrides the default (2 on ARM64). CAMERA_FRONT=1 as in options.sh.
+# JOBS=N overrides the default (2 on ARM64). Ultrawide only: CAMERA_FRONT=1 is
+# refused until the inner camera is released.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
-[ $# = 2 ] || { sed -n '3,15p' "$0"; exit 2; }
-base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" rev-parse HEAD)
+{ [ $# = 5 ] || { [ $# = 4 ] && [ "$4" = --evidence-only ]; }; } || { sed -n '3,20p' "$0"; exit 2; }
+[ "${CAMERA_FRONT:-0}" = 0 ] || { echo "STOP: the inner camera is not released yet, unset CAMERA_FRONT"; exit 1; }
+base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" rev-parse --verify "$2^{commit}")
+[ "$cam" = "$(git -C "$here" rev-parse HEAD)" ] || { echo "STOP: this checkout is not camera commit $2"; exit 1; }
 [ -z "$(git -C "$here" status --porcelain -- tools)" ] || { echo "STOP: uncommitted changes under tools/"; exit 1; }
 # Before anything is created: the base must carry the PID 1 signal correction
-ini=$(mktemp); trap 'rm -f "$ini"' EXIT
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; ini=$tmp/init.c
 git -C "$here" show "$base:tools/native-shell/init.c" > "$ini"
 "$here/tools/oneli-camera/check-init" "$ini" || { echo "Base ${base:0:10} is refused. Use the qualified corrected commit."; exit 1; }
-work=$(realpath -m "$2"); id=${base:0:7}-${cam:0:7}$([ "${CAMERA_FRONT:-0}" = 1 ] && echo f || true); dir=$work/$id
+if [ $# = 5 ]; then
+  # the same command as build-lynx.sh, native or cross
+  (cd "$tmp"; . "$here/tools/native-shell/build-host.sh"; "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wno-format-truncation -o init init.c)
+  "$here/tools/oneli-camera/camset" init "$tmp/init" "$4" "$5" || { echo "The compiler or C library here differs from the one that built the installed image. Report this, do not work around it."; exit 1; }
+fi
+work=$(realpath -m "$3"); id=${base:0:7}-${cam:0:7}; dir=$work/$id
 [ ! -e "$dir" ] || { echo "STOP: $dir exists. Remove it or use another WORKDIR."; exit 1; }
 mkdir -p "$dir/home/oneli"
 free=$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}'); [ "$free" -ge "${MIN_FREE_GB:-20}" ] || { echo "STOP: only $free GB free, ${MIN_FREE_GB:-20} needed"; exit 1; }
@@ -45,3 +57,4 @@ echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"
 grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
 grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|init:|firmware:|DONE)' "$dir/build.log"
 "$dir/src/tools/oneli-camera/camset" record "$dir/home/oneli/shell" "$dir/build.log" "$base" "$cam"
+[ $# != 5 ] || "$dir/src/tools/oneli-camera/camset" check "$dir"/home/oneli/shell/camera-set-*.json --baseline "$4" "$5"

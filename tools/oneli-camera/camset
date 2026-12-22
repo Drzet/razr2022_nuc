@@ -8,6 +8,8 @@ Build host only. Nothing is chosen by file date: every step names the set.
         after a build: check the outputs named in the log, write SET.json
   camset check SET.json [--baseline INSTALLED.img SHA256]
         re-verify everything offline; --baseline is required before a boot
+  camset init INIT IMAGE SHA256    is this compiled init the one in IMAGE?
+  camset installed IMAGE SHA256 HOST   read-only: is IMAGE in the phone's boot_a?
   camset phone SET.json HOST       read-only: is this set installed / running?
   camset push SET.json HOST        install the module archive of this set
   camset unpush SET.json HOST      remove exactly this set's module directory
@@ -145,12 +147,13 @@ def verify(s, d):
 
 
 def baseline(s, rd, path, want):
-    """A RAM boot copies the ramdisk's firmware into Debian. It must therefore
-    be identical to what the installed image already put there."""
+    """The init must be the installed, qualified one, byte for byte. The firmware
+    too, because a RAM boot copies the ramdisk's firmware into Debian."""
     need(sha(read(path)) == want.lower(), f"installed image: SHA-256 {want[:16]}…")
     kernel, old = boot_image(path)
     m = re.search(rb"Linux version ([^ ]+) ", kernel)
     need(m and m[1].decode() != s["release"], "candidate's kernel release differs from the installed one, module sets stay apart")
+    need(old.get("init") and rd.get("init") == old["init"], f"init identical to the installed image: SHA-256 {sha(old['init'])[:16]}…")
     fw = lambda r: {n: sha(v) for n, v in r.items() if n.startswith("lib/firmware/")}
     a, b = fw(old), fw(rd)
     diff = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
@@ -189,6 +192,11 @@ def installed(s, d, host):
     return got
 
 
+def cable(host):
+    if host.endswith("172.16.42.1"):    # USB cable only: ramdisk and Debian show different host keys there
+        SSH.extend(["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"])
+
+
 def record(d, log, base, cam):
     t = read(log).decode(errors="replace")
     one = lambda pat, what: (lambda m: m[0] if len(m) == 1 else (_ for _ in ()).throw(Stop(f"the log names {len(m)} {what}, expected one")))(re.findall(pat, t, re.M))
@@ -217,12 +225,25 @@ def record(d, log, base, cam):
 
 
 def main(a):
-    if len(a) < 2 or a[0] not in ("record", "check", "phone", "push", "unpush", "boot"):
+    if len(a) < 2 or a[0] not in ("record", "check", "phone", "push", "unpush", "boot", "init", "installed"):
         sys.exit(__doc__)
     if a[0] == "record":
         if len(a) != 5:
             sys.exit(__doc__)
         return record(*a[1:])
+    if a[0] in ("init", "installed"):
+        if len(a) != 4:
+            sys.exit(__doc__)
+        img, want = (a[2], a[3]) if a[0] == "init" else (a[1], a[2])
+        need(sha(read(img)) == want.lower(), f"{os.path.basename(img)}: SHA-256 {want[:16]}…")
+        if a[0] == "init":
+            old, new = sha(boot_image(img)[1]["init"]), sha(read(a[1]))
+            need(old == new, f"compiled init identical to the one in the image (image {old[:16]}…, compiled {new[:16]}…)")
+            return None
+        cable(a[3])
+        o = subprocess.run(SSH + [a[3], f"head -c {os.path.getsize(img)} /dev/disk/by-partlabel/boot_a | sha256sum"], text=True, stdout=subprocess.PIPE, check=True).stdout
+        need(o.split()[0] == want.lower(), "phone: boot_a holds this image")
+        return None
     with open(a[1]) as f:
         s = json.load(f)
     d = os.path.dirname(os.path.abspath(a[1]))
@@ -242,8 +263,7 @@ def main(a):
     if len(a) != 3:
         sys.exit(__doc__)
     host, rel = a[2], s["release"]
-    if host.endswith("172.16.42.1"):    # USB cable only: ramdisk and Debian show different host keys there
-        SSH.extend(["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"])
+    cable(host)
     if not re.fullmatch(r"[\w.+-]*-dpdiag-camera[\w.+-]*", rel):
         raise Stop("not a camera release")
     if a[0] == "phone":

@@ -36,6 +36,7 @@ jobs:
           echo "== uncorrected"; sudo python3 /tmp/race.py /tmp/b4e0fc0531.c 60 | tee /tmp/old || true; [ "$(grep -c "printed 60/60" /tmp/old)" = 2 ] || exit 1
       - run: tools/oneli-camera/test/test-camset.py
       - run: tools/oneli-camera/test/test-capture.sh
+      - run: tools/oneli-camera/test/test-trial.sh
       - name: The real v4l2-ctl on the kernel's virtual camera
         run: |
           set -uo pipefail
