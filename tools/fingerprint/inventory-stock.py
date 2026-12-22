@@ -8,18 +8,18 @@ lines of plain-text config. No stock binary or raw string dump is written.
 import argparse, hashlib, json, os, re
 from pathlib import Path
 
-NAME = re.compile(r"(?i)(fpc|goodix|gfp|gf_|finger|biometric|egis|ets_|fps|silead|focal|cdfinger|"
+NAME = re.compile(r"(?i)(fpc|goodix|gfp|gf_|finger|biometric|\begis|\bets_|silead|focal|cdfinger|"
                   r"gatekeeper|keymaster|keymint|km41|smcinvoke|qseecom|QSEECom|minkdescriptor|"
                   r"fido|widevine|soter|qbt|hwauth|secure_element|strongbox)")
-FP = re.compile(r"(?i)(fpc|goodix|gfp|gf_|finger|biometric|egis|ets_|silead|focal|cdfinger|qbt)")
+FP = re.compile(r"(?i)(fpc|goodix|gfp|gf_|finger|biometric|\begis|\bets_|silead|focal|cdfinger|qbt)")
 TOKEN = re.compile(rb"(?i)(fpc[ _-]?1[0-9]{3}[a-z]?|fpc_?bep|fpctzapp\w*|gf_?chip_?\w{3,12}|gf[39]\d{3}\w{0,4}|"
-                   rb"goodixfp\w*|gfp\d{4}|et[57]\d{2}\w?|egis\w{0,8}|"
+                   rb"goodixfp\w*|gfp\d{4}|et[57]\d{2}\w?|"
                    rb"/dev/(?:fpc|goodix|esfp|gf)[\w/]*|/sys/[\w./:,-]*(?:fpc|goodix|finger)[\w./:,-]*|"
                    rb"/dev/(?:smcinvoke|qseecom)|libQSEEComAPI\.so|libminkdescriptor\.so|libqtee\w*\.so|"
                    rb"QSEECom_\w+|qseecom_compat\w*|IQSEEComCompat\w*|CAppLoader\w*|"
                    rb"QC_IMAGE_VERSION_STRING=[\w.\-]{1,80}|OEM_IMAGE_VERSION_STRING=[\w.\-]{1,80})")
 TEXT = re.compile(r"\.(rc|xml|prop|load|dep|alias|blocklist|sh|txt|conf|te|cil)$|(^|/)(modules\.\w+|\w+_contexts|build\.prop)$")
-LINE = re.compile(r"(?i)(fpc|goodix|finger|egis|ets_|fps[_ ./]|qseecom|smcinvoke|gatekeeper|keymint|keymaster)")
+LINE = re.compile(r"(?i)(\bfpc(?!-def)|goodix|\bfinger|\begis|qseecom|smcinvoke|gatekeeper|keymint|keymaster)")
 
 def sha(p):
     h = hashlib.sha256()
