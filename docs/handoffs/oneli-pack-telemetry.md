@@ -6,7 +6,7 @@
 
 - Branch `claude/pack-telemetry` from `dbb9b9d`. Default build, shared scripts and the PID 1 correction are untouched. No handset was used.
 - Paths: `tools/native-shell/optional/pack-telemetry/`, one workflow, this file.
-- Tested: @@RUN@@
+- Tested: `cc0fb2f1`, [run 51147261142](https://github.com/Drzet/razr2022_nuc/actions/runs/51147261142), both jobs passed on kernel 6ae44419 with the 18 default patches. Stock arm64 `defconfig`, changed objects and DTB only. DTB SHA-256 `09077654…` alone, `0014c9ec…` with fingerprint `abef9540` and camera `4edca339`.
 - **Stop condition.** Offline work ends here. Next is the owner's read-only run in section 4.
 
 ## 1. Decision: L9C and BOB for fingerprint step 3
