@@ -1,0 +1,17 @@
+Every surface keeps its MMAP CAPTURE buffer until the surface is reused.
+FFmpeg grows its pool on demand and can hold more than 16 surfaces, so the
+decoder is then paced by surface reuse and the last pictures of a stream never
+get a buffer (oneli, 22 Dec 2026: 296 of 300). MAX_SURFACES is 32: with as
+many CAPTURE buffers, held surfaces cannot use them all up.
+
+--- a/src/vabackend.h
++++ b/src/vabackend.h
+@@ -42,7 +42,7 @@
+ #define MAX_PROFILES 16
+ #define MAX_OUTPUT_BUFFERS 8
+ #define MAX_CAPTURE_BUFFERS 32
+-#define MMAP_CAPTURE_BUFFERS 16
++#define MMAP_CAPTURE_BUFFERS MAX_CAPTURE_BUFFERS
+ #define BITSTREAM_BUFFER_SIZE (4 * 1024 * 1024)  /* 4MB */
+ 
+ /* Forward declarations */

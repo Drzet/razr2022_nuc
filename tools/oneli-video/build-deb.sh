@@ -14,14 +14,15 @@ git clone --no-checkout https://github.com/sky1-linux/libva-v4l2-stateful "$work
 cd "$work/src"
 git checkout --detach 6447ebbdd0bbbb7dd29c25d10986470f087ac436
 test "$(git rev-parse HEAD)" = 6447ebbdd0bbbb7dd29c25d10986470f087ac436
-for patch in "$here"/000[123]-*.patch; do git apply --check "$patch"; git apply "$patch"; done
+for patch in "$here"/000[1234]-*.patch; do git apply --check "$patch"; git apply "$patch"; done
 sed -i 's/libdrm-dev (>= 2.4.60)/libdrm-dev (>= 2.4.60), libgbm-dev/' debian/control
 sed -i 's/pkg-config,/pkgconf,/' debian/control
 sed -i 's/Target hardware: CIX Sky1 VPU (Linlon Video device)/Target hardware: Oneli Qualcomm Iris decoder (8-bit NV12)/;s/Supported codecs: H.264, HEVC, VP8, VP9, AV1/Supported codecs: H.264, HEVC, VP9/' debian/control
 cat > debian/changelog <<'CHANGELOG'
-libva-v4l2-stateful (0.1.0+oneli1) trixie; urgency=medium
+libva-v4l2-stateful (0.1.0+oneli2) trixie; urgency=medium
 
   * Reuse Diting Iris support; discover Oneli decoder and restrict profiles.
+  * Use as many CAPTURE buffers as surfaces.
 
  -- Oneli project <oneli@localhost>  Mon, 21 Dec 2026 00:00:00 +0000
 CHANGELOG
