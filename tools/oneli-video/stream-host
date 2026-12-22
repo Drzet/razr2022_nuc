@@ -17,7 +17,7 @@ stop() {
   done
 }
 case "${1:-}" in
-stop) stop; "$(dirname "$0")/cable-link" off || true; echo "stopped"; exit 0 ;;
+stop) stop; "$(dirname "$0")/cable-link" off || true; [ ! -x /usr/sbin/nft ] || "$(dirname "$0")/host-check" deny || true; echo "stopped"; exit 0 ;;
 start) ;;
 *) echo "usage: stream-host start | stop"; exit 1 ;;
 esac
