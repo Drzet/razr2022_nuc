@@ -242,6 +242,8 @@ def main(a):
     if len(a) != 3:
         sys.exit(__doc__)
     host, rel = a[2], s["release"]
+    if host.endswith("172.16.42.1"):    # USB cable only: ramdisk and Debian show different host keys there
+        SSH.extend(["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"])
     if not re.fullmatch(r"[\w.+-]*-dpdiag-camera[\w.+-]*", rel):
         raise Stop("not a camera release")
     if a[0] == "phone":
