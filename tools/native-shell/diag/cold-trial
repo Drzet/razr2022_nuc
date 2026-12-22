@@ -9,10 +9,13 @@ CMD=${1:-}; IMG=${2:-}; N=${3:-}; OUT=${OUT:-$HOME/oneli/private/cold-trials}
 case "$CMD" in status|arm) ;; check) [[ $N =~ ^[1-9]$ ]] || { echo "give the trial number"; exit 2; } ;; *) sed -n '2,6p' "$0"; exit 2 ;; esac
 [ -f "$IMG" ] || { echo "STOP: image not found: $IMG"; exit 2; }
 umask 077; mkdir -p "$OUT"
-S() { ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+# cat5 loses the usb0 address whenever the phone re-enumerates: set it every time.
+link() { sudo ip addr replace 172.16.42.2/24 dev usb0 </dev/null && sudo ip link set usb0 up </dev/null; } 2>/dev/null
+S() { link; ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
 stop() { echo "RESULT: STOP - $*"; exit 1; }
-sudo ip addr replace 172.16.42.2/24 dev usb0 && sudo ip link set usb0 up || stop "no usb0, is the phone plugged into cat5?"
-ok=; for i in 1 2 3 4 5 6; do S true 2>/dev/null && { ok=1; break; }; sleep 2; done; [ $ok ] || stop "phone does not answer on cat5 USB"
+echo "waiting for the phone on cat5 USB (up to 60 s)"; ok=; end=$((SECONDS+60))
+while [ $SECONDS -lt $end ]; do S true 2>/dev/null && { ok=1; break; }; sleep 1; done
+[ $ok ] || stop "no answer on cat5 USB for 60 s: $(ip -br addr show usb0 2>&1)"
 
 read -r -d '' REMOTE <<'R'
 R=${R:-}
