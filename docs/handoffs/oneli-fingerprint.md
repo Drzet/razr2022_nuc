@@ -58,7 +58,9 @@ liuqin and OpenDuo use the same command numbers for build info, sensor init, cap
 | `oneli-fp-probe.c` | Two diagnostic modes. Contains no enrol, match, database, Keymaster or RPMB command | Mock test confirms the exact command sequence |
 | `fpctzapp64.sha256`, `60-…rules`, `oneli-fp-modprobe.conf` | TA identity, root-only nodes, no automatic loading | Hashes match October. Rules and blacklist not tested on a device |
 
-Artifact [17566829564](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890/artifacts/17566829564), kept 90 days. It replaces 17556100814, which lacks 0005. Probe SHA-256 `491c8c51aded203f8ccbd9eb63a47609851da6cdc548173103657ac75df68124`, unchanged. **Do not install its `.ko` or DTB files**: they come from a reduced CI config and will not match a lab kernel. The probe is static and usable. The full lab build and a combined camera + fingerprint kernel have not been built.
+Current reduced-build [artifact 17570471787](https://github.com/Drzet/razr2022_nuc/actions/runs/51111893988/artifacts/17570471787) supersedes both earlier artifacts for this pin. ZIP SHA-256 `1c2555b3167a9722373a418df47577c61e2014260717442b0545d31dda909945` and all four manifest entries independently verified. Probe digest unchanged. Do not install CI modules or DTB.
+
+Historical artifact [17566829564](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890/artifacts/17566829564), kept 90 days. It replaced 17556100814, which lacks 0005. Probe SHA-256 `491c8c51aded203f8ccbd9eb63a47609851da6cdc548173103657ac75df68124`, unchanged. **Do not install its `.ko` or DTB files**: they come from a reduced CI config and will not match a lab kernel. Use the current verified probe only after approval. The full lab build and a combined camera + fingerprint kernel have not been built.
 
 **Not built:** the Oneli port of liuqin's enrol/match client and the libfprint driver. They depend on the replies from step 2. liuqin's driver targets libfprint-TOD 1.95.1, while Debian 13 has 1.94.9 without TOD, so OpenDuo's packaging is the better base there. Check licences before mixing: liuqin's client is BSD-2-Clause and its driver LGPL-2.1+, OpenDuo is GPL-3.0+.
 
@@ -113,7 +115,7 @@ Do not start during cold isolation. Each step needs owner approval. Stop at the 
 
 **Step 1 · Kernel only.** Use a clean host checkout with the lab inputs and a disposable kernel worktree. The builder resets ~/oneli/linux-ncm. Preserve the qualified rollback image and matching modules separately. Use the exact immutable commits below and keep 0001–0005 together. Do not mix camera, audio or other experimental patches into the lab build.
 
-[Pinned CI rerun](https://github.com/Drzet/razr2022_nuc/actions/runs/51111893988) · [qualification workflow](https://github.com/Drzet/razr2022_nuc/blob/7aaf339f042ad9c6e6b5b98a40c4ef126f4b5577/.github/workflows/oneli-fingerprint-build.yml). In progress. Full lab build pending.
+[Pinned CI rerun](https://github.com/Drzet/razr2022_nuc/actions/runs/51111893988) · [qualification workflow](https://github.com/Drzet/razr2022_nuc/blob/7aaf339f042ad9c6e6b5b98a40c4ef126f4b5577/.github/workflows/oneli-fingerprint-build.yml). Passed. Both checkout SHAs and the guarded init blob were checked. The static ARM64 lab init compiled separately. All five patches applied in order. Reduced Image, modules, modpost, binding, board DTB, camera coexistence DTB, rail checks and probe tests passed. Full lab image and matched module archive remain pending.
 
 **Required evidence before hardware:** the previous run 51102072890 and artifact 17566829564 cover the old stack only. Record the new hosted result and the separate full lab build result. Require a successful full build, exact image and matching module archive SHA-256, module stamp, release, guarded init and local firmware checks before step 1 boot. Never substitute reduced CI artifacts or select by modification time.
 
