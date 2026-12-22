@@ -1,8 +1,9 @@
 name: Oneli native and cross build checks
 on:
+  workflow_dispatch:
   push:
-    branches: [astra/oneli-cat5-build]
-    paths: ['tools/native-shell/*build*.sh', 'tools/native-shell/iris/qualify.sh', '.github/workflows/oneli-cat5.yml']
+    branches: [main]
+    paths: ['tools/native-shell/check-build-host.sh', 'tools/native-shell/*build*.sh', 'tools/native-shell/iris/qualify.sh']
 permissions:
   contents: read
   actions: read
