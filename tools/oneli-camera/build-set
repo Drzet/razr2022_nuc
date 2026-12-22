@@ -8,7 +8,7 @@
 # The build runs with its own home inside WORKDIR, so ~/oneli/linux-ncm,
 # ~/oneli/shell and the qualified image with its modules are not touched, and
 # "newest file" helpers such as push-modules never see the camera archive.
-# Inputs are linked from ~/oneli: dp-art2, gpufw, btfw, wififw.
+# Inputs come from ~/oneli: dp-art2 (or ART), gpufw, btfw, wififw.
 # JOBS=N overrides the default (2 on ARM64). CAMERA_FRONT=1 as in options.sh.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
@@ -31,10 +31,10 @@ done
 # Only additions: nothing the base uses may change
 if git -C "$dir/src" diff --cached --name-only "$base" | grep -vE '^tools/(native-shell/(patches/)?camera|oneli-camera)/'; then echo "STOP: base files changed"; exit 1; fi
 
-for i in dp-art2 gpufw btfw wififw; do [ ! -e "$HOME/oneli/$i" ] || ln -s "$(realpath "$HOME/oneli/$i")" "$dir/home/oneli/$i"; done
-[ -e "$dir/home/oneli/dp-art2" ] || { echo "STOP: $HOME/oneli/dp-art2 is missing"; exit 1; }
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || { echo "STOP: $HOME/oneli/dp-art2 is missing"; exit 1; }
+for i in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$i" ] || ln -s "$(realpath "$HOME/oneli/$i")" "$dir/home/oneli/$i"; done
 echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"
-( export HOME="$dir/home"; unset ART
+( export HOME="$dir/home" ART="$art"
   source "$dir/src/tools/native-shell/camera/options.sh"
   bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
 grep -E '^(ARM64 build|applying camera|kernel release|modules build id|init:|firmware:|DONE)' "$dir/build.log"
