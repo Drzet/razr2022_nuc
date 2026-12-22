@@ -3,7 +3,7 @@ name: Oneli fingerprint kernel and probe build
 on:
   workflow_dispatch:
   push:
-    branches: [claude/oneli-fingerprint]
+    branches: [claude/oneli-fingerprint, astra/fingerprint-pid1-20261222]
     paths:
       - '.github/workflows/oneli-fingerprint-build.yml'
       - 'tools/fingerprint/patches/**'
@@ -27,12 +27,14 @@ jobs:
         shell: bash
     env:
       KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-      STACK: b4e0fc0531fbc3286e854f7bda5f637333eebe6d # merged main, default patch list
+      STACK: 4bf5ed718f052b583a7ac38fc7332782a4acdf0d # tested PID 1 builder
+      FP_PIN: abef9540e598c12224b77b5f377779d4b42ecd3e
       CAMERA: 79d6d85029574752c00b0f1126cad7be83e260b0 # claude/oneli-camera, DTB coexistence check only
       SUPPLICANT: 36e06680cf7f690fccbdcd07abc2a64c4bb061d8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ env.FP_PIN }}
           persist-credentials: false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -46,6 +48,17 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends flex bison bc libssl-dev libelf-dev gcc-aarch64-linux-gnu libc6-dev-arm64-cross
           pip install --break-system-packages -q dtschema==2025.8
+      - name: Check immutable inputs and compile the guarded lab init
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$FP_PIN"
+          test "$(git -C stack rev-parse HEAD)" = "$STACK"
+          src=stack/tools/native-shell/init.c
+          test "$(git hash-object "$src")" = "c14c1cfdd154bc03296529b94996ffa033cdae48"
+          grep -Fq 'if (getpid() != 1) _exit(128 + sig);' "$src"
+          aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation -o lab-init "$src"
+          aarch64-linux-gnu-readelf -h lab-init | grep -F AArch64
+          sha256sum lab-init
       - name: Apply on the default patch stack
         run: |
           set -euo pipefail
@@ -55,6 +68,7 @@ jobs:
           for p in $L; do git -C k apply "$S/patches/$p"; done
           cp -r tools/fingerprint "$S/../fingerprint"
           source tools/fingerprint/options.sh
+          test "$(printf '%s\n' $EXTRA_PATCHES | sed -E 's|.*/([0-9]{4})-.*|\1|' | paste -sd, -)" = 0001,0002,0003,0004,0005
           for p in $EXTRA_PATCHES; do echo "$p"; git -C k apply "$S/patches/$p"; done
           echo "$EXTRA_CONFIG" | tr ' ' '\n' | grep -v LOCALVERSION > fp.config
       - name: Build Image, the two modules with modpost, and the DTB
