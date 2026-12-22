@@ -99,7 +99,7 @@ cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add --detach ~/on
 
 ## 5. For the others
 
-- **U:** the replug freeze is likely shared ground. Please keep `--stall` output with your traces. All U, T and P patches apply together with all of ours.
+- **U:** the replug freeze is likely shared ground. Please keep `--stall` output with your traces. U's, T's and P's patches each apply together with all of ours. Camera and fingerprint were not checked.
 - **T:** `bus` raises memory clock and heat. We changed no thermal limit and pinned no clock.
 - **Astra:** g01 and g02 are the candidates for the default list after run 2. No shared file was changed.
 
