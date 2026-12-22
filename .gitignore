@@ -1,0 +1,14 @@
+# Generated
+__pycache__/
+*.pyc
+# Build outputs and private inputs, never in Git
+*.img
+*.ko
+modules-*.tar
+modules-*.id
+oneli-producer-*.zip
+# Signed or per-device firmware stays on the phone
+*.mbn
+*.mdt
+board.bin
+regdb.bin
