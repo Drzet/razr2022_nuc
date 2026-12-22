@@ -48,7 +48,7 @@ save() {
   for f in $CONF $RULE; do [ ! -e "$f" ] || die "$f exists already and was not made by this tool"; done
   [ -z "$(dpkg --audit)" ] || die "dpkg reports unfinished packages: $(dpkg --audit | head -2)"
   install -d -m 700 "$D"; install -d -m 700 "$D/before" "$D/debs"
-  snapshot "$D/before"
+  snapshot "$D/before"; : > "$D/added"; : > "$D/replaced"
   umask 022; conf > "$CONF"; rule > "$RULE"
   udevadm verify --resolve-names=never "$RULE" >/dev/null 2>&1 || { rm -f "$CONF" "$RULE"; rm -rf "$D"; die "udev rule not accepted"; }
   sha256sum "$CONF" "$RULE" > "$D/ours"; echo saved > "$S"
@@ -100,7 +100,7 @@ rollback() {
     p=$(dpkg-deb -f "$f" Package); [ "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" = "$(dpkg-deb -f "$f" Version)" ] || back+=("$f"); done
   # 2. remove, with their configuration, exactly the packages this tool added.
   #    Anything the owner installed in the meantime stays.
-  mapfile -t new < <(sort -u "$D/added" 2>/dev/null | while read -r p; do dpkg-query -W -f='${binary:Package}\n' "$p" 2>/dev/null || true; done)
+  mapfile -t new < <(sort -u "$D/added" | while read -r p; do dpkg-query -W -f='${binary:Package}\n' "$p" 2>/dev/null || true; done)
   if [ ${#new[@]} -gt 0 ] || [ ${#back[@]} -gt 0 ]; then
     local plan args=("${back[@]}"); for p in "${new[@]}"; do args+=("$p-"); done
     plan=$("${APT[@]}" -s --allow-downgrades --purge install "${args[@]}") || die "rollback not possible as planned"
@@ -108,7 +108,7 @@ rollback() {
     "${APT[@]}" --allow-downgrades --allow-change-held-packages --purge install "${args[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "package rollback failed"; }
   fi
   # 3. marks of the replaced packages
-  sort -u "$D/replaced" 2>/dev/null | while read -r p; do
+  sort -u "$D/replaced" | while read -r p; do
     if grep -qxE "$p(:.*)?" "$D/before/manual"; then apt-mark manual "$p"; else apt-mark auto "$p"; fi; done >/dev/null
   # 4. our own two files, unless somebody edited them
   if [ -e "$CONF" ] || [ -e "$RULE" ]; then

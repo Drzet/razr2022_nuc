@@ -30,7 +30,7 @@ jobs:
         run: |
           set -uo pipefail
           sudo modprobe vivid n_devs=1 node_types=0x1 multiplanar=2 || { echo "::warning::no vivid on this runner"; exit 0; }
-          sleep 1; D=$(v4l2-ctl --list-devices | grep -A3 -i vivid | grep -om1 '/dev/video[0-9]*'); sudo chmod 666 "$D"
+          sleep 1; sudo chmod 666 /dev/video* /dev/media* 2>/dev/null; D=$(v4l2-ctl --list-devices | grep -A3 -i vivid | grep -om1 '/dev/video[0-9]*'); test -n "$D" || exit 1
           v4l2-ctl -d "$D" -i 0; v4l2-ctl -d "$D" --set-fmt-video=width=640,height=480,pixelformat=RG10; v4l2-ctl -d "$D" --get-fmt-video | tee fmt
           S=$(sed -n 's/.*Bytes per Line *: *//p' fmt); H=$(sed -n 's/.*Width.Height *: [0-9]*.//p' fmt); W=$((S * 4 / 5))
           v4l2-ctl -d "$D" -c test_pattern=20 2>/dev/null || v4l2-ctl -d "$D" --list-ctrls-menus | grep -A25 test_pattern
