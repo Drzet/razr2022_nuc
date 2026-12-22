@@ -41,9 +41,14 @@ Still [INFERRED]: polarity of gpio11, rotation 90.
 | Matched set instead of newest file | `camset` binds image, kernel release, kernel build ID, module archive and module stamp in one set file, and checks them on the host and on the phone. `boot` prints the fastboot command only after all checks |
 | Strict capture | `raw` and `video` reject wrong formats on every pad, time limits, failed programs, missing, repeated or incomplete frames, uniform pictures, low frame rate and new kernel errors. 28 simulated cases, plus the real `v4l2-ctl` on the kernel's virtual camera |
 | Reversible Debian preparation | `oneli-camera-setup`: record, simulate, install, roll back, compare. On Debian 13 ARM64, packages, marks, groups and `/etc` were identical after rollback. Packages and edits of the owner made meanwhile survive |
-| cat5 build and PID 1 integration | `build-set COMMIT DIR` lays the camera files over an exact qualified commit and refuses one without the PID 1 guard. Built natively on Debian 13 ARM64 on `fc07972` |
+| cat5 build and PID 1 integration | `build-set COMMIT DIR` lays the camera files over an exact qualified commit and refuses one without the PID 1 correction. `check-init` runs the real signal handler for this. Built natively on Debian 13 ARM64 on `fc07972` |
 | Shared supplies | Section 3 |
 | Exact stock configuration | Section 1 |
+
+**Corrections after Astra's review of 96307e5f:**
+
+- **PID 1 check.** It searched for `getpid() != 1`, which the uncorrected `main()` also contains, so it would have accepted main b4e0fc0531. Now `check-init` compiles the real `on_signal()` and calls it as PID 1 and as a child for SIGTERM, SIGUSR1 and SIGUSR2. b4e0fc0531 is refused, also by `build-set` itself before it creates anything. Four broken variants of the correction are refused too. The build made on `fc07972` was not affected.
+- **CI run 51115098980**, two failures. The rollback stopped when no package had been added: a real bug, fixed in 62eeb2f. The virtual camera test lacked device permissions: a test fault, fixed in the same commit. Both jobs pass since ff6349b.
 
 **Four things found on the way:**
 
@@ -103,10 +108,10 @@ Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/s
 
 | Check | Result |
 |---|---|
-| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51118482538](https://github.com/Drzet/razr2022_nuc/actions/runs/51118482538), pass on `fc07972`: 405 modules, stamp fa0847a14b600a0d80f08a42b4505f8a, image 5622cf83. A changed module on the stand-in was detected |
+| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | @NATIVE@ |
 | The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
 | Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
-| Tools: 12 set cases, 28 capture cases, preparation and rollback | [51118482568](https://github.com/Drzet/razr2022_nuc/actions/runs/51118482568), pass |
+| Tools: 7 PID 1 cases, the real handoff with both `init.c` versions, 12 set cases, 28 capture cases, preparation and rollback | @TOOLS@ |
 | libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
 The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
@@ -124,7 +129,7 @@ The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `
 ## 6. Risks and limits
 
 - **Keep it apart from the cold-start trials.** Patch 0001 changes the camera clock driver, a former suspect. Preparation adds a file to `/etc/modprobe.d`, which `cold-trial` compares, and a RAM boot uses a ramdisk log slot.
-- The PID 1 correction passed [six of six cold starts](https://github.com/Drzet/razr2022_nuc/blob/cbeed37/docs/notes/init-handoff-race-2026-12-22.md) as image 69a1eefa. Its Wi-Fi state was not recorded and formal qualification is still open. Later commits on that branch, up to cbeed37, change no build input, so `fc07972` stays the right base. `build-set` checks that the correction is in the source.
+- The PID 1 correction passed [six of six cold starts](https://github.com/Drzet/razr2022_nuc/blob/cbeed37/docs/notes/init-handoff-race-2026-12-22.md) as image 69a1eefa. Its Wi-Fi state was not recorded and formal qualification is still open. Later commits on that branch, up to cbeed37, change no build input, so `fc07972` stays the right base. `build-set` checks how the handler behaves, not the compiled ramdisk program.
 - No autofocus and no colour tuning. CPU load and picture quality are unknown.
 - After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
 - Emulation cannot show signal quality, real supplies, CSIPHY and CAMSS on Oneli, or a picture.

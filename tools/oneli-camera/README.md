@@ -19,7 +19,7 @@ cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add -q --detach ~
 tools/oneli-camera/build-set $QUAL ~/oneli/camera
 ```
 
-This builds natively on cat5 with the camera files laid over the qualified commit, so `init.c` with the PID 1 correction comes from there. It refuses a base without it. It works in its own folder: `~/oneli/linux-ncm`, `~/oneli/shell` and the installed set stay as they are. It needs 20 GB free. `JOBS=4` in front makes it faster on a machine with four cores.
+This builds natively on cat5 with the camera files laid over the qualified commit, so `init.c` with the PID 1 correction comes from there. It runs the signal handler of that commit first and refuses a base without the correction, such as main b4e0fc0531. It needs `gcc`. It works in its own folder: `~/oneli/linux-ncm`, `~/oneli/shell` and the installed set stay as they are. It needs 20 GB free. `JOBS=4` in front makes it faster on a machine with four cores.
 
 The last line names the set file. Put it into `SET`, then check it against the installed image:
 
