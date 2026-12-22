@@ -1,17 +1,30 @@
 # Oneli cameras · 22 December 2026 · consolidated handoff
 
-**Offline work complete. Hardware untested: no image has been captured.** This replaces the version Astra accepted at 9063764d. The kernel patches are byte-identical to that version, so the acceptance of 0001, 0002 and 0008 still applies.
+**Ultrawide-only session released by Astra on 22 December. No image has been captured yet.** The kernel patches are byte-identical to 9063764d, which Astra accepted.
+
+| Pinned for the session | |
+|---|---|
+| Qualified base | `fc0797276f491e9c4a8a7024d95983ebd03048a9` |
+| Camera commit | `1d00e18aa29719a1a1646470422912db7a3833fa` (later commits on the branch change documents only) |
+| Installed image | `69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264` |
 
 | Branch | Content |
 |---|---|
 | `claude/oneli-camera` | Ultrawide candidate, tools, this handoff, [owner runbook](../../tools/oneli-camera/README.md) |
 | [`claude/oneli-ov50a`](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md) | Main camera study, separate from the candidate |
 
-**For Astra, three decisions:**
+**Conditions and where they are enforced**
 
-1. Release the hardware session after cold-start qualification, and name the qualified commit and image. The runbook has the values of the PID 1 candidate 69a1eefa, now installed on the phone, filled in.
-2. Power: confirm "no camera and fingerprint session together" and leave BOB as it is for this trial (section 3).
-3. Whether the main camera should be assigned after the ultrawide has worked (section 5).
+| Condition | Enforced by |
+|---|---|
+| Init byte-identical to 69a1eefa | Hard stop in `build-set` before the long build, and in `camset check` and `camset boot` |
+| Both commits pinned | `build-set` takes both and refuses any other checkout |
+| Ultrawide only | `build-set` refuses `CAMERA_FRONT=1`, `trial` refuses any other camera kernel |
+| BOB at 3.320 V | `trial` reads it before the start and after each stage |
+| No other experiment | `trial` stops if the fingerprint or Iris driver is loaded |
+| Stop on restart or regression | `trial` writes each stage to disk before and after, and compares display, network, Bluetooth, USB, services and kernel faults with the installed system |
+
+The inner camera follows after a successful session. OV50A development is approved and has not started. Stabiliser firmware stays untouched.
 
 ## 1. What the exact stock package says
 
@@ -108,10 +121,10 @@ Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/s
 
 | Check | Result |
 |---|---|
-| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51135831184](https://github.com/Drzet/razr2022_nuc/actions/runs/51135831184) at 20f9098, pass on `fc07972`: 405 modules, stamp 99b6db2ddd761a8e35a757e1e1ee1830, image 9b12ebe2. A changed module on the stand-in was detected |
+| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51147581423](https://github.com/Drzet/razr2022_nuc/actions/runs/51147581423) at 1d00e18, pass on `fc07972`: 405 modules, stamp 199d2c1ce9e1f35de55525ccd5e682ae, image 1feaa381. A changed module on the stand-in was detected. The init compiled separately equals the one in the image, and the init of b4e0fc0531 is refused |
 | The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
 | Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
-| Tools: 7 PID 1 cases, the real handoff with both `init.c` versions, 12 set cases, 28 capture cases, preparation and rollback | [51138630295](https://github.com/Drzet/razr2022_nuc/actions/runs/51138630295) at bf1c993, pass |
+| Tools: 9 base and PID 1 cases, the real handoff with both `init.c` versions, 16 set cases, 28 capture cases, 16 trial cases, preparation and rollback | [51146701086](https://github.com/Drzet/razr2022_nuc/actions/runs/51146701086) at 4f1e950, pass. The tools are the same in 1d00e18 |
 | libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
 The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
@@ -124,12 +137,12 @@ The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `
 - **Sensor:** Motorola published a full GPL register set for the same clock and link. The Linux driver has to be written.
 - **Lens:** a small AK7377 proposal for the mainline driver exists.
 - **Stabiliser:** both published DW9781 drivers can erase and rewrite the chip's firmware at start. **They must not be copied.** First pictures should leave the chip alone.
-- **Order:** after the ultrawide works, because both share power chip, clocks and CAMSS.
+- **Order:** offline development is approved. Its first test comes after the ultrawide works, because both share power chip, clocks and CAMSS.
 
 ## 6. Risks and limits
 
-- **Keep it apart from the cold-start trials.** Patch 0001 changes the camera clock driver, a former suspect. Preparation adds a file to `/etc/modprobe.d`, which `cold-trial` compares, and a RAM boot uses a ramdisk log slot.
-- The PID 1 correction passed [six of six cold starts](https://github.com/Drzet/razr2022_nuc/blob/cbeed37/docs/notes/init-handoff-race-2026-12-22.md) as image 69a1eefa. Its Wi-Fi state was not recorded and formal qualification is still open. Later commits on that branch, up to cbeed37, change no build input, so `fc07972` stays the right base. `build-set` checks how the handler behaves, not the compiled ramdisk program.
+- Cold-start testing is closed. The six starts of 69a1eefa had no recorded Wi-Fi state. A restart during this session is a stop, not a cold-start result.
+- The init comparison needs the same compiler and C library on cat5 as when 69a1eefa was built. After a Debian update of either it stops. That should be reported, not worked around.
 - No autofocus and no colour tuning. CPU load and picture quality are unknown.
 - After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
 - Emulation cannot show signal quality, real supplies, CSIPHY and CAMSS on Oneli, or a picture.
