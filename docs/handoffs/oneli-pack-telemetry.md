@@ -4,6 +4,8 @@
 2. **Nothing in Linux manages the flip battery.** No driver reads it, limits its charging or controls its switches. Whether it is charging right now is unknown. One command on the current image narrows this down (section 4). Until then keep the existing rule: **do not leave the phone charging unattended.**
 3. **The battery percentage covers the main pack only.** The flip pack holds about 19 % of the total charge.
 
+> **Update, 22 December, after the 19:27 run.** Run 1 answered open question 1: the flip charger's enable line is **low, so it is on**. Both pack switches are inputs. Main pack 96 %, 4.316 V, +553 mA, 33 °C. **Run 2 below is replaced by the RAM image in the [flip-pack runbook](oneli-flipdiag-runbook.md)**, which also covers who manages the charger and the battery model.
+
 - Branch `claude/pack-telemetry` from `dbb9b9d`. Default build, shared scripts and the PID 1 correction are untouched. No handset was used.
 - Paths: `tools/native-shell/optional/pack-telemetry/`, one workflow, this file.
 - Tested: `cc0fb2f1`, [run 51147261142](https://github.com/Drzet/razr2022_nuc/actions/runs/51147261142), both jobs passed on kernel 6ae44419 with the 18 default patches. Stock arm64 `defconfig`, changed objects and DTB only. DTB SHA-256 `09077654…` alone, `0014c9ec…` with fingerprint `abef9540` and camera `4edca339`.
@@ -56,7 +58,7 @@ Figures from the [camera handoff](https://github.com/Drzet/razr2022_nuc/blob/4ed
 | | Main pack | Flip pack |
 |---|---|---|
 | Design / learned charge (stock, 11 Oct) | 2660 / 1776 mAh | 712 / 414 mAh |
-| Gauge and charger | PM8350B, run by ADSP firmware | BQ27426 (0x55) and SGM41516D (0x6b) on I2C `988000` |
+| Gauge and charger | own BQ27426 gauge and the PM8350B charger, both run by the ADSP *(corrected: I first wrote that PM8350B is also the gauge)* | BQ27426 (0x55) and SGM41516D (0x6b) on I2C `988000` |
 | Charge limits on stock | Motorola's driver sends them to the ADSP | Motorola's driver, 1214 mA and 4.48 V at most, less when cold or hot |
 | Native Linux today | `qcom_battmgr` reads it. **Motorola's limits are not sent**, the ADSP uses its own | **no driver, bus disabled** |
 
@@ -106,7 +108,7 @@ Send the whole output.
 | `out low`, asserted | **flip charger enabled without supervision** | unplug, keep charging attended, tell Astra |
 | `off` or input | board resistors decide, still unknown | run 2 |
 
-**Run 2 · optional build, own session, Astra's release needed.** It gives the flip pack's voltage, charge, temperature and the charger's real limits.
+**Run 2 · replaced by the [RAM image](oneli-flipdiag-runbook.md), kept for reference.** It gives the flip pack's voltage, charge, temperature and the charger's real limits.
 
 ```
 cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add --detach ~/oneli/packs-build origin/claude/pack-telemetry && cd ~/oneli/packs-build && ( . tools/native-shell/optional/pack-telemetry/options.sh && bash tools/native-shell/build-combined.sh )
@@ -135,7 +137,7 @@ Motorola's flip pack range is 0–60 °C with reduced current below 15 °C and a
 
 ## 6. Open
 
-1. Is the flip charger enabled under Linux? Run 1, else run 2.
+1. *Answered:* the flip charger is enabled. Open now: is it charging, and with which settings? See the runbook.
 2. PM8350C's own dropout figure, L9C's rating and BOB's tolerance and limit.
 3. Which charge limits the ADSP uses for the main pack without Motorola's messages.
 4. Whether the flip gauge keeps its setup under Linux. The collector reports a lost setup.
