@@ -28,7 +28,7 @@ Candidates, most likely first [INFERRED]:
 2. **Drawing too slow.** Firefox used 13 to 18 s of CPU for 5 s of video. Software drawing would explain that; the log shows the GPU import working, but the renderer in `about:support` was never recorded.
 3. **Frames late before drawing.** `VideoSink` would log them.
 
-Test, about a minute: `followup-checks firefox`. It plays the clip with `widget.wayland.vsync.enabled` on and off, twice each, in throwaway profiles, and counts where frames were lost. Large fall without vsync: candidate 1. No change and "late, not sent" high: 3. No change and "lost drawing" high: 2. The setting is a diagnosis, not a recommended permanent change.
+Test, a few minutes: `followup-checks firefox`. It plays the clip with `widget.wayland.vsync.enabled` on and off, twice each, in throwaway profiles, and counts where frames were lost. Large fall without vsync: candidate 1. No change and "late, not sent" high: 3. No change and "lost drawing" high: 2. The setting is a diagnosis, not a recommended permanent change.
 
 ## 2. Vivaldi: green is off on the chip
 
@@ -45,7 +45,7 @@ BT.2020, full range and swapped chroma do not fit. The decoder is not involved: 
 
 Open: whether Vivaldi drops the colour description or only guesses differently when there is none. Most published HD video is tagged BT.709, so untagged-only would rarely matter.
 
-Test, about a minute: `followup-checks vivaldi`. Two files with identical coded pictures, one tagged BT.709, one not. Difference small with the tag: only untagged video is affected, no fix needed. Both large: the hint is lost between Chromium and Mesa, and that is where to look next.
+Test, a few minutes: `followup-checks vivaldi`. Two files with identical coded pictures, one tagged BT.709, one not. Difference small with the tag: only untagged video is affected, no fix needed. Both large: the hint is lost between Chromium and Mesa, and that is where to look next.
 
 ## 3. HEVC 10-bit
 
