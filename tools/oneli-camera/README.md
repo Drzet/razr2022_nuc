@@ -1,85 +1,132 @@
 # Oneli camera: owner runbook
 
-Hardware, sources, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
+Hardware facts, evidence, risks and the open decisions: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**Only after Astra releases it.** Boot the candidate from RAM. Nothing is flashed, and a normal reboot returns to the installed system. Have the recovery image ready as in [RECOVERY](../../docs/RECOVERY.md).
+**Do not start yet.** Conditions, in this order:
 
-**1. Build on Lynx.** Needs the usual inputs. The build resets `~/oneli/linux-ncm`.
+1. Astra has closed the cold-start trials and named the qualified commit and image. Preparation also has to wait: it adds a file to `/etc/modprobe.d`, and `cold-trial` compares that directory.
+2. Astra releases this session. No fingerprint work in the same session.
+
+All commands run on **cat5**, with the phone on its USB cable, unless a step says otherwise. Every step ends with `ok`/`PASS` or with `STOP`/`REJECT`. Stop at the first STOP and keep the output.
+
+## 1. Build (no phone)
+
+Set the qualified commit and image once. The values below are the PID 1 candidate and count only if Astra qualifies exactly these. Use the same terminal for all steps.
+
 ```bash
-cd ~/oneli/razr2022_nuc && git fetch -q && git checkout claude/oneli-camera && git pull -q
-( set -e; source tools/native-shell/camera/options.sh; bash tools/native-shell/build-combined.sh ) 2>&1 | grep -E "applying camera|kernel release|build id|CHECK|TOO LARGE|DONE"
-tar tf "$(ls -t ~/oneli/shell/modules-*-camera1-*.tar | head -1)" | grep -E "hi1336|qcom-camss|wl2864c|dw9719|qcom-cci"
+QUAL=fc07972; IMG=~/oneli/shell/oneli-shell-69a1eefa.img; SUM=69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264
+cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add -q --detach ~/oneli/camera-tools origin/claude/oneli-camera; cd ~/oneli/camera-tools
+tools/oneli-camera/build-set $QUAL ~/oneli/camera
 ```
-Expect a release with `-dpdiag-camera1-` and five module lines.
 
-**2. Prepare the phone, still on the installed kernel.** Install the helper **before** the first camera boot: it keeps the camera drivers from loading by themselves.
+This builds natively on cat5 with the camera files laid over the qualified commit, so `init.c` with the PID 1 correction comes from there. It refuses a base without it. It works in its own folder: `~/oneli/linux-ncm`, `~/oneli/shell` and the installed set stay as they are. It needs 20 GB free. `JOBS=4` in front makes it faster on a machine with four cores.
+
+The last line names the set file. Put it into `SET`, then check it against the installed image:
+
 ```bash
-cd ~/oneli/razr2022_nuc && ssh root@192.168.3.111 mkdir -p /opt/oneli-camera
-scp tools/oneli-camera/oneli-camera tools/oneli-camera/rawview.py root@192.168.3.111:/opt/oneli-camera/
-ssh root@192.168.3.111 "apt install -y v4l-utils libcamera-tools gstreamer1.0-libcamera libspa-0.2-libcamera python3-numpy && usermod -aG video zet && /opt/oneli-camera/oneli-camera install"
-bash tools/native-shell/push-modules
+SET=$(ls ~/oneli/camera/*/home/oneli/shell/camera-set-*.json); echo "$SET"
+C=tools/oneli-camera/camset; $C check "$SET" --baseline $IMG $SUM
 ```
-`push-modules` takes the newest archive and puts it in its own directory. The installed kernel's modules stay.
 
-**3. Boot from RAM.** Phone in fastboot, connected to Lynx:
+If `echo` shows more than one file, set `SET` to the one from this build. The check covers image and archive SHA-256, kernel release, kernel build ID, module stamp (recomputed), every module's version, and the ramdisk. **The firmware comparison matters:** a RAM boot copies the ramdisk's firmware into Debian, so it must equal what is already there.
+
+## 2. Prepare the phone (installed kernel running)
+
 ```bash
-sudo fastboot boot "$(ls -t ~/oneli/shell/oneli-shell-*.img | head -1)"
+link() { sudo ip addr replace 172.16.42.2/24 dev usb0 && sudo ip link set usb0 up; }
+P=root@172.16.42.1; O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"
+link; ssh $O $P 'mkdir -p /opt/oneli-camera' && scp $O tools/oneli-camera/{oneli-camera,oneli-camera-setup,camcheck.py,rawview.py} $P:/opt/oneli-camera/
+link; ssh $O $P '/opt/oneli-camera/oneli-camera-setup save && /opt/oneli-camera/oneli-camera-setup tools'
+link; $C push "$SET" $P
 ```
-First check that display, USB, Wi-Fi and Bluetooth work as before. **Stop here if they do not.**
 
-**4. Load and look** (root on the phone):
+`tools` needs the phone's Wi-Fi. Nothing existing is changed: packages are only added, `save` records versions, marks, groups and `/etc`, and the camera drivers are kept from loading by themselves. The modules go into their own directory.
+
+## 3. Boot from RAM
+
+Print the exact command, put the phone into fastboot (Volume Down while it starts), then run the printed line:
+
 ```bash
-cd /opt/oneli-camera && uname -r && ./oneli-camera up && ./oneli-camera report
+$C boot "$SET" --baseline $IMG $SUM
 ```
-Good: `WL2864C revision`, `Hi1336 found`, a media device. Keep the report whatever happens.
 
-**5. First pictures.** Test bars first, then a bright scene:
+After about a minute:
+
 ```bash
+link; $C phone "$SET" $P
+```
+
+It must say that this candidate runs, with the recorded build ID. Check display, USB, Wi-Fi and Bluetooth. **Stop here if anything is worse than before.** End the USB session before you move the phone to the dock.
+
+## 4. First pictures (on the phone, as root)
+
+```bash
+cd /opt/oneli-camera && ./oneli-camera up && ./oneli-camera report
 ./oneli-camera raw bars && ./oneli-camera raw binned
 ```
-Each prints a `rawview.py` command. Clean bars mean that link, lanes and format are right. In `*-orders.png`, if another tile has the right colours, reload with `modprobe -r hi1336; modprobe hi1336 cfa_phase=N` using the N that `rawview.py` printed.
 
-**6. libcamera.** Download `oneli-camera-libcamera-arm64` from run 51096385088, copy the `.deb` files to the phone, then:
+Good: `WL2864C revision`, `Hi1336 found`, then `PASS` twice. Each PASS prints a `rawview.py` command for a PNG. Clean bars mean link, lanes and format are right. A capture is rejected for a wrong format anywhere, a time limit, a failed program, lost frames, rows never written, rows left from an older frame, or new camera errors in the kernel log. A rejected file is deleted, so `cam-*.raw` always is a complete capture.
+
+If another tile of `*-orders.png` has the right colours: `modprobe -r hi1336; modprobe hi1336 cfa_phase=N`, with the N that `rawview.py` printed.
+
+## 5. libcamera
+
+Download artifact `oneli-camera-libcamera-arm64` ([17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590)) to `~/oneli/camera/libcam.zip` on cat5:
+
 ```bash
-apt install ./libcamera0*.deb ./libcamera-ipa_*.deb ./libcamera-tools_*.deb ./libcamera-v4l2_*.deb ./gstreamer1.0-libcamera_*.deb
+echo "be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad  $HOME/oneli/camera/libcam.zip" | sha256sum -c && unzip -q ~/oneli/camera/libcam.zip -d ~/oneli/camera/debs
+link; scp -r $O ~/oneli/camera/debs $P:/opt/oneli-camera/
+```
+
+On the phone. The originals are saved first, so the way back needs no network:
+
+```bash
+cd /opt/oneli-camera && ./oneli-camera-setup libcamera debs
 ./oneli-camera video 1280x720; ./oneli-camera video 1920x1080
 ```
-While `video` runs, try `./oneli-camera focus 200`, then 400 and 600, from a second shell.
 
-**7. Desktop.** Log out and in as `zet`, then `systemctl --user restart wireplumber` and `wpctl status` (a libcamera video source should be listed). Live picture: `gst-launch-1.0 libcamerasrc ! video/x-raw,width=1280,height=720 ! videoconvert ! autovideosink`. Firefox: set `media.webrtc.camera.allow-pipewire` to true in `about:config`. V4L2-only programs: start them with `libcamerify`.
+PASS needs the exact size, every frame, and at least 29 fps. While it runs, try `./oneli-camera focus 200`, then 400 and 600, from a second shell.
 
-**Roll back:** reboot. To remove everything: delete `/opt/oneli-camera`, `/etc/modprobe.d/oneli-camera.conf`, `/etc/udev/rules.d/60-oneli-camera.rules` and `/lib/modules/*-camera1-*`, then `apt install --reinstall --allow-downgrades` Debian's libcamera versions.
+**Desktop:** in the running session, `systemctl --user restart wireplumber`, then `wpctl status` should list a libcamera source. Live picture: `gst-launch-1.0 libcamerasrc ! video/x-raw,width=1280,height=720 ! videoconvert ! autovideosink`. Firefox: set `media.webrtc.camera.allow-pipewire` to true in `about:config`.
+
+## 6. Go back
+
+A normal reboot starts the installed system. Then, on the phone and on cat5:
+
+```bash
+/opt/oneli-camera/oneli-camera-setup rollback && /opt/oneli-camera/oneli-camera-setup finish && rm -r /opt/oneli-camera    # phone
+link; $C unpush "$SET" $P                                                                                                 # cat5
+```
+
+`rollback` compares packages, marks, groups and `/etc` with the record. Whatever you installed or edited yourself meanwhile is kept and listed. In that case look at the list, then use `finish --accept`.
+
+Two harmless traces of a RAM boot remain: one ramdisk log slot is used, and the slot counts as started successfully.
 
 ## Results to record
 
 | Check | Result |
 |---|---|
+| Set file name, `camset phone` output | |
 | Display, USB, Wi-Fi, Bluetooth unchanged | |
 | Power chip and sensor found, lens answers | |
-| Test bars / real picture, Bayer order | |
+| Test bars, real picture, Bayer order | |
 | Second and third capture in a row | |
-| 720p and 1080p: fps, CPU load | |
+| 720p and 1080p: fps, longest gap, CPU | |
 | Rotation, sharpness at 0.5 m, colour | |
 | PipeWire, Firefox | |
+| `rollback` output | |
 
 ## If it stops
 
 | Symptom | Most likely meaning |
 |---|---|
-| `failed to access the chip` (0-/n-0029) | gpio11 polarity is the other way round, or S12B/BOB missing. Report before changing anything |
-| `failed to read the chip id` | wrong address or reset pin: read the stock file (below) |
-| `lens does not answer` | camera still works; lens bus or address differs |
-| Sensor found, no frames | lane order or CSIPHY; keep the report |
+| `failed to access the chip` (0-/n-0029) | gpio11 polarity is the other way round, or its input supply is off. Report before changing anything |
+| `failed to read the chip id` | power order or reset pin. The address is confirmed |
+| `lens does not answer` | the camera still works, the lens supply or bus differs |
+| `rows were never written` or `identical to frame` | the link loses data: lane order or settle time. Keep the report |
 | Second capture fails, `gdsc status stuck` | patch 0001 is not in the running camcc module |
-| Hang or reset | reboot; note the last command. Do not repeat it |
+| Hang or reset | reboot, note the last command, do not repeat it |
 
-## Inner camera: one fact needed first
+## Inner camera
 
-CAMSS shows **no** camera while an enabled sensor fails to probe, so the inner camera stays out until its link is known. The stock file answers it. Android's `super` partition is probably still on the phone [INFERRED]; this only reads it (needs about 2 GB free):
-```bash
-# root on the phone; copy tools/native-shell/camera/{lpvendor,camfacts}.py to /opt/oneli-camera first
-cd /opt/oneli-camera && python3 lpvendor.py /dev/disk/by-partlabel/super
-python3 lpvendor.py /dev/disk/by-partlabel/super vendor_a /var/tmp/vendor.img && mkdir -p /mnt/vendor && mount -o ro,loop /var/tmp/vendor.img /mnt/vendor
-python3 camfacts.py /mnt/vendor/lib64/camera/com.qti.sensormodule.mot_oneli_*.bin
-```
-The output has no register data and can go into the repo. Keep the `.bin` files and the image private. It also confirms the ultrawide's address and lanes, so running it before step 3 is worthwhile. For the inner camera: address 0x10, 4 lanes, D-PHY → build with `CAMERA_FRONT=1` set before sourcing `options.sh`. C-PHY → it needs diting's C-PHY series and register tables that are not published.
+Its link is confirmed (four D-PHY lanes, 0x10), so no phone work is needed first. Test the ultrawide alone before it, because one silent sensor hides all cameras. Then repeat steps 1 to 4 with `CAMERA_FRONT=1` in front of `build-set`, and use `./oneli-camera raw front`.

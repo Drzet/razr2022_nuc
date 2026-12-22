@@ -1,78 +1,131 @@
-# Oneli cameras · 22 December 2026
+# Oneli cameras · 22 December 2026 · consolidated handoff
 
-**Offline work complete, hardware untested. No image has been captured yet.** Optional candidate for the rear ultrawide (Hi1336) on `claude/oneli-camera`, based on `claude/native-shell` 7f6612e (contained in main b4e0fc0; default patches and build scripts are the same there). The default build, the default patch list and the shared scripts are unchanged.
+**Offline work complete. Hardware untested: no image has been captured.** This replaces the version Astra accepted at 9063764d. The kernel patches are byte-identical to that version, so the acceptance of 0001, 0002 and 0008 still applies.
 
-**For Astra:** please review the shared parts (board patch 0008, `camcc_sm8450` patches 0001 and 0002, votes on S12B, BOB, L5B and L10C) and release the hardware session. [NEXT_TASKS](https://github.com/Drzet/razr2022_nuc/blob/b4e0fc0531fbc3286e854f7bda5f637333eebe6d/docs/NEXT_TASKS.md) currently releases no trial, and this one must not be mixed with the cold-start work (see Risks). Nothing below has been run on the phone.
+| Branch | Content |
+|---|---|
+| `claude/oneli-camera` | Ultrawide candidate, tools, this handoff, [owner runbook](../../tools/oneli-camera/README.md) |
+| [`claude/oneli-ov50a`](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md) | Main camera study, separate from the candidate |
 
-## Which cameras oneli has
+**For Astra, three decisions:**
 
-| | Rear main | Rear ultrawide | Inner (selfie) |
+1. Release the hardware session after cold-start qualification, and name the qualified commit and image. The runbook has the values of the PID 1 candidate 69a1eefa filled in as an example.
+2. Power: confirm "no camera and fingerprint session together" and leave BOB as it is for this trial (section 3).
+3. Whether the main camera should be assigned after the ultrawide has worked (section 5).
+
+## 1. What the exact stock package says
+
+The full public package of the installed build (U2SLS34.1-42-14-11, hash from [RECOVERY](../RECOVERY.md)) was read on a CI runner. **No handset work is needed for this any more.** [Run 51110773596](https://github.com/Drzet/razr2022_nuc/actions/runs/51110773596) prints names, hashes, wiring facts and register addresses. No stock file or register value leaves the runner.
+
+| | Rear ultrawide | Inner | Rear main |
 |---|---|---|---|
-| Sensor (stock module name) | OV50A, Sunny (`mot_oneli_ov50a_sunny`) | **Hi1336, Q-Tech** (`mot_oneli_hi1336_qtech`) | OV32C4C, Q-Tech (`mot_oneli_ov32c4c_qtech`) |
-| Control bus | CCI0 master 1 | CCI1 master 1 | CCI0 master 0 |
-| CSIPHY | 1 | 4 | 2 |
-| MCLK, pin | MCLK2, gpio102, 24 MHz | MCLK4, gpio104, 24 MHz | MCLK1, gpio101, stock 19.2 MHz |
-| Reset | gpio117 | gpio108 | gpio24 |
-| I/O 1.8 V | WL2864C LDO7 | LDO7 | LDO7 |
-| Analogue 2.8 V | gpio122 switch | LDO3 | gpio121 switch |
-| Core 1.1 V | gpio120 switch | LDO1 | LDO2 |
-| Lens, stabiliser | lens + OIS on LDO6/LDO5, types unknown | DW9800-type, 0x0c, LDO4 | none in the stock tree |
-| I2C address, link | unknown (siblings: 0x10, three C-PHY trios) | 0x20, four D-PHY lanes [INFERRED] | 0x10, four D-PHY lanes [INFERRED, weak] |
+| Sensor | Hi1336, Q-Tech | OV32C4C, Q-Tech | OV50A, Sunny |
+| Address, chip ID | 0x20, 0x1336 | 0x10, 0x3243 | 0x10, 0x5041 |
+| Link | D-PHY, 4 lanes | **D-PHY, 4 lanes** | C-PHY, 3 trios |
+| Bus, CSIPHY | CCI1 M1, 4 | CCI0 M0, 2 | CCI0 M1, 1 |
+| Clock, reset | MCLK4 24 MHz, gpio108 | MCLK1, stock 19.2 MHz, gpio24 | MCLK2 24 MHz, gpio117 |
+| Lens, stabiliser | DW9800 at 0x0c | none | AK7377 at 0x0c, DW9781C at 0x72 |
 
-The camera power chip is a Willsemi WL2864C at 0x29 on QUP SE19 (gpio72/73), fed by S12B and BOB, with gpio11 held low. CSIPHY supplies are L5B and L10C. No pin overlaps with Bluetooth, Wi-Fi, USB or display.
+What this settles:
 
-- Wiring: Motorola [kernel-camera-devicetree](https://github.com/MotorolaMobilityLLC/kernel-camera-devicetree), `cape-camera-sensor-oneli-common.dtsi`, blob a9a0e0dd, the same in 15 branches from Android 13 to 16. This replaces "cameras: no DT" in the hardware list.
-- Names: file list of the stock vendor image in the [public oneli dump](https://dumps.tadiphone.dev/dumps/motorola/oneli/tree/vendor/lib64/camera).
-- Stock conflict: the ultrawide's pin group names gpio119, while the line that stock toggles is gpio108. The candidate uses 108.
+- **Ultrawide.** Address, lanes, link, clock, power order and lens were inferred from sister phones and are now confirmed. The driver's tables against Oneli's own file: 997 registers equal in 4208x3120 and in 1080p. Three differ in each: exposure and frame length, which the driver controls, and one more (0x1042, 0x0b04). The 2104x1560 mode has no stock counterpart.
+- **Inner camera.** D-PHY, so the existing driver fits and the C-PHY series is not needed. All 1154 shared start-up registers are equal. The mode differs mainly in clock settings, because the published table is for 24 MHz. The candidate supplies 24 MHz to match it. It stays off by default until the ultrawide works.
+- **Shipped device tree.** Three of four board entries equal the published source this work is based on, including the one used on this phone (index 3, October record). Entry 2 is an older board without the WL2864C power chip.
 
-**Why the ultrawide first.** It has the best evidence. The stock files of the Q-Tech Hi1336 on two other SM8475 Motorolas (ThinkPhone, razr 40 ultra; TheMuppets, read locally, nothing committed) agree on address, lanes, D-PHY, 24 MHz, power order and lens. The ThinkPhone's EEPROM driver has the same name as oneli's. With the phone closed this camera is next to the cover screen and faces the user. The selfie sensor's link type cannot be told from public sources, because Motorola wired its sister sensor both ways.
+Still [INFERRED]: polarity of gpio11, rotation 90.
 
-## What is in the branch
+## 2. The six supplementary items
 
-| Patch (`tools/native-shell/patches/camera/`) | Source | Change |
+| Request | Result |
+|---|---|
+| Matched set instead of newest file | `camset` binds image, kernel release, kernel build ID, module archive and module stamp in one set file, and checks them on the host and on the phone. `boot` prints the fastboot command only after all checks |
+| Strict capture | `raw` and `video` reject wrong formats on every pad, time limits, failed programs, missing, repeated or incomplete frames, uniform pictures, low frame rate and new kernel errors. 28 simulated cases, plus the real `v4l2-ctl` on the kernel's virtual camera |
+| Reversible Debian preparation | `oneli-camera-setup`: record, simulate, install, roll back, compare. On Debian 13 ARM64, packages, marks, groups and `/etc` were identical after rollback. Packages and edits of the owner made meanwhile survive |
+| cat5 build and PID 1 integration | `build-set COMMIT DIR` lays the camera files over an exact qualified commit and refuses one without the PID 1 guard. Built natively on Debian 13 ARM64 on `fc07972` |
+| Shared supplies | Section 3 |
+| Exact stock configuration | Section 1 |
+
+**Four things found on the way:**
+
+- **Byte counts cannot reveal a cut-off frame.** The camss driver marks each buffer as full before the hardware writes to it. The check therefore looks for rows that were never written or are left from an older frame.
+- **A RAM boot is not free of traces.** `oneli-up` copies the ramdisk's firmware into Debian. `camset` refuses to boot an image whose GPU or Bluetooth firmware differs from the installed one. The earlier statement that nothing stays was too strong.
+- **`push-modules` takes the newest archive.** After a camera build in the usual folder it would have pushed the camera modules for the normal image. `build-set` therefore works in its own folder. I did not change the shared script. A proposal for its owner: take the image name as an argument.
+- **`BASE` in the caller's shell changes the kernel configuration** of the shared build script without a word. The CI build got 1178 modules instead of about 400 that way. `build-set` clears all such variables.
+
+## 3. Shared supplies, together with the fingerprint findings
+
+Continues section 5 of the [fingerprint handoff](https://github.com/Drzet/razr2022_nuc/blob/abef954/docs/handoffs/oneli-fingerprint.md). All figures are requests from device trees and drivers, not measurements.
+
+| Rail, our setting | Other users in Linux | Camera load (stock or driver request) | Margin |
+|---|---|---|---|
+| **BOB** 3.320 V | UFS VCC (L7B), USB and DP (L2B), radio (L7E) | ultrawide 258 mA, inner 53 mA, main about 470 mA | 520 mV above the 2.8 V camera supplies |
+| **S12B** 1.352 V | Wi-Fi and Bluetooth, L10C | ultrawide 405 mA, inner 283 mA, main 680 mA | about 250 mV above the 1.1 V cores, 150 mV above L10C |
+| **L5B** 0.880 V | UFS, PCIe and USB PHYs | 147 mA (UFS PHY: 213 mA) | same setting as stock |
+| **L10C** 1.200 V | the same, plus DP | 24 mA (UFS PHY: 18 mA) | same setting as stock |
+
+**Findings**
+
+- The camera patches change no limit and no mode. They only add users. `rails.py` checks this on both built device trees and runs in CI.
+- Closing the camera cannot switch these rails off: each keeps users outside the camera, above all UFS.
+- The kernel does not raise BOB or S12B for the camera. The power chip driver declares no dropout, and the stock tree shows none either.
+- S12B is 96 mV higher than stock's starting value of 1.256 V, so cores and L10C have more room than in the stock tree. Stock may raise it at run time [INFERRED].
+- L5B and L10C stay in high-power mode. Their load figures have no effect in our tree.
+
+**With the fingerprint sensor.** L9C (3.304 V) sits only 16 mV below BOB. The cameras do not use L9C, but their load steps on BOB could take that margin. The cameras themselves do not need a higher BOB.
+
+| Proposal | Reason |
+|---|---|
+| No fingerprint sensor activity while a camera streams, in either first session | 16 mV margin against a 258 mA load step |
+| Keep BOB at 3.320 V for the camera trial | No camera reason to change it. A change would affect UFS and needs its own cold-start test |
+| If BOB is later raised to 3.416 V for the sensor: no objection from the cameras | Within stock's range for the same inputs, about 25 mW more loss with the ultrawide |
+| Measure BOB and L9C with the ultrawide streaming, and S12B with Wi-Fi sending | Closes both open questions at once |
+
+**Not found:** current limits of S12B and BOB, dropout of the WL2864C and the PMIC regulators.
+
+## 4. The candidate
+
+Optional patches in `tools/native-shell/patches/camera/`, selected by `camera/options.sh`. Default build, default patch list and shared scripts are unchanged. The branch merges without conflict with main b4e0fc0, `claude/init-handoff-race` and `claude/oneli-fingerprint`.
+
+| Patch | Source | Change |
 |---|---|---|
-| 0001, 0002 camcc: park clocks, retain registers | diting 0055, 0056 (aaronsb/sm-x800-linux) | none |
+| 0001, 0002 camcc: park clocks, retain registers | diting 0055, 0056 | none |
 | 0003 CAMSS for SM8450 | diting 0057 (aaronsb) | none |
 | 0004 WL2864C regulator | Motorola GPL driver, motorola-kernel-modules 3be22185 | rewritten on current helpers |
-| 0005 Hi1336 driver | tables: Motorola GPL kernel-mtk 33b8398c, af627d7a and mtkcam af772d38; structure: diting s5k4h7 / s5kjn1; registers: aaronsb hi1337 | new |
-| 0006 OV32C4C driver | tables: kernel-mtk af627d7a (`mot_dubai_ov32c`) | new |
-| 0007 dw9719: I/O supply; runtime PM fix; a silent lens no longer hides the camera | upstream driver | small |
-| 0008 board: power chip, ultrawide, lens, CAMSS | Motorola tree above | new |
-| 0009 board: inner camera, **off by default** | Motorola tree above | new |
+| 0005 Hi1336 | Tables: Motorola kernel-mtk 33b8398c, af627d7a, mtkcam af772d38. Structure: diting s5k4h7, s5kjn1 | new |
+| 0006 OV32C4C | Tables: kernel-mtk af627d7a | new |
+| 0007 dw9719: I/O supply, runtime PM fix, silent lens tolerated | upstream driver | small |
+| 0008 board: power chip, ultrawide, lens, CAMSS | Motorola [camera device tree](https://github.com/MotorolaMobilityLLC/kernel-camera-devicetree), blob a9a0e0dd | new |
+| 0009 board: inner camera, off by default | same | new |
 
-Sources used: royka1/diting-ubuntu e6dca265 (GPL-2.0), aaronsb/sm-x800-linux 6f324854 (GPL-2.0), Motorola repositories (GPL-2.0). `gen-tables.py` regenerates both table files. Diting's C-PHY series (0070 to 0073) applies to this baseline but is left out: it is only needed for the main camera, or for the selfie camera if that turns out to be C-PHY.
+Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/sm-x800-linux 6f324854. Everything is GPL-2.0. Modes: 2104x1560, 1920x1080 and 4208x3120 at 30 fps. Userspace: Debian's libcamera 0.4.0 plus one patch, same version, so PipeWire is not rebuilt.
 
-Modes: 2104x1560 and 1920x1080 at 30 fps (1080p accepts 60), 4208x3120 at 30 fps. Userspace: Debian 13's own libcamera 0.4.0 plus one patch (gain, black level, pixel size). The version stays the same, so PipeWire's plugin and applications are not rebuilt. The software ISP does the colour processing.
+**Evidence**
 
-## Evidence so far (no phone involved)
+| Check | Result |
+|---|---|
+| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51118482538](https://github.com/Drzet/razr2022_nuc/actions/runs/51118482538), pass on `fc07972`: 405 modules, stamp fa0847a14b600a0d80f08a42b4505f8a, image 5622cf83. A changed module on the stand-in was detected |
+| The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
+| Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
+| Tools: 12 set cases, 28 capture cases, preparation and rollback | [51118482568](https://github.com/Drzet/razr2022_nuc/actions/runs/51118482568), pass |
+| libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
-- Patches rebuild the tested source tree exactly (tree e262d4ad without, 14ccf875 with the inner camera). The four Iris patches still apply on top.
-- Compared with the default build, the device tree gains only camera nodes and enables `cci1` and `i2c19`.
-- Emulation in QEMU with KASAN and lock checking (`camera/emul`): the real drivers against register models of the power chip, sensors, lens, clock and reset. Passed: supply order and voltages, no access to an unpowered sensor, all modes, frame timing, live exposure, gain and frame length, power-down, and a lens that does not answer.
-- Registers left by the running driver against the stock ThinkPhone file: of 1001, one unexplained difference in 4208x3120 (0x1042, phase detection) and one in 1080p (0x0b04). The rest is exposure, gain and stream state set by the test. The 2104x1560 mode has no stock counterpart; it comes from another Q-Tech Hi1336 phone.
-- CI, all on GitHub: [emulation, bindings and board check](https://github.com/Drzet/razr2022_nuc/actions/runs/51102903371) passed at cfa61fa. In [run 51096385088](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088) at 79d6d85, the full combined build with the owner's script and the Debian packages passed. That run is marked failed because its emulation job stopped on a missing QEMU ROM; the first link is the fixed rerun, with the same kernel patches.
+The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
 
-| Artifact (run 51096385088, kept until 22 March 2027) | Content | SHA-256 of the ZIP |
-|---|---|---|
-| `oneli-camera-kernel-evidence` (17566180981) | Image, 405 modules, config, log. **Not for flashing**: built without the local GPU and Bluetooth firmware | `076566fcf30954c1470817c487cd86547e958e13cbd62cc45b176213afface61` |
-| `oneli-camera-libcamera-arm64` (17563782590) | libcamera 0.4.0-7+oneli1 packages, checked next to PipeWire on Debian 13 | `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad` |
+## 5. Main camera
 
-Release `7.3.0-rc6-dpdiag-camera1-g6ae444199945-dirty`, module build id fbfd5c2173696ec8442b024b2bf21687, Image SHA-256 accb488e9ec0b22208b770b5b77a2f5312d2225240bce547b98e8cf7f2578bdf. An owner build has its own hashes. No camera module is in the ramdisk's boot subset.
-- The emulation found one real bug, now fixed in 0007: the upstream lens driver never switches its supply off on kernels without system sleep. oneli's configuration has system sleep, so only the test kernel was affected.
+**Feasible.** [Full study](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md).
 
-Emulation cannot show signal quality, real supply behaviour, CSIPHY and CAMSS on oneli, or a picture.
+- **C-PHY:** diting already gets correct pictures over three trios on this SoC. Its patches apply and compile on our tree, and all 156 values equal Motorola's table.
+- **Sensor:** Motorola published a full GPL register set for the same clock and link. The Linux driver has to be written.
+- **Lens:** a small AK7377 proposal for the mainline driver exists.
+- **Stabiliser:** both published DW9781 drivers can erase and rewrite the chip's firmware at start. **They must not be copied.** First pictures should leave the chip alone.
+- **Order:** after the ultrawide works, because both share power chip, clocks and CAMSS.
 
-## Next step
+## 6. Risks and limits
 
-[Owner runbook](../../tools/oneli-camera/README.md): build, RAM boot, test bars, first picture, libcamera, PipeWire, results table and rollback. Not to be started before Astra releases it.
-
-The inner camera needs one fact first, the link type in the stock file. The runbook has read-only commands for it. They also confirm the ultrawide's address and lanes, so they are worth running before the first camera boot.
-
-## Risks and limits
-
-- **Keep it away from the cold-start trials.** Patch 0001 changes `camcc_sm8450`, a suspect there. While the camera drivers are held back, the kernel also keeps memory-bus votes at boot level, so idle power is higher until `oneli-camera up`.
-- Lens bus, gpio11 polarity, address 0x20 and rotation 90 are [INFERRED].
-- No autofocus: libcamera 0.4's software ISP has none. The lens is set by hand. Diting's autofocus is written for 0.7.0.
-- No colour tuning or lens-shading correction. Expect weaker colours and dark corners. CPU load is unknown until step 6.
-- Leaving the test pattern, flips and suspend are untested on hardware.
-- Main camera (OV50A, C-PHY, stabiliser) is not started.
+- **Keep it apart from the cold-start trials.** Patch 0001 changes the camera clock driver, a former suspect. Preparation adds a file to `/etc/modprobe.d`, which `cold-trial` compares, and a RAM boot uses a ramdisk log slot.
+- The PID 1 correction is not yet proven on the phone. `build-set` only checks that it is in the source.
+- No autofocus and no colour tuning. CPU load and picture quality are unknown.
+- After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
+- Emulation cannot show signal quality, real supplies, CSIPHY and CAMSS on Oneli, or a picture.
+- My four camera workflows run on this branch only. For main they need the same triggers as in `astra/oneli-ci-continuity`.
