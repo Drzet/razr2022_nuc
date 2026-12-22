@@ -1,0 +1,41 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Build the camera candidate on an exact, already qualified base commit.
+#   build-set BASE_COMMIT WORKDIR        e.g. build-set fc07972 ~/oneli/camera
+# For cat5 (native ARM64) and Lynx (cross). BASE is the commit whose init.c,
+# default patches and build scripts are used. The camera files are laid over it.
+#
+# The build runs with its own home inside WORKDIR, so ~/oneli/linux-ncm,
+# ~/oneli/shell and the qualified image with its modules are not touched, and
+# "newest file" helpers such as push-modules never see the camera archive.
+# Inputs are linked from ~/oneli: dp-art2, gpufw, btfw, wififw.
+# JOBS=N overrides the default (2 on ARM64). CAMERA_FRONT=1 as in options.sh.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd)
+[ $# = 2 ] || { sed -n '3,15p' "$0"; exit 2; }
+base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" rev-parse HEAD)
+[ -z "$(git -C "$here" status --porcelain -- tools)" ] || { echo "STOP: uncommitted changes under tools/"; exit 1; }
+work=$(realpath -m "$2"); id=${base:0:7}-${cam:0:7}$([ "${CAMERA_FRONT:-0}" = 1 ] && echo f || true); dir=$work/$id
+[ ! -e "$dir" ] || { echo "STOP: $dir exists. Remove it or use another WORKDIR."; exit 1; }
+mkdir -p "$dir/home/oneli"
+free=$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}'); [ "$free" -ge "${MIN_FREE_GB:-20}" ] || { echo "STOP: only $free GB free, ${MIN_FREE_GB:-20} needed"; exit 1; }
+
+git -C "$here" grep -q 'getpid() != 1' "$base" -- tools/native-shell/init.c || {
+  echo "STOP: $1 has no PID 1 signal guard in init.c. Use the qualified corrected commit."
+  [ "${ALLOW_OLD_INIT:-0}" = 1 ] || exit 1; }
+git -C "$here" worktree add -q --detach "$dir/src" "$base"
+for p in tools/native-shell/patches/camera tools/native-shell/camera tools/oneli-camera; do
+  [ -z "$(git -C "$here" ls-tree "$base" -- "$p")" ] || { git -C "$dir/src" rm -rq --cached -- "$p"; rm -rf "${dir:?}/src/$p"; }
+  git -C "$dir/src" checkout -q "$cam" -- "$p"
+done
+# Only additions: nothing the base uses may change
+if git -C "$dir/src" diff --cached --name-only "$base" | grep -vE '^tools/(native-shell/(patches/)?camera|oneli-camera)/'; then echo "STOP: base files changed"; exit 1; fi
+
+for i in dp-art2 gpufw btfw wififw; do [ ! -e "$HOME/oneli/$i" ] || ln -s "$(realpath "$HOME/oneli/$i")" "$dir/home/oneli/$i"; done
+[ -e "$dir/home/oneli/dp-art2" ] || { echo "STOP: $HOME/oneli/dp-art2 is missing"; exit 1; }
+echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"
+( export HOME="$dir/home"; unset ART
+  source "$dir/src/tools/native-shell/camera/options.sh"
+  bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
+grep -E '^(ARM64 build|applying camera|kernel release|modules build id|init:|firmware:|DONE)' "$dir/build.log"
+"$dir/src/tools/oneli-camera/camset" record "$dir/home/oneli/shell" "$dir/build.log" "$base" "$cam"

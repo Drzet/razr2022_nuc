@@ -1,19 +1,22 @@
 #!/bin/bash
-# oneli camera bring-up helper, runs on the phone (Debian). Root for
-# install/up/report; raw, video and focus work for members of group video.
+# SPDX-License-Identifier: GPL-2.0-only
+# oneli camera bring-up helper, runs on the phone (Debian). Run it as root;
+# raw, video and focus also work for the user of the active desktop session.
 #
-#   install          keep the camera drivers from loading by themselves, udev rule
 #   up               load the drivers and show what was found
 #   report [FILE]    collect the evidence for the handoff (no identifiers)
 #   raw [MODE] [N] [OUT]   N raw frames without libcamera; MODE: binned (default),
 #                          1080, full, bars (sensor test pattern), front
-#   video [WxH] [SEC]      libcamera capture, prints frame rate and CPU load
+#   video [WxH] [SEC]      libcamera capture, frame rate and CPU load
 #   focus POS        lens position 0..1023 while a capture is running
-#   auto on|off      load the drivers at boot (only after the tests passed)
+# raw and video end with PASS and status 0, or REJECT and status 1. A rejected
+# capture is never stored under the name asked for.
+# Preparation and rollback: oneli-camera-setup.
 set -euo pipefail
-CONF=/etc/modprobe.d/oneli-camera.conf
-RULE=/etc/udev/rules.d/60-oneli-camera.rules
+HERE=$(cd "$(dirname "$0")" && pwd)
+STATUS=/var/lib/oneli-camera/state
 MODS="wl2864c_regulator i2c_qcom_cci dw9719 hi1336 ov32c4c qcom_camss"
+TMP=; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
 die() { echo "STOP: $*" >&2; exit 1; }
 root() { [ "$(id -u)" = 0 ] || die "run this step as root"; }
 
@@ -27,22 +30,9 @@ media() { # the media device of the camera subsystem
 }
 entity() { media-ctl -d "$1" -p | sed -n "s/^- entity [0-9]*: \($2 [0-9]*-00[0-9a-f]*\) (.*/\1/p" | head -1; }
 
-blacklist() {
-  { echo "# oneli-camera: loaded by hand during bring-up ('oneli-camera auto on' removes this)"
-    for m in $MODS; do echo "blacklist $m"; done; } > "$CONF"
-}
-
-install_() {
-  root; blacklist
-  # libcamera's software ISP allocates its buffers here
-  echo 'KERNEL=="udmabuf", GROUP="video", MODE="0660"' > "$RULE"
-  udevadm control --reload; udevadm trigger /dev/udmabuf 2>/dev/null || true
-  for p in media-ctl v4l2-ctl cam; do command -v $p >/dev/null || echo "missing: $p (apt install v4l-utils libcamera-tools)"; done
-  echo "installed $CONF and $RULE"
-}
-
 up() {
   root
+  [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
   uname -r | grep -q -- -camera1 || die "not the camera kernel: $(uname -r)"
   modprobe camcc_sm8450; for m in $MODS; do
     [ $m = ov32c4c ] && [ ! -d /proc/device-tree/soc@0/cci@ac15000/i2c-bus@0/camera@10 ] && continue
@@ -52,9 +42,21 @@ up() {
   local d; d=$(media); echo "media device: $d"; media-ctl -d "$d" -p | grep -E "^- entity.*(hi1336|ov32c4c|dw97)" || die "no sensor in the media graph"
 }
 
+field() { sed -n "s/.*$1 *: *//p" "$2" | head -1; }
+# Number of camera complaints in the kernel log, "?" if it is not readable
+kerr() { local l; l=$(dmesg 2>/dev/null) || true; [ -n "$l" ] || { echo "?"; return; }
+  grep -ciE "(camss|csiphy|csid|vfe|hi1336|ov32c4c|cci).*(error|fail|timeout|violation|overflow|stuck)" <<< "$l" || true; }
+
+klog() { # before after
+  if [ "$1" = "?" ]; then echo "note: kernel log not readable, run as root to include it"
+  elif [ "$1" != "$2" ]; then echo "REJECT: new camera errors in the kernel log"; dmesg | tail -20; return 1; fi
+}
+
 raw() {
-  local mode=${1:-binned} n=${2:-5} d s phy w h code pix v f p
-  local out=${3:-$PWD/cam-$mode.raw}
+  local mode=${1:-binned} n=${2:-8} d s phy w h code pix v f p tmp got rc=0 k0 k1 stride size
+  local out=${3:-$PWD/cam-$mode.raw} bars=; [ "$mode" != bars ] || bars=1
+  [[ $n =~ ^[1-9][0-9]*$ ]] || die "number of frames: $n"
+  [ ! -e "$out" ] || die "$out exists, choose another name"
   phy=msm_csiphy4; w=2104; h=1560; d=$(media); s=$(entity "$d" hi1336)
   case $mode in
     binned|bars) ;; 1080) w=1920; h=1080;; full) w=4208; h=3120;;
@@ -65,36 +67,61 @@ raw() {
   code=$(media-ctl -d "$d" --get-v4l2 "\"$s\":0" | sed -n 's/.*fmt:\(S[A-Z]*10_1X10\).*/\1/p' | head -1)
   case $code in SGBRG*) pix=pGAA;; SGRBG*) pix=pgAA;; SBGGR*) pix=pBAA;; SRGGB*) pix=pRAA;; *) die "unexpected format '$code'";; esac
   f="fmt:$code/${w}x$h"
-  media-ctl -d "$d" -r
-  media-ctl -d "$d" -l "\"$phy\":1->\"msm_csid0\":0[1]"
-  media-ctl -d "$d" -l "\"msm_csid0\":1->\"msm_vfe0_rdi0\":0[1]"
+  media-ctl -d "$d" -r || die "link reset failed"
+  media-ctl -d "$d" -l "\"$phy\":1->\"msm_csid0\":0[1]" || die "link to csid failed"
+  media-ctl -d "$d" -l "\"msm_csid0\":1->\"msm_vfe0_rdi0\":0[1]" || die "link to vfe failed"
   for p in "\"$s\":0" "\"$phy\":0" "\"$phy\":1" '"msm_csid0":0' '"msm_csid0":1' '"msm_vfe0_rdi0":0' '"msm_vfe0_rdi0":1'; do
-    media-ctl -d "$d" -V "${p}[$f]"; done
-  v4l2-ctl -d "$(media-ctl -d "$d" -e "$s")" -c test_pattern="$([ $mode = bars ] && echo 1 || echo 0)" 2>/dev/null || [ $mode != bars ]
-  v=$(media-ctl -d "$d" -e msm_vfe0_video0)
-  v4l2-ctl -d "$v" --set-fmt-video=width=$w,height=$h,pixelformat=$pix
-  rm -f "$out"
-  timeout 30 v4l2-ctl -d "$v" --stream-mmap=4 --stream-count="$n" --stream-to="$out" || echo "capture ended with an error or after 30 s"
-  local size stride
-  size=$(v4l2-ctl -d "$v" --get-fmt-video | sed -n 's/.*Size Image *: *//p'); stride=$(v4l2-ctl -d "$v" --get-fmt-video | sed -n 's/.*Bytes per Line *: *//p')
-  [ -s "$out" ] || die "no frame arrived"
-  echo "$(( $(stat -c %s "$out") / size )) frames of $size bytes in $out"
-  echo "decode: python3 rawview.py $out $w $h $stride ${code:1:4} ${out%.raw}.png"
+    media-ctl -d "$d" -V "${p}[$f]" || die "$p refused $f"
+    # Drivers adjust instead of failing, so read every pad back
+    got=$(media-ctl -d "$d" --get-v4l2 "$p") || die "cannot read $p back"
+    [[ $got == *"fmt:$code/${w}x$h"[]\ @]* ]] || die "$p negotiated $got instead of $f"
+  done
+  v4l2-ctl -d "$(media-ctl -d "$d" -e "$s")" -c test_pattern="$([ $mode = bars ] && echo 1 || echo 0)" || die "test pattern control failed"
+  v=$(media-ctl -d "$d" -e msm_vfe0_video0); [ -n "$v" ] || die "no video node"
+  tmp=$(mktemp -d "$(dirname "$out")/.cam.XXXXXX"); TMP=$tmp
+  v4l2-ctl -d "$v" --set-fmt-video=width=$w,height=$h,pixelformat=$pix || die "video node refused the format"
+  v4l2-ctl -d "$v" --get-fmt-video > "$tmp/fmt" || die "cannot read the video format back"
+  [ "$(field 'Width\/Height' "$tmp/fmt")" = "$w/$h" ] && grep -q "Pixel Format *: *'$pix'" "$tmp/fmt" || die "video node negotiated: $(tr -s ' \t\n' ' ' < "$tmp/fmt")"
+  stride=$(field 'Bytes per Line' "$tmp/fmt"); size=$(field 'Size Image' "$tmp/fmt")
+  [ "$size" = $((stride * h)) ] || die "image size $size does not match $stride x $h"
+  k0=$(kerr)
+  timeout -k 5 $((15 + n)) v4l2-ctl -d "$v" --verbose --stream-mmap=4 --stream-count="$n" --stream-to="$tmp/raw" > "$tmp/log" 2>&1 || rc=$?
+  k1=$(kerr)
+  if [ $rc = 124 ] || [ $rc = 137 ]; then echo "REJECT: no complete capture within $((15 + n)) s"; tail -3 "$tmp/log"; return 1; fi
+  if [ $rc != 0 ]; then echo "REJECT: v4l2-ctl ended with status $rc"; tail -5 "$tmp/log"; return 1; fi
+  klog "$k0" "$k1" || return 1
+  python3 "$HERE/camcheck.py" raw "$tmp/raw" "$tmp/log" $w $h "$stride" "$n" ${bars:+bars} || return 1
+  mv "$tmp/raw" "$out"
+  echo "$out"
+  echo "decode: python3 $HERE/rawview.py $out $w $h $stride ${code:1:4} ${out%.raw}.png"
 }
 
 cputicks() { awk '{print $14+$15}' "/proc/$1/stat" 2>/dev/null || echo 0; }
 video() {
-  local size=${1:-1280x720} sec=${2:-20} log t0 t1 pid hz
-  log=$(mktemp); hz=$(getconf CLK_TCK)
-  cam -l
-  cam -c1 -s "width=${size%x*},height=${size#*x}" -C$((sec * 30)) > "$log" 2>&1 & pid=$!
-  sleep 5; t0=$(cputicks $pid); sleep 8; t1=$(cputicks $pid)
-  kill -0 $pid 2>/dev/null || { cat "$log"; die "capture stopped early"; }
-  echo "CPU: $(( (t1 - t0) * 100 / (8 * hz) ))% of one core over 8 s"
-  wait $pid || true
-  grep -E "Using camera|configur|WARN|ERROR" "$log" | sort | uniq -c | head -20
-  awk -F'[()]' '/fps\)/ {split($2,a," "); if (NR>60) {s+=a[1]; n++}} END {if (n) printf "average %.2f fps over %d frames\n", s/n, n; else print "no frames"}' "$log"
-  rm -f "$log"
+  local size=${1:-1280x720} sec=${2:-20} w h n k0 t0 t1 pid hz rc=0 tmp bytes cpu
+  [[ $size =~ ^([0-9]+)x([0-9]+)$ ]] || die "size: $size"
+  w=${BASH_REMATCH[1]}; h=${BASH_REMATCH[2]}
+  [[ $sec =~ ^[0-9]+$ ]] && [ "$sec" -ge 16 ] || die "at least 16 seconds"
+  tmp=$(mktemp -d); TMP=$tmp
+  hz=$(getconf CLK_TCK); n=$((sec * 30)); bytes=$((w * h * 4))
+  local req="width=$w,height=$h,pixelformat=XRGB8888"
+  cam -l > "$tmp/list" 2>&1 || { cat "$tmp/list"; die "cam -l failed"; }
+  grep -qE '^1: ' "$tmp/list" || { cat "$tmp/list"; die "libcamera lists no camera"; }
+  k0=$(kerr)
+  # Content first, in a short run of its own, so that writing files does not
+  # disturb the CPU figure
+  timeout -k 5 30 cam -c1 -s "$req" --strict-formats -C8 --file="$tmp/f-#.bin" > "$tmp/log1" 2>&1 || rc=$?
+  [ $rc = 0 ] || { tail -8 "$tmp/log1"; echo "REJECT: cam ended with status $rc"; return 1; }
+  python3 "$HERE/camcheck.py" cam "$tmp/log1" $bytes 8 0 "$tmp"/f-*.bin || return 1
+  timeout -k 5 $((sec * 2 + 15)) cam -c1 -s "$req" --strict-formats -C$n > "$tmp/log2" 2>&1 & pid=$!
+  sleep 4; pid=$(pgrep -P $pid || true); [ -n "$pid" ] || { wait || true; tail -8 "$tmp/log2"; echo "REJECT: capture stopped early"; return 1; }
+  t0=$(cputicks "$pid"); sleep 8; t1=$(cputicks "$pid")
+  cpu=$(( (t1 - t0) * 100 / (8 * hz) ))
+  wait $! || rc=$?
+  [ $rc = 0 ] || { tail -8 "$tmp/log2"; echo "REJECT: cam ended with status $rc$([ $rc != 124 ] || echo " (time limit)")"; return 1; }
+  klog "$k0" "$(kerr)" || return 1
+  echo "CPU: $cpu% of one core over 8 s"
+  python3 "$HERE/camcheck.py" cam "$tmp/log2" $bytes $n 29
 }
 
 focus() {
@@ -119,9 +146,8 @@ report() {
 }
 
 case ${1:-} in
-  install) install_;; up) up;; report) report "${2:-}";;
+  up) up;; report) report "${2:-}";;
   raw) shift; raw "$@";; video) shift; video "$@";;
   focus) focus "${2:?position 0..1023}";;
-  auto) root; case ${2:-} in on) rm -f "$CONF"; echo "camera drivers load at boot";; off) blacklist; echo "camera drivers stay unloaded at boot";; *) die "auto on|off";; esac;;
   *) sed -n '2,/^set -e/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 1;;
 esac

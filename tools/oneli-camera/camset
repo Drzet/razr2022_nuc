@@ -1,0 +1,284 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""One camera build as a verified set: boot image, kernel, modules, stamp.
+
+Build host only. Nothing is chosen by file date: every step names the set.
+
+  camset record BUILD_DIR BUILD_LOG BASE_COMMIT CAMERA_COMMIT
+        after a build: check the outputs named in the log, write SET.json
+  camset check SET.json [--baseline INSTALLED.img SHA256]
+        re-verify everything offline; --baseline is required before a boot
+  camset phone SET.json HOST       read-only: is this set installed / running?
+  camset push SET.json HOST        install the module archive of this set
+  camset unpush SET.json HOST      remove exactly this set's module directory
+  camset boot SET.json --baseline INSTALLED.img SHA256
+        print the exact fastboot command after all checks (does not run it)
+
+Exit status 0 only if every check passed.
+"""
+import hashlib
+import json
+import os
+import re
+import shlex
+import struct
+import subprocess
+import sys
+import tarfile
+
+CAMERA = ("qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov32c4c", "dw9719", "wl2864c-regulator")
+FIRMWARE = ("lib/firmware/qcom/gmu_gen70000.bin", "lib/firmware/qca/hpbtfw21.tlv", "lib/firmware/qca/hpnv21g.bin")
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+P = 4096
+
+
+class Stop(Exception):
+    pass
+
+
+def need(ok, text):
+    if not ok:
+        raise Stop(text)
+    print("  ok  " + text)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def boot_image(path):
+    """(kernel, {ramdisk path: data}) of a v4 boot image with an lz4 ramdisk."""
+    b = read(path)
+    if b[:8] != b"ANDROID!" or struct.unpack_from("<I", b, 40)[0] != 4:
+        raise Stop(f"{path} is not a v4 boot image")
+    ks, rs = struct.unpack_from("<2I", b, 8)
+    ro = P + (ks + P - 1) // P * P
+    if len(b) < ro + rs:
+        raise Stop(f"{path} is truncated")
+    c = subprocess.run(["lz4", "-dc"], input=b[ro:ro + rs], stdout=subprocess.PIPE, check=True).stdout
+    files, p = {}, 0
+    while True:
+        if c[p:p + 6] != b"070701":
+            raise Stop("unreadable ramdisk")
+        f = [int(c[p + 6 + 8 * i:p + 14 + 8 * i], 16) for i in range(13)]
+        name = c[p + 110:p + 109 + f[11]].decode().lstrip("/")
+        d = (p + 110 + f[11] + 3) & ~3
+        if name == "TRAILER!!!":
+            return b[P:P + ks], files
+        if f[1] & 0o170000 == 0o100000:
+            files[name] = c[d:d + f[6]]
+        p = (d + f[6] + 3) & ~3
+
+
+def stamps(files):
+    """build-lynx.sh stamp: md5 of the sorted md5sum list. The order depends on
+    the build shell's locale, so give the C order and this shell's order."""
+    md5 = {"./" + n: hashlib.md5(d).hexdigest() for n, d in files.items()}
+    out = []
+    for env in ({**os.environ, "LC_ALL": "C"}, dict(os.environ)):
+        o = subprocess.run(["sort"], input="\n".join(md5) + "\n", text=True, stdout=subprocess.PIPE, check=True, env=env).stdout.split("\n")
+        out.append(hashlib.md5("".join(f"{md5[n]}  {n}\n" for n in o if n).encode()).hexdigest())
+    return out
+
+
+def modules(path):
+    """(release, {relative name: data}) of a module archive."""
+    rels, mods = set(), {}
+    with tarfile.open(path) as t:
+        for m in t:
+            q = m.name.lstrip("./").split("/")
+            if m.issym() and len(q) == 4 and q[3] in ("build", "source"):
+                continue        # modules_install links to the kernel tree
+            if m.issym() or m.islnk() or ".." in q or not (m.isfile() or m.isdir()):
+                raise Stop(f"unexpected entry in the module archive: {m.name}")
+            if q[:2] != ["lib", "modules"][:len(q[:2])]:
+                raise Stop(f"entry outside lib/modules: {m.name}")
+            if len(q) > 2:
+                rels.add(q[2])
+            if m.isfile() and ".ko" in q[-1]:
+                mods["/".join(q[3:])] = t.extractfile(m).read()
+    if len(rels) != 1:
+        raise Stop(f"module archive holds {len(rels)} kernel releases")
+    return rels.pop(), mods
+
+
+def vermagic(data):
+    m = re.search(rb"vermagic=([^ \0]+)", data)
+    return m[1].decode() if m else None
+
+
+def build_id(vmlinux):
+    o = subprocess.run(["readelf", "-n", vmlinux], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True).stdout
+    m = re.search(r"Build ID: ([0-9a-f]{40})", o)
+    if not m:
+        raise Stop(f"no build ID in {vmlinux}")
+    return m[1]
+
+
+def verify(s, d):
+    """All offline checks of a set description S whose files live in D."""
+    img, tar = os.path.join(d, s["image"]), os.path.join(d, s["modules"])
+    for p, k in ((img, "image_sha256"), (tar, "modules_sha256")):
+        need(os.path.isfile(p) and sha(read(p)) == s[k], f"{os.path.basename(p)}: SHA-256 {s[k][:16]}…")
+    kernel, rd = boot_image(img)
+    need(sha(kernel) == s["kernel_sha256"], "kernel inside the image is the recorded one")
+    need(b"Linux version " + s["release"].encode() + b" " in kernel, f"kernel release {s['release']}")
+    need(bytes.fromhex(s["build_id"]) in kernel, f"kernel build ID {s['build_id'][:16]}…")
+    need(rd.get("etc/oneli-modules.md5", b"").decode().strip() == s["stamp"], f"ramdisk expects module stamp {s['stamp']}")
+    rel, mods = modules(tar)
+    need(rel == s["release"], "module archive has the same release and no other")
+    need(s["stamp"] in stamps(mods), f"module stamp recomputed from {len(mods)} modules")
+    bad = [n for n, m in mods.items() if vermagic(m) != rel]
+    need(not bad, "every module's vermagic matches" + (f" (not: {bad[:3]})" if bad else ""))
+    names = {os.path.basename(n).split(".ko")[0].replace("_", "-") for n in mods}
+    need(not set(CAMERA) - names, "all camera modules present" + (f" (missing {sorted(set(CAMERA) - names)})" if set(CAMERA) - names else ""))
+    boot = {n.split(f"lib/modules/{rel}/", 1)[1]: v for n, v in rd.items() if n.startswith(f"lib/modules/{rel}/") and ".ko" in n}
+    need(boot and all(mods.get(n) == v for n, v in boot.items()), f"the ramdisk's {len(boot)} boot modules come from this archive")
+    cam = [n for n in boot if os.path.basename(n).split(".ko")[0].replace("_", "-") in CAMERA]
+    need(not cam, "no camera module in the ramdisk")
+    return rd
+
+
+def baseline(s, rd, path, want):
+    """A RAM boot copies the ramdisk's firmware into Debian. It must therefore
+    be identical to what the installed image already put there."""
+    need(sha(read(path)) == want.lower(), f"installed image: SHA-256 {want[:16]}…")
+    kernel, old = boot_image(path)
+    m = re.search(rb"Linux version ([^ ]+) ", kernel)
+    need(m and m[1].decode() != s["release"], "candidate's kernel release differs from the installed one, module sets stay apart")
+    fw = lambda r: {n: sha(v) for n, v in r.items() if n.startswith("lib/firmware/")}
+    a, b = fw(old), fw(rd)
+    diff = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
+    need(not diff, "ramdisk firmware identical to the installed image" + (f" (differs: {diff})" if diff else f" ({len(a)} files)"))
+    same = lambda n: old.get(n) == rd.get(n)
+    skip = ("lib/modules/", "lib/firmware/", "etc/oneli-modules.md5")
+    other = sorted(n for n in set(old) | set(rd) if not n.startswith(skip) and not same(n))
+    print("  info other ramdisk files that differ from the installed image: " + (", ".join(other) or "none"))
+
+
+def phone(s, host, run):
+    q = f"""R={shlex.quote(s['release'])}; D=/lib/modules/$R
+echo running=$(uname -r)
+echo id=$(od -An -v -tx1 /sys/kernel/notes | tr -d ' \\n')
+echo stamp=$(cat $D/.oneli-build 2>/dev/null)
+[ -d $D ] && (cd $D && find . -type f -name '*.ko*' -exec md5sum {{}} +) | sed 's/^/mod /'
+true"""
+    o = subprocess.run(SSH + [host, "sh -s"], input=q, text=True, stdout=subprocess.PIPE)
+    if o.returncode:
+        raise Stop(f"no answer from {host}")
+    got = dict(x.split("=", 1) for x in o.stdout.splitlines() if re.match(r"(running|id|stamp)=", x))
+    have = {l.split()[2]: l.split()[1] for l in o.stdout.splitlines() if l.startswith("mod ")}
+    if run is not None:
+        need((got["running"] == s["release"]) == run, f"running kernel is {'this candidate' if run else 'not this candidate'} ({got['running']})")
+        if run:
+            need(s["build_id"] in got["id"], "running kernel has the recorded build ID")
+    return got, have
+
+
+def installed(s, d, host):
+    _, mods = modules(os.path.join(d, s["modules"]))
+    got, have = phone(s, host, None)
+    need(got["stamp"] == s["stamp"], "phone: module directory carries this set's stamp")
+    want = {"./" + n: hashlib.md5(v).hexdigest() for n, v in mods.items()}
+    need(have == want, f"phone: all {len(want)} module files identical to the archive")
+    return got
+
+
+def record(d, log, base, cam):
+    t = read(log).decode(errors="replace")
+    one = lambda pat, what: (lambda m: m[0] if len(m) == 1 else (_ for _ in ()).throw(Stop(f"the log names {len(m)} {what}, expected one")))(re.findall(pat, t, re.M))
+    img = one(r"^DONE: \S*/(oneli-shell-[0-9a-f]{8}\.img)$", "finished images")
+    rel = one(r"^kernel release (\S+)$", "kernel releases")
+    stamp = one(r"^modules build id ([0-9a-f]{32})$", "module stamps")
+    kernel, rd = boot_image(os.path.join(d, img))
+    mods = f"modules-{rel}.tar"
+    s = {"image": img, "image_sha256": sha(read(os.path.join(d, img))), "modules": mods,
+         "modules_sha256": sha(read(os.path.join(d, mods))), "release": rel, "stamp": stamp,
+         "kernel_sha256": sha(kernel), "build_id": build_id(os.path.join(d, "../linux-ncm/out/vmlinux")),
+         "base_commit": base, "camera_commit": cam, "init_sha256": sha(rd["init"]),
+         "firmware": {n: sha(v) for n, v in sorted(rd.items()) if n.startswith("lib/firmware/")}}
+    need(read(os.path.join(d, f"modules-{rel}.id")).decode().strip() == stamp, "stamp file agrees with the log")
+    need(img[12:20] == s["image_sha256"][:8], "image name carries its own hash")
+    verify(s, d)
+    missing = [f for f in FIRMWARE if f not in s["firmware"]]
+    s["bootable"] = not missing
+    out = os.path.join(d, f"camera-set-{s['image_sha256'][:8]}.json")
+    with open(out, "w") as f:
+        json.dump(s, f, indent=1)
+        f.write("\n")
+    if missing:
+        print(f"  NOTE not for booting: built without {', '.join(os.path.basename(m) for m in missing)}")
+    print("SET " + out)
+
+
+def main(a):
+    if len(a) < 2 or a[0] not in ("record", "check", "phone", "push", "unpush", "boot"):
+        sys.exit(__doc__)
+    if a[0] == "record":
+        if len(a) != 5:
+            sys.exit(__doc__)
+        return record(*a[1:])
+    with open(a[1]) as f:
+        s = json.load(f)
+    d = os.path.dirname(os.path.abspath(a[1]))
+    print(f"set {os.path.basename(a[1])}: {s['release']}")
+    if a[0] in ("check", "boot"):
+        if a[2:] and (len(a) != 5 or a[2] != "--baseline"):
+            sys.exit(__doc__)
+        if a[0] == "boot" and not a[2:]:
+            raise Stop("boot needs --baseline INSTALLED.img SHA256")
+        rd = verify(s, d)
+        if a[2:]:
+            baseline(s, rd, a[3], a[4])
+        if a[0] == "boot":
+            need(s["bootable"], "GPU and Bluetooth firmware included")
+            print("\nsudo fastboot boot " + shlex.quote(os.path.join(d, s["image"])))
+        return None
+    if len(a) != 3:
+        sys.exit(__doc__)
+    host, rel = a[2], s["release"]
+    if not re.fullmatch(r"[\w.+-]*-dpdiag-camera[\w.+-]*", rel):
+        raise Stop("not a camera release")
+    if a[0] == "phone":
+        got = installed(s, d, host)
+        phone(s, host, got["running"] == rel)
+        return None
+    if a[0] == "unpush":
+        got, have = phone(s, host, False)
+        if not have and not got["stamp"]:
+            print("  nothing installed for this set")
+            return None
+        need(got["stamp"] == s["stamp"], "phone: the directory belongs to this set")
+        subprocess.run(SSH + [host, f"rm -rf /lib/modules/{shlex.quote(rel)}"], check=True)
+        got, have = phone(s, host, False)
+        need(not have, "phone: module directory removed")
+        return None
+    verify(s, d)
+    got, have = phone(s, host, False)
+    if have:
+        if got["stamp"] == s["stamp"]:
+            installed(s, d, host)
+            print("  already installed")
+            return None
+        raise Stop("another build with this release is installed: run unpush with ITS set file first")
+    tmp = subprocess.run(SSH + [host, "mktemp -d /var/tmp/camset.XXXXXX"], check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+    need(re.fullmatch(r"/var/tmp/camset\.\w{6}", tmp), "phone: temporary directory")
+    q, r = shlex.quote(tmp), shlex.quote(rel)
+    with open(os.path.join(d, s["modules"]), "rb") as f:
+        subprocess.run(SSH + [host, f"cat > {q}/m.tar"], stdin=f, check=True)
+    # Extract beside and move: /lib is a symlink on Debian and must stay one.
+    subprocess.run(SSH + [host, f"set -e; echo '{s['modules_sha256']}  {q}/m.tar' | sha256sum -c --quiet; tar --no-same-owner -C {q} -xf {q}/m.tar; "
+                          f"echo {s['stamp']} > {q}/lib/modules/{r}/.oneli-build; chown -R root:root {q}/lib; "
+                          f"[ ! -e /lib/modules/{r} ]; mv {q}/lib/modules/{r} /lib/modules/{r}; rm -rf {q}; depmod -a {r}"], check=True)
+    installed(s, d, host)
+
+
+try:
+    main(sys.argv[1:])
+except (Stop, OSError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as e:
+    sys.exit(f"STOP, not true or not possible: {e}")

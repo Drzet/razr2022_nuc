@@ -1,0 +1,85 @@
+name: Oneli camera tools
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/oneli-camera]
+    paths: ['tools/oneli-camera/**', '.github/workflows/oneli-camera-tools.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-camera-tools-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  capture:
+    name: Capture checks and matched sets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq lz4 python3-numpy v4l-utils shellcheck linux-modules-extra-$(uname -r)
+      - run: shellcheck -S warning tools/oneli-camera/{oneli-camera,oneli-camera-setup,build-set,build-deb.sh}
+      - run: tools/oneli-camera/test/test-camset.py
+      - run: tools/oneli-camera/test/test-capture.sh
+      - name: The real v4l2-ctl on the kernel's virtual camera
+        run: |
+          set -uo pipefail
+          sudo modprobe vivid n_devs=1 node_types=0x1 multiplanar=2 || { echo "::warning::no vivid on this runner"; exit 0; }
+          sleep 1; D=$(v4l2-ctl --list-devices | grep -A3 -i vivid | grep -om1 '/dev/video[0-9]*'); sudo chmod 666 "$D"
+          v4l2-ctl -d "$D" -i 0; v4l2-ctl -d "$D" --set-fmt-video=width=640,height=480,pixelformat=RG10; v4l2-ctl -d "$D" --get-fmt-video | tee fmt
+          S=$(sed -n 's/.*Bytes per Line *: *//p' fmt); H=$(sed -n 's/.*Width.Height *: [0-9]*.//p' fmt); W=$((S * 4 / 5))
+          v4l2-ctl -d "$D" -c test_pattern=20 2>/dev/null || v4l2-ctl -d "$D" --list-ctrls-menus | grep -A25 test_pattern
+          c() { rm -f r; v4l2-ctl -d "$D" --verbose --stream-mmap=4 --stream-count=8 --stream-to=r > l 2>&1; echo "v4l2-ctl status $?"; head -2 l; python3 tools/oneli-camera/camcheck.py raw r l "$W" "$H" "$S" 8 bars; }
+          c || exit 1
+          echo "== with dropped buffers"; v4l2-ctl -d "$D" -c percentage_of_dropped_buffers=60
+          if c; then exit 1; fi
+  setup:
+    name: Preparation and rollback on Debian 13 ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    container: debian:trixie
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LANG: C.UTF-8
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip udev kmod
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: A desktop-like starting point
+        run: |
+          set -euo pipefail
+          apt-get install -y -qq --no-install-recommends pipewire wireplumber libspa-0.2-libcamera libcamera-tools >/dev/null
+          apt-mark auto libcamera-tools; apt-mark hold wireplumber
+          useradd -m zet; echo "owner setting" > /etc/modprobe.d/owner.conf; chmod 640 /etc/modprobe.d/owner.conf; chown root:audio /etc/modprobe.d/owner.conf
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o d.zip https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/17563782590/zip
+          echo "be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad  d.zip" | sha256sum -c
+          mkdir /debs && unzip -q d.zip -d /debs; ls /debs
+      - name: Prepare, roll back, compare
+        run: |
+          set -euo pipefail
+          T=tools/oneli-camera/oneli-camera-setup
+          dpkg-query -W > /b0; find /etc -xdev -printf '%y %m %U:%G %p %l\n' | sort > /e0; getent group > /g0
+          $T save; $T tools; $T libcamera /debs
+          dpkg-query -W 'libcamera*' | grep oneli; cam -l
+          echo "== status"; $T status || true
+          $T rollback; $T status; $T finish
+          dpkg-query -W | diff /b0 - ; find /etc -xdev -printf '%y %m %U:%G %p %l\n' | sort | diff /e0 -; getent group | diff /g0 -
+          test ! -e /var/lib/oneli-camera; echo "SAME AS BEFORE"
+      - name: It refuses unsafe situations
+        run: |
+          set -uo pipefail
+          T=tools/oneli-camera/oneli-camera-setup; F=/etc/modprobe.d/oneli-camera.conf
+          no() { local w=$1 o; shift; if o=$("$@" 2>&1); then echo "WRONG, accepted: $*"; exit 1; fi; grep -q -- "$w" <<< "$o" || { echo "WRONG reason: $o"; exit 1; }; echo "ok  $(grep -m1 STOP <<< "$o")"; }
+          no "save' first" $T tools
+          echo mine > $F; no "not made by this tool" $T save; rm $F
+          $T save; no "exists" $T save
+          cp -r /debs /debs2; echo x >> "$(ls /debs2/libcamera-ipa_*.deb)"; no "checksums differ" $T libcamera /debs2
+          echo "# edited" >> $F; no "was edited" $T rollback; sed -i '$d' $F
+          no "roll back first" $T finish
+          $T rollback && $T finish

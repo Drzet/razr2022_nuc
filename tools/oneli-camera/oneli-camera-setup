@@ -1,0 +1,122 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Prepare the phone's Debian for the camera trial, and undo it completely.
+# Runs on the phone as root, on the installed kernel.
+#
+#   save                 record packages, marks, groups and /etc; then hold the
+#                        camera drivers back and allow the desktop user access
+#   tools                install v4l-utils and python3-numpy
+#   libcamera DIR        install libcamera with the camera patch (DIR: the .debs)
+#   status               what has changed since 'save'
+#   rollback             undo everything and compare with the record
+#   finish               after a successful rollback: delete the record
+#
+# Every package step is simulated first and refused if it would remove or change
+# any package that is not part of that step. Originals that get replaced are
+# downloaded beforehand, so the rollback needs no network. No group membership,
+# service or existing file is changed. The record holds private data: it stays
+# on the phone, readable by root only.
+set -euo pipefail
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+D=/var/lib/oneli-camera; S=$D/state
+CONF=/etc/modprobe.d/oneli-camera.conf; RULE=/etc/udev/rules.d/60-oneli-camera.rules
+APT=(apt-get -y --no-install-recommends -o Dpkg::Options::=--force-confold)
+LIBCAM='libcamera0.4|libcamera-ipa|libcamera-tools|libcamera-v4l2|gstreamer1.0-libcamera'
+die() { echo "STOP: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "run as root"
+saved() { [ -f "$S" ] || die "run '$0 save' first"; }
+
+packages() { dpkg-query -W -f='${binary:Package} ${Version} ${db:Status-Abbrev}\n' | sort; }
+# Every file under /etc with type, owner, mode and content
+etc() { find /etc -xdev \( -type f -printf 'f %m %U:%G %p\n' -exec sha256sum {} \; \) -o \( -type l -printf 'l %U:%G %p -> %l\n' \) -o -printf '%y %m %U:%G %p\n' | sort; }
+snapshot() { # directory
+  packages > "$1/packages"; apt-mark showmanual | sort > "$1/manual"; apt-mark showhold | sort > "$1/hold"
+  sort /etc/group > "$1/group"; etc > "$1/etc"
+}
+
+conf() { echo "# oneli-camera: drivers are loaded by hand during the trial (oneli-camera up)"
+  for m in wl2864c_regulator i2c_qcom_cci dw9719 hi1336 ov32c4c qcom_camss; do echo "blacklist $m"; done; }
+# The active desktop user gets access through logind, like for any webcam.
+# udmabuf: libcamera's software image processing allocates its buffers there.
+rule() { echo 'SUBSYSTEM=="media", KERNEL=="media[0-9]*", TAG+="uaccess"'
+  echo 'SUBSYSTEM=="video4linux", KERNEL=="v4l-subdev[0-9]*", TAG+="uaccess"'
+  echo 'SUBSYSTEM=="misc", KERNEL=="udmabuf", TAG+="uaccess"'; }
+
+save() {
+  [ ! -e "$D" ] || die "$D exists: roll back and finish the earlier trial first"
+  for f in $CONF $RULE; do [ ! -e "$f" ] || die "$f exists already and was not made by this tool"; done
+  [ -z "$(dpkg --audit)" ] || die "dpkg reports unfinished packages: $(dpkg --audit | head -2)"
+  install -d -m 700 "$D"; install -d -m 700 "$D/before" "$D/debs"
+  snapshot "$D/before"
+  umask 022; conf > "$CONF"; rule > "$RULE"
+  udevadm verify --resolve-names=never "$RULE" >/dev/null 2>&1 || { rm -f "$CONF" "$RULE"; rm -rf "$D"; die "udev rule not accepted"; }
+  sha256sum "$CONF" "$RULE" > "$D/ours"; echo saved > "$S"
+  udevadm control --reload 2>/dev/null || true; udevadm trigger --subsystem-match=misc --sysname-match=udmabuf 2>/dev/null || true
+  echo "saved: $(wc -l < "$D/before/packages") packages, $(grep -c '^f' "$D/before/etc") files under /etc"
+}
+
+# Simulate, allow only new packages plus the ones named in $1, keep originals
+transaction() {
+  local allow=$1 plan line p old; shift
+  plan=$("${APT[@]}" -s install "$@") || { echo "$plan" | tail -5; die "apt cannot do this"; }
+  ! grep -E '^(Remv|Purg)' <<< "$plan" || die "this would remove packages"
+  while read -r line; do
+    p=$(awk '{print $2}' <<< "$line"); p=${p%%:*}; old=$(sed -n 's/^Inst [^ ]* \[\([^]]*\)\].*/\1/p' <<< "$line")
+    if [ -z "$old" ]; then echo "  new      $p"; continue; fi
+    grep -qxE "$allow" <<< "$p" || die "this would change the installed $p ($old)"
+    echo "  replace  $p $old"
+    ls "$D/debs/${p}_"* >/dev/null 2>&1 || (cd "$D/debs" && apt-get -q download "$p=$old" 2>&1 | tail -1) || die "cannot fetch the original $p $old for the rollback"
+    [ "$(dpkg-deb -f "$(ls "$D/debs/${p}_"*.deb)" Version)" = "$old" ] || die "the saved $p is not version $old"
+  done < <(grep '^Inst' <<< "$plan" || true)
+  "${APT[@]}" install "$@" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "installation failed, run rollback"; }
+}
+tools() { saved; transaction '-' v4l-utils python3-numpy; echo "tools installed"; }
+libcamera() {
+  saved; local dir f files=(); dir=$(realpath "${1:?directory with the .deb files}")
+  (cd "$dir" && sha256sum -c --quiet --ignore-missing SHA256SUMS) || die "package checksums differ"
+  for f in "$dir"/*.deb; do
+    p=$(dpkg-deb -f "$f" Package); grep -qxE "$LIBCAM" <<< "$p" || continue
+    grep -qF "  ./$(basename "$f")" "$dir/SHA256SUMS" || die "$(basename "$f") is not in SHA256SUMS"
+    files+=("$f"); done
+  [ ${#files[@]} = 5 ] || die "expected 5 libcamera packages, found ${#files[@]}"
+  transaction "$LIBCAM" "${files[@]}" libspa-0.2-libcamera; echo "libcamera installed"
+}
+
+compare() { # quiet unless something differs
+  local n=$D/now rc=0 x; rm -rf "$n"; install -d -m 700 "$n"; snapshot "$n"
+  for x in packages manual hold group etc; do
+    if ! diff -q "$D/before/$x" "$n/$x" >/dev/null; then rc=1; echo "$x differs:"; diff "$D/before/$x" "$n/$x" | grep '^[<>]' | cut -c1-160 | head -${LINES_MAX:-12} || true; fi; done
+  return $rc
+}
+status() { saved; compare && echo "no difference to the record"; }
+
+rollback() {
+  saved; local new f back=()
+  # 1. originals of replaced packages, from the saved files
+  for f in "$D"/debs/*.deb; do [ -e "$f" ] || continue
+    p=$(dpkg-deb -f "$f" Package); [ "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" = "$(dpkg-deb -f "$f" Version)" ] || back+=("$f"); done
+  # 2. remove, with their configuration, exactly the packages that were not there
+  packages | awk '{print $1}' > "$D/names-now"; awk '{print $1}' "$D/before/packages" > "$D/names-before"
+  mapfile -t new < <(comm -13 "$D/names-before" "$D/names-now")
+  if [ ${#new[@]} -gt 0 ] || [ ${#back[@]} -gt 0 ]; then
+    local plan args=("${back[@]}"); for p in "${new[@]}"; do args+=("$p-"); done
+    plan=$("${APT[@]}" -s --allow-downgrades --purge install "${args[@]}") || die "rollback not possible as planned"
+    while read -r p; do printf '%s\n' "${new[@]%%:*}" | grep -qxF "${p%%:*}" || die "rollback would remove $p, which was installed before"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
+    "${APT[@]}" --allow-downgrades --allow-change-held-packages --purge install "${args[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "package rollback failed"; }
+  fi
+  # 3. marks
+  comm -13 "$D/before/manual" <(apt-mark showmanual | sort) | xargs -r apt-mark auto >/dev/null
+  comm -23 "$D/before/manual" <(apt-mark showmanual | sort) | xargs -r apt-mark manual >/dev/null
+  # 4. our own two files, unless somebody edited them
+  if [ -e "$CONF" ] || [ -e "$RULE" ]; then
+    sha256sum -c --quiet "$D/ours" || die "$CONF or $RULE was edited: move them away yourself, then repeat"
+    rm -f "$CONF" "$RULE"; udevadm control --reload 2>/dev/null || true
+  fi
+  compare || die "packages are back, but the differences above remain"
+  echo rolled-back > "$S"; echo "PASS: packages, marks, groups and /etc are as recorded"
+  ls -d /lib/modules/*-dpdiag-camera* 2>/dev/null | sed 's/^/still there (camset unpush removes it): /' || true
+}
+finish() { saved; [ "$(cat "$S")" = rolled-back ] || die "roll back first"; rm -rf "$D"; echo "record deleted"; }
+
+case ${1:-} in save|tools|status|rollback|finish) "$1";; libcamera) libcamera "${2:-}";;
+  *) sed -n '3,20p' "$0"; exit 2;; esac

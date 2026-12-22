@@ -8,6 +8,7 @@ on:
       - 'tools/native-shell/patches/camera/**'
       - 'tools/native-shell/camera/emul/**'
       - 'tools/native-shell/camera/options.sh'
+      - 'tools/native-shell/camera/rails.py'
 permissions:
   contents: read
   actions: read
@@ -38,8 +39,10 @@ jobs:
           set -euo pipefail
           git init -q k; git -C k fetch -q --depth 1 https://github.com/Drzet/linux "$KCOMMIT"; git -C k checkout -q FETCH_HEAD
           P=$PWD/tools/native-shell/patches
+          mkdir base; git -C k archive HEAD | tar -x -C base
           L=$(sed -n 's/^export PATCHES="\(.*\) \${EXTRA_PATCHES.*/\1/p' tools/native-shell/build-combined.sh); test -n "$L"
           export CAMERA_FRONT=1; source tools/native-shell/camera/options.sh
+          for p in $L; do git -C base apply "$P/$p" 2>/dev/null || (cd base && patch -s -p1 < "$P/$p"); done
           for p in $L $EXTRA_PATCHES; do echo "$p"; git -C k apply "$P/$p"; done
       - name: Bindings and board check, both cameras
         run: |
@@ -50,6 +53,10 @@ jobs:
           make -s -C k dt_binding_check DT_SCHEMA_FILES=$S
           make -s -C k CHECK_DTBS=y DT_SCHEMA_FILES=$S qcom/sm8475-motorola-oneli.dtb 2>&1 | tee dtbs.txt
           ! grep -E 'camera@|isp@|regulator@29|actuator@' dtbs.txt
+          D=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          make -s -C base defconfig; make -s -C base qcom/sm8475-motorola-oneli.dtb
+          for i in base k; do dtc -q -I dtb -O dts $i/$D > $i.dts; done
+          tools/native-shell/camera/rails.py base.dts k.dts
           make -s -C k mrproper
       - name: Run the drivers against emulated hardware
         run: tools/native-shell/camera/emul/build.sh k emul
