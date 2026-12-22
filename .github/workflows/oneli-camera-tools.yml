@@ -33,7 +33,7 @@ jobs:
           for c in b4e0fc0531 fc07972; do git show $c:tools/native-shell/init.c > /tmp/$c.c; done
           # Whether the child's reboot wins depends on the runner's timing. That it tries does not.
           echo "== corrected"; sudo python3 /tmp/race.py /tmp/fc07972.c 60 | tee /tmp/new; [ "$(grep -c "printed 0/60" /tmp/new)" = 2 ] || exit 1
-          echo "== uncorrected"; sudo python3 /tmp/race.py /tmp/b4e0fc0531.c 60 | tee /tmp/old; [ "$(grep -c "printed 60/60" /tmp/old)" = 2 ] || exit 1
+          echo "== uncorrected"; sudo python3 /tmp/race.py /tmp/b4e0fc0531.c 60 | tee /tmp/old || true; [ "$(grep -c "printed 60/60" /tmp/old)" = 2 ] || exit 1
       - run: tools/oneli-camera/test/test-camset.py
       - run: tools/oneli-camera/test/test-capture.sh
       - name: The real v4l2-ctl on the kernel's virtual camera
