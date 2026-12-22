@@ -1,0 +1,29 @@
+#!/bin/bash
+# cat5. The one integrated Iris build approved 22 Dec 20:03: DMABUF_DEBUG=n and
+# decode-order patch 0005 built in. Saves the working image, its modules and
+# the replacement qcom-iris.ko first, then builds and checks. Touches no phone.
+set -euo pipefail
+T=$(cd "$(dirname "$0")/.." && pwd); W=~/oneli/shell; K=~/oneli/linux-ncm; R1=7.3.0-rc6-dpdiag-iris1-g6ae444199945-dirty; R2=${R1/iris1/iris2}
+B=~/oneli/private/iris/rollback-afd7e99b; OLD=$W/oneli-shell-afd7e99b.img
+halt() { echo "STOP: $1"; exit 1; }
+[ -s "$OLD" ] || halt "$OLD is missing"
+[ "$(sha256sum "$OLD" | cut -c1-8)" = afd7e99b ] || halt "the working image has changed"
+[ "$(df --output=avail -m ~/oneli | tail -1)" -gt 6000 ] || halt "less than 6 GB free on cat5"
+mkdir -p "$B"; cp -n "$OLD" "$W/modules-$R1.tar" "$W/modules-$R1.id" "$B/"
+for f in "$OLD" "$W/modules-$R1.tar" "$W/modules-$R1.id"; do cmp -s "$f" "$B/$(basename "$f")" || halt "backup of $(basename "$f") differs"; done
+if [ ! -s "$B/qcom-iris.ko" ]; then
+  if [ "$(cat $K/out/include/config/kernel.release 2>/dev/null)" = "$R1" ]; then strip --strip-debug -o "$B/qcom-iris.ko" $K/out/drivers/media/platform/qcom/iris/qcom-iris.ko; fi
+fi
+case "$(sha256sum "$B/qcom-iris.ko" 2>/dev/null | cut -c1-8)" in 58d6d588) m="saved, the one running on the phone" ;; *) rm -f "$B/qcom-iris.ko"; m="not in the build tree, install-iris2 copies it from the phone" ;; esac
+echo "rollback saved: $B"; echo "  replacement module: $m"
+echo "building, log $W/build-iris2.log"; s=$SECONDS
+( source "$T/iris/options.sh"; "$T/build-combined.sh" ) > "$W/build-iris2.log" 2>&1 || { tail -15 "$W/build-iris2.log"; halt "build failed"; }
+N=$(sed -n 's/^DONE: //p' "$W/build-iris2.log" | tail -1); [ -s "$N" ] || halt "no image"
+echo "built in $(( (SECONDS - s) / 60 )) min: $(basename "$N")"
+python3 "$T/iris/compare-config" "$OLD" "$N"
+grep -q "applying iris/0005" "$W/build-iris2.log" || halt "patch 0005 was not applied"
+nm $K/out/drivers/media/platform/qcom/iris/qcom-iris.ko | grep iris_set_decode_order > /dev/null || halt "patch 0005 is not in the module"
+python3 "$T/iris/check.py" --archive "$W/modules-$R2.tar"
+cmp -s "$OLD" "$B/$(basename "$OLD")" && cmp -s "$W/modules-$R1.tar" "$B/modules-$R1.tar" || halt "the rollback files were changed by the build"
+echo "$N" > "$W/iris2.image"; sha256sum "$N"
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed."

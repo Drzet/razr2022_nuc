@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Compare the kernel settings embedded in two boot images.
+Usage: compare-config OLD.img NEW.img. Fails on any unexpected difference."""
+import gzip, re, sys, zlib
+def cfg(p):
+    d = open(p, "rb").read(); i = d.find(b"IKCFG_ST")
+    if i < 0: sys.exit(f"STOP: no settings inside {p}")
+    t = zlib.decompressobj(31).decompress(d[i + 8:]).decode(); c = {}
+    for l in t.splitlines():
+        if m := re.match(r"(CONFIG_\w+)=(.*)", l): c[m[1]] = m[2]
+    return c
+a, b = cfg(sys.argv[1]), cfg(sys.argv[2]); diff = {k: (a.get(k, "n"), b.get(k, "n")) for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+for k, (x, y) in sorted(diff.items()): print(f"  {k}: {x} -> {y}")
+want = {"CONFIG_DMABUF_DEBUG": ("y", "n"), "CONFIG_LOCALVERSION": ('"-dpdiag-iris1"', '"-dpdiag-iris2"')}
+if diff != want: sys.exit("STOP: other settings changed too, or an expected change is missing")
+if b.get("CONFIG_DEBUG_KERNEL") != "y": sys.exit("STOP: DEBUG_KERNEL is off")
+print(f"settings: only the two intended changes, DEBUG_KERNEL still y ({len(b)} options)")

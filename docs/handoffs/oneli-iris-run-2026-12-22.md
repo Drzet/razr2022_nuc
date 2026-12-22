@@ -162,3 +162,14 @@ Also in the log, unexplained: 16 GMU OOB timeouts at about 1663 s and 3 GPU hang
 Owner, 19:55: the display went off and on at that time; perhaps the HDMI cable moved in the dock. The GMU timeouts were logged about 10 s before the GPU resets. Whether a display link event came first is not checked yet.
 Kernel log around it, 19:56: at 1655.6 s Firefox's Renderer was causing the unmapped-buffer GPU faults, with 3,541 more suppressed by rate limiting, so the 123 logged faults are a small part. The first GMU timeout followed 8 s later (1663.9 s), the resets at about 1674 s. So the faults may have led to the hang [INFERRED from order]. The excerpt ended at 1655.8 s; display and USB-C events up to the resets are still to be read.
 19:58: the kernel log cannot settle it. The flood of unmap warnings overran the buffer ("some messages lost", 194,519 similar notices dropped), so a missing USB or display line proves nothing. Not pursued further. The flood goes away with `CONFIG_DMABUF_DEBUG=n`; if the display blinks or the GPU hangs again after that, the log will be readable. The freeze stays open: cable, GPU faults, or the load from the warnings themselves.
+
+## Integrated build iris2, approved by Astra 22 Dec 20:03
+
+Scope: one build from bbeecb84 with `CONFIG_DMABUF_DEBUG=n`, `DEBUG_KERNEL` kept, patch 0005 built in. No other kernel variant without review.
+
+- **Own release name, `-dpdiag-iris2`.** With the old name, `push-modules` would have replaced the working module set, including the exchanged `qcom-iris.ko`. Now both sets stay on the phone, and flashing `oneli-shell-afd7e99b.img` alone goes back to the working state.
+- `build-lynx.sh` could not express `=n` in `EXTRA_CONFIG` (kconfig writes "is not set"); its check now can.
+- `iris/build-iris2` (cat5): copies the working image, module archive and replacement module to `~/oneli/private/iris/rollback-afd7e99b`, builds, compares the settings embedded in both images, checks patch 0005 and the module archive.
+- Checked here (clang, without the producer settings): all 23 patches apply; the merged settings differ from iris1 only in `DMABUF_DEBUG` and the release name; `dma-buf.o`, the Iris driver and `msm_iommu.o` compile; the stripping code is gone from `dma-buf.o`.
+
+Acceptance (Astra): Firefox with decoder-owned buffers (`V4L2VA_OWN_BUFFERS=0`) and packaged Moonlight over V4L2 show correct chip-decoded pictures; no new GPU translation faults, unmap warnings, GMU timeouts or GPU recoveries during the tests. oneli6 stays as fallback. Then HEVC, 60 FPS streaming and latency as one assignment.

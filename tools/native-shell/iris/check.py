@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import tarfile
 
 IRIS = "kernel/drivers/media/platform/qcom/iris/qcom-iris.ko"
@@ -19,8 +20,8 @@ def require(ok, message):
 
 
 def release_check(rel):
-    require("-dpdiag-iris1-" in rel and "6ae444199945" in rel,
-            "expected the separate iris1 release built from 6ae444199945")
+    require(re.search(r"-dpdiag-iris[12]-", rel) and "6ae444199945" in rel,
+            "expected a separate iris release built from 6ae444199945")
 
 
 def check_ko(data, rel, iris):

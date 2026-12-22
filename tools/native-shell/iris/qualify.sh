@@ -35,7 +35,7 @@ cp "$W/iris/qcom-iris.ko" evidence/
 cd evidence
 modinfo ./qcom-iris.ko > module.txt
 grep 'qcom,sm8450-iris' module.txt
-grep 'vermagic:.*-dpdiag-iris1' module.txt
+grep 'vermagic:.*-dpdiag-iris[12]' module.txt
 "${CROSS_COMPILE}readelf" -h qcom-iris.ko | grep AArch64
 dtb=sm8475-motorola-oneli.dtb
 n=/soc@0/video-codec@aa00000
