@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Docked phone, desktop user. Short tests for three open questions, one at a time:
+
+  followup-checks firefox   frame drops with and without Firefox's Wayland
+                            vsync, twice each, and where the drops happen
+  followup-checks vivaldi   colours of the same picture with and without a
+                            colour tag in the file
+  followup-checks hevc10    HEVC Main10 on the chip, directly over V4L2 with
+                            GStreamer. This decoder path has never run on
+                            oneli. Only with the coordinator's agreement.
+See docs/notes/iris-followups-2026-12-22.md."""
+import json, os, pathlib, re, shutil, subprocess, sys, time, zlib
+K = pathlib.Path(__file__).resolve().parent; W = pathlib.Path.home() / "video-test"
+def halt(m): sys.exit("STOP: " + m)
+def ff(*a): subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *a], check=True)
+def browser(name, clip, tag, *prefs, env=None):
+    out = W / f"{name}-{tag}-{time.strftime('%H%M%S')}"
+    subprocess.run([sys.executable, str(K / "browser.py"), str(clip), str(out), "--browser", name, *[x for p in prefs for x in ("--pref", p)]],
+                   env={**os.environ, **(env or {})}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not (out / "comparison.json").exists(): halt(f"no result, see {out}")
+    return out, json.loads((out / "comparison.json").read_text())
+def drops(log):
+    """Where Firefox lost frames: before or in its compositor (VideoSink log)."""
+    t = log.read_text(errors="replace") if log.exists() else ""
+    return t.count("discarding video frame"), sum(map(int, re.findall(r"(\d+) video frame previously discarded by compositor", t)))
+def firefox():
+    print(f"{'':14}{'mode':>10}{'frames':>8}{'dropped':>9}{'late, not sent':>16}{'lost drawing':>14}{'CPU s':>8}"); tot = {}
+    for n in (1, 2):
+        for tag, prefs in (("default", ()), ("vsync off", ("widget.wayland.vsync.enabled=false",))):
+            out, _ = browser("firefox", W / "clip.mp4", tag.replace(" ", "-"), *prefs, env={"ONELI_MOZ_LOG": "MediaDecoder:5"})
+            for mode in ("software", "hardware"):
+                f = out / mode / "result.json"
+                if not f.exists(): continue
+                r = json.loads(f.read_text()); a, b = drops(out / mode / "browser.log"); tot.setdefault((tag, mode), []).append(r.get("dropped") or 0)
+                print(f"{tag:14}{mode:>10}{r.get('total') or 0:>8}{r.get('dropped') or 0:>9}{a:>16}{b:>14}{r.get('cpu_busy_seconds') or 0:>8}")
+    s = {k: sum(v) for k, v in tot.items()}; on, off = (sum(v for k, v in s.items() if k[0] == t) for t in ("default", "vsync off"))
+    print(f"RESULT: {on} drops by default, {off} with vsync off:", "vsync is the main cause" if off * 4 <= on else "vsync matters, but is not all of it" if off * 1.5 <= on else "vsync is not the cause")
+def vivaldi():
+    tagged, plain = W / "clip-bt709.mp4", W / "clip-untagged.mp4"
+    enc = ["-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "60"]
+    if not tagged.exists():
+        ff("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=60", "-t", "5", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", *enc,
+           "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", str(tagged))
+    if not plain.exists():  # the same coded pictures, only the colour description removed
+        ff("-i", str(tagged), "-c", "copy", "-bsf:v", "h264_metadata=video_format=5:colour_primaries=2:transfer_characteristics=2:matrix_coefficients=2", "-color_primaries", "unknown", "-colorspace", "unknown", "-color_trc", "unknown", str(plain))
+    e = {}
+    for tag, clip in (("BT.709 tag", tagged), ("no tag", plain)):
+        _, c = browser("vivaldi", clip, tag.replace(" ", "-").replace(".", "")); e[tag] = c["mean_absolute_rgb_error"]
+        print(f"{tag}: chip against CPU, mean difference {e[tag]}")
+    if None in e.values(): halt("no comparable pictures")
+    print("RESULT:", "only untagged video is affected" if e["BT.709 tag"] < 2.5 < e["no tag"] else "tagged video is affected too" if e["BT.709 tag"] >= 2.5 else "no difference in this run")
+def hevc10():
+    miss = [t for t in ("gst-launch-1.0", "gst-inspect-1.0") if not shutil.which(t)]
+    if miss or subprocess.run(["gst-inspect-1.0", "h265parse"], capture_output=True).returncode: halt("needs gstreamer1.0-tools, gstreamer1.0-plugins-good and gstreamer1.0-plugins-bad")
+    if subprocess.run(["gst-inspect-1.0", "v4l2h265dec"], capture_output=True).returncode: halt("GStreamer offers no V4L2 HEVC decoder")
+    c, raw = W / "hevc10.h265", W / "hevc10.p010"
+    if not c.exists(): ff("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=60", "-t", "1", "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "veryfast", "-x265-params", "log-level=error:bframes=3:ref=3", "-f", "hevc", str(c))
+    p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-f", "hevc", "-i", str(c), "-f", "rawvideo", "-pix_fmt", "p010le", "-"], stdout=subprocess.PIPE); N = 1920 * 1080 * 3; want = []
+    while len(b := p.stdout.read(N)) == N: want.append(zlib.crc32(b))
+    p.wait(); r = subprocess.run(["timeout", "30", "gst-launch-1.0", "-q", "filesrc", f"location={c}", "!", "h265parse", "!", "v4l2h265dec", "!", "video/x-raw,format=P010_10LE", "!", "filesink", f"location={raw}"], capture_output=True, text=True)
+    size = raw.stat().st_size if raw.exists() else 0; got = []; rows = next((h for h in (1080, 1088) if size and size % (3840 * h * 3 // 2) == 0), None)
+    if rows:
+        with raw.open("rb") as f:
+            while len(b := f.read(3840 * rows * 3 // 2)) == 3840 * rows * 3 // 2: got.append(zlib.crc32(b[3840 * rows:3840 * rows + 3840 * 540], zlib.crc32(b[:3840 * 1080])))
+    raw.unlink(missing_ok=True); same = sum(a == b for a, b in zip(want, got))
+    print(f"software {len(want)} pictures, chip {len(got)}, equal {same}")
+    if not got: print(r.stderr[-800:] or f"unexpected output size {size}")
+    print("RESULT:", "PASS, Main10 is bit exact over V4L2" if want and same == len(want) == len(got) else "CHECK")
+if __name__ == "__main__":
+    tests = {"firefox": firefox, "vivaldi": vivaldi, "hevc10": hevc10}
+    if len(sys.argv) != 2 or sys.argv[1] not in tests: sys.exit(__doc__)
+    if sys.argv[1] != "hevc10" and not os.environ.get("WAYLAND_DISPLAY"): halt("run this in a terminal on the phone's desktop")
+    W.mkdir(exist_ok=True)
+    if sys.argv[1] == "firefox" and not (W / "clip.mp4").exists(): ff("-f", "lavfi", "-i", "testsrc2=size=1920x1080:rate=60", "-t", "5", "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "high", "-pix_fmt", "yuv420p", "-bf", "2", "-g", "60", "-b:v", "12M", str(W / "clip.mp4"))
+    tests[sys.argv[1]]()
