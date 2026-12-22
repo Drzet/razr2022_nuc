@@ -10,8 +10,13 @@ W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 sha() { sha256sum "$1" | cut -c1-64; }
 [ "$(sha "$IN")" = "$2" ] || { echo "STOP: input image hash differs"; exit 1; }
 [ "$(sha "$3")" = "$4" ] && echo "hashes: image and modules tar match the record" || { echo "STOP: modules tar hash differs"; exit 1; }
-M=$(tar -xOf "$3" --wildcards '*modules.dep' | md5sum | cut -c1-32)
-[ "$M" = "$5" ] && echo "modules tar: matches the phone's stamp" || { echo "STOP: modules tar stamp is $M"; exit 1; }
+# Same stamp as build-lynx.sh: md5 over the md5 list of all module files. The
+# list order depends on the build shell's locale, so try that one and C.
+mkdir "$W/m"; tar -C "$W/m" -xf "$3"; D=$(echo "$W"/m/lib/modules/*); [ -d "$D" ] || { echo "STOP: unexpected modules tar layout"; exit 1; }
+stamp() { (cd "$D" && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -c1-32; }
+A=$(stamp); C=$(LC_ALL=C; export LC_ALL; stamp)
+if [ "$A" = "$5" ] || [ "$C" = "$5" ]; then echo "modules tar: matches the phone's stamp ($(find "$D" -type f -name '*.ko*' | wc -l) modules)"
+else echo "STOP: modules tar stamp is $A (or $C)"; exit 1; fi
 cc_init() { ${CROSS_COMPILE:-}gcc -static -O2 -Wall -Wno-format-truncation -o "$2" "$1"; }
 git -C "$T" show $BASE:tools/native-shell/init.c > "$W/old.c"
 cc_init "$W/old.c" "$W/old"; cc_init "$T/init.c" "$W/new"

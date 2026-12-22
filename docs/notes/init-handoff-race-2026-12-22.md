@@ -82,7 +82,7 @@ Only PID 1 may act on these signals: `if (getpid() != 1) _exit(128 + sig);`. Reb
 
 Rollback: the installed image itself, saved and hashed on cat5. The candidate keeps the same kernel and module stamp, so going back needs only `boot_a`. The module tar in the same folder belongs to 54bee73a, not to 88e520c3 or 3103a476.
 
-Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar SHA256 STAMP`. It stops unless both archive hashes and the stamp match, and unless the original init rebuilds the input image byte for byte.
+Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar SHA256 STAMP`. It stops unless both archive hashes and the stamp (md5 over all module files, as in build-lynx.sh) match, and unless the original init rebuilds the input image byte for byte.
 
 ## Not known yet
 - Why the child is still waiting in some starts and not in others. USB state at power-on is the obvious suspect.
