@@ -1,4 +1,4 @@
-# Independent offline packages · pending owner relay
+# Independent offline packages · see queue for current relay
 
 Read [AGENTS](../AGENTS.md), [queue](NEXT_TASKS.md), [register](HARDWARE_STATUS.md) and [workflow](WORKFLOW.md) at the exact coordination commit supplied by the owner. Create a separate branch from that pin only when assigned. The names below are proposed. Current camera and fingerprint agents keep their existing scope. Check newer work first. Do not create parallel replacements for a delivered component.
 
@@ -21,7 +21,7 @@ Use topic-local files under tools/native-shell/optional/ and a single docs/hando
 
 ## R · continuity work
 
-Before pruning, address [the retention checklist](RECONCILIATION.md#retention-checklist). Obtain a private verified copy of producer 17211909316, record hashes, review kernel.config for publication and prepare a reproducible config fallback plus matching Module.symvers provenance for Iris. Verify clean-host use without the expiring download. Propose workflow retargeting separately, preserving path filters and manual dispatch. Supply a tag coverage report for the owner. Before alpha redact the historical dock MAC from the working tree, remove the tracked Python cache if present and check ignore rules. Keep raw identifiers out of reports. No history rewrite or branch deletion.
+The producer ZIP was privately preserved and verified. Use the hashes in [PR 25](https://github.com/Drzet/razr2022_nuc/pull/25). Before pruning, address [the retention checklist](RECONCILIATION.md#retention-checklist). Confirm recovery from the retained copy of producer 17211909316, record hashes, review kernel.config for publication and prepare a reproducible config fallback plus matching Module.symvers provenance for Iris. Verify clean-host use without the expiring download. Review the existing workflow retargeting in PR 25, preserving path filters and manual dispatch. Supply a tag coverage report for the owner. Before alpha redact the historical dock MAC from the working tree, remove the tracked Python cache if present and check ignore rules. Keep raw identifiers out of reports. No history rewrite or branch deletion.
 
 ## Dispatch
 
