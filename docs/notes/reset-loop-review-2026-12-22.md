@@ -37,7 +37,7 @@ for l in sys.stdin:
 - Only S2E and L7E are exclusive to the radio. S10B, S11B, S12B and S1C also feed USB, UFS or PHY supplies, so they do not simply switch off with Bluetooth.
 - Patch 0008 (WLAN_EN held high) came from a note-h failure seen before the MSI fix 0014, so it can be re-tested without the hold later. The Xiaomi thor port uses the same hold.
 
-## 5. Suggested order
+## 5. Original proposal (superseded by section 6)
 1. Existing logs with real kernel times (section 1): one looped cold start, one clean one.
 2. Were the 68-module starts and bisect 1 cold or warm?
 3. Block `camcc_sm8450` + `videocc_sm8450`, 3 cold starts.
@@ -45,7 +45,7 @@ for l in sys.stdin:
 
 ## 6. Coordinator follow-up · Astra · 22 December 2026
 
-**Decision.** Reconstruct the timeline before changing drivers. Investigate power-domain synchronization ahead of Bluetooth. The evidence does not identify a root cause. This is a source review and a proposed test order. No new handset results.
+**Decision.** Reconstruct the timeline before changing drivers. Investigate power-domain synchronization ahead of Bluetooth. The evidence does not identify a root cause. This source review sets the shared test order. No new handset results.
 
 The [no-internal-audio results](https://github.com/Drzet/razr2022_nuc/blob/7f6612e6842626d886f27bbd9b9e4746c4dbce49/docs/native-status.md) distinguish five clean warm reboots from two cold starts that both looped before settling. The earlier two clean 68-module starts and three clean blacklist starts lack confirmed start types. Keep those observations separate. A module present in an archive may never load or bind.
 
@@ -55,9 +55,11 @@ The [no-internal-audio results](https://github.com/Drzet/razr2022_nuc/blob/7f661
 - [rpmhpd_sync_state()](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/pmdomain/qcom/rpmhpd.c#L1193) requests zero for disabled domains and retains a floor for enabled ones before aggregation. A zero request does not prove a physical rail lost power. [INFERRED] A cold-start dependency missing from the device tree could become visible when Linux withdraws an earlier power request. CAMCC and VIDEOCC are candidates for changing that timing. Their role remains unproven.
 - The pinned [GCC driver](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/clk/qcom/gcc-sm8450.c) declares no driver-level `sync_state` callback. Do not assume the GCC mechanism proposed in section 3. Blocking PCIe sequencing still changes probe order and timing.
 
-### Recommended order for the next owner session
+### Shared test order · 22 December
 
-1. Compare one failed cold boot with one clean cold boot using section 1 and the ramdisk log. Select by boot ID, record the image and module stamp, and compare source time with journal receipt time. Count distinct Bluetooth setup messages by source time. If only a warm control exists, label it. Record the current `/proc/sys/kernel/panic` value.
+This order supersedes section 5 and [the ports review, section 8](https://github.com/Drzet/razr2022_nuc/blob/217f186/docs/notes/sm8475-ports-review-2026-12-22.md#8-suggested-order). Owner runs hardware tests. Use e929714 without internal audio or Iris as the baseline. Keep dock, power-off procedure and firmware fixed. Restore baseline between comparisons. For each variant stop at the first reset, preserve logs and check slot retry margin before proceeding. Otherwise screen up to three independent cold starts. Automatic retries and warm reboots do not count. If clean, repeat the original control before attributing an effect. Pause the sequence to isolate any reproducible difference.
+
+1. Compare one failed cold boot with one clean cold boot using section 1 and the ramdisk log. Select by boot ID, record the image and module stamp, and compare source time with journal receipt time. Count distinct Bluetooth setup messages by source time. If only a warm control exists, label it. Record the current `/proc/sys/kernel/panic` value. Search retained audio-enabled failed boots separately for Servreg ACK timeouts, fatal errors, watchdog and recovery messages. Missing tails are inconclusive.
 2. On an existing successful boot, read the power provider's synchronization flag and confirm which clock drivers actually bound. Preserve the full paths. Read only. Writing the flag can trigger synchronization.
 
 ```sh
@@ -68,4 +70,10 @@ The [driver core](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec
 
 3. On the same no-internal-audio baseline, with Iris disabled, temporarily exclude CAMCC and VIDEOCC together. Keep Bluetooth, Wi-Fi, dock state and power-off procedure fixed. Confirm both exclusions took effect. Record the first attempt of each cold start separately from its automatic retries. Stop on a reset and preserve evidence. If three cold starts succeed, restore one driver at a time and compare flags before attributing causality. If the flag still reaches 1 with both excluded, that trial did not hold synchronization back indefinitely.
 4. Restore the baseline before trying the [30-second pre-systemd pause](https://github.com/Drzet/razr2022_nuc/commit/c9dbaf6a1b44f35175e35035a006bc8ad7e35ad5). A reset during the pause precedes Debian startup. A similar delay from handoff to reset implicates work around or after handoff. A clean start suggests timing sensitivity. None identifies a specific driver.
-5. If unresolved, test PCIe sequencing and late Bluetooth separately. [Patch 0008](../../tools/native-shell/patches/0008-oneli-wlan-en-hog.patch) holds WLAN_EN high. Blocking `pci_pwrctrl_pwrseq` does not establish that Wi-Fi power was removed. Restore normal clock loading before any Iris trial.
+5. If still unresolved, isolate PCIe power sequencing first, then separately defer Bluetooth setup. Verify actual probe times. [Patch 0008](../../tools/native-shell/patches/0008-oneli-wlan-en-hog.patch) holds WLAN_EN high. Blocking `pci_pwrctrl_pwrseq` cannot establish radio power-off. If the reset preceded Debian, skip changes that only affect later events.
+6. **Conditional radio build.** Proceed only if sequencing changes the outcome reproducibly or source-time evidence implicates radio bring-up. Check actual rail consumers and enable order first. Keep 0008 and voltage limits unchanged. Test only the five always-on constraints from section 3 of the ports review as a group. Four rails are shared (section 4 above). A clean result warrants narrowing the set and checking Wi-Fi, Bluetooth and power consumption. It cannot prove WLAN causation or that rails rose before GPIO80. [INFERRED] Early enable is plausible. Zeus reported a link issue, with no documented reset.
+7. **Watchdog last.** Check the final kernel config and device registration first. Reconsider a watchdog-only build if resets track a fixed time from power-on across the pause or independent evidence indicates an inherited timer. The reported reset reason differs from the prediction. Avoid unrelated DT, GPU or logging changes in these comparisons.
+
+### Separate audio decision
+
+Review the PDR service-up acknowledgement patch offline now. Defer its handset trial until the cold baseline is repeatably stable. The 00:30 audio trial still looped with 0031–0034. Those patches did not change PDR acknowledgement order. The e929714 baseline lacks APR, so the proposed q6apm deadlock cannot explain its cold loops. Compare a matched audio-enabled 0031–0034 control with only the acknowledgement change added. Keep recovery enabled. Disabling it can lose battery and charging telemetry and is outside this sequence. Restore normal clock loading before Iris or GPU work.
