@@ -82,4 +82,13 @@ jobs:
           cp -r /debs /debs2; echo x >> "$(ls /debs2/libcamera-ipa_*.deb)"; no "checksums differ" $T libcamera /debs2
           echo "# edited" >> $F; no "was edited" $T rollback; sed -i '$d' $F
           no "roll back first" $T finish
-          $T rollback && $T finish
+          $T rollback && $T finish || exit 1
+          echo "== the owner works on the system during the trial"
+          $T save && $T tools || exit 1
+          apt-get install -y -qq tree >/dev/null 2>&1; echo change >> /etc/modprobe.d/owner.conf
+          if $T rollback; then echo WRONG; exit 1; fi
+          command -v tree && grep change /etc/modprobe.d/owner.conf && ! command -v v4l2-ctl || exit 1
+          no "differences remain" $T finish; $T finish --accept || exit 1
+          $T save && $T tools || exit 1
+          apt-get install -y -qq python3-scipy >/dev/null 2>&1; no "needs a package" $T rollback
+          apt-get purge -y -qq python3-scipy >/dev/null 2>&1; apt-get autoremove -y -qq --purge >/dev/null 2>&1; $T rollback; $T finish --accept

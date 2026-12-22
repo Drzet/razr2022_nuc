@@ -9,7 +9,8 @@
 #   libcamera DIR        install libcamera with the camera patch (DIR: the .debs)
 #   status               what has changed since 'save'
 #   rollback             undo everything and compare with the record
-#   finish               after a successful rollback: delete the record
+#   finish [--accept]    after the rollback: delete the record (--accept: although
+#                        something else changed on the system since save)
 #
 # Every package step is simulated first and refused if it would remove or change
 # any package that is not part of that step. Originals that get replaced are
@@ -58,16 +59,18 @@ save() {
 # Simulate, allow only new packages plus the ones named in $1, keep originals
 transaction() {
   local allow=$1 plan line p old; shift
+  : > "$D/adding"; : > "$D/adding.replaced"
   plan=$("${APT[@]}" -s install "$@") || { echo "$plan" | tail -5; die "apt cannot do this"; }
   ! grep -E '^(Remv|Purg)' <<< "$plan" || die "this would remove packages"
   while read -r line; do
     p=$(awk '{print $2}' <<< "$line"); p=${p%%:*}; old=$(sed -n 's/^Inst [^ ]* \[\([^]]*\)\].*/\1/p' <<< "$line")
-    if [ -z "$old" ]; then echo "  new      $p"; continue; fi
+    if [ -z "$old" ]; then echo "  new      $p"; echo "$p" >> "$D/adding"; continue; fi
     grep -qxE "$allow" <<< "$p" || die "this would change the installed $p ($old)"
-    echo "  replace  $p $old"
+    echo "  replace  $p $old"; echo "$p" >> "$D/adding.replaced"
     ls "$D/debs/${p}_"* >/dev/null 2>&1 || (cd "$D/debs" && apt-get -q download "$p=$old" 2>&1 | tail -1) || die "cannot fetch the original $p $old for the rollback"
     [ "$(dpkg-deb -f "$(ls "$D/debs/${p}_"*.deb)" Version)" = "$old" ] || die "the saved $p is not version $old"
   done < <(grep '^Inst' <<< "$plan" || true)
+  cat "$D/adding" >> "$D/added"; cat "$D/adding.replaced" >> "$D/replaced"     # before the change, so an interruption is covered
   "${APT[@]}" install "$@" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "installation failed, run rollback"; }
 }
 tools() { saved; transaction '-' v4l-utils python3-numpy; echo "tools installed"; }
@@ -95,28 +98,28 @@ rollback() {
   # 1. originals of replaced packages, from the saved files
   for f in "$D"/debs/*.deb; do [ -e "$f" ] || continue
     p=$(dpkg-deb -f "$f" Package); [ "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" = "$(dpkg-deb -f "$f" Version)" ] || back+=("$f"); done
-  # 2. remove, with their configuration, exactly the packages that were not there
-  packages | awk '{print $1}' > "$D/names-now"; awk '{print $1}' "$D/before/packages" > "$D/names-before"
-  mapfile -t new < <(comm -13 "$D/names-before" "$D/names-now")
+  # 2. remove, with their configuration, exactly the packages this tool added.
+  #    Anything the owner installed in the meantime stays.
+  mapfile -t new < <(sort -u "$D/added" 2>/dev/null | while read -r p; do dpkg-query -W -f='${binary:Package}\n' "$p" 2>/dev/null || true; done)
   if [ ${#new[@]} -gt 0 ] || [ ${#back[@]} -gt 0 ]; then
     local plan args=("${back[@]}"); for p in "${new[@]}"; do args+=("$p-"); done
     plan=$("${APT[@]}" -s --allow-downgrades --purge install "${args[@]}") || die "rollback not possible as planned"
-    while read -r p; do printf '%s\n' "${new[@]%%:*}" | grep -qxF "${p%%:*}" || die "rollback would remove $p, which was installed before"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
+    while read -r p; do printf '%s\n' "${new[@]%%:*}" | grep -qxF "${p%%:*}" || die "$p needs a package that would be removed. Remove $p first or keep the trial packages"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
     "${APT[@]}" --allow-downgrades --allow-change-held-packages --purge install "${args[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "package rollback failed"; }
   fi
-  # 3. marks
-  comm -13 "$D/before/manual" <(apt-mark showmanual | sort) | xargs -r apt-mark auto >/dev/null
-  comm -23 "$D/before/manual" <(apt-mark showmanual | sort) | xargs -r apt-mark manual >/dev/null
+  # 3. marks of the replaced packages
+  sort -u "$D/replaced" 2>/dev/null | while read -r p; do
+    if grep -qxE "$p(:.*)?" "$D/before/manual"; then apt-mark manual "$p"; else apt-mark auto "$p"; fi; done >/dev/null
   # 4. our own two files, unless somebody edited them
   if [ -e "$CONF" ] || [ -e "$RULE" ]; then
     sha256sum -c --quiet "$D/ours" || die "$CONF or $RULE was edited: move them away yourself, then repeat"
     rm -f "$CONF" "$RULE"; udevadm control --reload 2>/dev/null || true
   fi
-  compare || die "packages are back, but the differences above remain"
-  echo rolled-back > "$S"; echo "PASS: packages, marks, groups and /etc are as recorded"
+  if compare; then echo rolled-back > "$S"; echo "PASS: packages, marks, groups and /etc are as recorded"
+  else echo rolled-back-differs > "$S"; echo "The trial's own changes are undone. The differences above came from elsewhere since 'save': check them, then 'finish --accept'"; return 1; fi
   ls -d /lib/modules/*-dpdiag-camera* 2>/dev/null | sed 's/^/still there (camset unpush removes it): /' || true
 }
-finish() { saved; [ "$(cat "$S")" = rolled-back ] || die "roll back first"; rm -rf "$D"; echo "record deleted"; }
+finish() { saved; case "$(cat "$S") ${1:-}" in "rolled-back "*|"rolled-back-differs --accept") ;; rolled-back-differs*) die "differences remain, see 'status'. To accept them: finish --accept";; *) die "roll back first";; esac; rm -rf "$D"; echo "record deleted"; }
 
-case ${1:-} in save|tools|status|rollback|finish) "$1";; libcamera) libcamera "${2:-}";;
-  *) sed -n '3,20p' "$0"; exit 2;; esac
+case ${1:-} in save|tools|status|rollback) "$1";; finish) finish "${2:-}";; libcamera) libcamera "${2:-}";;
+  *) sed -n '3,22p' "$0"; exit 2;; esac
