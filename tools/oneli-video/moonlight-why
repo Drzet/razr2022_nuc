@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Read-only: which decoders the installed Moonlight contains, and its startup
+test in order. Reads the program file and the newest moonlight-*.log."""
+import pathlib, re, subprocess, sys
+def run(*c): return subprocess.run(c, capture_output=True, text=True).stdout
+binary = next((l for l in run("dpkg", "-L", "moonlight-qt").splitlines() if l.startswith("/usr/bin/moonlight")), None)
+if not binary: sys.exit("STOP: moonlight-qt is not installed")
+data = pathlib.Path(binary).read_bytes()
+libs = run("ldd", binary)
+va = b"Using VAAPI accelerated renderer" in data
+print("VA-API in this build:", "yes" if va else "NO")
+print("own FFmpeg inside:", "no, uses the system's" if "libavcodec" in libs else "yes")
+print("V4L2 decoders inside:", ", ".join(n for n in ("h264_v4l2m2m", "hevc_v4l2m2m") if n.encode() in data) or "none in the program file")
+logs = sorted((pathlib.Path.home() / "video-test").glob("moonlight-*.log"), key=lambda p: p.stat().st_mtime)
+if not logs: sys.exit("STOP: no moonlight log")
+want = re.compile(r"V-sync|renderer|Test decode|decoder|VAAPI|v4l2|iris|Vulkan|EGL|hwaccel|Unable|dma|drm", re.I)
+last, n, out = None, 0, []
+for l in logs[-1].read_text(errors="replace").splitlines():
+    if not want.search(l): continue
+    l = re.sub(r"0x[0-9a-f]+", "", re.sub(r"^\d\d:\d\d:\d\d( - )?", "", l)).strip()[:130]
+    if l == last: n += 1; continue
+    if n: out.append(f"    (repeated {n} more)")
+    out.append("  " + l); last, n = l, 0
+if n: out.append(f"    (repeated {n} more)")
+print(f"startup test in order, {logs[-1].name}, {len(out)} lines:")
+print("\n".join(out if len(out) <= 90 else out[:60] + ["  ..."] + out[-30:]))
