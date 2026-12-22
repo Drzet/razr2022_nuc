@@ -138,6 +138,12 @@ static void rc_local(void)
 
 static void on_signal(int sig)
 {
+	/*
+	 * Forked children keep this handler until exec. The serial shell child can
+	 * still be waiting for ttyGS0 at the handoff; its SIGTERM must end the
+	 * child, not restart the phone.
+	 */
+	if (getpid() != 1) _exit(128 + sig);
 	klog("oneli-shell: signal %d, %s\n", sig, sig == SIGUSR2 ? "poweroff" : "reboot");
 	sync(); sleep(1);
 	reboot(sig == SIGUSR2 ? RB_POWER_OFF : RB_AUTOBOOT);
