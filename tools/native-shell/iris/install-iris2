@@ -1,0 +1,61 @@
+#!/bin/bash
+# cat5, phone on cat5 USB and running Debian. Installs the checked iris2 build:
+# modules first (beside the working iris1 set, which stays), then boot_a when
+# you have put the phone in fastboot, then checks the new start.
+# install-iris2           install and check
+# install-iris2 --check   only check the running phone
+# install-iris2 --back    flash the working image oneli-shell-afd7e99b.img again
+set -euo pipefail
+T=$(cd "$(dirname "$0")/.." && pwd); W=~/oneli/shell; R1=7.3.0-rc6-dpdiag-iris1-g6ae444199945-dirty; R2=${R1/iris1/iris2}
+B=~/oneli/private/iris/rollback-afd7e99b; TAR=$W/modules-$R2.tar; KO=kernel/drivers/media/platform/qcom/iris/qcom-iris.ko
+halt() { echo "STOP: $1"; exit 1; }
+addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq "${1:-20}"); do S true 2>/dev/null && return 0; sleep 3; done; return 1; }
+FB="fastboot"
+flash() { # image
+  echo; echo "Put the phone in fastboot now, cable stays on cat5. Waiting up to 10 minutes."
+  local i found=
+  for i in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then found=1; break; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; found=1; break; fi
+    sleep 2
+  done
+  [ -n "$found" ] || halt "no phone in fastboot, nothing flashed"
+  $FB flash boot_a "$1" || halt "flash failed, stay in fastboot and paste this"
+  $FB reboot; echo "flashed $(basename "$1"), starting"
+}
+check() {
+  sleep 30; link 80 || halt "the phone did not come back on cat5 USB within 5 minutes"
+  S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'
+  local n; n=$(S uname -r); [ "$n" = "$1" ] || halt "the phone runs $n, not $1"
+  [ "$(S "head -c $(stat -c %s "$2") /dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64")" = "$(sha256sum "$2" | cut -c1-64)" ] || halt "boot_a is not $(basename "$2")"
+  n=$(S "find /lib/modules/$1 -name '*.ko*' | wc -l"); [ "$n" -ge 400 ] || halt "only $n modules, the boot subset"
+  echo "running $1, right image, $n modules"
+}
+if [ "${1:-}" = --back ]; then flash "$W/oneli-shell-afd7e99b.img"; check $R1 "$W/oneli-shell-afd7e99b.img"; echo "RESULT: back on the working build"; exit; fi
+N=$(cat "$W/iris2.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-iris2 --check first"
+if [ "${1:-}" != --check ]; then
+  addr || true; link || halt "phone not reachable on cat5 USB"
+  [ "$(S uname -r)" = $R1 ] || halt "the phone does not run the working iris1 build"
+  if [ ! -s "$B/qcom-iris.ko" ]; then S "cat /lib/modules/$R1/$KO" > "$B/qcom-iris.ko"; fi
+  [ "$(S "sha256sum /lib/modules/$R1/$KO | cut -c1-64")" = "$(sha256sum "$B/qcom-iris.ko" | cut -c1-64)" ] || halt "the saved replacement module is not the one on the phone"
+  echo "replacement module saved and equal to the phone's"
+  [ "$(S "df --output=avail -m / | tail -1")" -gt 500 ] || halt "less than 500 MB free on the phone"
+  H=$(sha256sum "$TAR" | cut -c1-64); ID=$(cat "$W/modules-$R2.id"); ok=
+  for i in 1 2 3; do link || true; S 'cat > /root/iris2.tar' < "$TAR" && [ "$(S 'sha256sum /root/iris2.tar | cut -c1-64')" = "$H" ] && { ok=1; break; }; echo "copy $i incomplete, again"; done
+  [ -n "$ok" ] || halt "modules not copied"
+  # Unpack beside, then move: tar must never replace Debian's /lib link.
+  S "set -e; X=/root/iris2.x; rm -rf \$X; mkdir \$X; tar -C \$X -xf /root/iris2.tar; D=/lib/modules/$R2; rm -rf \$D; cp -a \$X/lib/modules/$R2 /lib/modules/; echo $ID > \$D/.oneli-build; rm -rf \$X /root/iris2.tar; depmod -a $R2; sync"
+  [ "$(S "cat /lib/modules/$R2/.oneli-build; find /lib/modules/$R2 -name '*.ko*' | wc -l; ls -d /lib/modules/$R1 | wc -l" | tr '\n' ' ')" = "$ID 400 1 " ] || halt "module set incomplete on the phone"
+  echo "iris2 modules on the phone (400), iris1 set untouched"
+  flash "$N"
+fi
+check $R2 "$N"
+S 'zcat /proc/config.gz' | grep -E '^CONFIG_(DMABUF_DEBUG|DEBUG_KERNEL)=' | tr '\n' ' ' | grep -qx 'CONFIG_DEBUG_KERNEL=y ' || halt "wrong kernel settings on the phone"
+echo "settings on the phone: DEBUG_KERNEL=y, DMABUF_DEBUG off"
+S 'python3 - --live' < "$T/iris/check.py"
+[ "$(S 'v4l2-ctl -d /dev/video0 -L | grep -ci display_delay')" -ge 1 ] || halt "decode-order controls missing"
+echo "decode-order controls present"
+"$T/iris/run-direct" | grep -E "^(direct|software|RESULT|STOP)" || halt "direct decode test failed"
+echo "INSTALL: done. End any SSH session to the phone before you move it to the dock."

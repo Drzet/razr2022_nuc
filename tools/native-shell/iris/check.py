@@ -6,6 +6,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import subprocess
 import tarfile
 
 IRIS = "kernel/drivers/media/platform/qcom/iris/qcom-iris.ko"
@@ -59,17 +60,29 @@ def archive(path):
         require(name in hashes and name in deps, "missing module or dependency entry " + name)
         for dep in deps[name]:
             require(dep in hashes, "missing dependency " + dep)
-    # Match the existing Lynx build's stamp format. SHA-256 identifies the tar separately.
-    lines = "".join(f"{hashes[n]}  ./{n}\n" for n in sorted(hashes))
-    stamp = hashlib.md5(lines.encode()).hexdigest()
-    for sidecar in (path.with_suffix(".id"), path.parent / "oneli-modules.md5"):
-        require(sidecar.read_text().strip() == stamp, "build stamp mismatch " + str(sidecar))
+    # The stamp is an md5 over the md5 list of all modules, in the order `sort`
+    # gave on the build host. That order depends on the language setting there,
+    # so accept the same list in any installed language's order, nothing else.
+    side = [path.with_suffix(".id"), path.parent / "oneli-modules.md5"]
+    want = {f.read_text().strip() for f in side}
+    require(len(want) == 1, "the two stamp files differ")
+    stamp, order = want.pop(), None
+    names = "".join(f"./{n}\n" for n in hashes)
+    langs = ["C"] + subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+    for lang in langs:
+        out = subprocess.run(["sort"], input=names, capture_output=True, text=True,
+                             env={**os.environ, "LC_ALL": lang}).stdout.split()
+        lines = "".join(f"{hashes[n[2:]]}  {n}\n" for n in out)
+        if hashlib.md5(lines.encode()).hexdigest() == stamp:
+            order = lang
+            break
+    require(order, "build stamp does not match the archive in any sort order")
     with path.open("rb") as stream:
         hasher = hashlib.sha256()
         for block in iter(lambda: stream.read(1048576), b""):
             hasher.update(block)
         digest = hasher.hexdigest()
-    print(f"PASS {rel} {len(hashes)} modules, stamp {stamp}, tar SHA256 {digest}")
+    print(f"PASS {rel} {len(hashes)} modules, stamp {stamp} ({order} order), tar SHA256 {digest}")
 
 
 def checked_firmware(search, fwdir):

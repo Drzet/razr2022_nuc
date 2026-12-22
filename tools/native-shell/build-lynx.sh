@@ -87,7 +87,7 @@ rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRI
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 # Build id: over every module file, so a rebuilt module changes it even when
 # the module list (modules.dep) stays the same. push-modules writes this value.
-(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
+(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | LC_ALL=C sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
 cp oneli-modules.md5 modules-$REL.id; echo "modules build id $(cat oneli-modules.md5)"
 
 echo "== boot module set (UFS, DSPs, battery) with dependencies"

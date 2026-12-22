@@ -2,6 +2,7 @@
 # cat5. The one integrated Iris build approved 22 Dec 20:03: DMABUF_DEBUG=n and
 # decode-order patch 0005 built in. Saves the working image, its modules and
 # the replacement qcom-iris.ko first, then builds and checks. Touches no phone.
+# build-iris2 --check: only repeat the checks on the last build.
 set -euo pipefail
 T=$(cd "$(dirname "$0")/.." && pwd); W=~/oneli/shell; K=~/oneli/linux-ncm; R1=7.3.0-rc6-dpdiag-iris1-g6ae444199945-dirty; R2=${R1/iris1/iris2}
 B=~/oneli/private/iris/rollback-afd7e99b; OLD=$W/oneli-shell-afd7e99b.img
@@ -16,10 +17,13 @@ if [ ! -s "$B/qcom-iris.ko" ]; then
 fi
 case "$(sha256sum "$B/qcom-iris.ko" 2>/dev/null | cut -c1-8)" in 58d6d588) m="saved, the one running on the phone" ;; *) rm -f "$B/qcom-iris.ko"; m="not in the build tree, install-iris2 copies it from the phone" ;; esac
 echo "rollback saved: $B"; echo "  replacement module: $m"
+if [ "${1:-}" != --check ]; then
 echo "building, log $W/build-iris2.log"; s=$SECONDS
 ( source "$T/iris/options.sh"; "$T/build-combined.sh" ) > "$W/build-iris2.log" 2>&1 || { tail -15 "$W/build-iris2.log"; halt "build failed"; }
+echo "built in $(( (SECONDS - s) / 60 )) min"
+fi
 N=$(sed -n 's/^DONE: //p' "$W/build-iris2.log" | tail -1); [ -s "$N" ] || halt "no image"
-echo "built in $(( (SECONDS - s) / 60 )) min: $(basename "$N")"
+echo "image: $(basename "$N")"
 python3 "$T/iris/compare-config" "$OLD" "$N"
 grep -q "applying iris/0005" "$W/build-iris2.log" || halt "patch 0005 was not applied"
 nm $K/out/drivers/media/platform/qcom/iris/qcom-iris.ko | grep iris_set_decode_order > /dev/null || halt "patch 0005 is not in the module"
