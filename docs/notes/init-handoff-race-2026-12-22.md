@@ -31,6 +31,21 @@ reboot              5            0             0      0
 - `oneli-shell: signal 15, reboot` is printed at the handoff in **exactly the two starts that follow the lost ones**. It is absent from all five reboots and from today's clean cold start (owner: switched on, then plugged into cat5; FastRPC blocked).
 - FastRPC was blocked in the start after slots 2 and 3, so those two were probably lost with it blocked too.
 
+## Whole saved history
+153 starts are in the journal. 106 of them have a slot number on both sides, so a lost start before them can be counted.
+
+| Start follows | `signal 15` printed | not printed |
+|---|---|---|
+| one or more lost starts | 16 | 2 |
+| no lost start | 39 | 49 |
+
+- The link holds overall (one-sided Fisher p = 0.0004), but it is mixed with the build: nearly every start of the 69-module era printed the line. Within one module set it is weaker (400 modules p = 0.04, 421 p = 0.34, 69 p = 0.58).
+- After a power-off, 12 of 29 starts followed a lost one, and all 12 printed the line.
+- **Correction:** the line is not limited to cold starts. 10 of 23 reboots in this count printed it. Only last night's five reboots were free of it.
+- The line means the race was run and survived, so it must also appear without a loss. The two losses without it (-54, -27) are not explained by this alone.
+- 12 of the 23 lost starts happened with only 69 modules on the phone. CAMCC, VIDEOCC, FastRPC and the ADSP audio modules were not in that set, so they cannot explain those.
+- Starts that end at 10-17 s **with** a journal are the separate audio-era crashes. This fix does not address them.
+
 ## Mechanism (from init.c, same file in e929714)
 1. PID 1 installs `on_signal` for SIGTERM: print, `sync()`, `sleep(1)`, `reboot()`.
 2. The serial shell child is forked with that handler and keeps it until exec. Before exec it waits for `/dev/ttyGS0`.
@@ -53,7 +68,7 @@ The rate depends on machine load and is not an estimate for the phone.
 Only PID 1 may act on these signals: `if (getpid() != 1) _exit(128 + sig);`. Reboot and power-off through PID 1 are unchanged. It changes only the ramdisk's `init`; no kernel or module change is needed.
 
 ## Not known yet
-- Why the child is still waiting on cold starts and not on reboots. USB state at power-on is the obvious suspect.
+- Why the child is still waiting in some starts and not in others. USB state at power-on is the obvious suspect.
 - Whether the lost starts printed the line: the ramdisk logger is killed at the same moment.
 - A different reset between the handoff (~8.5 s) and the first journal write (~10 s) would leave the same gap.
 
@@ -62,5 +77,7 @@ Only PID 1 may act on these signals: `if (getpid() != 1) _exit(128 + sig);`. Reb
 - CAMCC and VIDEOCC: `sync_state() pending` names them only in the first start with the module subset (7996b7f7), not in any start with the full set. Both drivers therefore appear to bind normally.
 
 ## Proposal to Astra
-1. Check the pattern over the whole saved history: `boothist.py boots.txt journal.json.gz` (offline).
-2. If it holds, put this fix ahead of the clock, pause, PCIe and Bluetooth controls: one ramdisk-only image, then the agreed cold starts. No other change in that image.
+1. Put this fix ahead of the clock, pause, PCIe and Bluetooth controls.
+2. Build only `init` on cat5 and swap it into the installed image with `repack-file` (kernel, modules and module stamp stay identical). First record the hashes and confirm the recovery image.
+3. Remove `oneli-test-fastrpc.conf` first, so the run is a true baseline.
+4. Six true cold starts, unplugged at shutdown and power-on, one transport. At the historical 12 of 29, six clean starts in a row would happen by chance about 4 % of the time. One lost slot or one `signal 15` line fails the test.
