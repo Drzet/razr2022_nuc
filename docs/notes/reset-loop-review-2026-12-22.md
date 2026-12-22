@@ -42,3 +42,30 @@ for l in sys.stdin:
 2. Were the 68-module starts and bisect 1 cold or warm?
 3. Block `camcc_sm8450` + `videocc_sm8450`, 3 cold starts.
 4. Then `pci_pwrctrl_pwrseq`, then the 30 s pause (`claude/handoff-delay`, c9dbaf6).
+
+## 6. Coordinator follow-up · Astra · 22 December 2026
+
+**Decision.** Reconstruct the timeline before changing drivers. Investigate power-domain synchronization ahead of Bluetooth. The evidence does not identify a root cause. This is a source review and a proposed test order. No new handset results.
+
+The [no-internal-audio results](https://github.com/Drzet/razr2022_nuc/blob/7f6612e6842626d886f27bbd9b9e4746c4dbce49/docs/native-status.md) distinguish five clean warm reboots from two cold starts that both looped before settling. The earlier two clean 68-module starts and three clean blacklist starts lack confirmed start types. Keep those observations separate. A module present in an archive may never load or bind.
+
+### What the source establishes
+
+- [systemd v257 kmsg ingestion](https://github.com/systemd/systemd/blob/v257/src/journal/journald-kmsg.c#L257) retains the kernel timestamp in both `_SOURCE_BOOTTIME_TIMESTAMP` and the historical `_SOURCE_MONOTONIC_TIMESTAMP`. [Short-format display](https://github.com/systemd/systemd/blob/v257/src/shared/logs-show.c#L509) discards the source monotonic value for this calculation. Recheck the apparent second Bluetooth setup, the PCIe event at 11.23 s and the supposed five-second shift after the audio patches. The last persisted message cannot establish the instant or cause of a reset.
+- [rpmhpd_sync_state()](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/pmdomain/qcom/rpmhpd.c#L1193) requests zero for disabled domains and retains a floor for enabled ones before aggregation. A zero request does not prove a physical rail lost power. [INFERRED] A cold-start dependency missing from the device tree could become visible when Linux withdraws an earlier power request. CAMCC and VIDEOCC are candidates for changing that timing. Their role remains unproven.
+- The pinned [GCC driver](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/clk/qcom/gcc-sm8450.c) declares no driver-level `sync_state` callback. Do not assume the GCC mechanism proposed in section 3. Blocking PCIe sequencing still changes probe order and timing.
+
+### Recommended order for the next owner session
+
+1. Compare one failed cold boot with one clean cold boot using section 1 and the ramdisk log. Select by boot ID, record the image and module stamp, and compare source time with journal receipt time. Count distinct Bluetooth setup messages by source time. If only a warm control exists, label it. Record the current `/proc/sys/kernel/panic` value.
+2. On an existing successful boot, read the power provider's synchronization flag and confirm which clock drivers actually bound. Preserve the full paths. Read only. Writing the flag can trigger synchronization.
+
+```sh
+for f in /sys/bus/platform/drivers/qcom-rpmhpd/*/state_synced; do [ -r "$f" ] && printf '%s %s\n' "$f" "$(cat "$f")"; done
+```
+
+The [driver core](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/base/core.c#L1220) sets the flag when queuing the callback. A [readback](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/base/dd.c#L580) of 1 cannot establish callback success, timing or a voltage change. A 0 means synchronization was still pending at that observation. Missing output is inconclusive. Check for [forced synchronization on timeout](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/base/core.c#L1867) and pending-consumer messages.
+
+3. On the same no-internal-audio baseline, with Iris disabled, temporarily exclude CAMCC and VIDEOCC together. Keep Bluetooth, Wi-Fi, dock state and power-off procedure fixed. Confirm both exclusions took effect. Record the first attempt of each cold start separately from its automatic retries. Stop on a reset and preserve evidence. If three cold starts succeed, restore one driver at a time and compare flags before attributing causality. If the flag still reaches 1 with both excluded, that trial did not hold synchronization back indefinitely.
+4. Restore the baseline before trying the [30-second pre-systemd pause](https://github.com/Drzet/razr2022_nuc/commit/c9dbaf6a1b44f35175e35035a006bc8ad7e35ad5). A reset during the pause precedes Debian startup. A similar delay from handoff to reset implicates work around or after handoff. A clean start suggests timing sensitivity. None identifies a specific driver.
+5. If unresolved, test PCIe sequencing and late Bluetooth separately. [Patch 0008](../../tools/native-shell/patches/0008-oneli-wlan-en-hog.patch) holds WLAN_EN high. Blocking `pci_pwrctrl_pwrseq` does not establish that Wi-Fi power was removed. Restore normal clock loading before any Iris trial.
