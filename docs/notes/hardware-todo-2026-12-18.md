@@ -1,5 +1,7 @@
 # oneli native Linux: hardware ToDo (18 Dec 2026, ~22:15)
 
+> Historical inventory. See the [hardware register](../HARDWARE_STATUS.md) for later results and ownership.
+
 > **Dated snapshot**, copied from the Claude project on 22 December 2026, unchanged except for this note. Several rows are out of date: Linux is installed on `userdata`, and built-in Wi-Fi, USB 3, Bluetooth at login and the power key work. For the current state read [native-status](../native-status.md). The component identities and evidence columns are still useful.
 
 Built from `claude/native-status.md`, the repo hardware table (Oct), the stock ADB capture, and Motorola's public oneli device tree (`MotorolaMobilityLLC/kernel-devicetree` @ 90fa7be1, files `cape-oneli-*`). That tree lists only some parts. Rows marked **[no DT]** (cameras, audio, IMU, hinge) are not in it; they live in Motorola's vendor modules or are expected from the phone's specification. The stock capture in step 1 settles these. Nothing here was tested by me.

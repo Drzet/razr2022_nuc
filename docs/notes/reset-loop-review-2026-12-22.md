@@ -2,7 +2,7 @@
 
 Offline review of all project notes, the status history and the exact sources (kernel 6ae44419 + default patches, systemd v257). No new boots. Labels: [VERIFIED] = read in source or notes, [INFERRED] = hypothesis.
 
-**Current instructions.** Use section 6 for the owner test order and the [22 December queue](../NEXT_TASKS.md) for Claude’s offline preparation. Sections 1–5 preserve the original review.
+**Current instructions.** Use section 6 for the owner test order and the [completed preparation](../handoffs/oneli-cold-start-prep-2026-12-22.md) and [current queue](../NEXT_TASKS.md) for readiness. Sections 1–5 preserve the original review.
 
 ## 1. Early kernel times in the journal are not real times [VERIFIED in source]
 - Debian 13's systemd 257 ignores the kernel's own timestamp when it displays the journal (`source_monotonic = NULL;` in `logs-show.c`, still in v257.8 and v257.9). `journalctl -o short-monotonic` prints the moment journald stored the line. systemd 255 behaves differently.
@@ -78,4 +78,4 @@ The [driver core](https://github.com/Drzet/linux/blob/6ae444199945eae07c5e3dccec
 
 ### Separate audio decision
 
-Review the PDR service-up acknowledgement patch offline now. Defer its handset trial until the cold baseline is repeatably stable. The 00:30 audio trial still looped with 0031–0034. Those patches did not change PDR acknowledgement order. The e929714 baseline lacks APR, so the proposed q6apm deadlock cannot explain its cold loops. Compare a matched audio-enabled 0031–0034 control with only the acknowledgement change added. Keep recovery enabled. Disabling it can lose battery and charging telemetry and is outside this sequence. Restore normal clock loading before Iris or GPU work.
+Optional 0036 was reviewed and compiled with a substitute configuration. Reconsider it only if evidence implicates service-up acknowledgement. Defer its handset trial until the cold baseline is repeatably stable. The 00:30 audio trial still looped with 0031–0034. Those patches did not change PDR acknowledgement order. The e929714 baseline lacks APR, so the proposed q6apm deadlock cannot explain its cold loops. Compare a matched audio-enabled 0031–0034 control with only the acknowledgement change added. Keep recovery enabled. Disabling it can lose battery and charging telemetry and is outside this sequence. Restore normal clock loading before Iris or GPU work.

@@ -1,5 +1,7 @@
 # SM8475/SM8450 phone ports: early logging, power, bring-up order
 
+> Source review. Read the [later PDR and rail corrections](../handoffs/oneli-cold-start-prep-2026-12-22.md) and [current order](../NEXT_TASKS.md) before using sections 2, 3 or 8.
+
 Claude, 22 December 2026. Source review, no handset operation. Kernel base for comparison: [Drzet/linux 6ae44419](https://github.com/Drzet/linux/tree/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1), `claude/native-shell` 7f6612e, and the oneli DTB compiled with the default DT patches.
 
 Labels: **[VERIFIED]** read in source or in our compiled DTB. **[REPORTED]** the port's own record, not reproduced here. **[INFERRED]** my hypothesis.

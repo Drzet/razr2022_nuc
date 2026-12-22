@@ -1,5 +1,7 @@
 # Documentation index
 
+- [Hardware register](HARDWARE_STATUS.md) · [Repository reconciliation](RECONCILIATION.md) · [Pending assignments](ASSIGNMENTS.md)
+
 - [STATUS.md](STATUS.md): current state (what works, install, build/flash, recovery, storage policy)
 - [NEXT_TASKS.md](NEXT_TASKS.md) · [Profile B evidence and earlier reviews](WIFI_REVIEW_2026-12-20.md)
 - [NATIVE_SHELL.md](NATIVE_SHELL.md), [DP_ALT_MODE.md](DP_ALT_MODE.md), [BUILD_CI.md](BUILD_CI.md), [RECOVERY.md](RECOVERY.md), [PORTABILITY.md](PORTABILITY.md), [COORDINATOR_HANDOVER.md](COORDINATOR_HANDOVER.md), [WORKFLOW.md](WORKFLOW.md), [sm8475-prior-art.md](sm8475-prior-art.md)

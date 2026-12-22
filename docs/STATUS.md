@@ -1,6 +1,30 @@
-# Status · 20 December 2026
+# Oneli lab status · 22 December 2026
 
-**Lab result.** The installed 421-module build now has working internal Wi-Fi. The main alpha1 blocker is a hard reset when docking after USB network activity. End USB network sessions before unplugging. [Test plan](NEXT_TASKS.md) · [20 December engineering notes](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md)
+Debian 13 runs from userdata on slot A with an accelerated dock desktop. **Cold-start loops and the separate USB handover reset remain unresolved.** This is a development tree. No release or handset change is approved by this record.
+
+| Evidence | What it establishes |
+|---|---|
+| 19–20 Dec · 40d2d44, oneli-shell-923cfdfe.img | Historical lab desktop and Profile B observations. Preserve the private image and matching modules. |
+| 21 Dec · 053610c, image label 88e520c3 | Includes PR 21 and DWC3 patch 0030. Two clean subset starts have unknown cold/warm status. The larger module set looped. This comparison alone cannot identify a module. |
+| 22 Dec 00:30 · 0031–0034 | Audio enabled, still looped. The missing timeout line cannot prove a reply. Optional 0036 was absent. |
+| 22 Dec 01:20 · e929714 recipe | Internal audio and APR omitted. Five clean warm reboots, both cold starts looped before settling. FastRPC exclusion also saw a loop. ADSP battery services remain relevant. |
+| 3c65e0f · offline tools | Includes an optional pre-handoff pause and corrected controls. No evidence that this ramdisk is installed. |
+
+[Native record](native-status.md) · [Timestamp correction and test order](notes/reset-loop-review-2026-12-22.md) · [Hardware register](HARDWARE_STATUS.md) · [Queue](NEXT_TASKS.md)
+
+**Next observation.** The owner collects [section 1](handoffs/oneli-cold-start-prep-2026-12-22.md#1-evidence) on the running system. Verify installed image, module stamp, final config if retained, baseline rules, clock bindings, RPMh flag, boot mode, slot margin and recovery. Label unavailable evidence explicitly. Step 3 awaits review. No reboot needed for collection.
+
+## Graphics and video · 21 December
+
+The owner reported renderD128 and Turnip Adreno 725, device 0x7030002, Mesa 26.1.6-1~bpo13+1, Vulkan device API 1.4.354, instance 1.4.309. llvmpipe was also enumerated. Verify an actual draw with the selected hardware device. Freedreno OpenGL rendering has separate evidence.
+
+The installed Iris aliases lacked SM8450/8475, the live name search found only video-thermal and no video device was present. [Firmware files](../firmware/README.md) were listed. [Optional Iris](handoffs/oneli-iris.md) and [ARM64 playback tools](handoffs/oneli-video-userspace.md) are delivered offline. Test binding, direct H.264 frames and reopen before VA-API or browser claims. Keep normal video clocks for that trial.
+
+## Historical installation record · 20 December
+
+The following snapshot documents prior results and owner procedures. The 421-module count and patch list apply to that period. Do not use old flash or wipe instructions for routine recovery. The current trial uses the [owner run sheet](handoffs/oneli-cold-start-prep-2026-12-22.md#owner-run-sheet).
+
+**20 December result.** The then-installed 421-module build now has working internal Wi-Fi. The main alpha1 blocker is a hard reset when docking after USB network activity. End USB network sessions before unplugging. [Test plan](NEXT_TASKS.md) · [20 December engineering notes](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md)
 
 Native Linux on the Motorola Razr 2022 (`oneli`, SM8475). Previous status pages are kept in [history](history/) (`STATUS-2026-12-18.md`, `STATUS-through-round50-2026-12-13.md`).
 
@@ -28,7 +52,7 @@ Debian 13 + KDE Plasma (SDDM, Wayland) runs on the external monitor through a US
 - [Corrected CPU display components](https://github.com/Drzet/razr2022_nuc/commit/28b7df35e327068a7943ad0c39ed3afbb25e56cc) and [GPU variant](https://github.com/Drzet/razr2022_nuc/commit/cb2282669fbba2b502309065d95e6d6937fa9581) are separate build evidence. The installed image uses the combined patch series below.
 - [Profile B](WIFI_REVIEW_2026-12-20.md) is a local Debian setup. The service loads the blacklisted driver explicitly after firmware selection. The [installer candidate](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/tools/native-shell/deb-wifi-b) differs from the tested unit and drop-ins. Keep the working setup until the candidate is qualified.
 
-## What is installed on the phone
+## Installation recorded on 20 December
 
 Android is removed. The partition table is stock. Boot partition `boot_a` and `userdata` carry the install.
 
@@ -55,7 +79,7 @@ Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + p
 
 **Boot flow:** the ramdisk init brings up hardware strictly in order (UFS, firmware, DSPs, battery, charging-mode check, Bluetooth, DP/USB-C, GPU, dock NICs), then hands PID 1 to Debian's systemd on `userdata` (ext4 label `oneli-linux`, 220 GiB). Opt-out: kernel cmdline `oneli.shell` or `/etc/oneli/no-systemd`.
 
-## Build and flash
+## Historical build and flash
 
 On the PC: `bash tools/native-shell/build-combined.sh` (needs the producer artifact in `ART` and firmware staged on the host), then `fastboot flash boot_a <image> && fastboot --set-active=a`, then `bash tools/native-shell/push-modules` to install the full module set. `RELEASE=1` builds drop the lab root shell on USB serial and the ramdisk SSH.
 
@@ -63,7 +87,9 @@ Experiments: `EXTRA_PATCHES=...`. Wi-Fi debug: `EXTRA_CONFIG="CONFIG_ATH11K_DEBU
 
 See [tools/native-shell/README.md](../tools/native-shell/README.md) and [NATIVE_SHELL.md](NATIVE_SHELL.md).
 
-## Recovery
+## Historical recovery procedures · owner only
+
+A stock wipe destroys user data. These procedures are preserved for context and are outside the current queue.
 
 - Hold Volume Down at power-on for fastboot, then `fastboot boot` an older image for the RAM shell.
 - Boot loops use up the slot's retry counter; at zero the bootloader falls to the empty slot b. Flash again and `fastboot --set-active=a`.
@@ -81,7 +107,7 @@ These are backed up privately, off-repo. The stock firmware package for the inst
 
 **Do not change the sde (UFS LUN 4) GPT:** three different layouts were rejected by the bootloader (cause unknown, see [notes/claude-2026-12-18-n.md](notes/claude-2026-12-18-n.md)).
 
-[Historical working notes](native-status.md) · [Current engineering record](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md).
+[Historical working notes](native-status.md) · [20 December engineering record](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md).
 
 ## Open items
 
