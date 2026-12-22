@@ -205,7 +205,10 @@ static int run(void *d)
 	msleep(1500);
 	CHECK(nfound >= 1, "%d sensors bound", nfound);
 	CHECK(e.dead == 0, "no access to an unpowered sensor during probe");
-	CHECK(e.ldo[14] == 0, "all LDOs off after probe (%02x)", e.ldo[14]);
+	/* Sensor and lens suspend one second after their last use */
+	for (i = 0; e.ldo[14] && i < 50; i++)
+		msleep(100);
+	CHECK(e.ldo[14] == 0, "all LDOs off %d ms after probe (%02x)", 1500 + i * 100, e.ldo[14]);
 	CHECK(e.ldo[3] == 40 && e.ldo[5] == 128 && e.ldo[6] == 128 && e.ldo[9] == 48,
 	      "LDO codes %u %u %u %u = 1.1, 2.8, 2.8, 1.8 V", e.ldo[3], e.ldo[5], e.ldo[6], e.ldo[9]);
 	for (i = 0; i < nfound; i++) {
@@ -253,7 +256,8 @@ static int bound(struct v4l2_async_notifier *n, struct v4l2_subdev *sd, struct v
 static int complete_(struct v4l2_async_notifier *n)
 {
 	pr_info("T: notifier complete\n");
-	v4l2_device_register_subdev_nodes(&vdev);
+	if (v4l2_device_register_subdev_nodes(&vdev))
+		pr_info("T: FAIL subdev nodes\n");
 	kthread_run(run, NULL, "emul-test");
 	return 0;
 }

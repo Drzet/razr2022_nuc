@@ -148,7 +148,7 @@ def facts(m):
                     fps, clock = f, res[j - 3]
                     break
             extra = f", {fps:.2f} fps, output pixel clock {clock / 1e6:g} Mpix/s" if fps else ""
-            print(f"  mode {k} link: {res[i]} {unit}, {phy}, settle {res[i + 3]} ns{extra}")
+            print(f"  mode {k} link: {res[i]} {unit}, {phy}, stock settle value {res[i + 3]}{extra}")
             k += 1
     if not k:
         print("  link             NOT DECODED, raw:", " ".join(f"{x:x}" for x in res[:40]))
