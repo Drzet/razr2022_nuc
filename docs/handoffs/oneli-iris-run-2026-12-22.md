@@ -59,3 +59,6 @@ Both browsers opened Iris and got all 300 pictures through VA-API. Drops are as 
 | Vivaldi | hardware | 300 | 3 | 9.4 | 8.7 |
 
 Vivaldi plays smoothly on the chip at about half the CPU time; the colour difference is open. Firefox fails: heavy drops (also in software) and stills that do not match. Next: `compare-stills.py`.
+
+**Stills, 22 Dec 18:07.** Firefox hardware: all six are one flat colour, RGB 0/77/0, which is what an all-zero NV12 buffer looks like. So decoding works and Firefox shows an empty buffer. Vivaldi hardware: real picture; red and blue match software, green is about 1.24 x software - 30 (open, small).
+Reading [SOURCE, Firefox esr140]: unless its zero-copy flag is on, Firefox copies every VA-API frame into its own buffer with the GPU (`CopyYUVDataImpl`). A copy that writes nothing would give this picture [INFERRED]. `firefox-variants` tries no copy, GPU drawing, and both.

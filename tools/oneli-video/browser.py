@@ -18,7 +18,8 @@ PAGE = """<!doctype html><meta charset=utf-8><title>Oneli decoder test</title>
 <video id=vid muted playsinline src="/clip" width=1280></video><canvas id=cv width=64 height=36 hidden></canvas>
 <script>
 const v=document.querySelector('#vid'), ctx=document.querySelector('#cv').getContext('2d',{willReadFrequently:true});
-let samples={}, stats={}, error=null, finished=false, stage='load';
+const gl=document.createElement('canvas').getContext('webgl'), gx=gl&&gl.getExtension('WEBGL_debug_renderer_info');
+let samples={}, stats={renderer:gl?gl.getParameter(gx?gx.UNMASKED_RENDERER_WEBGL:gl.RENDERER):'no WebGL'}, error=null, finished=false, stage='load';
 const timer=(p,ms,what)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(what+' timed out'),ms))]);
 const once=n=>new Promise((r,x)=>{v.addEventListener(n,r,{once:true});v.addEventListener('error',()=>x(v.error?.message),{once:true})});
 async function done(reason){
@@ -50,7 +51,7 @@ def busy():
     f = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:9]]
     return (sum(f) - f[3] - f[4]) / os.sysconf("SC_CLK_TCK")
 
-def check(clip, out, executable, family, hardware):
+def check(clip, out, executable, family, hardware, prefs=()):
     event = threading.Event()
     result = {}
     marks = {}
@@ -111,12 +112,13 @@ def check(clip, out, executable, family, hardware):
         url=f"http://127.0.0.1:{server.server_port}/"
         env=dict(os.environ,LIBVA_DRIVER_NAME="msm",V4L2VA_LOG="1")
         if family=="firefox":
-            env.update(MOZ_LOG="PlatformDecoderModule:5",MOZ_ENABLE_WAYLAND="1")
+            env.update(MOZ_LOG="PlatformDecoderModule:5"+(",FFmpegVideo:5,Dmabuf:4" if prefs or "ONELI_MOZ_VERBOSE" in os.environ else ""),MOZ_ENABLE_WAYLAND="1")
             Path(profile,"user.js").write_text(
                 'user_pref("media.hardware-video-decoding.force-enabled", '+str(hardware).lower()+');\n'
                 'user_pref("media.hardware-video-decoding.enabled", '+str(hardware).lower()+');\n'
                 'user_pref("media.ffmpeg.vaapi.enabled", '+str(hardware).lower()+');\n'
-                'user_pref("browser.shell.checkDefaultBrowser", false);\n')
+                'user_pref("browser.shell.checkDefaultBrowser", false);\n'+
+                "".join('user_pref("%s", %s);\n' % tuple(x.split("=", 1)) for x in prefs))
             cmd=[executable,"--no-remote","--profile",profile,url]
         else:
             cmd=[executable,"--user-data-dir="+profile,"--no-first-run","--ozone-platform=wayland",
@@ -154,6 +156,7 @@ def main():
     a.add_argument("clip",type=Path);a.add_argument("out",type=Path)
     a.add_argument("--browser",choices=["firefox","vivaldi"],required=True)
     a.add_argument("--executable")
+    a.add_argument("--pref",action="append",default=[],help="extra Firefox pref, name=value, both runs")
     args=a.parse_args()
     clip=args.clip.resolve(strict=True)
     if clip.suffix not in (".mp4",".webm"):raise SystemExit("Use short MP4 or WebM")
@@ -170,7 +173,7 @@ def main():
             blocker = "Battery unavailable or >=40 C before " + mode
             break
         dest=out/mode;dest.mkdir()
-        runs[mode]=check(clip,dest,executable,args.browser,mode=="hardware")
+        runs[mode]=check(clip,dest,executable,args.browser,mode=="hardware",args.pref)
         run = runs[mode]
         if run.get("reason") != "ended" or not run.get("samples"):
             blocker = mode + " playback incomplete or no rendered samples"

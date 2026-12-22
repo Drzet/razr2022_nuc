@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""Try Firefox with the settings that decide how decoded frames reach the screen.
+Throwaway profiles only. Run in a terminal on the phone's desktop."""
+import json, pathlib, re, subprocess, time
+Z, W = "media.ffmpeg.vaapi.force-surface-zero-copy=1", "gfx.webrender.all=true"
+sh = lambda c: subprocess.run(c, shell=True, capture_output=True, text=True).stdout.strip()
+print(sh("firefox-esr --version 2>/dev/null || firefox --version"), "| Mesa", sh("dpkg-query -W -f '${Version}' libgl1-mesa-dri"))
+for name, prefs in (("default", ["app.update.enabled=false"]), ("no copy", [Z]), ("GPU drawing", [W]), ("no copy + GPU drawing", [Z, W])):
+    d = pathlib.Path("ffv-%s-%d" % (name.replace(" ", ""), time.time()))
+    subprocess.run(["python3", "browser.py", "clip.mp4", str(d), "--browser", "firefox"] + [x for p in prefs for x in ("--pref", p)], capture_output=True)
+    print("==", name); r = {}
+    for m in ("software", "hardware"):
+        f = d / m / "result.json"
+        if not f.exists(): continue
+        r[m] = q = json.loads(f.read_text())
+        print(f"{m}: {q.get('reason')}, dropped {q.get('dropped')} of {q.get('total')}, CPU {q.get('cpu_busy_seconds')} s, chip pictures {q['bridge_pictures']}, {q.get('renderer')}" + (f", error {q['error']}" if q.get("error") else ""))
+    a, b = (r.get(m, {}).get("samples") or {} for m in ("software", "hardware")); k = a.keys() & b.keys()
+    if k:
+        n = len(k); e = sum(sum(abs(x - y) for x, y in zip(a[t], b[t])) / len(a[t]) for t in k) / n
+        flat = sum(max(max(b[t][c::3]) - min(b[t][c::3]) for c in range(3)) < 4 for t in k)
+        print(f"picture: {'BLANK in %d of %d stills' % (flat, n) if flat else 'real'}, difference {e:.1f}")
+    seen = set()
+    for l in (d / "hardware/browser.log").read_text(errors="replace").splitlines() if (d / "hardware/browser.log").exists() else []:
+        if "Oneli:" in l or not re.search(r"VideoFramePool|texture copy|fail|broken|error|copy [01]|zero", l, re.I): continue
+        m = re.sub(r"\[[^\]]*\]:? ?|0x[0-9a-f]+|[\d.]+", "", l)[:50]
+        if m not in seen and len(seen) < 6: seen.add(m); print("  log:", re.sub(r"^\[[^\]]*\]: ", "", l)[:170])
