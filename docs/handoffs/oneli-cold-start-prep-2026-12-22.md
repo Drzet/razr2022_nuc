@@ -22,6 +22,22 @@ Labels: **[SOURCE]** read in pinned source or our compiled DTB. **[CHECKED]** ru
 
 ## 1. Evidence
 
+**Collection is read-only on the handset.** Use dock Ethernet for SSH throughout. The examples assume the dock address 192.168.3.111 on the lab network. Confirm the route before collection. No active cat5 USB gadget session or PC USB → dock transition during a counted run. If currently using USB networking, end the session and establish a separate stable dock baseline before counting anything. Record every cable change and its timing. A reset at a cable transition is a separate event.
+
+**Step 0.** Record existing rules and logging flags before interpreting status. The diagnostic script lists oneli rules and switches. Check the journald drop-in separately.
+
+```sh
+ssh root@192.168.3.111 'ls -1 /etc/modprobe.d/ && ls -l /etc/oneli/ramdisk-log /etc/systemd/journald.conf.d/oneli-sync.conf && grep -E "^[[:space:]]*SyncIntervalSec=" /etc/systemd/journald.conf.d/oneli-sync.conf'
+```
+
+If oneli-test-fastrpc.conf remains in /etc/modprobe.d, preserve its contents privately and flag the baseline as modified. Finish collecting the original state. Before a control, the owner moves only that confirmed test rule out of modprobe.d, retains it for rollback and rechecks the baseline on a separate normal start. Do not count it as a trial. A parked /root/oneli-no-adsp-audio.conf is outside modprobe.d. Do not reactivate it.
+
+**On cat5**, record SHA-256 of each retained image, module tar and producer input privately. The following reads local files only. Check for missing matches and identify the matching pair using the original build record and module stamp. A shared release string cannot prove a match.
+
+```sh
+find "$HOME/oneli/shell" "$HOME/oneli/dp-art2" -type f \( -name 'oneli-shell-*.img' -o -name 'modules-*.tar' -o -name kernel.config -o -name Module.symvers \) -exec sha256sum -- {} +
+```
+
 Run these on the build host, in the repository. They only read from the phone. `~/oneli/private` stays off GitHub.
 
 Journal, all boots:
@@ -97,8 +113,8 @@ What the reader does:
 **Limits [SOURCE]:**
 
 - `init` kills the ramdisk logger at handoff, so that log always ends there, even on a good start.
-- [HARDWARE] The journal is only in RAM until about 9 s after that. Afterwards journald writes normal messages to disk lazily.
-- So neither log can show the last moment of a reset after the handoff.
+- [HARDWARE] The journal is only in RAM until about 9 s after that. The 22 Dec notebook records SyncIntervalSec=1s in /etc/systemd/journald.conf.d/oneli-sync.conf. Expect that setting and the ramdisk-log flag. Record both with the status output and report missing or overridden settings. The interval cannot recover the RAM-only window or guarantee the final second.
+- A missing final message after handoff cannot rule out a fault.
 - Clock drivers log nothing when they bind. Use `status`.
 
 ## 2. Cold controls
@@ -110,7 +126,7 @@ What the reader does:
 | Recipe | `e929714d1b85c7bdcfac8fc00ef1806bfb275175`, `build-combined.sh` defaults |
 | Kernel | Drzet/linux `6ae444199945eae07c5e3dccec9b9e6ed33e8dd1` plus 18 default patches. All apply in order [CHECKED] |
 | Config | arm64 defconfig, desktop fragment, producer artifact 17211909316, trim list without ADSP audio |
-| Modules | [Recorded list](../oneli-module-selection.md), 397 kept at that time, minus the audio stack |
+| Modules | [Recorded list](../oneli-module-selection.md), historical selection. Claude reports 400 for image #3. Verify the actual archive |
 | Image hash, module stamp, final config | **Unknown here.** The commands above supply them. The producer artifact is not reachable from this session |
 
 Iris: `qcom-iris` is in the module set, but the default DTB has no video node, so it cannot bind [SOURCE].
@@ -157,12 +173,14 @@ What to keep in mind when reading results [SOURCE]:
 
 **Before starting**
 
+Step 3 requires Astra’s review of section 1 and owner confirmation on cat5 of a known-good recovery image with its matching module tar, both hashed and accessible. Image #3 alone does not establish this. Lynx reportedly holds the only older image set, partition backups and stock package. Defer destructive recovery until those backups are accessible and verified.
+
 1. Collect all of section 1. Note the installed image.
 2. `status` must end with `RESULT: BASELINE`. The only oneli rules should be `oneli-wifi-b.conf` and `oneli-bt-late.conf`. Tell Astra if others are listed.
-3. Slot line must show `successful 1`, `unbootable 0`. If not, start normally once and check again. Do not continue at retry 2 or lower.
+3. Slot line must show `successful 1`, `unbootable 0`. Otherwise stop and review recovery before another start. Do not continue at retry 2 or lower.
 4. `/etc/oneli/ramdisk-log` must exist. `status` lists it under switches.
 5. Have the recovery image ready: [RECOVERY.md](../RECOVERY.md) and "Rescue without Debian" in [native-status](../native-status.md).
-6. Have a USB keyboard for the dock. The Bluetooth keyboard is unavailable during `bt-late`. SSH over dock Ethernet works in every control.
+6. Have a USB keyboard for the dock. The Bluetooth keyboard is unavailable during `bt-late`. Use dock Ethernet only for collection. If missing, mark the evidence gap instead of connecting PC USB.
 
 **Fixed conditions for every start**
 
@@ -171,18 +189,18 @@ What to keep in mind when reading results [SOURCE]:
 - Wait 60 s after the screen goes dark. Start a stopwatch and press the power key at zero.
 - Stay unplugged until 3 minutes after the last start, then dock. If your failing starts were docked, tell Astra before changing this.
 
-**One control**
+**One control · only after release by Astra**
 
 1. Note the start counter: `ssh root@192.168.3.111 cat /var/log/oneli-ramdisk/last`
 2. Set it: `ssh root@192.168.3.111 sh -s clocks-off < tools/native-shell/diag/cold-control`
 3. Shut down and cold start as above. Fill in one row.
-4. Read the counter again. The difference, modulo 6, is the number of starts. More than 1 means it looped.
+4. Read the counter again. The difference gives logged starts modulo 6. Check boot IDs and observed retries for wrap or missed starts.
 5. Run `status` within a few minutes, while the kernel log still holds the start. For `bt-late` wait 2 minutes. It must end with `RESULT: APPLIED`, otherwise the start does not count.
 6. Collect the journal and ramdisk logs before the next start. Only six ramdisk logs are kept.
-7. Repeat up to three clean starts.
+7. Stop on the first reset. Otherwise screen up to three clean starts.
 8. Restore: `ssh root@192.168.3.111 sh -s restore < tools/native-shell/diag/cold-control`, then one normal start and `status`. It must say `restored`, and after the start `RESULT: BASELINE`. On `RESTORE FAILED` stop and tell Astra.
 
-| # | Control | Date, time | First attempt: clean or reset | Reset at, s after key | Automatic retries | Unplugged | Battery % | Boot ID | RESULT | Slot retry |
+| # | Control | Date, time | First attempt: clean or reset | Reset at, s after key | Automatic retries | Cable state and timed changes | Battery % | Boot ID | RESULT | Slot retry |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 1 | baseline | | | | | | | | | |
 

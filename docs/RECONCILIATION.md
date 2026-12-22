@@ -63,3 +63,15 @@ Open issue numbers refer to this repository. The historical requests remain evid
 | #13 QEMU contract | Historical producer task. R locates the exact archive and QEMU result before marking fulfilled or superseded. |
 | #14 antenna supply | Working Profile B does not establish the requested supply model. P reviews the discrepancy. |
 | #15 old tester run | Superseded as an assignment. Keep any evidence and do not rerun on the installed system. |
+
+## Retention checklist
+
+Claude reviewed 3b351ed1 on 22 December. The six documentation corrections concern audio isolation, direct DP recovery, transport, log cadence, residual FastRPC rules and cat5 provenance. This follow-up changes documentation only. The default list contains **18 including 0030**. The handoff delay adds optional startup code relative to e929714, inactive without the switch. Optional 0035 and 0036 are outside the defaults.
+
+**Before deleting even a class A branch**, recheck these dependencies in order. Only the owner deletes.
+
+1. Merge preserving ancestry. Refresh the inventory. Keep the new [claude/init-handoff-race](https://github.com/Drzet/razr2022_nuc/blob/c70ff5b5aadd82f65fc21bf399e01335db5f76f1/docs/notes/init-handoff-race-2026-12-22.md) branch at c70ff5b or its successor for separate assessment. The 20-tip table predates it. Preserve active camera and fingerprint work and every class D branch.
+2. Verify durable archive coverage of the linked fingerprint pin and all four D histories, including the three cited toolkit commits. Claude reports seven exposed links across these five histories. Check reachability individually, since a tag on a descendant can cover multiple commits. Also protect f41dea7d71c1b78aed882f063584025e94bc3b7b and 749d4adb668eebbef467bf473b148c7db19f88fd linked by portability or recovery records. Preserve older historical links. Verify tags before retiring any merged tip.
+3. Retarget and check branch-specific triggers in oneli-cat5.yml, oneli-iris.yml and oneli-video-userspace.yml in a separate PR. Until then keep astra/oneli-cat5-build, sol/oneli-iris and sol/oneli-video-userspace. Userspace also supports manual dispatch.
+4. R must preserve producer artifact 17211909316 privately with SHA-256 and extraction provenance. Claude reports expiry on 18 March 2027, to be checked against live metadata. The native build needs kernel.config and Iris CI also extracts Module.symvers. Review the config for redistribution, publish the clean config with provenance and verify the fallback before depending on it.
+5. Recheck main ancestry, tags, CI, live PRs, local-only changes and branch ownership. Retain uncertain cases. R also owns the pre-alpha privacy and generated-file review in [assignments](ASSIGNMENTS.md).

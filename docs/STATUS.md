@@ -7,12 +7,16 @@ Debian 13 runs from userdata on slot A with an accelerated dock desktop. **Cold-
 | 19–20 Dec · 40d2d44, oneli-shell-923cfdfe.img | Historical lab desktop and Profile B observations. Preserve the private image and matching modules. |
 | 21 Dec · 053610c, image label 88e520c3 | Includes PR 21 and DWC3 patch 0030. Two clean subset starts have unknown cold/warm status. The larger module set looped. This comparison alone cannot identify a module. |
 | 22 Dec 00:30 · 0031–0034 | Audio enabled, still looped. The missing timeout line cannot prove a reply. Optional 0036 was absent. |
-| 22 Dec 01:20 · e929714 recipe | Internal audio and APR omitted. Five clean warm reboots, both cold starts looped before settling. FastRPC exclusion also saw a loop. ADSP battery services remain relevant. |
+| 22 Dec 00:52 image #3 · e929714, results at 01:20 | Internal audio and APR omitted. Five clean warm reboots, both cold starts looped before settling. FastRPC exclusion also saw a loop. ADSP battery services remain relevant. |
 | 3c65e0f · offline tools | Includes an optional pre-handoff pause and corrected controls. No evidence that this ramdisk is installed. |
+
+**Image #3 provenance.** Claude’s 22 December review reports a native cat5 GCC 14 build, 400 modules and GPU/BT inputs from linux-firmware main in place of Lynx staging (BT BTFW.HSP.2.1.0-00680). The earlier 397 and 421 counts describe other records. The upstream branch name is not a firmware pin. Confirm the actual boot image, module tar, dp-art2 input hashes and firmware revision against retained files. No full digests were supplied in the review.
 
 [Native record](native-status.md) · [Timestamp correction and test order](notes/reset-loop-review-2026-12-22.md) · [Hardware register](HARDWARE_STATUS.md) · [Queue](NEXT_TASKS.md)
 
-**Next observation.** The owner collects [section 1](handoffs/oneli-cold-start-prep-2026-12-22.md#1-evidence) on the running system. Verify installed image, module stamp, final config if retained, baseline rules, clock bindings, RPMh flag, boot mode, slot margin and recovery. Label unavailable evidence explicitly. Step 3 awaits review. No reboot needed for collection.
+**Later evidence.** The [handoff investigation](https://github.com/Drzet/razr2022_nuc/blob/c70ff5b5aadd82f65fc21bf399e01335db5f76f1/docs/notes/init-handoff-race-2026-12-22.md) reports a partial collection and a separate unbuilt fix. Neither image identity nor the reset mechanism is established. See the queue before testing.
+
+**Next observation.** The owner completes [section 1](handoffs/oneli-cold-start-prep-2026-12-22.md#1-evidence) on the running system. Verify installed image, module stamp, final config if retained, baseline rules, clock bindings, RPMh flag, boot mode, slot margin and recovery. Label unavailable evidence explicitly. Step 3 awaits review. No reboot needed for collection.
 
 ## Graphics and video · 21 December
 
