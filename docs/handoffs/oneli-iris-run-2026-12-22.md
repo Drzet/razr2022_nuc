@@ -139,3 +139,12 @@ A capture of Sunshine's stream made on x86 shows no unusual header. Next: `strea
 The VA-API driver wrote `00 00 01` everywhere. The standards require one more zero byte before parameter sets and before the first slice of a picture. My test clip decoded even without it, so not every stream shows the fault; why is not traced.
 Fix: `0008-four-byte-start-codes.patch`, H.264 and HEVC, package 0.1.0+oneli6. The live test is still to be run.
 Also seen: repeated kernel warnings from the packaged Moonlight's V4L2 run (19:01). `kernel-warnings` lists them; they may bear on the empty decoder-owned buffers.
+
+## Moonlight result, 22 Dec 19:46: PASS on the chip, 0.1.0+oneli6
+
+- Live 1080p H.264 stream: 739 frames, 0 without a picture, **0 of 739 differ from a software decode**; the same for a direct and a VA-API replay. 33.1 FPS arrived, 33.1 shown. The owner saw a perfect picture.
+- FFmpeg VA-API: 300 of 300 bit exact for both clips.
+- Needed: Moonlight 6.2.0 built with VA-API (`moonlight-build`) and the driver package oneli6. The packaged Moonlight has no VA-API and shows green.
+- Not shown: 60 FPS (cat5 encodes about 33), delay with the real host, HEVC streams, long runs.
+
+**Decoder-owned buffers, lead.** During the packaged Moonlight's run the kernel warned repeatedly in `__arm_lpae_unmap`, called from `msm_gem_close` -> `msm_gem_vma_unmap`: closing a shared buffer found no page-table entries for it in the graphics address space. If those buffers were never fully mapped for the GPU, it would read nothing, which fits the empty pictures [INFERRED]. `kernel-warnings` now also reads the journal and lists graphics faults. No kernel change made or built.

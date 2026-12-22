@@ -1,19 +1,28 @@
 #!/usr/bin/env python3
-"""Kernel warnings since boot that involve the video decoder, each kind once."""
+"""Kernel warnings since boot that involve video or graphics memory, each kind
+once, with what came just before, and a count of graphics faults."""
 import re, subprocess
-t = subprocess.run(["sudo", "dmesg"], capture_output=True, text=True).stdout.splitlines()
+# The journal keeps what the kernel's own ring buffer has already dropped.
+t = subprocess.run(["sudo", "journalctl", "-k", "-b", "-o", "short-monotonic", "--no-hostname"], capture_output=True, text=True).stdout.splitlines()
 blocks, cur = [], None
 for l in t:
-    b = re.sub(r"^\[\s*[\d.]+\] ", "", l)
+    b = re.sub(r"^\[\s*[\d.]+\] (kernel: )?", "", l)
     if "cut here" in b: cur = [l]; blocks.append(cur)
     elif cur is not None:
         cur.append(b)
         if "end trace" in b: cur = None
 kinds = {}
 for b in blocks:
-    if not any(re.search(r"iris|videobuf|vb2|v4l2", x) for x in b if "Modules linked" not in x): continue
+    if not any(re.search(r"iris|videobuf|vb2|v4l2|msm|iommu", x) for x in b if "Modules linked" not in x): continue
     k = next((re.sub(r"CPU#?:? ?\d+|PID: \d+|/\d+$", "", x) for x in b if "WARNING" in x), b[1] if len(b) > 1 else "?"); kinds.setdefault(k, []).append(b)
-print(f"decoder warnings: {sum(map(len, kinds.values()))} in {len(kinds)} kind(s), of {len(blocks)} kernel warnings")
+print(f"video and graphics memory warnings: {sum(map(len, kinds.values()))} in {len(kinds)} kind(s), of {len(blocks)} kernel warnings")
 for k, bs in kinds.items():
     print(f"{len(bs)}x, first {bs[0][0].split(']')[0]}]"); hide = re.compile(r"Modules linked|Hardware name|^[xsp]\w+ ?:|cut here|end trace|Code:")
     for x in [x for x in bs[0] if not hide.search(x)][:20]: print("  " + x[:130])
+f = re.compile(r"gpu fault|arm-smmu|[Uu]nhandled context fault|failed to map|adreno .*(fault|hang)|msm.*(fault|error|ERROR)", re.I); n = {}
+for l in t:
+    if f.search(l): k = re.sub(r"0x[0-9a-f]+|\b[0-9a-f]{8,}\b|\d{3,}", "#", re.sub(r"^\[\s*[\d.]+\] (kernel: )?", "", l))[:130]; n.setdefault(k, [0, l.split("]")[0] + "]"]); n[k][0] += 1
+print("graphics memory messages:", len(n) or "none")
+for k, (c, w) in sorted(n.items(), key=lambda x: -x[1][0])[:12]: print(f"  {c}x, first {w} {k}")
+if kinds:
+    b = max(kinds.values(), key=len); i = t.index(b[0][0]); print("just before the first warning:"); [print("  " + l[:140]) for l in t[max(0, i - 6):i]]
