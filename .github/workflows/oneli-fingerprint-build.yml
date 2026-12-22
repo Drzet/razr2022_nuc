@@ -9,6 +9,7 @@ on:
       - 'tools/fingerprint/patches/**'
       - 'tools/fingerprint/options.sh'
       - 'tools/fingerprint/*probe*'
+      - 'tools/fingerprint/check-rails.py'
 
 permissions:
   contents: read
@@ -26,7 +27,8 @@ jobs:
         shell: bash
     env:
       KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-      STACK: 7f6612e6842626d886f27bbd9b9e4746c4dbce49 # claude/native-shell, default patch list
+      STACK: b4e0fc0531fbc3286e854f7bda5f637333eebe6d # merged main, default patch list
+      CAMERA: 79d6d85029574752c00b0f1126cad7be83e260b0 # claude/oneli-camera, DTB coexistence check only
       SUPPLICANT: 36e06680cf7f690fccbdcd07abc2a64c4bb061d8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -80,6 +82,18 @@ jobs:
           k/scripts/dtc/dtc -q -I dtb -O dts k/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb > o.dts
           grep -A9 'fingerprint {' o.dts
           grep 'gpio-reserved-ranges = <0x1c 0x04 0x24 0x04>' o.dts
+      - name: DTB coexistence with the optional camera set (both cameras)
+        env: {ARCH: arm64, CROSS_COMPILE: aarch64-linux-gnu-}
+        run: |
+          set -euo pipefail
+          mkdir -p out; cp k/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb out/
+          git init -q cam; git -C cam fetch -q --depth 1 https://github.com/Drzet/razr2022_nuc "$CAMERA"; git -C cam checkout -q FETCH_HEAD
+          for p in cam/tools/native-shell/patches/camera/*.patch; do git -C k apply "$PWD/$p"; done
+          make -s -C k qcom/sm8475-motorola-oneli.dtb
+          k/scripts/dtc/dtc -q -I dtb -O dts k/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb > oc.dts
+          grep -c 'fingerprint {' oc.dts; grep 'willsemi,wl2864c' oc.dts
+          grep 'gpio-reserved-ranges = <0x1c 0x04 0x24 0x04>' oc.dts
+          python3 tools/fingerprint/check-rails.py oc.dts
       - name: Probe and unmodified supplicant for arm64
         run: |
           set -euo pipefail
@@ -87,7 +101,7 @@ jobs:
           aarch64-linux-gnu-gcc -D_GNU_SOURCE -static -O2 -Wall -Wextra -Werror -o out/oneli-fp-probe tools/fingerprint/oneli-fp-probe.c
           git init -q s; git -C s fetch -q --depth 1 https://github.com/wrobelda/qsee-supplicant "$SUPPLICANT"; git -C s checkout -q FETCH_HEAD
           make -s -C s check
-          cp k/drivers/tee/qseecom/qseecomtee.ko k/drivers/misc/fpc1264_tee.ko k/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb out/
+          cp k/drivers/tee/qseecom/qseecomtee.ko k/drivers/misc/fpc1264_tee.ko out/
           (cd out && sha256sum * | tee SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
