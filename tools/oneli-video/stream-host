@@ -17,7 +17,10 @@ stop() {
   done
 }
 case "${1:-}" in
-stop) stop; "$(dirname "$0")/cable-link" off || true; [ ! -x /usr/sbin/nft ] || "$(dirname "$0")/host-check" deny || true; echo "stopped"; exit 0 ;;
+stop) stop; "$(dirname "$0")/cable-link" off || true
+  # The owner opens the firewall for the phone by hand; close it again here.
+  if [ -x /usr/sbin/ufw ]; then sudo ufw delete allow from 172.16.43.1 to 172.16.43.2 || true; fi
+  echo "stopped"; exit 0 ;;
 start) ;;
 *) echo "usage: stream-host start | stop"; exit 1 ;;
 esac
