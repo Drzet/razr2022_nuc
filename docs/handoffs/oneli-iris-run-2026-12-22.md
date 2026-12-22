@@ -203,3 +203,7 @@ Two points open before it counts as accepted: the owner's view of the picture, a
 | Latency: decode, queue, render and network separately, chip against CPU | Lynx, same scene and bit rate | waiting for the host |
 
 Remaining limits: pictures of the V4L2 route in Moonlight are judged by eye and one screenshot, not bit for bit; Firefox drops frames, in software too; Vivaldi's slight green offset; 10-bit is not supported by this driver; the 18:10 GPU hang is unexplained and has not come back in this short time.
+
+**HEVC decode, 22 Dec 20:53, iris2 + oneli6: PASS.** Two 8-bit 1080p60 clips of 300 pictures (film: B frames, 3 references; game: no B frames, 1 reference). Direct V4L2, reopened V4L2 and VA-API: 300 of 300 bit exact each, no empty picture, no new kernel warning. Synthetic test pictures only; not tested: HEVC streams, 10-bit, 4K.
+
+`tools/oneli-video/qualify-stream PIN ADDRESS [APP]` is ready for the host part: 1080p60, H.264 and HEVC, each by chip over V4L2, chip through VA-API and CPU, 30 s per run, same bit rate, with Moonlight's arrival, loss, host, network, decode, queue and draw figures and a count of graphics faults. It checks that the stream really used the codec asked for. Rehearsed on x86 with CPU decoding only. It measures delay inside the phone and Moonlight's network figure, not key press to picture.
