@@ -1,6 +1,6 @@
 # Cold-start loops: init's reboot handler races the Debian handoff (22 Dec 2026)
 
-Status: **strong lead, not yet proven on the phone.** The fix is in this branch and has not been built or flashed.
+Status: **fix tested on the phone, provisional pass: six of six cold starts clean on the first attempt.** Normal-use validation is next.
 Source: read-only collection of 22 Dec 14:59 (image 54bee73a). The raw logs stay private.
 
 ## What the logs show
@@ -84,7 +84,7 @@ Rollback: the installed image itself, saved and hashed on cat5. The candidate ke
 
 Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar SHA256 STAMP`. It stops unless both archive hashes and the stamp (md5 over all module files, as in build-lynx.sh) match, and unless the original init rebuilds the input image byte for byte.
 
-**Candidate built on cat5, 22 Dec 15:40:** `oneli-shell-69a1eefa.img`, 39772160 bytes, SHA-256 `69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264`, builder 4bf5ed7. All controls passed, including byte-for-byte reproduction of 54bee73a. Not flashed at the time of writing.
+**Candidate built on cat5, 22 Dec 15:40:** `oneli-shell-69a1eefa.img`, 39772160 bytes, SHA-256 `69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264`, builder 4bf5ed7. All controls passed, including byte-for-byte reproduction of 54bee73a. Flashed 22 Dec about 15:43; the first start (252afe7a, by fastboot reboot) was the check start and is not counted.
 
 ## Not known yet
 - Why the child is still waiting in some starts and not in others. USB state at power-on is the obvious suspect.
@@ -104,3 +104,24 @@ Init-only candidate on 54bee73a, six cold starts, cat5 USB only. No other change
 4. Stop at the first failure. Six clean first attempts are a provisional pass.
 
 Limit: a clean start proves the fix only in part, because the original image also has clean starts. The missing `signal 15` line shows only that the guard works as written.
+
+## Result: 6 of 6 clean (22 Dec, 15:45-16:35)
+Image 69a1eefa, modules and rules unchanged, cat5 USB only, unplugged for every shutdown and power-on.
+
+| Trial | Boot | Log slot | Lost starts | `signal 15` lines | Start reason | Uptime at check, s | Result |
+|---|---|---|---|---|---|---|---|
+| 1 | 026a301b | 1 | 0 | 0 | power_key_press | 241 | PASS |
+| 2 | a698ae6c | 2 | 0 | 0 | power_key_press | 207 | PASS |
+| 3 | f85d46ee | 3 | 0 | 0 | power_key_press | 222 | PASS |
+| 4 | 3b593150 | 4 | 0 | 0 | power_key_press | 324 | PASS |
+| 5 | 6ea1e9ae | 5 | 0 | 0 | power_key_press | 223 | PASS |
+| 6 | 8e96a864 | 0 | 0 | 0 | power_key_press | 210 | PASS |
+
+- The chain has no gap: each start is preceded in the journal by the start before it, with a recorded power-off, and the log slots run 1, 2, 3, 4, 5, 0.
+- Every start reports `power_key_press`. After an automatic restart the last one reports `reboot`, so this is a second, independent sign that none happened.
+- Slot retry stayed at 6, successful 1, throughout.
+- Before trial 2 the USB link lost its address on cat5 and the arm command did not get through. That was the host side; `cold-trial` now sets the address before every connection. No trial was affected.
+
+What this shows: with the original init, 12 of 29 starts after a power-off followed a lost one. At that rate six clean starts in a row have about a 4 % chance. Together with the reproduction of the reset by the real code, this supports the race as the cause of the cold-start loops. It is not proof: the sample is small, the earlier starts used several builds and connections, and the dock was not tested.
+
+Still open: why the serial-shell child is sometimes still waiting at the handoff. With the guard it is harmless. The audio crashes are a separate fault and are not touched by this fix.
