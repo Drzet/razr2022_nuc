@@ -155,7 +155,7 @@ Also seen: repeated kernel warnings from the packaged Moonlight's V4L2 run (19:0
 - **Mechanism** [SOURCE, our tree]: `CONFIG_DMABUF_DEBUG` is on by default when `DEBUG_KERNEL` is on, which the arm64 defconfig sets. `dma_buf_wrap_sg_table()` then hands importers a page list with length 0. `msm_iommu_pagetable_map()` walks that length, maps nothing and reports success. The GPU reads unmapped memory.
 - **Known upstream**, with the same faults and warnings on another Snapdragon playing V4L2 decoder buffers: Rob Clark's series "drm/msm: DMABUF_DEBUG fixes" ([test report](http://www.mail-archive.com/freedreno@lists.freedesktop.org/msg47617.html)), and a revert of the default ([qualcomm-linux #1967](https://github.com/qualcomm-linux/kernel-topics/pull/1967)).
 - **Proposed fix, not applied or built:** `CONFIG_DMABUF_DEBUG=n`. It touches only built-in code, so it needs a new boot image. Alternative: backport the upstream series.
-- **Still to confirm:** the option on the running kernel (`zcat /proc/config.gz | grep DMABUF_DEBUG`).
+- **Confirmed on the running kernel, 19:57:** `CONFIG_DMABUF_DEBUG=y` in `/proc/config.gz`.
 - **Expected effect:** Firefox and the packaged Moonlight work without the surface-owned workaround, and so may Steam's V4L2 path. Not tested.
 
 Also in the log, unexplained: 16 GMU OOB timeouts at about 1663 s and 3 GPU hangcheck recoveries (`recover_worker` in msm_gpu.c) at about 1673 s (near 18:10), before the four-setting Firefox test. Similar to the GMU stall of 20 Dec.
