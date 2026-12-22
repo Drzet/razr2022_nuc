@@ -108,10 +108,10 @@ Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/s
 
 | Check | Result |
 |---|---|
-| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | @NATIVE@ |
+| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51135831184](https://github.com/Drzet/razr2022_nuc/actions/runs/51135831184) at 20f9098, pass on `fc07972`: 405 modules, stamp 99b6db2ddd761a8e35a757e1e1ee1830, image 9b12ebe2. A changed module on the stand-in was detected |
 | The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
 | Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
-| Tools: 7 PID 1 cases, the real handoff with both `init.c` versions, 12 set cases, 28 capture cases, preparation and rollback | @TOOLS@ |
+| Tools: 7 PID 1 cases, the real handoff with both `init.c` versions, 12 set cases, 28 capture cases, preparation and rollback | [51138630295](https://github.com/Drzet/razr2022_nuc/actions/runs/51138630295) at bf1c993, pass |
 | libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
 The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
