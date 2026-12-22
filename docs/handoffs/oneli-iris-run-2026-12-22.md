@@ -179,3 +179,14 @@ The archive check then stopped on the module stamp. The stamp is an md5 over a s
 Install: `iris/install-iris2` (rehearsed against a stand-in phone), `--back` returns to `oneli-shell-afd7e99b.img`.
 20:17: `build-iris2 --check` passed on cat5. Acceptance test ready: `tools/oneli-video/accept-iris2` (Firefox with decoder-owned buffers, packaged Moonlight over V4L2, VA-API fallback, and a count of new GPU faults, unmap warnings, GMU timeouts, GPU recoveries and lost log messages from a marked point in the kernel log). For Moonlight's V4L2 route the pictures cannot be compared bit for bit; the test uses a screenshot against the CPU run, and the owner's eyes decide.
 **iris2 installed, 22 Dec 20:38** (owner pasted the last lines only): `install-iris2` reached its end, which requires the iris2 release running, boot_a equal to the built image, 400 modules, `DMABUF_DEBUG` off with `DEBUG_KERNEL=y`, the decoder registered, the decode-order controls present and a direct H.264 decode; that decode reported pass. Next: acceptance on the dock.
+
+**iris2 acceptance run, 22 Dec 20:47, docked: all checks passed.**
+
+| Check | Result |
+|---|---|
+| Firefox, decoder-owned buffers ("Allocated 32 CAPTURE buffers (MMAP)") | 6 of 6 stills real, difference 3.17 (118 before); 57 of 300 frames dropped, 135 in software |
+| Packaged Moonlight, `h264_v4l2m2m`, no VA-API | 26.3 FPS arrived, 26.1 shown; screenshot difference 2.0, mean RGB equal to the CPU run (green 4/115/0 before) |
+| VA-API fallback, oneli6 | game-stream clip bit exact |
+| GPU faults, unmap warnings, GMU timeouts, GPU recoveries, lost messages | 0 each |
+
+Two points open before it counts as accepted: the owner's view of the picture, and an independent look at the kernel log. The script reported 0 new kernel lines of any kind, which a failed log reader would also show; it now writes a marker line and must find it again. For this run, `kernel-warnings` over the whole boot decides.

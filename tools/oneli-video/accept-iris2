@@ -19,6 +19,9 @@ def klog(*a): return subprocess.run(["sudo", "journalctl", "-k", "-b", "-o", "ca
 cursor = re.search(r"-- cursor: (.+)", klog("-n", "1", "--show-cursor"))
 if not cursor: halt("could not mark the kernel log")
 cursor = cursor[1].strip()
+# Proof that the reader works: a line written now must be found at the end.
+MARK = f"oneli-accept-{os.getpid()}"
+subprocess.run(["sudo", "tee", "/dev/kmsg"], input=MARK + "\n", text=True, stdout=subprocess.DEVNULL)
 KINDS = {"GPU translation faults": r"gpu fault|fault_handler: \d+ callbacks", "unmap warnings": r"WARNING:.*(arm_lpae|io-pgtable)|__arm_lpae_unmap\+",
          "GMU timeouts": r"gmu.*\*ERROR\*|Timeout waiting for GMU|a6xx_hfi.*timed out", "GPU recoveries": r"hangcheck|recover_worker", "lost log messages": r"messages lost|buffer overrun"}
 def news():
@@ -56,6 +59,7 @@ if (W / "game.mp4").exists():
 else: res["VA-API fallback still bit exact"] = False; print("  game.mp4 is missing, run phone-update first")
 
 n, total = news()
+res["kernel log reader works"] = MARK in klog("--after-cursor", cursor)
 print("\n== acceptance")
 for k, v in n.items(): res[f"no {k}"] = v == 0
 for k, v in res.items(): print(f"  {'ok  ' if v else 'FAIL'} {k}" + (f": {n[k[3:]]}" if k.startswith("no ") and not v else ""))
