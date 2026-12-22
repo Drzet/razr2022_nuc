@@ -9,3 +9,5 @@ Offline check here (clang, stand-in config without the producer artifact): all 1
 Rollback: image `oneli-shell-69a1eefa.img`. Its modules stay on the phone, because the Iris build has its own release name.
 
 Order: [build and archive check](oneli-iris.md#integration-for-claude) → push the full module set → flash → `check.py --live` → `decode.py h264.mp4 h264-direct --direct-only` → stop and review → [VA-API and browser](oneli-video-userspace.md).
+
+**Built on cat5, 22 Dec 17:10, from 306e40f:** `oneli-shell-afd7e99b.img`; modules `7.3.0-rc6-dpdiag-iris1-g6ae444199945-dirty`, 400, stamp 7e57960f86076d16674f968a02823362, tar SHA-256 `894e2bc27e164bfbb5f30093cd8f93ff19ab95d15024a6bc6788d7f0fb425908`. Archive check passed.
