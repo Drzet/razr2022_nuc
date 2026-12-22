@@ -160,3 +160,4 @@ Also seen: repeated kernel warnings from the packaged Moonlight's V4L2 run (19:0
 
 Also in the log, unexplained: 16 GMU OOB timeouts at about 1663 s and 3 GPU hangcheck recoveries (`recover_worker` in msm_gpu.c) at about 1673 s (near 18:10), before the four-setting Firefox test. Similar to the GMU stall of 20 Dec.
 Owner, 19:55: the display went off and on at that time; perhaps the HDMI cable moved in the dock. The GMU timeouts were logged about 10 s before the GPU resets. Whether a display link event came first is not checked yet.
+Kernel log around it, 19:56: at 1655.6 s Firefox's Renderer was causing the unmapped-buffer GPU faults, with 3,541 more suppressed by rate limiting, so the 123 logged faults are a small part. The first GMU timeout followed 8 s later (1663.9 s), the resets at about 1674 s. So the faults may have led to the hang [INFERRED from order]. The excerpt ended at 1655.8 s; display and USB-C events up to the resets are still to be read.
