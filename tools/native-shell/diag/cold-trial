@@ -1,0 +1,69 @@
+#!/bin/bash
+# Build host. One cold-start trial over cat5 USB (172.16.42.1), nothing else.
+#   cold-trial status IMAGE          read-only state
+#   cold-trial arm    IMAGE          record state, power off in 60 s: unplug now
+#   cold-trial check  IMAGE N        after the start: compare, save, PASS or STOP
+# State and raw logs go to $OUT (default ~/oneli/private/cold-trials), never to GitHub.
+set -u
+CMD=${1:-}; IMG=${2:-}; N=${3:-}; OUT=${OUT:-$HOME/oneli/private/cold-trials}
+case "$CMD" in status|arm) ;; check) [[ $N =~ ^[1-9]$ ]] || { echo "give the trial number"; exit 2; } ;; *) sed -n '2,6p' "$0"; exit 2 ;; esac
+[ -f "$IMG" ] || { echo "STOP: image not found: $IMG"; exit 2; }
+umask 077; mkdir -p "$OUT"
+S() { ssh -o BatchMode=yes -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+stop() { echo "RESULT: STOP - $*"; exit 1; }
+sudo ip addr replace 172.16.42.2/24 dev usb0 && sudo ip link set usb0 up || stop "no usb0, is the phone plugged into cat5?"
+ok=; for i in 1 2 3 4 5 6; do S true 2>/dev/null && { ok=1; break; }; sleep 2; done; [ $ok ] || stop "phone does not answer on cat5 USB"
+
+read -r -d '' REMOTE <<'R'
+R=${R:-}
+c() { tr '\0' '\n' < $R/proc/bootconfig | grep -a "^androidboot.$1=" | head -1 | cut -d= -f2 | tr -d ' "'; }
+echo "boot=$(tr -d - < $R/proc/sys/kernel/random/boot_id)"
+echo "uptime=$(cut -d. -f1 $R/proc/uptime)"
+echo "slot=$(cat $R/var/log/oneli-ramdisk/last)"
+echo "reason=$(c bootreason)"; echo "powerup=$(c powerup_reason)"; echo "mode=$(c mode)"
+echo "signal=$(journalctl -b -k --no-pager -o cat | grep -c 'signal 15, reboot')"
+echo "handoff=$(journalctl -b -k --no-pager -o cat | grep -c 'handing over to Debian')"
+echo "prevboot=$(journalctl --list-boots --no-pager | awk '$1 == -1 {print $2}')"
+echo "prevoff=$(journalctl -b -1 --no-pager -o cat | grep -c 'Reached target poweroff.target')"
+echo "ab=$(python3 /usr/local/sbin/ab-mark-successful | sed -n 's/^ *now [^(]*(\(.*\))/\1/p')"
+echo "stamp=$(cat $R/lib/modules/$(uname -r)/.oneli-build)"
+echo "rules=$(ls $R/etc/modprobe.d | tr '\n' ' ')"; echo "switches=$(ls $R/etc/oneli | tr '\n' ' ')"
+echo "image=$(head -c $SIZE $R/dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64)"
+R
+state() { S "SIZE=$(stat -c %s "$IMG") sh -s" <<< "$REMOTE"; }
+get() { sed -n "s/^$2=//p" "$1" | head -1; }
+common() { # problems that stop any step
+  [ "$(get "$1" image)" = "$(sha256sum "$IMG" | cut -c1-64)" ] || echo "boot_a is not this image; "
+  [ "$(get "$1" stamp)" = 86af516204599e8586236fee9aacb032 ] || echo "module stamp differs; "
+  [ "$(get "$1" rules)" = "oneli-bt-late.conf oneli-wifi-b.conf oneli.conf " ] || echo "unexpected modprobe rules: $(get "$1" rules); "
+  [ "$(get "$1" switches)" = "ramdisk-log wifi-b " ] || echo "unexpected switches: $(get "$1" switches); "
+  local ab r; ab=$(get "$1" ab); r=$(sed -n 's/.*retry \([0-9]*\).*/\1/p' <<< "$ab")
+  [[ $ab == *"successful 1, unbootable 0"* && ${r:-0} -gt 2 ]] || echo "slot margin: ${ab:-unreadable}; "
+}
+new=$OUT/now.txt; state > "$new" || stop "could not read the phone"; cat "$new"
+P=$(common "$new" | tr -d '\n')
+case "$CMD" in
+status) [ -z "$P" ] && echo "RESULT: READY" || stop "$P" ;;
+arm)
+  [ -z "$P" ] || stop "$P"
+  [ -z "$(ss -tnH state established dst 172.16.42.1)" ] || stop "close the other SSH sessions to the phone first"
+  cp "$new" "$OUT/before.txt"
+  S 'systemd-run --quiet --unit=oneli-cold-off --on-active=60 --timer-property=AccuracySec=1s systemctl poweroff' || stop "could not schedule the power-off"
+  echo "RESULT: ARMED - UNPLUG THE PHONE NOW. It powers off in 60 s." ;;
+check)
+  b=$OUT/before.txt; [ -f "$b" ] || stop "no armed trial"
+  d=$OUT/trial-$N-$(date +%F-%H%M%S); mkdir "$d"; cp "$new" "$d/after.txt"; cp "$b" "$d/before.txt"
+  S 'journalctl -b --no-pager -o json | gzip -c' > "$d/journal.json.gz"; S 'tar -C /var/log -czf - oneli-ramdisk' > "$d/ramdisk.tar.gz"
+  lost=$(( ($(get "$new" slot) - $(get "$b" slot) - 1 + 12) % 6 ))
+  [ "$(get "$new" boot)" != "$(get "$b" boot)" ] || P+="same start as before; "
+  [ "$lost" = 0 ] || P+="$lost lost start(s) by log slot; "
+  [ "$(get "$new" prevboot)" = "$(get "$b" boot)" ] || P+="the previous journal start is not the armed one; "
+  [ "$(get "$new" prevoff)" != 0 ] || P+="no clean power-off recorded; "
+  [ "$(get "$new" signal)" = 0 ] || P+="reboot-handler message present; "
+  [ "$(get "$new" handoff)" != 0 ] || P+="handoff line missing; "
+  [ "$(get "$new" reason)/$(get "$new" mode)" = power_key_press/normal ] || P+="not a power-key cold start: $(get "$new" reason)/$(get "$new" mode); "
+  [ "$(get "$new" uptime)" -ge 170 ] || P+="reconnected earlier than 3 minutes; "
+  [ -s "$d/journal.json.gz" ] && [ -s "$d/ramdisk.tar.gz" ] || P+="logs not saved; "
+  { echo "trial $N"; echo "lost=$lost"; [ -z "$P" ] && echo "RESULT: PASS (trial $N)" || echo "RESULT: STOP - $P"; } | tee "$d/result.txt"
+  mv "$b" "$d/armed.txt"; [ -z "$P" ] ;;
+esac

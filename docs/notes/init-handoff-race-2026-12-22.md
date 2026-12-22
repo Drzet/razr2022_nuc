@@ -82,7 +82,7 @@ Only PID 1 may act on these signals: `if (getpid() != 1) _exit(128 + sig);`. Reb
 
 Rollback: the installed image itself, saved and hashed on cat5. The candidate keeps the same kernel and module stamp, so going back needs only `boot_a`. The module tar in the same folder belongs to 54bee73a, not to 88e520c3 or 3103a476.
 
-Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar STAMP`. It checks both inputs, and rebuilds the original init as a control.
+Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar SHA256 STAMP`. It stops unless both archive hashes and the stamp match, and unless the original init rebuilds the input image byte for byte.
 
 ## Not known yet
 - Why the child is still waiting in some starts and not in others. USB state at power-on is the obvious suspect.
@@ -93,8 +93,12 @@ Candidate build, build host only: `tools/native-shell/diag/make-init-candidate I
 - `docs/native-status.md` ruled out init's reboot lines because loop boots reached systemd. That held for the audio crashes; these three starts show no sign of reaching it.
 - CAMCC and VIDEOCC: `sync_state() pending` names them only in the first start with the module subset (7996b7f7), not in any start with the full set. Both drivers therefore appear to bind normally.
 
-## Proposal to Astra
-1. Put this fix ahead of the clock, pause, PCIe and Bluetooth controls.
-2. Build only `init` on cat5 and swap it into the installed image with `repack-file` (kernel, modules and module stamp stay identical). First record the hashes and confirm the recovery image.
-3. Remove `oneli-test-fastrpc.conf` first, so the run is a true baseline.
-4. Six true cold starts, unplugged at shutdown and power-on, one transport. At the historical 12 of 29, six clean starts in a row would happen by chance about 4 % of the time. One lost slot or one `signal 15` line fails the test.
+## Approved test (Astra, relayed by the owner 22 Dec 15:31)
+Init-only candidate on 54bee73a, six cold starts, cat5 USB only. No other change.
+
+1. Build the candidate. Move `oneli-test-fastrpc.conf` to `/root` as the rollback copy. Flash `boot_a` only. The first start after flashing is a check, not a trial.
+2. Per trial: `cold-trial arm IMAGE`, unplug at once, automatic power-off after 60 s, wait 60 s once it is off, start by power key unplugged. Reconnect three minutes after the last observed start, then `cold-trial check IMAGE N`.
+3. `check` passes only with: new boot ID, next log slot, clean power-off of the armed start, `power_key_press`, no `signal 15` line, this image, unchanged modules and rules, slot successful with more than 2 retries. The owner also counts the logos.
+4. Stop at the first failure. Six clean first attempts are a provisional pass.
+
+Limit: a clean start proves the fix only in part, because the original image also has clean starts. The missing `signal 15` line shows only that the guard works as written.

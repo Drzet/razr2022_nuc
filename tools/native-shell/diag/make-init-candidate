@@ -1,22 +1,25 @@
 #!/bin/sh
 # Build host only, does not touch the phone. Swap a rebuilt init into an
 # existing boot image; kernel, modules, stamp and everything else stay the same.
-#   make-init-candidate IN.img EXPECTED_SHA256 MODULES.tar EXPECTED_STAMP
+#   make-init-candidate IN.img EXPECTED_SHA256 MODULES.tar EXPECTED_SHA256 EXPECTED_STAMP
+# Stops unless both archives match and the original init rebuilds byte-identically.
 set -eu
-[ $# = 4 ] || { sed -n '2,5p' "$0"; exit 2; }
+[ $# = 5 ] || { sed -n '2,6p' "$0"; exit 2; }
 T=$(cd "$(dirname "$0")/.." && pwd); IN=$1; BASE=e929714
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 sha() { sha256sum "$1" | cut -c1-64; }
 [ "$(sha "$IN")" = "$2" ] || { echo "STOP: input image hash differs"; exit 1; }
+[ "$(sha "$3")" = "$4" ] && echo "hashes: image and modules tar match the record" || { echo "STOP: modules tar hash differs"; exit 1; }
 M=$(tar -xOf "$3" --wildcards '*modules.dep' | md5sum | cut -c1-32)
-[ "$M" = "$4" ] && echo "modules tar: matches the phone's stamp" || { echo "STOP: modules tar stamp is $M"; exit 1; }
+[ "$M" = "$5" ] && echo "modules tar: matches the phone's stamp" || { echo "STOP: modules tar stamp is $M"; exit 1; }
 cc_init() { ${CROSS_COMPILE:-}gcc -static -O2 -Wall -Wno-format-truncation -o "$2" "$1"; }
 git -C "$T" show $BASE:tools/native-shell/init.c > "$W/old.c"
 cc_init "$W/old.c" "$W/old"; cc_init "$T/init.c" "$W/new"
 echo "source change:"; diff "$W/old.c" "$T/init.c" || true
 # Control: rebuilding the original source must reproduce the input image.
 "$T/repack-file" "$IN" "$W/same.img" init="$W/old" >/dev/null
-[ "$(sha "$W/same.img")" = "$2" ] && echo "control: original init reproduces the input image exactly" || echo "control: NOT identical (compiler or lz4 differs), tell the reviewer"
+[ "$(sha "$W/same.img")" = "$2" ] && echo "control: original init reproduces the input image exactly" ||
+  { echo "STOP: the original image was NOT reproduced (compiler or lz4 differs). No candidate written."; exit 1; }
 "$T/repack-file" "$IN" "$W/new.img" init="$W/new"
 H=$(sha "$W/new.img"); O=$(dirname "$IN")/oneli-shell-$(echo "$H" | cut -c1-8).img
 cp "$W/new.img" "$O"; [ "$(sha "$O")" = "$H" ] && echo "CANDIDATE: $O"
