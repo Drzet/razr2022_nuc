@@ -1,0 +1,39 @@
+#!/bin/bash
+# Build host. Copy the browser test to the phone's desktop user (zet) over cat5
+# USB. Afterwards dock the phone and run ~/video-test/run in a terminal there.
+set -eu
+REPO=$(cd "$(dirname "$0")/../../.." && pwd); CLIP=~/oneli/private/iris/h264-1080p60.mp4; U=${1:-zet}
+addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+[ -s "$CLIP" ] || { echo "STOP: no clip, run run-direct first"; exit 1; }
+ok=; for i in $(seq 40); do S true 2>/dev/null && ok=1 && break; sleep 3; done; [ "$ok" ] || { echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+T=$(mktemp -d); mkdir "$T/video-test"; cp "$REPO/tools/oneli-video/browser.py" "$REPO/tools/oneli-video/decode.py" "$T/video-test/"; cp "$CLIP" "$T/video-test/clip.mp4"
+cat > "$T/video-test/run" <<'R'
+#!/bin/sh
+# Desktop session on the phone. Plays the clip with and without the video chip.
+cd "$(dirname "$0")" || exit 1
+[ -n "$WAYLAND_DISPLAY" ] || { echo "STOP: run this in a terminal on the phone's desktop"; exit 1; }
+[ -r /dev/video0 ] && [ -w /dev/video0 ] || { echo "STOP: $(id -un) cannot open /dev/video0"; ls -l /dev/video0; exit 1; }
+for b in ${*:-firefox vivaldi}; do
+  o=$b-$(date +%H%M%S); echo "== $b"; python3 browser.py clip.mp4 "$o" --browser "$b" 2>&1 | tail -3
+  python3 - "$o" <<'P'
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+if (d / "comparison.json").exists():
+    c = json.loads((d / "comparison.json").read_text())
+    for m in ("software", "hardware"):
+        f = d / m / "result.json"
+        if f.exists():
+            r = json.loads(f.read_text())
+            print(f"{m}: {r.get('reason')}, frames {r.get('total')}, dropped {r.get('dropped')}, chip pictures {r['bridge_pictures']}, error {r.get('error')}")
+    print("same picture:", c["matched_timestamps"], "samples, mean difference", c["mean_absolute_rgb_error"])
+    h = d / "hardware/result.json"; h = json.loads(h.read_text()) if h.exists() else {}
+    n, e = h.get("bridge_pictures", 0), c["mean_absolute_rgb_error"]
+    print("RESULT:", c["blocker"] or ("PASS, played on the video chip" if n >= 0.9 * (h.get("total") or 1) and e < 3
+          else f"CHECK: {n} chip pictures for {h.get('total')} frames, difference {e:.2f}"))
+P
+done
+R
+chmod +x "$T/video-test/run"
+tar -C "$T" -czf - video-test | S "H=\$(getent passwd $U | cut -d: -f6); [ -d \"\$H\" ] && tar -C \$H -xzf - && chown -R $U: \$H/video-test && echo staged in \$H/video-test; echo groups: \$(id -Gn $U); for b in firefox-esr firefox vivaldi-stable vivaldi; do command -v \$b; done; true"
+rm -rf "$T"
