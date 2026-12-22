@@ -26,5 +26,8 @@ if not ok:
     print("chip run, decoder and picture messages:"); n = {}
     for l in (d / "hardware.log").read_text(errors="replace").splitlines():
         if re.search(r"EGL|DRM|[Vv]4l2|VAAPI|iris|[Ww]arn|[Ee]rror|chosen|fail|drop|Unable", l) and not re.search(r"Executing request|audio|nal_unit_type|VUI|ALSA|Qt Warning|^Frames dropped", l):
+            if m := re.match(r"\d+\.\d+ \[\d+\] \S+ (.*)", l):
+                l = "driver: " + re.sub(r"\d+", "#", m[1])
+                if not re.search(r"no picture|not arrive|[Ff]ailed|does not fit", l): continue
             l = re.sub(r"0x[0-9a-f]+", "", re.sub(r"^\d\d:\d\d:\d\d( - )?", "", l)).strip()[:140]; n[l] = n.get(l, 0) + 1
     rows = [f"  {c}x {l}" for l, c in n.items()]; print("\n".join(rows if len(rows) <= 45 else rows[:30] + ["  ..."] + rows[-15:]))

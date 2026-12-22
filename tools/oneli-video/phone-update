@@ -3,7 +3,7 @@
 # install it, then repeat the FFmpeg and browser tests. Asks for the password.
 set -eu
 [ "$(id -u)" != 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "STOP: run as the desktop user in a terminal on the desktop"; exit 1; }
-K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli3_arm64.deb
+K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli4_arm64.deb
 [ -s "$W/clip.mp4" ] || { echo "STOP: $W/clip.mp4 is missing"; exit 1; }
 # Development packages must match the installed libraries (Mesa is from backports).
 v() { dpkg-query -W -f '${Version}' "$1"; }
@@ -19,14 +19,21 @@ echo "built on the phone in $((SECONDS - s)) s"
 sudo apt-get install -y -q "$O/$DEB" < /dev/null > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: install failed"; exit 1; }
 sync; dpkg-query -W libva-v4l2-stateful
 cp "$K/browser.py" "$K/decode.py" "$W/"; cp "$K/run-browser" "$W/run"; cd "$W"; N=va-$(date +%s)
-python3 decode.py clip.mp4 "$N" || true
-python3 - "$N" <<'P'
+# Second clip: what a game streaming encoder sends (baseline, one reference
+# frame, several slices, no B frames).
+[ -s game.mp4 ] || ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 5 -c:v libx264 -preset ultrafast -tune zerolatency -profile:v baseline -refs 1 -slices 3 -pix_fmt yuv420p game.mp4
+for c in clip game; do echo "== $c.mp4"; R=$N-$c
+python3 decode.py "$c.mp4" "$R" || true
+python3 - "$R" <<'P'
 import json, pathlib, sys
 r = json.loads((pathlib.Path(sys.argv[1]) / "report.json").read_text())
 for k, m in r["modes"].items(): print(f"{k}: frames {m['frames']}, {m['framehash_fps_including_readback']:.0f} fps, cpu {m['cpu_seconds']:.1f} s, bit exact {m.get('bit_exact', '-')}")
 print("FFMPEG RESULT:", r["hardware_results"], "|", r.get("blocker", "no blocker"))
 P
-grep -hoE "Allocated [0-9]+ CAPTURE buffers.*" "$N/vaapi/vaapi.log" | head -1 || true
+grep -hoE "Allocated [0-9]+ CAPTURE buffers.*" "$R/vaapi/vaapi.log" | head -1 || true
+grep -c "has no picture" "$R/vaapi/vaapi.log" | sed 's/^/pictures the decoder returned empty: /' || true
+done
+[ "${1:-}" != --no-browsers ] || exit 0
 ./run
 [ -s clip30.mp4 ] || ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 5 -c:v libx264 -preset veryfast -pix_fmt yuv420p -bf 2 -g 30 clip30.mp4
 echo "== firefox at 30 fps"; CLIP=clip30.mp4 ./run firefox

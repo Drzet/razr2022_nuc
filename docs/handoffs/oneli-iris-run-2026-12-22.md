@@ -112,3 +112,10 @@ Second try, 18:59: cable link up on both ends, cat5 still not reachable. The own
 
 The chip decoded, but this route displays badly and burns CPU; screenshots differ by 53.8 of 255. What was on screen is not reported yet, cause not traced. cat5 delivered about 35 FPS, not 60, so this is not a 60 FPS test.
 Next: `moonlight-build` compiles 6.2.0 with VA-API on the phone (same recipe builds on x86, 179 s on two cores), then the same stream again.
+
+**Packaged Moonlight, cause:** mean colour of the chip run is RGB 4/115/0, the picture of an empty buffer. Same decoder-owned buffer problem as Firefox before oneli3. Not usable with this kernel.
+
+**Moonlight with VA-API, 22 Dec 19:14** (built on the phone in 154 s). Real picture: screenshots differ by 3.0 of 255. But 1.8 FPS arrived and 1.6 were shown: some frames came back empty and each stalled the driver for up to 1.5 s, so the network buffer overflowed (95 % lost).
+**Cause:** the VA-API driver writes its own H.264 sequence header and chose the level from picture size times references. 1080p with one reference became level 2.2, whose picture buffer cannot hold one 1080p frame [reproduced here with the driver's own function; that this makes Iris reject P frames is INFERRED from the log: the logged failure is a smaller, dependent frame between good full ones]. The first test clip has more references, so it never hit this.
+**Fix, package 0.1.0+oneli4:** `0006-h264-level-and-failed-pictures.patch`, level 4.2 for 1080p60, and no waiting for frames the decoder has rejected. `phone-update` now also decodes a clip encoded like a game stream.
+cat5 needs about 45 ms per frame, hence about 35 FPS.
