@@ -1,0 +1,460 @@
+Subject: [PATCH] media: iris: handle session limits, empty buffers and power-off
+
+Adapt the following royka1/linux-diting patches (GPL-2.0-only).
+Include control handler cleanup on failed session admission.
+
+a812663fd406ffbe06e8f3f264dfdf4cde251114 media: iris: reject open() when the session limit is reached
+Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+Signed-off-by: Bryan O'Donoghue <bod@kernel.org>
+Signed-off-by: royka1 <397414+royka1@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3949af2071f0d40a5fddf788dcea88c67ccc26f0 media: iris: Fix power-off ordering to disable power domain after clocks
+Signed-off-by: Vishnu Reddy <busanna.reddy@oss.qualcomm.com>
+Signed-off-by: Bryan O'Donoghue <bod@kernel.org>
+Signed-off-by: royka1 <397414+royka1@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+5682fd6cbee94137a59b2e6672f030df5d2e6bdb media: iris: drain IRQs outside the core lock before power-off
+Signed-off-by: royka1 <397414+royka1@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+82332c1df7cb07fec0eddc4d17836c837b45269e media: iris: recycle empty decoder capture buffers without dropping frames
+Signed-off-by: royka1 <397414+royka1@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/drivers/media/platform/qcom/iris/iris_buffer.c b/drivers/media/platform/qcom/iris/iris_buffer.c
+index a5245b0..4a211f7 100644
+--- a/drivers/media/platform/qcom/iris/iris_buffer.c
++++ b/drivers/media/platform/qcom/iris/iris_buffer.c
+@@ -903,7 +903,8 @@ int iris_vb2_buffer_done(struct iris_inst *inst, struct iris_buffer *buf)
+ 	if (buf->flags & V4L2_BUF_FLAG_ERROR) {
+ 		state = VB2_BUF_STATE_ERROR;
+ 		vb2_set_plane_payload(vb2, 0, 0);
+-		vb2->timestamp = 0;
++		/* Preserve the identity of the discarded frame for userspace. */
++		vb2->timestamp = buf->timestamp;
+ 		v4l2_m2m_buf_done(vbuf, state);
+ 		return 0;
+ 	}
+diff --git a/drivers/media/platform/qcom/iris/iris_core.c b/drivers/media/platform/qcom/iris/iris_core.c
+index 8c335db..56832df 100644
+--- a/drivers/media/platform/qcom/iris/iris_core.c
++++ b/drivers/media/platform/qcom/iris/iris_core.c
+@@ -16,7 +16,7 @@ void iris_core_deinit(struct iris_core *core)
+ 
+ 	ret = pm_runtime_resume_and_get(core->dev);
+ 
+-	mutex_lock(&core->lock);
++	iris_acquire_core_lock(core);
+ 	if (core->state != IRIS_CORE_DEINIT) {
+ 		iris_fw_unload(core);
+ 
+@@ -26,7 +26,7 @@ void iris_core_deinit(struct iris_core *core)
+ 		iris_hfi_queues_deinit(core);
+ 		core->state = IRIS_CORE_DEINIT;
+ 	}
+-	mutex_unlock(&core->lock);
++	iris_release_core_lock(core);
+ 
+ 	if (!ret)
+ 		pm_runtime_put_sync(core->dev);
+@@ -53,7 +53,7 @@ int iris_core_init(struct iris_core *core)
+ {
+ 	int ret;
+ 
+-	mutex_lock(&core->lock);
++	iris_acquire_core_lock(core);
+ 	if (core->state == IRIS_CORE_INIT) {
+ 		ret = 0;
+ 		goto exit;
+@@ -90,7 +90,7 @@ int iris_core_init(struct iris_core *core)
+ 	if (ret)
+ 		goto error_unload_fw;
+ 
+-	mutex_unlock(&core->lock);
++	iris_release_core_lock(core);
+ 
+ 	return iris_wait_for_system_response(core);
+ 
+@@ -103,7 +103,7 @@ error_queue_deinit:
+ error:
+ 	core->state = IRIS_CORE_DEINIT;
+ exit:
+-	mutex_unlock(&core->lock);
++	iris_release_core_lock(core);
+ 
+ 	return ret;
+ }
+diff --git a/drivers/media/platform/qcom/iris/iris_core.h b/drivers/media/platform/qcom/iris/iris_core.h
+index 24da604..d0906bc 100644
+--- a/drivers/media/platform/qcom/iris/iris_core.h
++++ b/drivers/media/platform/qcom/iris/iris_core.h
+@@ -8,6 +8,7 @@
+ 
+ #include <linux/types.h>
+ #include <linux/pm_domain.h>
++#include <linux/wait.h>
+ #include <media/v4l2-device.h>
+ 
+ #include "iris_hfi_common.h"
+@@ -65,6 +66,9 @@ struct qcom_ubwc_cfg_data;
+  * @command_queue: shared interface queue to send commands to firmware
+  * @message_queue: shared interface queue to receive responses from firmware
+  * @debug_queue: shared interface queue to receive debug info from firmware
++ * @irq_disabling: an IRQ disable is in progress
++ * @irq_disable_waitqueue: serializes power operations while draining the IRQ
++ * @wdt_irq_enable_pending: watchdog IRQ disable to balance on power-on
+  * @lock: a lock for this strucure
+  * @response_packet: a pointer to response packet from fw to driver
+  * @header_id: id of packet header
+@@ -111,6 +115,9 @@ struct iris_core {
+ 	struct iris_iface_q_info		message_queue;
+ 	struct iris_iface_q_info		debug_queue;
+ 	struct mutex				lock; /* lock for core related operations */
++	bool					irq_disabling;
++	wait_queue_head_t			irq_disable_waitqueue;
++	bool					wdt_irq_enable_pending;
+ 	u8					*response_packet;
+ 	u32					header_id;
+ 	u32					packet_id;
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_common.c b/drivers/media/platform/qcom/iris/iris_hfi_common.c
+index 8769ec6..b04fdc0 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_common.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_common.c
+@@ -100,6 +100,7 @@ irqreturn_t iris_hfi_isr(int irq, void *data)
+ irqreturn_t iris_hfi_isr_handler(int irq, void *data)
+ {
+ 	struct iris_core *core = data;
++	int wdt_irq;
+ 
+ 	if (!core)
+ 		return IRQ_NONE;
+@@ -107,11 +108,15 @@ irqreturn_t iris_hfi_isr_handler(int irq, void *data)
+ 	mutex_lock(&core->lock);
+ 	pm_runtime_mark_last_busy(core->dev);
+ 	iris_vpu_clear_interrupt(core);
++	wdt_irq = iris_vpu_watchdog(core, core->intr_status);
++	if (wdt_irq)
++		core->wdt_irq_enable_pending = true;
+ 	mutex_unlock(&core->lock);
+ 
+-	core->hfi_sys_ops->sys_hfi_response_handler(core);
++	if (core->hfi_sys_ops)
++		core->hfi_sys_ops->sys_hfi_response_handler(core);
+ 
+-	if (!iris_vpu_watchdog(core, core->intr_status))
++	if (!wdt_irq)
+ 		enable_irq(irq);
+ 
+ 	return IRQ_HANDLED;
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2.h b/drivers/media/platform/qcom/iris/iris_hfi_gen2.h
+index 21ab58e..9144799 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2.h
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2.h
+@@ -20,6 +20,7 @@ struct iris_core;
+  * @packet: HFI packet
+  * @ipsc_properties_set: boolean to set ipsc properties to fw
+  * @opsc_properties_set: boolean to set opsc properties to fw
++ * @output_stopping: capture streamoff is waiting for the firmware response
+  * @hfi_frame_info: structure of frame info
+  * @src_subcr_params: subscription params to fw on input port
+  * @dst_subcr_params: subscription params to fw on output port
+@@ -29,6 +30,7 @@ struct iris_inst_hfi_gen2 {
+ 	struct iris_hfi_header		*packet;
+ 	bool				ipsc_properties_set;
+ 	bool				opsc_properties_set;
++	bool				output_stopping;
+ 	struct iris_hfi_frame_info	hfi_frame_info;
+ 	struct hfi_subscription_params	src_subcr_params;
+ 	struct hfi_subscription_params	dst_subcr_params;
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
+index 59f6c39..4621616 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_command.c
+@@ -1154,7 +1154,16 @@ static int iris_hfi_gen2_session_stop(struct iris_inst *inst, u32 plane)
+ 	if (ret)
+ 		return ret;
+ 
+-	return iris_wait_for_session_response(inst, false);
++	/* The response wait drops inst->lock, allowing buffers to be returned. */
++	if (plane == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
++		inst_hfi_gen2->output_stopping = true;
++
++	ret = iris_wait_for_session_response(inst, false);
++
++	if (plane == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
++		inst_hfi_gen2->output_stopping = false;
++
++	return ret;
+ }
+ 
+ static int iris_hfi_gen2_session_pause(struct iris_inst *inst, u32 plane)
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+index 8c2644c..e19e5d3 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_response.c
+@@ -101,9 +101,7 @@ static int iris_hfi_gen2_get_driver_buffer_flags(struct iris_inst *inst, u32 hfi
+ 		HFI_GEN2_PICTURE_CRA | HFI_GEN2_PICTURE_BLA;
+ 	u32 driver_flags = 0;
+ 
+-	if (inst_hfi_gen2->hfi_frame_info.picture_type & HFI_GEN2_PICTURE_NOSHOW)
+-		driver_flags |= V4L2_BUF_FLAG_ERROR;
+-	else if (inst_hfi_gen2->hfi_frame_info.picture_type & keyframe)
++	if (inst_hfi_gen2->hfi_frame_info.picture_type & keyframe)
+ 		driver_flags |= V4L2_BUF_FLAG_KEYFRAME;
+ 	else if (inst_hfi_gen2->hfi_frame_info.picture_type & HFI_GEN2_PICTURE_P)
+ 		driver_flags |= V4L2_BUF_FLAG_PFRAME;
+@@ -345,9 +343,40 @@ static int iris_hfi_gen2_handle_input_buffer(struct iris_inst *inst,
+ 	return 0;
+ }
+ 
++static int iris_hfi_gen2_requeue_output_buffer(struct iris_inst *inst,
++					      struct iris_buffer *buf)
++{
++	struct iris_inst_hfi_gen2 *inst_hfi_gen2 = to_iris_inst_hfi_gen2(inst);
++	u64 timestamp = buf->timestamp;
++	int ret;
++
++	buf->data_size = 0;
++	buf->timestamp = 0;
++	buf->flags = 0;
++	buf->attr &= ~BUF_ATTR_DEQUEUED;
++	buf->attr |= BUF_ATTR_DEFERRED;
++
++	/* Leave stopped buffers for streamoff cleanup or the next streamon. */
++	if (inst_hfi_gen2->output_stopping ||
++	    (inst->state != IRIS_INST_STREAMING &&
++	     inst->state != IRIS_INST_OUTPUT_STREAMING))
++		return 0;
++
++	ret = iris_queue_buffer(inst, buf);
++	if (ret) {
++		buf->attr &= ~BUF_ATTR_DEFERRED;
++		buf->attr |= BUF_ATTR_DEQUEUED;
++		buf->flags = V4L2_BUF_FLAG_ERROR;
++		buf->timestamp = timestamp;
++	}
++
++	return ret;
++}
++
+ static int iris_hfi_gen2_handle_output_buffer(struct iris_inst *inst,
+ 					      struct iris_hfi_buffer *hfi_buffer)
+ {
++	struct iris_inst_hfi_gen2 *inst_hfi_gen2 = to_iris_inst_hfi_gen2(inst);
+ 	struct v4l2_m2m_ctx *m2m_ctx = inst->m2m_ctx;
+ 	struct v4l2_m2m_buffer *m2m_buffer, *n;
+ 	struct iris_buffer *buf;
+@@ -390,8 +419,19 @@ static int iris_hfi_gen2_handle_output_buffer(struct iris_inst *inst,
+ 
+ 	buf->flags = iris_hfi_gen2_get_driver_buffer_flags(inst, hfi_buffer->flags);
+ 
++	if (inst->domain == DECODER &&
++	    (!buf->data_size ||
++	     inst_hfi_gen2->hfi_frame_info.picture_type & HFI_GEN2_PICTURE_NOSHOW)) {
++		/* Iris2 also returns empty buffers without a NOSHOW picture flag. */
++		buf->data_size = 0;
++		if (inst->state == IRIS_INST_ERROR)
++			buf->flags |= V4L2_BUF_FLAG_ERROR;
++		if (!(buf->flags & (V4L2_BUF_FLAG_ERROR | V4L2_BUF_FLAG_LAST)))
++			return iris_hfi_gen2_requeue_output_buffer(inst, buf);
++	}
++
+ 	if (!buf->data_size && inst->state == IRIS_INST_STREAMING &&
+-	    !(hfi_buffer->flags & HFI_BUF_FW_FLAG_LAST)) {
++	    !(buf->flags & V4L2_BUF_FLAG_LAST)) {
+ 		buf->flags |= V4L2_BUF_FLAG_ERROR;
+ 	}
+ 
+diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
+index 7f4419d..d3ded73 100644
+--- a/drivers/media/platform/qcom/iris/iris_probe.c
++++ b/drivers/media/platform/qcom/iris/iris_probe.c
+@@ -233,6 +233,7 @@ static int iris_probe(struct platform_device *pdev)
+ 
+ 	core->state = IRIS_CORE_DEINIT;
+ 	mutex_init(&core->lock);
++	init_waitqueue_head(&core->irq_disable_waitqueue);
+ 	init_completion(&core->core_init_done);
+ 
+ 	core->response_packet = devm_kzalloc(core->dev, IFACEQ_CORE_PKT_SIZE, GFP_KERNEL);
+@@ -319,14 +320,14 @@ static int __maybe_unused iris_pm_suspend(struct device *dev)
+ 
+ 	core = dev_get_drvdata(dev);
+ 
+-	mutex_lock(&core->lock);
++	iris_acquire_core_lock(core);
+ 	if (core->state != IRIS_CORE_INIT)
+ 		goto exit;
+ 
+ 	ret = iris_hfi_pm_suspend(core);
+ 
+ exit:
+-	mutex_unlock(&core->lock);
++	iris_release_core_lock(core);
+ 
+ 	return ret;
+ }
+@@ -338,7 +339,7 @@ static int __maybe_unused iris_pm_resume(struct device *dev)
+ 
+ 	core = dev_get_drvdata(dev);
+ 
+-	mutex_lock(&core->lock);
++	iris_acquire_core_lock(core);
+ 	if (core->state != IRIS_CORE_INIT)
+ 		goto exit;
+ 
+@@ -346,7 +347,7 @@ static int __maybe_unused iris_pm_resume(struct device *dev)
+ 	pm_runtime_mark_last_busy(core->dev);
+ 
+ exit:
+-	mutex_unlock(&core->lock);
++	iris_release_core_lock(core);
+ 
+ 	return ret;
+ }
+diff --git a/drivers/media/platform/qcom/iris/iris_resources.c b/drivers/media/platform/qcom/iris/iris_resources.c
+index 2c4d34c..7bd8aa7 100644
+--- a/drivers/media/platform/qcom/iris/iris_resources.c
++++ b/drivers/media/platform/qcom/iris/iris_resources.c
+@@ -16,6 +16,22 @@
+ 
+ #define BW_THRESHOLD 50000
+ 
++void iris_acquire_core_lock(struct iris_core *core)
++{
++	mutex_lock(&core->lock);
++
++	while (READ_ONCE(core->irq_disabling)) {
++		mutex_unlock(&core->lock);
++		wait_event(core->irq_disable_waitqueue, !READ_ONCE(core->irq_disabling));
++		mutex_lock(&core->lock);
++	}
++}
++
++void iris_release_core_lock(struct iris_core *core)
++{
++	mutex_unlock(&core->lock);
++}
++
+ int iris_set_icc_bw(struct iris_core *core, unsigned long icc_bw)
+ {
+ 	unsigned long bw_kbps = 0, bw_prev = 0;
+diff --git a/drivers/media/platform/qcom/iris/iris_resources.h b/drivers/media/platform/qcom/iris/iris_resources.h
+index 6bfbd2d..2078297 100644
+--- a/drivers/media/platform/qcom/iris/iris_resources.h
++++ b/drivers/media/platform/qcom/iris/iris_resources.h
+@@ -8,6 +8,9 @@
+ 
+ struct iris_core;
+ 
++void iris_acquire_core_lock(struct iris_core *core);
++void iris_release_core_lock(struct iris_core *core);
++
+ int iris_opp_set_rate(struct device *dev, unsigned long freq);
+ int iris_enable_power_domains(struct iris_core *core, struct device *pd_dev);
+ int iris_disable_power_domains(struct iris_core *core, struct device *pd_dev);
+diff --git a/drivers/media/platform/qcom/iris/iris_vidc.c b/drivers/media/platform/qcom/iris/iris_vidc.c
+index fcbc600..ae9f6db 100644
+--- a/drivers/media/platform/qcom/iris/iris_vidc.c
++++ b/drivers/media/platform/qcom/iris/iris_vidc.c
+@@ -40,21 +40,23 @@ static void iris_v4l2_fh_deinit(struct iris_inst *inst, struct file *filp)
+ 	v4l2_fh_exit(&inst->fh);
+ }
+ 
+-static void iris_add_session(struct iris_inst *inst)
++static int iris_add_session(struct iris_inst *inst)
+ {
+ 	struct iris_core *core = inst->core;
+ 	struct iris_inst *iter;
+ 	u32 count = 0;
+ 
+-	mutex_lock(&core->lock);
++	guard(mutex)(&core->lock);
+ 
+ 	list_for_each_entry(iter, &core->instances, list)
+ 		count++;
+ 
+-	if (count < core->iris_platform_data->max_session_count)
+-		list_add_tail(&inst->list, &core->instances);
++	if (count >= core->iris_platform_data->max_session_count)
++		return -EBUSY;
+ 
+-	mutex_unlock(&core->lock);
++	list_add_tail(&inst->list, &core->instances);
++
++	return 0;
+ }
+ 
+ static void iris_remove_session(struct iris_inst *inst)
+@@ -206,12 +208,18 @@ int iris_open(struct file *filp)
+ 	if (ret)
+ 		goto fail_m2m_ctx_release;
+ 
+-	iris_add_session(inst);
++	ret = iris_add_session(inst);
++	if (ret)
++		goto fail_inst_deinit;
+ 
+ 	inst->fh.m2m_ctx = inst->m2m_ctx;
+ 
+ 	return 0;
+ 
++fail_inst_deinit:
++	v4l2_ctrl_handler_free(&inst->ctrl_handler);
++	kfree(inst->fmt_src);
++	kfree(inst->fmt_dst);
+ fail_m2m_ctx_release:
+ 	v4l2_m2m_ctx_release(inst->m2m_ctx);
+ fail_m2m_release:
+diff --git a/drivers/media/platform/qcom/iris/iris_vpu_common.c b/drivers/media/platform/qcom/iris/iris_vpu_common.c
+index e4847c1..dc9c546 100644
+--- a/drivers/media/platform/qcom/iris/iris_vpu_common.c
++++ b/drivers/media/platform/qcom/iris/iris_vpu_common.c
+@@ -223,21 +223,30 @@ disable_power:
+ void iris_vpu_power_off_hw(struct iris_core *core)
+ {
+ 	dev_pm_genpd_set_hwmode(core->pmdomain_tbl->pd_devs[IRIS_HW_POWER_DOMAIN], false);
+-	iris_disable_power_domains(core, core->pmdomain_tbl->pd_devs[IRIS_HW_POWER_DOMAIN]);
+ 	iris_disable_unprepare_clock(core, IRIS_BSE_HW_CLK);
+ 	iris_disable_unprepare_clock(core, IRIS_HW_AHB_CLK);
+ 	iris_disable_unprepare_clock(core, IRIS_HW_CLK);
++	iris_disable_power_domains(core, core->pmdomain_tbl->pd_devs[IRIS_HW_POWER_DOMAIN]);
++}
++
++static void iris_vpu_disable_irq(struct iris_core *core)
++{
++	WRITE_ONCE(core->irq_disabling, true);
++	mutex_unlock(&core->lock);
++	disable_irq(core->irq);
++	mutex_lock(&core->lock);
++	WRITE_ONCE(core->irq_disabling, false);
++	wake_up_all(&core->irq_disable_waitqueue);
+ }
+ 
+ void iris_vpu_power_off(struct iris_core *core)
+ {
++	iris_vpu_disable_irq(core);
++
+ 	iris_opp_set_rate(core->dev, 0);
+ 	core->iris_platform_data->vpu_ops->power_off_hw(core);
+ 	core->iris_platform_data->vpu_ops->power_off_controller(core);
+ 	iris_unset_icc_bw(core);
+-
+-	if (!iris_vpu_watchdog(core, core->intr_status))
+-		disable_irq(core->irq);
+ }
+ 
+ int iris_vpu_power_on_controller(struct iris_core *core)
+@@ -487,6 +496,10 @@ int iris_vpu_power_on(struct iris_core *core)
+ 
+ 	iris_vpu_interrupt_init(core);
+ 	core->intr_status = 0;
++	if (core->wdt_irq_enable_pending) {
++		core->wdt_irq_enable_pending = false;
++		enable_irq(core->irq);
++	}
+ 	enable_irq(core->irq);
+ 
+ 	return 0;

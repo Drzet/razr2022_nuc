@@ -1,5 +1,7 @@
 # Round 47 • Oneli recovery and native boot assessment
 
+> Historical RAM-trial recovery record. For the installed Debian system start with the [coordinator handover](COORDINATOR_HANDOVER.md) and the [current evidence gate](NEXT_TASKS.md).
+
 13 December 2026 · [Assignment](https://github.com/Drzet/razr2022_nuc/commit/24f898aebb7a40f7cbba9924e1cd22db7d8a3a8c) · [Clean-host setup](PORTABILITY.md)
 
 **Decision — continue offline with a matched native tree and path-based overlay. Hold handset writes.** A recovered after manual Fastboot intervention. That exercise changed slot metadata only. It did not demonstrate partition restoration, recovery from a hung mainline kernel or automatic fallback. Leave B untouched.

@@ -2,11 +2,13 @@
 
 **Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).**
 
-**Lab status · 20 December 2026.** Debian 13 runs KDE Plasma with GPU acceleration at 2560×1440 over a USB-C dock. Internal 5 GHz Wi-Fi, dock Ethernet and a Bluetooth keyboard worked together on the development handset. [Hardware results and limitations](docs/STATUS.md).
+**Lab status · 22 December 2026.** Debian 13 runs KDE Plasma with GPU acceleration at 2560×1440 over a USB-C dock. Internal 5 GHz Wi-Fi, dock Ethernet and a Bluetooth keyboard worked together on the development handset. [Hardware results and limitations](docs/STATUS.md).
 
-**Known reset risk.** End active USB network sessions before disconnecting the lab PC and docking. [Dock reliability investigation](docs/NEXT_TASKS.md).
+**Lab build.** Cold starts can loop even without the dock. The [owner evidence check](docs/handoffs/oneli-cold-start-prep-2026-12-22.md#1-evidence) comes first. End active USB network sessions before disconnecting the lab PC and docking. [Dock reliability investigation](docs/NEXT_TASKS.md).
 
 ## Start here
+
+- [Hardware register](docs/HARDWARE_STATUS.md) · [Branch and PR disposition](docs/RECONCILIATION.md) · [Coordinator handover](docs/COORDINATOR_HANDOVER.md)
 
 - [Current status](docs/STATUS.md) · [Next tasks](docs/NEXT_TASKS.md) · [Agent rules](AGENTS.md)
 - Build: `bash tools/native-shell/build-combined.sh` (see [tools/native-shell/](tools/native-shell/))

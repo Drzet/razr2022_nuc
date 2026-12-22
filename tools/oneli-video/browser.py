@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Play a short local clip in an isolated Firefox/Vivaldi profile and collect evidence."""
+import argparse
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import tempfile
+import threading
+import time
+from decode import battery
+
+PAGE = """<!doctype html><meta charset=utf-8><title>Oneli decoder test</title>
+<video id=v muted playsinline controls src="/clip"></video>
+<canvas id=c width=16 height=9 hidden></canvas>
+<script>
+const v=document.querySelector('#v'), ctx=c.getContext('2d',{willReadFrequently:true});
+let samples={}, start=performance.now(), error=null, finished=false;
+function frame(now,m){
+  ctx.drawImage(v,0,0,16,9);
+  const pixels=ctx.getImageData(0,0,16,9).data;
+  // Keep a small actual rendered-frame sample for the CPU comparison.
+  samples[m.mediaTime.toFixed(4)]=Array.from(pixels.filter((_,i)=>i%4!==3));
+  if(!finished)v.requestVideoFrameCallback(frame);
+}
+async function done(reason){
+  if(finished)return;finished=true;
+  let q=v.getVideoPlaybackQuality();
+  await fetch('/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+    reason,error,seconds:(performance.now()-start)/1000,currentTime:v.currentTime,
+    duration:v.duration,width:v.videoWidth,height:v.videoHeight,
+    total:q.totalVideoFrames,dropped:q.droppedVideoFrames,samples
+  })});
+}
+v.onended=()=>done('ended');v.onerror=()=>{error=v.error?.message;done('error')};
+if(!v.requestVideoFrameCallback){error='frame callback unavailable';done('error');}
+else{v.requestVideoFrameCallback(frame);v.play().catch(e=>{error=String(e);done('error')});}
+setTimeout(()=>done('timeout'),15000);
+</script>"""
+
+def check(clip, out, executable, family, hardware):
+    event = threading.Event()
+    result = {}
+    def handler_factory():
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/":
+                    page = PAGE.encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type","text/html")
+                    self.send_header("Content-Length",str(len(page)))
+                    self.end_headers(); self.wfile.write(page)
+                    return
+                if self.path != "/clip":
+                    self.send_error(404); return
+                size=clip.stat().st_size
+                start,end=0,size-1
+                rng=self.headers.get("Range")
+                if rng:
+                    m=re.fullmatch(r"bytes=(\d+)-(\d*)",rng)
+                    if not m:
+                        self.send_error(416);return
+                    start=int(m[1]);end=min(size-1,int(m[2])) if m[2] else size-1
+                    if start>end:
+                        self.send_error(416);return
+                self.send_response(206 if rng else 200)
+                self.send_header("Content-Type","video/webm" if clip.suffix==".webm" else "video/mp4")
+                self.send_header("Accept-Ranges","bytes")
+                self.send_header("Content-Length",str(end-start+1))
+                if rng:self.send_header("Content-Range",f"bytes {start}-{end}/{size}")
+                self.end_headers()
+                with clip.open("rb") as f:
+                    f.seek(start);remaining=end-start+1
+                    while remaining:
+                        data=f.read(min(65536,remaining))
+                        if not data:break
+                        self.wfile.write(data);remaining-=len(data)
+            def do_POST(self):
+                if self.path!="/report" or self.headers.get("Origin")!=f"http://127.0.0.1:{self.server.server_port}":
+                    self.send_error(403);return
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=4_000_000:
+                    self.send_error(413);return
+                try: result.update(json.loads(self.rfile.read(n)))
+                except (ValueError,TypeError):
+                    self.send_error(400);return
+                event.set();self.send_response(204);self.end_headers()
+            def log_message(self,*args):pass
+        return Handler
+    with http.server.ThreadingHTTPServer(("127.0.0.1",0),handler_factory()) as server, tempfile.TemporaryDirectory(prefix="oneli-browser-") as profile:
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        url=f"http://127.0.0.1:{server.server_port}/"
+        env=dict(os.environ,LIBVA_DRIVER_NAME="msm",V4L2VA_LOG="1")
+        if family=="firefox":
+            env.update(MOZ_LOG="PlatformDecoderModule:5",MOZ_ENABLE_WAYLAND="1")
+            Path(profile,"user.js").write_text(
+                'user_pref("media.hardware-video-decoding.force-enabled", '+str(hardware).lower()+');\n'
+                'user_pref("media.hardware-video-decoding.enabled", '+str(hardware).lower()+');\n'
+                'user_pref("media.ffmpeg.vaapi.enabled", '+str(hardware).lower()+');\n'
+                'user_pref("browser.shell.checkDefaultBrowser", false);\n')
+            cmd=[executable,"--no-remote","--profile",profile,url]
+        else:
+            cmd=[executable,"--user-data-dir="+profile,"--no-first-run","--ozone-platform=wayland",
+                 "--enable-logging=stderr","--vmodule=vaapi*=2,*video_decoder*=2"]
+            if hardware:
+                cmd+=["--enable-features=VaapiVideoDecoder,VaapiIgnoreDriverChecks,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL"]
+            else:cmd+=["--disable-accelerated-video-decode"]
+            cmd+=[url]
+        log=out/"browser.log"
+        with log.open("wb") as f:
+            p=subprocess.Popen(cmd,env=env,stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+            try:
+                event.wait(22)
+            finally:
+                if p.poll() is None:
+                    os.killpg(p.pid,signal.SIGTERM)
+                    try:p.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(p.pid,signal.SIGKILL);p.wait()
+        server.shutdown()
+    text=log.read_text(errors="replace")
+    result["command"]=cmd
+    result["bridge_started_capture"]="Started CAPTURE streaming" in text
+    result["bridge_decoder_open"]="Opened V4L2 device:" in text and "Iris Decoder" in text
+    result["bridge_pictures"]=text.count("Oneli: decoded CAPTURE picture")
+    result["hardware_trace"]=result["bridge_started_capture"] and result["bridge_decoder_open"] and result["bridge_pictures"] > 0
+    result["battery_after_c"]=battery()
+    (out/"result.json").write_text(json.dumps(result,indent=2))
+    return result
+
+def main():
+    a=argparse.ArgumentParser()
+    a.add_argument("clip",type=Path);a.add_argument("out",type=Path)
+    a.add_argument("--browser",choices=["firefox","vivaldi"],required=True)
+    a.add_argument("--executable")
+    args=a.parse_args()
+    clip=args.clip.resolve(strict=True)
+    if clip.suffix not in (".mp4",".webm"):raise SystemExit("Use short MP4 or WebM")
+    meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration","-of","json",str(clip)],timeout=5))
+    if not 0<float(meta["format"]["duration"])<=8:raise SystemExit("Clip must be <=8 seconds")
+    executable=args.executable or next((p for n in (["firefox-esr","firefox"] if args.browser=="firefox" else ["vivaldi-stable","vivaldi"]) if (p:=shutil.which(n))),None)
+    if not executable:raise SystemExit("Browser executable missing")
+    out=args.out.resolve();out.mkdir()
+    runs={}
+    blocker = None
+    for mode in ("software","hardware"):
+        t=battery()
+        if t is None or t>=40:
+            blocker = "Battery unavailable or >=40 C before " + mode
+            break
+        dest=out/mode;dest.mkdir()
+        runs[mode]=check(clip,dest,executable,args.browser,mode=="hardware")
+        run = runs[mode]
+        if run.get("reason") != "ended" or not run.get("samples"):
+            blocker = mode + " playback incomplete or no rendered samples"
+            break
+        if mode == "software" and (run["bridge_pictures"] or run["bridge_started_capture"]):
+            blocker = "Software control used the bridge"
+            break
+        if mode == "hardware" and not run["hardware_trace"]:
+            blocker = "Missing Iris hardware playback trace"
+            break
+        time.sleep(3)
+    sw=runs.get("software",{});hw=runs.get("hardware",{})
+    a,b=sw.get("samples",{}),hw.get("samples",{})
+    common=sorted(a.keys() & b.keys())
+    errors=[sum(abs(x-y) for x,y in zip(a[k],b[k]))/len(a[k]) for k in common if len(a[k])==432 and len(b[k])==432]
+    if not errors and not blocker:
+        blocker = "No comparable rendered timestamps"
+    comparison={"matched_timestamps":len(errors),"mean_absolute_rgb_error":sum(errors)/len(errors) if errors else None,
+                "software_finished":sw.get("reason")=="ended","hardware_finished":hw.get("reason")=="ended",
+                "software_bridge_active":sw.get("hardware_trace"),"hardware_bridge_active":hw.get("hardware_trace"),
+                "software_dropped":sw.get("dropped"),"hardware_dropped":hw.get("dropped"),
+                "blocker":blocker, "status":"incomplete" if blocker else "compare rendered samples before acceptance"}
+    (out/"comparison.json").write_text(json.dumps(comparison,indent=2))
+    if blocker:
+        raise SystemExit(blocker)
+if __name__=="__main__":main()
