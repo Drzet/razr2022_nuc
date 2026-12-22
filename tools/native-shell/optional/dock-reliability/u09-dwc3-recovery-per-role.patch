@@ -1,0 +1,45 @@
+From 4eab298b1a3d0b8127df36553cd4739f454a1fb7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 19:22:42 +0000
+Subject: [PATCH 2/4] usb: dwc3: gadget: keep error recovery within one device
+ role (oneli)
+
+With "usb: dwc3: gadget: Recover from End Transfer timeout" stopping an
+endpoint can schedule err_recovery_work. dwc3_gadget_exit() cancels the
+work before usb_del_gadget(), which stops the endpoints, so the work can be
+scheduled again and run after the gadget is freed. Cancel it once more after
+usb_del_gadget(), when the interrupt is released.
+
+DWC3_ERR_UNRECOVERABLE also outlives the role: after dock and back to the PC
+the gadget would refuse every request although the controller was reset.
+Clear it when the gadget is set up again.
+---
+ drivers/usb/dwc3/gadget.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/drivers/usb/dwc3/gadget.c b/drivers/usb/dwc3/gadget.c
+index c7d82a255..4f2fbade8 100644
+--- a/drivers/usb/dwc3/gadget.c
++++ b/drivers/usb/dwc3/gadget.c
+@@ -4929,6 +4929,9 @@ int dwc3_gadget_init(struct dwc3 *dwc)
+ 
+ 	init_completion(&dwc->ep0_in_setup);
+ 	INIT_WORK(&dwc->err_recovery_work, dwc3_err_recovery_work);
++	/* A role switch resets the controller, so an old verdict is void. */
++	dwc->err_state = DWC3_ERR_NONE;
++	dwc->err_recovery_count = 0;
+ 	dwc->gadget = kzalloc_obj(struct usb_gadget);
+ 	if (!dwc->gadget) {
+ 		ret = -ENOMEM;
+@@ -5028,6 +5031,8 @@ void dwc3_gadget_exit(struct dwc3 *dwc)
+ 	cancel_work_sync(&dwc->err_recovery_work);
+ 	dwc3_enable_susphy(dwc, true);
+ 	usb_del_gadget(dwc->gadget);
++	/* Stopping the endpoints above may have scheduled it again. */
++	cancel_work_sync(&dwc->err_recovery_work);
+ 	dwc3_gadget_free_endpoints(dwc);
+ 	usb_put_gadget(dwc->gadget);
+ 	dma_free_coherent(dwc->sysdev, DWC3_BOUNCE_SIZE, dwc->bounce,
+-- 
+2.43.0
+

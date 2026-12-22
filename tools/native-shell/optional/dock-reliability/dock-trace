@@ -1,0 +1,82 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Dock trace for the phone's Debian, as root. Output: /var/log/oneli-dock/TAG
+#   snap              print the state once (reads only)
+#   record SECONDS TAG  follow role, gadget, SBU switch, DP lanes and USB tree
+#   halt-check TAG    wait for the cable to be unplugged, stop the gadget with
+#                     nothing attached, read whether the controller halted,
+#                     start the gadget again. Never changes the USB role.
+# record turns on a few kernel debug messages and turns them off at the end.
+# It leaves u_ether's alone: on this kernel they dereference NULL once the
+# gadget is gone (fixed upstream in 018e3bf95e63).
+# No serial numbers or MAC addresses are written.
+set -u
+R=${ROOT:-}
+S=$R/sys; DBG=$S/kernel/debug; OUT=$R/var/log/oneli-dock
+CTL=$R/proc/dynamic_debug/control; [ -e "$CTL" ] || CTL=$DBG/dynamic_debug/control
+die() { echo "dock-trace: $*" >&2; exit 1; }
+rd() { cat "$1" 2>/dev/null || echo '?'; }
+now() { cut -d' ' -f1 "$R/proc/uptime"; }
+tag() { case "$1" in ''|*[!A-Za-z0-9_-]*) die "TAG: letters, digits, _ and - only";; esac; }
+attached() { [ -e "$S/class/typec/port0-partner" ]; }
+
+# TLMM only: the PMICs have a gpio2 as well. gpio2 low = AUX connected.
+sbu() { awk '/^gpiochip/ { on = /f100000/ } on && $1 ~ /^gpio(2|71)$/ { sub(/^ +/, ""); gsub(/ +/, " "); printf "%s; ", $0 }' "$DBG/gpio" 2>/dev/null; }
+regs() { grep -hE '^(GSNPSID|DSTS|DCTL|DALEPENA|GCTL) ' "$DBG"/usb/*.usb/regdump 2>/dev/null; }
+halted() { # DSTS bit 22, DEVCTRLHLT
+  v=$(regs | sed -n 's/^DSTS *= *//p' | head -n 1); [ -n "$v" ] || { echo unknown; return; }
+  [ $(( v >> 22 & 1 )) = 1 ] && echo yes || echo no; }
+state() {
+  attached && printf 'partner=1 ' || printf 'partner=0 '
+  printf 'data=%s ' "$(rd "$S/class/typec/port0/data_role")"
+  for f in "$S"/class/usb_role/*/role; do [ -e "$f" ] && printf 'role=%s ' "$(rd "$f")"; done
+  for f in "$S"/class/udc/*/state; do [ -e "$f" ] && printf 'udc=%s ' "$(rd "$f")"; done
+  [ -e "$S/class/net/usb0" ] && printf 'usb0-carrier=%s ' "$(rd "$S/class/net/usb0/carrier")"
+  printf 'sbu: %s' "$(sbu)"
+  for f in "$S"/class/drm/card*-DP-*/status; do [ -e "$f" ] && printf 'dp=%s ' "$(rd "$f")"; done
+  for f in "$DBG"/dri/*/DP-1/dp_debug; do [ -e "$f" ] && { printf 'lanes=%s ' "$(sed -n 's/.*num_lanes *= *//p' "$f" | tr '\n' '/')"; break; }; done
+  printf 'usb:'
+  for d in "$S"/bus/usb/devices/[0-9]*-*; do [ -e "$d/idVendor" ] && printf ' %s=%s:%s@%s' "${d##*/}" "$(rd "$d/idVendor")" "$(rd "$d/idProduct")" "$(rd "$d/speed")"; done
+  printf '\n'; }
+queued() { # bytes waiting in TCP sockets towards the USB network
+  ${SS:-ss} -Htn 2>/dev/null | awk '$4 ~ /^172\.16\.42\./ { n += $3 } END { print n + 0 }'; }
+filter() { grep --line-buffered -iE 'oneli-(ucsi|dp)|typec_mux_set|pmic_glink_altmode.*port [0-9]|device controller|end transfer|recover the controller|SETUP phase|dwc3|xhci-hcd.*(host|error|died)|usb[0-9]-port|usb [0-9.-]+: (new|USB disconnect|device|reset)|link training|train' | sed -E 's/([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}/<mac>/g'; }
+dyn() { # +p or -p
+  [ -w "$CTL" ] || { echo "no dynamic debug" >&2; return; }
+  for q in 'format oneli-ucsi' 'format oneli-dp' 'func qmp_combo_typec_mux_set' 'func pmic_glink_altmode_worker'; do echo "$q $1" > "$CTL" 2>/dev/null; done; }
+
+case "${1:-}" in
+snap)
+  echo "uptime $(now) kernel $(uname -r)"; state; echo "tcp-queued $(queued)"; regs; echo "halted: $(halted)";;
+record)
+  [ $# -eq 3 ] || die "record SECONDS TAG"; tag "$3"
+  case "$2" in ''|*[!0-9]*) die "SECONDS must be a number";; esac
+  [ "$2" -ge 1 ] && [ "$2" -le 900 ] || die "1 to 900 seconds"
+  O=$OUT/$3; mkdir -p "$OUT" && mkdir "$O" || die "$O exists, use another TAG"
+  { uname -r; echo "start $(now)"; echo "tcp-queued $(queued)"; regs; } > "$O/start.txt"
+  dyn +p; ${DMESG:-dmesg} -w 2>/dev/null | filter > "$O/kernel.log" & K=$!
+  end() { trap - EXIT INT TERM HUP; for p in $(ps -o pid= --ppid $$ 2>/dev/null); do kill "$p" 2>/dev/null; done; kill $K 2>/dev/null; dyn -p; state > "$O/end.txt"; sync; echo "$O"; }
+  trap 'end; exit 130' INT TERM HUP; trap end EXIT
+  n=$(( $2 * 5 )); last=
+  while [ $n -gt 0 ]; do
+    s="$(state)"; [ "$s" = "$last" ] || { printf '%s q=%s %s\n' "$(now)" "$(queued)" "$s" >> "$O/state.log"; last=$s; }
+    [ $((n % 2)) = 0 ] && sync -f "$O/state.log" 2>/dev/null
+    n=$((n - 1)); sleep 0.2
+  done;;
+halt-check)
+  [ $# -eq 2 ] || die "halt-check TAG"; tag "$2"
+  U=$(ls -d "$S"/class/udc/* 2>/dev/null | head -n 1); [ -n "$U" ] || die "no gadget controller, the port is in host role"
+  attached || die "start it while the PC is still connected"
+  O=$OUT/$2; mkdir -p "$OUT" && mkdir "$O" || die "$O exists, use another TAG"
+  echo "before unplug: $(now) q=$(queued) udc=$(rd "$U/state")" > "$O/halt.txt"; sync
+  i=0; while attached; do i=$((i + 1)); [ $i -lt "${WAIT:-600}" ] || die "still attached, nothing done"; sleep 0.2; done
+  sleep "${SETTLE:-5}"
+  attached && die "attached again, nothing done"
+  { echo "unplugged: $(now) q=$(queued) udc=$(rd "$U/state")"; regs; } >> "$O/halt.txt"; sync
+  attached && die "attached again, nothing done"
+  t0=$(now); echo disconnect > "$U/soft_connect"
+  { echo "stopped: $t0 to $(now)"; regs; echo "RESULT halted: $(halted)"; } >> "$O/halt.txt"; sync
+  attached || echo connect > "$U/soft_connect"
+  cat "$O/halt.txt";;
+*) sed -n '3,14p' "$0"; exit 2;;
+esac

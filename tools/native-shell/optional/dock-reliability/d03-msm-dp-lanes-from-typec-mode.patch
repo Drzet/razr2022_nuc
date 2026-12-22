@@ -1,0 +1,170 @@
+From 8bdf5c646baacff4788540aad960752ba94ed450 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 19:22:42 +0000
+Subject: [PATCH 3/4] drm/msm/dp: take the DP lane limit from the PHY's Type-C
+ mode (oneli)
+
+The lane limit comes from data-lanes in the devicetree, but on a USB-C port
+the number of lanes depends on the pin assignment: four with C and E, two
+with D, where the other two carry USB 3. With four lanes in the devicetree
+and a dock in pin assignment D the driver would try four lanes and drive the
+PHY's lane setup for lanes that belong to USB 3.
+
+Let the QMP combo PHY answer phy_validate() from the mode set by the Type-C
+mux, and limit the link to two lanes when it rejects four. PHYs without the
+operation, and combo PHYs without Type-C mux events, behave as before. The
+devicetree stays the upper limit, so nothing changes with data-lanes <0 1>.
+
+Motorola's DP driver uses the same rule (multi_func unless pin C or E).
+---
+ drivers/gpu/drm/msm/dp/dp_ctrl.c          | 16 ++++++++++++
+ drivers/gpu/drm/msm/dp/dp_ctrl.h          |  1 +
+ drivers/gpu/drm/msm/dp/dp_display.c       |  1 +
+ drivers/gpu/drm/msm/dp/dp_link.h          |  1 +
+ drivers/gpu/drm/msm/dp/dp_panel.c         |  4 +++
+ drivers/phy/qualcomm/phy-qcom-qmp-combo.c | 30 +++++++++++++++++++++++
+ 6 files changed, 53 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.c b/drivers/gpu/drm/msm/dp/dp_ctrl.c
+index fd4f75384..ecbe7b9f2 100644
+--- a/drivers/gpu/drm/msm/dp/dp_ctrl.c
++++ b/drivers/gpu/drm/msm/dp/dp_ctrl.c
+@@ -2328,6 +2328,22 @@ static bool msm_dp_ctrl_channel_eq_ok(struct msm_dp_ctrl_private *ctrl)
+ 	return drm_dp_channel_eq_ok(link_status, num_lanes);
+ }
+ 
++/* Lanes the PHY can give to DP in its current Type-C mode, 0 if it can't tell. */
++u32 msm_dp_ctrl_phy_dp_lanes(struct msm_dp_ctrl *msm_dp_ctrl)
++{
++	union phy_configure_opts opts = { .dp = { .lanes = 4 } };
++	struct msm_dp_ctrl_private *ctrl;
++	int ret;
++
++	ctrl = container_of(msm_dp_ctrl, struct msm_dp_ctrl_private, msm_dp_ctrl);
++
++	ret = phy_validate(ctrl->phy, PHY_MODE_DP, 0, &opts);
++	if (ret == -EOPNOTSUPP)
++		return 0;
++
++	return ret ? 2 : 4;
++}
++
+ int msm_dp_ctrl_on_link(struct msm_dp_ctrl *msm_dp_ctrl,
+ 			struct msm_dp_panel *panel)
+ {
+diff --git a/drivers/gpu/drm/msm/dp/dp_ctrl.h b/drivers/gpu/drm/msm/dp/dp_ctrl.h
+index 5902cf7e7..5afd360e1 100644
+--- a/drivers/gpu/drm/msm/dp/dp_ctrl.h
++++ b/drivers/gpu/drm/msm/dp/dp_ctrl.h
+@@ -16,6 +16,7 @@ struct msm_dp_ctrl {
+ 
+ struct phy;
+ 
++u32 msm_dp_ctrl_phy_dp_lanes(struct msm_dp_ctrl *msm_dp_ctrl);
+ int msm_dp_ctrl_on_link(struct msm_dp_ctrl *msm_dp_ctrl,
+ 			struct msm_dp_panel *panel);
+ int msm_dp_ctrl_on_stream(struct msm_dp_ctrl *msm_dp_ctrl, struct msm_dp_panel *panel);
+diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
+index 5b89cc17a..47ad185fa 100644
+--- a/drivers/gpu/drm/msm/dp/dp_display.c
++++ b/drivers/gpu/drm/msm/dp/dp_display.c
+@@ -281,6 +281,7 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
+ 		goto end;
+ 
+ 	dp->link->lttpr_count = msm_dp_display_lttpr_init(dp, dpcd);
++	dp->link->phy_dp_lanes = msm_dp_ctrl_phy_dp_lanes(dp->ctrl);
+ 
+ 	rc = msm_dp_panel_read_link_caps(dp->panel, connector);
+ 	if (rc)
+diff --git a/drivers/gpu/drm/msm/dp/dp_link.h b/drivers/gpu/drm/msm/dp/dp_link.h
+index 76125e9c0..4a2c2cd03 100644
+--- a/drivers/gpu/drm/msm/dp/dp_link.h
++++ b/drivers/gpu/drm/msm/dp/dp_link.h
+@@ -79,6 +79,7 @@ struct msm_dp_link {
+ 
+ 	u32 lane_map[DP_MAX_NUM_DP_LANES];
+ 	u32 max_dp_lanes;
++	u32 phy_dp_lanes; /* routed to DP right now, 0: not known */
+ 	u32 max_dp_link_rate;
+ };
+ 
+diff --git a/drivers/gpu/drm/msm/dp/dp_panel.c b/drivers/gpu/drm/msm/dp/dp_panel.c
+index 2418af32a..cb036ee9a 100644
+--- a/drivers/gpu/drm/msm/dp/dp_panel.c
++++ b/drivers/gpu/drm/msm/dp/dp_panel.c
+@@ -194,6 +194,10 @@ static int msm_dp_panel_read_dpcd(struct msm_dp_panel *msm_dp_panel)
+ 	if (link_info->num_lanes > link->max_dp_lanes)
+ 		link_info->num_lanes = link->max_dp_lanes;
+ 
++	/* Limit data lanes to those the PHY currently routes to DP */
++	if (link->phy_dp_lanes && link_info->num_lanes > link->phy_dp_lanes)
++		link_info->num_lanes = link->phy_dp_lanes;
++
+ 	/* Limit data lanes from LTTPR capabilities, if any */
+ 	if (max_lttpr_lanes && max_lttpr_lanes < link_info->num_lanes)
+ 		link_info->num_lanes = max_lttpr_lanes;
+diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+index c39ced168..15502c161 100644
+--- a/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
++++ b/drivers/phy/qualcomm/phy-qcom-qmp-combo.c
+@@ -2587,6 +2587,9 @@ struct qmp_combo {
+ 	struct mutex phy_mutex;
+ 	int init_count;
+ 	enum qmpphy_mode qmpphy_mode;
++	/* last mode asked for by the Type-C mux, may differ while DP is in use */
++	enum qmpphy_mode typec_mode;
++	bool typec_mode_valid;
+ 
+ 	struct phy *usb_phy;
+ 	enum phy_mode phy_mode;
+@@ -4214,6 +4217,29 @@ static int qmp_combo_dp_power_off(struct phy *phy)
+ 	return 0;
+ }
+ 
++/*
++ * Four DP lanes exist only in DP-only mode (pin assignment C or E). In the
++ * other modes two of the four physical lanes carry USB 3. Without Type-C mux
++ * events the lane mapping is fixed by the board and not judged here.
++ */
++static int qmp_combo_dp_validate(struct phy *phy, enum phy_mode mode, int submode,
++				 union phy_configure_opts *opts)
++{
++	struct qmp_combo *qmp = phy_get_drvdata(phy);
++
++	if (mode != PHY_MODE_DP || !opts)
++		return -EINVAL;
++
++	guard(mutex)(&qmp->phy_mutex);
++
++	if (opts->dp.lanes > 2 && qmp->typec_mode_valid &&
++	    (qmp->typec_mode != QMPPHY_MODE_DP_ONLY ||
++	     qmp->qmpphy_mode != QMPPHY_MODE_DP_ONLY))
++		return -EINVAL;
++
++	return 0;
++}
++
+ static int qmp_combo_usb_power_on(struct phy *phy)
+ {
+ 	struct qmp_combo *qmp = phy_get_drvdata(phy);
+@@ -4357,6 +4383,7 @@ static const struct phy_ops qmp_combo_dp_phy_ops = {
+ 	.calibrate	= qmp_combo_dp_calibrate,
+ 	.power_off	= qmp_combo_dp_power_off,
+ 	.exit		= qmp_combo_dp_exit,
++	.validate	= qmp_combo_dp_validate,
+ 	.owner		= THIS_MODULE,
+ };
+ 
+@@ -4837,6 +4864,9 @@ static int qmp_combo_typec_mux_set(struct typec_mux_dev *mux, struct typec_mux_s
+ 		new_mode = QMPPHY_MODE_USB3_ONLY;
+ 	}
+ 
++	qmp->typec_mode = new_mode;
++	qmp->typec_mode_valid = true;
++
+ 	if (new_mode == qmp->qmpphy_mode) {
+ 		dev_dbg(qmp->dev, "typec_mux_set: same qmpphy mode, bail out\n");
+ 		return 0;
+-- 
+2.43.0
+

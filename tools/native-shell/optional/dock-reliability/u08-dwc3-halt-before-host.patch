@@ -1,0 +1,99 @@
+From b60c6bce4a360660126b5134797327c1354a6aa7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 19:22:41 +0000
+Subject: [PATCH 1/4] usb: dwc3: don't start the host while the device
+ controller runs (oneli)
+
+On oneli (SM8475) moving the USB-C cable from a PC to the dock while a USB
+network connection still had data queued reset the SoC 3 out of 3 times, at
+the dock plug and not at the unplug. Without queued data it was clean 4 out
+of 4 times. No kernel message was recorded.
+
+dwc3_gadget_run_stop() returns -ETIMEDOUT when the controller doesn't halt,
+but the role switch goes through usb_del_gadget(), which can't return it.
+__dwc3_set_mode() then frees the endpoints and starts xHCI anyway. Older
+cores get GCTL.CoreSoftReset in between, DWC_usb31 1.90a and later don't.
+
+Check DSTS.DEVCTRLHLT before the switch to host. If the device side still
+runs, reset it with DCTL.CSftRst. If that fails, log an error and leave the
+port without a role instead of starting the host. A halted controller takes
+the same path as before.
+
+That the controller is still running in the failing case is an inference
+from the source, not a measurement. The new message tells.
+
+Motorola's downstream driver stops the gadget at unplug and waits for low
+power "to ensure h/w is reset" before it starts the host.
+---
+ drivers/usb/dwc3/core.c | 48 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 48 insertions(+)
+
+diff --git a/drivers/usb/dwc3/core.c b/drivers/usb/dwc3/core.c
+index 3faec63d6..d4a69035c 100644
+--- a/drivers/usb/dwc3/core.c
++++ b/drivers/usb/dwc3/core.c
+@@ -162,6 +162,41 @@ void dwc3_set_prtcap(struct dwc3 *dwc, u32 mode, bool ignore_susphy)
+ }
+ EXPORT_SYMBOL_GPL(dwc3_set_prtcap);
+ 
++/*
++ * oneli: hand the core to the host only when its device side has stopped.
++ * dwc3_gadget_exit() can't report that the controller failed to halt, for
++ * instance because a transfer was cut off by an unplug and its End Transfer
++ * never finished. DWC_usb31 1.90a and later don't get GCTL.CoreSoftReset on a
++ * role switch either, so xHCI would start next to a device controller that may
++ * still use freed TRBs and buffers. Reset the device side in that case, and
++ * report an error if even that doesn't stop it.
++ */
++static int dwc3_quiesce_device(struct dwc3 *dwc)
++{
++	u32 reg;
++	int ret;
++
++	reg = dwc3_readl(dwc, DWC3_DSTS);
++	dev_dbg(dwc->dev, "oneli-ucsi dwc3-quiesce dsts=%08x halted=%d\n",
++		reg, !!(reg & DWC3_DSTS_DEVCTRLHLT));
++	if (reg & DWC3_DSTS_DEVCTRLHLT)
++		return 0;
++
++	dev_warn(dwc->dev, "device controller still running (DSTS %08x), resetting it\n",
++		 reg);
++	ret = dwc3_core_soft_reset(dwc);
++	if (ret)
++		return ret;
++
++	reg = dwc3_readl(dwc, DWC3_DSTS);
++	if (!(reg & DWC3_DSTS_DEVCTRLHLT))
++		return -EBUSY;
++
++	/* Skipped by the caller while the controller was running. */
++	dwc3_event_buffers_cleanup(dwc);
++	return 0;
++}
++
+ static void __dwc3_set_mode(struct work_struct *work)
+ {
+ 	struct dwc3 *dwc = work_to_dwc(work);
+@@ -212,6 +247,19 @@ static void __dwc3_set_mode(struct work_struct *work)
+ 		break;
+ 	}
+ 
++	if (desired_dr_role == DWC3_GCTL_PRTCAP_HOST) {
++		ret = dwc3_quiesce_device(dwc);
++		if (ret) {
++			dev_err(dwc->dev, "device controller did not stop (%d), host not started, re-plug to retry\n",
++				ret);
++			/* The gadget is gone; the next request starts afresh. */
++			spin_lock_irqsave(&dwc->lock, flags);
++			dwc->current_dr_role = 0;
++			spin_unlock_irqrestore(&dwc->lock, flags);
++			goto out;
++		}
++	}
++
+ 	/*
+ 	 * When current_dr_role is not set, there's no role switching.
+ 	 * Only perform GCTL.CoreSoftReset when there's DRD role switching.
+-- 
+2.43.0
+

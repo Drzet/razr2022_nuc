@@ -1,0 +1,43 @@
+name: Oneli optional dock patches ARM64 check
+on:
+  push:
+    branches: [claude/dock-reliability]
+    paths: ['tools/native-shell/optional/dock-reliability/**', '.github/workflows/oneli-dock.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-dock-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+          path: kernel
+          persist-credentials: false
+      - name: Recover the producer configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir work
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip > work/ref.zip
+          unzip -q work/ref.zip kernel.config -d work
+      - name: Test and build
+        run: |
+          sudo apt-get update -qq
+          source tools/native-shell/build-host.sh
+          sudo apt-get install -y --no-install-recommends "${TOOL_DEPS[@]}" gcc make bc bison flex libssl-dev libelf-dev kmod device-tree-compiler dwarves
+          bash tools/native-shell/optional/dock-reliability/qualify.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: dock-evidence
+          path: evidence/
+          if-no-files-found: error
