@@ -1,6 +1,6 @@
 # Oneli lab status · 22 December 2026
 
-Debian 13 runs from userdata on slot A with an accelerated dock desktop. **Cold-start loops and the separate USB handover reset remain unresolved.** This is a development tree. No release or handset change is approved by this record.
+Debian 13 runs from userdata on slot A with an accelerated dock desktop. **The PID 1 guard passed six cold starts provisionally. The separate USB handover reset remains unresolved.** This is a development tree. No release or handset change is approved by this record.
 
 | Evidence | What it establishes |
 |---|---|
@@ -14,9 +14,7 @@ Debian 13 runs from userdata on slot A with an accelerated dock desktop. **Cold-
 
 [Native record](native-status.md) · [Timestamp correction and test order](notes/reset-loop-review-2026-12-22.md) · [Hardware register](HARDWARE_STATUS.md) · [Queue](NEXT_TASKS.md)
 
-**Later evidence.** The [handoff investigation](https://github.com/Drzet/razr2022_nuc/blob/c70ff5b5aadd82f65fc21bf399e01335db5f76f1/docs/notes/init-handoff-race-2026-12-22.md) reports a partial collection and a separate unbuilt fix. Neither image identity nor the reset mechanism is established. See the queue before testing.
-
-**Next observation.** The owner completes [section 1](handoffs/oneli-cold-start-prep-2026-12-22.md#1-evidence) on the running system. Verify installed image, module stamp, final config if retained, baseline rules, clock bindings, RPMh flag, boot mode, slot margin and recovery. Label unavailable evidence explicitly. Step 3 awaits review. No reboot needed for collection.
+**22 December update.** [PID 1 evidence](notes/init-handoff-race-2026-12-22.md) records the verified original image 54bee73a and the init-only candidate 69a1eefa built at 4bf5ed7. All six power-key starts reached Debian without recorded retries or handler messages. The guard prevents an inherited reboot handler from restarting the phone in a child. It cannot establish the cause of every historical loss. The service that loads Wi-Fi starts later, and its state was unrecorded during the trials. Dock use and later Wi-Fi behaviour remain unqualified. No repeat campaign. Follow the [queue](NEXT_TASKS.md).
 
 ## Graphics and video · 21 December
 
