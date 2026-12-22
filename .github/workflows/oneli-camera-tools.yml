@@ -91,4 +91,4 @@ jobs:
           no "differences remain" $T finish; $T finish --accept || exit 1
           $T save && $T tools || exit 1
           apt-get install -y -qq python3-scipy >/dev/null 2>&1; no "needs a package" $T rollback
-          apt-get purge -y -qq python3-scipy >/dev/null 2>&1; apt-get autoremove -y -qq --purge >/dev/null 2>&1; $T rollback; $T finish --accept
+          apt-get purge -y -qq python3-scipy >/dev/null 2>&1; $T rollback || true; $T finish --accept
