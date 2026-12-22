@@ -11,7 +11,7 @@ All commands run on **cat5**, with the phone on its USB cable, unless a step say
 
 ## 1. Build (no phone)
 
-Set the qualified commit and image once. The values below are the PID 1 candidate and count only if Astra qualifies exactly these. Use the same terminal for all steps.
+Set the qualified commit and image once. The values below are the PID 1 candidate that passed six cold starts on 22 December. They count only if Astra qualifies exactly these. Use the same terminal for all steps.
 
 ```bash
 QUAL=fc07972; IMG=~/oneli/shell/oneli-shell-69a1eefa.img; SUM=69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264
@@ -40,7 +40,7 @@ link; ssh $O $P '/opt/oneli-camera/oneli-camera-setup save && /opt/oneli-camera/
 link; $C push "$SET" $P
 ```
 
-`tools` needs the phone's Wi-Fi. Nothing existing is changed: packages are only added, `save` records versions, marks, groups and `/etc`, and the camera drivers are kept from loading by themselves. The modules go into their own directory.
+`tools` needs the internet: check first that the phone's Wi-Fi is up, as it was found off after the cold-start trials. Nothing existing is changed: packages are only added, `save` records versions, marks, groups and `/etc`, and the camera drivers are kept from loading by themselves. The modules go into their own directory.
 
 ## 3. Boot from RAM
 

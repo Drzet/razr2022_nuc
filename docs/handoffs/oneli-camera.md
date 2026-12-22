@@ -9,7 +9,7 @@
 
 **For Astra, three decisions:**
 
-1. Release the hardware session after cold-start qualification, and name the qualified commit and image. The runbook has the values of the PID 1 candidate 69a1eefa filled in as an example.
+1. Release the hardware session after cold-start qualification, and name the qualified commit and image. The runbook has the values of the PID 1 candidate 69a1eefa, now installed on the phone, filled in.
 2. Power: confirm "no camera and fingerprint session together" and leave BOB as it is for this trial (section 3).
 3. Whether the main camera should be assigned after the ultrawide has worked (section 5).
 
@@ -124,7 +124,7 @@ The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `
 ## 6. Risks and limits
 
 - **Keep it apart from the cold-start trials.** Patch 0001 changes the camera clock driver, a former suspect. Preparation adds a file to `/etc/modprobe.d`, which `cold-trial` compares, and a RAM boot uses a ramdisk log slot.
-- The PID 1 correction is not yet proven on the phone. `build-set` only checks that it is in the source.
+- The PID 1 correction passed [six of six cold starts](https://github.com/Drzet/razr2022_nuc/blob/cbeed37/docs/notes/init-handoff-race-2026-12-22.md) as image 69a1eefa. Its Wi-Fi state was not recorded and formal qualification is still open. Later commits on that branch, up to cbeed37, change no build input, so `fc07972` stays the right base. `build-set` checks that the correction is in the source.
 - No autofocus and no colour tuning. CPU load and picture quality are unknown.
 - After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
 - Emulation cannot show signal quality, real supplies, CSIPHY and CAMSS on Oneli, or a picture.
