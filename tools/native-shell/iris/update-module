@@ -1,0 +1,31 @@
+#!/bin/bash
+# Build host. Add patch 0005 to the tree of the last Iris build, rebuild only
+# what changed, replace qcom-iris.ko on the phone, restart it and test.
+# The old module is kept as /root/qcom-iris.ko.before-0005 on the phone.
+# The phone's set then differs from the saved archive by this one module; the
+# next full build includes the patch through options.sh.
+set -eu
+T=$(cd "$(dirname "$0")/.." && pwd); K=~/oneli/linux-ncm; REL=7.3.0-rc6-dpdiag-iris1-g6ae444199945-dirty
+P=$T/patches/iris/0005-iris-decode-order-output.patch; SUB=kernel/drivers/media/platform/qcom/iris/qcom-iris.ko
+S() { ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq 60); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && return 0; sleep 3; done; echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+[ "$(cat $K/out/include/config/kernel.release)" = $REL ] || { echo "STOP: the build tree is not the Iris build"; exit 1; }
+if git -C $K apply --check "$P" 2>/dev/null; then git -C $K apply "$P"; echo "patch 0005 added"
+elif git -C $K apply -R --check "$P" 2>/dev/null; then echo "patch 0005 already in the tree"
+else echo "STOP: patch 0005 does not fit the build tree"; exit 1; fi
+make -s -C $K O=out ARCH=arm64 -j"${JOBS:-2}" modules
+[ "$(cat $K/out/include/config/kernel.release)" = $REL ] || { echo "STOP: release changed"; exit 1; }
+KO=$(mktemp -d)/qcom-iris.ko; strip --strip-debug -o "$KO" $K/out/${SUB#kernel/}
+[ "$(modinfo -F vermagic "$KO" | cut -d' ' -f1)" = $REL ] && nm "$KO" | grep -q iris_set_decode_order || { echo "STOP: wrong module"; exit 1; }
+H=$(sha256sum "$KO" | cut -c1-64); echo "module built: $H"
+link; S "[ \$(uname -r) = $REL ]" || { echo "STOP: the phone runs another kernel"; exit 1; }
+OLD=$(S cat /proc/sys/kernel/random/boot_id)
+S "cat > /root/qcom-iris.ko.new" < "$KO"
+S "set -e; cd /root; echo '$H  qcom-iris.ko.new' | sha256sum -c; D=/lib/modules/$REL/$SUB; [ -e qcom-iris.ko.before-0005 ] || cp \$D qcom-iris.ko.before-0005; install -m 0644 qcom-iris.ko.new \$D; rm qcom-iris.ko.new; sync"
+S 'systemd-run --quiet --on-active=2 --timer-property=AccuracySec=1s systemctl reboot'; echo "restarting the phone, keep it plugged in"
+sleep 60; for i in $(seq 40); do link; NEW=$(S cat /proc/sys/kernel/random/boot_id 2>/dev/null || true); [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true' && break; NEW=; sleep 5; done
+[ -n "${NEW:-}" ] || { echo "STOP: no new start seen"; exit 1; }
+S "sha256sum /lib/modules/$REL/$SUB | grep -q $H" && echo "new module in place"
+S 'python3 - --live' < "$T/iris/check.py"
+S 'v4l2-ctl -d /dev/video0 -L | grep -i "display_delay"' || { echo "STOP: decode-order controls missing"; exit 1; }
+exec "$T/iris/run-direct" --render /dev/dri/renderD128

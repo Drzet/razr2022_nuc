@@ -25,3 +25,7 @@ Order: [build and archive check](oneli-iris.md#integration-for-claude) → push 
 | direct-restart | 300 | yes | 52 | 6.3 | 31.0 |
 
 No kernel messages. This proves correct output and clean reopen. It does not measure decoder speed: hashing and copying every frame to the CPU are included, and the 51 FPS figure is below real time for this clip. Playback without readback is still to be shown. Next: `install-va`, then `run-direct --render /dev/dri/renderD128`.
+
+**VA-API, 22 Dec 17:33: not passed.** The bridge installs and lists H.264, HEVC Main and VP9 profile 0. Direct decode passed twice again; VA-API returned 292 of 300 frames, then FFmpeg failed.
+Cause [SOURCE]: the bridge sets the V4L2 display-delay controls to get pictures in decode order, but our driver does not have them. The Diting kernel does (its patch 0083). Without them the firmware holds back pictures for reordering, and the last ones never arrive for a frame-by-frame client. Whether the 292 frames were exact was not checked.
+Fix: `iris/0005`, adapted from Diting 0083, now in `options.sh`. Compiles with clang here. `iris/update-module` rebuilds and replaces only `qcom-iris.ko`, then reruns the tests. No image change.
