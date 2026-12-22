@@ -15,3 +15,13 @@ Order: [build and archive check](oneli-iris.md#integration-for-claude) → push 
 **Flashed, 22 Dec 17:18.** The first start had only the boot subset (`Debian none`): the pushed set had not reached the disk before fastboot. Pushed again, synced, restarted: `full set kept (400)`. `push-modules` now syncs.
 
 **Registration passed, 17:26:** `check.py --live` reports one decoder, `/dev/video0`, no encoder. Local `vpu20_4v.mbn` SHA-256 `9582ea4c5565408bd3e5ba6f8fffc7881f226cae001b6fcd7a0c868de9add9af`. Next: `tools/native-shell/iris/run-direct` (direct H.264, compared frame by frame with software decode).
+
+**Direct H.264 passed, 22 Dec 17:31.** First hardware decode on oneli. testsrc2 1920x1080 at 60 FPS, 5 s, High, B frames, 12 Mbit/s target.
+
+| Run | Frames | Bit exact | FPS incl. hashing and readback | CPU s | Battery C |
+|---|---|---|---|---|---|
+| software | 300 | reference | 99 | 7.6 | 31.0 |
+| direct | 300 | yes | 51 | 6.3 | 31.0 |
+| direct-restart | 300 | yes | 52 | 6.3 | 31.0 |
+
+No kernel messages. This proves correct output and clean reopen. It does not measure decoder speed: hashing and copying every frame to the CPU are included, and the 51 FPS figure is below real time for this clip. Playback without readback is still to be shown. Next: `install-va`, then `run-direct --render /dev/dri/renderD128`.

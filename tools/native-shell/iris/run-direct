@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build host. Make a 5 s 1080p60 H.264 clip, run the direct V4L2 decode test on
 # the phone over cat5 USB and bring the results back to ~/oneli/private/iris.
-#   run-direct [extra decode.py options instead of --direct-only]
+#   run-direct                            direct V4L2 only
+#   run-direct --render /dev/dri/renderD128   direct V4L2, then VA-API
 set -u
 cd "$(dirname "$0")/../../.."; MODE=${*:---direct-only}
 OUT=~/oneli/private/iris; mkdir -p -m 700 "$OUT"; CLIP=$OUT/h264-1080p60.mp4; N=run-$(date +%F-%H%M%S)
@@ -23,6 +24,6 @@ for k, m in r["modes"].items():
     print(f"{k}: frames {m['frames']}, {m['framehash_fps_including_readback']:.0f} fps, cpu {m['cpu_seconds']:.1f} s, bit exact {m.get('bit_exact', '-')}, battery {m['battery_after_c']} C, rc {m['returncode']}")
 print("RESULT:", r["hardware_results"], "|", r.get("blocker", "no blocker"), "|", r["decoder_nodes"])
 if r["hardware_results"] != "pass":
-    for f in sorted(d.rglob("direct.log"))[-1:]: print(*f.read_text(errors="replace").splitlines()[-15:], sep="\n")
+    for f in sorted(d.rglob("*.log"), key=lambda f: f.stat().st_mtime)[-1:]: print(*f.read_text(errors="replace").splitlines()[-15:], sep="\n")
 print("--- kernel"); print(*(d / "dmesg.txt").read_text(errors="replace").splitlines()[-20:], sep="\n"); print("saved:", d)
 P
