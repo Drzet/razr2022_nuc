@@ -1,0 +1,28 @@
+#!/bin/bash
+# Build host. Make a 5 s 1080p60 H.264 clip, run the direct V4L2 decode test on
+# the phone over cat5 USB and bring the results back to ~/oneli/private/iris.
+#   run-direct [extra decode.py options instead of --direct-only]
+set -u
+cd "$(dirname "$0")/../../.."; MODE=${*:---direct-only}
+OUT=~/oneli/private/iris; mkdir -p -m 700 "$OUT"; CLIP=$OUT/h264-1080p60.mp4; N=run-$(date +%F-%H%M%S)
+S() { ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+command -v ffmpeg >/dev/null || sudo apt-get install -y -q ffmpeg >/dev/null || { echo "STOP: no ffmpeg on this host"; exit 1; }
+[ -s "$CLIP" ] || ffmpeg -nostdin -v error -y -f lavfi -i testsrc2=size=1920x1080:rate=60 -t 5 -c:v libx264 -preset veryfast -profile:v high -pix_fmt yuv420p -bf 2 -g 60 -b:v 12M "$CLIP" || { rm -f "$CLIP"; echo "STOP: clip not made"; exit 1; }
+for i in $(seq 40); do sudo ip addr replace 172.16.42.2/24 dev usb0 2>/dev/null; sudo ip link set usb0 up 2>/dev/null; S true 2>/dev/null && ok=1 && break; sleep 3; done
+[ "${ok:-}" ] || { echo "STOP: phone not reachable on cat5 USB"; exit 1; }
+S 'm=; for t in ffmpeg ffprobe v4l2-ctl; do command -v $t >/dev/null || m="$m $t"; done; [ -z "$m" ] && exit 0
+   echo "installing on the phone, missing:$m"; apt-get install -y -q ffmpeg v4l-utils </dev/null >/tmp/apt.log 2>&1 || { tail -5 /tmp/apt.log; exit 1; }' || { echo "STOP: test tools missing on the phone"; exit 1; }
+S 'mkdir -p /root/iris-test && cat > /root/iris-test/decode.py' < tools/oneli-video/decode.py && S 'cat > /root/iris-test/clip.mp4' < "$CLIP" || { echo "STOP: copy failed"; exit 1; }
+S "cd /root/iris-test; dmesg | tail -1 > /tmp/mark; python3 decode.py clip.mp4 $N $MODE; echo exit \$?; dmesg | awk -v m=\"\$(cat /tmp/mark)\" 'f; \$0 == m {f=1}' > $N/dmesg.txt; tar -czf - $N" > "$OUT/$N.raw"
+# the stream is "exit N\n" followed by the archive
+head -c 200 "$OUT/$N.raw" | head -1 | tr -cd '[:print:]\n'; tail -c +$(( $(head -1 "$OUT/$N.raw" | wc -c) + 1 )) "$OUT/$N.raw" | tar -C "$OUT" -xzf - && rm "$OUT/$N.raw"
+python3 - "$OUT/$N" <<'P'
+import json, sys, pathlib
+d = pathlib.Path(sys.argv[1]); r = json.loads((d / "report.json").read_text())
+for k, m in r["modes"].items():
+    print(f"{k}: frames {m['frames']}, {m['framehash_fps_including_readback']:.0f} fps, cpu {m['cpu_seconds']:.1f} s, bit exact {m.get('bit_exact', '-')}, battery {m['battery_after_c']} C, rc {m['returncode']}")
+print("RESULT:", r["hardware_results"], "|", r.get("blocker", "no blocker"), "|", r["decoder_nodes"])
+if r["hardware_results"] != "pass":
+    for f in sorted(d.rglob("direct.log"))[-1:]: print(*f.read_text(errors="replace").splitlines()[-15:], sep="\n")
+print("--- kernel"); print(*(d / "dmesg.txt").read_text(errors="replace").splitlines()[-20:], sep="\n"); print("saved:", d)
+P

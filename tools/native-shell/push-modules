@@ -16,5 +16,5 @@ ssh "$H" "set -e; rm -rf /tmp/oneli-mx; mkdir /tmp/oneli-mx
   tar -C /tmp/oneli-mx -xf /tmp/oneli-modules.tar
   D=/lib/modules/$REL; rm -rf \$D; cp -a /tmp/oneli-mx/lib/modules/$REL /lib/modules/
   echo $ID > \$D/.oneli-build
-  rm -rf /tmp/oneli-mx /tmp/oneli-modules.tar; depmod -a $REL
+  rm -rf /tmp/oneli-mx /tmp/oneli-modules.tar; depmod -a $REL; sync
   echo \"modules: \$(find \$D -name '*.ko*' | wc -l) installed; running kernel \$(uname -r)\""
