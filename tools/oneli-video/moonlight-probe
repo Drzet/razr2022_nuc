@@ -1,0 +1,27 @@
+#!/bin/bash
+# On the docked phone, as the desktop user. Installs Moonlight from its
+# publisher's Debian repository and reads the decoder test that Moonlight runs
+# by itself at startup. No streaming PC is needed. Asks for the password.
+set -eu
+[ "$(id -u)" != 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "STOP: run as the desktop user in a terminal on the desktop"; exit 1; }
+K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; mkdir -p "$W"
+KEY=/usr/share/keyrings/moonlight-qt.asc; SRC=/etc/apt/sources.list.d/moonlight-qt.list
+U=https://dl.cloudsmith.io/public/moonlight-game-streaming/moonlight-qt
+undo() { sudo rm -f "$KEY" "$SRC"; sudo apt-get update -qq || true; echo "STOP: $1. The repository was removed again."; exit 1; }
+if ! dpkg-query -W -f '${Status}' moonlight-qt 2>/dev/null | grep -q "install ok installed"; then
+  echo "adding the Moonlight repository"
+  python3 -c 'import sys,urllib.request as u; open(sys.argv[2],"wb").write(u.urlopen(sys.argv[1],timeout=30).read())' "$U/gpg.2F6AE14E1C660D44.key" "$W/moonlight.asc" || { echo "STOP: could not download the repository key"; exit 1; }
+  if command -v gpg >/dev/null; then gpg --show-keys --with-colons "$W/moonlight.asc" 2>/dev/null | grep -q 2F6AE14E1C660D44 || { echo "STOP: unexpected repository key"; exit 1; }; fi
+  sudo install -m 644 "$W/moonlight.asc" "$KEY"
+  echo "deb [arch=arm64 signed-by=$KEY] $U/deb/debian trixie main" | sudo tee "$SRC" >/dev/null
+  sudo apt-get update -q > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; undo "package lists could not be updated"; }
+  sim=$(apt-get -s install --no-upgrade moonlight-qt 2>&1) || { echo "$sim" | tail -8; undo "no installable ARM64 package"; }
+  if echo "$sim" | grep -E '^(Remv |Inst [^ ]+ \[)'; then undo "it would change the installed packages above"; fi
+  sudo apt-get install -y -q --no-upgrade moonlight-qt < /dev/null > "$W/apt.log" 2>&1 || { tail -8 "$W/apt.log"; echo "STOP: install failed"; exit 1; }
+fi
+dpkg-query -W moonlight-qt
+B=$(dpkg -L moonlight-qt | grep -m1 -E '^/usr/bin/moonlight') || { echo "STOP: no program in the package"; exit 1; }
+L=$W/moonlight-$(date +%H%M%S).log
+echo "Moonlight opens for 20 seconds, leave it alone"
+V4L2VA_LOG=1 timeout -k 5 20 "$B" > "$L" 2>&1 || true
+python3 "$K/moonlight-log.py" "$L"

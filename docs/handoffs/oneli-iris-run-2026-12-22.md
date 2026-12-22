@@ -87,3 +87,5 @@ Both browsers decode on the chip and show a real picture without a switch. All t
 Cost of oneli3: FFmpeg readback was 52 FPS and 6.6 CPU s with oneli2. Likely slower CPU reads from surface-owned buffers [INFERRED, one run each]. It affects programs that copy frames back to the CPU, not zero-copy display.
 Open: Firefox drops frames in software and at 30 FPS too, so decoding is not the main cause; not traced. Vivaldi's green offset. Software drops vary a lot between runs (Vivaldi 1 and 15), so treat CPU and drop figures as rough. HEVC and VP9 untested.
 Next: Moonlight, starting with the read-only `moonlight-check`.
+
+**Moonlight without a host, plan, 22 Dec 18:2x.** The owner's streaming PC is asleep. Moonlight tests decoders by itself at startup with one built-in frame [SOURCE, moonlight-qt 14fdddd: `getDecoderInfo`, HEVC first, H.264 only if hardware HEVC fails]. `moonlight-probe` installs it and reads that test. It shows whether Moonlight picks the chip, not playback. Then, for a real stream, Sunshine on cat5 with software encoding: a Pi 5 has no H.264 encoder, so its result says nothing about latency with the real host.
