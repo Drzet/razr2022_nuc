@@ -159,10 +159,20 @@ static void pins(void)
 {
 	static const struct { int pmic, pin; } w[] = { { 2, 2 }, { 3, 1 }, { 3, 3 } };
 	static char b[8192];
-	char p[128], tag[16];
+	char p[PATH_MAX], tag[32];
+	struct dirent *e;
+	DIR *d;
 
 	for (int i = 0; i < 3; i++) {
-		snprintf(p, sizeof(p), "/sys/kernel/debug/pinctrl/c440000.spmi:pmic@%d:gpio@8800/pinconf-groups", w[i].pmic);
+		snprintf(p, sizeof(p), "%s/sys/kernel/debug/pinctrl", root);
+		snprintf(tag, sizeof(tag), ":pmic@%d:gpio@8800", w[i].pmic);
+		d = opendir(p);
+		p[0] = 0;
+		while (d && !p[0] && (e = readdir(d)))
+			if (strstr(e->d_name, tag))
+				snprintf(p, sizeof(p), "/sys/kernel/debug/pinctrl/%s/pinconf-groups", e->d_name);
+		if (d)
+			closedir(d);
 		snprintf(tag, sizeof(tag), "(gpio%d):", w[i].pin);
 		int r = slurp(p, b, sizeof(b));
 		char *s = r < 0 ? NULL : strstr(b, tag);

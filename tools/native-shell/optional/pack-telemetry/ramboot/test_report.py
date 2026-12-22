@@ -46,6 +46,17 @@ class T(unittest.TestCase):
         r = rep("S n=0 t=1 adsp=absent g=02:!6,04:!6 c=08:!121,0a:!121")
         self.assertIn("gauge errors: errno [6]", r); self.assertIn("charger errors: errno [121]", r)
 
+    def test_recorder_finds_pins_under_any_controller_name(self):
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            subprocess.run(["gcc", "-Wall", "-Wextra", "-Werror", "-Wno-format-truncation", "-o", t + "/fd", str(H / "flipdiag.c")], check=True)
+            for n, l in ((2, "1 (gpio2): x gpio2 : out  low normal"), (3, "0 (gpio1): x gpio1 : in   low normal\n2 (gpio3): x gpio3 : in   low normal")):
+                d = Path(t, "r/sys/kernel/debug/pinctrl/c400000.spmi:pmic@%d:gpio@8800" % n); d.mkdir(parents=True)
+                (d / "pinconf-groups").write_text("head\n" + l + "\n")
+            o = subprocess.run([t + "/fd", "--root", t + "/r", "--bus", "/dev/null", "--samples", "1"], capture_output=True, text=True).stdout
+            self.assertEqual(o.count("unreadable"), 0, o)
+            self.assertIn("pmic@2 (gpio2): x gpio2 : out  low", o); self.assertIn("pmic@3 (gpio3): x gpio3 : in", o)
+
     def test_only_smbus_reads(self):
         s = (H / "flipdiag.c").read_text()
         self.assertEqual(s.count("I2C_SMBUS_READ"), 1)
