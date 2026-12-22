@@ -9,12 +9,13 @@
 - **Build and checks:** [run 51155106120](https://github.com/Drzet/razr2022_nuc/actions/runs/51155106120), full kernel and modules built on Debian 13 ARM64, like cat5. The built device tree differs from the default only by the bus. The built ramdisk ran against emulated chips. All identities are in `flipdiag-set.json` in the artifact.
 - **Not tested:** the image has never started on the phone. The hosted checks use emulated chips and cannot show how the real ones answer.
 - **Astra's release is needed before section 2.**
+- **Checked again 22 December, 21:10.** The phone now runs `oneli-shell-2ccb7fe8.img` (iris2, installed 20:38), no longer 69a1eefa. The diagnostic image needs no rebuild: it never uses the installed kernel, modules or Debian. Only the way back changed. Nothing else on `main` or the other branches affects it.
 
 ## 1. What it does, and what it cannot touch
 
 | Item | How |
 |---|---|
-| Installed system | Started with `fastboot boot`, nothing is flashed. Image 69a1eefa and its modules stay as they are |
+| Installed system | Started with `fastboot boot`, nothing is flashed. The installed image (now iris2, 2ccb7fe8) and all module sets stay as they are |
 | Debian on `userdata` | **Never mounted.** An empty RAM disk takes its place before the normal script runs, so nothing is read or written there and Debian cannot start |
 | Modules | Only the image's own, inside the image. Different release name from the installed one. **Do not run `push-modules`** |
 | Bluetooth, GPU, display output, Wi-Fi | not started (`oneli.manual`) |
@@ -37,7 +38,7 @@ mkdir -p ~/oneli/flipdiag && cd ~/oneli/flipdiag && gh api repos/Drzet/razr2022_
 
 Continue only if it prints `OK`.
 
-**B. Start it.** Shut the phone down. Hold Volume Down while switching it on, until fastboot appears. Connect it to cat5.
+**B. Start it.** Unplug everything first: with power attached, a shutdown restarts the phone into charging mode. Shut down, then hold Volume Down while switching on, until fastboot appears. Connect it to cat5.
 
 ```
 cd ~/oneli/flipdiag && echo "2d952e87b4c603c55d6ca9f2ad01cd1b40bc4d93735722b5b512f0690b780fad  oneli-flipdiag-2d952e87.img" | sha256sum -c && sudo fastboot boot oneli-flipdiag-2d952e87.img
@@ -45,7 +46,7 @@ cd ~/oneli/flipdiag && echo "2d952e87b4c603c55d6ca9f2ad01cd1b40bc4d93735722b5b51
 
 The inner screen shows a line like `ok FLIP 4.312 V +410 mA 31.0 C` every 10 s.
 
-**C. Stop rule.** If the screen shows `*** UNPLUG NOW ***`, or the phone feels hot, **pull the cable**. That removes the charger's supply whatever the software does. The recording continues on battery. It triggers at 4.48 V, 1214 mA, 45 °C, 10 °C, or an unreadable gauge.
+**C. Stop rule.** If the screen shows `*** UNPLUG NOW ***`, or either half of the phone feels hot, **pull the cable**. No sensor watches the upper half today, so touch it now and then. Pulling the cable removes the charger's supply whatever the software does. The recording continues on battery. It triggers at 4.48 V, 1214 mA, 45 °C, 10 °C, or an unreadable gauge.
 
 **D. Record.** Leave the cable in for 5 minutes. Unplug for 2 minutes. Plug in again and fetch the log:
 
@@ -61,7 +62,7 @@ Send the whole output. The raw log stays in `~/oneli/flipdiag`.
 sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 reboot
 ```
 
-Check that Debian starts and `uname -r` shows the usual release. If anything hangs, hold the power button until the phone switches off, then start it normally.
+Check that Debian starts and `uname -r` shows `7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty`. If anything hangs, hold the power button until the phone switches off, then start it normally.
 
 **Stop without a second try** if no text appears within a minute, or the log says the bus was not found. That is a result too: send what you have.
 
