@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Read-only: is Moonlight installed here, is a host paired, does it answer?
+Prints no keys, certificates or IDs."""
+import configparser, pathlib, shutil, socket, subprocess
+def run(*c):
+    try: return subprocess.run(c, capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.TimeoutExpired): return ""
+deb = run("dpkg-query", "-W", "-f", "${Version}", "moonlight-qt")
+flat = "com.moonlight_stream.Moonlight" in run("flatpak", "list", "--app", "--columns=application") if shutil.which("flatpak") else False
+print("moonlight: " + (f"package {deb}" if deb else "flatpak" if flat else shutil.which("moonlight") or "not installed"))
+if not deb and not flat:
+    c = [l.strip() for l in run("apt-cache", "policy", "moonlight-qt").splitlines() if "Candidate" in l]
+    print("apt:", c[0] if c else "no moonlight-qt in the enabled sources")
+name = "Moonlight Game Streaming Project/Moonlight.conf"
+hosts = 0
+for f in (pathlib.Path.home()/".config"/name, pathlib.Path.home()/".var/app/com.moonlight_stream.Moonlight/config"/name):
+    if not f.exists(): continue
+    p = configparser.RawConfigParser(strict=False); p.optionxform = str
+    p.read_string(f.read_text(errors="replace"))
+    if not p.has_section("hosts"): continue
+    h = dict(p.items("hosts"))
+    for i in range(1, int(h.get("size", 0)) + 1):
+        hosts += 1
+        print(f"host {i}: {h.get(f'{i}\\hostname', '?')}, paired {'yes' if len(h.get(f'{i}\\srvcert', '')) > 20 else 'no'}")
+        for k in ("local", "manual", "remote"):
+            a = h.get(f"{i}\\{k}address", "")
+            if not a: continue
+            port = int(h.get(f"{i}\\{k}port", 0) or 0) or 47989
+            try: socket.create_connection((a, port), 3).close(); r = "answers"
+            except OSError as e: r = f"no answer ({e.strerror or e})"
+            print(f"  {k} {a}:{port} {r}")
+if not hosts: print("host: none saved")

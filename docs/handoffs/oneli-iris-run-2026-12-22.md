@@ -66,3 +66,24 @@ Reading [SOURCE, Firefox esr140]: unless its zero-copy flag is on, Firefox copie
 **Firefox cause found, 22 Dec 18:13-18:14** (Firefox 153.5.1 ESR, Mesa 26.1.6). The copy theory above is wrong: this version already takes frames without a copy, and all four settings gave blank stills. With `V4L2VA_OWN_BUFFERS=1` the surfaces own their buffers and the decoder writes into them, as with Chromium: all six stills are real, mean difference 3.2. So the GPU sees zeros in buffers allocated by the decoder and exported to it, while the CPU reads the same buffers correctly. Why is not traced.
 Fix: `0005-surface-owned-buffers.patch`, package 0.1.0+oneli3, default on.
 Open: Firefox still drops 88 of 300 frames in software and 115 in hardware, against 1 and 3 in Vivaldi, so that is Firefox drawing, not decoding. `phone-update` builds the package on the phone and repeats FFmpeg, both browsers and Firefox at 30 FPS.
+
+**Package 0.1.0+oneli3, built on the phone in 16 s, 22 Dec 18:21, docked.** One run each.
+
+| Test | Result |
+|---|---|
+| Direct H.264, and restart | 300 of 300 bit exact, both |
+| FFmpeg VA-API, 32 surface-owned buffers | 300 of 300 bit exact; 38 FPS and 12.0 CPU s with readback |
+
+| Browser, clip | Mode | Dropped | CPU s | Stills, mean RGB difference |
+|---|---|---|---|---|
+| Firefox, 60 FPS | software | 144 of 300 | 17.5 | |
+| Firefox, 60 FPS | hardware | 61 of 300 | 14.1 | 3.2 |
+| Vivaldi, 60 FPS | software | 15 of 300 | 12.4 | |
+| Vivaldi, 60 FPS | hardware | 3 of 300 | 9.2 | 8.7 |
+| Firefox, 30 FPS | software | 42 of 150 | 14.7 | |
+| Firefox, 30 FPS | hardware | 27 of 151 | 13.6 | 3.3 |
+
+Both browsers decode on the chip and show a real picture without a switch. All three browser runs print CHECK, not PASS: the script's limits are difference under 3 and at most 15 drops. Vivaldi misses only on the known green offset, Firefox on drops and slightly on colour.
+Cost of oneli3: FFmpeg readback was 52 FPS and 6.6 CPU s with oneli2. Likely slower CPU reads from surface-owned buffers [INFERRED, one run each]. It affects programs that copy frames back to the CPU, not zero-copy display.
+Open: Firefox drops frames in software and at 30 FPS too, so decoding is not the main cause; not traced. Vivaldi's green offset. Software drops vary a lot between runs (Vivaldi 1 and 15), so treat CPU and drop figures as rough. HEVC and VP9 untested.
+Next: Moonlight, starting with the read-only `moonlight-check`.
