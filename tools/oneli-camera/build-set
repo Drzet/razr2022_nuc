@@ -15,14 +15,15 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 [ $# = 2 ] || { sed -n '3,15p' "$0"; exit 2; }
 base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" rev-parse HEAD)
 [ -z "$(git -C "$here" status --porcelain -- tools)" ] || { echo "STOP: uncommitted changes under tools/"; exit 1; }
+# Before anything is created: the base must carry the PID 1 signal correction
+ini=$(mktemp); trap 'rm -f "$ini"' EXIT
+git -C "$here" show "$base:tools/native-shell/init.c" > "$ini"
+"$here/tools/oneli-camera/check-init" "$ini" || { echo "Base ${base:0:10} is refused. Use the qualified corrected commit."; exit 1; }
 work=$(realpath -m "$2"); id=${base:0:7}-${cam:0:7}$([ "${CAMERA_FRONT:-0}" = 1 ] && echo f || true); dir=$work/$id
 [ ! -e "$dir" ] || { echo "STOP: $dir exists. Remove it or use another WORKDIR."; exit 1; }
 mkdir -p "$dir/home/oneli"
 free=$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}'); [ "$free" -ge "${MIN_FREE_GB:-20}" ] || { echo "STOP: only $free GB free, ${MIN_FREE_GB:-20} needed"; exit 1; }
 
-git -C "$here" grep -q 'getpid() != 1' "$base" -- tools/native-shell/init.c || {
-  echo "STOP: $1 has no PID 1 signal guard in init.c. Use the qualified corrected commit."
-  [ "${ALLOW_OLD_INIT:-0}" = 1 ] || exit 1; }
 git -C "$here" worktree add -q --detach "$dir/src" "$base"
 for p in tools/native-shell/patches/camera tools/native-shell/camera tools/oneli-camera; do
   [ -z "$(git -C "$here" ls-tree "$base" -- "$p")" ] || { git -C "$dir/src" rm -rq --cached -- "$p"; rm -rf "${dir:?}/src/$p"; }
@@ -31,6 +32,7 @@ done
 # Only additions: nothing the base uses may change
 if git -C "$dir/src" diff --cached --name-only "$base" | grep -vE '^tools/(native-shell/(patches/)?camera|oneli-camera)/'; then echo "STOP: base files changed"; exit 1; fi
 
+"$dir/src/tools/oneli-camera/check-init" "$dir/src/tools/native-shell/init.c"
 art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || { echo "STOP: $HOME/oneli/dp-art2 is missing"; exit 1; }
 for i in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$i" ] || ln -s "$(realpath "$HOME/oneli/$i")" "$dir/home/oneli/$i"; done
 echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"

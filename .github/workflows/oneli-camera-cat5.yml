@@ -46,10 +46,10 @@ jobs:
           unzip -q /ref.zip -d ~/oneli/dp-art2
       - name: Build the set
         run: JOBS=$(nproc) MIN_FREE_GB=8 tools/oneli-camera/build-set "$BASE" /work
-      - name: PID 1 guard in the built image, verified by behaviour
+      - name: PID 1 correction in the compiled source
         run: |
           set -euo pipefail
-          cd /work/*/src; grep -n 'getpid() != 1' tools/native-shell/init.c
+          cd /work/*/src; tools/oneli-camera/check-init tools/native-shell/init.c
           git diff --cached --stat "$(git rev-parse HEAD)" | tail -1
       - name: Install and remove on a stand-in phone
         run: |
