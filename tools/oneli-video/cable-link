@@ -1,0 +1,19 @@
+#!/bin/bash
+# Direct network cable between the phone's dock (172.16.43.1) and cat5
+# (172.16.43.2). Temporary: gone after a reboot or `cable-link off`.
+# Usage: cable-link ADDRESS | off
+set -eu
+N=oneli-cable; a=${1:?address or off}
+nm() { command -v nmcli >/dev/null && nmcli -t -f RUNNING general 2>/dev/null | grep -qx running; }
+if [ "$a" = off ]; then ! nm || ! nmcli -t -f NAME con show | grep -qx $N || sudo nmcli con delete $N >/dev/null; exit 0; fi
+if ip -4 addr | grep -q "inet $a/"; then exit 0; fi
+for n in ${NETDIR:-/sys/class/net}/e*; do
+  i=${n##*/}; [ -e "$n/device" ] && [ "$(cat "$n/carrier" 2>/dev/null)" = 1 ] || continue
+  if ip -4 route show default dev "$i" | grep -q .; then echo "cable: $i is in use for another network, left alone"; continue; fi
+  if nm && ! nmcli -t -f DEVICE,STATE dev | grep -qx "$i:unmanaged"; then
+    nmcli -t -f NAME con show | grep -qx $N && sudo nmcli con delete $N >/dev/null
+    sudo nmcli con add save no type ethernet ifname "$i" con-name $N autoconnect no ipv4.method manual ipv4.addresses "$a/24" ipv4.never-default yes ipv6.method disabled >/dev/null && sudo nmcli con up $N >/dev/null
+  else sudo ip addr add "$a/24" dev "$i"; sudo ip link set "$i" up; fi
+  echo "cable: $i is $a"; exit 0
+done
+echo "cable: no network cable with a link found"

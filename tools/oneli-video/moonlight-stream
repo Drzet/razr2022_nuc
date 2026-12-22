@@ -6,6 +6,7 @@ set -eu
 [ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || { echo "STOP: run as the desktop user"; exit 1; }
 [ $# -ge 2 ] || { echo "usage: moonlight-stream PIN ADDRESS..."; exit 1; }
 K=$(cd "$(dirname "$0")" && pwd); PIN=$1; shift; H=
+case " $* " in *" 172.16.43.2 "*) "$K/cable-link" 172.16.43.1 || true; sleep 1 ;; esac
 for a in "$@"; do timeout 3 bash -c "</dev/tcp/$a/47989" 2>/dev/null && { H=$a; break; }; done
 [ -n "$H" ] || { echo "STOP: the phone cannot reach cat5 at: $*"; ip -4 -br addr | grep -v ^lo; exit 1; }
 M=${MOONLIGHT:-$(dpkg -L moonlight-qt | grep -m1 -E '^/usr/bin/moonlight')}

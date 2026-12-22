@@ -17,7 +17,7 @@ stop() {
   done
 }
 case "${1:-}" in
-stop) stop; echo "stopped"; exit 0 ;;
+stop) stop; "$(dirname "$0")/cable-link" off || true; echo "stopped"; exit 0 ;;
 start) ;;
 *) echo "usage: stream-host start | stop"; exit 1 ;;
 esac
@@ -64,12 +64,9 @@ exec 9>&-
 for i in $(seq 20); do sleep 1; grep -q "Configuration UI available" "$D/sunshine.out" && break; done
 grep -q "Found H.264 encoder: libx264" "$D/sunshine.out" || { tail -8 "$D/sunshine.out"; stop; halt "Sunshine did not start"; }
 for n in screen picture sunshine; do kill -0 "$(cat "$D/$n.pid")" 2>/dev/null || { tail -5 "$D/$n.log"; stop; halt "$n did not stay up"; }; done
-# Cable from the phone's dock (phone 172.16.43.1): only when a wired port has a link.
-for n in /sys/class/net/e*; do
-  i=${n##*/}; [ "$(cat "$n/carrier" 2>/dev/null)" = 1 ] || continue
-  ip -4 addr show dev "$i" | grep -q "inet " || sudo ip addr add 172.16.43.2/24 dev "$i" || true
-done
-A=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth|usb)/{sub("/.*","",$4); printf "%s ", $4}')
+# Direct cable to the phone's dock. Skipped when the port already has a way out.
+"$(dirname "$0")/cable-link" 172.16.43.2 || true
+A=$(ip -4 -o addr show scope global | awk '$2 !~ /^(docker|br-|veth|usb)/{sub("/.*","",$4); if ($4 !~ /^169\.254\./) printf "%s ", $4}')
 echo "READY, stops by itself after 3 hours. On the phone's desktop, run:"
 echo
 echo "cd ~/razr-build && git pull -q && tools/oneli-video/moonlight-stream $PIN $A"
