@@ -1,0 +1,59 @@
+From b3bb99eed5eeb357c4743e58ebc2e39c81a013c2 Mon Sep 17 00:00:00 2001
+From: yzddMr6 <yzddmr6@gmail.com>
+Date: Sun, 15 Nov 2026 21:12:57 +0800
+Subject: [PATCH] ASoC: qcom: q6dsp-lpass-clocks: Set driver data before
+ registering clocks
+
+The clk ops of the q6dsp clock controller look up struct q6dsp_cc with
+dev_get_drvdata(), but q6dsp_clock_dev_probe() sets the driver data only
+after it has registered the clocks and added the OF clock provider. A
+consumer that gets and prepares one of the clocks in between
+dereferences a NULL pointer.
+
+(Full upstream message: see Link. Trimmed here for the oneli tree;
+oops trace from a Xiaomi Pad 8 Pro (SM8750) in clk_vote_q6dsp_block().)
+
+Both q6afe-clocks and q6prm-clocks use q6dsp_clock_dev_probe(). Set the
+driver data before the first clock is registered.
+
+Fixes: 9ab71ac37240 ("ASoC: qdsp6: q6afe-clocks: move audio-clocks to common file")
+Cc: stable@vger.kernel.org
+Signed-off-by: yzddMr6 <yzddmr6@gmail.com>
+Reviewed-by: Srinivas Kandagatla <srinivas.kandagatla@oss.qualcomm.com>
+Link: https://patch.msgid.link/20261115-upstream-q6dsp-clk-drvdata-v1-1-4d7dbea52e52@gmail.com
+Signed-off-by: Mark Brown <broonie@kernel.org>
+---
+ sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c | 14 +++++++-------
+ 1 file changed, 7 insertions(+), 7 deletions(-)
+
+diff --git a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+index ab7d20580..28e5044c8 100644
+--- a/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
++++ b/sound/soc/qcom/qdsp6/q6dsp-lpass-clocks.c
+@@ -146,6 +146,12 @@ int q6dsp_clock_dev_probe(struct platform_device *pdev)
+ 	cc->dev = dev;
+ 	q6dsp_clks = desc->clks;
+ 
++	/*
++	 * The clk ops look up cc through the driver data, so set it before
++	 * any of the clocks can be prepared.
++	 */
++	dev_set_drvdata(dev, cc);
++
+ 	for (i = 0; i < desc->num_clks; i++) {
+ 		unsigned int id = q6dsp_clks[i].clk_id;
+ 		struct clk_init_data init = {
+@@ -174,12 +180,6 @@ int q6dsp_clock_dev_probe(struct platform_device *pdev)
+ 			return ret;
+ 	}
+ 
+-	ret = devm_of_clk_add_hw_provider(dev, q6dsp_of_clk_hw_get, cc);
+-	if (ret)
+-		return ret;
+-
+-	dev_set_drvdata(dev, cc);
+-
+-	return 0;
++	return devm_of_clk_add_hw_provider(dev, q6dsp_of_clk_hw_get, cc);
+ }
+ EXPORT_SYMBOL_GPL(q6dsp_clock_dev_probe);
