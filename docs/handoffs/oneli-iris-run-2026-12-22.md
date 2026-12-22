@@ -48,3 +48,14 @@ Next: browser. `stage-browser` copies the kit to the desktop user; then `~/video
 | Vivaldi | hardware | 300 | 105 | 300 | 15, 8.5 |
 
 Both browsers opened Iris and got all 300 pictures through VA-API. Drops are as high in software, because the page read every frame back during playback, so neither the drops nor the few matched samples say anything about the picture. `browser.py` now plays the clip without readback, records whole-system CPU time, then compares six paused stills. Checked here with headless Chromium in software only.
+
+**Browser, second run, 22 Dec 18:06, docked (91c93f6).** Playback without readback, then six stills. CPU is busy time of the whole phone during playback.
+
+| Browser | Mode | Frames | Dropped | CPU s | Mean RGB difference of stills |
+|---|---|---|---|---|---|
+| Firefox | software | 300 | 144 | 23.1 | |
+| Firefox | hardware | 357 | 281 | 21.1 | 118.0 |
+| Vivaldi | software | 300 | 1 | 18.0 | |
+| Vivaldi | hardware | 300 | 3 | 9.4 | 8.7 |
+
+Vivaldi plays smoothly on the chip at about half the CPU time; the colour difference is open. Firefox fails: heavy drops (also in software) and stills that do not match. Next: `compare-stills.py`.
