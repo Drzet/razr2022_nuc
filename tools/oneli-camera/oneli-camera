@@ -1,0 +1,127 @@
+#!/bin/bash
+# oneli camera bring-up helper, runs on the phone (Debian). Root for
+# install/up/report; raw, video and focus work for members of group video.
+#
+#   install          keep the camera drivers from loading by themselves, udev rule
+#   up               load the drivers and show what was found
+#   report [FILE]    collect the evidence for the handoff (no identifiers)
+#   raw [MODE] [N] [OUT]   N raw frames without libcamera; MODE: binned (default),
+#                          1080, full, bars (sensor test pattern), front
+#   video [WxH] [SEC]      libcamera capture, prints frame rate and CPU load
+#   focus POS        lens position 0..1023 while a capture is running
+#   auto on|off      load the drivers at boot (only after the tests passed)
+set -euo pipefail
+CONF=/etc/modprobe.d/oneli-camera.conf
+RULE=/etc/udev/rules.d/60-oneli-camera.rules
+MODS="wl2864c_regulator i2c_qcom_cci dw9719 hi1336 ov32c4c qcom_camss"
+die() { echo "STOP: $*" >&2; exit 1; }
+root() { [ "$(id -u)" = 0 ] || die "run this step as root"; }
+
+media() { # the media device of the camera subsystem
+  local d
+  for d in /dev/media*; do
+    [ -e "$d" ] || continue
+    if media-ctl -d "$d" -p 2>/dev/null | grep -q '^driver *qcom-camss'; then echo "$d"; return; fi
+  done
+  die "no qcom-camss media device (oneli-camera up; oneli-camera report)"
+}
+entity() { media-ctl -d "$1" -p | sed -n "s/^- entity [0-9]*: \($2 [0-9]*-00[0-9a-f]*\) (.*/\1/p" | head -1; }
+
+blacklist() {
+  { echo "# oneli-camera: loaded by hand during bring-up ('oneli-camera auto on' removes this)"
+    for m in $MODS; do echo "blacklist $m"; done; } > "$CONF"
+}
+
+install_() {
+  root; blacklist
+  # libcamera's software ISP allocates its buffers here
+  echo 'KERNEL=="udmabuf", GROUP="video", MODE="0660"' > "$RULE"
+  udevadm control --reload; udevadm trigger /dev/udmabuf 2>/dev/null || true
+  for p in media-ctl v4l2-ctl cam; do command -v $p >/dev/null || echo "missing: $p (apt install v4l-utils libcamera-tools)"; done
+  echo "installed $CONF and $RULE"
+}
+
+up() {
+  root
+  uname -r | grep -q -- -camera1 || die "not the camera kernel: $(uname -r)"
+  modprobe camcc_sm8450; for m in $MODS; do
+    [ $m = ov32c4c ] && [ ! -d /proc/device-tree/soc@0/cci@ac15000/i2c-bus@0/camera@10 ] && continue
+    echo "+ modprobe $m"; modprobe $m; sleep 0.3
+  done
+  sleep 3; dmesg | grep -iE "wl2864c|hi1336|ov32c4c|dw9719|camss|i2c-qcom-cci|csiphy|csid" | tail -30
+  local d; d=$(media); echo "media device: $d"; media-ctl -d "$d" -p | grep -E "^- entity.*(hi1336|ov32c4c|dw97)" || die "no sensor in the media graph"
+}
+
+raw() {
+  local mode=${1:-binned} n=${2:-5} d s phy w h code pix v f p
+  local out=${3:-$PWD/cam-$mode.raw}
+  phy=msm_csiphy4; w=2104; h=1560; d=$(media); s=$(entity "$d" hi1336)
+  case $mode in
+    binned|bars) ;; 1080) w=1920; h=1080;; full) w=4208; h=3120;;
+    front) phy=msm_csiphy2; w=3264; h=2448; s=$(entity "$d" ov32c4c);;
+    *) die "unknown mode $mode";; esac
+  [ -n "$s" ] || die "sensor not found"
+  # The driver decides the Bayer order: ask it, then use the same everywhere
+  code=$(media-ctl -d "$d" --get-v4l2 "\"$s\":0" | sed -n 's/.*fmt:\(S[A-Z]*10_1X10\).*/\1/p' | head -1)
+  case $code in SGBRG*) pix=pGAA;; SGRBG*) pix=pgAA;; SBGGR*) pix=pBAA;; SRGGB*) pix=pRAA;; *) die "unexpected format '$code'";; esac
+  f="fmt:$code/${w}x$h"
+  media-ctl -d "$d" -r
+  media-ctl -d "$d" -l "\"$phy\":1->\"msm_csid0\":0[1]"
+  media-ctl -d "$d" -l "\"msm_csid0\":1->\"msm_vfe0_rdi0\":0[1]"
+  for p in "\"$s\":0" "\"$phy\":0" "\"$phy\":1" '"msm_csid0":0' '"msm_csid0":1' '"msm_vfe0_rdi0":0' '"msm_vfe0_rdi0":1'; do
+    media-ctl -d "$d" -V "$p[$f]"; done
+  v4l2-ctl -d "$(media-ctl -d "$d" -e "$s")" -c test_pattern=$([ $mode = bars ] && echo 1 || echo 0) 2>/dev/null || [ $mode != bars ]
+  v=$(media-ctl -d "$d" -e msm_vfe0_video0)
+  v4l2-ctl -d "$v" --set-fmt-video=width=$w,height=$h,pixelformat=$pix
+  rm -f "$out"
+  timeout 30 v4l2-ctl -d "$v" --stream-mmap=4 --stream-count="$n" --stream-to="$out" || echo "capture ended with an error or after 30 s"
+  local size stride
+  size=$(v4l2-ctl -d "$v" --get-fmt-video | sed -n 's/.*Size Image *: *//p'); stride=$(v4l2-ctl -d "$v" --get-fmt-video | sed -n 's/.*Bytes per Line *: *//p')
+  [ -s "$out" ] || die "no frame arrived"
+  echo "$(( $(stat -c %s "$out") / size )) frames of $size bytes in $out"
+  echo "decode: python3 rawview.py $out $w $h $stride ${code:1:4} ${out%.raw}.png"
+}
+
+cputicks() { awk '{print $14+$15}' "/proc/$1/stat" 2>/dev/null || echo 0; }
+video() {
+  local size=${1:-1280x720} sec=${2:-20} log t0 t1 pid hz
+  log=$(mktemp); hz=$(getconf CLK_TCK)
+  cam -l
+  cam -c1 -s "width=${size%x*},height=${size#*x}" -C$((sec * 30)) > "$log" 2>&1 & pid=$!
+  sleep 5; t0=$(cputicks $pid); sleep 8; t1=$(cputicks $pid)
+  kill -0 $pid 2>/dev/null || { cat "$log"; die "capture stopped early"; }
+  echo "CPU: $(( (t1 - t0) * 100 / (8 * hz) ))% of one core over 8 s"
+  wait $pid || true
+  grep -E "Using camera|configur|WARN|ERROR" "$log" | sort | uniq -c | head -20
+  awk -F'[()]' '/fps\)/ {split($2,a," "); if (NR>60) {s+=a[1]; n++}} END {if (n) printf "average %.2f fps over %d frames\n", s/n, n; else print "no frames"}' "$log"
+  rm -f "$log"
+}
+
+focus() {
+  local d l; d=$(media); l=$(entity "$d" dw9800k); [ -n "$l" ] || l=$(entity "$d" dw9719); [ -n "$l" ] || die "no lens in the media graph"
+  v4l2-ctl -d "$(media-ctl -d "$d" -e "$l")" -c focus_absolute="$1"
+}
+
+report() {
+  root
+  local out=${1:-/tmp/oneli-camera-report.txt} d
+  {
+    echo "== kernel"; uname -r; cat "/lib/modules/$(uname -r)/.oneli-build" 2>/dev/null || true
+    echo "== modules"; lsmod | grep -E "camcc|cci|camss|wl2864|dw97|hi1336|ov32|videobuf2" || true
+    echo "== kernel log"; dmesg | grep -iE "wl2864c|hi1336|ov32c4c|dw97|camss|cci|csiphy|csid|vfe|camcc|gdsc|titan|geni_i2c|890000" | tail -120 || true
+    echo "== waiting"; cat /sys/kernel/debug/devices_deferred 2>/dev/null || true
+    echo "== supplies"; grep -E "oneli-cam|oneli-s12b|oneli-bobc|oneli-l5b|oneli-l10c" /sys/kernel/debug/regulator/regulator_summary 2>/dev/null || true
+    echo "== clocks"; grep -E "cam_cc_(mclk[14]|csiphy[24]|cci_1|titan|camnoc_axi|csid)_" /sys/kernel/debug/clk/clk_summary 2>/dev/null || true
+    echo "== media"; d=$(media 2>/dev/null) && media-ctl -d "$d" -p || true
+    echo "== libcamera"; dpkg-query -W 'libcamera*' libspa-0.2-libcamera 2>/dev/null | grep -v '	$' || true; timeout 20 cam -l 2>&1 | tail -20 || true
+  } > "$out" 2>&1
+  echo "$out ($(wc -l < "$out") lines)"
+}
+
+case ${1:-} in
+  install) install_;; up) up;; report) report "${2:-}";;
+  raw) shift; raw "$@";; video) shift; video "$@";;
+  focus) focus "${2:?position 0..1023}";;
+  auto) root; case ${2:-} in on) rm -f "$CONF"; echo "camera drivers load at boot";; off) blacklist; echo "camera drivers stay unloaded at boot";; *) die "auto on|off";; esac;;
+  *) sed -n '2,/^set -e/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 1;;
+esac
