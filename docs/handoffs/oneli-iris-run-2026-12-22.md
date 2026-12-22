@@ -62,3 +62,7 @@ Vivaldi plays smoothly on the chip at about half the CPU time; the colour differ
 
 **Stills, 22 Dec 18:07.** Firefox hardware: all six are one flat colour, RGB 0/77/0, which is what an all-zero NV12 buffer looks like. So decoding works and Firefox shows an empty buffer. Vivaldi hardware: real picture; red and blue match software, green is about 1.24 x software - 30 (open, small).
 Reading [SOURCE, Firefox esr140]: unless its zero-copy flag is on, Firefox copies every VA-API frame into its own buffer with the GPU (`CopyYUVDataImpl`). A copy that writes nothing would give this picture [INFERRED]. `firefox-variants` tries no copy, GPU drawing, and both.
+
+**Firefox cause found, 22 Dec 18:13-18:14** (Firefox 153.5.1 ESR, Mesa 26.1.6). The copy theory above is wrong: this version already takes frames without a copy, and all four settings gave blank stills. With `V4L2VA_OWN_BUFFERS=1` the surfaces own their buffers and the decoder writes into them, as with Chromium: all six stills are real, mean difference 3.2. So the GPU sees zeros in buffers allocated by the decoder and exported to it, while the CPU reads the same buffers correctly. Why is not traced.
+Fix: `0005-surface-owned-buffers.patch`, package 0.1.0+oneli3, default on.
+Open: Firefox still drops 88 of 300 frames in software and 115 in hardware, against 1 and 3 in Vivaldi, so that is Firefox drawing, not decoding. `phone-update` builds the package on the phone and repeats FFmpeg, both browsers and Firefox at 30 FPS.

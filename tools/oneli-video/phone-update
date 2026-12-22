@@ -1,0 +1,24 @@
+#!/bin/bash
+# On the docked phone, as the desktop user: build the VA-API package here,
+# install it, then repeat the FFmpeg and browser tests. Asks for the password.
+set -eu
+[ "$(id -u)" != 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "STOP: run as the desktop user in a terminal on the desktop"; exit 1; }
+K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli3_arm64.deb
+[ -s "$W/clip.mp4" ] || { echo "STOP: $W/clip.mp4 is missing"; exit 1; }
+sudo apt-get install -y -q build-essential git debhelper meson ninja-build pkgconf libva-dev libdrm-dev libgbm-dev vainfo ffmpeg v4l-utils > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: packages missing"; exit 1; }
+rm -rf "$O"; s=$SECONDS; bash "$K/build-deb.sh" "$O" > "$W/build.log" 2>&1 || { tail -15 "$W/build.log"; echo "STOP: build failed"; exit 1; }
+echo "built on the phone in $((SECONDS - s)) s"
+sudo apt-get install -y -q "$O/$DEB" > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: install failed"; exit 1; }
+sync; dpkg-query -W libva-v4l2-stateful
+cp "$K/browser.py" "$K/decode.py" "$W/"; cp "$K/run-browser" "$W/run"; cd "$W"; N=va-$(date +%s)
+python3 decode.py clip.mp4 "$N" || true
+python3 - "$N" <<'P'
+import json, pathlib, sys
+r = json.loads((pathlib.Path(sys.argv[1]) / "report.json").read_text())
+for k, m in r["modes"].items(): print(f"{k}: frames {m['frames']}, {m['framehash_fps_including_readback']:.0f} fps, cpu {m['cpu_seconds']:.1f} s, bit exact {m.get('bit_exact', '-')}")
+print("FFMPEG RESULT:", r["hardware_results"], "|", r.get("blocker", "no blocker"))
+P
+grep -hoE "Allocated [0-9]+ CAPTURE buffers.*" "$N/vaapi/vaapi.log" | head -1 || true
+./run
+[ -s clip30.mp4 ] || ffmpeg -nostdin -v error -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 5 -c:v libx264 -preset veryfast -pix_fmt yuv420p -bf 2 -g 30 clip30.mp4
+echo "== firefox at 30 fps"; CLIP=clip30.mp4 ./run firefox

@@ -4,7 +4,7 @@ cd "$(dirname "$0")" || exit 1
 [ -n "$WAYLAND_DISPLAY" ] || { echo "STOP: run this in a terminal on the phone's desktop"; exit 1; }
 [ -r /dev/video0 ] && [ -w /dev/video0 ] || { echo "STOP: $(id -un) cannot open /dev/video0"; ls -l /dev/video0; exit 1; }
 for b in ${*:-firefox vivaldi}; do
-  o=$b-$(date +%H%M%S); echo "== $b"; python3 browser.py clip.mp4 "$o" --browser "$b" 2>&1 | tail -3
+  o=$b-$(date +%H%M%S); echo "== $b"; python3 browser.py "${CLIP:-clip.mp4}" "$o" --browser "$b" 2>&1 | tail -3
   python3 - "$o" <<'P'
 import json, pathlib, sys
 d = pathlib.Path(sys.argv[1])
