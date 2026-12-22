@@ -81,7 +81,16 @@ Check that Debian starts and `uname -r` shows `7.3.0-rc6-dpdiag-iris2-g6ae444199
 - Not charging unattended **in this state**. The earlier worry (2040 mA from chip defaults) does not apply now.
 - 4480 mV is Motorola's maximum, and Motorola's driver switches the charge bit off at shutdown (`sgm4154x_charger_shutdown`). So these are most likely Android's last settings, kept by the chip [INFERRED].
 - **Remaining risk:** if the chip ever loses power completely, for example with a flat flip pack, it returns to its defaults: charging on, 2040 mA. With the enable line low nothing would stop that [INFERRED].
-- The flip pack is neither charged nor managed by Linux. Whether it supplies the phone on battery needs the cable phases, which this first report did not show. The report now lists them.
+- **The flip pack is idle under Linux [HARDWARE].** 0 mA in all three cable phases (in 1-249 s, out 254-395 s, in 400-461 s), voltage steady within 1 mV. It neither charges nor supplies the phone. The main pack carries everything. This fits both pack switches being inputs, reading low; how the switches work is [INFERRED].
+- So the flip pack only loses charge slowly. The power-loss risk above follows a flat **flip** pack, not a flat main pack.
+
+| Main pack (ADSP) | Current | Voltage |
+|---|---|---|
+| on cat5, before unplugging | -249 to -266 mA | 4.276 to 4.256 V |
+| unplugged (304-365 s) | -334 to -341 mA | 4.236 to 4.230 V |
+| on cat5 again (425-456 s) | -282 to -279 mA | 4.237 to 4.236 V |
+
+- **On cat5 the main pack drains although the status says "Charging".** USB spares it only about 55 to 90 mA. The cause is not known; a low USB input limit is possible [INFERRED]. At 19:27, under the installed system, it charged at +553 mA. The sign of the current is the reliable indicator, not the status.
 
 
 | Report shows | Meaning | Proposed next step |
