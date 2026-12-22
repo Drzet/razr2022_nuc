@@ -61,9 +61,11 @@ jobs:
           $C push "$S" $H; $C push "$S" $H | tail -1; $C phone "$S" $H | tail -3
           M=$(ls /lib/modules/*-camera1-*/kernel/drivers/media/i2c/hi1336.ko*); cp "$M" /m; echo >> "$M"
           ! $C phone "$S" $H; cp /m "$M"
-          $C unpush "$S" $H; test -z "$(ls /lib/modules)"; test -L /lib
+          $C unpush "$S" $H; test -z "$(ls /lib/modules)"; test -z "$(ls -d /var/tmp/camset.* 2>/dev/null)"; test -L /lib
           ! $C boot "$S" --baseline "$(ls /work/*/home/oneli/shell/oneli-shell-*.img)" "$(sha256sum /work/*/home/oneli/shell/oneli-shell-*.img | cut -c1-64)"
-          mkdir -p evidence; cp "$S" /work/*/build.log evidence/; cp /work/*/home/oneli/linux-ncm/out/.config evidence/resolved.config
+      - name: Evidence
+        if: always()
+        run: mkdir -p evidence; cp /work/*/build.log /work/*/home/oneli/shell/camera-set-*.json evidence/; cp /work/*/home/oneli/linux-ncm/out/.config evidence/resolved.config
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

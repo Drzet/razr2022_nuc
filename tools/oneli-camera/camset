@@ -272,14 +272,15 @@ def main(a):
     need(re.fullmatch(r"/var/tmp/camset\.\w{6}", tmp), "phone: temporary directory")
     q, r = shlex.quote(tmp), shlex.quote(rel)
     with open(os.path.join(d, s["modules"]), "rb") as f:
-        subprocess.run(SSH + [host, f"cat > {q}/m.tar"], stdin=f, check=True)
+        subprocess.run(SSH + [host, f"cat > {q}/m.tar || {{ rm -rf {q}; exit 1; }}"], stdin=f, check=True)
     # Extract beside and move: /lib is a symlink on Debian and must stay one.
-    subprocess.run(SSH + [host, f"set -e; echo '{s['modules_sha256']}  {q}/m.tar' | sha256sum -c --quiet; tar --no-same-owner -C {q} -xf {q}/m.tar; "
+    subprocess.run(SSH + [host, f"set -e; trap 'rm -rf {q}' EXIT; mkdir -p /lib/modules; echo '{s['modules_sha256']}  {q}/m.tar' | sha256sum -c --quiet; tar --no-same-owner -C {q} -xf {q}/m.tar; "
                           f"echo {s['stamp']} > {q}/lib/modules/{r}/.oneli-build; chown -R root:root {q}/lib; "
-                          f"[ ! -e /lib/modules/{r} ]; mv {q}/lib/modules/{r} /lib/modules/{r}; rm -rf {q}; depmod -a {r}"], check=True)
+                          f"[ ! -e /lib/modules/{r} ]; mv {q}/lib/modules/{r} /lib/modules/{r}; depmod -a {r}"], check=True)
     installed(s, d, host)
 
 
+sys.stdout.reconfigure(line_buffering=True)
 try:
     main(sys.argv[1:])
 except (Stop, OSError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as e:

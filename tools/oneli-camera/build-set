@@ -34,8 +34,12 @@ if git -C "$dir/src" diff --cached --name-only "$base" | grep -vE '^tools/(nativ
 art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || { echo "STOP: $HOME/oneli/dp-art2 is missing"; exit 1; }
 for i in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$i" ] || ln -s "$(realpath "$HOME/oneli/$i")" "$dir/home/oneli/$i"; done
 echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"
-( export HOME="$dir/home" ART="$art"
+# The shared scripts take their settings from the environment (BASE, for one,
+# picks the kernel configuration there). Only their defaults are wanted.
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  export HOME="$dir/home" ART="$art"
   source "$dir/src/tools/native-shell/camera/options.sh"
   bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
-grep -E '^(ARM64 build|applying camera|kernel release|modules build id|init:|firmware:|DONE)' "$dir/build.log"
+grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
+grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|init:|firmware:|DONE)' "$dir/build.log"
 "$dir/src/tools/oneli-camera/camset" record "$dir/home/oneli/shell" "$dir/build.log" "$base" "$cam"
