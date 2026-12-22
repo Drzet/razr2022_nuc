@@ -9,7 +9,7 @@ git -C "$here" show b4e0fc0531:$F > "$t/old.c"; git -C "$here" show fc07972:$F >
 G='	if (getpid() != 1) _exit(128 + sig);'
 try() { # expected status, needle, name, command...
   local want=$1 text=$2 name=$3 out rc; shift 3; out=$("$@" 2>&1); rc=$?
-  if { [ "$want" = 0 ] && [ $rc = 0 ] || [ "$want" != 0 ] && [ $rc != 0 ]; } && grep -q -- "$text" <<< "$out"; then echo "ok    $name: $(tail -1 <<< "$out" | cut -c1-150)"
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name: $(tail -1 <<< "$out" | cut -c1-150)"
   else bad=1; echo "WRONG $name (status $rc): $out"; fi
 }
 grep -q 'getpid() != 1' "$t/old.c" || { echo "WRONG: this case no longer tests the text match"; bad=1; }

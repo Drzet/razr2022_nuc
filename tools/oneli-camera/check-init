@@ -12,6 +12,7 @@ enough: the uncorrected main() contains "getpid() != 1" as well.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,8 @@ SIG = {"SIGTERM": 15, "SIGUSR1": 10, "SIGUSR2": 12}
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
+    if not shutil.which("gcc"):
+        sys.exit("STOP: gcc is needed for this check (apt install gcc libc6-dev)")
     with open(sys.argv[1]) as f:
         src = f.read()
     m = re.search(r"^static void on_signal\(int \w+\)\n\{.*?^\}", src, re.S | re.M)

@@ -31,7 +31,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       BASE: ${{ inputs.base || 'fc07972' }}
     steps:
-      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip python3 openssh-server openssh-client kmod lz4 >/dev/null
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip python3 openssh-server openssh-client kmod lz4 gcc libc6-dev >/dev/null
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
