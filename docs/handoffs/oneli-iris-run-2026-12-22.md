@@ -190,3 +190,16 @@ Install: `iris/install-iris2` (rehearsed against a stand-in phone), `--back` ret
 | GPU faults, unmap warnings, GMU timeouts, GPU recoveries, lost messages | 0 each |
 
 Two points open before it counts as accepted: the owner's view of the picture, and an independent look at the kernel log. The script reported 0 new kernel lines of any kind, which a failed log reader would also show; it now writes a marker line and must find it again. For this run, `kernel-warnings` over the whole boot decides.
+
+**iris2 accepted, 22 Dec 20:49.** The owner reports a clean picture in the packaged Moonlight. Independent log count over the whole boot: only the 4 known `clk-rcg2.c` "didn't update its configuration" warnings at 11.4 s, present in every earlier boot, good or bad; no graphics fault, unmap warning, GMU timeout or recovery. They also show that the log is being read.
+`CONFIG_DMABUF_DEBUG=y` was the cause of the empty decoder-owned buffers. oneli6 stays installed as the VA-API route.
+
+## Qualification: HEVC, 60 FPS streaming, latency
+
+| Part | Needs | State |
+|---|---|---|
+| HEVC decode, two 1080p60 clips, direct and VA-API, bit exact | phone only | `tools/oneli-video/hevc-check` ready |
+| H.264 and HEVC streams at 1080p60 | Lynx (cat5 delivers about 25-35 FPS and cannot encode HEVC in real time) | waiting for the host |
+| Latency: decode, queue, render and network separately, chip against CPU | Lynx, same scene and bit rate | waiting for the host |
+
+Remaining limits: pictures of the V4L2 route in Moonlight are judged by eye and one screenshot, not bit for bit; Firefox drops frames, in software too; Vivaldi's slight green offset; 10-bit is not supported by this driver; the 18:10 GPU hang is unexplained and has not come back in this short time.
