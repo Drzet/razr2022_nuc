@@ -1,7 +1,7 @@
 # Cold-start loops: init's reboot handler races the Debian handoff (22 Dec 2026)
 
 Status: **strong lead, not yet proven on the phone.** The fix is in this branch and has not been built or flashed.
-Source: read-only collection of 22 Dec 14:59 (image not hashed yet). The raw logs stay private.
+Source: read-only collection of 22 Dec 14:59 (image 54bee73a). The raw logs stay private.
 
 ## What the logs show
 Order is the phone's own boot list. Every start writes the next ramdisk log slot (`kmsg.0-5`), so a skipped slot is a start that finished the ramdisk but left no journal.
@@ -66,6 +66,23 @@ The rate depends on machine load and is not an estimate for the phone.
 
 ## Fix
 Only PID 1 may act on these signals: `if (getpid() != 1) _exit(128 + sig);`. Reboot and power-off through PID 1 are unchanged. It changes only the ramdisk's `init`; no kernel or module change is needed.
+
+## State of the phone (read-only, 22 Dec 15:20, start 30cd73cf)
+
+| Item | Value |
+|---|---|
+| Installed image | `oneli-shell-54bee73a.img`, full match with boot_a, SHA-256 `54bee73aa054c8bd7b216ddde45d4e227de395f7bedcbeee04f13006457fcf6e` |
+| Modules | stamp 86af5162…; tar of 22 Dec 00:52, SHA-256 `800b192201668c3d89dadf4cbf5f8e7356e79e22c7f1b88ed1d663589b991d15` (stamp check is part of `make-init-candidate`) |
+| Slot | boot_a: priority 3, active, retry 6, successful 1, unbootable 0 |
+| Start reason | `power_key_press`, `0x80`, mode normal: a true cold start |
+| `cold-control status` | BASELINE for controls, but `oneli-test-fastrpc.conf` is still present |
+| CAMCC, VIDEOCC | both bound; rpmhpd `state_synced` 1 |
+| Gunyah watchdog | no device registered |
+| `kernel.panic` / `panic_on_oops` | 0 / 0, so a kernel panic alone would not restart the phone (as read after start; an earlier value was not checked) |
+
+Rollback: the installed image itself, saved and hashed on cat5. The candidate keeps the same kernel and module stamp, so going back needs only `boot_a`. The module tar in the same folder belongs to 54bee73a, not to 88e520c3 or 3103a476.
+
+Candidate build, build host only: `tools/native-shell/diag/make-init-candidate IN.img SHA256 MODULES.tar STAMP`. It checks both inputs, and rebuilds the original init as a control.
 
 ## Not known yet
 - Why the child is still waiting in some starts and not in others. USB state at power-on is the obvious suspect.
