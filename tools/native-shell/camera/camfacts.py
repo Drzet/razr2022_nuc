@@ -121,6 +121,17 @@ def facts(m):
                     print(f"  {key:16s} {m.text(ref)}")
             elif len(r) > 3 and all(32 <= c < 127 for c in r.rstrip(b"\0")):
                 print(f"  {key:16s} {m.text(n)}")
+    # First data word of each driver block after the {length, name} reference:
+    # the 8-bit I2C address in the low half, the bus speed in the high half.
+    for key in ("actuatorDriver", "EEPROMDriverData", "OISDriver"):
+        for n in m.named(key):
+            if m.nodes[n][2] < 24:
+                continue
+            w = m.words(n)
+            a = next((x & 0xffff for x in w[1:8] if 0 < x >> 16 <= 0x40
+                      and 0x10 <= x & 0xffff <= 0xfe and not x & 1), None)
+            if a:
+                print(f"  {key:16s} I2C 0x{a >> 1:02x} (7-bit)")
     la = m.first("laneAssign")
     if la:
         print(f"  lane assign      0x{int.from_bytes(m.raw(la), 'little'):x}")
