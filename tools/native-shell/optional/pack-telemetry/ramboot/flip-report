@@ -114,6 +114,22 @@ def report(text):
             else:
                 who.append("The settings are neither the defaults nor a complete Motorola setup.")
             out.append("  " + who[0])
+        spans = []
+        for x in (x for x in s if not x["cb"] and not x["gb"]):
+            on = bool(x["c"].get(8, 0) >> 2 & 1)
+            if not spans or spans[-1][0] != on: spans.append((on, []))
+            spans[-1][1].append(x)
+        out.append("CABLE (input present at the flip charger)")
+        for on, xs in spans:
+            i = [packs.gauge(Regs(x["g"])) for x in xs]
+            if any("error" in g for g in i): continue
+            out.append("  %4.0f to %4.0f s  %-9s %g to %g mA, %.3f to %.3f V, %g -> %g C, status %s" % (
+                xs[0]["t"], xs[-1]["t"], "in" if on else "out",
+                min(g["current_ua"] for g in i) / 1e3, max(g["current_ua"] for g in i) / 1e3,
+                min(g["voltage_uv"] for g in i) / 1e6, max(g["voltage_uv"] for g in i) / 1e6,
+                i[0]["temp_dc"] / 10, i[-1]["temp_dc"] / 10, "/".join(sorted({"%02x" % x["c"][8] for x in xs}))))
+        if len(spans) == 1: out.append("  no change of the cable was recorded")
+        out.append("  raw setup    " + " ".join("%02x:%02x" % (r, chg[-1]["c"][r]) for r in SETUP if r in chg[-1]["c"]))
         first = next((x for x in chg if x["f1"] is not None), None)
         if first:
             out += ["FAULTS", "  history before this run (first read, now cleared): " + fault(first["f1"])]
@@ -138,6 +154,9 @@ def report(text):
     if main:
         m = main[-1]
         out += ["MAIN PACK (ADSP)", "  " + ", ".join("%s %s" % (k, m[k]) for k in m if k != "t")]
+        for m in main:
+            out.append("  %4d s usb %s %s, %s uV, %s uA, %s d°C" % (int(m["t"]) // 1000, m.get("usb_online", "?"),
+                       m.get("status", "?"), m.get("voltage_now", "?"), m.get("current_now", "?"), m.get("temp", "?")))
     out += ["PINS"] + ["  " + re.sub(r"\(gpio\d\):.*\b(gpio\d\s*:.*)", r"\1", p)[:110] for p in pins[-3:]]
     return out + ["WARNINGS"] + (["  ! " + w for w in dict.fromkeys(warn)] or ["  none"])
 

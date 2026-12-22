@@ -41,6 +41,12 @@ class T(unittest.TestCase):
         r = rep(line(0, 1, "offline", G | {0x10: 1300, 0x04: 4490, 0x02: 2731 + 460}), line(1, 2, "offline", G | {0x10: 65536 - 80}))
         for s in ("-80 to 1300 mA", "above Motorola's 1214", "above Motorola's 4.48", "charged outside"): self.assertIn(s, r)
 
+    def test_cable_phases(self):
+        m = "M t=9500|status=Charging|voltage_now=1|current_now=-2|temp=330|usb_online=1"
+        r = rep(line(0, 1000, "offline"), line(1, 9000, "running", G | {0x10: 65536 - 80}, DEF | {8: 0x00}), m, line(2, 20000, "running"))
+        self.assertEqual(r.count("  in  "), 2, r); self.assertIn("out       -80 to -80 mA", r); self.assertIn("9 s usb 1 Charging", r)
+        self.assertIn("no change of the cable", rep(line(0, 1000, "offline")))
+
     def test_errors(self):
         self.assertIn("did not answer", rep("V flipdiag 1 t=1", "E t=9 bus i2c@988000 not found"))
         r = rep("S n=0 t=1 adsp=absent g=02:!6,04:!6 c=08:!121,0a:!121")

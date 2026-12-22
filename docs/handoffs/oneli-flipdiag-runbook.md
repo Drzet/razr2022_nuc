@@ -68,6 +68,22 @@ Check that Debian starts and `uname -r` shows `7.3.0-rc6-dpdiag-iris2-g6ae444199
 
 ## 3. What the result decides
 
+**First run, 22 December, about 21:13 to 21:21 [HARDWARE, owner's report].** 138 samples over 461 s, no read errors, no warnings.
+
+| Item | Result |
+|---|---|
+| Flip charger | enable line low (on), but the **chip's own charge bit is off**. State not charging, 0 mA throughout |
+| Its settings | 300 mA, 4496 - 16 = **4480 mV**, input 500 mA, watchdog off. Not the chip defaults |
+| Flip pack | 4.286 to 4.287 V, 99 %, 418 of 426 mAh, 36.6 to 39.6 C |
+| Faults | none, neither old nor present |
+| ADSP | changed no setting |
+
+- Not charging unattended **in this state**. The earlier worry (2040 mA from chip defaults) does not apply now.
+- 4480 mV is Motorola's maximum, and Motorola's driver switches the charge bit off at shutdown (`sgm4154x_charger_shutdown`). So these are most likely Android's last settings, kept by the chip [INFERRED].
+- **Remaining risk:** if the chip ever loses power completely, for example with a flat flip pack, it returns to its defaults: charging on, 2040 mA. With the enable line low nothing would stop that [INFERRED].
+- The flip pack is neither charged nor managed by Linux. Whether it supplies the phone on battery needs the cable phases, which this first report did not show. The report now lists them.
+
+
 | Report shows | Meaning | Proposed next step |
 |---|---|---|
 | Current above 0, limits 2040 mA / 4208 mV | charging on chip defaults | charge only attended. Write a small driver proposal that **only** switches this charger off, for separate approval |
