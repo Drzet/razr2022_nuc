@@ -16,7 +16,13 @@ Debian 13 runs from userdata on slot A with an accelerated dock desktop. **The P
 
 **22 December update.** [PID 1 evidence](notes/init-handoff-race-2026-12-22.md) records the verified original image 54bee73a and the init-only candidate 69a1eefa built at 4bf5ed7. All six power-key starts reached Debian without recorded retries or handler messages. The guard prevents an inherited reboot handler from restarting the phone in a child. It cannot establish the cause of every historical loss. The service that loads Wi-Fi starts later, and its state was unrecorded during the trials. Dock use and later Wi-Fi behaviour remain unqualified. No repeat campaign. Follow the [queue](NEXT_TASKS.md).
 
-## Graphics and video · 21 December
+**Working desktop, 22 December 20:38.** Image `oneli-shell-2ccb7fe8.img`, release `7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty`, 400 modules, PID 1 guard included, accepted by Astra. Rollback `oneli-shell-afd7e99b.img`.
+
+## Hardware video decoding · 22 December
+
+H.264 and HEVC 8-bit play on the Iris decoder: bit exact over V4L2 and VA-API, with correct pictures in Firefox, Vivaldi and Moonlight. Kernel part and package are opt-in. [Results, limits and build](handoffs/oneli-iris.md) · [Firefox drops, Vivaldi colour, 10-bit](notes/iris-followups-2026-12-22.md). Streaming at 60 FPS and delay wait for a faster host.
+
+## Graphics and video · 21 December, before Iris was installed
 
 The owner reported renderD128 and Turnip Adreno 725, device 0x7030002, Mesa 26.1.6-1~bpo13+1, Vulkan device API 1.4.354, instance 1.4.309. llvmpipe was also enumerated. Verify an actual draw with the selected hardware device. Freedreno OpenGL rendering has separate evidence.
 
@@ -32,7 +38,7 @@ Native Linux on the Motorola Razr 2022 (`oneli`, SM8475). Previous status pages 
 
 ## What works
 
-Debian 13 + KDE Plasma (SDDM, Wayland) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode).
+Debian 13 + KDE Plasma (SDDM, Wayland) runs on the external monitor through a USB-C dock (DisplayPort alt mode, pin assignment D, 2 lanes HBR2). Graphics are GPU-accelerated (Adreno FD725 / A730v3, chip 0x07030002, Mesa freedreno). 4K video plays smoothly (software decode at that time; hardware decode since 22 December, see above).
 
 | Area | State |
 | --- | --- |
@@ -85,7 +91,7 @@ Config: arm64 defconfig limited to Qualcomm + `configs/oneli-desktop.config` + p
 
 On the PC: `bash tools/native-shell/build-combined.sh` (needs the producer artifact in `ART` and firmware staged on the host), then `fastboot flash boot_a <image> && fastboot --set-active=a`, then `bash tools/native-shell/push-modules` to install the full module set. `RELEASE=1` builds drop the lab root shell on USB serial and the ramdisk SSH.
 
-Experiments: `EXTRA_PATCHES=...`. Wi-Fi debug: `EXTRA_CONFIG="CONFIG_ATH11K_DEBUG=y CONFIG_DEV_COREDUMP=y"`.
+Experiments: `EXTRA_PATCHES=...`. Hardware video: source `tools/native-shell/iris/options.sh` ([how](handoffs/oneli-iris.md#select-it)). Wi-Fi debug: `EXTRA_CONFIG="CONFIG_ATH11K_DEBUG=y CONFIG_DEV_COREDUMP=y"`.
 
 See [tools/native-shell/README.md](../tools/native-shell/README.md) and [NATIVE_SHELL.md](NATIVE_SHELL.md).
 
