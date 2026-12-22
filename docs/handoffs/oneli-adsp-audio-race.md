@@ -1,6 +1,6 @@
 # oneli: ADSP audio probe race (boot-time reset), handoff
 
-Date: 2026-12-22. Prepared offline by a Sonnet session on `claude/oneli-adsp-race`. That session could not push, so the integrator (Claude) re-created patches 0031–0034 from the project copy (`claude/adsp-race-branch.patch`) and committed them here. The full handoff text is the project doc `claude/adsp-audio-race-handoff.md`. The optional 0035 (apr: clean up failed service registrations, upstream bb5c846a74) is not carried yet.
+Date: 2026-12-22. Prepared offline by a Sonnet session on `claude/oneli-adsp-race`. That session could not push, so the integrator (Claude) re-created patches 0031–0034 from the project copy (`claude/adsp-race-branch.patch`) and committed them here. The [full handoff text](../notes/adsp-audio-race-full-2026-12-22.md) is in docs/notes. The optional 0035 (apr: clean up failed service registrations, upstream bb5c846a74) is kept in `tools/native-shell/patches/optional/`, not in any build list.
 
 **Integration check (Claude, 22 Dec):** all 18 default patches, then 0031→0034, apply in order on Drzet/linux 6ae444199945 (`git apply`, verified). The default PATCHES list is unchanged. 0033's commit message is trimmed (full text at its Link); code and authorship are unchanged.
 
