@@ -2,6 +2,8 @@
 
 Offline review of all project notes, the status history and the exact sources (kernel 6ae44419 + default patches, systemd v257). No new boots. Labels: [VERIFIED] = read in source or notes, [INFERRED] = hypothesis.
 
+**Current instructions.** Use section 6 for the owner test order and the [22 December queue](../NEXT_TASKS.md) for Claude’s offline preparation. Sections 1–5 preserve the original review.
+
 ## 1. Early kernel times in the journal are not real times [VERIFIED in source]
 - Debian 13's systemd 257 ignores the kernel's own timestamp when it displays the journal (`source_monotonic = NULL;` in `logs-show.c`, still in v257.8 and v257.9). `journalctl -o short-monotonic` prints the moment journald stored the line. systemd 255 behaves differently.
 - Everything the kernel logged during the ramdisk is therefore stamped with journald's start, about 11-13 s. This explains the "~12.7 s offset" and the kernel command line at 12.73 in the 19 Dec 22:45 findings.
