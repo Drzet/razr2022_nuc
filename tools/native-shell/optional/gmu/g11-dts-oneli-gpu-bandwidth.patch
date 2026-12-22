@@ -1,0 +1,90 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:40:01 +0000
+Subject: [PATCH 11/11] arm64: dts: qcom: oneli: GPU DDR bandwidth per OPP
+
+Give the 13 GPU OPPs the DDR level Motorola uses for them, so that the GMU
+votes for memory bandwidth. Raises memory clocks, and with them heat, while
+the GPU is busy.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   | 65 +++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index df9c0f25d..cbc1845a6 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -648,6 +648,71 @@ &gpu_zap_shader {
+ 	firmware-name = "a730_zap.mdt";
+ };
+ 
++/*
++ * Optional GPU bandwidth votes. qcom,bus-freq of each power level and
++ * qcom,bus-table-ddr from Motorola's cape-gpu.dtsi (90fa7be1db5b), in the
++ * same unit as sm8550.dtsi: DDR MHz * 4000000 / 1024.
++ */
++&gpu {
++	interconnects = <&gem_noc MASTER_GFX3D QCOM_ICC_TAG_ALWAYS
++			 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++	interconnect-names = "gfx-mem";
++};
++
++&gpu_opp_table {
++	opp-900000000 {
++		opp-peak-kBps = <13085937>;
++	};
++
++	opp-862000000 {
++		opp-peak-kBps = <13085937>;
++	};
++
++	opp-815000000 {
++		opp-peak-kBps = <13085937>;
++	};
++
++	opp-765000000 {
++		opp-peak-kBps = <12484375>;
++	};
++
++	opp-710000000 {
++		opp-peak-kBps = <12484375>;
++	};
++
++	opp-645000000 {
++		opp-peak-kBps = <8171875>;
++	};
++
++	opp-580000000 {
++		opp-peak-kBps = <8171875>;
++	};
++
++	opp-515000000 {
++		opp-peak-kBps = <6074218>;
++	};
++
++	opp-439000000 {
++		opp-peak-kBps = <6074218>;
++	};
++
++	opp-364000000 {
++		opp-peak-kBps = <2136718>;
++	};
++
++	opp-324000000 {
++		opp-peak-kBps = <1761718>;
++	};
++
++	opp-285000000 {
++		opp-peak-kBps = <1761718>;
++	};
++
++	opp-220000000 {
++		opp-peak-kBps = <1761718>;
++	};
++};
++
+ /*
+  * CDSP and SLPI on the stock split firmware (found via firmware_class.path).
+  * ADSP is enabled in sm8475-motorola-oneli-dp-transport.dtsi. Carve-outs match

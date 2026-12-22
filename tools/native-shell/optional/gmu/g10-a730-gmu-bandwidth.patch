@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 20:40:00 +0000
+Subject: [PATCH 10/11] drm/msm/adreno: let the GMU vote DDR bandwidth on A730
+
+The A730 gets a full 12-level DDR table, but without .bcms the driver sends
+bandwidth index 0 with every GX_BW_PERF_VOTE, which is the "off" level. No
+other code votes DDR bandwidth for the GPU either.
+
+Describe the BCMs like for A740. Values from gen7_ddr_bcms and tcs_cmd_data()
+in Motorola's kernel-msm android-14-release-u2sl34.1-42-14 (a509c5f71831):
+SH0 and MC0 by bandwidth, ACV 0x8 on every level that is not off.
+
+Nothing changes unless the GPU OPPs carry opp-peak-kBps.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_catalog.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+index 44db38989..445c0fa87 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_catalog.c
+@@ -1499,6 +1499,18 @@ static const struct adreno_info a7xx_gpus[] = {
+ 			.dyn_pwrup_reglist = &a7xx_dyn_pwrup_reglist,
+ 			.gbif_cx = a640_gbif,
+ 			.gmu_cgc_mode = 0x00020000,
++			.bcms = (const struct a6xx_bcm[]) {
++				{ .name = "SH0", .buswidth = 16 },
++				{ .name = "MC0", .buswidth = 4 },
++				{
++					.name = "ACV",
++					.fixed = true,
++					.perfmode = BIT(3),
++					/* the lowest vendor level: always on */
++					.perfmode_bw = 781250,
++				},
++				{ /* sentinel */ },
++			},
+ 		},
+ 		.preempt_record_size = 2860 * SZ_1K,
+ 	}, {
