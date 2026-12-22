@@ -5,10 +5,14 @@ set -eu
 [ "$(id -u)" != 0 ] && [ -n "${WAYLAND_DISPLAY:-}" ] || { echo "STOP: run as the desktop user in a terminal on the desktop"; exit 1; }
 K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; O=$W/package; DEB=libva-v4l2-stateful_0.1.0+oneli3_arm64.deb
 [ -s "$W/clip.mp4" ] || { echo "STOP: $W/clip.mp4 is missing"; exit 1; }
-sudo apt-get install -y -q build-essential git debhelper meson ninja-build pkgconf libva-dev libdrm-dev libgbm-dev vainfo ffmpeg v4l-utils > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: packages missing"; exit 1; }
+# Development packages must match the installed libraries (Mesa is from backports).
+v() { dpkg-query -W -f '${Version}' "$1"; }
+echo "installing build tools"
+sudo apt-get install -y -q build-essential git debhelper meson ninja-build pkgconf vainfo ffmpeg v4l-utils "libgbm-dev=$(v libgbm1)" "libdrm-dev=$(v libdrm2)" "libva-dev=$(v libva2)" < /dev/null > "$W/apt.log" 2>&1 || { tail -15 "$W/apt.log"; echo "STOP: packages missing"; exit 1; }
+echo "building"
 rm -rf "$O"; s=$SECONDS; bash "$K/build-deb.sh" "$O" > "$W/build.log" 2>&1 || { tail -15 "$W/build.log"; echo "STOP: build failed"; exit 1; }
 echo "built on the phone in $((SECONDS - s)) s"
-sudo apt-get install -y -q "$O/$DEB" > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: install failed"; exit 1; }
+sudo apt-get install -y -q "$O/$DEB" < /dev/null > "$W/apt.log" 2>&1 || { tail -5 "$W/apt.log"; echo "STOP: install failed"; exit 1; }
 sync; dpkg-query -W libva-v4l2-stateful
 cp "$K/browser.py" "$K/decode.py" "$W/"; cp "$K/run-browser" "$W/run"; cd "$W"; N=va-$(date +%s)
 python3 decode.py clip.mp4 "$N" || true
