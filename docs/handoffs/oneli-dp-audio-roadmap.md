@@ -42,12 +42,20 @@ Each step has one exit. Do not start the next one without it.
 
 ### 0. Read-only checks, any time, no build
 
-Desktop running on the dock with the monitor on:
+In a root shell on the phone, docked, with a picture on the monitor:
 
 ```sh
-ssh root@192.168.3.111 'cat /sys/class/drm/card*-DP-1/edid' | python3 -c 'import sys; b=sys.stdin.buffer.read(); print(len(b), "audio" if any(b[i]==2 and b[i+3]&64 for i in range(128,len(b),128)) else "no audio")'
-ssh root@192.168.3.111 'ls -d /sys/bus/platform/devices/hdmi-audio-codec*; lsmod | grep hdmi_codec'
+python3 - <<'EOF'
+import glob
+for d in sorted(glob.glob("/sys/class/drm/card*-*")):
+    b = open(d + "/edid", "rb").read()
+    a = any(b[i] == 2 and b[i+3] & 64 for i in range(128, len(b), 128))
+    print(d.split("/")[-1], open(d + "/status").read().strip(), len(b), "bytes", "audio: " + ("yes" if a else "no") if b else "no monitor data")
+EOF
+ls -d /sys/bus/platform/devices/hdmi-audio-codec*; lsmod | grep hdmi_codec
 ```
+
+First try, 23 December 20:50: 0 bytes received. That is no reading, not "no audio". The older one-line command could not tell the two apart.
 
 On the build host, with the journals saved on 22 December:
 
@@ -55,11 +63,11 @@ On the build host, with the journals saved on 22 December:
 cd ~/oneli/razr2022_nuc && python3 tools/native-shell/diag/bootlog.py --audio ~/oneli/private/journal-*.json.gz
 ```
 
-**Exit:** a monitor that says `audio`, and the log result recorded. With `no audio`, use another monitor or input before anything else.
+**Exit:** a monitor that says `audio: yes`, and the log result recorded. With `audio: no`, use another monitor or input before anything else.
 
 ### 1. Offline package (package A)
 
-1. Config on top of the monitoring candidate (iris3), once that is accepted: `CONFIG_QCOM_APR=m CONFIG_SND_SOC_QDSP6=m CONFIG_SND_SOC_SC8280XP=m`. These three resolve against the default trim [CHECKED], not yet against iris3. Each `options.sh` replaces `EXTRA_CONFIG` and `EXTRA_PATCHES`, so write one combined list. Leave `SM8250` and `SOUNDWIRE_QCOM` out.
+1. Config on top of the installed desktop's recipe (iris3-cover2): `CONFIG_QCOM_APR=m CONFIG_SND_SOC_QDSP6=m CONFIG_SND_SOC_SC8280XP=m`. These three resolve against the default trim [CHECKED], not yet against iris3-cover2. Each `options.sh` replaces `EXTRA_CONFIG` and `EXTRA_PATCHES`, so write one combined list. Leave `SM8250` and `SOUNDWIRE_QCOM` out.
 2. Patches 0031 to 0034. Not 0036 unless step 0 or 2 points to it.
 3. Device tree, topology and profile as below. Shared DTS, so Astra reviews it.
 4. **Block automatic loading** with `blacklist` lines for `apr`, `snd_q6apm`, `q6apm_dai`, `q6apm_lpass_dais`, `q6prm`, `q6prm_clocks` and `snd_soc_sc8280xp`. The old `install … /bin/false` lines also block loading by hand.
