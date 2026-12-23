@@ -5,6 +5,8 @@
 #   build-ramboot WORKDIR
 # Debian 13 ARM64 (cat5) or amd64 (cross). Uses its own home inside WORKDIR, so
 # ~/oneli/shell, ~/oneli/linux-ncm and the installed image are not touched.
+# The first run copies ~/oneli/linux-ncm with its finished objects, later runs
+# reuse that copy: only changed parts are compiled.
 # Input: the producer config in ~/oneli/dp-art2 (or ART). No firmware is packed.
 set -euo pipefail
 BASE=fc0797276f491e9c4a8a7024d95983ebd03048a9
@@ -13,22 +15,31 @@ P=tools/native-shell/optional/cover-display
 here=$(cd "$(dirname "$0")/../../../../.." && pwd)
 [ $# = 1 ] || { sed -n '3,9p' "$0"; exit 2; }
 [ -z "$(git -C "$here" status --porcelain -- $P)" ] || { echo "STOP: uncommitted changes under $P"; exit 1; }
-own=$(git -C "$here" rev-parse HEAD); dir=$(realpath -m "$1")/${BASE:0:7}-${own:0:7}
-[ ! -e "$dir" ] || { echo "STOP: $dir exists"; exit 1; }
+own=$(git -C "$here" rev-parse HEAD); top=$(realpath -m "$1"); dir=$top/${BASE:0:7}-${own:0:7}; home=$top/home
+if ls "$dir"/*.img >/dev/null 2>&1; then echo "Already built: $(ls "$dir"/*.img)"; exit 0; fi
+if [ -d "$dir/src" ]; then echo "removing the unfinished attempt"; git -C "$here" worktree remove --force "$dir/src"; fi
 [ "$(git -C "$here" rev-parse $BASE:tools/native-shell/init.c)" = $INIT ] || { echo "STOP: not the qualified init"; exit 1; }
 art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
-mkdir -p "$dir/home/oneli"
+mkdir -p "$dir" "$home/oneli"
 [ "$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}')" -ge "${MIN_FREE_GB:-20}" ] || { echo "STOP: not enough free space"; exit 1; }
+if [ ! -e "$home/oneli/linux-ncm" ] && [ -d ~/oneli/linux-ncm/out ]; then
+  echo "copying the existing build folder ($(du -sh ~/oneli/linux-ncm | cut -f1))"
+  rm -rf "$home/oneli/linux-ncm.part"
+  cp -a --reflink=auto ~/oneli/linux-ncm "$home/oneli/linux-ncm.part"
+  mv "$home/oneli/linux-ncm.part" "$home/oneli/linux-ncm"
+fi
+# Files that earlier patches added are not removed by a git reset. Only in our copy.
+[ ! -d "$home/oneli/linux-ncm/.git" ] || git -C "$home/oneli/linux-ncm" clean -qfd -e /out
 git -C "$here" worktree add -q --detach "$dir/src" $BASE
 git -C "$dir/src" checkout -q "$own" -- $P
 if git -C "$dir/src" diff --cached --name-only $BASE | grep -v "^$P/"; then echo "STOP: base files changed"; exit 1; fi
 echo "base $BASE"; echo "cover test $own"; echo "log $dir/build.log"
 ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
-  export HOME="$dir/home" ART="$art"
+  export HOME="$home" ART="$art"
   source "$dir/src/$P/ramboot/options.sh"
   bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
 grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
-W=$dir/home/oneli/shell; S=$dir/src/$P/ramboot; N=$dir/src/tools/native-shell; K=$dir/home/oneli/linux-ncm; cd "$W"
+W=$home/oneli/shell; S=$dir/src/$P/ramboot; N=$dir/src/tools/native-shell; K=$home/oneli/linux-ncm; cd "$W"
 rel=$(cat "$K/out/include/config/kernel.release"); MD=modroot/lib/modules/$rel
 python3 "$S/make-font" "$K/lib/fonts/font_8x16.c" > font.h
 ( . "$N/build-host.sh"; "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -Wno-format-truncation -I. -o covertest "$S/covertest.c" )

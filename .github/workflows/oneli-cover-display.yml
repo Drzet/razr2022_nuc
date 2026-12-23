@@ -1,11 +1,7 @@
+# By hand only. The owner builds on cat5 (build-ramboot).
 name: Oneli cover display RAM image
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/cover-display]
-    paths:
-      - '.github/workflows/oneli-cover-display.yml'
-      - 'tools/native-shell/optional/cover-display/**'
 permissions:
   contents: read
   actions: read

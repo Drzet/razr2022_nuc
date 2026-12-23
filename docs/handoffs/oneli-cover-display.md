@@ -16,7 +16,9 @@
 | Monitor, 1366x768 through the dock | 59.9 pictures/s, but **slanted and doubled** |
 | Kernel | known `clk-rcg2` warning; GPU firmware missing because this image carries none |
 
-**Cover speed.** The link is set to 394 Mbit/s per lane. One picture then takes 14.6 of 16.7 ms, so little margin is left before the next refresh [INFERRED cause]. A faster link in the panel mode is the obvious fix.
+**Cover speed, corrected.** The link was not set too slow: Motorola's signal timings fit 374 to 400 Mbit/s per lane, the driver uses 394. A picture takes 14.6 of 16.7 ms and is reported as finished only then. The test program started drawing after that, so it could miss every second refresh. The second image separates drawing from link and also tries 480 Mbit/s (12.0 ms).
+
+**Failed status read.** Motorola's data marks reads right after power-on as unsupported. The driver now reads the status only in test images.
 
 **Slanted monitor.** Not a buffer pitch fault in the test: that would shift each line by 10 pixels, the photo shows about 1. Candidate in the kernel: `drm_mode_to_intf_timing_params()` halves each part of the line separately and drops odd halves. For the standard 1366x768 timing it sends 1790 of 1792 pixels per line; 1920x1080 and 2560x1440 lose nothing. The monitor's real timing was not recorded, so this is [INFERRED]. **Owner: the same on oneli with all kernels so far, fine at 1280 and on cat5.** So it is independent of the cover. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
 
