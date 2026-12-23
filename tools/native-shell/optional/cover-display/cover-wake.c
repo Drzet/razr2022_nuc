@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #include <drm/drm.h>
 #include <drm/drm_mode.h>
@@ -36,6 +37,27 @@ static int answers(void)
 	int f = open("/sys/module/panel_oneli_cover/parameters/answers", O_RDONLY); char c = 0;
 	if (f >= 0) { if (read(f, &c, 1) != 1) c = 0; close(f); }
 	return c == 'Y';
+}
+
+/*
+ * What the clock hardware really does, to compare the failing start with the
+ * good one. Read only, and only registers that the clock driver itself uses.
+ */
+static void clocks(int t)
+{
+	static const struct { const char *n; int at, words; } reg[] = {	/* offsets in display clock controller 0xaf00000 */
+		{ "byte", 0x8150, 2 }, { "bytediv", 0x8168, 1 }, { "pixel", 0x80d4, 5 }, { "esc", 0x8184, 2 },
+		{ "gates", 0x8008, 1 }, { "", 0x8030, 2 }, { "", 0x803c, 1 }, { "mdp", 0x80ec, 2 }, { "vsync", 0x811c, 2 } };
+	int f = open("/dev/mem", O_RDONLY | O_SYNC);
+	volatile uint32_t *p = f < 0 ? MAP_FAILED : mmap(NULL, 4096, PROT_READ, MAP_SHARED, f, 0xaf08000);
+	printf("cover-wake: clocks %d:", t);
+	if (p == MAP_FAILED) printf(" not readable: %s", strerror(errno));
+	for (unsigned i = 0; p != MAP_FAILED && i < sizeof(reg) / sizeof(*reg); i++) {
+		printf(" %s", reg[i].n);
+		for (int w = 0; w < reg[i].words; w++) printf(" %x", p[(reg[i].at - 0x8000) / 4 + w]);
+	}
+	putchar('\n');
+	if (f >= 0) close(f);
 }
 
 int main(void)
@@ -66,6 +88,7 @@ int main(void)
 		struct drm_mode_crtc on = { .set_connectors_ptr = (uintptr_t)&conn, .count_connectors = 1, .crtc_id = crtc, .fb_id = f.fb_id, .mode_valid = 1, .mode = md[0] };
 		struct drm_mode_crtc off = { .crtc_id = crtc };
 		if (io(DRM_IOCTL_MODE_SETCRTC, &on)) return stop("on");
+		clocks(t);
 		if (answers()) { printf("cover-wake: panel answers at start %d\n", t); return 0; }
 		usleep(200000);
 		if (io(DRM_IOCTL_MODE_SETCRTC, &off)) return stop("off");
