@@ -139,7 +139,7 @@ class Steps(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        ob.HERE = Path(t.name)
+        ob.STATE = Path(t.name)
         self.g, self.now = FakeGroup(), 1000.0
         ob.time = type("T", (), dict(vars(time), monotonic=lambda: self.now))
         self.addCleanup(setattr, ob, "time", time)
@@ -191,6 +191,12 @@ class Steps(unittest.TestCase):
         self.assertIn("budget", self.go(700))
         self.setUp()
         self.assertIn("memory", self.go(100, mem=100))
+        self.setUp()   # relaxed while suspended, back at the limit right after
+        for _ in range(2):
+            self.assertIsNone(self.go(2, psi_mem={"full": 25.0}))
+            self.assertIsNone(self.go(130))
+            self.assertFalse(self.g.frozen)
+        self.assertIn("came back 3 times", self.go(2, psi_mem={"full": 25.0}))
         self.setUp()
         self.assertIn("30 minutes", self.go(2000, gaps=["gone"]))
         self.setUp()
@@ -215,27 +221,26 @@ class Files(unittest.TestCase):
     def test_scrub(self):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
-            old = time.time() - 1000
             for n, age, size in (("a.o", 1000, 3), ("b.o", 10, 3), (".b.o.cmd", 10, 3), ("c.o", 1000, 0), ("empty.h", 1000, 0), (".config", 1, 5)):
                 (t / n).write_text("x" * size)
                 os.utime(t / n, (time.time() - age,) * 2)
-            self.assertEqual(ob.scrub(time.time() - 100, t), 3)
+            self.assertEqual(ob.scrub(time.time() - 100, [t]), 3)
             self.assertEqual(sorted(p.name for p in t.iterdir()), [".config", "a.o", "empty.h"])
 
     def test_gate(self):
         with tempfile.TemporaryDirectory() as t:
-            ob.HERE = Path(t)
-            rec = {"status": "final", "source": "a" * 40}
-            rel = {"released": True, "source": "a" * 40, "max_jobs": 2, "max_minutes": 10}
-            for r, e, jobs, minutes, ok in ((rec, rel, 2, 10, True), (rec, rel, 3, 10, False), (rec, rel, 2, 11, False), (rec, {**rel, "source": "b"}, 1, 1, False),
-                                            (rec, {**rel, "released": "yes"}, 1, 1, False), ({**rec, "status": "waiting"}, rel, 1, 1, False)):
-                (Path(t) / "recipe.json").write_text(json.dumps(r)), (Path(t) / "release.json").write_text(json.dumps(e))
+            here, ob.HERE = ob.HERE, Path(t)
+            self.addCleanup(setattr, ob, "HERE", here)
+            rel = {"released": True, "commit": ob.WORKLOAD["commit"], "max_jobs": 2, "max_minutes": 10}
+            for e, jobs, minutes, ok in ((rel, 2, 10, True), (rel, 3, 10, False), (rel, 2, 11, False), ({**rel, "commit": "b"}, 1, 1, False),
+                                         ({**rel, "released": "yes"}, 1, 1, False)):
+                (Path(t) / "release.json").write_text(json.dumps(e))
                 self.assertEqual(ob.released(jobs, minutes) is None, ok)
 
-    def test_committed_release_is_consistent(self):
-        rec, rel = (json.loads((D / n).read_text()) for n in ("recipe.json", "release.json"))
-        if rel["released"]:
-            self.assertEqual((rec["status"], rel["source"]), ("final", rec["source"]))
+    def test_committed_release_names_the_workload(self):
+        rel, w = (json.loads((D / n).read_text()) for n in ("release.json", "workload.json"))
+        self.assertEqual(rel["commit"], w["commit"])
+        self.assertEqual(len(w["commit"]), 40)
 
 
 if __name__ == "__main__":

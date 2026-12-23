@@ -1,32 +1,34 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Supervised kernel build on the Oneli phone itself. Run as root.
+"""Supervises Camera's native kernel build on the Oneli phone. Run with sudo.
 
-  oneli-build unpack              unpack the bundle beside this file
+  oneli-build setup WORK CLONE    once: WORK of "native-build", and the clone at the camera commit
   oneli-build check [--jobs N]    may a build start right now? Changes nothing
   oneli-build rehearse            prove suspension with false readings and an idle job, about 4 minutes
   oneli-build start --jobs N [--minutes M]   start, or go on where the last run stopped
   oneli-build pause | continue    suspend by hand, and lift that again
   oneli-build stop                stop cleanly, "start" goes on later
   oneli-build status | report     now, and all runs so far
-  oneli-build remove              delete this workload directory
+  oneli-build remove              delete the records and settings of this tool, not WORK
 
-"start" needs release.json with "released": true for this exact source. It never
-flashes, installs or restarts anything. The compiler runs in its own Debian
-directory without network, devices or privileges. It is suspended on heat,
-missing readings, memory pressure or a charging flip battery, and it is stopped
-if this supervisor dies or hangs. Temperatures come from the two monitoring logs.
+"start" needs release.json with "released": true for this exact camera commit.
+It never flashes, installs or restarts anything. The compiler runs as the
+desktop user without network, devices or privileges and can write only to WORK
+and to the clone. It is suspended on heat, missing readings, memory pressure or
+a charging flip battery, and stopped if this supervisor dies or hangs. The
+temperatures come from the two monitoring logs.
 """
-import argparse, csv, hashlib, json, os, re, shutil, signal, socket, subprocess, sys, time
+import argparse, csv, json, os, re, shutil, signal, socket, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-BASE = Path("/var/lib/oneli-build")
+STATE = Path("/var/lib/oneli-build")
 UNITS = Path("/run/systemd/system")          # gone after a restart, nothing is enabled
 SUP, JOB, SLICE = "oneli-build.service", "oneli-build-job.service", "onelibuild.slice"  # a dash would nest it
 FLIP_LOG, HEAT_LOG = Path("/var/log/oneli-flip"), Path("/var/log/oneli-heat")
-UID = 1000
 MB = 1 << 20
+
+WORKLOAD = json.loads((HERE / "workload.json").read_text()) if (HERE / "workload.json").exists() else {}
 
 # reading: (suspend at, may go on at or below, stop for the owner at)
 LIMITS = {"flip_c": (42.0, 40.0, 45.0), "main_c": (42.0, 40.0, 45.0), "surface_c": (43.0, 40.0, 45.0),
@@ -36,13 +38,13 @@ FRESH = 25                 # s, both logs write every 10 s
 COOL_FOR = 120             # s without any complaint before it goes on
 LONGEST_PAUSE = 1800       # s, then a clean stop frees the memory
 MAX_PAUSES = 10            # per hour
-CHECKPOINT = 300           # s between disk syncs
-MARGIN = 120               # s, a file being written may be this much older than the moment it was cut off
+MAX_MEM_PAUSES = 3         # per hour. A suspended job looks relaxed but keeps its memory
+MARGIN = 120               # s before an unclean end, results from then on are made again
 MEM_LOW, MEM_OK = 700, 1200     # MB available
 PSI_HIGH, PSI_OK = 20.0, 5.0    # % of time all tasks waited for memory, 10 s average
 PER_JOB_MB = 600
 MAIN_LOW = 30              # % main battery
-FREE_GB = 15
+FREE_GB = 20               # for a new build, 5 to go on
 
 CSV_FIELDS = ("time", "boot", "uptime_s", "run_s", "active_s", "state", "reason", "phase", "jobs", "objects", "cores_used",
               "job_mem_mb", "mem_available_mb", "swap_used_mb", "psi_mem_some", "psi_mem_full", "psi_cpu_some", "psi_io_some",
@@ -244,79 +246,71 @@ class Group:
 # ---- files -----------------------------------------------------------------
 def load(name, default=None):
     try:
-        return json.loads((HERE / name).read_text())
+        return json.loads((STATE / name).read_text())
     except FileNotFoundError:
         if default is None:
-            raise
+            sys.exit("STOP: %s is missing, run: oneli-build setup WORK CLONE" % (STATE / name))
         return dict(default)
 
 
 def save(name, data):
-    p, t = HERE / name, HERE / (name + ".new")
-    with open(t, "w") as f:
-        json.dump(data, f, indent=1)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(t, p)
-    d = os.open(HERE, os.O_RDONLY)
-    os.fsync(d)
-    os.close(d)
+    t = STATE / (name + ".new")
+    t.write_text(json.dumps(data, indent=1))
+    os.replace(t, STATE / name)
 
 
-def kernel_out():
-    return HERE / "root/build/home/oneli/linux-ncm/out"
+def builds():
+    """Directories that build-set made in WORK/build. Normally one or none."""
+    return [p.parent for p in sorted((Path(load("setup.json")["work"]) / "build").glob("*-*/started"))]
 
 
-def scrub(since, out=None):
-    """Remove results that may be half written: everything newer than the last safe moment.
+def out_dirs():
+    return [b / "home/oneli/linux-ncm/out" for b in builds()]
 
-    make trusts an object that is newer than its source, even a cut-off one. All
-    these files have rules, so the next run simply makes them again."""
+
+def scrub(since, outs=None):
+    """Remove results that may be cut off: everything newer than the last safe moment.
+
+    Only needed after an end without the end signal. make trusts an object that
+    is newer than its source, even a cut-off one. All these files have rules, so
+    the next run makes them again."""
     n = 0
-    for d, _, files in os.walk(out or kernel_out()):
-        for f in files:
-            p = os.path.join(d, f)
-            if f in (".config", ".config.old"):
-                continue
-            try:
-                s = os.lstat(p)
-            except OSError:
-                continue
-            if s.st_mtime >= since or (s.st_size == 0 and f.endswith((".o", ".ko", ".a"))):
-                os.unlink(p)
-                n += 1
+    for o in out_dirs() if outs is None else outs:
+        for d, _, files in os.walk(o):
+            for f in files:
+                p = os.path.join(d, f)
+                if f in (".config", ".config.old"):
+                    continue
+                try:
+                    s = os.lstat(p)
+                except OSError:
+                    continue
+                if s.st_mtime >= since or (s.st_size == 0 and f.endswith((".o", ".ko", ".a"))):
+                    os.unlink(p)
+                    n += 1
     return n
 
 
 def objects():
-    return sum(f.endswith(".o") for _, _, files in os.walk(kernel_out()) for f in files)
+    return sum(f.endswith(".o") for o in out_dirs() for _, _, files in os.walk(o) for f in files)
 
 
 def phase():
-    try:
-        with open(HERE / "job.log", "rb") as f:
-            f.seek(max(0, f.seek(0, 2) - 65536))
-            found = re.findall(r"^== (.+)$", f.read().decode(errors="replace"), re.M)
-        return found[-1] if found else ""
-    except OSError:
-        return ""
+    for b in builds():
+        try:
+            with open(b / "build.log", "rb") as f:
+                f.seek(max(0, f.seek(0, 2) - 65536))
+                found = re.findall(r"^== (.+)$", f.read().decode(errors="replace"), re.M)
+            if found:
+                return found[-1]
+        except OSError:
+            pass
+    return ""
 
 
-def outside():
-    """Fingerprint of what this must never change: installed modules, and boot_a if visible."""
-    h = hashlib.sha256()
-    for d, dirs, files in os.walk("/lib/modules"):
-        dirs.sort()
-        for f in sorted(files):
-            s = os.lstat(os.path.join(d, f))
-            h.update(("%s/%s %d %d\n" % (d, f, s.st_size, s.st_mtime_ns)).encode())
-    out = {"modules": h.hexdigest()}
-    for b in ("boot_a", "boot_b"):
-        p = Path("/dev/disk/by-partlabel") / b
-        if p.exists():
-            with open(p, "rb") as f:
-                out[b] = hashlib.file_digest(f, "sha256").hexdigest()
-    return out
+def native(*a):
+    c = load("setup.json")
+    return subprocess.run([c["clone"] + "/tools/oneli-camera/native-build", a[0], c["work"], *a[1:]], capture_output=True, text=True)
 
 
 # ---- supervisor ------------------------------------------------------------
@@ -324,8 +318,11 @@ def ctl(*a, check=False):
     return subprocess.run(["systemctl", *a], capture_output=True, text=True, check=check, timeout=60).stdout.strip()
 
 
+NOTIFY = os.environ.pop("NOTIFY_SOCKET", None)
+
+
 def notify(msg):
-    a = os.environ.get("NOTIFY_SOCKET")
+    a = NOTIFY
     if a:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
             s.sendto(msg.encode(), "\0" + a[1:] if a[0] == "@" else a)
@@ -338,11 +335,10 @@ class Supervisor:
         self.run, self.state, self.readings, self.group = run, state, readings, group
         self.active = self.waited = 0.0
         self.paused_at = self.good_since = None
-        self.reason, self.pauses, self.hot, self.mem_since = "", [], 0, None
-        self.sync, self.sync_at, self.sync_from, self.objects = None, time.monotonic(), None, 0
+        self.reason, self.pauses, self.mem_pauses, self.hot, self.mem_since = "", [], [], 0, None
+        self.objects = 0
         self.objects_at, self.row_at, self.cpu = None, None, None
-        self.offset = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
-        self.dir = HERE / "records"
+        self.dir = STATE / "records"
         self.dir.mkdir(exist_ok=True)
         self.csv = open(self.dir / (run["id"] + ".csv"), "a", newline="", buffering=1)
         self.log = open(self.dir / (run["id"] + ".events"), "a", buffering=1)
@@ -372,26 +368,10 @@ class Supervisor:
         """Files older than this are complete. Work in flight dates from before a suspension."""
         return (self.frozen_wall or time.time()) - MARGIN
 
-    def checkpoint(self, now):
-        """Data written before this moment is on disk. After a power loss only later files are redone."""
-        off = time.time() - time.clock_gettime(time.CLOCK_BOOTTIME)
-        if off < self.offset - 1:                        # clock set back: older files look newer
-            self.state["safe"] -= self.offset - off + 1
-            self.event("clock changed", "%.0f s" % (off - self.offset))
-        self.offset = off
-        if self.sync:
-            if self.sync.poll() is None:
-                return
-            if self.sync.returncode == 0:
-                self.state["safe"] = self.sync_from
-                self.state["active_s"] = round(self.state["active_before"] + self.active)
-                save("state.json", self.state)
-            self.sync = None
-        elif now - self.sync_at >= CHECKPOINT:
-            self.sync_at, self.sync_from = now, self.safe()
-            self.sync = subprocess.Popen(["sync", "-f", str(HERE)])
-
     def record(self, r, now, state):
+        if self.run["mode"] == "build":
+            self.state["safe"] = self.safe()
+            save("state.json", self.state)
         u, h = self.group.usage(), r["heat"]
         cores = ""
         if self.cpu:
@@ -437,6 +417,10 @@ class Supervisor:
                 bad = self.pause(why)
                 if bad:
                     return bad
+                if "memory pressure" in why:
+                    self.mem_pauses = [t for t in self.mem_pauses if now - t < 3600] + [now]
+                    if len(self.mem_pauses) >= MAX_MEM_PAUSES:
+                        return "memory pressure came back %d times, use fewer jobs" % MAX_MEM_PAUSES
                 if len(self.pauses) > MAX_PAUSES:
                     return "suspended more than %d times in an hour, use fewer jobs" % MAX_PAUSES
             elif why != self.reason:
@@ -468,8 +452,7 @@ class Supervisor:
             if not self.group.alive():
                 self.record(r, began, "ended")
                 return True, ""
-            end = self.step(r, rd(HERE / "order", ""), began)
-            self.checkpoint(began)
+            end = self.step(r, rd(STATE / "order", ""), began)
             if end or self.row_at is None or began - self.row_at >= self.ROW:
                 self.row_at = began
                 self.record(r, began, "suspended" if self.paused_at is not None else "running")
@@ -483,21 +466,19 @@ class Supervisor:
 def supervise():
     run, state, stop = load("run.json"), load("state.json"), []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
-    (HERE / "order").write_text("run")
+    (STATE / "order").write_text("run")
     readings = Readings(*run["logs"])
     keep = subprocess.Popen(["systemd-inhibit", "--what=sleep:idle", "--who=oneli-build", "--why=kernel build", "sleep", "infinity"],
                             stderr=subprocess.DEVNULL)
-    if state["status"] == "running":             # power loss or a killed supervisor
-        print("the last run ended without a clean stop")
-    state["active_before"] = state.get("active_s", 0) if run["mode"] == "build" else 0
-    if run["mode"] == "build":
-        if state["status"] != "new":
-            print("removed %d results that may be incomplete" % scrub(state["safe"]))
-        state.update(status="running", safe=time.time() - MARGIN, run=run["id"], outside=outside())
+    build = run["mode"] == "build"
+    before = state.get("active_s", 0) if build else 0
+    if build:
+        if state["status"] == "running":         # killed or hung supervisor, same boot
+            print("the last run had no clean end, removed %d results that may be cut off" % scrub(state["safe"]))
+        state.update(status="running", safe=time.time() - MARGIN, run=run["id"], reason="")
         save("state.json", state)
-        with open(HERE / "job.log", "a") as f:
-            f.write("== run %s, %s\n" % (run["id"], time.strftime("%F %T")))
     # Everything slow is done. The job cannot outlive this process: BindsTo.
+    notify("READY=1")                            # the job waits for this (After=)
     ctl("start", "--no-block", JOB)
     group = None
     for _ in range(100):
@@ -508,7 +489,6 @@ def supervise():
         if st == "failed":
             break
         time.sleep(0.1)
-    notify("READY=1")
     s = Supervisor(run, state, readings, group or Group("/nonexistent"))
     old = s.step
     s.step = lambda r, order, now: old(r, "stop" if stop else order, now)
@@ -521,66 +501,42 @@ def supervise():
         if group:
             group.freeze(True)
         raise                                    # systemd now ends the job, state stays "running"
-    result = ""
     if itself:
         for _ in range(50):
             if ctl("show", "-P", "ActiveState", JOB) in ("inactive", "failed"):
                 break
             time.sleep(0.1)
         result = ctl("show", "-P", "Result", JOB)
-        status = "built" if result == "success" else "failed"
+        # native-build also ends without error after a stop from elsewhere. Only its own word counts.
+        done = not build or (rd(Path(load("setup.json")["work"]) / "state") or "").startswith("done")
+        status = "built" if result == "success" and done else "stopped" if result == "success" else "failed"
         why = {"success": "", "oom-kill": "the kernel ended a compiler for lack of memory, use fewer jobs"}.get(
-            result, "the build ended with an error, see job.log")
+            result, "the build ended with an error, see job.log and build.log")
+        clean = result != "oom-kill"
     else:
         status = "stopped"
-    if s.sync:
-        s.sync.wait()
-    if run["mode"] == "build":
-        state["active_s"] = round(state["active_before"] + s.active)
-        if status != "built":
-            # The end signal already removes unfinished targets. This covers what it may miss.
-            state["safe"] = safe
-        if status == "built":
-            try:
-                verify(state)
-            except (OSError, ValueError, KeyError) as e:
-                status, why = "failed", "built, but the result is not as expected: %s" % e
-        subprocess.run(["sync", "-f", str(HERE)])
-        state["outside_same"] = outside() == state["outside"]
+    if build:
+        state["active_s"] = round(before + s.active)
+        if not clean:
+            s.event("cut off", "removed %d results" % scrub(safe))
+        c = native("recovery", "check")
+        state["recovery"] = (c.stdout + c.stderr).strip().splitlines()[-1:] or ["no answer"]
         state.update(status=status, reason=why)
         save("state.json", state)
     s.event(status, why, clean=clean, waited_s=round(s.waited), peak=s.peak)
     keep.terminate()
 
 
-def verify(state):
-    """The result must be what the recipe says. Written to result.json, nothing is installed."""
-    recipe, log = load("recipe.json"), (HERE / "job.log").read_text(errors="replace")
-    log = log[log.rfind("== run "):]
-    applied = re.findall(r"^applying (\S+)$", log, re.M)
-    if applied != recipe["patches"]:
-        raise ValueError("patch list differs")
-    rel = re.search(r"^kernel release (\S+)$", log, re.M)
-    if not rel or rel[1] != recipe["release"]:
-        raise ValueError("release is %s" % (rel and rel[1]))
-    done = re.search(r"^DONE: (\S+)$", log, re.M)
-    if not done:
-        raise ValueError("no image")
-    shell = HERE / "root/build/home/oneli/shell"
-    files = [shell / Path(done[1]).name, shell / ("modules-%s.tar" % rel[1]), shell / ("modules-%s.id" % rel[1]), shell / "Image"]
-    sums = {}
-    for p in files + [kernel_out() / ".config"]:
-        with open(p, "rb") as f:
-            sums[p.name] = hashlib.file_digest(f, "sha256").hexdigest()
-    save("result.json", {"note": "Built on Oneli as a workload. Not released, not installed.", "recipe": recipe["name"],
-                         "source": recipe["source"], "release": rel[1], "gcc": recipe.get("gcc"), "active_s": state["active_s"],
-                         "finished": time.strftime("%F %T%z"), "folder": str(shell), "sha256": sums})
-
-
 # ---- units -----------------------------------------------------------------
+def room_mb(total):
+    return max(1024, total - max(2560, total * 3 // 10))
+
+
 def units(run, total_mb):
-    room = max(1024, total_mb - max(2560, total_mb * 3 // 10))
-    root = HERE / "root"
+    room, c = room_mb(total_mb), load("setup.json")
+    job = [c["clone"] + "/tools/oneli-camera/native-build", "build", c["work"]] + (["--resume"] if run.get("resume") else [])
+    if run["mode"] == "rehearse":
+        job = ["/bin/bash", "-c", "'while :; do echo beat >> %s/beat; sleep 0.5; done'" % c["work"]]
     return {
         SLICE: "[Unit]\nDescription=Oneli kernel build workload\n[Slice]\nCPUWeight=20\nIOWeight=20\n",
         SUP: """[Unit]
@@ -597,9 +553,8 @@ Nice=-5
 OOMScoreAdjust=-900
 KillMode=mixed
 ProtectSystem=strict
-ProtectHome=yes
-ReadWritePaths=%s /sys/fs/cgroup
-""" % (HERE / "oneli-build", HERE),
+ReadWritePaths=%s %s /sys/fs/cgroup
+""" % (STATE / "oneli-build", STATE, c["work"]),
         JOB: """[Unit]
 Description=Oneli build job
 BindsTo=%s
@@ -607,13 +562,11 @@ After=%s
 [Service]
 Type=exec
 Slice=%s
-RootDirectory=%s
-MountAPIVFS=yes
-WorkingDirectory=/build
 User=%d
 Group=%d
-ExecStart=/build/job %s
-Environment=HOME=/build/home JOBS=%d LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+ExecStart=%s
+SuccessExitStatus=20
+Environment=JOBS=%d MIN_FREE_GB=%d LANG=C.UTF-8
 StandardOutput=append:%s/job.log
 StandardError=inherit
 Restart=no
@@ -633,15 +586,20 @@ AmbientCapabilities=
 PrivateNetwork=yes
 PrivateDevices=yes
 PrivateIPC=yes
+PrivateTmp=yes
 ProtectSystem=strict
-ReadWritePaths=/build /tmp
+ProtectHome=tmpfs
+BindPaths=%s
+ReadWritePaths=%s
+InaccessiblePaths=-/run/user -/run/dbus -/run/systemd/private
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 RestrictSUIDSGID=yes
-""" % (SUP, SUP, SLICE, root, UID, UID, run["mode"], run["jobs"], HERE, room * 9 // 10, room)}
+""" % (SUP, SUP, SLICE, c["uid"], c["gid"], " ".join(job), run["jobs"], 5 if run.get("resume") else FREE_GB, STATE,
+       room * 9 // 10, room, " ".join(c["paths"]), " ".join(c["paths"]))}
 
 
 def launch(run):
@@ -650,6 +608,8 @@ def launch(run):
         (UNITS / name).write_text(text)
     ctl("daemon-reload", check=True)
     ctl("reset-failed", SUP, JOB)
+    if HERE != STATE:
+        shutil.copy(HERE / "oneli-build", STATE / "oneli-build")
     p = subprocess.run(["systemctl", "start", SUP], capture_output=True, text=True)
     if p.returncode:
         sys.exit("STOP: the supervisor did not start\n" + p.stderr + subprocess.run(
@@ -670,7 +630,7 @@ def busy():
 def preflight(jobs, rehearsal=False):
     """List of reasons against a start."""
     bad = []
-    want = load("recipe.json")["monitored_kernel"]
+    want = WORKLOAD["monitored_kernel"]
     if os.uname().release != want:
         bad.append("the running kernel is %s, not the monitored %s" % (os.uname().release, want))
     for u in ("oneli-flip-watch", "oneli-heat-log"):
@@ -680,31 +640,57 @@ def preflight(jobs, rehearsal=False):
     verdict, why = judge(r, True)
     if verdict != "go":
         bad.append(why)
-    if not (HERE / "root/build/job").exists():
-        bad.append("not unpacked yet, run: oneli-build unpack")
     if not Path("/sys/fs/cgroup/cgroup.controllers").exists():
         bad.append("no unified control groups")
     if not rehearsal:
-        room = max(1024, r["mem_total"] - max(2560, r["mem_total"] * 3 // 10)) if r["mem_total"] else 0
+        room = room_mb(r["mem_total"]) if r["mem_total"] else 0
         if jobs * PER_JOB_MB > room:
             bad.append("%d jobs need about %d MB, the build may use %d MB" % (jobs, jobs * PER_JOB_MB, room))
-        if shutil.disk_usage(HERE).free < FREE_GB << 30:
-            bad.append("less than %d GB free" % FREE_GB)
+        c = load("setup.json")
+        bad += [x for x in [place(c)] if x]
+        have = builds()
+        if set(d for d in (Path(c["work"]) / "build").glob("*-*") if d.is_dir()) - set(have):
+            bad.append("a build that never got going is in the way: rm -rf %s/build" % c["work"])
+        if len(have) > 1:
+            bad.append("more than one build in %s/build" % c["work"])
+        if have and rd(have[0] / "started") != rd("/proc/sys/kernel/random/boot_id"):
+            bad.append("the phone restarted since this build began, Camera's rule is a fresh start: rm -rf %s/build" % c["work"])
+        need = 5 if have else FREE_GB
+        if shutil.disk_usage(c["work"]).free < need << 30:
+            bad.append("less than %d GB free" % need)
         if subprocess.run(["timedatectl", "show", "-P", "NTPSynchronized"], capture_output=True, text=True).stdout.strip() != "yes":
             bad.append("the clock is not synchronised, the build relies on file times")
     return bad, r
 
 
 def released(jobs, minutes):
-    rel, recipe = load("release.json", {"released": False}), load("recipe.json")
-    if recipe.get("status") != "final":
-        return "the kernel recipe is not final: " + recipe.get("status", "?")
+    rel = json.loads((HERE / "release.json").read_text())
     if rel.get("released") is not True:
         return "no release yet: " + rel.get("reason", "the telemetry review is open")
-    if rel.get("source") != recipe["source"]:
-        return "the release is for another source commit"
+    if rel.get("commit") != WORKLOAD["commit"]:
+        return "the release is for another camera commit"
     if jobs > rel["max_jobs"] or minutes > rel["max_minutes"]:
         return "released for at most %d jobs and %g minutes" % (rel["max_jobs"], rel["max_minutes"])
+    return None
+
+
+def git(clone, uid, gid, *a):
+    p = subprocess.run(["git", "-C", clone, *a], capture_output=True, text=True, user=uid, group=gid, extra_groups=[], env={"PATH": os.environ["PATH"], "HOME": "/nonexistent"})
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def place(c):
+    """Is everything still where setup found it? Returns the first problem."""
+    w = Path(c["work"])
+    head = git(c["clone"], c["uid"], c["gid"], "rev-parse", "HEAD")
+    if head != WORKLOAD["commit"]:
+        return "the clone is at %s, not at camera commit %s" % ((head or "?")[:8], WORKLOAD["commit"][:8])
+    if git(c["clone"], c["uid"], c["gid"], "status", "--porcelain", "--", "tools") != "":
+        return "the clone has local changes under tools/"
+    if not (w / "inputs/oneli").is_dir() or not (w / "seed/complete").exists():
+        return "WORK is not prepared, run native-build unpack and fetch first"
+    if not (w / "recovery").exists():
+        return "no recovery record, run as root: native-build recovery %s save" % w
     return None
 
 
@@ -715,25 +701,31 @@ def describe(r):
 
 
 # ---- commands --------------------------------------------------------------
-def cmd_unpack(a):
-    root = HERE / "root"
-    if root.exists():
-        sys.exit("STOP: %s exists already" % root)
-    if subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=HERE).returncode:
-        sys.exit("STOP: the bundle is damaged, copy it again")
-    if shutil.disk_usage(HERE).free < (FREE_GB + 5) << 30:
-        sys.exit("STOP: less than %d GB free" % (FREE_GB + 5))
-    tmp = HERE / "root.part"
-    if tmp.exists():
-        shutil.rmtree(tmp)
-    tmp.mkdir(0o755)
-    subprocess.run(["tar", "--numeric-owner", "-xpf", HERE / "root.tar", "-C", tmp], check=True)
-    subprocess.run(["tar", "-xf", HERE / "build.tar", "-C", tmp, "--no-same-owner"], check=True)
-    subprocess.run(["chown", "-R", "%d:%d" % (UID, UID), tmp / "build"], check=True)
-    os.sync()
-    tmp.rename(root)
-    save("state.json", {"status": "new", "safe": 0, "active_s": 0})
-    print("RESULT: unpacked. Nothing outside %s has changed." % HERE)
+def cmd_setup(a):
+    w, clone = Path(a.work).resolve(), Path(a.clone).resolve()
+    if busy():
+        sys.exit("STOP: a run is active")
+    if not w.is_dir() or not (clone / "tools/oneli-camera/native-build").exists():
+        sys.exit("STOP: WORK or tools/oneli-camera/native-build in CLONE is missing")
+    if re.search(r"[^\w./+-]", "%s%s" % (w, clone)):
+        sys.exit("STOP: the paths may hold only letters, digits and . _ + -")
+    s = w.stat()
+    if s.st_uid < 1000:
+        sys.exit("STOP: WORK belongs to a system user, it must belong to the desktop user")
+    common = git(str(clone), s.st_uid, s.st_gid, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
+        sys.exit("STOP: CLONE is not a git checkout of the desktop user")
+    paths = [str(w), str(clone)] + ([] if Path(common).is_relative_to(clone) else [common])
+    c = {"work": str(w), "clone": str(clone), "uid": s.st_uid, "gid": s.st_gid, "paths": paths}
+    bad = place(c)
+    if bad:
+        sys.exit("STOP: " + bad)
+    STATE.mkdir(mode=0o755, exist_ok=True)
+    old = load("setup.json", {})
+    save("setup.json", c)
+    if old.get("work") != c["work"] or not (STATE / "state.json").exists():
+        save("state.json", {"status": "new", "safe": 0, "active_s": 0})
+    print("RESULT: set up. Build %s runs as user %d, writes only to %s" % (WORKLOAD["commit"][:8], s.st_uid, ", ".join(paths)))
 
 
 def cmd_check(a):
@@ -754,20 +746,20 @@ def cmd_start(a):
         sys.exit("STOP: a run is active, see: oneli-build status")
     state = load("state.json", {"status": "?"})
     if state["status"] == "built":
-        sys.exit("STOP: already built, see: oneli-build report")
+        sys.exit("STOP: already built. Next: native-build export, see the runbook")
     bad, r = preflight(a.jobs)
     print(describe(r))
     if bad:
         sys.exit("\n".join(["STOP: not now"] + ["  ! " + b for b in bad]))
-    launch({"id": time.strftime("run-%Y%m%d-%H%M%S"), "mode": "build", "jobs": a.jobs, "minutes": a.minutes, "cool_for": COOL_FOR,
+    launch({"id": time.strftime("run-%Y%m%d-%H%M%S"), "mode": "build", "resume": bool(builds()), "jobs": a.jobs, "minutes": a.minutes, "cool_for": COOL_FOR,
             "logs": [str(FLIP_LOG), str(HEAT_LOG)]})
-    print("started with %d jobs for at most %g minutes of work. Watch it with: %s status" % (a.jobs, a.minutes, HERE / "oneli-build"))
+    print("started with %d jobs for at most %g minutes of work. Watch it with: %s status" % (a.jobs, a.minutes, "sudo " + str(HERE / "oneli-build")))
 
 
 def order(word):
     if not busy():
         sys.exit("no run is active")
-    (HERE / "order").write_text(word)
+    (STATE / "order").write_text(word)
 
 
 def cmd_pause(a):
@@ -793,10 +785,10 @@ def cmd_stop(a):
 
 def cmd_status(a):
     print(ctl("show", "-P", "StatusText", SUP) if busy() else "no run is active")
-    s = load("state.json", {"status": "not unpacked"})
+    s = load("state.json", {"status": "not set up"})
     print("workload: %s %s, %d minutes of work so far" % (s["status"], s.get("reason", ""), s.get("active_s", 0) / 60))
     print(describe(Readings().take()))
-    rows = sorted((HERE / "records").glob("run-*.csv"))
+    rows = sorted((STATE / "records").glob("run-*.csv"))
     r = last_row_file(rows[-1]) if rows else None
     if r:
         print("last record %s: %s, %s, %s objects, %s cores busy, job memory %s MB" % (
@@ -841,28 +833,24 @@ def summary(rows, events):
 
 
 def cmd_report(a):
-    for p in sorted((HERE / "records").glob("*.csv")):
+    for p in sorted((STATE / "records").glob("*.csv")):
         with open(p, newline="") as f:
             rows = list(csv.DictReader(f))
         ev = [json.loads(l) for l in (rd(p.with_suffix(".events")) or "").splitlines()]
         print("\n".join([p.stem] + summary(rows, ev)))
-    s = load("state.json", {"status": "not unpacked"})
+    s = load("state.json", {"status": "not set up"})
     print("workload: %s %s" % (s["status"], s.get("reason", "")))
-    if "outside_same" in s:
-        print("installed modules and boot partitions unchanged: " + ("yes" if s["outside_same"] else "NO, tell Astra"))
-    if s["status"] == "built":
-        print((HERE / "result.json").read_text())
+    if "recovery" in s:
+        print("boot_a and installed modules: " + s["recovery"][0])
 
 
 def cmd_remove(a):
     if busy():
         sys.exit("STOP: a run is active")
-    if HERE.parent != BASE or not (HERE / "recipe.json").exists():
-        sys.exit("STOP: unexpected place " + str(HERE))
-    if input("Delete %s with all results and records? Type yes: " % HERE) != "yes":
+    if input("Delete the records in %s? WORK stays. Type yes: " % STATE) != "yes":
         sys.exit("kept")
     clear_units()
-    shutil.rmtree(HERE)
+    shutil.rmtree(STATE)
     print("deleted")
 
 
@@ -871,8 +859,8 @@ class Pretend:
     """Copies of the newest real lines with chosen values, in a directory of their own."""
 
     def __init__(self, real=(FLIP_LOG, HEAT_LOG)):
-        self.dirs = [HERE / "rehearsal/flip", HERE / "rehearsal/heat"]
-        shutil.rmtree(HERE / "rehearsal", ignore_errors=True)
+        self.dirs = [STATE / "rehearsal/flip", STATE / "rehearsal/heat"]
+        shutil.rmtree(STATE / "rehearsal", ignore_errors=True)
         for d in self.dirs:
             d.mkdir(parents=True)
         self.real = [last_row(p) for p in real]
@@ -903,7 +891,7 @@ def cmd_rehearse(a):
     print(describe(r))
     if bad:
         sys.exit("\n".join(["STOP: not now"] + ["  ! " + b for b in bad]))
-    beat = HERE / "root/build/beat"
+    beat = Path(load("setup.json")["work"]) / "beat"
     ok = []
 
     def begin():
@@ -963,7 +951,8 @@ def cmd_rehearse(a):
         ctl("stop", SUP, JOB)
         ctl("reset-failed", SUP, JOB)
         clear_units()
-        shutil.rmtree(HERE / "rehearsal", ignore_errors=True)
+        shutil.rmtree(STATE / "rehearsal", ignore_errors=True)
+        beat.unlink(missing_ok=True)
     print("RESULT: " + ("PASS, suspension works on this phone" if all(ok) else "FAIL, do not start a build"))
     return not all(ok)
 
@@ -971,8 +960,10 @@ def cmd_rehearse(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for n in ("unpack", "check", "rehearse", "start", "pause", "continue", "stop", "status", "report", "remove", "supervise"):
+    for n in ("setup", "check", "rehearse", "start", "pause", "continue", "stop", "status", "report", "remove", "supervise"):
         p = sub.add_parser(n)
+        if n == "setup":
+            p.add_argument("work"), p.add_argument("clone")
         if n in ("check", "start"):
             p.add_argument("--jobs", type=int, default=2, choices=range(1, 9))
         if n == "start":
@@ -980,8 +971,6 @@ def main():
     a = ap.parse_args()
     if os.geteuid():
         sys.exit("run it with sudo")
-    if HERE.parent != BASE:
-        sys.exit("STOP: this belongs in %s/NAME on the phone" % BASE)
     if a.cmd == "supervise":
         return supervise()
     return globals()["cmd_" + a.cmd](a)

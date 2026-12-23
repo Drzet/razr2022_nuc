@@ -1,9 +1,0 @@
-#!/bin/bash
-# SPDX-License-Identifier: GPL-2.0-only
-# Stands in for sudo in the build directory. The shared script calls
-# "sudo apt-get install". Nothing is installed here, only checked.
-[ "$1 $2" = "apt-get install" ] || { echo "sudo is not available in this build: $*" >&2; exit 1; }
-shift 2
-for p in "$@"; do case "$p" in -*) ;; *)
-  dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q '^install ok installed$' || { echo "missing in the bundle: $p" >&2; exit 1; };;
-esac; done
