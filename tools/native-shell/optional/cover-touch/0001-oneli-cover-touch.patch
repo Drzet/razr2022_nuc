@@ -50,10 +50,10 @@ index 99ad08102..714a14846 100644
 +		interrupts-extended = <&tlmm 85 IRQ_TYPE_EDGE_FALLING>;
 +		reset-gpios = <&tlmm 126 GPIO_ACTIVE_LOW>;
 +		/*
-+		 * Measured 23 Dec: y runs against the panel's own lines, x with
-+		 * them. The 180 degrees of the panel are the desktop's part.
++		 * Measured 23 Dec: x runs against the panel's own columns, y with
++		 * its lines. The 180 degrees of the panel are the desktop's part.
 +		 */
-+		touchscreen-inverted-y;
++		touchscreen-inverted-x;
 +		vdd-supply = <&oneli_l3c>;
 +		vddio-supply = <&oneli_l2c>;
 +		pinctrl-names = "default";

@@ -18,7 +18,7 @@
 static int autostart = 1; module_param(autostart, int, 0444);	/* starts the application itself */
 static int legacy; module_param(legacy, int, 0444);		/* empty buffer 0x0002 */
 static int stale; module_param(stale, int, 0444);		/* a report waits before the driver comes */
-static int flip; module_param(flip, int, 0444);			/* touchscreen-inverted-y */
+static int flip; module_param(flip, int, 0444);			/* touchscreen-inverted-x */
 static int quiet; module_param(quiet, int, 0444);		/* no reset report, application running */
 static int buttons; module_param(buttons, int, 0444);
 
@@ -113,7 +113,7 @@ static int set_touch(const char *v, const struct kernel_param *p)
 }
 module_param_call(touch, set_touch, NULL, NULL, 0200);
 
-static const struct property_entry props[] = { PROPERTY_ENTRY_BOOL("touchscreen-inverted-y"), { } };
+static const struct property_entry props[] = { PROPERTY_ENTRY_BOOL("touchscreen-inverted-x"), { } };
 static const struct software_node node = { .properties = props };
 
 static int __init fake_init(void)

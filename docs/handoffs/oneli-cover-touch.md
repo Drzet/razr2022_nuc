@@ -1,6 +1,6 @@
 # Cover touch · handoff · 23 December 2026
 
-**Touch works on the phone (RAM trial, build of `14c6025`, 21:15).** The controller is a Parade TMA525B, driver `cyttsp5` with corrections. Direction y is mirrored against the picture in that build. The correction is in the patch now, tested in simulation, **not yet on the phone**. Side project of the owner, no action for Astra yet.
+**Touch works on the phone (RAM trial, build of `14c6025`, 21:15).** The controller is a Parade TMA525B, driver `cyttsp5` with corrections. Left and right are mirrored against the picture in that build. The correction is in the patch now, tested in simulation, **not yet on the phone**. Side project of the owner, no action for Astra yet.
 
 ## Hardware, from Motorola's sources
 
@@ -26,9 +26,11 @@ No other enabled device uses these pins or this bus. Fingerprint, camera and fli
 
 ## Result on the phone, `try-touch --watch`
 
-Asked to tap the four corners, cover held upright as it is read. Raw values:
+**Words:** the owner's normal orientation has the bottom of the cover toward the cameras. That is the panel's own orientation (line 16 at the hinge). KDE's picture is turned by 180 degrees, cameras at the top.
 
-| Corner | x | y | With y turned, after KWin's 180 degrees |
+Four corners, phone held the owner's way:
+
+| Corner | raw x | raw y | With x turned |
 |---|---|---|---|
 | top left | 688 | 94 | 111, 94 |
 | top right | 80 | 97 | 719, 97 |
@@ -36,7 +38,9 @@ Asked to tap the four corners, cover held upright as it is read. Raw values:
 | bottom left | 728 | 555 | 71, 555 |
 
 - 14 touches, up to two fingers at once, every finger released.
-- x follows the panel's own lines, y runs against them. Hence `touchscreen-inverted-y`. This rests on the tapping order and on 573 lines, to be confirmed with the second build.
+- y follows the panel's lines, x runs against its columns. Hence `touchscreen-inverted-x`.
+- Second, independent observation (21:45): KDE's start button, lower left in its picture, is seen at the lower right. Calculated for the first build: 720,476 of 800x573. The same.
+- **Withdrawn:** `b943951` to `bb2ed8d` turned y. I had assumed that the phone was held like KDE's picture. A build from these commits is wrong in both directions.
 - Range seen: x 25 to 781, y 9 to 568. This fits 573 reported lines without an offset [INFERRED]. Confirmed at 21:29 by the chip's own line: `protocol 1.6, firmware 1.10 config 0x000c, 800x573 points, 54.60x40.95 mm, 5 touches, 0 buttons`. Protocol 1.6 is older than the 0xFFxx value, so this chip should use the old empty value 2 [INFERRED].
 - **Another mainline fault:** the driver reads its inversion setting before it knows the ranges, so an inverted axis gives negative values (simulated: 94 becomes -94). Corrected in the patch.
 
@@ -60,10 +64,10 @@ tools/native-shell/optional/cover-touch/try-touch --watch
 
 `try-touch` starts the image from RAM. `boot_a` stays iris3-cover2 `c67bb9ad`, a restart returns to it. The new modules get a directory of their own.
 
-**In KDE, first build with a temporary correction, 21:33: every tap landed one screen height too low.** KWin logged positions of y 419 to 654 on a 348 high screen and found no window there. Cause: KWin 6.3.6 writes the calibration matrix by columns and reads it by rows (`serializeMatrix`, `deserializeMatrix` in `src/backends/libinput/device.cpp`), so the offset of an inverted axis is lost. The eight logged positions minus one screen height (347.3) are all on the screen.
+**In KDE, first build with a temporary correction, 21:33: every tap landed one screen height too low.** KWin logged positions of y 419 to 654 on a 348 high screen and found no window there. Cause: KWin 6.3.6 writes the calibration matrix by columns and reads it by rows (`serializeMatrix`, `deserializeMatrix` in `src/backends/libinput/device.cpp`), so the offset of an inverted axis is lost. It also turned the wrong axis, see above. The eight logged positions minus one screen height (347.3) are all on the screen.
 
 - **Do not correct this touchscreen with `LIBINPUT_CALIBRATION_MATRIX` under KDE 6.3.** `try-touch --flip` did that and is removed. It left nothing behind: the rule was in `/run`, and KWin does not save values while loading.
-- The second build turns y in the driver and needs no matrix. **Not yet run on the phone.**
+- The second build turns x in the driver and needs no matrix. **Not yet run on the phone.**
 
 ## Still to check
 
