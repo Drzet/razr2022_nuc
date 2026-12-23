@@ -1,0 +1,18 @@
+#!/bin/sh
+# Started by rc.cover. Waits for the normal start script to finish (it stops
+# after firmware, DSPs and battery: oneli.manual), then loads the display with
+# the cover driver first and runs the test.
+r() { echo "R $*"; }
+i=0; while [ $i -lt 120 ] && ! dmesg | grep -q 'oneli-up: manual mode'; do sleep 1; i=$((i+1)); done
+[ $i -lt 120 ] && r "start_script ok" || r "start_script not finished"
+echo "  Cover test starts. This screen stops updating now." > /dev/tty1 2>/dev/null
+# Release the bootloader's inner picture before the display driver takes over.
+for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name 2>/dev/null && echo 0 > $v/bind; done
+rmmod onelifb 2>/dev/null
+echo "cover-test: START" > /dev/kmsg
+# The external monitor needs this driver too, so stop here if it is missing.
+modprobe panel-oneli-cover && r "cover_module ok" || { r "cover_module failed"; exit 1; }
+/bin/dp-up > /run/dp-up.out 2>&1
+i=0; while [ $i -lt 30 ] && [ ! -e /dev/dri/card0 ]; do sleep 0.5; i=$((i+1)); done
+[ -e /dev/dri/card0 ] || { r "display_driver missing"; echo "waiting: $(cat /sys/kernel/debug/devices_deferred 2>/dev/null | tr '\n' ' ')"; exit 1; }
+exec /bin/covertest

@@ -1,0 +1,85 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Build the cover display RAM image. Same base and method as the flip battery
+# RAM image that ran on 22 December (claude/pack-telemetry, build-ramboot).
+#   build-ramboot WORKDIR
+# Debian 13 ARM64 (cat5) or amd64 (cross). Uses its own home inside WORKDIR, so
+# ~/oneli/shell, ~/oneli/linux-ncm and the installed image are not touched.
+# Input: the producer config in ~/oneli/dp-art2 (or ART). No firmware is packed.
+set -euo pipefail
+BASE=fc0797276f491e9c4a8a7024d95983ebd03048a9
+INIT=c14c1cfdd154bc03296529b94996ffa033cdae48
+P=tools/native-shell/optional/cover-display
+here=$(cd "$(dirname "$0")/../../../../.." && pwd)
+[ $# = 1 ] || { sed -n '3,9p' "$0"; exit 2; }
+[ -z "$(git -C "$here" status --porcelain -- $P)" ] || { echo "STOP: uncommitted changes under $P"; exit 1; }
+own=$(git -C "$here" rev-parse HEAD); dir=$(realpath -m "$1")/${BASE:0:7}-${own:0:7}
+[ ! -e "$dir" ] || { echo "STOP: $dir exists"; exit 1; }
+[ "$(git -C "$here" rev-parse $BASE:tools/native-shell/init.c)" = $INIT ] || { echo "STOP: not the qualified init"; exit 1; }
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
+mkdir -p "$dir/home/oneli"
+[ "$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}')" -ge "${MIN_FREE_GB:-20}" ] || { echo "STOP: not enough free space"; exit 1; }
+git -C "$here" worktree add -q --detach "$dir/src" $BASE
+git -C "$dir/src" checkout -q "$own" -- $P
+if git -C "$dir/src" diff --cached --name-only $BASE | grep -v "^$P/"; then echo "STOP: base files changed"; exit 1; fi
+echo "base $BASE"; echo "cover test $own"; echo "log $dir/build.log"
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  export HOME="$dir/home" ART="$art"
+  source "$dir/src/$P/ramboot/options.sh"
+  bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
+grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
+W=$dir/home/oneli/shell; S=$dir/src/$P/ramboot; N=$dir/src/tools/native-shell; K=$dir/home/oneli/linux-ncm; cd "$W"
+rel=$(cat "$K/out/include/config/kernel.release"); MD=modroot/lib/modules/$rel
+python3 "$S/make-font" "$K/lib/fonts/font_8x16.c" > font.h
+( . "$N/build-host.sh"; "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -Wno-format-truncation -I. -o covertest "$S/covertest.c" )
+# The cover module and whatever it needs that the boot set does not carry yet.
+line=$(grep '/panel-oneli-cover\.ko:' "$MD/modules.dep") || { echo "STOP: cover module not built"; exit 1; }
+for m in $(echo "$line" | tr -d ':'); do grep -qx "$m" bootmods || echo "$m"; done > covermods
+cp ramdisk.cpio base.cpio; cp list base.list
+{ sed "s|^file /etc/rc.local .*|file /etc/rc.local $S/rc.cover 0755 0 0\nfile /etc/rc.local.base $N/rc.local 0755 0 0|" base.list
+  for f in cover-run cover-report; do echo "file /bin/$f $S/$f 0755 0 0"; done
+  echo "file /bin/covertest $W/covertest 0755 0 0"
+  while read -r m; do d=/lib/modules/$rel; IFS=/ read -ra a <<< "$(dirname "$m")"
+    for x in "${a[@]}"; do d=$d/$x; grep -q "^dir $d " base.list || echo "dir $d 0755 0 0"; done
+    echo "file /lib/modules/$rel/$m $W/$MD/$m 0644 0 0"; done < covermods | awk '!seen[$0]++'; } > list
+./gen_init_cpio list > ramdisk.cpio
+# One replaced file and only the expected additions against the normal ramdisk.
+python3 - covermods "$rel" "$MD/modules.dep" <<'PY'
+import os, sys
+def files(p):
+    b, at, out = open(p, "rb").read(), 0, {}
+    while True:
+        f = [int(b[at + 6 + 8 * i:at + 14 + 8 * i], 16) for i in range(13)]
+        n = b[at + 110:at + 109 + f[11]].decode(); d = (at + 110 + f[11] + 3) & ~3
+        if n == "TRAILER!!!": return out
+        out[n.lstrip("/")] = (f[1], f[9], f[10], b[d:d + f[6]]); at = (d + f[6] + 3) & ~3
+a, b = files("base.cpio"), files("ramdisk.cpio")
+root = "lib/modules/" + sys.argv[2] + "/"; mods = [root + m.strip() for m in open(sys.argv[1])]
+want = {"etc/rc.local", "etc/rc.local.base", "bin/cover-run", "bin/cover-report", "bin/covertest", *mods}
+want |= {d for m in mods for d in [m.rsplit("/", i)[0] for i in range(1, m.count("/") - 2)] if d not in a}
+diff = {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+assert diff == want, (diff ^ want)
+assert a["etc/rc.local"][3] == b["etc/rc.local.base"][3]
+# Everything the display needs is inside, with its dependencies.
+dep = dict(l.strip().split(":") for l in open(sys.argv[3]))
+for n in ("panel-oneli-cover", "msm", "dispcc-sm8450", "phy-qcom-qmp-combo", "pmic_glink_altmode", "ucsi_glink", "gpucc-sm8450", "ubwc_config"):
+    m = [x for x in dep if x.endswith("/" + n + ".ko")]
+    assert len(m) == 1, n
+    for x in m + dep[m[0]].split(): assert root + x in b, (n, x)
+assert not [k for k in b if k.startswith("lib/firmware/")], "firmware inside"
+open("init.packed", "wb").write(b["init"][3]); print("ramdisk differs only in:", ", ".join(sorted(os.path.basename(x) for x in diff)))
+PY
+lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 > /dev/null
+# oneli.manual: the normal start script stops after UFS firmware, DSPs and battery.
+python3 "$N/pack-v4.py" Image ramdisk.lz4 cover.img oneli.manual
+[ "$(stat -c %s cover.img)" -le 100663296 ] || { echo "STOP: image too large"; exit 1; }
+h=$(sha256sum cover.img | cut -c1-64); out=$dir/oneli-covertest-${h:0:8}.img; mv cover.img "$out"
+python3 - "$dir/cover-set.json" <<PY
+import hashlib, json, sys
+s = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+json.dump({"image": "$(basename "$out")", "sha256": "$h", "base": "$BASE", "cover_test": "$own", "release": "$rel",
+  "init_source_blob": "$INIT", "init_sha256": s("init.packed"), "kernel_sha256": s("Image"), "covertest_sha256": s("covertest"),
+  "dtb_sha256": s("$K/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb"), "cmdline": "oneli.manual",
+  "use": "fastboot boot only, never flash"}, open(sys.argv[1], "w"), indent=1)
+PY
+cat "$dir/cover-set.json"; echo; echo "DONE: $out"

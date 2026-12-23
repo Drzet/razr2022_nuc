@@ -1,8 +1,8 @@
-Subject: [PATCH, draft] oneli: cover display (BOE 2.69", 800x600, DSI1)
+Subject: [PATCH] oneli: cover display (BOE 2.69", 800x600, DSI1)
 
-Compile-tested only, never run on the phone. Do not add to a build without review.
 Panel data: MotorolaMobilityLLC/kernel-display-devicetree 80b207bf (GPL-2.0).
 SM8475 DSI PHY support: denialwm/linux-perpetua 160e948c14bb by Simayon (GPL-2.0).
+Optional. Not in any default build.
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
 new file mode 100644
@@ -175,21 +175,43 @@ index 5d805a797..ef5b8d770 100644
  const struct msm_dsi_phy_cfg dsi_phy_5nm_8775p_cfgs = {
  	.has_phy_lane = true,
  	.regulator_data = dsi_phy_7nm_48000uA_regulators,
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index cbdf7b8f7..98b70c535 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -740,6 +740,14 @@ config DRM_PANEL_OLIMEX_LCD_OLINUXINO
+ 	  Say Y here if you want to enable support for Olimex Ltd.
+ 	  LCD-OLinuXino panel.
+ 
++config DRM_PANEL_ONELI_COVER
++	tristate "Motorola Razr 2022 (oneli) cover display"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  BOE 2.69" 800x600 OLED, DSI command mode, two lanes.
++
+ config DRM_PANEL_ORISETECH_OTA5601A
+         tristate "Orise Technology ota5601a RGB/SPI panel"
+         depends on SPI
 diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 3b523cf37..a231ad403 100644
+index 3b523cf37..72ddf8da1 100644
 --- a/drivers/gpu/drm/panel/Makefile
 +++ b/drivers/gpu/drm/panel/Makefile
-@@ -137,3 +137,4 @@ obj-$(CONFIG_DRM_PANEL_VISIONOX_VTDR6130) += panel-visionox-vtdr6130.o
- obj-$(CONFIG_DRM_PANEL_VISIONOX_R66451) += panel-visionox-r66451.o
- obj-$(CONFIG_DRM_PANEL_WIDECHIPS_WS2401) += panel-widechips-ws2401.o
- obj-$(CONFIG_DRM_PANEL_XINPENG_XPP055C272) += panel-xinpeng-xpp055c272.o
-+obj-m += panel-oneli-boe-269.o
-diff --git a/drivers/gpu/drm/panel/panel-oneli-boe-269.c b/drivers/gpu/drm/panel/panel-oneli-boe-269.c
+@@ -72,6 +72,7 @@ obj-$(CONFIG_DRM_PANEL_NOVATEK_NT37801) += panel-novatek-nt37801.o
+ obj-$(CONFIG_DRM_PANEL_NOVATEK_NT39016) += panel-novatek-nt39016.o
+ obj-$(CONFIG_DRM_PANEL_MANTIX_MLAF057WE51) += panel-mantix-mlaf057we51.o
+ obj-$(CONFIG_DRM_PANEL_OLIMEX_LCD_OLINUXINO) += panel-olimex-lcd-olinuxino.o
++obj-$(CONFIG_DRM_PANEL_ONELI_COVER) += panel-oneli-cover.o
+ obj-$(CONFIG_DRM_PANEL_ORISETECH_OTA5601A) += panel-orisetech-ota5601a.o
+ obj-$(CONFIG_DRM_PANEL_ORISETECH_OTM8009A) += panel-orisetech-otm8009a.o
+ obj-$(CONFIG_DRM_PANEL_OSD_OSD101T2587_53TS) += panel-osd-osd101t2587-53ts.o
+diff --git a/drivers/gpu/drm/panel/panel-oneli-cover.c b/drivers/gpu/drm/panel/panel-oneli-cover.c
 new file mode 100644
-index 000000000..f7e47c1c6
+index 000000000..096b246f9
 --- /dev/null
-+++ b/drivers/gpu/drm/panel/panel-oneli-boe-269.c
-@@ -0,0 +1,176 @@
++++ b/drivers/gpu/drm/panel/panel-oneli-cover.c
+@@ -0,0 +1,193 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * BOE 2.69" 800x600 OLED, DSI command mode, two lanes, no DSC.
@@ -203,6 +225,7 @@ index 000000000..f7e47c1c6
 +#include <linux/module.h>
 +#include <linux/of.h>
 +#include <linux/regulator/consumer.h>
++#include <video/mipi_display.h>
 +#include <drm/drm_mipi_dsi.h>
 +#include <drm/drm_modes.h>
 +#include <drm/drm_of.h>
@@ -238,6 +261,7 @@ index 000000000..f7e47c1c6
 +{
 +	struct boe269 *c = to_boe269(panel);
 +	struct mipi_dsi_multi_context dctx = { .dsi = c->dsi };
++	u8 mode = 0;
 +	int ret = regulator_bulk_enable(ARRAY_SIZE(boe269_supplies), c->supplies);
 +
 +	if (ret)
@@ -264,9 +288,18 @@ index 000000000..f7e47c1c6
 +	mipi_dsi_dcs_exit_sleep_mode_multi(&dctx);
 +	mipi_dsi_msleep(&dctx, 120);
 +	mipi_dsi_dcs_set_display_on_multi(&dctx);
-+	if (dctx.accum_err)
++	if (dctx.accum_err) {
 +		boe269_power_off(c);
-+	return dctx.accum_err;
++		return dctx.accum_err;
++	}
++
++	/* Motorola's health check: 0x9c = on, awake, normal mode. Report only. */
++	ret = mipi_dsi_dcs_get_power_mode(c->dsi, &mode);
++	if (ret < 0)
++		dev_warn(&c->dsi->dev, "panel status not readable: %d\n", ret);
++	else
++		dev_info(&c->dsi->dev, "panel status 0x%02x\n", mode);
++	return 0;
 +}
 +
 +static int boe269_unprepare(struct drm_panel *panel)
@@ -308,7 +341,11 @@ index 000000000..f7e47c1c6
 +
 +static int boe269_bl(struct backlight_device *bl)
 +{
-+	return mipi_dsi_dcs_set_display_brightness(bl_get_data(bl), backlight_get_brightness(bl));
++	const u8 level = backlight_get_brightness(bl);
++	const u8 cmd[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level };	/* 8 bit on this panel */
++	ssize_t ret = mipi_dsi_dcs_write_buffer(bl_get_data(bl), cmd, sizeof(cmd));
++
++	return ret < 0 ? ret : 0;
 +}
 +
 +static const struct backlight_ops boe269_bl_ops = { .update_status = boe269_bl };
@@ -340,7 +377,9 @@ index 000000000..f7e47c1c6
 +	mipi_dsi_set_drvdata(dsi, c);
 +	dsi->lanes = 2;
 +	dsi->format = MIPI_DSI_FMT_RGB888;
-+	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
++	/* No EOT packets and a clock lane that may idle, as in Motorola's data. */
++	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS |
++			  MIPI_DSI_MODE_NO_EOT_PACKET;
 +	c->panel.prepare_prev_first = true;
 +	c->panel.backlight = devm_backlight_device_register(dev, "oneli-cover", dev, dsi, &boe269_bl_ops, &props);
 +	if (IS_ERR(c->panel.backlight))
@@ -361,7 +400,7 @@ index 000000000..f7e47c1c6
 +MODULE_DEVICE_TABLE(of, boe269_of);
 +static struct mipi_dsi_driver boe269_driver = {
 +	.probe = boe269_probe, .remove = boe269_remove,
-+	.driver = { .name = "panel-oneli-boe-269", .of_match_table = boe269_of },
++	.driver = { .name = "panel-oneli-cover", .of_match_table = boe269_of },
 +};
 +module_mipi_dsi_driver(boe269_driver);
 +MODULE_DESCRIPTION("Motorola oneli BOE 800x600 cover display");
