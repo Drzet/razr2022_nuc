@@ -2,18 +2,18 @@
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**Rear ultrawide only. Updated on 23 December for the installed Iris2 desktop, waiting for Astra's new release.** The camera set is unchanged: base `fc07972`, camera `1d00e18`. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session.
+**One session for all three cameras: ultrawide, inner and main. Waits for Astra's release.** Base `fc07972`, camera `57da1a4`. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session. The main camera's stabiliser stays without power.
 
 The camera kernel is only started from RAM. It has no video decoder and does not read the flip battery. Iris2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone**, not right after video or a long time in the dock.
 
-Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Leave the cables as they are from step 2 to the end of step 5. **Stop at the first STOP, REJECT or REGRESSION, or if the phone restarts by itself.** Do not repeat the step. Save the output and go to step 6.
+Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Leave the cables as they are from step 2 to the end of step 5. **Stop at STOP or REGRESSION, or if the phone restarts by itself.** Do not repeat the step. Save the output and go to step 6. A `NOTED` line is no reason to stop: one camera failed there, and the test goes on with the others.
 
 ## 1. Build (no phone)
 
 Use one terminal for everything. Both commits are pinned:
 
 ```bash
-QUAL=fc0797276f491e9c4a8a7024d95983ebd03048a9; CAM=1d00e18aa29719a1a1646470422912db7a3833fa
+QUAL=fc0797276f491e9c4a8a7024d95983ebd03048a9; CAM=57da1a46fe5d271de638f3b30ead4573d4a679ca
 ID=2ccb7fe8; REL=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty
 IMG=~/oneli/shell/oneli-shell-$ID.img; SUM=$(sha256sum $IMG | cut -c1-64); [ "${SUM:0:8}" = $ID ] && echo "image ok" || echo "STOP: wrong image"
 cd ~/oneli/razr2022_nuc && git fetch -q origin main claude/oneli-camera && git worktree add -q --detach ~/oneli/camera-tools-${CAM:0:7} $CAM; cd ~/oneli/camera-tools-${CAM:0:7}
@@ -63,23 +63,34 @@ After about a minute:
 link; $C phone "$SET" $P
 ```
 
-## 4. Sensor, test bars, pictures, repeated captures
+## 4. Pictures from all cameras
+
+Unfold the phone and stand it up in a bright room, so that the rear cameras **and** the inner camera see something with detail. Then do not move it: the focus stages compare pictures.
 
 ```bash
 link; ssh $O $P "$H/oneli-camera trial raw"
 ```
 
-Nine stages: sensor, bars, picture, three repeats, 1080p, full size, and one more after full size. After each stage it compares display, network, Bluetooth, USB, services, BOB and kernel faults with the record. Point the camera at a bright scene. Copy the results:
+It takes a few minutes and needs no input:
+
+| Camera | Stages |
+|---|---|
+| All | start the sensors. One that does not answer is left out, so that the others still work |
+| Ultrawide | test bars, picture, 3 repeats, 1080p, full size, once more, focus |
+| Inner | picture, 3 repeats |
+| Main | test bars, picture, 3 repeats, full size, once more, focus |
+
+After each stage it compares display, network, Bluetooth, USB, services, BOB and kernel faults with the record. A regression, a hang or a restart ends the test for good. It ends with a summary per camera. Copy the results:
 
 ```bash
 mkdir -p -m 700 ~/oneli/private; link; scp -r $O $P:/var/lib/oneli-camera/results ~/oneli/private/camera-raw
 ```
 
-Look at `bars.png` (clean vertical bars) and `binned.png` (your scene). If another tile in `binned-orders.png` has the right colours, note the `cfa_phase` number from `binned.txt`. Do not go on if the pictures are wrong.
+Look at `ultrawide-picture.png`, `inner-picture.png` and `main-picture.png`. If another tile in a `…-orders.png` has the right colours, note its number from the `.txt` beside it. `ultrawide-bars.png` must show clean vertical bars. For `main-bars.png` nobody knows yet whether the pattern works, so it does not count.
 
 ## 5. libcamera, time-limited
 
-About 70 seconds of processor load in total. Check the main battery first, in tenths of a degree. Above 350 (35 °C), let the phone cool down. Stop if either half feels hot.
+For every camera that gave good pictures. About 2 minutes of processor load with all three. Check the main battery first, in tenths of a degree. Above 350 (35 °C), let the phone cool down. Stop if either half feels hot.
 
 ```bash
 link; ssh $O $P 'grep -H . /sys/class/power_supply/*/temp'
@@ -94,7 +105,7 @@ link; ssh $O $P "$H/oneli-camera-setup libcamera $H/debs && $H/oneli-camera tria
 link; ssh $O $P "$H/oneli-camera report" ; scp $O $P:/tmp/oneli-camera-report.txt ~/oneli/private/; scp -r $O $P:/var/lib/oneli-camera/results ~/oneli/private/camera-all
 ```
 
-720p, 1080p and 720p again, 20 seconds each. It needs every frame and at least 29 fps. Desktop, browser and focus tests come later, not in this session.
+720p for 20 seconds with each camera, then 1080p once with a rear camera. It needs every frame and at least 29 fps. A camera that is too slow is noted, and the next one goes on. Colours and brightness are not tuned yet. Desktop and browser tests come later.
 
 ## 6. Go back
 
@@ -125,8 +136,8 @@ If the phone does not come up: hold power until it is off, then start it normall
 ## Report back
 
 - Output of `camset phone`, of both trials, of the checks after the return, and of `rollback`
-- fps, longest gap and CPU at 720p and 1080p
-- Are the bars clean, are colours and orientation right, is it sharp at 0.5 m?
+- The two summaries, and fps and CPU for each camera
+- For each camera: is the picture right, colours and orientation? Is `…-focus.png` sharp?
 - Any restart, and during which stage
 
 Post the text results. Keep the pictures private if they show anything personal.
@@ -136,12 +147,10 @@ Post the text results. Keep the pictures private if they show anything personal.
 | Symptom | Most likely meaning |
 |---|---|
 | `failed to access the chip` (0-/n-0029) | gpio11 polarity is the other way round, or its input supply is off. Report before changing anything |
-| `failed to read the chip id` | power order or reset pin. The address is confirmed |
+| `MISSING: … does not answer` for one camera | its power order or reset pin. The addresses are confirmed |
+| All three `MISSING` | the shared power chip, see the first line |
 | `lens does not answer` | the camera still works, the lens supply or bus differs |
+| Main camera answers, but no frame arrives | C-PHY link. Keep the report |
 | `rows were never written` or `identical to frame` | the link loses data: lane order or settle time. Keep the report |
 | Second capture fails, `gdsc status stuck` | patch 0001 is not in the running camcc module |
 | Hang or reset | reboot, note the last command, do not repeat it |
-
-## Inner camera
-
-Not released yet. It follows after a successful ultrawide session, and `build-set` refuses it until then.

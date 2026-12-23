@@ -1,31 +1,29 @@
-# Oneli cameras · 22 December 2026 · consolidated handoff
+# Oneli cameras · 23 December 2026 · consolidated handoff
 
-**Ultrawide-only session, updated on 23 December for the installed Iris2 desktop. It needs Astra's new release. No image has been captured yet.** The kernel patches are byte-identical to 9063764d, which Astra accepted.
+**One session for all three cameras, at the owner's request. It needs Astra's release. Nothing has run on the phone and no image has been captured yet.** This replaces the ultrawide-only session at 1d00e18.
 
 | Pinned for the session | |
 |---|---|
 | Qualified base | `fc0797276f491e9c4a8a7024d95983ebd03048a9` |
-| Camera commit | `1d00e18aa29719a1a1646470422912db7a3833fa` (later commits on the branch change documents only) |
+| Camera commit | `57da1a46fe5d271de638f3b30ead4573d4a679ca` (later commits on the branch change documents only) |
 | Installed desktop | Iris2 `oneli-shell-2ccb7fe8.img`, release `7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty` |
+| Camera release | `7.3.0-rc6-dpdiag-camera2-…`, modules in a directory of its own |
 
-| Branch | Content |
+[Owner runbook](../../tools/oneli-camera/README.md). Background on the main camera: [study](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md).
+
+## For Astra: what changed against your release
+
+You released the ultrawide alone, with the inner camera after it. The owner asked on 23 December for one test of everything, including the main camera, so that there is one build and one boot. **Please release or refuse this wider scope.**
+
+| Question | Answer |
 |---|---|
-| `claude/oneli-camera` | Ultrawide candidate, tools, this handoff, [owner runbook](../../tools/oneli-camera/README.md) |
-| [`claude/oneli-ov50a`](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md) | Main camera study, separate from the candidate |
+| Why is a joint test acceptable? | Only one camera streams at a time, and never beside the fingerprint sensor. At start the sensors are identified one after another |
+| What if one camera is bad? | A silent sensor would hide all cameras. `oneli-camera up` sees which ones answer and starts the receiver without the others. A camera that fails later is noted and the next one runs |
+| What still ends the session for good? | A restart, a hang, a regression against the installed system, BOB off 3.320 V, another experiment loaded, no camera found |
+| Load of the main camera | About 470 mA on BOB, accepted in the [pack review](https://github.com/Drzet/razr2022_nuc/blob/claude/pack-telemetry/docs/handoffs/oneli-pack-telemetry.md) with a re-check once a driver exists. It does now. **680 mA on S12B**, which Wi-Fi and Bluetooth share: the highest camera load on that rail |
+| Stabiliser firmware | Untouched. No driver, no node, supply off. The emulation fails if its address is ever used |
 
-**Change of 23 December: the way to and from the actual desktop**
-
-| Point | Result |
-|---|---|
-| Camera set | Unchanged, as asked in the [integration record](https://github.com/Drzet/razr2022_nuc/blob/main/docs/INTEGRATION-2026-12-23.md). The tools take the installed image as an argument. Only the runbook named 69a1eefa |
-| Init | `init.c` is the same file (blob c14c1cfd) in the camera base, in the Iris2 build commit bbeecb84 and in main. Both images come from cat5, so the bytes should match. `build-set` proves it before the long build |
-| Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. The full SHA-256 of 2ccb7fe8 is not in the repository, so the runbook takes it from the file and requires the known first eight digits |
-| Modules | Three separate directories: iris1, iris2, camera. `unpush` removes only the camera one |
-| Return | `boot_a`, release, decoder check from main, and the health record made on Iris2 before the trial |
-| New from the Iris log | A pushed module set was once lost because it was not on disk before fastboot. The runbook now runs `sync` and restarts cleanly. `camset phone` compares all modules after the start |
-| Monitoring image (iris3) | If it is installed first, two values in the runbook change. The camera kernel lacks the flip battery bus, so the flip logger ends and the heat log warns that it stopped. That is expected |
-
-**For Astra, two decisions:** release this session again, and decide whether step 5 may run before flip monitoring works. Step 5 is about 70 seconds of processor load in three parts, on a kernel that cannot read the flip battery. My proposal: allow steps 1 to 4 now, and step 5 only from a cool start (main battery at most 35 °C), as the runbook says.
+**Second decision, still open:** may step 5 run before flip battery monitoring works? It is now about 2 minutes of processor load with three cameras, on a kernel that cannot read the flip battery. The [integration record](https://github.com/Drzet/razr2022_nuc/blob/main/docs/INTEGRATION-2026-12-23.md) puts monitoring before sustained load. My proposal: release steps 1 to 4, and step 5 only from a cool start or after monitoring.
 
 **Conditions and where they are enforced**
 
@@ -33,12 +31,20 @@
 |---|---|
 | Init byte-identical to the installed image | Hard stop in `build-set` before the long build, and in `camset check` and `camset boot` |
 | Both commits pinned | `build-set` takes both and refuses any other checkout |
-| Ultrawide only | `build-set` refuses `CAMERA_FRONT=1`, `trial` refuses any other camera kernel |
 | BOB at 3.320 V | `trial` reads it before the start and after each stage |
 | No other experiment | `trial` stops if the fingerprint or Iris driver is loaded |
 | Stop on restart or regression | `trial` writes each stage to disk before and after, and compares display, network, Bluetooth, USB, services and kernel faults with the installed system |
 
-The inner camera follows after a successful session. OV50A development is approved and has not started. Stabiliser firmware stays untouched.
+**The way to and from the actual desktop**
+
+| Point | Result |
+|---|---|
+| Init | `init.c` is the same file (blob c14c1cfd) in the camera base, in the Iris2 build commit bbeecb84 and in main. Both images come from cat5, so the bytes should match. `build-set` proves it before the long build |
+| Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. The full SHA-256 of 2ccb7fe8 is not in the repository, so the runbook takes it from the file and requires the known first eight digits |
+| Modules | Three separate directories: iris1, iris2, camera. `unpush` removes only the camera one |
+| Return | `boot_a`, release, decoder check from main, and the health record made on Iris2 before the trial |
+| New from the Iris log | A pushed module set was once lost because it was not on disk before fastboot. The runbook now runs `sync` and restarts cleanly. `camset phone` compares all modules after the start |
+| Monitoring image (iris3) | If it is installed first, two values in the runbook change. The camera kernel lacks the flip battery bus, so the flip logger ends and the heat log warns that it stopped. That is expected |
 
 ## 1. What the exact stock package says
 
@@ -56,7 +62,7 @@ The full public package of the installed build (U2SLS34.1-42-14-11, hash from [R
 What this settles:
 
 - **Ultrawide.** Address, lanes, link, clock, power order and lens were inferred from sister phones and are now confirmed. The driver's tables against Oneli's own file: 997 registers equal in 4208x3120 and in 1080p. Three differ in each: exposure and frame length, which the driver controls, and one more (0x1042, 0x0b04). The 2104x1560 mode has no stock counterpart.
-- **Inner camera.** D-PHY, so the existing driver fits and the C-PHY series is not needed. All 1154 shared start-up registers are equal. The mode differs mainly in clock settings, because the published table is for 24 MHz. The candidate supplies 24 MHz to match it. It stays off by default until the ultrawide works.
+- **Inner camera.** D-PHY, so the existing driver fits and the C-PHY series is not needed. All 1154 shared start-up registers are equal. The mode differs mainly in clock settings, because the published table is for 24 MHz. The candidate supplies 24 MHz to match it.
 - **Shipped device tree.** Three of four board entries equal the published source this work is based on, including the one used on this phone (index 3, October record). Entry 2 is an older board without the WL2864C power chip.
 
 Still [INFERRED]: polarity of gpio11, rotation 90.
@@ -66,7 +72,7 @@ Still [INFERRED]: polarity of gpio11, rotation 90.
 | Request | Result |
 |---|---|
 | Matched set instead of newest file | `camset` binds image, kernel release, kernel build ID, module archive and module stamp in one set file, and checks them on the host and on the phone. `boot` prints the fastboot command only after all checks |
-| Strict capture | `raw` and `video` reject wrong formats on every pad, time limits, failed programs, missing, repeated or incomplete frames, uniform pictures, low frame rate and new kernel errors. 28 simulated cases, plus the real `v4l2-ctl` on the kernel's virtual camera |
+| Strict capture | `raw` and `video` reject wrong formats on every pad, time limits, failed programs, missing, repeated or incomplete frames, uniform pictures, low frame rate and new kernel errors. 34 simulated cases, plus the real `v4l2-ctl` on the kernel's virtual camera |
 | Reversible Debian preparation | `oneli-camera-setup`: record, simulate, install, roll back, compare. On Debian 13 ARM64, packages, marks, groups and `/etc` were identical after rollback. Packages and edits of the owner made meanwhile survive |
 | cat5 build and PID 1 integration | `build-set COMMIT DIR` lays the camera files over an exact qualified commit and refuses one without the PID 1 correction. `check-init` runs the real signal handler for this. Built natively on Debian 13 ARM64 on `fc07972` |
 | Shared supplies | Section 3 |
@@ -127,38 +133,50 @@ Optional patches in `tools/native-shell/patches/camera/`, selected by `camera/op
 | 0006 OV32C4C | Tables: kernel-mtk af627d7a | new |
 | 0007 dw9719: I/O supply, runtime PM fix, silent lens tolerated | upstream driver | small |
 | 0008 board: power chip, ultrawide, lens, CAMSS | Motorola [camera device tree](https://github.com/MotorolaMobilityLLC/kernel-camera-devicetree), blob a9a0e0dd | new |
-| 0009 board: inner camera, off by default | same | new |
+| 0009 board: inner camera | same | new |
+| 0010 to 0013 C-PHY in CAMSS | diting 0070 to 0073 (royka1) | none |
+| 0014 C-PHY rate step 4560 | Motorola's CSIPHY v2.1.3 table | 3 of 25 values differ from the next step |
+| 0015 CAMSS parameter `csiphy_ports` | own | leaves a silent sensor out |
+| 0016 OV50A | Tables: Motorola kernel-mtk 4cbe43fe. Without its per-unit correction data | new |
+| 0017 ak7375: AK7377 | upstream driver | small |
+| 0018 board: main camera and lens | as 0008 | new |
+| 0019 no `DMABUF_DEBUG` together with drm/msm | same effect as the setting in Iris2, without a change to shared scripts | one line |
 
-Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/sm-x800-linux 6f324854. Everything is GPL-2.0. Modes: 2104x1560, 1920x1080 and 4208x3120 at 30 fps. Userspace: Debian's libcamera 0.4.0 plus one patch, same version, so PipeWire is not rebuilt.
+Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/sm-x800-linux 6f324854. Everything is GPL-2.0. Modes: ultrawide 2104x1560, 1920x1080 and 4208x3120, inner 3264x2448, main 2048x1152 and 4096x3072. Userspace: Debian's libcamera 0.4.0 plus one patch, same version, so PipeWire is not rebuilt.
 
-**Evidence**
+**Evidence for this version**
 
 | Check | Result |
 |---|---|
-| Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51147581423](https://github.com/Drzet/razr2022_nuc/actions/runs/51147581423) at 1d00e18, pass on `fc07972`: 405 modules, stamp 199d2c1ce9e1f35de55525ccd5e682ae, image 1feaa381. A changed module on the stand-in was detected. The init compiled separately equals the one in the image, and the init of b4e0fc0531 is refused |
-| The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
-| Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
-| Tools: 9 base and PID 1 cases, the real handoff with both `init.c` versions, 19 set cases, 28 capture cases, 16 trial cases, preparation and rollback | [51359099330](https://github.com/Drzet/razr2022_nuc/actions/runs/51359099330) at afe1bde, pass. The tools are the same in 1d00e18 |
+| Drivers in QEMU with KASAN and lock checks | 9 scenarios pass: each sensor and lens, silent lens, and the **real CAMSS driver** with all three cameras, with a silent main camera (nothing visible), and with that camera left out (the other two visible). The 27 C-PHY registers it writes equal the published values |
+| Patches on the pinned base | Give exactly the tree that was emulated |
+| Kernel and modules, cross-built from that base | Pass: 420 modules, release `7.3.0-rc6-dpdiag-camera2-g6ae444199945-dirty`, `DMABUF_DEBUG` off. The private producer settings were not available here, only the public ones, so cat5 may differ slightly. No boot image was made |
+| Schemas and shared rails | The bindings pass and `rails.py` passes with all three cameras: no limit changed, every shared rail keeps its other users. One open formal point: the CAMSS schema demands `clock-lanes`, which a C-PHY link does not have. The driver accepts it |
+| Tools | 19 set cases, 34 capture cases, 21 trial cases and the PID 1 cases pass |
+| **Not repeated for this version** | The native Debian 13 ARM64 build and the preparation and rollback run. Both passed for 1d00e18 ([build](https://github.com/Drzet/razr2022_nuc/actions/runs/51147581423), [tools](https://github.com/Drzet/razr2022_nuc/actions/runs/51359099330)). cat5 does the real build, and `build-set` checks it |
+
+Found while testing: the helper could report "no media device" at random, because `grep -q` closed a pipe early. With the long listing of a real phone this was likely. Fixed, and the simulated listing is now as long.
+
+| Older evidence, still used | |
+|---|---|
 | libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
-The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
+The packages have no entry for the OV50A. By the source this gives a warning, and brightness control then works on raw values. So no new packages are needed for the first test.
+
+My five camera workflows now start by hand only, so pushes to this branch cost nothing.
 
 ## 5. Main camera
 
-**Feasible.** [Full study](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md).
-
-- **C-PHY:** diting already gets correct pictures over three trios on this SoC. Its patches apply and compile on our tree, and all 156 values equal Motorola's table.
-- **Sensor:** Motorola published a full GPL register set for the same clock and link. The Linux driver has to be written.
-- **Lens:** a small AK7377 proposal for the mainline driver exists.
-- **Stabiliser:** both published DW9781 drivers can erase and rewrite the chip's firmware at start. **They must not be copied.** First pictures should leave the chip alone.
-- **Order:** offline development is approved. Its first test comes after the ultrawide works, because both share power chip, clocks and CAMSS.
+- **Link:** C-PHY over three trios at 959.6 MHz link frequency. diting gets correct pictures this way on this SoC.
+- **Sensor:** Motorola published the full register set for the same clock and link, from a sister phone. Oneli's own file confirms address, chip ID and link. In 1080p 4415 registers agree with it and 36 differ, mostly clock and link settings, because the published set uses another rate.
+- **Unknown until the test:** signal quality on this board, the settle count (29 from diting, stock says 25), colour order, whether the test pattern control shows bars, picture noise without the per-unit correction data.
+- **Stabiliser:** both published DW9781 drivers can erase and rewrite the chip's firmware at start. **They must not be copied.** Without power the lens group hangs loose, so pictures may be soft or move [INFERRED].
 
 ## 6. Risks and limits
 
 - Cold-start testing is closed. The six starts of 69a1eefa had no recorded Wi-Fi state. A restart during this session is a stop, not a cold-start result.
 - The init comparison needs the same compiler and C library on cat5 as when the installed image was built. After a Debian update of either it stops. That should be reported, not worked around.
-- The camera kernel still has `CONFIG_DMABUF_DEBUG=y`, like the default build. On this phone that made the graphics chip read empty pictures from other drivers' buffers. The session does not use the graphics chip, so it is not affected. A later desktop preview needs it off, as in Iris2, and therefore a new build.
 - No autofocus and no colour tuning. CPU load and picture quality are unknown.
 - After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
-- Emulation cannot show signal quality, real supplies, CSIPHY and CAMSS on Oneli, or a picture.
-- My four camera workflows run on this branch only. For main they need the same triggers as in `astra/oneli-ci-continuity`.
+- The inner camera's video may be too slow in software, because it always reads 8 megapixels. That is noted, not a failure of the session.
+- Emulation cannot show signal quality, real supplies or a picture. That is what the session is for.
