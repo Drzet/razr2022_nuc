@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""touch-desktop [SECONDS]: on the phone as root, with a logged-in desktop.
+Opens a full screen terminal window on the cover and prints the touches that
+KDE delivers to it. Changes nothing, closes the window at the end."""
+import glob, os, pwd, re, select, signal, subprocess, sys, time
+LEFT = float(sys.argv[1]) if len(sys.argv) > 1 else 60
+CORNERS = ["top left", "top right", "bottom right", "bottom left", "middle"]
+user = None
+for c in glob.glob("/proc/[0-9]*/comm"):
+    try:
+        if open(c).read().strip() == "kwin_wayland":
+            n = pwd.getpwuid(os.stat(os.path.dirname(c)).st_uid)
+            user = user if n.pw_name == "sddm" else n
+    except OSError:
+        pass
+if not user:
+    sys.exit("STOP: nobody is logged in to the desktop")
+run = "/run/user/%d" % user.pw_uid
+sock = [os.path.basename(s) for s in sorted(glob.glob(run + "/wayland-*")) if not s.endswith(".lock")]
+if not sock:
+    sys.exit("STOP: no desktop socket")
+AS = ["runuser", "-u", user.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "HOME=" + user.pw_dir,
+      "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run, "WAYLAND_DISPLAY=" + sock[0], "QT_QPA_PLATFORM=wayland"]
+
+
+def ask(*cmd):
+    r = subprocess.run(AS + list(cmd), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=20)
+    return re.sub(r"\x1b\[[0-9;]*m", "", r.stdout).strip()
+
+
+ask("busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "unloadEffect", "s", "touchpoints")
+locked = ask("busctl", "--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive")
+print("screen locked: " + locked)
+if locked == "b true":
+    sys.exit("STOP: unlock the desktop first")
+# The cover's size in the desktop's own units
+size = None
+for part in ask("kscreen-doctor", "-o").split("Output:")[1:]:
+    g = re.search(r"Geometry:\s*(-?\d+),(-?\d+)\s+(\d+)x(\d+)", part)
+    if "DSI" in part.split("\n")[0] and g:
+        size = int(g[3]), int(g[4])
+if not size:
+    sys.exit("STOP: KDE has no cover display")
+p = subprocess.Popen(AS + ["WAYLAND_DEBUG=1", "konsole", "--separate", "--fullscreen", "-e", "sleep", str(int(LEFT) + 5)],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+print("A terminal fills the cover (%dx%d). Tap: %s." % (*size, ", ".join(CORNERS)))
+end, buf, touch, mouse, bound, n, bad = time.time() + LEFT, b"", 0, 0, False, 0, 0
+try:
+    while n < 5 and time.time() < end:
+        if not select.select([p.stderr], [], [], 0.5)[0]:
+            continue
+        d = os.read(p.stderr.fileno(), 65536)
+        if not d:
+            break
+        *lines, buf = (buf + d).split(b"\n")
+        for l in lines:
+            l = re.sub(r"\x1b\[[0-9;]*m", "", l.decode(errors="replace"))
+            bound |= bool(re.search(r"wl_seat[@#]\d+\.get_touch", l))
+            mouse += bool(re.search(r"wl_pointer[@#]\d+\.button", l))
+            m = re.search(r"wl_touch[@#]\d+\.down\(\d+, \d+, [^,]+, (-?\d+), (-?[\d.]+), (-?[\d.]+)\)", l)
+            if m and n < 5:
+                x, y = float(m[2]), float(m[3])
+                wx, wy = [(0, 0), (1, 0), (1, 1), (0, 1), (.5, .5)][n]
+                ok = abs(x / size[0] - wx) < .3 and abs(y / size[1] - wy) < .3
+                bad += not ok
+                print("%-12s window got x %.0f y %.0f  %s" % (CORNERS[n], x, y, "right place" if ok else "WRONG PLACE"))
+                n += 1
+finally:
+    try:
+        os.killpg(p.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+print("window asked KDE for touch: %s, mouse clicks seen: %d" % ("yes" if bound else "NO", mouse))
+j = subprocess.run(["journalctl", "-b", "--no-pager", "-o", "cat", "--since", "-3min"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+for l in sorted({l for l in j.split("\n") if re.search(r"touch down|touch point|no output assigned|libinput.*(cyttsp5|event)", l, re.I)})[:8]:
+    print("journal: " + l)
+if n == 5 and not bad:
+    print("RESULT: PASS, KDE delivers every touch to the window at the right place")
+elif n:
+    sys.exit("RESULT: %d touches delivered, %d in the wrong place" % (n, bad))
+else:
+    sys.exit("RESULT: no touch reached the window")

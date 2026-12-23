@@ -5,7 +5,7 @@
 #   try-touch            copy the modules, start from RAM, check
 #   try-touch --check    check again
 #   try-touch --watch    show the fingers, 60 seconds
-#   try-touch --where    logged-in desktop: KDE shows a short circle at every tap. Again: off
+#   try-touch --desktop  logged-in desktop: what a window on the cover receives
 #   try-touch --flip     first build only: turn y for the desktop until the next restart
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-c67bb9ad
@@ -26,23 +26,7 @@ check() {
 case "${1:-}" in
 --check) check ;;
 --watch) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-watch' < "$D/touch-watch"; S 'python3 -u /run/touch-watch 60' ;;
---where)
-  link || halt "phone not reachable on cat5 USB"
-  S 'bash -s' <<'U' || halt "paste the lines above"
-u=; for p in $(pgrep -x kwin_wayland); do n=$(stat -c %U /proc/$p); [ "$n" = sddm ] || u=$n; done
-[ -n "$u" ] || { echo "nobody is logged in to the desktop, only the login screen runs"; exit 1; }
-r=/run/user/$(id -u "$u")
-D() { runuser -u "$u" -- env XDG_RUNTIME_DIR=$r DBUS_SESSION_BUS_ADDRESS=unix:path=$r/bus WAYLAND_DISPLAY=wayland-0 QT_QPA_PLATFORM=wayland "$@" < /dev/null; }
-e=$(grep -l "^cyttsp5$" /sys/class/input/event*/device/name | cut -d/ -f5); [ -n "$e" ] || { echo "no touch device"; exit 1; }
-for k in enabled outputName calibrationMatrix size; do echo "touch $k: $(D busctl --user get-property org.kde.KWin /org/kde/KWin/InputDevice/$e org.kde.KWin.InputDevice $k)"; done
-D kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Output:|Geometry|Scale|Rotation|enabled|disabled'
-dmesg | grep 'cyttsp5.*points' | tail -1
-E() { D busctl --user call org.kde.KWin /Effects org.kde.kwin.Effects "$1" s touchpoints; }
-if [ "$(E isEffectLoaded)" = "b true" ]; then E unloadEffect; echo "RESULT: circles off"
-elif [ "$(E loadEffect)" = "b true" ]; then echo "RESULT: circles on. Tap the four corners and the middle of the cover"
-else echo "KWin did not load the touch circles"; exit 1; fi
-U
-  ;;
+--desktop) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-desktop' < "$D/touch-desktop"; S 'python3 -u /run/touch-desktop 60' ;;
 --flip)
   link || halt "phone not reachable on cat5 USB"
   S 'test ! -e /sys/firmware/devicetree/base/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@24/touchscreen-inverted-y' || halt "this build turns y by itself"
