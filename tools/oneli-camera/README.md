@@ -2,33 +2,28 @@
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**One session for all three cameras: ultrawide, inner and main. Waits for Astra's release.** Base `fc07972`, camera `e8ccefa4`. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session. The main camera's stabiliser stays without power.
+**One session for all three cameras on the normal desktop kernel. Waits for Astra's release.** Base `74a0e8e8`, camera `fdccd857`. BOB stays at 3.320 V. No fingerprint, no regulator change. The main camera's stabiliser stays without power.
 
-The camera kernel is only started from RAM. It has no video decoder and does not read the flip battery. Iris3-cover2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone**, not right after video or a long time in the dock.
+This kernel is the installed Iris3-cover2 plus the cameras: cover, decoder and both battery logs keep working. It is only started from RAM. Iris3-cover2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone.**
 
 Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Leave the cables as they are from step 2 to the end of step 5. **Stop at STOP or REGRESSION, or if the phone restarts by itself.** Do not repeat the step. Save the output and go to step 6. A `NOTED` line is no reason to stop: one camera failed there, and the test goes on with the others.
 
-## 1. Build (no phone)
+**Fallback:** the older camera2 kernel without cover, decoder and flip battery reading. Its complete recipe and runbook are pinned at [cc7cc18](https://github.com/Drzet/razr2022_nuc/blob/cc7cc18/tools/oneli-camera/README.md).
 
-Use one terminal for everything. Both commits are pinned:
+## 1. Build
+
+The kernel is compiled on the phone itself, under package T's supervision: [build contract](../../docs/handoffs/oneli-camera-native-build.md). Wait for T's supervisor. When its result is `PASS` and the exported set lies in `~/oneli/camera3-set` on cat5, use one terminal for everything:
 
 ```bash
-QUAL=fc0797276f491e9c4a8a7024d95983ebd03048a9; CAM=e8ccefa444aabcf54bff6a2781077c458d96e2a6
-ID=c67bb9ad; REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty
-IMG=~/oneli/shell/oneli-shell-$ID.img; SUM=$(sha256sum $IMG | cut -c1-64); [ "${SUM:0:8}" = $ID ] && echo "image ok" || echo "STOP: wrong image"
+CAM=fdccd8574366b22bc02fcfc4cc1701eb97320762
+ID=c67bb9ad; REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; IMG=~/oneli/shell/oneli-shell-$ID.img
+(cd ~/oneli/shell && sha256sum -c iris3-cover2.sha256) && SUM=$(sha256sum $IMG | cut -c1-64) && echo "image ok"
 cd ~/oneli/razr2022_nuc && git fetch -q origin main claude/oneli-camera && git worktree add -q --detach ~/oneli/camera-tools-${CAM:0:7} $CAM; cd ~/oneli/camera-tools-${CAM:0:7}
-tools/oneli-camera/build-set $QUAL $CAM ~/oneli/camera $IMG $SUM
+(cd ~/oneli/camera3-set && sha256sum --quiet -c SHA256SUMS) && SET=$(ls ~/oneli/camera3-set/camera-set-*.json); C=tools/oneli-camera/camset
+$C check "$SET" --baseline $IMG $SUM && tools/oneli-camera/compare-desktop $IMG ~/oneli/camera3-set/oneli-shell-*.img
 ```
 
-`ID` and `REL` name the installed Iris3-cover2 desktop. Verify the full image digest against `~/oneli/shell/iris3-cover2.sha256` before proceeding. Step 2 checks the installed bytes. This camera2 fallback lacks the cover and flip bus. The planned port keeps both. No hardware session is released by this update.
-
-First it compiles `init.c` and compares it with the init in the installed image. A difference stops it before the long build, for example after a compiler update. The build needs 20 GB, works in its own folder and leaves `~/oneli/shell` and `~/oneli/linux-ncm` alone. It ends with the full comparison against the installed image. Then:
-
-```bash
-SET=$(ls ~/oneli/camera/${QUAL:0:7}-${CAM:0:7}/home/oneli/shell/camera-set-*.json); C=tools/oneli-camera/camset; echo "$SET"
-```
-
-`oneli-up` and rebuilt helper programs are listed as "other files that differ". That is expected: `oneli-up` has an optional start delay that is off by default. Init and firmware must be identical, otherwise it stops.
+It must say `image ok` and end with `PASS: only the camera differences`.
 
 ## 2. Prepare the phone (installed kernel)
 
@@ -45,7 +40,7 @@ link; $C push "$SET" $P && ssh $O $P sync && echo "on disk"
 
 The first line must print the release name, the last `on disk`. `health save` must show `display DSI-1 connected`, Wi-Fi `up` and `supply BOB 3320000`.
 
-The comparison allows only an absent DSI-1 on the temporary camera2 kernel. A changed DSI-1 status where present, or any DP loss, still fails. The original record remains intact for the return.
+The trial also needs the short decoder test on the phone. The monitoring installer left it there. If `trial` says it is missing, run `tools/native-shell/iris/run-direct` once, on the installed kernel.
 
 ## 3. Boot from RAM
 
@@ -82,6 +77,8 @@ It takes a few minutes and needs no input:
 | Inner | picture, 3 repeats |
 | Main | test bars, picture, 3 repeats, full size, once more, focus |
 
+**Before the first camera** it checks that the cover is connected, that both battery logs are live and that a 5 second clip decodes correctly. **After the last camera** it repeats this. It starts only below 40 °C on both batteries and ends at 45 °C, or if the flip battery cannot be read.
+
 After each stage it compares display, network, Bluetooth, USB, services, BOB and kernel faults with the record. A regression, a hang or a restart ends the test for good. It ends with a summary per camera. Copy the results:
 
 ```bash
@@ -92,13 +89,9 @@ Look at `ultrawide-picture.png`, `inner-picture.png` and `main-picture.png`. If 
 
 ## 5. libcamera, time-limited
 
-**Held. Skip to step 6 on camera2.** Main battery temperature cannot substitute for working flip telemetry. Use the monitored port only after review of the thermal logs.
+**Held until Astra has reviewed the monitoring logs. Without her release skip to step 6.**
 
-For every camera that gave good pictures. About 2 minutes of processor load with all three. Check the main battery first, in tenths of a degree. Above 350 (35 °C), let the phone cool down. Stop if either half feels hot.
-
-```bash
-link; ssh $O $P 'grep -H . /sys/class/power_supply/*/temp'
-```
+For every camera that gave good pictures. About 2 minutes of processor load with all three. The same battery limits apply, checked between the captures. Stop if either half feels hot.
 
 Download [artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590) to `~/oneli/camera/libcam.zip`, then:
 
