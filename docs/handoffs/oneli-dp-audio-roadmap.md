@@ -20,7 +20,7 @@ Labels: **[SOURCE]** read in code. **[CHECKED]** compiled or run here on the hos
 | `hdmi-codec`, the DP end of the sound card | Already built in the default config [CHECKED] |
 | ADSP, GPR, `q6apm`, `q6prm` | Nodes enabled in our DTB. Modules left out since e929714 because of the reset |
 | DP output port in `q6apm`, `DISPLAY_PORT_RX_0` | Present, starts at trigger, after the DP side is configured [SOURCE] |
-| Sound card driver | **Wrong one so far.** `qcom,sm8475-sndcard` is in `SND_SOC_SC8280XP`, which the trim removes. All earlier audio recipes selected `SND_SOC_SM8250`, which cannot bind here [SOURCE] |
+| Sound card driver | **Missing.** `qcom,sm8475-sndcard` is in `SND_SOC_SC8280XP`. The trim has removed it since eb4fa29 (19 December) and kept `SND_SOC_SM8250`, which has no entry for this chip [SOURCE]. Untrimmed builds had both [CHECKED]. No effect on the reset trials: without a sound card node neither driver binds |
 | Sound card node | Empty `sound {}`, no links [CHECKED] |
 | Topology, tells the ADSP what to build | Missing. A DP-only one compiles from upstream parts [CHECKED] |
 | ALSA desktop profile (UCM) | Missing. No SM8450 or SM8475 profile upstream |
@@ -160,6 +160,6 @@ So oneli would be the first on SM8450 or SM8475 that I could find. Expect one su
 ## Corrections to our records
 
 - `hardware-todo` item 27 says no device tree exists for audio. It does, see above. Stock: two WSA883x speaker amplifiers, digital microphones, WCD938x codec disabled, no FSA4480. Second amplifier enable is GPIO87, GPIO88 on DVT1b boards.
-- The matched builds in the audio handoff select `SM8250`. They can test the reset, but can never give a sound card.
+- The matched builds in the audio handoff select `SM8250`. They remain valid for testing the reset, but cannot give a sound card.
 
 **Not checked:** full kernel build, module linking, UCM syntax, anything on the phone. GitHub limited page reads, so the SM8550 field reports on DP audio were seen only as search extracts.
