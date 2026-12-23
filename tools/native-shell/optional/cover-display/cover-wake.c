@@ -6,6 +6,10 @@
  * answer (cause open, docs/handoffs/oneli-cover-display.md); every start after
  * one off/on works. This does that off/on on the cover alone, before the USB-C
  * side is up, so an external monitor is never touched. Plain kernel calls.
+ *
+ *   cover-wake             the above, from dp-up
+ *   cover-wake --ruler     which lines are visible: a ruler for 2 minutes, pixel
+ *                          for pixel and not rotated. Stop the desktop first.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -60,8 +64,43 @@ static void clocks(int t)
 	if (f >= 0) close(f);
 }
 
-int main(void)
+static uint32_t *px; static int W, H, P;
+
+static void box(int x, int y, int w, int h, uint32_t c)
 {
+	for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++)
+		if (i >= 0 && i < W && j >= 0 && j < H) px[j * P + i] = c;
+}
+
+static void number(int x, int y, int n, int z, uint32_t c)
+{
+	static const uint16_t d[10] = { 075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717 };
+	if (n > 9) { number(x, y, n / 10, z, c); x += 4 * z; }
+	for (int i = 0; i < 15; i++) if (d[n % 10] >> (14 - i) & 1) box(x + i % 3 * z, y + i / 3 * z, z, z, c);
+}
+
+/* Steps two lines thick from each edge, each with its distance beside it. */
+static void ruler(void)
+{
+	static const uint32_t c[4] = { 0xff5050, 0x50ff50, 0x60a0ff, 0xffffff };
+	box(0, 0, W, H, 0x202020);
+	for (int n = 0; n < 20; n++) {
+		int a = n * 2, x = 50 + n % 10 * 72, k = n % 4, y = 58 + n / 10 * 24;
+		box(x, a, 20, 2, c[k]); number(x - 4, y, a, 3, c[k]);
+		box(x, H - 2 - a, 20, 2, c[k]); number(x - 4, H - y - 15, a, 3, c[k]);
+	}
+	for (int n = 0; n < 10; n++) {
+		int a = n * 2, y = 130 + n * 34;
+		box(a, y, 2, 20, c[n % 4]); number(40, y + 3, a, 3, c[n % 4]);
+		box(W - 2 - a, y, 2, 20, c[n % 4]); number(W - 64, y + 3, a, 3, c[n % 4]);
+	}
+	/* The big 1 stands at the side of the first line, the 2 at the last. */
+	number(W / 2 - 15, H / 4 + 20, 1, 12, 0xffffff); number(W / 2 - 15, H * 3 / 4 - 80, 2, 12, 0xffffff);
+}
+
+int main(int argc, char **argv)
+{
+	int show = argc > 1 && !strcmp(argv[1], "--ruler");
 	uint32_t crtcs[16], conns[16], conn = 0, enc = 0, crtc = 0; struct drm_mode_modeinfo md[8];
 	for (int i = 0; i < 50 && fd < 0; i++) { fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC); if (fd < 0) usleep(100000); }
 	if (fd < 0) return stop("no display device");
@@ -84,12 +123,19 @@ int main(void)
 	if (io(DRM_IOCTL_MODE_CREATE_DUMB, &b)) return stop("buffer");
 	struct drm_mode_fb_cmd f = { .width = b.width, .height = b.height, .pitch = b.pitch, .bpp = 32, .depth = 24, .handle = b.handle };
 	if (io(DRM_IOCTL_MODE_ADDFB, &f)) return stop("picture");
+	if (show) {
+		struct drm_mode_map_dumb m = { .handle = b.handle };
+		if (io(DRM_IOCTL_MODE_MAP_DUMB, &m)) return stop("map");
+		px = mmap(NULL, b.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, m.offset);
+		if (px == MAP_FAILED) return stop("map");
+		W = b.width; H = b.height; P = b.pitch / 4; ruler();
+	}
 	for (int t = 1; t <= TRIES; t++) {
 		struct drm_mode_crtc on = { .set_connectors_ptr = (uintptr_t)&conn, .count_connectors = 1, .crtc_id = crtc, .fb_id = f.fb_id, .mode_valid = 1, .mode = md[0] };
 		struct drm_mode_crtc off = { .crtc_id = crtc };
 		if (io(DRM_IOCTL_MODE_SETCRTC, &on)) return stop("on");
 		clocks(t);
-		if (answers()) { printf("cover-wake: panel answers at start %d\n", t); return 0; }
+		if (answers()) { printf("cover-wake: panel answers at start %d\n", t); fflush(stdout); if (show) sleep(120); return 0; }
 		usleep(200000);
 		if (io(DRM_IOCTL_MODE_SETCRTC, &off)) return stop("off");
 		usleep(300000);

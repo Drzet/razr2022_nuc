@@ -31,7 +31,14 @@ Ruled out on 23 December, 18:27 (build from 86d2e3f): the driver switched the pa
 
 **Failing against good start, 18:43 (`link-compare`):** no refresh signal at all in the failing state (0 of 300 samples of GPIO87, 5 of 300 afterwards). Link controller, PHY, lanes, pins and the clocks as Linux reports them are equal, apart from read-back values and calibration jitter. So the settings are right and something does not take effect the first time. Suspect: the clock hardware against what Linux believes. `cover-wake` now prints those registers at each start.
 
-**Workaround in the boot image:** `cover-wake` starts the cover, asks the driver whether the panel answered (`/sys/module/panel_oneli_cover/parameters/answers`), and otherwise switches it off and on again, up to four starts. By hand on the phone: "panel answers at start 2", login screen on the cover. Its first place in `dp-up` was too early: `msm` has no display device until the USB-C drivers are loaded. Now it runs right after them; that build has not run yet. It uses only the cover's connector. The cause of the failing first start is still open.
+**Workaround in the boot image:** `cover-wake` starts the cover, asks the driver whether the panel answered (`/sys/module/panel_oneli_cover/parameters/answers`), and otherwise switches it off and on again, up to four starts. By hand on the phone: "panel answers at start 2", login screen on the cover. Its first place in `dp-up` was too early: `msm` has no display device until the USB-C drivers are loaded. Now it runs right after them; that build has not run yet. It uses only the cover's connector. Runs since 18:55: login screen and KDE desktop on the cover without help, docked, with the monitor.
+
+**First start, clocks ruled out:** byte, pixel, escape and gate registers are identical in the failing and the good start. Next candidate, in the build but not yet run: Linux resets the PHY before the DSI controller's clocks are on, Motorola turns them on first and also sets bit 24 of the reset. The driver now does it Motorola's way. "panel answers at start 1" would confirm it, and `cover-wake` could go.
+
+**Picture split and wrapped vertically, 19:00:** at 198 s one picture to the cover never finished (`frame done timeout`, `kickoff timeout`), probably while the cable moved to the dock. Every later picture was shifted, and commands failed with -110 until the cover was switched off and on. Linux resets its display controller after such a timeout but not the DSI link. The driver now restarts the link as well ("link restarted after a lost picture"). Not yet run; what stops the picture in the first place is open.
+
+**Visible size:** specifications say 800x573, Motorola's panel file 800x600. The browser photo of 19:08 shows about 10 lines hidden at one edge and the outermost at the other, but the browser scaled the picture. `cover-wake --ruler` draws an exact, unrotated ruler for two minutes; the mode stays 800x600 until that is read.
+
 
 **Slanted monitor.** Older, separate fault: the same with all kernels so far. 1360x768 is straight. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
 
