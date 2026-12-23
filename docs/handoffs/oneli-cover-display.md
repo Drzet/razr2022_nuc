@@ -37,7 +37,7 @@ Ruled out on 23 December, 18:27 (build from 86d2e3f): the driver switched the pa
 
 **Picture split and wrapped vertically, 19:00:** at 198 s one picture to the cover never finished (`frame done timeout`, `kickoff timeout`), probably while the cable moved to the dock. Every later picture was shifted, and commands failed with -110 until the cover was switched off and on. Linux resets its display controller after such a timeout but not the DSI link. The driver now restarts the link as well ("link restarted after a lost picture"). Not yet run; what stops the picture in the first place is open.
 
-**Visible size:** specifications say 800x573, Motorola's panel file 800x600. The browser photo of 19:08 shows about 10 lines hidden at one edge and the outermost at the other, but the browser scaled the picture. `cover-wake --ruler` draws an exact, unrotated ruler for two minutes; the mode stays 800x600 until that is read.
+**Visible size, measured 19:31 with `cover-wake --ruler`:** the panel takes 600 lines, lines 16 to 588 are visible, 573 as in Motorola's specification. 16 are hidden at the hinge side (first lines), 11 at the camera side. All 800 columns are visible. The driver now offers 800x574 and tells the panel to start at line 16; even start and count because controllers of this kind usually ask for it [INFERRED]. Not yet run: if the panel ignores the window, the picture sits 16 lines too high.
 
 
 **Slanted monitor.** Older, separate fault: the same with all kernels so far. 1360x768 is straight. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
