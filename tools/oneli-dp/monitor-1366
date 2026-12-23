@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Slanted picture at 1366x768: show the monitor's timing, or try an even one.
+"""Slanted picture at 1366x768: show the monitor's timing, or try 1364x768.
 
   monitor-1366          show the timings, change nothing
-  monitor-1366 try      give the driver the same timing with even numbers
+  monitor-1366 try      give the driver the same timing, 2 pixels narrower
   monitor-1366 off      undo (a restart undoes it too)
 
 After try or off: unplug the monitor's HDMI cable for 5 seconds, plug it in again.
@@ -31,31 +31,35 @@ def read(e, o):
                 total=w + blank, lines=h + vblank)
 
 
-def sent(t):
-    """Line length the display driver sends: it halves each part and drops the rest."""
-    return 2 * (t["w"] // 2 + t["sync"] // 2 + (t["front"] + t["back"]) // 2)
+def fits(t):
+    """Two pixels per clock: widths that do not divide by 4 come out slanted."""
+    return t["w"] % 4 == 0
 
 
-def even(e):
-    """Same line length, sync one pixel shorter. Returns the changed offsets."""
+def narrow(e):
+    """Width down to a multiple of 4. Clock, line length and sync position stay."""
     done = []
     for o in timings(e):
         t = read(e, o)
-        if sent(t) != t["total"] and t["total"] % 2 == 0 and t["sync"] % 2 and t["sync"] > 1:
-            e[o + 9] = (t["sync"] - 1) & 255
-            e[o + 11] = e[o + 11] & ~0x30 | ((t["sync"] - 1) >> 8) << 4
-            b = o // 128 * 128
-            e[b + 127] = -sum(e[b:b + 127]) & 255
-            done.append(o)
+        cut = t["w"] % 4
+        if not cut or cut % 2:
+            continue
+        w, front, sync = t["w"] - cut, t["front"] + cut, t["sync"] - t["sync"] % 2
+        blank = t["total"] - w
+        e[o + 2], e[o + 3], e[o + 4] = w & 255, blank & 255, w >> 8 << 4 | blank >> 8
+        e[o + 8], e[o + 9] = front & 255, sync & 255
+        e[o + 11] = e[o + 11] & 0x0f | front >> 8 << 6 | sync >> 8 << 4
+        b = o // 128 * 128
+        e[b + 127] = -sum(e[b:b + 127]) & 255
+        done.append(o)
     return done
 
 
 def show(e):
     for o in timings(e):
         t = read(e, o)
-        n = sent(t)
         print(f"  {t['w']}x{t['h']} {t['clock'] / 1000:.2f} MHz, front {t['front']} sync {t['sync']} back {t['back']},"
-              f" line {t['total']}, driver sends {n}: {'ok' if n == t['total'] else 'TOO SHORT'}")
+              f" line {t['total']}: {'ok' if fits(t) else 'SLANTED, width does not divide by 4'}")
 
 
 def main(argv):
@@ -78,7 +82,7 @@ def main(argv):
     show(e)
     if mode == "show":
         return
-    if not even(e):
+    if not narrow(e):
         raise SystemExit("RESULT: nothing to change, no affected timing here")
     files = glob.glob(f"/sys/kernel/debug/dri/*/{os.path.basename(found[0]).split('-', 1)[1]}/edid_override")
     if not files:
@@ -87,7 +91,7 @@ def main(argv):
         out.write(bytes(e))
     print("given to the driver:")
     show(e)
-    print("RESULT: ready. Replug the monitor's HDMI cable, then choose 1366x768.")
+    print("RESULT: ready. Replug the monitor's HDMI cable, then choose 1364x768.")
 
 
 if __name__ == "__main__":

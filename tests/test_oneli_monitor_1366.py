@@ -1,4 +1,4 @@
-"""Offline tests for tools/oneli-dp/monitor-1366 and the matching kernel fix.
+"""Offline tests for tools/oneli-dp/monitor-1366.
 
     python3 -m unittest tests.test_oneli_monitor_1366
 """
@@ -46,34 +46,24 @@ class Test(unittest.TestCase):
         t = m.read(edid([DMT]), 54)
         self.assertEqual((t["clock"], t["w"], t["h"], t["front"], t["sync"], t["back"], t["total"], t["lines"]),
                          (85500, 1366, 768, 70, 143, 213, 1792, 798))
-        self.assertEqual(m.sent(t), 1790)
+        self.assertFalse(m.fits(t))
 
-    def test_even_version(self):
-        for e, at in ((edid([DMT, HD720]), 54), (edid([HD720], [FHD, DMT]), 150)):
-            before = bytes(e)
-            self.assertEqual(m.even(e), [at])
+    def test_narrow_version(self):
+        half = (85500, 1366, 1436, 1578, 1792, 768, 771, 774, 798)  # left by the first try
+        for e, at in ((edid([DMT, HD720]), 54), (edid([half]), 54), (edid([HD720], [FHD, DMT]), 150)):
+            self.assertEqual(m.narrow(e), [at])
             t = m.read(e, at)
-            self.assertEqual((t["front"], t["sync"], t["back"], t["total"]), (70, 142, 214, 1792))
-            self.assertEqual(m.sent(t), t["total"])
+            self.assertEqual((t["clock"], t["w"], t["front"], t["sync"], t["back"], t["total"], t["h"], t["lines"]),
+                             (85500, 1364, 72, 142, 214, 1792, 768, 798))
+            self.assertTrue(m.fits(t))
             for b in range(0, len(e), 128):
                 self.assertEqual(sum(e[b:b + 128]) & 255, 0)
-            changed = {i for i in range(len(e)) if e[i] != before[i]}
-            self.assertLessEqual(changed, {at + 9, at + 11, at // 128 * 128 + 127})
 
     def test_good_timings_stay(self):
         e = edid([HD720], [FHD])
         before = bytes(e)
-        self.assertEqual(m.even(e), [])
+        self.assertEqual(m.narrow(e), [])
         self.assertEqual(bytes(e), before)
-
-    def test_kernel_fix_keeps_the_line(self):
-        patch = next((ROOT / "tools/native-shell/optional/dp-odd-timing").glob("*.patch")).read_text()
-        self.assertIn("(mode->htotal >> 1) - timing->width", patch)
-        for _, w, ws, we, wt, *_ in (DMT, HD720, FHD):
-            new = (wt >> 1) - (w >> 1) - ((we - ws) >> 1)
-            self.assertEqual(2 * ((w >> 1) + ((we - ws) >> 1) + new), wt)
-            if (w, wt) != (1366, 1792):  # unchanged where it was right before
-                self.assertEqual(new, (ws - w + wt - we) >> 1)
 
 
 if __name__ == "__main__":
