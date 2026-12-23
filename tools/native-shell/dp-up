@@ -19,9 +19,6 @@ for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
 # without it, the external monitor included. Absent in kernels without it.
 grep -q '/panel-oneli-cover\.ko:' /lib/modules/$(uname -r)/modules.dep 2>/dev/null && m panel-oneli-cover
 m msm
-# The cover's first start after boot stays black, the next one works. Before
-# the USB-C side, so that no external monitor is involved.
-[ -x /bin/cover-wake ] && /bin/cover-wake 2>&1 | tee -a $L /dev/kmsg
 # Verbose USB-C/role tracing ("oneli-ucsi ...") is opt-in for lab work:
 # create /debian/etc/oneli/ucsi-debug (or /etc/oneli/ucsi-debug in Debian).
 if [ -e /debian/etc/oneli/ucsi-debug ]; then
@@ -32,6 +29,9 @@ else
   m typec_ucsi; m ucsi_glink
 fi
 m pmic_glink_altmode
+# The cover's first start after boot stays black, the next one works. Only here:
+# msm has no display device until the USB-C side above is loaded.
+[ -x /bin/cover-wake ] && /bin/cover-wake 2>&1 | tee -a $L /dev/kmsg
 # Dock USB devices are not autoloaded (no udev): preload dock NIC drivers.
 for x in r8152 ax88179_178a cdc_ether cdc_ncm; do modprobe $x 2>/dev/null; done
 sleep 3

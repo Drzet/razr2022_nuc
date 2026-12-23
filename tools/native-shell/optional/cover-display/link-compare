@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB with the cover black after a start. About 1 minute.
-#   link-compare COVERTEST     the test picture program from build-ramboot
+#   link-compare [HELPER]      default: the cover-wake of the last build
 #   link-compare --diff DIR    print the comparison again
 # Records link, clock, pin and rail state, lights the cover by one off/on, and
 # records again. Reads only, apart from the login screen's stop and start.
@@ -14,12 +14,12 @@ show() {
   done
 }
 [ "${1:-}" = --diff ] && { show "$2"; exit; }
-[ -x "${1:-}" ] || { sed -n '3,8p' "$0"; exit 2; }
-T=$(realpath "$1"); D=~/oneli/cover/link-$(date +%m%d-%H%M); mkdir -p "$D"
+T=${1:-~/oneli/shell/cover-wake}; [ -x "$T" ] || { sed -n '3,8p' "$0"; exit 2; }
+T=$(realpath "$T"); D=~/oneli/cover/link-$(date +%m%d-%H%M); mkdir -p "$D"
 sudo nmcli device set usb0 managed no 2>/dev/null || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up
 S() { ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
-S 'cat > /run/covertest; chmod +x /run/covertest' < "$T"
-echo "recording, about a minute. Watch the cover: it should light up near the end"
+S 'cat > /run/cover-wake; chmod +x /run/cover-wake' < "$T"
+echo "recording, about a minute. watch the cover"
 S 'cat > /run/link-run; bash /run/link-run' > "$D/run.log" 2>&1 <<'R' || { cat "$D/run.log"; echo "STOP: recording failed"; exit 1; }
 set -u; G=/sys/kernel/debug; O=/run/link; mkdir -p $O; mountpoint -q $G || mount -t debugfs none $G
 take() {
@@ -34,11 +34,13 @@ take() {
 }
 take bad
 systemctl stop sddm; sleep 1
-/run/covertest > $O/covertest.log & p=$!
-for i in $(seq 80); do grep -q "sequence done" $O/covertest.log && break; sleep 1; done
+/run/cover-wake | tee $O/wake.log
+# Both records with the login screen on the cover, so only the start differs.
+systemctl start sddm; sleep 6
 take good
-kill $p; systemctl start sddm; grep "^R" $O/covertest.log
+echo "driver says: panel answers = $(cat /sys/module/panel_oneli_cover/parameters/answers)"
+dmesg | grep -E "cover-wake|Initialized msm|does not answer|altmode|ucsi" | cut -c1-120 | head -20
 R
 S 'tar -C /run/link -cf - .' | tar -C "$D" -xf -
-echo "saved in $D"; show "$D"
+cat "$D/run.log"; echo "saved in $D"; show "$D"
 echo "RESULT: recorded. Does the cover show the login screen now?"
