@@ -1,0 +1,425 @@
+Subject: [PATCH] oneli: cover display (BOE 2.69", 800x600, DSI1)
+
+Panel data: MotorolaMobilityLLC/kernel-display-devicetree 80b207bf (GPL-2.0).
+SM8475 DSI PHY support: denialwm/linux-perpetua 160e948c14bb by Simayon (GPL-2.0).
+Optional. Not in any default build.
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
+new file mode 100644
+index 000000000..5eda0d9a9
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
+@@ -0,0 +1,66 @@
++// SPDX-License-Identifier: GPL-2.0-only
++&apps_rsc {
++	regulators-1 {
++		vdd-l3-l4-l5-l7-l13-supply = <&oneli_bobc>;
++		oneli_l2c: ldo2 {
++			regulator-name = "oneli-l2c-cover-io";
++			regulator-min-microvolt = <1800000>;
++			regulator-max-microvolt = <1800000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++		oneli_l3c: ldo3 {
++			regulator-name = "oneli-l3c-cover-vci";
++			regulator-min-microvolt = <3000000>;
++			regulator-max-microvolt = <3000000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++	};
++};
++&dispcc {
++	clocks = <&rpmhcc RPMH_CXO_CLK>, <&rpmhcc RPMH_CXO_CLK_A>,
++		 <&gcc GCC_DISP_AHB_CLK>, <&sleep_clk>,
++		 <0>, <0>,
++		 <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>, <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
++		 <&usb_1_qmpphy QMP_USB43DP_DP_LINK_CLK>,
++		 <&usb_1_qmpphy QMP_USB43DP_DP_VCO_DIV_CLK>,
++		 <0>, <0>, <0>, <0>, <0>, <0>;
++};
++&mdss_dsi1_phy {
++	compatible = "qcom,sm8475-dsi-phy-4nm";
++	vdds-supply = <&oneli_l5b>;
++	status = "okay";
++};
++&mdss_dsi1 {
++	vdda-supply = <&oneli_l10c>;
++	status = "okay";
++	panel@0 {
++		compatible = "motorola,oneli-boe-269";
++		reg = <0>;
++		vddio-supply = <&oneli_l2c>;
++		vci-supply = <&oneli_l3c>;
++		vio-enable-gpios = <&tlmm 128 GPIO_ACTIVE_HIGH>;
++		vci-enable-gpios = <&tlmm 127 GPIO_ACTIVE_HIGH>;
++		reset-gpios = <&tlmm 123 GPIO_ACTIVE_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cover_te>;
++		rotation = <180>;
++		port {
++			cover_in: endpoint {
++				remote-endpoint = <&mdss_dsi1_out>;
++			};
++		};
++	};
++};
++&mdss_dsi1_out {
++	remote-endpoint = <&cover_in>;
++	data-lanes = <0 1>;
++	qcom,te-source = "mdp_vsync_s";
++};
++&tlmm {
++	cover_te: cover-te-state {
++		pins = "gpio87";
++		function = "mdp_vsync";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index df9c0f25d..578a60c17 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -622,6 +622,7 @@ led-0 {
+ /* External scanout profile: transport must precede Display. */
+ #include "sm8475-motorola-oneli-dp-transport.dtsi"
+ #include "sm8475-motorola-oneli-dp-display.dtsi"
++#include "sm8475-motorola-oneli-cover.dtsi"
+ 
+ /*
+  * Experimental GPU enable (GPU1 fragment oneli-gpu-enable.dtsi). GPUCC,
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+index 1fb3899b8..cdc9737d7 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+@@ -571,6 +571,8 @@ static const struct of_device_id dsi_phy_dt_match[] = {
+ 	  .data = &dsi_phy_5nm_8350_cfgs },
+ 	{ .compatible = "qcom,sm8450-dsi-phy-5nm",
+ 	  .data = &dsi_phy_5nm_8450_cfgs },
++	{ .compatible = "qcom,sm8475-dsi-phy-4nm",
++	  .data = &dsi_phy_4nm_8475_cfgs },
+ 	{ .compatible = "qcom,milos-dsi-phy-4nm",
+ 	  .data = &dsi_phy_4nm_milos_cfgs },
+ 	{ .compatible = "qcom,sm8550-dsi-phy-4nm",
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h
+index f5d3e806f..2dbeef462 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h
+@@ -59,6 +59,7 @@ extern const struct msm_dsi_phy_cfg dsi_phy_7nm_8150_cfgs;
+ extern const struct msm_dsi_phy_cfg dsi_phy_7nm_7280_cfgs;
+ extern const struct msm_dsi_phy_cfg dsi_phy_5nm_8350_cfgs;
+ extern const struct msm_dsi_phy_cfg dsi_phy_5nm_8450_cfgs;
++extern const struct msm_dsi_phy_cfg dsi_phy_4nm_8475_cfgs;
+ extern const struct msm_dsi_phy_cfg dsi_phy_5nm_8775p_cfgs;
+ extern const struct msm_dsi_phy_cfg dsi_phy_5nm_sar2130p_cfgs;
+ extern const struct msm_dsi_phy_cfg dsi_phy_4nm_milos_cfgs;
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+index 5d805a797..ef5b8d770 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy_7nm.c
+@@ -53,6 +53,8 @@
+ #define DSI_PHY_7NM_QUIRK_V5_2		BIT(4)
+ /* Hardware is V7.2 */
+ #define DSI_PHY_7NM_QUIRK_V7_2		BIT(5)
++/* PHY 4.3.2 (SM8475): 4.3 on 4nm, with its own regulator control */
++#define DSI_PHY_7NM_QUIRK_V4_3_2	BIT(6)
+ 
+ struct dsi_pll_config {
+ 	bool enable_ssc;
+@@ -1060,6 +1062,10 @@ static int dsi_7nm_phy_enable(struct msm_dsi_phy *phy,
+ 			glbl_rescode_top_ctrl = less_than_1500_mhz ? 0x3d :  0x01;
+ 			glbl_rescode_bot_ctrl = less_than_1500_mhz ? 0x38 :  0x39;
+ 		}
++		if (phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V4_3_2) {
++			vreg_ctrl_0 = phy->cphy_mode ? 0x45 : 0x44;
++			vreg_ctrl_1 = phy->cphy_mode ? 0x41 : 0x19;
++		}
+ 	} else if (phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V4_2) {
+ 		if (phy->cphy_mode) {
+ 			glbl_rescode_top_ctrl = less_than_1500_mhz ? 0x3d :  0x01;
+@@ -1107,6 +1113,7 @@ static int dsi_7nm_phy_enable(struct msm_dsi_phy *phy,
+ 	/* program CMN_CTRL_4 for minor_ver 2 chipsets*/
+ 	if ((phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V5_2) ||
+ 	    (phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V7_2) ||
++	    (phy->cfg->quirks & DSI_PHY_7NM_QUIRK_V4_3_2) ||
+ 	    (readl(base + REG_DSI_7nm_PHY_CMN_REVISION_ID0) & (0xf0)) == 0x20)
+ 		writel(0x04, base + REG_DSI_7nm_PHY_CMN_CTRL_4);
+ 
+@@ -1404,6 +1411,29 @@ const struct msm_dsi_phy_cfg dsi_phy_5nm_8450_cfgs = {
+ 	.quirks = DSI_PHY_7NM_QUIRK_V4_3,
+ };
+ 
++const struct msm_dsi_phy_cfg dsi_phy_4nm_8475_cfgs = {
++	.has_phy_lane = true,
++	.regulator_data = dsi_phy_7nm_97800uA_regulators,
++	.num_regulators = ARRAY_SIZE(dsi_phy_7nm_97800uA_regulators),
++	.ops = {
++		.enable = dsi_7nm_phy_enable,
++		.disable = dsi_7nm_phy_disable,
++		.pll_init = dsi_pll_7nm_init,
++		.save_pll_state = dsi_7nm_pll_save_state,
++		.restore_pll_state = dsi_7nm_pll_restore_state,
++		.set_continuous_clock = dsi_7nm_set_continuous_clock,
++	},
++	.min_pll_rate = 600000000UL,
++#ifdef CONFIG_64BIT
++	.max_pll_rate = 5000000000UL,
++#else
++	.max_pll_rate = ULONG_MAX,
++#endif
++	.io_start = { 0xae94400, 0xae96400 },
++	.num_dsi_phy = 2,
++	.quirks = DSI_PHY_7NM_QUIRK_V4_3 | DSI_PHY_7NM_QUIRK_V4_3_2,
++};
++
+ const struct msm_dsi_phy_cfg dsi_phy_5nm_8775p_cfgs = {
+ 	.has_phy_lane = true,
+ 	.regulator_data = dsi_phy_7nm_48000uA_regulators,
+diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
+index cbdf7b8f7..98b70c535 100644
+--- a/drivers/gpu/drm/panel/Kconfig
++++ b/drivers/gpu/drm/panel/Kconfig
+@@ -740,6 +740,14 @@ config DRM_PANEL_OLIMEX_LCD_OLINUXINO
+ 	  Say Y here if you want to enable support for Olimex Ltd.
+ 	  LCD-OLinuXino panel.
+ 
++config DRM_PANEL_ONELI_COVER
++	tristate "Motorola Razr 2022 (oneli) cover display"
++	depends on OF
++	depends on DRM_MIPI_DSI
++	depends on BACKLIGHT_CLASS_DEVICE
++	help
++	  BOE 2.69" 800x600 OLED, DSI command mode, two lanes.
++
+ config DRM_PANEL_ORISETECH_OTA5601A
+         tristate "Orise Technology ota5601a RGB/SPI panel"
+         depends on SPI
+diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
+index 3b523cf37..72ddf8da1 100644
+--- a/drivers/gpu/drm/panel/Makefile
++++ b/drivers/gpu/drm/panel/Makefile
+@@ -72,6 +72,7 @@ obj-$(CONFIG_DRM_PANEL_NOVATEK_NT37801) += panel-novatek-nt37801.o
+ obj-$(CONFIG_DRM_PANEL_NOVATEK_NT39016) += panel-novatek-nt39016.o
+ obj-$(CONFIG_DRM_PANEL_MANTIX_MLAF057WE51) += panel-mantix-mlaf057we51.o
+ obj-$(CONFIG_DRM_PANEL_OLIMEX_LCD_OLINUXINO) += panel-olimex-lcd-olinuxino.o
++obj-$(CONFIG_DRM_PANEL_ONELI_COVER) += panel-oneli-cover.o
+ obj-$(CONFIG_DRM_PANEL_ORISETECH_OTA5601A) += panel-orisetech-ota5601a.o
+ obj-$(CONFIG_DRM_PANEL_ORISETECH_OTM8009A) += panel-orisetech-otm8009a.o
+ obj-$(CONFIG_DRM_PANEL_OSD_OSD101T2587_53TS) += panel-osd-osd101t2587-53ts.o
+diff --git a/drivers/gpu/drm/panel/panel-oneli-cover.c b/drivers/gpu/drm/panel/panel-oneli-cover.c
+new file mode 100644
+index 000000000..2422b6767
+--- /dev/null
++++ b/drivers/gpu/drm/panel/panel-oneli-cover.c
+@@ -0,0 +1,211 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * BOE 2.69" 800x600 OLED, DSI command mode, two lanes, no DSC.
++ * Cover display of the Motorola Razr 2022 (oneli). Sequences and timings from
++ * MotorolaMobilityLLC/kernel-display-devicetree 80b207bf,
++ * dsi-panel-mot-boe-269-800x600-cmd-common.dtsi (GPL-2.0).
++ */
++#include <linux/backlight.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
++#include <linux/module.h>
++#include <linux/of.h>
++#include <linux/regulator/consumer.h>
++#include <video/mipi_display.h>
++#include <drm/drm_mipi_dsi.h>
++#include <drm/drm_modes.h>
++#include <drm/drm_of.h>
++#include <drm/drm_panel.h>
++#include <drm/drm_probe_helper.h>
++
++static bool test;
++module_param(test, bool, 0444);
++MODULE_PARM_DESC(test, "Test images only: log the panel status");
++
++struct boe269 {
++	struct drm_panel panel;
++	struct mipi_dsi_device *dsi;
++	struct regulator_bulk_data *supplies;
++	struct gpio_desc *vio_en, *vci_en, *reset;
++	enum drm_panel_orientation orientation;
++};
++
++static const struct regulator_bulk_data boe269_supplies[] = {
++	{ .supply = "vddio", .init_load_uA = 300000 },
++	{ .supply = "vci", .init_load_uA = 300000 },
++};
++
++#define to_boe269(p) container_of(p, struct boe269, panel)
++
++static void boe269_power_off(struct boe269 *c)
++{
++	gpiod_set_value_cansleep(c->reset, 1);
++	usleep_range(2000, 3000);
++	gpiod_set_value_cansleep(c->vci_en, 0);
++	usleep_range(3000, 4000);
++	gpiod_set_value_cansleep(c->vio_en, 0);
++	regulator_bulk_disable(ARRAY_SIZE(boe269_supplies), c->supplies);
++}
++
++static int boe269_prepare(struct drm_panel *panel)
++{
++	struct boe269 *c = to_boe269(panel);
++	struct mipi_dsi_multi_context dctx = { .dsi = c->dsi };
++	u8 mode = 0;
++	int ret = regulator_bulk_enable(ARRAY_SIZE(boe269_supplies), c->supplies);
++
++	if (ret)
++		return ret;
++	usleep_range(2000, 3000);
++	gpiod_set_value_cansleep(c->vio_en, 1);
++	usleep_range(5000, 6000);
++	gpiod_set_value_cansleep(c->vci_en, 1);
++	usleep_range(4000, 5000);
++	gpiod_set_value_cansleep(c->reset, 1);
++	usleep_range(2000, 3000);
++	gpiod_set_value_cansleep(c->reset, 0);
++	msleep(35);
++
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xfe, 0x40);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xa6, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xa3, 0x23);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xa4, 0x2e);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xfe, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xfa, 0x07);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0xc2, 0x08);
++	mipi_dsi_dcs_set_tear_on_multi(&dctx, MIPI_DSI_DCS_TEAR_MODE_VBLANK);
++	mipi_dsi_dcs_write_seq_multi(&dctx, 0x51, 0x00);
++	mipi_dsi_dcs_exit_sleep_mode_multi(&dctx);
++	mipi_dsi_msleep(&dctx, 120);
++	mipi_dsi_dcs_set_display_on_multi(&dctx);
++	if (dctx.accum_err) {
++		boe269_power_off(c);
++		return dctx.accum_err;
++	}
++
++	/*
++	 * Motorola's health check: 0x9c = on, awake, normal mode. Their data
++	 * says that reads right after power-on are not supported, so this is
++	 * for test images only and never an error.
++	 */
++	for (int i = 0; test && i < 3; i++) {
++		msleep(20);
++		ret = mipi_dsi_dcs_get_power_mode(c->dsi, &mode);
++		if (!ret) {
++			dev_info(&c->dsi->dev, "panel status 0x%02x, try %d\n", mode, i + 1);
++			break;
++		}
++		dev_info(&c->dsi->dev, "panel status not readable: %d, try %d\n", ret, i + 1);
++	}
++	return 0;
++}
++
++static int boe269_unprepare(struct drm_panel *panel)
++{
++	struct boe269 *c = to_boe269(panel);
++	struct mipi_dsi_multi_context dctx = { .dsi = c->dsi };
++
++	mipi_dsi_dcs_set_display_off_multi(&dctx);
++	mipi_dsi_msleep(&dctx, 35);
++	mipi_dsi_dcs_enter_sleep_mode_multi(&dctx);
++	mipi_dsi_msleep(&dctx, 120);
++	boe269_power_off(c);
++	return 0;
++}
++
++/*
++ * In command mode the porches are not sent, they only set the link speed.
++ * Motorola's horizontal front porch of 44 gives 394 Mbit/s per lane and 14.6 ms
++ * per picture; this driver then misses every second refresh (30 instead of 60
++ * per second, measured). 238 gives 480 Mbit/s, 12.0 ms and 60 per second.
++ */
++static const struct drm_display_mode boe269_mode = {
++	.clock = (800 + 238 + 12 + 32) * (600 + 8 + 4 + 4) * 60 / 1000,
++	.hdisplay = 800, .hsync_start = 1038, .hsync_end = 1050, .htotal = 1082,
++	.vdisplay = 600, .vsync_start = 608, .vsync_end = 612, .vtotal = 616,
++	.width_mm = 55, .height_mm = 41, .type = DRM_MODE_TYPE_DRIVER,
++};
++
++static int boe269_get_modes(struct drm_panel *p, struct drm_connector *conn)
++{
++	return drm_connector_helper_get_modes_fixed(conn, &boe269_mode);
++}
++
++static enum drm_panel_orientation boe269_orientation(struct drm_panel *p)
++{
++	return to_boe269(p)->orientation;
++}
++
++static const struct drm_panel_funcs boe269_funcs = {
++	.prepare = boe269_prepare,
++	.unprepare = boe269_unprepare,
++	.get_modes = boe269_get_modes,
++	.get_orientation = boe269_orientation,
++};
++
++static int boe269_bl(struct backlight_device *bl)
++{
++	const u8 level = backlight_get_brightness(bl);
++	const u8 cmd[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level };	/* 8 bit on this panel */
++	ssize_t ret = mipi_dsi_dcs_write_buffer(bl_get_data(bl), cmd, sizeof(cmd));
++
++	return ret < 0 ? ret : 0;
++}
++
++static const struct backlight_ops boe269_bl_ops = { .update_status = boe269_bl };
++
++static int boe269_probe(struct mipi_dsi_device *dsi)
++{
++	const struct backlight_properties props = {
++		.type = BACKLIGHT_RAW, .brightness = 100, .max_brightness = 255 };
++	struct device *dev = &dsi->dev;
++	struct boe269 *c;
++	int ret;
++
++	c = devm_drm_panel_alloc(dev, struct boe269, panel, &boe269_funcs, DRM_MODE_CONNECTOR_DSI);
++	if (IS_ERR(c))
++		return PTR_ERR(c);
++	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(boe269_supplies), boe269_supplies, &c->supplies);
++	if (ret)
++		return ret;
++	/* The bootloader leaves the panel on: keep it so until the first prepare. */
++	c->vio_en = devm_gpiod_get(dev, "vio-enable", GPIOD_OUT_HIGH);
++	c->vci_en = devm_gpiod_get(dev, "vci-enable", GPIOD_OUT_HIGH);
++	c->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	if (IS_ERR(c->vio_en) || IS_ERR(c->vci_en) || IS_ERR(c->reset))
++		return dev_err_probe(dev, -EPROBE_DEFER, "gpios\n");
++	ret = drm_of_get_panel_orientation(dev->of_node, &c->orientation);
++	if (ret)
++		return ret;
++	c->dsi = dsi;
++	mipi_dsi_set_drvdata(dsi, c);
++	dsi->lanes = 2;
++	dsi->format = MIPI_DSI_FMT_RGB888;
++	/* No EOT packets and a clock lane that may idle, as in Motorola's data. */
++	dsi->mode_flags = MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS |
++			  MIPI_DSI_MODE_NO_EOT_PACKET;
++	c->panel.prepare_prev_first = true;
++	c->panel.backlight = devm_backlight_device_register(dev, "oneli-cover", dev, dsi, &boe269_bl_ops, &props);
++	if (IS_ERR(c->panel.backlight))
++		return PTR_ERR(c->panel.backlight);
++	drm_panel_add(&c->panel);
++	ret = devm_mipi_dsi_attach(dev, dsi);
++	if (ret)
++		drm_panel_remove(&c->panel);
++	return ret;
++}
++
++static void boe269_remove(struct mipi_dsi_device *dsi)
++{
++	drm_panel_remove(&((struct boe269 *)mipi_dsi_get_drvdata(dsi))->panel);
++}
++
++static const struct of_device_id boe269_of[] = { { .compatible = "motorola,oneli-boe-269" }, { } };
++MODULE_DEVICE_TABLE(of, boe269_of);
++static struct mipi_dsi_driver boe269_driver = {
++	.probe = boe269_probe, .remove = boe269_remove,
++	.driver = { .name = "panel-oneli-cover", .of_match_table = boe269_of },
++};
++module_mipi_dsi_driver(boe269_driver);
++MODULE_DESCRIPTION("Motorola oneli BOE 800x600 cover display");
++MODULE_LICENSE("GPL");

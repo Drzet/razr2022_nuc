@@ -14,7 +14,11 @@ D=/proc/dynamic_debug/control
 # without it the GPU bind fails -ENODEV and takes the whole msm device down.
 [ -d /sys/firmware/devicetree/base/soc@0/clock-controller@3d90000 ] && m gpucc-sm8450
 for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
-         dispcc-sm8450 ubwc_config msm; do m $x; done
+         dispcc-sm8450 ubwc_config; do m $x; done
+# Optional cover display: msm waits for its driver and gives no picture at all
+# without it, the external monitor included. Absent in kernels without it.
+grep -q '/panel-oneli-cover\.ko:' /lib/modules/$(uname -r)/modules.dep 2>/dev/null && m panel-oneli-cover
+m msm
 # Verbose USB-C/role tracing ("oneli-ucsi ...") is opt-in for lab work:
 # create /debian/etc/oneli/ucsi-debug (or /etc/oneli/ucsi-debug in Debian).
 if [ -e /debian/etc/oneli/ucsi-debug ]; then
