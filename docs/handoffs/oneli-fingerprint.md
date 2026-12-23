@@ -5,10 +5,10 @@
 **Remaining blocker.** Linux has never spoken to Oneli's own TA. Until that works and rejection is measured here, enrolment, KDE login, screen unlock and sudo stay untouched. Passwords remain the only login.
 
 - **Status.** Astra accepted the offline delivery on 22 December and approved the optional DTS patch for more *offline* work. Hardware stays deferred until cold-start isolation is complete.
-- Branch `claude/oneli-fingerprint`. Kernel stack: merged main `b4e0fc0531`. Default build unchanged; `EXTRA_PATCHES` stays optional.
+- Branch `claude/oneli-fingerprint`. Validation pins: PID 1 builder `4bf5ed718f052b583a7ac38fc7332782a4acdf0d` and fingerprint sources `abef9540e598c12224b77b5f377779d4b42ecd3e`. The [six-start qualification](https://github.com/Drzet/razr2022_nuc/blob/5d0db9e0bd63ee5ce638e17d22e49b19fd719b28/docs/notes/init-handoff-race-2026-12-22.md) covers the guard alone. Default build unchanged; `EXTRA_PATCHES` stays optional.
 - Changed paths: `tools/fingerprint/`, two `oneli-fingerprint-*` workflows, `docs/evidence/`, this file.
-- Tested: `af52fd95`, [build and checks](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890) on `b4e0fc0531`: kernel, both modules, binding check, DTB alone and with the camera patches, probe mock test. Stock inventory at [`9a346184`](https://github.com/Drzet/razr2022_nuc/actions/runs/51074921556). No handset was used.
-- **Stop condition.** Offline work ends here. Next: the power agent answers section 5, then owner step 1 after cold isolation.
+- Historical build only: `af52fd95`, [build and checks](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890) on `b4e0fc0531`: kernel, both modules, binding check, DTB alone and with the camera patches, probe mock test. Stock inventory at [`9a346184`](https://github.com/Drzet/razr2022_nuc/actions/runs/51074921556). No handset was used.
+- **Stop condition.** No handset step is released here. Complete the new build checks in section 6 before hardware. Package P must separately clear sensor power before step 3.
 
 ## 1. Which sensor
 
@@ -58,13 +58,15 @@ liuqin and OpenDuo use the same command numbers for build info, sensor init, cap
 | `oneli-fp-probe.c` | Two diagnostic modes. Contains no enrol, match, database, Keymaster or RPMB command | Mock test confirms the exact command sequence |
 | `fpctzapp64.sha256`, `60-…rules`, `oneli-fp-modprobe.conf` | TA identity, root-only nodes, no automatic loading | Hashes match October. Rules and blacklist not tested on a device |
 
-Artifact [17566829564](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890/artifacts/17566829564), kept 90 days. It replaces 17556100814, which lacks 0005. Probe SHA-256 `491c8c51aded203f8ccbd9eb63a47609851da6cdc548173103657ac75df68124`, unchanged. **Do not install its `.ko` or DTB files**: they come from a reduced CI config and will not match a lab kernel. The probe is static and usable. The full lab build and a combined camera + fingerprint kernel have not been built.
+Current reduced-build [artifact 17570471787](https://github.com/Drzet/razr2022_nuc/actions/runs/51111893988/artifacts/17570471787) supersedes both earlier artifacts for this pin. ZIP SHA-256 `1c2555b3167a9722373a418df47577c61e2014260717442b0545d31dda909945` and all four manifest entries independently verified. Probe digest unchanged. Do not install CI modules or DTB.
+
+Historical artifact [17566829564](https://github.com/Drzet/razr2022_nuc/actions/runs/51102072890/artifacts/17566829564), kept 90 days. It replaced 17556100814, which lacks 0005. Probe SHA-256 `491c8c51aded203f8ccbd9eb63a47609851da6cdc548173103657ac75df68124`, unchanged. **Do not install its `.ko` or DTB files**: they come from a reduced CI config and will not match a lab kernel. Use the current verified probe only after approval. The full lab build and a combined camera + fingerprint kernel have not been built.
 
 **Not built:** the Oneli port of liuqin's enrol/match client and the libfprint driver. They depend on the replies from step 2. liuqin's driver targets libfprint-TOD 1.95.1, while Debian 13 has 1.94.9 without TOD, so OpenDuo's packaging is the better base there. Check licences before mixing: liuqin's client is BSD-2-Clause and its driver LGPL-2.1+, OpenDuo is GPL-3.0+.
 
 ## 5. Power: L9C, BOB and the cameras
 
-**For the power agent. Astra still has to assign the rail owner:** package P currently excludes regulator writes.
+**Package P owns the offline rail assessment.** Record the signed-off recommendation and evidence link here before step 3. Pending. No regulator changes are authorized.
 
 **Result.** The fingerprint patch keeps Motorola's 3.3 V and does not touch BOB. The present BOB setting leaves only **16 mV** nominal above L9C. That is probably less than the regulator needs under load, but it is 20 mV more than stock's own explicit votes. The likely effect is a lower, noisier sensor supply, not overvoltage. **[INFERRED]**
 
@@ -111,13 +113,19 @@ BOB also feeds UFS (L7B), the USB repeater and DP switch (L2B) and the radio (L7
 
 Do not start during cold isolation. Each step needs owner approval. Stop at the first failure, and keep the current image as fallback.
 
-**Step 1 · Kernel only.** Build on the lab host:
+**Step 1 · Kernel only.** Use a clean host checkout with the lab inputs and a disposable kernel worktree. The builder resets ~/oneli/linux-ncm. Preserve the qualified rollback image and matching modules separately. Use the exact immutable commits below and keep 0001–0005 together. Do not mix camera, audio or other experimental patches into the lab build.
+
+[Pinned CI rerun](https://github.com/Drzet/razr2022_nuc/actions/runs/51111893988) · [qualification workflow](https://github.com/Drzet/razr2022_nuc/blob/7aaf339f042ad9c6e6b5b98a40c4ef126f4b5577/.github/workflows/oneli-fingerprint-build.yml). Passed. Both checkout SHAs and the guarded init blob were checked. The static ARM64 lab init compiled separately. All five patches applied in order. Reduced Image, modules, modpost, binding, board DTB, camera coexistence DTB, rail checks and probe tests passed. Full lab image and matched module archive remain pending.
+
+**Required evidence before hardware:** the previous run 51102072890 and artifact 17566829564 cover the old stack only. Record the new hosted result and the separate full lab build result. Require a successful full build, exact image and matching module archive SHA-256, module stamp, release, guarded init and local firmware checks before step 1 boot. Never substitute reduced CI artifacts or select by modification time.
+
+Build on the lab host:
 
 ```
-cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add --detach ~/oneli/fp-build-b4e0fc0 b4e0fc0531 && cd ~/oneli/fp-build-b4e0fc0 && git checkout origin/claude/oneli-fingerprint -- tools/fingerprint && ( . tools/fingerprint/options.sh && bash tools/native-shell/build-combined.sh )
+cd ~/oneli/razr2022_nuc && git fetch -q origin 4bf5ed718f052b583a7ac38fc7332782a4acdf0d abef9540e598c12224b77b5f377779d4b42ecd3e && git worktree add --detach ~/oneli/fp-build-4bf5ed7-abef9540 4bf5ed718f052b583a7ac38fc7332782a4acdf0d && cd ~/oneli/fp-build-4bf5ed7-abef9540 && git checkout abef9540e598c12224b77b5f377779d4b42ecd3e -- tools/fingerprint && test "$(git rev-parse HEAD)" = 4bf5ed718f052b583a7ac38fc7332782a4acdf0d && test "$(git hash-object tools/native-shell/init.c)" = c14c1cfdd154bc03296529b94996ffa033cdae48 && ( set -e; . tools/fingerprint/options.sh; test "$(printf '%s\n' $EXTRA_PATCHES | sed -E 's|.*/([0-9]{4})-.*|\1|' | paste -sd, -)" = 0001,0002,0003,0004,0005; RELEASE=0 BASE=union bash tools/native-shell/build-combined.sh )
 ```
 
-**Before the first boot**, copy `oneli-fp-modprobe.conf` to `/etc/modprobe.d/` and `60-oneli-fingerprint.rules` to `/etc/udev/rules.d/` on the phone. Then flash and push modules the usual way.
+**Before the first boot**, copy `oneli-fp-modprobe.conf` to `/etc/modprobe.d/` and `60-oneli-fingerprint.rules` to `/etc/udev/rules.d/` on the phone. Only proceed under separate owner approval with the verified matching image and module set.
 Pass: starts match the unchanged control, and dock, Wi-Fi, Bluetooth, short power press and 5 s power-off all still work. `lsmod | grep -E 'qseecomtee|fpc1264'` prints nothing.
 
 **Step 2 · TA only, sensor off.** With `fpctzapp64.sha256` and the probe in the current folder, as root:
@@ -128,7 +136,7 @@ P=$PWD; cd /mnt/fw/image && sha256sum -c $P/fpctzapp64.sha256 && cd $P && ls -L 
 
 Pass: nine `OK` lines, all nodes `root root` with mode 0600, `build_info=…` and `result=OK`. Send the output to the fingerprint agent. If a hash differs, stop.
 
-**Step 3 · Sensor under TrustZone.** This is the first step that switches L9C on. **Wait for the power agent's answer in section 5.** Keep cameras closed for the first run.
+**Step 3 · Sensor under TrustZone.** This is the first step that switches L9C on. **HOLD until package P explicitly clears L9C power in writing, with a linked assessment of BOB margin and shared loads.** Missing or inconclusive evidence keeps this step blocked. Steps 1 and 2 must leave L9C off. Keep cameras closed for the first run.
 
 ```
 modprobe fpc1264_tee && ./oneli-fp-probe --sensor-info; cat /sys/devices/platform/fingerprint/power_state; dmesg | tail -30
