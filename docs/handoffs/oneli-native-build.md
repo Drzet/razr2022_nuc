@@ -1,6 +1,6 @@
 # Kernel build on Oneli as a supervised thermal test (T) · 23 December 2026
 
-**Ready for the rehearsal, which compiles nothing. Compiling stays locked until Astra has reviewed the telemetry.** The result is Camera's next desktop kernel, release `…-iris3-cover2-camera3-…`. Nothing has run on the phone.
+**Rehearsal passed on the phone, 23 December 22:33. No kernel has been compiled. Two things block the build: the init difference (section 5, Camera) and the telemetry review (Astra).** The result will be Camera's next desktop kernel, release `…-iris3-cover2-camera3-…`.
 
 - Branch `claude/native-build` from main `74a0e8e8`. Files: `tools/native-shell/optional/native-build/`. No shared or Camera file is changed.
 - Division of work: [Camera's native-build](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-camera/docs/handoffs/oneli-camera-native-build.md) at `fdccd857` builds and checks the kernel. `oneli-build` decides when it may run and records what happens.
@@ -49,7 +49,7 @@ In the virtual machine (x86, systemd 255): suspended in 8 ms, then no CPU time a
 
 **Found by these tests and fixed:** the job waited for the supervisor and the supervisor for the job. A job at its memory limit was suspended and resumed forever.
 
-**Not tested:** the phone, systemd 257, the real kernel under this supervisor. The rehearsal covers the first two.
+**On the phone:** the rehearsal passed, see section 5. **Not tested:** the real kernel under this supervisor.
 
 **For Camera:** after a kill without end signal in the same boot, your `--resume` would trust a cut-off object. The supervisor removes those first. No change needed for this run.
 
@@ -112,6 +112,19 @@ Kit sent, inputs unpacked, sources fetched, packages complete. **Camera's `check
 - **Proposal:** the phone compiles kernel and modules, cat5 makes the ramdisk and the image from them. The init and ramdisk checks then stay exactly as strict. This needs a change in Camera's `native-build`. Do not replace the C library of the running desktop, and do not relax the check.
 
 Also: `native-build bundle` demands `~/oneli/wififw`, which cat5 does not have and the shared build treats as optional. An empty directory was made on cat5.
+
+**Rehearsal on the phone, in the dock, 22:33: PASS, 14 of 14 steps.** Suspended 2 to 4 s after a false hot or empty reading, 26 s after the readings stopped. Job ended 2 s after the supervisor was killed and 30 s after it hung. Recovery record saved, `boot_a` is `c67bb9ad`.
+
+**For the review: there is little room before the limits.** Real readings then, with no build running:
+
+| | Before | After 4 minutes | Goes on at | Suspends at |
+|---|---|---|---|---|
+| Surface estimate | 39.6 °C | 39.4 °C | 40 °C | 43 °C |
+| Flip battery | 37.1 °C | 37.3 °C | 40 °C | 42 °C |
+| Main battery | 30.0 °C | 30.0 °C | 40 °C | 42 °C |
+| Chip | 47.5 °C | 51.1 °C | 60 °C | 90 °C |
+
+The phone had downloaded and unpacked the sources shortly before, so this may not be its resting value. If it is, a build may be suspended soon and resume late or not at all. That would be a valid result about cooling, not a fault. **I have not raised any limit.** First compare the estimate with a thermometer and with the logs of a quiet hour.
 
 ## 6. Open
 
