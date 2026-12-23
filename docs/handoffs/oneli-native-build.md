@@ -126,9 +126,11 @@ Also: `native-build bundle` demands `~/oneli/wififw`, which cat5 does not have a
 
 The phone had downloaded and unpacked the sources shortly before, so this may not be its resting value. If it is, a build may be suspended soon and resume late or not at all. That would be a valid result about cooling, not a fault. **I have not raised any limit.** First compare the estimate with a thermometer and with the logs of a quiet hour.
 
-**Update 22:50: pin moved to Camera's `78f16fee`.** The phone compiles only kernel and modules, the rest of the ramdisk comes from the installed image. My proposal to assemble on cat5 is dropped, Camera explains why it would have failed. The supervisor needed no change. The build test in the virtual machine passed again with the new `native-build` (25 of 25). Not yet checked on the phone: Camera's new `check`.
+**Update 22:50: pin moved to Camera's `78f16fee`.** The phone compiles only kernel and modules, the rest of the ramdisk comes from the installed image. My proposal to assemble on cat5 is dropped, Camera explains why it would have failed. The supervisor needed no change. The build test in the virtual machine passed again with the new `native-build` (25 of 25).
 
-Move the phone, in the dock, as the desktop user. Inputs and downloads stay:
+**On the phone, 22:52: done.** Camera's `check` says `READY`: the installed ramdisk was taken apart and rebuilt without a difference in 181 entries. `oneli-build check` waits only for the release. Readings then: surface estimate 38.3 °C, flip battery 35.7 °C, main battery 30.0 °C, chip 47.5 °C, so 1.3 °C and 1.4 °C less than at 22:33. 38 °C is not proven to be the resting value either. Free memory was 4234 MB, close to the 4 GB that Camera's check asks for at every start.
+
+The command that was used, in the dock, as the desktop user:
 
 ```
 R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1fb6dc01a4f34d8fcfc737; git -C $C fetch -q $R claude/oneli-camera claude/native-build && git -C $C -c advice.detachedHead=false checkout -q 78f16fee78e22a82f9c0144489db627c664db2af && git -C $C archive $T:tools/native-shell/optional/native-build oneli-build workload.json release.json | tar x -C ~/oneli-tool && sudo ~/oneli-tool/oneli-build setup ~/camera-build $C && $C/tools/oneli-camera/native-build check ~/camera-build; sudo ~/oneli-tool/oneli-build check
