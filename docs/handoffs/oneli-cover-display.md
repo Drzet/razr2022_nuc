@@ -1,6 +1,24 @@
 # Internal screens · feasibility · 23 December 2026
 
-**The cover screen is feasible and clearly the easier one.** A driver and a RAM-only test image exist. Nothing has run on the phone yet. **The owner asked for this directly on 23 December and runs the RAM test himself. Astra gets the result afterwards.** It is not part of any default build and does not touch the monitoring candidate.
+**The cover screen is feasible and clearly the easier one.** It ran on the phone on 23 December from a RAM-only image. **The owner asked for this directly on 23 December and runs the RAM test himself. Astra gets the result afterwards.** It is not part of any default build and does not touch the monitoring candidate.
+
+## Result on the phone, 23 December 15:48
+
+**The cover works, also together with an external monitor.** Image `0dfb3125`, RAM only, run by the owner, with photos.
+
+| | Result |
+|---|---|
+| Picture | complete, colours in the right order, upright with the cameras at the top, not mirrored |
+| Panel | answered 0x9c once (on and healthy); a second status read failed with -61, not explained, no visible effect |
+| Brightness, off, on again | commands accepted |
+| Two screens | each showed its own picture. Docking caused no reset |
+| Speed | cover alone 30.0, after off and on 44.3, with the monitor 52.5 pictures/s. Expected 60. None missed |
+| Monitor, 1366x768 through the dock | 59.9 pictures/s, but **slanted and doubled** |
+| Kernel | known `clk-rcg2` warning; GPU firmware missing because this image carries none |
+
+**Cover speed.** The link is set to 394 Mbit/s per lane. One picture then takes 14.6 of 16.7 ms, so little margin is left before the next refresh [INFERRED cause]. A faster link in the panel mode is the obvious fix.
+
+**Slanted monitor.** Not a buffer pitch fault in the test: that would shift each line by 10 pixels, the photo shows about 1. Candidate in the kernel: `drm_mode_to_intf_timing_params()` halves each part of the line separately and drops odd halves. For the standard 1366x768 timing it sends 1790 of 1792 pixels per line; 1920x1080 and 2560x1440 lose nothing. The monitor's real timing was not recorded, so this is [INFERRED]. It would then affect the normal desktop too, independent of the cover. Check: the same monitor with the installed system.
 
 ## Why the cover screen
 
