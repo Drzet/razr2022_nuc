@@ -28,7 +28,7 @@ No other enabled device uses these pins or this bus. Fingerprint, camera and fli
 
 **Words:** bottom of the cover is toward the cameras, and KDE's picture is that way up (owner, 21:48).
 
-**Direction: turn both axes** (`touchscreen-inverted-x` and `-y`). To be confirmed on the phone with `try-touch --desktop`, which works out the right setting from four corner taps.
+**Direction: turn both axes** (`touchscreen-inverted-x` and `-y`). Confirmed on the phone at 21:52 with `try-touch --desktop`: "the right setting for this phone: turn x and y". A KDE window received all five taps (448,68 / 26,56 / 36,316 / 433,325 / middle 252,183 of 485x348), with left and right exchanged and up and down right, as calculated for the build that turns only y. The build that turns both has not run yet.
 
 - Motorola's device tree sets no flip for this digitizer (`cy,flags = <0>`), while it draws the picture turned by 180 degrees. So the raw values already match the picture, and KWin, which turns touch with the picture, needs them turned back first.
 - 21:45, KDE's start button at the lower left was seen at the lower right. Calculated with only y turned: 760, 541 of 800x573. The same. The phone was most likely running the build of 21:33, which turned y.
