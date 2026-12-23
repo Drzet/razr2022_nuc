@@ -1,0 +1,46 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB with the cover black after a start. About 1 minute.
+#   link-compare COVERTEST     the test picture program from build-ramboot
+#   link-compare --diff DIR    print the comparison again
+# Records link, clock, pin and rail state, lights the cover by one off/on, and
+# records again. Reads only, apart from the login screen's stop and start.
+set -euo pipefail
+show() {
+  cd "$1"
+  echo "refresh signal seen high: bad $(cat bad.te), good $(cat good.te) of 300 samples"
+  for f in dsi dispcc clk gpio rail; do
+    echo "=== $f (< bad, > good)"; diff <(cat bad.$f) <(cat good.$f) | grep '^[<>]' | cut -c1-150 | head -60 || true
+  done
+}
+[ "${1:-}" = --diff ] && { show "$2"; exit; }
+[ -x "${1:-}" ] || { sed -n '3,8p' "$0"; exit 2; }
+T=$(realpath "$1"); D=~/oneli/cover/link-$(date +%m%d-%H%M); mkdir -p "$D"
+sudo nmcli device set usb0 managed no 2>/dev/null || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up
+S() { ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+S 'cat > /run/covertest; chmod +x /run/covertest' < "$T"
+echo "recording, about a minute. Watch the cover: it should light up near the end"
+S 'cat > /run/link-run; bash /run/link-run' > "$D/run.log" 2>&1 <<'R' || { cat "$D/run.log"; echo "STOP: recording failed"; exit 1; }
+set -u; G=/sys/kernel/debug; O=/run/link; mkdir -p $O; mountpoint -q $G || mount -t debugfs none $G
+take() {
+  dmesg > $O/$1.dmesg
+  cat $(ls $G/dri/*/kms | head -1) > $O/$1.kms
+  # Name the block in every line, keep DSI only: the picture units change all the time.
+  awk '/^=+/ {b=$0; gsub(/=/,"",b); next} b ~ /^dsi/ && /^0x/ {print b, $0}' $O/$1.kms > $O/$1.dsi
+  # Without the branch and source blocks of other units nothing is hidden: full file.
+  cat $(ls -d $G/regmap/*af00000*/registers | head -1) > $O/$1.dispcc
+  grep -E "dsi1|byte1|pclk1|esc1|mdss_vsync|mdss_mdp_clk|mdss_ahb" $G/clk/clk_summary | tr -s ' ' > $O/$1.clk
+  grep -E "gpio(87|123|127|128)\b" $G/gpio | tr -s ' ' > $O/$1.gpio
+  grep -iE "cover|oneli.*l(5b|10c)|vreg_l(5b|10c)|ae96" $G/regulator/regulator_summary | tr -s ' ' > $O/$1.rail
+  n=0; for i in $(seq 300); do grep -E "gpio87\b" $G/gpio | grep -qE "\b(high|hi)\b" && n=$((n+1)); done; echo $n > $O/$1.te
+}
+take bad
+systemctl stop sddm; sleep 1
+/run/covertest > $O/covertest.log & p=$!
+for i in $(seq 80); do grep -q "sequence done" $O/covertest.log && break; sleep 1; done
+take good
+kill $p; systemctl start sddm; grep "^R" $O/covertest.log
+R
+S 'tar -C /run/link -cf - .' | tar -C "$D" -xf -
+echo "saved in $D"; show "$D"
+echo "RESULT: recorded. Does the cover show the login screen now?"
