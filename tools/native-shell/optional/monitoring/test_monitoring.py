@@ -26,9 +26,9 @@ class Recipe(unittest.TestCase):
     def test_complete_and_nothing_else(self):
         p, c = options(H / "options.sh"); N = H.parent.parent
         ip, ic = options(N / "iris/options.sh"); tp, tc = options(H.parent / "thermal/options.sh")
-        self.assertEqual(p, ip + tp + ["../optional/pack-telemetry/patches/0001-oneli-flip-i2c-bus.patch"])
+        self.assertEqual(p, ip + tp + ["../optional/pack-telemetry/patches/0001-oneli-flip-i2c-bus.patch", "../optional/cover-display/0001-oneli-cover-display.patch"])
         drop = lambda x: [i for i in x if "LOCALVERSION" not in i]
-        self.assertEqual(c, drop(ic) + drop(tc) + ["CONFIG_I2C_CHARDEV=y", 'CONFIG_LOCALVERSION="-dpdiag-iris3"'])
+        self.assertEqual(c, drop(ic) + drop(tc) + ["CONFIG_I2C_CHARDEV=y", "CONFIG_BACKLIGHT_CLASS_DEVICE=m", "CONFIG_DRM_PANEL_ONELI_COVER=m", 'CONFIG_LOCALVERSION="-dpdiag-iris3-cover1"'])
         for x in p: self.assertTrue((N / "patches" / x).is_file(), x)
 
     def test_nothing_writes_a_control(self):
@@ -121,13 +121,24 @@ def dtb(tree):
     return struct.pack(">10I", 0xd00dfeed, 40 + len(s) + len(names), 40, 40 + len(s), 0, 17, 16, 0, len(names), len(s)) + s + names
 
 
-def tree(new=False, **over):
+def tree(new=False, cover=None, **over):
     adc, i2c, pins = {}, {"status": b"disabled\0"}, {"pins": b"x\0"}
+    cover = new if cover is None else cover
+    # The new nodes move the reference number of the clock from 7 to 9.
+    clk = struct.pack(">I", 9 if cover else 7)
+    dsi, phy = {"status": b"disabled\0", "ports": {"port@1": {"endpoint": {}}}}, {"status": b"disabled\0", "compatible": b"qcom,a\0"}
+    rails, te = {}, {}
+    if cover:
+        dsi = {"status": b"okay\0", "vdda-supply": b"\0\0\0\1", "ports": {"port@1": {"endpoint": {"data-lanes": bytes(8)}}}, "panel@0": {"reg": bytes(4), "port": {"endpoint": {"x": b""}}}}
+        phy = {"status": b"okay\0", "compatible": b"qcom,sm8475-dsi-phy-4nm\0", "vdds-supply": b"\0\0\0\2"}
+        rails, te = {"ldo2": {"phandle": struct.pack(">I", 7)}, "ldo3": {"x": b""}}, {"cover-te-state": {"pins": b"gpio87\0"}}
     if new:
         adc = {"channel@%x" % i: {"reg": b"\0\0\0\1"} for i in range(11)}; i2c = {"status": b"okay\0", "clock-frequency": struct.pack(">I", 100000)}
         pins = {"pins": b"x\0", "drive-strength": struct.pack(">I", 2), "bias-pull-up": b""}
     return {"compatible": b"motorola,oneli\0", "pad": bytes(5000), "soc@0": {"spmi@c400000": {"pmic@0": {"adc@3100": adc}}, "geniqup@9c0000": {"i2c@988000": i2c},
-            "pinctrl@f100000": {"qup-i2c2-data-clk-state": pins}} | over}
+            "pinctrl@f100000": {"qup-i2c2-data-clk-state": pins} | te,
+            "clk": {"phandle": clk}, "user": {"clocks": clk}, "rsc@17a00000": {"regulators-1": rails}, "clock-controller@af00000": {"clocks": bytes(4)},
+            "display-subsystem@ae00000": {"dsi@ae96000": dsi, "phy@ae96400": phy}} | over}
 
 
 def cpio(files):
@@ -146,26 +157,31 @@ class Image(unittest.TestCase):
 
     def image(self, name, v, new, files={}, conf="", **over):
         rel = "7.3.0-rc6-dpdiag-%s-gx" % v
-        c = 'CONFIG_LOCALVERSION="-dpdiag-%s"\nCONFIG_I2C_CHARDEV=y\nCONFIG_QCOM_SPMI_ADC5=m\nCONFIG_ARM64_AMU_EXTN=y\nCONFIG_DEBUG_KERNEL=y\nCONFIG_VIDEO_QCOM_IRIS=m\nCONFIG_SM_VIDEOCC_8450=m\n' % v + conf
+        c = 'CONFIG_LOCALVERSION="-dpdiag-%s"\nCONFIG_I2C_CHARDEV=y\nCONFIG_QCOM_SPMI_ADC5=m\nCONFIG_ARM64_AMU_EXTN=y\nCONFIG_DEBUG_KERNEL=y\nCONFIG_VIDEO_QCOM_IRIS=m\nCONFIG_SM_VIDEOCC_8450=m\nCONFIG_BACKLIGHT_CLASS_DEVICE=m\n' % v + ("CONFIG_DRM_PANEL_ONELI_COVER=m\n" if new else "") + conf
         k = b"K" * 99 + dtb(tree(new, **over)) + b"IKCFG_ST" + gzip.compress(c.encode()) + b"IKCFG_ED"
-        f = {"init": b"guard", "bin/oneli-up": b"up", "etc/oneli-modules.md5": v.encode(), "lib/modules/%s/a.ko" % rel: v.encode(), "lib/firmware/qcom/g.bin": b"fw"} | files
+        f = {"init": b"guard", "bin/oneli-up": b"up", "etc/oneli-modules.md5": v.encode(), "lib/modules/%s/a.ko" % rel: v.encode(), "lib/firmware/qcom/g.bin": b"fw", "bin/dp-up": b"cover first" if new else b"old"}
+        if new: f |= {"lib/modules/%s/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko" % rel: b"p"}
+        f = {k: v for k, v in (f | files).items() if v is not None}
         r = subprocess.run(["lz4", "-l", "-c"], input=cpio(f), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
         h = bytearray(4096); h[:8] = b"ANDROID!"; struct.pack_into("<2I", h, 8, len(k), len(r))
         p = self.d / name; p.write_bytes(bytes(h) + k + bytes(-len(k) % 4096) + r); return str(p)
 
     def go(self, b, a=None):
         o = io.StringIO()
-        with redirect_stdout(o): ci.main([a or self.image("a", "iris2", False), b])
+        with redirect_stdout(o): (self.d / "dp-up").write_bytes(b"cover first"); ci.main([a or self.image("a", "iris2", False), b, str(self.d / "dp-up")])
         return o.getvalue()
 
     def test_intended_passes(self):
-        o = self.go(self.image("b", "iris3", True)); self.assertIn("PASS: only", o); self.assertIn("11 sensor", o); self.assertIn("2 differ", o)
+        o = self.go(self.image("b", "iris3-cover1", True)); self.assertIn("PASS: only", o); self.assertIn("11 sensor", o); self.assertIn("6 cover", o); self.assertIn("3 differ", o); self.assertIn("added: panel-oneli-cover.ko", o)
 
     def test_anything_else_stops(self):
         for n, kw in (("init", dict(files={"init": b"other"})), ("extra file", dict(files={"etc/x": b""})), ("firmware", dict(files={"lib/firmware/qcom/g.bin": b"z"})),
-                      ("setting", dict(conf="CONFIG_FTRACE=y\n")), ("debug", dict(conf="CONFIG_DMABUF_DEBUG=y\n")), ("node", {"regulator": {"min": b"\0"}})):
-            with self.subTest(n), self.assertRaises(SystemExit): self.go(self.image("b", "iris3", True, **kw))
-        with self.assertRaises(SystemExit): self.go(self.image("b", "iris3", False))
+                      ("setting", dict(conf="CONFIG_FTRACE=y\n")), ("debug", dict(conf="CONFIG_DMABUF_DEBUG=y\n")), ("node", {"regulator": {"min": b"\0"}}),
+                      ("no cover nodes", dict(cover=False)), ("other clock", {"user": {"clocks": struct.pack(">I", 7)}}), ("old dp-up", dict(files={"bin/dp-up": b"old"})),
+                      ("no cover driver", dict(files={"lib/modules/7.3.0-rc6-dpdiag-iris3-cover1-gx/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko": None})),
+                      ("cover setting off", dict(conf="CONFIG_DRM_PANEL_ONELI_COVER=n\n"))):
+            with self.subTest(n), self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover1", True, **kw))
+        with self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover1", False))
         with self.assertRaises(SystemExit): self.go(self.image("b", "iris2", True))
 
 

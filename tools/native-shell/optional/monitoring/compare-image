@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Exact difference between the iris2 image and the monitoring candidate.
+"""Exact difference between the iris2 image and iris3 with the cover display.
 
-  compare-image OLD.img NEW.img            settings, device tree, ramdisk
+  compare-image OLD.img NEW.img DP-UP            settings, device tree, ramdisk
   compare-image --facts IMAGE              hashes of the parts of one image
   compare-image --parts OLD.config NEW.config OLD.dtb NEW.dtb    the first two only
 
@@ -16,13 +16,25 @@ ADC = "/soc@0/spmi@c400000/pmic@0/adc@3100"
 I2C = "/soc@0/geniqup@9c0000/i2c@988000"
 PINS = "/soc@0/pinctrl@f100000/qup-i2c2-data-clk-state"
 CHANNELS = 11
-RELEASE = ('"-dpdiag-iris2"', '"-dpdiag-iris3"')
+RELEASE = ('"-dpdiag-iris2"', '"-dpdiag-iris3-cover1"')
 # Setting: new value. Each may already have it in the old image.
 SETTINGS = {"CONFIG_LOCALVERSION": RELEASE[1], "CONFIG_I2C_CHARDEV": "y", "CONFIG_QCOM_SPMI_ADC5": "m",
-            "CONFIG_ARM64_AMU_EXTN": "y"}
+            "CONFIG_ARM64_AMU_EXTN": "y", "CONFIG_BACKLIGHT_CLASS_DEVICE": "m", "CONFIG_DRM_PANEL_ONELI_COVER": "m"}
 # Selected by QCOM_SPMI_ADC5 or following from the settings above.
 FOLLOW = {"CONFIG_QCOM_VADC_COMMON", "CONFIG_QCOM_ADM", "CONFIG_ARM64_AMU_EXTN"}
 BUILT = re.compile(r"^(lib/modules/.*|etc/oneli-modules\.md5)$")
+# Cover display: nodes it adds, and the only properties it may change.
+MDSS = "/soc@0/display-subsystem@ae00000/"
+DSI, PHY = MDSS + "dsi@ae96000", MDSS + "phy@ae96400"
+RAILS = "/soc@0/rsc@17a00000/regulators-1"
+COVER_NEW = {DSI + "/panel@0", DSI + "/panel@0/port", DSI + "/panel@0/port/endpoint",
+             "/soc@0/pinctrl@f100000/cover-te-state", RAILS + "/ldo2", RAILS + "/ldo3"}
+COVER_SET = {(DSI, "status"), (DSI, "vdda-supply"), (PHY, "status"), (PHY, "compatible"), (PHY, "vdds-supply"),
+             ("/soc@0/clock-controller@af00000", "clocks"), (RAILS, "vdd-l3-l4-l5-l7-l13-supply")} | {
+             (DSI + "/ports/port@1/endpoint", k) for k in ("data-lanes", "qcom,te-source", "remote-endpoint")}
+# Properties that start with a reference: an equal number is not enough there.
+REFERS = re.compile(r"(-supply|-gpios?|^clocks|^resets|^power-domains|^phys|^iommus|^interconnects|^remote-endpoint|^interrupt-parent|^pinctrl-\d)$")
+COVER_FILE = re.compile(r"^lib/modules/REL/kernel/drivers/(gpu/drm/panel(/panel-oneli-cover\.ko)?|video(/backlight(/backlight\.ko)?)?)$")
 
 
 def stop(text):
@@ -105,7 +117,7 @@ def check_config(a, b):
             if b.get(k) != SETTINGS.get(k, None) and k not in FOLLOW:
                 stop("unexpected setting " + k)
     if (a.get("CONFIG_LOCALVERSION"), b.get("CONFIG_LOCALVERSION")) != RELEASE:
-        stop("the release names are not iris2 and iris3")
+        stop("the release names are not iris2 and iris3-cover1")
     for k, v in dict(SETTINGS, CONFIG_DEBUG_KERNEL="y", CONFIG_VIDEO_QCOM_IRIS="m", CONFIG_SM_VIDEOCC_8450="m").items():
         if b.get(k) != v:
             stop("%s is %s, expected %s" % (k, b.get(k, "n"), v))
@@ -117,15 +129,37 @@ def check_dtb(x, y):
     a, b = fdt(x), fdt(y)
     if set(a) - set(b):
         stop("nodes removed: %s" % sorted(set(a) - set(b)))
-    new = sorted(set(b) - set(a))
+    skip = lambda n: n.startswith(("/__symbols__", "/__fixups__", "/__local_fixups__"))
+    if COVER_NEW - set(b):
+        stop("cover display nodes missing: %s" % sorted(COVER_NEW - set(b)))
+    # New nodes shift the reference numbers: compare what they point at.
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+
+    def same(k, v, w):
+        if v and w and REFERS.search(k) and refs[0].get(v[:4]) != refs[1].get(w[:4]):
+            return False
+        if v == w:
+            return True
+        if v is None or w is None or len(v) != len(w) or len(v) % 4:
+            return False
+        return all(v[i:i + 4] == w[i:i + 4] or (v[i:i + 4] in refs[0] and refs[0][v[i:i + 4]] == refs[1].get(w[i:i + 4]))
+                   for i in range(0, len(v), 4))
+
+    new = sorted(n for n in set(b) - set(a) - COVER_NEW if not skip(n))
     if len(new) != CHANNELS or not all(re.fullmatch(re.escape(ADC) + r"/channel@[0-9a-f]+", n) for n in new):
         stop("new nodes are not the %d sensor channels: %s" % (CHANNELS, new))
     print("  %d sensor channels added below %s" % (len(new), ADC))
+    print("  %d cover display nodes added" % len(COVER_NEW))
     allowed = {I2C: {"status": b"okay\0", "clock-frequency": struct.pack(">I", 100000)},
                PINS: {"drive-strength": struct.pack(">I", 2), "bias-pull-up": b""}}
     for n in a:
+        if skip(n):
+            continue
         for k in sorted(a[n].keys() | b[n].keys()):
-            if a[n].get(k) == b[n].get(k):
+            if k == "phandle" or same(k, a[n].get(k), b[n].get(k)):
+                continue
+            if (n, k) in COVER_SET and k in b[n]:
+                print("  cover: %s %s" % (n, k))
                 continue
             if k not in b[n] or allowed.get(n, {}).get(k) != b[n][k]:
                 stop("unexpected change: %s %s %s -> %s" % (n, k, a[n].get(k), b[n].get(k)))
@@ -137,18 +171,24 @@ def check_dtb(x, y):
     print("  size %d -> %d bytes" % (len(x), len(y)))
 
 
-def check_files(a, b, old_rel, new_rel):
+def check_files(a, b, old_rel, new_rel, dp_up):
     norm = lambda d, rel: {k.replace(rel, "REL"): v for k, v in d.items()}
     a, b = norm(a, old_rel), norm(b, new_rel)
     names = lambda d: {k for k in d}
-    odd = sorted(k for k in names(a) ^ names(b))
+    added = {k for k in names(b) - names(a) if COVER_FILE.match(k)}
+    if "lib/modules/REL/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko" not in added:
+        stop("the cover driver is not in the ramdisk, the monitor would stay dark")
+    if b["bin/dp-up"][5] != dp_up:
+        stop("dp-up in the ramdisk is not the one that loads the cover driver first")
+    odd = sorted((names(a) ^ names(b)) - added)
     if odd:
         stop("files only in one ramdisk: %s" % odd[:10])
     diff = [k for k in a if a[k] != b[k]]
-    bad = [k for k in diff if not BUILT.match(k)]
+    bad = [k for k in diff if not BUILT.match(k) and k != "bin/dp-up"]
     if bad:
         stop("ramdisk files differ that this build does not change: %s" % bad)
-    print("  %d files, %d differ, all kernel modules or their stamp. init, boot scripts, tools and firmware are identical" % (len(a), len(diff)))
+    print("  %d files, %d differ, kernel modules, their stamp and dp-up. init, the other scripts, tools and firmware are identical" % (len(a), len(diff)))
+    print("  added: %s" % ", ".join(sorted(k.rsplit("/", 1)[-1] for k in added if k.endswith(".ko"))))
 
 
 def release(files):
@@ -166,11 +206,11 @@ def main(a):
     if len(a) == 5 and a[0] == "--parts":
         print("settings"); check_config(config(Path(a[1]).read_text()), config(Path(a[2]).read_text()))
         print("device tree"); check_dtb(Path(a[3]).read_bytes(), Path(a[4]).read_bytes())
-    elif len(a) == 2:
+    elif len(a) == 3:
         x, y = image(a[0]), image(a[1])
         print("settings"); check_config(x["config"], y["config"])
         print("device tree"); check_dtb(x["dtb"], y["dtb"])
-        print("ramdisk"); check_files(x["files"], y["files"], release(x["files"]), release(y["files"]))
+        print("ramdisk"); check_files(x["files"], y["files"], release(x["files"]), release(y["files"]), Path(a[2]).read_bytes())
         if x["cmdline"] != y["cmdline"]:
             stop("the command line differs")
     else:

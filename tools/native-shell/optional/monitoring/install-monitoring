@@ -10,7 +10,7 @@
 # iris1 modules on the phone stay. No charger, clock or thermal setting changes.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-2ccb7fe8
-R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
+R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover1}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
 L=/usr/local/lib/oneli-packs; U=/etc/systemd/system; UNITS="oneli-flip-watch.service oneli-heat-log.service"
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
@@ -40,6 +40,8 @@ check_new() {
   n=$(S "find /lib/modules/$R3 -name '*.ko*' | wc -l"); [ "$n" = "$(tar -tf "$TAR" | grep -c '\.ko')" ] || halt "only $n modules on the phone"
   echo "running $R3 with $n modules"
   S 'python3 - --live' < "$T/iris/check.py"
+  # The external monitor depends on the cover driver, so this decides about --keep.
+  S 'set -e; c=$(ls -d /sys/class/drm/card*-DSI-1); [ "$(cat $c/status)" = connected ]; [ -e /sys/class/backlight/oneli-cover ]; ls -d /sys/class/drm/card*-DP-1 >/dev/null; echo "cover display $(head -1 $c/modes), $(cat $c/enabled), brightness $(cat /sys/class/backlight/oneli-cover/brightness) of 255; monitor output present"' || halt "cover display or monitor output missing, do not keep this image"
   S "$L/monitor-check" || halt "monitoring is not complete, no sustained load"
   echo "Still to do in the dock: open a terminal on the desktop and run"
   echo "  sudo $L/oneli-flip-watch --test-alert"
@@ -52,7 +54,7 @@ put_monitor() {
     [ "$(S "sha256sum $L/$(basename "$f") | cut -c1-64")" = "$(sha256sum "$f" | cut -c1-64)" ] || halt "$(basename "$f") did not arrive intact"; done
   echo "monitor installed in $L, both services start with the next boot"
 }
-image() { N=$(cat "$W/iris3.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3.sha256) || halt "the build has changed since its check"; }
+image() { N=$(cat "$W/iris3-cover.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3-cover.sha256) || halt "the build has changed since its check"; }
 (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the iris2 rollback set is missing or damaged"
 case "${1:-}" in
 --back)

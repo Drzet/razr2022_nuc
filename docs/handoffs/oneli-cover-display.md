@@ -113,6 +113,37 @@ Cat5 only, about 2 minutes, then command D. It measures normal link and fast lin
 
 KDE, the GPU, touch and Bluetooth are not part of it. The first picture may look garbled until the screen has been switched off once: the Nothing Phone 2 port reports this and has a fix we have not taken. A failed cover driver leaves both screens dark in this image only.
 
+## Together with iris3
+
+Branch `claude/iris3-cover`: the monitoring candidate (Iris2, thermal sensors,
+flip battery monitor) plus the cover driver at 480 Mbit/s, as one image. Release
+name `-dpdiag-iris3-cover1`, so a plain iris3 can still be built beside it. The
+cover adds one kernel setting, six device tree nodes, one module and the loading
+order in `dp-up`.
+
+Build on cat5, nothing on the phone changes:
+
+```
+cd ~/oneli/razr2022_nuc && git fetch -q origin claude/iris3-cover && { [ -d ~/oneli/iris3-cover-src ] || git worktree add --detach ~/oneli/iris3-cover-src origin/claude/iris3-cover; } && git -C ~/oneli/iris3-cover-src checkout -q --detach origin/claude/iris3-cover && ~/oneli/iris3-cover-src/tools/native-shell/optional/monitoring/build-monitoring
+```
+
+Trial from RAM, phone running iris2 on cat5 USB, no dock. `boot_a` keeps iris2
+and a restart returns to it:
+
+```
+~/oneli/iris3-cover-src/tools/native-shell/optional/monitoring/install-monitoring
+```
+
+- `compare-image` allows exactly the listed cover changes against iris2 and
+  compares references by what they point at. It stops if the cover driver or the
+  new `dp-up` is not in the ramdisk, because the monitor would then stay dark.
+- `install-monitoring` checks that the cover and the monitor output both exist
+  before `--keep` is possible.
+- Checked off the phone: the 27 patches apply, the driver compiles with these
+  settings, the real device trees of iris2 and this build pass the comparison,
+  host tests and installer rehearsal pass. The image itself has not run yet.
+- Open on the phone: the cover under KDE, orientation, brightness, blanking.
+
 ## After a pass
 
 KDE with two screens. That needs the patch in a normal build, the cover module loaded before `msm` in `dp-up`, and the matching full module set in Debian. Separate decision by Astra.
