@@ -1,5 +1,7 @@
 # Monitoring candidate · Iris2 + thermal + flip battery · 23 December 2026
 
+**Update, 23 December 20:09: installed on A together with the cover screen, on the owner's decision, as `iris3-cover2` (`c67bb9ad`).** Both logs run, the desktop has not been under sustained load. See the [cover handoff](oneli-cover-display.md). The build scripts on this branch now build that combination, so the names and the code pin below describe the original candidate without the cover, which was never built.
+
 **One candidate, release `7.3.0-rc6-dpdiag-iris3-g6ae444199945-dirty`. Offline qualified, not built on cat5, not run on the phone.** Waits for Astra's release. No sustained load until section 4 is passed and reviewed.
 
 Branch `claude/oneli-monitoring` from `79dbdc8c`, with `ecbc3669`, `683eaece` and `324c14c2` merged unchanged. The default build, shared scripts and Iris files are untouched. Code pin: **`e2f5eb4252613dace56f1bf873b2e2e7b990c269`**.
