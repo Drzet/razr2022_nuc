@@ -75,6 +75,25 @@ Figures from the [camera handoff](https://github.com/Drzet/razr2022_nuc/blob/4ed
 
 I propose **no charging driver now**. Mainline's SGM41542 driver writes settings at probe and has none of Motorola's pack logic.
 
+## 2a. Flip battery in the main system (owner's request, 23 December)
+
+The owner wants gauge, current and temperature of the flip battery in the normal system: it sits next to a chip that reaches 80 to 90 °C.
+
+**For the next planned integrated build, after Astra's review. No separate build:**
+
+1. `patches/0001`: only switches the bus on. Its device-tree change ran on the phone on 22 December, 138 of 138 readings.
+2. `CONFIG_I2C_CHARDEV=y`.
+3. `oneli-flip-watch`: logs flip temperature, current, voltage and charger state every 10 s beside main battery, hottest CPU and GPU sensor and Linux's own throttling. Warns at 45 °C, where Motorola starts to reduce this pack's charging current. It reads only and never acts.
+
+**Open question: is something holding this pack below 40 °C?** The owner suspects it, because the 22 December run began at 39.6 °C after GPU tests.
+
+- That was the first sample after a shutdown and a RAM boot. The pack was already cooling (39.6 to 36.6 °C in 461 s), so it was probably warmer during the GPU tests [INFERRED].
+- No component is known that could do it. Linux had no access to this gauge, no sign of the pack was found in the ADSP or bootloader, and Linux acts on chip temperature only, at about 95 °C. A missing find is not proof.
+- Stock Android does start slowing down at 40 °C, by estimated **surface** temperature (package T). That runs in Android, not here.
+- **Test:** run the logger during ordinary use with load. Above 40 °C disproves a 40 °C limit. A plateau below 40 °C while the chip stays hot would support one. Stop at 45 °C.
+
+**Why not the kernel's own BQ27426 driver?** It works without writes when no battery data is given [SOURCE], but it registers a second system battery. Desktop power management may then add the unused, full flip pack to the charge level and react too late when the main pack runs empty [INFERRED].
+
 ## 3. What is delivered
 
 | Item | Purpose | Check |

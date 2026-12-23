@@ -11,6 +11,7 @@ permissions:
 env:
   KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
   FINGERPRINT: abef9540e598c12224b77b5f377779d4b42ecd3e # coexistence check only
+  IRIS: ecbc366908627da59b680eda6601bbbe78c84060 # coexistence check only
   CAMERA: 4edca339c4071a5ca3076a5643dc0c681dc459d4 # coexistence check only
   D: tools/native-shell/optional/pack-telemetry
 jobs:
@@ -21,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {persist-credentials: false}
       - name: Unit tests
-        run: python3 $D/test_packs.py -v
+        run: python3 $D/test_packs.py -v && python3 $D/test_flip_watch.py -v
       - name: Real i2c-dev path against emulated chips, with write tracing
         run: |
           set -euo pipefail
@@ -40,6 +41,7 @@ jobs:
           echo 1 | sudo tee $T/events/smbus/enable $T/events/i2c/enable >/dev/null; echo | sudo tee $T/trace >/dev/null
           sudo python3 $D/test_packs.py --stub "/dev/$N" -v Stub
           sudo python3 $D/oneli-packs --bus "/dev/$N"
+          sudo python3 $D/test_flip_watch.py --stub "/dev/$N" -v 2>&1 | tee watch.txt; grep -q '^test_stub .* ok$' watch.txt; grep -q '^OK$' watch.txt
           sudo cat $T/trace > trace.txt; echo 0 | sudo tee $T/events/smbus/enable $T/events/i2c/enable >/dev/null
           echo "reads $(grep -c 'smbus_read:' trace.txt), writes $(grep -cE 'smbus_write:|i2c_write:' trace.txt || true)"
           grep -q 'smbus_read:' trace.txt; ! grep -E 'smbus_write:|i2c_write:' trace.txt
@@ -92,9 +94,9 @@ jobs:
           P
           }
           check alone.dts
-          for x in "$FINGERPRINT tools/fingerprint/patches" "$CAMERA tools/native-shell/patches/camera"; do
+          for x in "$IRIS tools/native-shell/patches/iris" "$FINGERPRINT tools/fingerprint/patches" "$CAMERA tools/native-shell/patches/camera"; do
             set -- $x; rm -rf o; git init -q o; git -C o fetch -q --depth 1 https://github.com/Drzet/razr2022_nuc "$1"; git -C o checkout -q FETCH_HEAD
             for p in o/$2/*.patch; do git -C k apply "$PWD/$p"; done
           done
-          check with-fingerprint-and-camera.dts
+          check with-iris-fingerprint-and-camera.dts
           sha256sum k/drivers/power/supply/qcom_battmgr.o ./*.dts
