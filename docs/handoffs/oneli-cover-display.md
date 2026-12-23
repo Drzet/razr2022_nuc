@@ -58,7 +58,7 @@ cd ~/oneli/cover && echo "0dfb31250f71e3882207a354de5cf427d9d544b46d6c4c68774d33
 sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; cd ~/oneli/cover && L=cover-$(date +%H%M).log && ssh -o ConnectTimeout=10 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 '/bin/cover-report; echo ==FULL; cat /run/cover.log /run/dp-up.out /run/oneli-up.log /run/cover-dmesg' > $L; sed '/^==FULL/,$d' $L
 ```
 
-**E. External monitor, only after a pass.** Connect the phone to the dock with the monitor, wait one minute. Expected: a different picture on each screen. Then back to cat5 and repeat D. A reset while docking is the known USB fault, not a cover result.
+**E. External monitor, only after a pass.** Move to the dock only when the cover says "waiting for the monitor", then wait one minute. This image never lights a monitor that is already connected when the test starts (a gap in `covertest`: only screens found later are switched on), so a dark monitor in that order proves nothing. Expected: a different picture on each screen. Then back to cat5 and repeat D. A reset while docking is the known USB fault, not a cover result.
 
 **F. Go back.** Hold the power button until the phone switches off, then start it normally.
 
