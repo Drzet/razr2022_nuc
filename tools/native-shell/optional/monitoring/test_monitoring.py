@@ -160,7 +160,7 @@ class Image(unittest.TestCase):
         c = 'CONFIG_LOCALVERSION="-dpdiag-%s"\nCONFIG_I2C_CHARDEV=y\nCONFIG_QCOM_SPMI_ADC5=m\nCONFIG_ARM64_AMU_EXTN=y\nCONFIG_DEBUG_KERNEL=y\nCONFIG_VIDEO_QCOM_IRIS=m\nCONFIG_SM_VIDEOCC_8450=m\nCONFIG_BACKLIGHT_CLASS_DEVICE=m\n' % v + ("CONFIG_DRM_PANEL_ONELI_COVER=m\n" if new else "") + conf
         k = b"K" * 99 + dtb(tree(new, **over)) + b"IKCFG_ST" + gzip.compress(c.encode()) + b"IKCFG_ED"
         f = {"init": b"guard", "bin/oneli-up": b"up", "etc/oneli-modules.md5": v.encode(), "lib/modules/%s/a.ko" % rel: v.encode(), "lib/firmware/qcom/g.bin": b"fw", "bin/dp-up": b"cover first" if new else b"old"}
-        if new: f |= {"lib/modules/%s/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko" % rel: b"p"}
+        if new: f |= {"lib/modules/%s/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko" % rel: b"p", "bin/cover-wake": b"w"}
         f = {k: v for k, v in (f | files).items() if v is not None}
         r = subprocess.run(["lz4", "-l", "-c"], input=cpio(f), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
         h = bytearray(4096); h[:8] = b"ANDROID!"; struct.pack_into("<2I", h, 8, len(k), len(r))
@@ -172,14 +172,14 @@ class Image(unittest.TestCase):
         return o.getvalue()
 
     def test_intended_passes(self):
-        o = self.go(self.image("b", "iris3-cover1", True)); self.assertIn("PASS: only", o); self.assertIn("11 sensor", o); self.assertIn("6 cover", o); self.assertIn("3 differ", o); self.assertIn("added: panel-oneli-cover.ko", o)
+        o = self.go(self.image("b", "iris3-cover1", True)); self.assertIn("PASS: only", o); self.assertIn("11 sensor", o); self.assertIn("6 cover", o); self.assertIn("3 differ", o); self.assertIn("added: cover-wake, panel-oneli-cover.ko", o)
 
     def test_anything_else_stops(self):
         for n, kw in (("init", dict(files={"init": b"other"})), ("extra file", dict(files={"etc/x": b""})), ("firmware", dict(files={"lib/firmware/qcom/g.bin": b"z"})),
                       ("setting", dict(conf="CONFIG_FTRACE=y\n")), ("debug", dict(conf="CONFIG_DMABUF_DEBUG=y\n")), ("node", {"regulator": {"min": b"\0"}}),
                       ("no cover nodes", dict(cover=False)), ("other clock", {"user": {"clocks": struct.pack(">I", 7)}}), ("old dp-up", dict(files={"bin/dp-up": b"old"})),
                       ("no cover driver", dict(files={"lib/modules/7.3.0-rc6-dpdiag-iris3-cover1-gx/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko": None})),
-                      ("cover setting off", dict(conf="CONFIG_DRM_PANEL_ONELI_COVER=n\n"))):
+                      ("no cover-wake", dict(files={"bin/cover-wake": None})), ("cover setting off", dict(conf="CONFIG_DRM_PANEL_ONELI_COVER=n\n"))):
             with self.subTest(n), self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover1", True, **kw))
         with self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover1", False))
         with self.assertRaises(SystemExit): self.go(self.image("b", "iris2", True))

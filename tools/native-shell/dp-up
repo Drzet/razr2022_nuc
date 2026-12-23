@@ -19,6 +19,9 @@ for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
 # without it, the external monitor included. Absent in kernels without it.
 grep -q '/panel-oneli-cover\.ko:' /lib/modules/$(uname -r)/modules.dep 2>/dev/null && m panel-oneli-cover
 m msm
+# The cover's first start after boot stays black, the next one works. Before
+# the USB-C side, so that no external monitor is involved.
+[ -x /bin/cover-wake ] && /bin/cover-wake 2>&1 | tee -a $L /dev/kmsg
 # Verbose USB-C/role tracing ("oneli-ucsi ...") is opt-in for lab work:
 # create /debian/etc/oneli/ucsi-debug (or /etc/oneli/ucsi-debug in Debian).
 if [ -e /debian/etc/oneli/ucsi-debug ]; then

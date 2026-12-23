@@ -205,6 +205,10 @@ file /bin/sway-up $HERE/sway-up 0755 0 0
 file /bin/wifi-up $HERE/wifi-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
+if grep -q '/panel-oneli-cover\.ko$' bootmods; then
+  "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -o cover-wake "$HERE/optional/cover-display/cover-wake.c"
+  echo "file /bin/cover-wake $W/cover-wake 0755 0 0" >> list
+fi
 cat bootmods.list >> list
 # Redistributable linux-firmware blobs staged on the build host (optional):
 #   ~/oneli/gpufw/gmu_gen70000.bin   -> /lib/firmware/qcom/   (A730 GMU)

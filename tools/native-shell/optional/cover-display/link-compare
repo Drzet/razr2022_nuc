@@ -9,7 +9,7 @@ set -euo pipefail
 show() {
   cd "$1"
   echo "refresh signal seen high: bad $(cat bad.te), good $(cat good.te) of 300 samples"
-  for f in dsi dispcc clk gpio rail; do
+  for f in dsi clk gpio rail; do
     echo "=== $f (< bad, > good)"; diff <(cat bad.$f) <(cat good.$f) | grep '^[<>]' | cut -c1-150 | head -60 || true
   done
 }
@@ -27,8 +27,6 @@ take() {
   cat $(ls $G/dri/*/kms | head -1) > $O/$1.kms
   # Name the block in every line, keep DSI only: the picture units change all the time.
   awk '/^=+/ {b=$0; gsub(/=/,"",b); next} b ~ /^dsi/ && /^0x/ {print b, $0}' $O/$1.kms > $O/$1.dsi
-  # Without the branch and source blocks of other units nothing is hidden: full file.
-  cat $(ls -d $G/regmap/*af00000*/registers | head -1) > $O/$1.dispcc
   grep -E "dsi1|byte1|pclk1|esc1|mdss_vsync|mdss_mdp_clk|mdss_ahb" $G/clk/clk_summary | tr -s ' ' > $O/$1.clk
   grep -E "gpio(87|123|127|128)\b" $G/gpio | tr -s ' ' > $O/$1.gpio
   grep -iE "cover|oneli.*l(5b|10c)|vreg_l(5b|10c)|ae96" $G/regulator/regulator_summary | tr -s ' ' > $O/$1.rail

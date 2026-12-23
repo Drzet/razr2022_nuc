@@ -9,7 +9,7 @@ P=$X/phone; H=$X/home/oneli; R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=$
 head -c 300000 /dev/urandom > $B/oneli-shell-2ccb7fe8.img; for f in modules-$R2.tar modules-$R2.id oneli-modules.md5; do echo x > $B/$f; done; (cd $B; sha256sum oneli* modules* > SHA256SUMS)
 head -c 310000 /dev/urandom > $H/shell/oneli-shell-new.img; echo $H/shell/oneli-shell-new.img > $H/shell/iris3-cover.image; echo stamp3 > $H/shell/modules-$R3.id
 mkdir -p $X/m/lib/modules/$R3/kernel; for i in 1 2 3; do echo $i > $X/m/lib/modules/$R3/kernel/$i.ko; done; tar -C $X/m -cf $H/shell/modules-$R3.tar lib; (cd $H/shell; sha256sum oneli-shell-new.img modules-$R3.tar modules-$R3.id > iris3-cover.sha256)
-C=$P/sys/class; mkdir -p $C/drm/card1-DSI-1 $C/drm/card1-DP-1 $C/backlight/oneli-cover; echo connected > $C/drm/card1-DSI-1/status; echo 800x600 > $C/drm/card1-DSI-1/modes; echo enabled > $C/drm/card1-DSI-1/enabled; echo 100 > $C/backlight/oneli-cover/brightness
+C=$P/sys/class; mkdir -p $P/sys/module/panel_oneli_cover/parameters; echo Y > $P/sys/module/panel_oneli_cover/parameters/answers; mkdir -p $C/drm/card1-DSI-1 $C/drm/card1-DP-1 $C/backlight/oneli-cover; echo connected > $C/drm/card1-DSI-1/status; echo 800x600 > $C/drm/card1-DSI-1/modes; echo enabled > $C/drm/card1-DSI-1/enabled; echo 100 > $C/backlight/oneli-cover/brightness
 mkdir -p $P/dev/disk/by-partlabel $P/lib/modules/$R2 $P/phonebin; cp $B/oneli-shell-2ccb7fe8.img $X/boot_a; echo $R2 > $X/rel; echo $R2 > $X/flashedrel
 printf '#!/bin/bash\ncat /rel\n' > $P/phonebin/uname
 printf '#!/bin/bash\necho "systemctl $*" >> /sysctl.log\n' > $P/phonebin/systemctl; printf '#!/bin/bash\ntrue\n' > $P/phonebin/depmod

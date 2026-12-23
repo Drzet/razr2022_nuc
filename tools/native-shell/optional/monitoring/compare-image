@@ -34,7 +34,7 @@ COVER_SET = {(DSI, "status"), (DSI, "vdda-supply"), (PHY, "status"), (PHY, "comp
              (DSI + "/ports/port@1/endpoint", k) for k in ("data-lanes", "qcom,te-source", "remote-endpoint")}
 # Properties that start with a reference: an equal number is not enough there.
 REFERS = re.compile(r"(-supply|-gpios?|^clocks|^resets|^power-domains|^phys|^iommus|^interconnects|^remote-endpoint|^interrupt-parent|^pinctrl-\d)$")
-COVER_FILE = re.compile(r"^lib/modules/REL/kernel/drivers/(gpu/drm/panel(/panel-oneli-cover\.ko)?|video(/backlight(/backlight\.ko)?)?)$")
+COVER_FILE = re.compile(r"^bin/cover-wake$|^lib/modules/REL/kernel/drivers/(gpu/drm/panel(/panel-oneli-cover\.ko)?|video(/backlight(/backlight\.ko)?)?)$")
 
 
 def stop(text):
@@ -178,6 +178,8 @@ def check_files(a, b, old_rel, new_rel, dp_up):
     added = {k for k in names(b) - names(a) if COVER_FILE.match(k)}
     if "lib/modules/REL/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko" not in added:
         stop("the cover driver is not in the ramdisk, the monitor would stay dark")
+    if "bin/cover-wake" not in added:
+        stop("cover-wake is not in the ramdisk, the cover would stay black")
     if b["bin/dp-up"][5] != dp_up:
         stop("dp-up in the ramdisk is not the one that loads the cover driver first")
     odd = sorted((names(a) ^ names(b)) - added)
@@ -188,7 +190,7 @@ def check_files(a, b, old_rel, new_rel, dp_up):
     if bad:
         stop("ramdisk files differ that this build does not change: %s" % bad)
     print("  %d files, %d differ, kernel modules, their stamp and dp-up. init, the other scripts, tools and firmware are identical" % (len(a), len(diff)))
-    print("  added: %s" % ", ".join(sorted(k.rsplit("/", 1)[-1] for k in added if k.endswith(".ko"))))
+    print("  added: %s" % ", ".join(sorted(k.rsplit("/", 1)[-1] for k in added if k.endswith((".ko", "wake")))))
 
 
 def release(files):

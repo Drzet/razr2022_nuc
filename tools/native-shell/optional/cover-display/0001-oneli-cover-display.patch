@@ -208,10 +208,10 @@ index 3b523cf37..72ddf8da1 100644
  obj-$(CONFIG_DRM_PANEL_OSD_OSD101T2587_53TS) += panel-osd-osd101t2587-53ts.o
 diff --git a/drivers/gpu/drm/panel/panel-oneli-cover.c b/drivers/gpu/drm/panel/panel-oneli-cover.c
 new file mode 100644
-index 000000000..7c4913b5e
+index 000000000..038423f47
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-oneli-cover.c
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,229 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * BOE 2.69" 800x600 OLED, DSI command mode, two lanes, no DSC.
@@ -235,6 +235,9 @@ index 000000000..7c4913b5e
 +static bool test;
 +module_param(test, bool, 0444);
 +MODULE_PARM_DESC(test, "Test images only: log the panel status");
++static bool answers;
++module_param(answers, bool, 0444);
++MODULE_PARM_DESC(answers, "Read-only: the panel answered at its last start");
 +
 +struct boe269 {
 +	struct drm_panel panel;
@@ -317,21 +320,15 @@ index 000000000..7c4913b5e
 +
 +/*
 + * A panel that ignores its start commands stays black without any error, so
-+ * ask it. One retry from a full power-off. The reading alone is never a reason
-+ * to fail: the external monitor belongs to the same display device.
++ * ask it. The answer is only reported: failing here would take the external
++ * monitor down as well.
 + */
 +static int boe269_prepare(struct drm_panel *panel)
 +{
 +	struct boe269 *c = to_boe269(panel);
 +	int ret = boe269_start(c);
 +
-+	if (ret || boe269_answers(c))
-+		return ret;
-+	boe269_power_off(c);
-+	msleep(50);
-+	ret = boe269_start(c);
-+	if (!ret)
-+		boe269_answers(c);
++	answers = !ret && boe269_answers(c);
 +	return ret;
 +}
 +
@@ -403,20 +400,12 @@ index 000000000..7c4913b5e
 +	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(boe269_supplies), boe269_supplies, &c->supplies);
 +	if (ret)
 +		return ret;
++	/* The bootloader leaves the panel on: keep it so until the first prepare. */
 +	c->vio_en = devm_gpiod_get(dev, "vio-enable", GPIOD_OUT_HIGH);
 +	c->vci_en = devm_gpiod_get(dev, "vci-enable", GPIOD_OUT_HIGH);
 +	c->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
 +	if (IS_ERR(c->vio_en) || IS_ERR(c->vci_en) || IS_ERR(c->reset))
 +		return dev_err_probe(dev, -EPROBE_DEFER, "gpios\n");
-+	/*
-+	 * Off means off: after the bootloader a reset alone is not enough. The
-+	 * first start then stayed black and unanswered, every start from a full
-+	 * power-off worked. Enable the supplies once, so that they really drop.
-+	 */
-+	ret = regulator_bulk_enable(ARRAY_SIZE(boe269_supplies), c->supplies);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "supplies\n");
-+	boe269_power_off(c);
 +	ret = drm_of_get_panel_orientation(dev->of_node, &c->orientation);
 +	if (ret)
 +		return ret;
