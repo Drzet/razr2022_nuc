@@ -1,0 +1,13 @@
+#!/bin/sh
+# Replaces /etc/rc.local in the flip-pack RAM image only. $1 = ncm | acm | none.
+# An empty tmpfs on /debian: oneli-up then never mounts the installed Debian, so
+# nothing on userdata is read or written and the handoff to it cannot happen.
+mkdir -p /debian; mount -t tmpfs -o size=1m,mode=0755 none /debian
+grep -q '^none /debian tmpfs' /proc/mounts || { echo "flipdiag: STOP, no tmpfs on /debian" > /dev/kmsg; exec /bin/sh -c 'sleep 10; reboot'; }
+/bin/flipdiag --screen /dev/tty1 > /run/flipdiag.log 2>&1 &
+# First sample before the ADSP is started by the normal script.
+i=0; while [ $i -lt 100 ] && ! grep -q '^[SE] ' /run/flipdiag.log; do sleep 0.1; i=$((i+1)); done
+echo "flipdiag: $(grep -c '^S ' /run/flipdiag.log) sample(s) before the base boot script" > /dev/kmsg
+# Back to the installed system by itself after 30 minutes. "touch /run/stay" cancels.
+( sleep 1800; [ -e /run/stay ] || reboot ) > /dev/null 2>&1 &
+exec /bin/sh /etc/rc.local.base "$@"

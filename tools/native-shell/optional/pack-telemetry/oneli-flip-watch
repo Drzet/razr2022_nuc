@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Log the flip battery next to the chip temperatures. Read-only.
+
+  oneli-flip-watch                 one line every 10 s, on screen and in the log
+  oneli-flip-watch --every 5       faster (minimum 2)
+  oneli-flip-watch --summary [F]   what the newest log, or F, shows
+
+Needs a kernel with optional patch 0001 and root. Log: /var/log/oneli-flip, one
+CSV per day, the newest 14 are kept. It warns at 45 C and never acts: no
+charger, clock or fan setting is changed. Empty field = value not readable.
+"""
+import argparse, csv, importlib.machinery, importlib.util, subprocess, sys, time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_l = importlib.machinery.SourceFileLoader("packs", str(Path(__file__).resolve().parent / "oneli-packs"))
+packs = importlib.util.module_from_spec(importlib.util.spec_from_loader("packs", _l))
+_l.exec_module(packs)
+
+LOGS = Path("/var/log/oneli-flip")
+WARN, KEEP = 45.0, 14
+FIELDS = ("time", "uptime_s", "flip_c", "gauge_chip_c", "flip_ma", "flip_mv", "flip_pct", "charger",
+          "main_c", "main_ma", "cpu_max_c", "gpu_max_c", "linux_throttle", "error")
+
+
+def num(p):
+    try:
+        return int(p.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def text(p):
+    try:
+        return p.read_text().strip()
+    except OSError:
+        return ""
+
+
+def sample(root=Path("/"), node=None, opener=packs.Smbus):
+    r = dict.fromkeys(FIELDS, "")
+    r["time"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    r["uptime_s"] = round(time.clock_gettime(time.CLOCK_BOOTTIME))
+    f = packs.flip_pack(root, node, opener)
+    g, c = f["gauge"], f["charger"]
+    bad = [n + ": " + x["error"] for n, x in f.items() if isinstance(x, dict) and "error" in x]
+    if "error" not in g:
+        bad += g.get("invalid", [])
+        r.update(flip_c=g["temp_dc"] / 10, gauge_chip_c=g["chip_temp_dc"] / 10, flip_ma=g["current_ua"] // 1000,
+                 flip_mv=g["voltage_uv"] // 1000, flip_pct=g["capacity"])
+    if "error" not in c:
+        r["charger"] = c["charging"]
+    bat = root / "sys/class/power_supply/qcom-battmgr-bat"
+    t, i = num(bat / "temp"), num(bat / "current_now")
+    r["main_c"], r["main_ma"] = "" if t is None else t / 10, "" if i is None else round(i / 1000)
+    hot, throttle = {"cpu": [], "gpu": []}, []
+    for z in (root / "sys/class/thermal").glob("thermal_zone*"):
+        kind, v = text(z / "type")[:3], num(z / "temp")
+        if kind in hot and v is not None:
+            hot[kind].append(v / 1000)
+    for d in (root / "sys/class/thermal").glob("cooling_device*"):
+        v = num(d / "cur_state")
+        if v is not None:
+            throttle.append(v)
+    for k, v in hot.items():
+        r[k + "_max_c"] = max(v) if v else ""
+    r["linux_throttle"] = sum(throttle) if throttle else ""
+    r["error"] = "; ".join(bad)
+    return r
+
+
+def alarm(r):
+    if r["flip_c"] == "":
+        return "flip battery temperature not readable: " + r["error"]
+    if r["flip_c"] >= WARN:
+        return "FLIP BATTERY %.1f C. Stop the load." % r["flip_c"]
+    if r["flip_ma"] > 0 or r["charger"] in ("pre-charge", "fast"):
+        return "flip battery is charging unsupervised, %d mA" % r["flip_ma"]
+    return ""
+
+
+def line(r):
+    v = lambda k: "?" if r[k] == "" else r[k]
+    return "%s flip %s C %s mA | main %s C %s mA | cpu %s C gpu %s C%s" % (
+        r["time"][11:], v("flip_c"), v("flip_ma"), v("main_c"), v("main_ma"), v("cpu_max_c"), v("gpu_max_c"),
+        " | throttled" if r["linux_throttle"] not in ("", 0) else "")
+
+
+def summary(rows):
+    x = [(int(r["uptime_s"]), float(r["flip_c"]), float(r["cpu_max_c"] or "nan"), float(r["gpu_max_c"] or "nan"), r)
+         for r in rows if r["flip_c"]]
+    out = ["%d samples, %d without a flip temperature" % (len(rows), len(rows) - len(x))]
+    if not x:
+        return out
+    top = max(x, key=lambda i: i[1])
+    out.append("flip battery %.1f to %.1f C, highest at %s with cpu %.0f C, gpu %.0f C" %
+               (min(i[1] for i in x), top[1], top[4]["time"], top[2], top[3]))
+    held = {40: 0, 45: 0}
+    for a, b in zip(x, x[1:]):
+        for k in held:
+            if a[1] >= k and 0 < b[0] - a[0] <= 60:
+                held[k] += b[0] - a[0]
+    out.append("time at 40 C or more: %d s, at 45 C or more: %d s" % (held[40], held[45]))
+    amps = [int(r["flip_ma"]) for *_, r in x if r["flip_ma"]]
+    if amps:
+        out.append("flip current %d to %d mA" % (min(amps), max(amps)))
+    d = [abs(i[1] - float(i[4]["gauge_chip_c"])) for i in x if i[4]["gauge_chip_c"]]
+    if d:
+        out.append("pack sensor and gauge chip differ by up to %.1f C%s" %
+                   (max(d), "" if max(d) >= 0.5 else ": probably the same sensor"))
+    if top[1] > 40.5:
+        out.append("It went above 40 C, so nothing holds this battery at 40 C.")
+    else:
+        out.append("It did not pass 40 C. That alone proves no limit: check that the chip stayed hot while this levelled off.")
+    return out
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--every", type=int, default=10)
+    a.add_argument("--summary", nargs="?", const="", metavar="F")
+    o = a.parse_args()
+    if o.summary is not None:
+        logs = sorted(LOGS.glob("*.csv"))
+        if not o.summary and not logs:
+            sys.exit("no log in %s" % LOGS)
+        with open(o.summary or logs[-1], newline="") as fh:
+            print("\n".join(summary(list(csv.DictReader(fh)))))
+        return
+    LOGS.mkdir(parents=True, exist_ok=True)
+    said, told = "", 0
+    while True:
+        r = sample()
+        p = LOGS / (r["time"][:10] + ".csv")
+        new = not p.exists()
+        with p.open("a", newline="") as fh:
+            w = csv.DictWriter(fh, FIELDS)
+            if new:
+                w.writeheader()
+            w.writerow(r)
+        if new:
+            for old in sorted(LOGS.glob("*.csv"))[:-KEEP]:
+                old.unlink()
+        print(line(r), flush=True)
+        m, now = alarm(r), time.monotonic()
+        if m and (m[:12] != said or now - told > 600):
+            print("WARNING " + m, flush=True)
+            subprocess.run(["wall", "oneli: " + m], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            told = now
+        said = m[:12]
+        time.sleep(max(2, o.every))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

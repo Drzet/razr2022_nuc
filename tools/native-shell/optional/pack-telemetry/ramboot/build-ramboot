@@ -1,0 +1,73 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Build the flip-pack RAM image on the qualified PID 1 baseline.
+#   build-ramboot WORKDIR [INSTALLED.img SHA256]
+# Debian 13 ARM64 (cat5) or amd64 (cross). Uses its own home inside WORKDIR, so
+# ~/oneli/shell, ~/oneli/linux-ncm and the installed image are not touched.
+# Input: the producer config in ~/oneli/dp-art2 (or ART). No firmware is packed.
+# With INSTALLED.img the compiled init must equal the one in that image.
+set -euo pipefail
+BASE=fc0797276f491e9c4a8a7024d95983ebd03048a9
+INIT=c14c1cfdd154bc03296529b94996ffa033cdae48
+P=tools/native-shell/optional/pack-telemetry
+here=$(cd "$(dirname "$0")/../../../../.." && pwd)
+[ $# = 1 ] || [ $# = 3 ] || { sed -n '3,11p' "$0"; exit 2; }
+[ -z "$(git -C "$here" status --porcelain -- $P)" ] || { echo "STOP: uncommitted changes under $P"; exit 1; }
+own=$(git -C "$here" rev-parse HEAD); dir=$(realpath -m "$1")/${BASE:0:7}-${own:0:7}
+[ ! -e "$dir" ] || { echo "STOP: $dir exists"; exit 1; }
+[ "$(git -C "$here" rev-parse $BASE:tools/native-shell/init.c)" = $INIT ] || { echo "STOP: not the qualified init"; exit 1; }
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
+mkdir -p "$dir/home/oneli"
+[ "$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}')" -ge "${MIN_FREE_GB:-20}" ] || { echo "STOP: not enough free space"; exit 1; }
+git -C "$here" worktree add -q --detach "$dir/src" $BASE
+git -C "$dir/src" checkout -q "$own" -- $P
+if git -C "$dir/src" diff --cached --name-only $BASE | grep -v "^$P/"; then echo "STOP: base files changed"; exit 1; fi
+echo "base $BASE"; echo "diagnostic $own"; echo "log $dir/build.log"
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  export HOME="$dir/home" ART="$art"
+  source "$dir/src/$P/ramboot/options.sh"
+  bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
+grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
+W=$dir/home/oneli/shell; S=$dir/src; K=$dir/home/oneli/linux-ncm; cd "$W"
+for x in I2C_CHARDEV I2C_QCOM_GENI PINCTRL_QCOM_SPMI_PMIC DEBUG_FS; do grep -qx "CONFIG_$x=y" "$K/out/.config" || { echo "STOP: CONFIG_$x is not built in"; exit 1; }; done
+( . "$S/tools/native-shell/build-host.sh"; "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -Wno-format-truncation -o flipdiag "$S/$P/ramboot/flipdiag.c" )
+cp ramdisk.cpio base.cpio; cp list base.list
+sed "s|^file /etc/rc.local .*|file /etc/rc.local $S/$P/ramboot/rc.flipdiag 0755 0 0\nfile /etc/rc.local.base $S/tools/native-shell/rc.local 0755 0 0\nfile /bin/flipdiag $W/flipdiag 0755 0 0|" base.list > list
+./gen_init_cpio list > ramdisk.cpio
+# Exactly one replaced and two added files against the normal ramdisk.
+python3 - <<'PY'
+def files(p):
+    b, at, out = open(p, "rb").read(), 0, {}
+    while True:
+        f = [int(b[at + 6 + 8 * i:at + 14 + 8 * i], 16) for i in range(13)]
+        n = b[at + 110:at + 109 + f[11]].decode(); d = (at + 110 + f[11] + 3) & ~3
+        if n == "TRAILER!!!": return out
+        out[n.lstrip("/")] = (f[1], f[9], f[10], b[d:d + f[6]]); at = (d + f[6] + 3) & ~3
+a, b = files("base.cpio"), files("ramdisk.cpio")
+diff = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
+assert diff == ["bin/flipdiag", "etc/rc.local", "etc/rc.local.base"], diff
+assert a["etc/rc.local"][3] == b["etc/rc.local.base"][3]
+open("init.packed", "wb").write(b["init"][3]); print("ramdisk: only", ", ".join(diff), "differ")
+PY
+[ $# = 1 ] || { echo "$3  $2" | sha256sum -c - ; python3 - "$2" init.packed <<'PY'
+import struct, subprocess, sys
+b = open(sys.argv[1], "rb").read(); k, r = struct.unpack_from("<2I", b, 8); o = 4096 + (k + 4095) // 4096 * 4096
+c = subprocess.run(["lz4", "-dc"], input=b[o:o + r], stdout=subprocess.PIPE, check=True).stdout
+assert open(sys.argv[2], "rb").read() in c, "STOP: init differs from the installed image"
+print("init: identical to the installed image")
+PY
+}
+lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 > /dev/null
+# oneli.manual: the normal boot script stops after UFS firmware, DSPs and battery.
+python3 "$S/tools/native-shell/pack-v4.py" Image ramdisk.lz4 flip.img oneli.manual
+h=$(sha256sum flip.img | cut -c1-64); out=$dir/oneli-flipdiag-${h:0:8}.img; mv flip.img "$out"
+rel=$(cat "$K/out/include/config/kernel.release")
+python3 - "$dir/flipdiag-set.json" <<PY
+import hashlib, json, sys
+s = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+json.dump({"image": "$(basename "$out")", "sha256": "$h", "base": "$BASE", "diagnostic": "$own", "release": "$rel",
+  "init_source_blob": "$INIT", "init_sha256": s("init.packed"), "kernel_sha256": s("Image"), "flipdiag_sha256": s("flipdiag"),
+  "dtb_sha256": s("$K/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb"), "cmdline": "oneli.manual",
+  "modules_stamp": open("oneli-modules.md5").read().strip(), "use": "fastboot boot only, never flash"}, open(sys.argv[1], "w"), indent=1)
+PY
+cat "$dir/flipdiag-set.json"; echo; echo "DONE: $out"

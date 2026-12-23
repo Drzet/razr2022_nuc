@@ -1,0 +1,102 @@
+name: Oneli flip-pack RAM image
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/pack-telemetry]
+    paths:
+      - '.github/workflows/oneli-flipdiag.yml'
+      - 'tools/native-shell/optional/pack-telemetry/ramboot/**'
+      - 'tools/native-shell/optional/pack-telemetry/patches/0001-oneli-flip-i2c-bus.patch'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-flipdiag-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  D: tools/native-shell/optional/pack-telemetry
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie # like cat5
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip python3 kmod lz4 gcc libc6-dev device-tree-compiler >/dev/null
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Producer configuration
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          python3 $D/ramboot/test_report.py; python3 $D/test_packs.py
+          mkdir -p ~/oneli/dp-art2
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o /ref.zip https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip
+          echo "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc  /ref.zip" | sha256sum -c
+          unzip -q /ref.zip -d ~/oneli/dp-art2
+      - name: Build
+        run: JOBS=$(nproc) MIN_FREE_GB=8 $D/ramboot/build-ramboot /work
+      - name: Device tree of the built kernel differs only by the bus
+        run: |
+          set -euo pipefail
+          K=$(echo /work/*/home/oneli/linux-ncm); T=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          dtc -q -s -I dtb -O dts "$K/out/$T" > new.dts
+          git -C "$K" apply -R "$GITHUB_WORKSPACE/$D/patches/0001-oneli-flip-i2c-bus.patch"
+          make -s -C "$K" O=out ARCH=arm64 qcom/sm8475-motorola-oneli.dtb; dtc -q -s -I dtb -O dts "$K/out/$T" > old.dts
+          diff old.dts new.dts > dts.diff || true; cat dts.diff
+          ! grep '^[<>]' dts.diff | grep -vE 'clock-frequency = <0x186a0>|status = "(okay|disabled)"|drive-strength = <0x0?2>|bias-pull-up'
+          test "$(grep -c '^[<>]' dts.diff)" -le 6
+      - name: Collect
+        run: |
+          set -euo pipefail; mkdir -p out
+          cp /work/*/oneli-flipdiag-*.img /work/*/flipdiag-set.json out/; cp /work/*/build.log dts.diff out/
+          cp /work/*/home/oneli/linux-ncm/out/.config out/resolved.config; (cd out && sha256sum * | tee SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: oneli-flipdiag-ramboot, path: out/, retention-days: 90}
+  ramdisk:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: oneli-flipdiag-ramboot, path: img}
+      - name: Run the real ramdisk against emulated chips
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -y -q i2c-tools lz4 cpio "linux-headers-$(uname -r)" >/dev/null
+          (cd img && sha256sum -c SHA256SUMS)
+          sudo modprobe i2c-dev || test -e /sys/class/i2c-dev || ls /dev/i2c-* || true
+          if ! sudo modprobe i2c-stub chip_addr=0x55,0x6b; then
+            mkdir stub; curl -sfL https://raw.githubusercontent.com/Drzet/linux/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/i2c/i2c-stub.c -o stub/i2c-stub.c
+            echo 'obj-m := i2c-stub.o' > stub/Makefile; make -s -C "/lib/modules/$(uname -r)/build" M="$PWD/stub" modules; sudo insmod stub/i2c-stub.ko chip_addr=0x55,0x6b
+          fi
+          N=$(grep -l 'SMBus stub' /sys/bus/i2c/devices/i2c-*/name | grep -o 'i2c-[0-9]*' | head -1); export B=${N#i2c-}
+          python3 $D/test_packs.py --seed > seed.sh; sudo B=$B bash -e seed.sh
+          python3 - img/oneli-flipdiag-*.img > rd.lz4 <<'P'
+          import struct, sys
+          b = open(sys.argv[1], "rb").read(); k, r = struct.unpack_from("<2I", b, 8); o = 4096 + (k + 4095) // 4096 * 4096
+          assert b[44:56] == b"oneli.manual"; sys.stdout.buffer.write(b[o:o + r])
+          P
+          mkdir rd; lz4 -dc rd.lz4 | (cd rd && sudo cpio -idm --quiet)
+          dump() { sudo i2cdump -y "$B" 0x55 b; sudo i2cdump -y "$B" 0x6b b; }; dump > before
+          T=/sys/kernel/tracing; echo 1 | sudo tee $T/events/smbus/enable $T/events/i2c/enable >/dev/null; echo | sudo tee $T/trace >/dev/null
+          cat > ns.sh <<'S'
+          set -eu
+          cd rd; mount -t proc proc proc; mount --rbind /sys sys; mount --rbind /dev dev; mkdir -p run tmp root mnt; mount -t tmpfs none run
+          mkdir -p /tmp/fake/i2c-$B /tmp/node/i2c@988000; ln -sfn /tmp/node/i2c@988000 /tmp/fake/i2c-$B/of_node; mount --bind /tmp/fake sys/bus/i2c/devices
+          exec chroot . /bin/busybox sh -c '/bin/busybox --install -s /bin; export PATH=/bin; sh /etc/rc.local none; sleep 12; cat /proc/mounts > /run/mounts; kill $(pidof flipdiag); cp /run/flipdiag.log /run/mounts /tmp/; ls /debian | wc -l > /tmp/deb'
+          S
+          sudo B=$B unshare -m --propagation private bash ns.sh || true
+          sudo cat $T/trace > trace.txt; sudo cp rd/tmp/{flipdiag.log,mounts,deb} . ; sudo chmod a+r flipdiag.log mounts deb
+          head -c 1500 flipdiag.log; python3 $D/ramboot/flip-report flipdiag.log
+          grep '^none /debian tmpfs' mounts; test "$(cat deb)" = 0
+          grep -E '^S n=0 .* f1=00 f2=00$' flipdiag.log; test "$(grep -c '^S ' flipdiag.log)" -ge 8
+          python3 $D/ramboot/flip-report flipdiag.log | grep '535 to 535 mA'
+          echo "reads $(grep -c 'smbus_read:' trace.txt), writes $(grep -cE 'smbus_write:|i2c_write:' trace.txt || true)"
+          ! grep -E 'smbus_write:|i2c_write:' trace.txt; dump > after; cmp before after

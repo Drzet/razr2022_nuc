@@ -1,0 +1,36 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] arm64: dts: qcom: sm8475-motorola-oneli: enable the flip battery's I2C bus
+
+Optional, for tools/native-shell/optional/pack-telemetry only. Enables the
+controller and adds no device, driver, GPIO or regulator. Compile-tested only.
+---
+ arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index df9c0f25d..2acda8eff 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -765,3 +765,20 @@ rx-pins {
+ &oneli_bluetooth {
+ 	max-speed = <3200000>;
+ };
++
++/*
++ * QUP SE2 (gpio8 SDA, gpio9 SCL): the bus of the flip battery's BQ27426 gauge
++ * (0x55) and SGM41516D charger (0x6b), Motorola cape-oneli-common-overlay.dtsi.
++ * Deliberately no child nodes: no driver binds, so nothing writes to either
++ * chip and userspace sees no second battery. For the read-only oneli-packs.
++ * Pull-ups as in Motorola's active pin state.
++ */
++&i2c2 {
++	clock-frequency = <100000>;
++	status = "okay";
++};
++
++&qup_i2c2_data_clk {
++	drive-strength = <2>;
++	bias-pull-up;
++};
+-- 
+oneli pack telemetry

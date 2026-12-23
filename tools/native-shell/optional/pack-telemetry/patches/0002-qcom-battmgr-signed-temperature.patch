@@ -1,0 +1,173 @@
+From: Drzet
+Subject: [PATCH] power: supply: qcom_battmgr: keep the sign of the battery temperature
+
+The five commits add9522..564f2c7df603 of Drzet/linux
+razr/power-temp-standalone (https://github.com/Drzet/linux/pull/4), unchanged
+and squashed. Without it a pack below 0 C reads about +42949672 C.
+---
+ drivers/power/supply/Kconfig                 |  9 +++++
+ drivers/power/supply/Makefile                |  1 +
+ drivers/power/supply/qcom_battmgr.c          |  9 ++---
+ drivers/power/supply/qcom_battmgr_internal.h | 23 +++++++++++++
+ drivers/power/supply/qcom_battmgr_test.c     | 49 ++++++++++++++++++++++++++++
+ 5 files changed, 87 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index b89ef40df..1143622f7 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -217,6 +217,15 @@ config BATTERY_QCOM_BATTMGR
+ 	  which is used on modern Qualcomm platforms to provide battery and
+ 	  power supply information.
+ 
++config BATTERY_QCOM_BATTMGR_KUNIT_TEST
++	tristate "Test Qualcomm PMIC GLINK battery temperature decoding" if !KUNIT_ALL_TESTS
++	depends on KUNIT
++	default KUNIT_ALL_TESTS
++	help
++	  Run KUnit tests for the signed wire temperature conversion used
++	  by the Qualcomm PMIC GLINK battery manager. No phone or charger
++	  firmware is required. This does not test GLINK transport or charging.
++
+ config BATTERY_OLPC
+ 	tristate "One Laptop Per Child battery"
+ 	depends on OLPC_EC
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index f3c0d1006..3d91ebde7 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -38,6 +38,7 @@ obj-$(CONFIG_BATTERY_LEGO_EV3)	+= lego_ev3_battery.o
+ obj-$(CONFIG_BATTERY_LENOVO_YOGA_C630) += lenovo_yoga_c630_battery.o
+ obj-$(CONFIG_BATTERY_PMU)	+= pmu_battery.o
+ obj-$(CONFIG_BATTERY_QCOM_BATTMGR)	+= qcom_battmgr.o
++obj-$(CONFIG_BATTERY_QCOM_BATTMGR_KUNIT_TEST) += qcom_battmgr_test.o
+ obj-$(CONFIG_BATTERY_OLPC)	+= olpc_battery.o
+ obj-$(CONFIG_BATTERY_SAMSUNG_SDI)	+= samsung-sdi-battery.o
+ obj-$(CONFIG_BATTERY_S2MU005)	+= s2mu005-battery.o
+diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
+index 7716eb9e1..878eb0d58 100644
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -17,6 +17,8 @@
+ #include <linux/math.h>
+ #include <linux/units.h>
+ 
++#include "qcom_battmgr_internal.h"
++
+ #define BATTMGR_CHEMISTRY_LEN	4
+ #define BATTMGR_STRING_LEN	128
+ 
+@@ -278,7 +280,7 @@ struct qcom_battmgr_status {
+ 	int power_now;
+ 	unsigned int voltage_now;
+ 	unsigned int voltage_ocv;
+-	unsigned int temperature;
++	int temperature;
+ 	unsigned int resistance;
+ 	unsigned int soh_percent;
+ 
+@@ -1371,7 +1373,6 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
+ 	unsigned int property;
+ 	unsigned int opcode = le32_to_cpu(resp->hdr.opcode);
+ 	size_t payload_len = len - sizeof(struct pmic_glink_hdr);
+-	unsigned int val;
+ 
+ 	if (payload_len < sizeof(__le32)) {
+ 		dev_warn(battmgr->dev, "invalid payload length for %#x: %zd\n",
+@@ -1436,8 +1437,8 @@ static void qcom_battmgr_sm8350_callback(struct qcom_battmgr *battmgr,
+ 			battmgr->status.current_now = le32_to_cpu(resp->intval.value);
+ 			break;
+ 		case BATT_TEMP:
+-			val = le32_to_cpu(resp->intval.value);
+-			battmgr->status.temperature = DIV_ROUND_CLOSEST(val, 10);
++			battmgr->status.temperature =
++				qcom_battmgr_decode_temperature(resp->intval.value);
+ 			break;
+ 		case BATT_TECHNOLOGY:
+ 			battmgr->info.technology = le32_to_cpu(resp->intval.value);
+diff --git a/drivers/power/supply/qcom_battmgr_internal.h b/drivers/power/supply/qcom_battmgr_internal.h
+new file mode 100644
+index 000000000..e38b368ca
+--- /dev/null
++++ b/drivers/power/supply/qcom_battmgr_internal.h
+@@ -0,0 +1,23 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Qualcomm battery manager PMIC GLINK wire-value conversion helpers.
++ * The same helper is used by the production callback and KUnit tests.
++ */
++#ifndef _QCOM_BATTMGR_INTERNAL_H
++#define _QCOM_BATTMGR_INTERNAL_H
++
++#include <linux/byteorder/generic.h>
++#include <linux/kernel.h>
++#include <linux/types.h>
++
++static inline int qcom_battmgr_decode_temperature(__le32 raw)
++{
++	/*
++	 * Firmware returns temperature in hundredths of a degree Celsius;
++	 * power_supply expects tenths of a degree. The 32-bit wire value is
++	 * signed and negative temperatures must keep their sign.
++	 */
++	return DIV_ROUND_CLOSEST((s32)le32_to_cpu(raw), 10);
++}
++
++#endif /* _QCOM_BATTMGR_INTERNAL_H */
+diff --git a/drivers/power/supply/qcom_battmgr_test.c b/drivers/power/supply/qcom_battmgr_test.c
+new file mode 100644
+index 000000000..c6afdba32
+--- /dev/null
++++ b/drivers/power/supply/qcom_battmgr_test.c
+@@ -0,0 +1,49 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Qualcomm PMIC GLINK battery manager conversion tests.
++ * Exercises the exact decoder called by qcom_battmgr_sm8350_callback().
++ */
++#include <kunit/test.h>
++#include <linux/module.h>
++#include <linux/types.h>
++
++#include "qcom_battmgr_internal.h"
++
++static void qcom_battmgr_temp_positive_test(struct kunit *test)
++{
++	KUNIT_EXPECT_EQ(test, qcom_battmgr_decode_temperature(cpu_to_le32(253)), 25);
++	KUNIT_EXPECT_EQ(test, qcom_battmgr_decode_temperature(cpu_to_le32(5)), 1);
++	KUNIT_EXPECT_EQ(test, qcom_battmgr_decode_temperature(cpu_to_le32(4)), 0);
++}
++
++static void qcom_battmgr_temp_negative_test(struct kunit *test)
++{
++	KUNIT_EXPECT_EQ(test,
++			qcom_battmgr_decode_temperature(cpu_to_le32((u32)-201)), -20);
++	KUNIT_EXPECT_EQ(test,
++			qcom_battmgr_decode_temperature(cpu_to_le32((u32)-5)), -1);
++	KUNIT_EXPECT_EQ(test,
++			qcom_battmgr_decode_temperature(cpu_to_le32((u32)-4)), 0);
++}
++
++static void qcom_battmgr_temp_zero_test(struct kunit *test)
++{
++	KUNIT_EXPECT_EQ(test, qcom_battmgr_decode_temperature(cpu_to_le32(0)), 0);
++	KUNIT_EXPECT_EQ(test, qcom_battmgr_decode_temperature(cpu_to_le32(250)), 25);
++}
++
++static struct kunit_case qcom_battmgr_test_cases[] = {
++	KUNIT_CASE(qcom_battmgr_temp_positive_test),
++	KUNIT_CASE(qcom_battmgr_temp_negative_test),
++	KUNIT_CASE(qcom_battmgr_temp_zero_test),
++	{}
++};
++
++static struct kunit_suite qcom_battmgr_test_suite = {
++	.name = "qcom-battmgr-temperature",
++	.test_cases = qcom_battmgr_test_cases,
++};
++
++kunit_test_suite(qcom_battmgr_test_suite);
++
++MODULE_LICENSE("GPL");
+-- 
+oneli pack telemetry
