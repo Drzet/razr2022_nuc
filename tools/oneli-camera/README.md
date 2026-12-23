@@ -2,7 +2,9 @@
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**Released by Astra on 22 December for the rear ultrawide only.** Qualified base `fc07972` with installed image 69a1eefa. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session.
+**Rear ultrawide only. Updated on 23 December for the installed Iris2 desktop, waiting for Astra's new release.** The camera set is unchanged: base `fc07972`, camera `1d00e18`. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session.
+
+The camera kernel is only started from RAM. It has no video decoder and does not read the flip battery. Iris2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone**, not right after video or a long time in the dock.
 
 Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Leave the cables as they are from step 2 to the end of step 5. **Stop at the first STOP, REJECT or REGRESSION, or if the phone restarts by itself.** Do not repeat the step. Save the output and go to step 6.
 
@@ -12,12 +14,15 @@ Use one terminal for everything. Both commits are pinned:
 
 ```bash
 QUAL=fc0797276f491e9c4a8a7024d95983ebd03048a9; CAM=1d00e18aa29719a1a1646470422912db7a3833fa
-IMG=~/oneli/shell/oneli-shell-69a1eefa.img; SUM=69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264
-cd ~/oneli/razr2022_nuc && git fetch -q origin claude/oneli-camera claude/init-handoff-race && git worktree add -q --detach ~/oneli/camera-tools-${CAM:0:7} $CAM; cd ~/oneli/camera-tools-${CAM:0:7}
+ID=2ccb7fe8; REL=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty
+IMG=~/oneli/shell/oneli-shell-$ID.img; SUM=$(sha256sum $IMG | cut -c1-64); [ "${SUM:0:8}" = $ID ] && echo "image ok" || echo "STOP: wrong image"
+cd ~/oneli/razr2022_nuc && git fetch -q origin main claude/oneli-camera && git worktree add -q --detach ~/oneli/camera-tools-${CAM:0:7} $CAM; cd ~/oneli/camera-tools-${CAM:0:7}
 tools/oneli-camera/build-set $QUAL $CAM ~/oneli/camera $IMG $SUM
 ```
 
-First it compiles `init.c` and compares it with the init in 69a1eefa. A difference stops it before the long build, for example after a compiler update. The build needs 20 GB, works in its own folder and leaves `~/oneli/shell` and `~/oneli/linux-ncm` alone. It ends with the full comparison against 69a1eefa. Then:
+`ID` and `REL` name the installed desktop. If the monitoring image (iris3) has replaced Iris2 by then, set both to its values. Step 2 checks the phone against them.
+
+First it compiles `init.c` and compares it with the init in the installed image. A difference stops it before the long build, for example after a compiler update. The build needs 20 GB, works in its own folder and leaves `~/oneli/shell` and `~/oneli/linux-ncm` alone. It ends with the full comparison against the installed image. Then:
 
 ```bash
 SET=$(ls ~/oneli/camera/${QUAL:0:7}-${CAM:0:7}/home/oneli/shell/camera-set-*.json); C=tools/oneli-camera/camset; echo "$SET"
@@ -32,13 +37,13 @@ Wi-Fi must be up on the phone, for the packages and for the comparison record.
 ```bash
 link() { sudo ip addr replace 172.16.42.2/24 dev usb0 && sudo ip link set usb0 up; }
 P=root@172.16.42.1; O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR"; H=/opt/oneli-camera
-link; $C installed $IMG $SUM $P
+link; $C installed $IMG $SUM $P && ssh $O $P uname -r | grep -x $REL
 link; ssh $O $P 'test ! -e /etc/oneli/handoff-delay && mkdir -p /opt/oneli-camera' && scp $O tools/oneli-camera/{oneli-camera,oneli-camera-setup,camcheck.py,rawview.py} $P:$H/
 link; ssh $O $P "$H/oneli-camera-setup save && $H/oneli-camera-setup tools && $H/oneli-camera health save"
-link; $C push "$SET" $P
+link; $C push "$SET" $P && ssh $O $P sync && echo "on disk"
 ```
 
-`health save` must show Wi-Fi `up` and `supply BOB 3320000`.
+The first line must print the release name, the last `on disk`. `health save` must show Wi-Fi `up` and `supply BOB 3320000`.
 
 ## 3. Boot from RAM
 
@@ -46,7 +51,13 @@ link; $C push "$SET" $P
 $C boot "$SET" --baseline $IMG $SUM
 ```
 
-Put the phone into fastboot (hold Volume Down while it starts) and run the printed line. Nothing is flashed. After about a minute:
+Restart with this line and hold Volume Down until fastboot appears. Then run the printed `sudo fastboot boot` line. Nothing is flashed.
+
+```bash
+link; ssh $O $P systemctl reboot
+```
+
+After about a minute:
 
 ```bash
 link; $C phone "$SET" $P
@@ -68,6 +79,12 @@ Look at `bars.png` (clean vertical bars) and `binned.png` (your scene). If anoth
 
 ## 5. libcamera, time-limited
 
+About 70 seconds of processor load in total. Check the main battery first, in tenths of a degree. Above 350 (35 °C), let the phone cool down. Stop if either half feels hot.
+
+```bash
+link; ssh $O $P 'grep -H . /sys/class/power_supply/*/temp'
+```
+
 Download [artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590) to `~/oneli/camera/libcam.zip`, then:
 
 ```bash
@@ -81,7 +98,20 @@ link; ssh $O $P "$H/oneli-camera report" ; scp $O $P:/tmp/oneli-camera-report.tx
 
 ## 6. Go back
 
-Restart the phone normally. It starts the installed 69a1eefa. **Copy the results first**, because `finish` deletes them on the phone.
+**Copy the results first**, because `finish` deletes them on the phone. Then restart without touching a key. The installed desktop starts:
+
+```bash
+link; ssh $O $P systemctl reboot
+```
+
+Wait two minutes, then prove that the normal desktop is back, with its video decoder and with everything as recorded in step 2:
+
+```bash
+link; $C installed $IMG $SUM $P && ssh $O $P uname -r | grep -x $REL && ssh $O $P "$H/oneli-camera health check"
+link; git show origin/main:tools/native-shell/iris/check.py | ssh $O $P 'python3 - --live'
+```
+
+Only then remove the trial:
 
 ```bash
 link; ssh $O $P "$H/oneli-camera-setup rollback && $H/oneli-camera-setup finish && rm -r $H"
@@ -90,11 +120,11 @@ link; $C unpush "$SET" $P; $C installed $IMG $SUM $P
 
 `rollback` compares packages, marks, groups and `/etc` with the record. If you changed something yourself meanwhile, it is kept and listed. Look at the list, then use `finish --accept`.
 
-If the phone does not come up: hold Volume Down for fastboot, then `sudo fastboot reboot`. The installed image was never changed.
+If the phone does not come up: hold power until it is off, then start it normally. The installed image was never changed, so no flashing is needed. Only if the desktop itself is damaged for another reason: its own way back is image `afd7e99b`, see the [Iris handoff](https://github.com/Drzet/razr2022_nuc/blob/main/docs/handoffs/oneli-iris.md).
 
 ## Report back
 
-- Output of `camset phone`, of both trials and of `rollback`
+- Output of `camset phone`, of both trials, of the checks after the return, and of `rollback`
 - fps, longest gap and CPU at 720p and 1080p
 - Are the bars clean, are colours and orientation right, is it sharp at 0.5 m?
 - Any restart, and during which stage

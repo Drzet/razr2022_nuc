@@ -1,23 +1,37 @@
 # Oneli cameras · 22 December 2026 · consolidated handoff
 
-**Ultrawide-only session released by Astra on 22 December. No image has been captured yet.** The kernel patches are byte-identical to 9063764d, which Astra accepted.
+**Ultrawide-only session, updated on 23 December for the installed Iris2 desktop. It needs Astra's new release. No image has been captured yet.** The kernel patches are byte-identical to 9063764d, which Astra accepted.
 
 | Pinned for the session | |
 |---|---|
 | Qualified base | `fc0797276f491e9c4a8a7024d95983ebd03048a9` |
 | Camera commit | `1d00e18aa29719a1a1646470422912db7a3833fa` (later commits on the branch change documents only) |
-| Installed image | `69a1eefa10afe78130039228a2111d839737092a10fd5bd0b2798502ea90b264` |
+| Installed desktop | Iris2 `oneli-shell-2ccb7fe8.img`, release `7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty` |
 
 | Branch | Content |
 |---|---|
 | `claude/oneli-camera` | Ultrawide candidate, tools, this handoff, [owner runbook](../../tools/oneli-camera/README.md) |
 | [`claude/oneli-ov50a`](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md) | Main camera study, separate from the candidate |
 
+**Change of 23 December: the way to and from the actual desktop**
+
+| Point | Result |
+|---|---|
+| Camera set | Unchanged, as asked in the [integration record](../INTEGRATION-2026-12-23.md). The tools take the installed image as an argument. Only the runbook named 69a1eefa |
+| Init | `init.c` is the same file (blob c14c1cfd) in the camera base, in the Iris2 build commit bbeecb84 and in main. Both images come from cat5, so the bytes should match. `build-set` proves it before the long build |
+| Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. The full SHA-256 of 2ccb7fe8 is not in the repository, so the runbook takes it from the file and requires the known first eight digits |
+| Modules | Three separate directories: iris1, iris2, camera. `unpush` removes only the camera one |
+| Return | `boot_a`, release, decoder check from main, and the health record made on Iris2 before the trial |
+| New from the Iris log | A pushed module set was once lost because it was not on disk before fastboot. The runbook now runs `sync` and restarts cleanly. `camset phone` compares all modules after the start |
+| Monitoring image (iris3) | If it is installed first, two values in the runbook change. The camera kernel lacks the flip battery bus, so the flip logger ends and the heat log warns that it stopped. That is expected |
+
+**For Astra, two decisions:** release this session again, and decide whether step 5 may run before flip monitoring works. Step 5 is about 70 seconds of processor load in three parts, on a kernel that cannot read the flip battery. My proposal: allow steps 1 to 4 now, and step 5 only from a cool start (main battery at most 35 °C), as the runbook says.
+
 **Conditions and where they are enforced**
 
 | Condition | Enforced by |
 |---|---|
-| Init byte-identical to 69a1eefa | Hard stop in `build-set` before the long build, and in `camset check` and `camset boot` |
+| Init byte-identical to the installed image | Hard stop in `build-set` before the long build, and in `camset check` and `camset boot` |
 | Both commits pinned | `build-set` takes both and refuses any other checkout |
 | Ultrawide only | `build-set` refuses `CAMERA_FRONT=1`, `trial` refuses any other camera kernel |
 | BOB at 3.320 V | `trial` reads it before the start and after each stage |
@@ -124,7 +138,7 @@ Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/s
 | Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51147581423](https://github.com/Drzet/razr2022_nuc/actions/runs/51147581423) at 1d00e18, pass on `fc07972`: 405 modules, stamp 199d2c1ce9e1f35de55525ccd5e682ae, image 1feaa381. A changed module on the stand-in was detected. The init compiled separately equals the one in the image, and the init of b4e0fc0531 is refused |
 | The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
 | Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
-| Tools: 9 base and PID 1 cases, the real handoff with both `init.c` versions, 16 set cases, 28 capture cases, 16 trial cases, preparation and rollback | [51146701086](https://github.com/Drzet/razr2022_nuc/actions/runs/51146701086) at 4f1e950, pass. The tools are the same in 1d00e18 |
+| Tools: 9 base and PID 1 cases, the real handoff with both `init.c` versions, 19 set cases, 28 capture cases, 16 trial cases, preparation and rollback | [51146701086](https://github.com/Drzet/razr2022_nuc/actions/runs/51146701086) at 4f1e950, pass. The tools are the same in 1d00e18 |
 | libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
 The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
@@ -142,7 +156,8 @@ The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `
 ## 6. Risks and limits
 
 - Cold-start testing is closed. The six starts of 69a1eefa had no recorded Wi-Fi state. A restart during this session is a stop, not a cold-start result.
-- The init comparison needs the same compiler and C library on cat5 as when 69a1eefa was built. After a Debian update of either it stops. That should be reported, not worked around.
+- The init comparison needs the same compiler and C library on cat5 as when the installed image was built. After a Debian update of either it stops. That should be reported, not worked around.
+- The camera kernel still has `CONFIG_DMABUF_DEBUG=y`, like the default build. On this phone that made the graphics chip read empty pictures from other drivers' buffers. The session does not use the graphics chip, so it is not affected. A later desktop preview needs it off, as in Iris2, and therefore a new build.
 - No autofocus and no colour tuning. CPU load and picture quality are unknown.
 - After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
 - Emulation cannot show signal quality, real supplies, CSIPHY and CAMSS on Oneli, or a picture.

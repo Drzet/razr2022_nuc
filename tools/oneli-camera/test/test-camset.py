@@ -109,5 +109,20 @@ with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as o:
     run("firmware differs from the installed image", "identical", "check", p, "--baseline", bi, bh)
     _, bi, bh, _ = build(o)
     run("same release as the installed kernel", "differs from the installed", "check", p, "--baseline", bi, bh)
+with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as o:
+    # The desktop of 23 December: another release, more modules, same init and
+    # firmware. "ssh" is a stand-in whose boot_a is a file larger than the image.
+    p, img, h, tar = build(d)
+    iris = "7.3.0-rc6-dpdiag-iris2-gtest-dirty"
+    ko = {f"kernel/x/{n}.ko": b"\x7fELF" + n.encode() + b"\0vermagic=" + iris.encode() + b" SMP\0" for n in ("ufs_qcom", "qcom-iris", "videocc-sm8450")}
+    _, bi, bh, _ = build(o, rel=iris, mods=ko)
+    open(os.path.join(o, "boot_a"), "wb").write(open(bi, "rb").read() + bytes(70000))
+    with open(os.path.join(o, "ssh"), "w") as f:
+        f.write(f"#!/bin/bash\nc=${{@: -1}}; exec bash -c \"${{c//\\/dev\\/disk\\/by-partlabel/{o}}}\"\n")
+    os.chmod(os.path.join(o, "ssh"), 0o755)
+    os.environ["PATH"] = o + ":" + os.environ["PATH"]
+    run("boot command beside the Iris desktop", None, "boot", p, "--baseline", bi, bh)
+    run("Iris image is in boot_a", None, "installed", bi, bh, "root@172.16.42.1")
+    run("another image is in boot_a", "boot_a holds this image", "installed", img, h, "root@172.16.42.1")
 print("ALL SET CASES AS EXPECTED" if not bad else "FAILED")
 sys.exit(bad)
