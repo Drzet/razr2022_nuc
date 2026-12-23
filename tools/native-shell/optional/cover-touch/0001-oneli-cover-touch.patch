@@ -22,79 +22,59 @@ index 037e5d3c4..f881c6a50 100644
    reg:
      maxItems: 1
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
-deleted file mode 100644
-index 99ad08102..000000000
+index 99ad08102..714a14846 100644
 --- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
-+++ /dev/null
-@@ -1,68 +0,0 @@
--// SPDX-License-Identifier: GPL-2.0-only
--&apps_rsc {
--	regulators-1 {
--		vdd-l3-l4-l5-l7-l13-supply = <&oneli_bobc>;
--		oneli_l2c: ldo2 {
--			regulator-name = "oneli-l2c-cover-io";
--			regulator-min-microvolt = <1800000>;
--			regulator-max-microvolt = <1800000>;
--			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
--		};
--		oneli_l3c: ldo3 {
--			regulator-name = "oneli-l3c-cover-vci";
--			regulator-min-microvolt = <3000000>;
--			regulator-max-microvolt = <3000000>;
--			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
--		};
--	};
--};
--&dispcc {
--	clocks = <&rpmhcc RPMH_CXO_CLK>, <&rpmhcc RPMH_CXO_CLK_A>,
--		 <&gcc GCC_DISP_AHB_CLK>, <&sleep_clk>,
--		 <0>, <0>,
--		 <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>, <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
--		 <&usb_1_qmpphy QMP_USB43DP_DP_LINK_CLK>,
--		 <&usb_1_qmpphy QMP_USB43DP_DP_VCO_DIV_CLK>,
--		 <0>, <0>, <0>, <0>, <0>, <0>;
--};
--&mdss_dsi1_phy {
--	compatible = "qcom,sm8475-dsi-phy-4nm";
--	vdds-supply = <&oneli_l5b>;
--	status = "okay";
--};
--&mdss_dsi1 {
--	vdda-supply = <&oneli_l10c>;
--	/* First visible line, lines the panel needs */
--	motorola,panel-lines = <16 600>;
--	status = "okay";
--	panel@0 {
--		compatible = "motorola,oneli-boe-269";
--		reg = <0>;
--		vddio-supply = <&oneli_l2c>;
--		vci-supply = <&oneli_l3c>;
--		vio-enable-gpios = <&tlmm 128 GPIO_ACTIVE_HIGH>;
--		vci-enable-gpios = <&tlmm 127 GPIO_ACTIVE_HIGH>;
--		reset-gpios = <&tlmm 123 GPIO_ACTIVE_LOW>;
--		pinctrl-names = "default";
--		pinctrl-0 = <&cover_te>;
--		rotation = <180>;
--		port {
--			cover_in: endpoint {
--				remote-endpoint = <&mdss_dsi1_out>;
--			};
--		};
--	};
--};
--&mdss_dsi1_out {
--	remote-endpoint = <&cover_in>;
--	data-lanes = <0 1>;
--	qcom,te-source = "mdp_vsync_s";
--};
--&tlmm {
--	cover_te: cover-te-state {
--		pins = "gpio87";
--		function = "mdp_vsync";
--		drive-strength = <2>;
--		bias-pull-down;
--	};
--};
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
+@@ -66,3 +66,49 @@ cover_te: cover-te-state {
+ 		bias-pull-down;
+ 	};
+ };
++
++/*
++ * Cover touch: Parade TMA525B. Bus, address, interrupt, reset and rails from
++ * MotorolaMobilityLLC/kernel-devicetree 90fa7be1, cape-oneli-touchscreen-overlay.dtsi.
++ * L2C and L3C are shared with the panel.
++ */
++&gpi_dma1 {
++	status = "okay";
++};
++&qupv3_id_1 {
++	status = "okay";
++};
++&i2c13 {
++	clock-frequency = <400000>;
++	status = "okay";
++	touchscreen@24 {
++		compatible = "parade,tma525b";
++		reg = <0x24>;
++		interrupts-extended = <&tlmm 85 IRQ_TYPE_EDGE_FALLING>;
++		reset-gpios = <&tlmm 126 GPIO_ACTIVE_LOW>;
++		/*
++		 * Measured 23 Dec: y runs against the panel's own lines, x with
++		 * them. The 180 degrees of the panel are the desktop's part.
++		 */
++		touchscreen-inverted-y;
++		vdd-supply = <&oneli_l3c>;
++		vddio-supply = <&oneli_l2c>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&cover_touch_int>, <&cover_touch_reset>;
++	};
++};
++&tlmm {
++	/* [INFERRED] Motorola sets no pull here. */
++	cover_touch_int: cover-touch-int-state {
++		pins = "gpio85";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-up;
++	};
++	cover_touch_reset: cover-touch-reset-state {
++		pins = "gpio126";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
 diff --git a/drivers/input/touchscreen/cyttsp5.c b/drivers/input/touchscreen/cyttsp5.c
 index e878a02dc..5df97bf33 100644
 --- a/drivers/input/touchscreen/cyttsp5.c
