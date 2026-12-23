@@ -208,10 +208,10 @@ index 3b523cf37..72ddf8da1 100644
  obj-$(CONFIG_DRM_PANEL_OSD_OSD101T2587_53TS) += panel-osd-osd101t2587-53ts.o
 diff --git a/drivers/gpu/drm/panel/panel-oneli-cover.c b/drivers/gpu/drm/panel/panel-oneli-cover.c
 new file mode 100644
-index 000000000..7ce34de81
+index 000000000..2422b6767
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-oneli-cover.c
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,211 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * BOE 2.69" 800x600 OLED, DSI command mode, two lanes, no DSC.
@@ -234,7 +234,7 @@ index 000000000..7ce34de81
 +
 +static bool test;
 +module_param(test, bool, 0444);
-+MODULE_PARM_DESC(test, "Test images only: offer a faster link as a second mode, log the panel status");
++MODULE_PARM_DESC(test, "Test images only: log the panel status");
 +
 +struct boe269 {
 +	struct drm_panel panel;
@@ -329,32 +329,20 @@ index 000000000..7ce34de81
 +
 +/*
 + * In command mode the porches are not sent, they only set the link speed.
-+ * First mode: Motorola's porches, 394 Mbit/s per lane, 14.6 ms per picture.
-+ * Second: 480 Mbit/s, 12.0 ms.
++ * Motorola's horizontal front porch of 44 gives 394 Mbit/s per lane and 14.6 ms
++ * per picture; this driver then misses every second refresh (30 instead of 60
++ * per second, measured). 238 gives 480 Mbit/s, 12.0 ms and 60 per second.
 + */
-+#define BOE269_MODE(hfp) {						\
-+	.clock = (800 + (hfp) + 12 + 32) * (600 + 8 + 4 + 4) * 60 / 1000,	\
-+	.hdisplay = 800, .hsync_start = 800 + (hfp),			\
-+	.hsync_end = 800 + (hfp) + 12, .htotal = 800 + (hfp) + 12 + 32,	\
-+	.vdisplay = 600, .vsync_start = 608, .vsync_end = 612, .vtotal = 616,	\
-+	.width_mm = 55, .height_mm = 41, .type = DRM_MODE_TYPE_DRIVER,	\
-+}
-+
-+static const struct drm_display_mode boe269_modes[] = { BOE269_MODE(44), BOE269_MODE(238) };
++static const struct drm_display_mode boe269_mode = {
++	.clock = (800 + 238 + 12 + 32) * (600 + 8 + 4 + 4) * 60 / 1000,
++	.hdisplay = 800, .hsync_start = 1038, .hsync_end = 1050, .htotal = 1082,
++	.vdisplay = 600, .vsync_start = 608, .vsync_end = 612, .vtotal = 616,
++	.width_mm = 55, .height_mm = 41, .type = DRM_MODE_TYPE_DRIVER,
++};
 +
 +static int boe269_get_modes(struct drm_panel *p, struct drm_connector *conn)
 +{
-+	int count = drm_connector_helper_get_modes_fixed(conn, &boe269_modes[0]);
-+	struct drm_display_mode *mode;
-+
-+	if (!test || !count)
-+		return count;
-+	mode = drm_mode_duplicate(conn->dev, &boe269_modes[1]);
-+	if (!mode)
-+		return count;
-+	drm_mode_set_name(mode);
-+	drm_mode_probed_add(conn, mode);
-+	return count + 1;
++	return drm_connector_helper_get_modes_fixed(conn, &boe269_mode);
 +}
 +
 +static enum drm_panel_orientation boe269_orientation(struct drm_panel *p)

@@ -16,9 +16,16 @@
 | Monitor, 1366x768 through the dock | 59.9 pictures/s, but **slanted and doubled** |
 | Kernel | known `clk-rcg2` warning; GPU firmware missing because this image carries none |
 
-**Cover speed, corrected.** The link was not set too slow: Motorola's signal timings fit 374 to 400 Mbit/s per lane, the driver uses 394. A picture takes 14.6 of 16.7 ms and is reported as finished only then. The test program started drawing after that, so it could miss every second refresh. The second image separates drawing from link and also tries 480 Mbit/s (12.0 ms).
+**Speed, solved in the second run (23 December 17:46, image `1f813a55`, cat5 only, owner saw no flicker).**
 
-**Failed status read.** Motorola's data marks reads right after power-on as unsupported. The driver now reads the status only in test images.
+| Link per lane | Drawn live | Finished pictures |
+|---|---|---|
+| 394 Mbit/s, Motorola's speed | 29.9 per second | 30.0 |
+| 480 Mbit/s | **59.8** | **59.8** |
+
+No pictures missed. Drawing takes 0.7 ms and is not the brake. At Motorola's speed a picture takes 14.6 of 16.7 ms and Linux then misses every second refresh. The driver now uses 480 Mbit/s as its only mode. That build has not run yet; the setting is the one measured here. 480 is above Motorola's own setting, so watch for picture faults in longer use.
+
+**Failed status read.** Motorola's data marks reads right after power-on as unsupported. The driver now reads the status only in test images. In the second run three wake-ups answered 0x9c and one gave no answer in three tries, without visible effect.
 
 **Slanted monitor.** Older, separate fault: the same with all kernels so far. 1360x768 is straight. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
 
