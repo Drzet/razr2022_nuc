@@ -6,11 +6,12 @@
 #   install-monitoring --check   check the running candidate
 #   install-monitoring --back    flash iris2 again and check it
 #   install-monitoring --remove  take the monitor off the phone
-# The trial writes no boot partition: a restart returns to iris2. The iris2 and
+# The trial writes no boot partition: a restart returns to what is flashed, iris2
+# or the first cover build (iris3-cover1, flashed 23 December). The iris2 and
 # iris1 modules on the phone stay. No charger, clock or thermal setting changes.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-2ccb7fe8
-R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover1}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
+R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover2}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
 L=/usr/local/lib/oneli-packs; U=/etc/systemd/system; UNITS="oneli-flip-watch.service oneli-heat-log.service"
 halt() { echo "STOP: $1" >&2; exit 1; }
 # NetworkManager takes the address away again after a while, in the middle of a long check.
@@ -56,7 +57,7 @@ put_monitor() {
     [ "$(S "sha256sum $L/$(basename "$f") | cut -c1-64")" = "$(sha256sum "$f" | cut -c1-64)" ] || halt "$(basename "$f") did not arrive intact"; done
   echo "monitor installed in $L, both services start with the next boot"
 }
-image() { N=$(cat "$W/iris3-cover.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3-cover.sha256) || halt "the build has changed since its check"; }
+image() { N=$(cat "$W/iris3-cover2.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3-cover2.sha256) || halt "the build has changed since its check"; }
 (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the iris2 rollback set is missing or damaged"
 case "${1:-}" in
 --back)
@@ -71,20 +72,21 @@ case "${1:-}" in
   image; check_new; short_decode; flash "$N"; up $R3; part_is "$N" || halt "boot_a is not the candidate"
   check_new; echo "RESULT: candidate installed. Sustained load stays on hold until the logs are reviewed." ;;
 "")
-  image; need; [ "$(S uname -r)" = $R2 ] || halt "the phone does not run iris2"
-  part_is "$OLD" || halt "boot_a is not the iris2 image, so a restart would not return to it"
+  image; need; now=$(S uname -r); base=$OLD; name=iris2
+  if [ "$now" = ${R2/iris2/iris3-cover1} ]; then base=$(cat "$W/iris3-cover.image"); name=iris3-cover1; elif [ "$now" != $R2 ]; then halt "the phone runs $now, start iris2 or iris3-cover1"; fi
+  part_is "$base" || halt "boot_a is not the $name image, so a restart would not return to it"
   [ "$(S "df --output=avail -m / | tail -1")" -gt 500 ] || halt "less than 500 MB free on the phone"
   H=$(sha256sum "$TAR" | cut -c1-64); ID=$(cat "$W/modules-$R3.id"); ok=
   for i in 1 2 3; do link || true; S 'cat > /root/iris3.tar' < "$TAR" && [ "$(S 'sha256sum /root/iris3.tar | cut -c1-64')" = "$H" ] && { ok=1; break; }; echo "copy $i incomplete, again"; done
   [ -n "$ok" ] || halt "modules not copied"
   # Unpack beside, then move: tar must never replace Debian's /lib link.
   S "set -e; X=/root/iris3.x; rm -rf \$X; mkdir \$X; tar -C \$X -xf /root/iris3.tar; D=/lib/modules/$R3; rm -rf \$D; cp -a \$X/lib/modules/$R3 /lib/modules/; echo $ID > \$D/.oneli-build; rm -rf \$X /root/iris3.tar; depmod -a $R3; sync"
-  [ "$(S "cat /lib/modules/$R3/.oneli-build; ls -d /lib/modules/$R2 | wc -l" | tr '\n' ' ')" = "$ID 1 " ] || halt "module set incomplete on the phone"
-  echo "candidate modules on the phone, iris2 set untouched"
+  [ "$(S "cat /lib/modules/$R3/.oneli-build; ls -d /lib/modules/$now | wc -l" | tr '\n' ' ')" = "$ID 1 " ] || halt "module set incomplete on the phone"
+  echo "candidate modules on the phone, $name set untouched"
   put_monitor
-  wait_fastboot; $FB boot "$N" || halt "the image was not started. Restart the phone: it still has iris2"
-  up $R3; part_is "$OLD" || halt "boot_a changed, that must not happen"
+  wait_fastboot; $FB boot "$N" || halt "the image was not started. Restart the phone: it still has $name"
+  up $R3; part_is "$base" || halt "boot_a changed, that must not happen"
   check_new; short_decode
-  echo "RESULT: trial passed. Still iris2 in the phone, a restart returns to it. Next: install-monitoring --keep" ;;
+  echo "RESULT: trial passed. Still $name in the phone, a restart returns to it. Next: install-monitoring --keep" ;;
 *) sed -n '4,12p' "$0"; exit 2 ;;
 esac

@@ -37,7 +37,9 @@ Ruled out on 23 December, 18:27 (build from 86d2e3f): the driver switched the pa
 
 **Picture split and wrapped vertically, 19:00:** at 198 s one picture to the cover never finished (`frame done timeout`, `kickoff timeout`), probably while the cable moved to the dock. Every later picture was shifted, and commands failed with -110 until the cover was switched off and on. Linux resets its display controller after such a timeout but not the DSI link. The driver now restarts the link as well ("link restarted after a lost picture"). Not yet run; what stops the picture in the first place is open.
 
-**Visible size, measured 19:31 with `cover-wake --ruler`:** the panel takes 600 lines, lines 16 to 588 are visible, 573 as in Motorola's specification. 16 are hidden at the hinge side (first lines), 11 at the camera side. All 800 columns are visible. The driver now offers 800x574 and tells the panel to start at line 16; even start and count because controllers of this kind usually ask for it [INFERRED]. Run and flashed by the owner at 19:43 (`2809935`): the panel follows the window, but the picture lands about 10 to 15 lines too far toward the cameras. Line 0 is visible beside a strip of unwritten panel memory at the hinge side, and about 11 lines are missing at the camera side. The panel's line numbers therefore do not start where the full 600-line picture suggested. `window-test` tries other starting lines on the running phone.
+**Visible size, measured 19:31 with `cover-wake --ruler`:** the panel takes 600 lines, lines 16 to 588 are visible, 573 as in Motorola's specification. 16 are hidden at the hinge side (first lines), 11 at the camera side. All 800 columns are visible. A first try told the panel to start at line 16 and sent 574 lines (`2809935`, flashed by the owner as `iris3-cover1`; hash in `~/oneli/shell/iris3-cover.sha256` on cat5). The panel ignores the window: with starting lines 0, 8 and 16 set on the running panel the picture did not move. With fewer than 600 lines it fills from the camera side and leaves a strip of unwritten memory at the hinge side.
+
+So the panel now always gets 600 lines and Linux sees 800x573. `motorola,panel-lines = <16 600>` in the device tree makes the DSI bridge run the hardware with 600 lines, and the display planes are placed 16 lines down; the hidden lines stay black. An external monitor is not affected. Release name `-dpdiag-iris3-cover2`, so that `iris3-cover1` stays complete as the way back. Not yet run.
 
 
 **Slanted monitor.** Older, separate fault: the same with all kernels so far. 1360x768 is straight. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
@@ -130,7 +132,7 @@ KDE, the GPU, touch and Bluetooth are not part of it. The first picture may look
 
 Branch `claude/iris3-cover`: the monitoring candidate (Iris2, thermal sensors,
 flip battery monitor) plus the cover driver at 480 Mbit/s, as one image. Release
-name `-dpdiag-iris3-cover1`, so a plain iris3 can still be built beside it. The
+name `-dpdiag-iris3-cover2`, so a plain iris3 can still be built beside it. The
 cover adds one kernel setting, six device tree nodes, one module and the loading
 order in `dp-up`.
 
