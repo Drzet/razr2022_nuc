@@ -21,15 +21,16 @@ Minutes count work, not suspension. Each stage goes on with the objects of the o
 
 | Reading | Suspend at | Goes on at | Ends the run at |
 |---|---|---|---|
-| Flip battery, main battery | 42 °C | 40 °C | 45 °C |
-| Surface estimate | 43 °C | 40 °C | 45 °C |
-| Chip, two readings 2 s apart | 90 °C | 60 °C | hardware limits at about 95 °C |
+| **Flip battery** | **43 °C** | **41 °C** | 45 °C |
+| Main battery | 42 °C | 40 °C | 45 °C |
+| Surface estimate, chip | recorded only | | |
 | Flip battery charging | | | at once |
 | Any reading missing, faulty or older than 25 s | at once | when back | after 30 min |
 | Memory | under 700 MB, or tasks stalled 20 % of the time | 1200 MB, 5 % | third time in an hour |
 | Main battery level | | | under 30 % |
 
-- It goes on only after **2 minutes** without any complaint. More than 10 suspensions in an hour end the run. 45 °C is the project's stop value, **the others are my choice** and not measured on this phone.
+- It goes on only after **2 minutes** without any complaint. More than 10 suspensions in an hour end the run. 45 °C is the project's stop value, the flip battery's 43 °C is the owner's, the rest is my choice.
+- **Owner's decision, 23 December 23:07, for Astra to know:** the surface estimate no longer stops anything, because it is a formula and not a measurement. This departs from the project's 45 °C surface stop. The chip suspension at 90 °C went with it: the hardware slows the chip at about 95 °C, Linux shuts down at 110 °C. Reason: with 8 jobs the estimate reached 43 °C after about 1 minute of work while the flip battery read 35.9 °C.
 - "Ends" is a clean stop. `start` goes on later. After a restart of the phone Camera's rule is a fresh build.
 - Battery and surface values come from the two installed logs, so the gauge keeps one reader. They are up to 10 s old. The chip is read every 2 s.
 - **If the supervisor dies or hangs, systemd ends the build,** within 2 s and about 30 s.

@@ -101,7 +101,7 @@ class Logs(unittest.TestCase):
 
     def test_old_other_boot_error_empty(self):
         for k in (dict(age=30), dict(heatrow={"boot": "deadbeef"}), dict(flip={"error": "gauge: no reply"}), dict(flip={"flip_c": ""}),
-                  dict(flip={"charger": ""}), dict(heatrow={"surface_c": ""}), dict(heatrow={"cpu7_req": ""}), dict(flip={"uptime_s": 5})):
+                  dict(flip={"charger": ""}), dict(heatrow={"cpu7_req": ""}), dict(flip={"uptime_s": 5})):
             self.setUp()
             self.put(**k)
             r = self.take()
@@ -161,37 +161,32 @@ class Steps(unittest.TestCase):
 
     def test_suspend_cool_resume(self):
         self.go(20)
-        self.go(2, surface_c=43.0)
+        self.go(2, flip_c=43.0)
         self.assertTrue(self.g.frozen)
-        self.go(600, surface_c=41.0)
+        self.go(600, flip_c=42.0)
         self.assertTrue(self.g.frozen)
-        self.go(110, surface_c=39.0)
+        self.go(110, flip_c=40.0)
         self.assertTrue(self.g.frozen)
-        self.go(20, surface_c=39.0)
+        self.go(20, flip_c=40.0)
         self.assertFalse(self.g.frozen)
         self.assertLess(self.s.active, 40)
         self.assertGreater(self.s.waited, 700)
 
     def test_interrupted_cooling_starts_over(self):
-        self.go(2, flip_c=42.0)
+        self.go(2, flip_c=43.0)
         self.go(100), self.go(2, gaps=["gone"]), self.go(100)
         self.assertTrue(self.g.frozen)
 
-    def test_one_chip_spike(self):
-        self.go(2, chip_c=93.0), self.go(2)
+    def test_surface_and_chip_are_only_recorded(self):
+        self.assertIsNone(self.go(600 - 10, surface_c=55.0, chip_c=97.0))
         self.assertFalse(self.g.frozen)
-        self.go(4, chip_c=93.0)
-        self.assertTrue(self.g.frozen)
-
-    def test_spike_does_not_hide_other_reasons(self):
-        self.go(2, chip_c=93.0, flip_c=42.5)
-        self.assertTrue(self.g.frozen)
+        self.assertEqual(self.s.peak["surface_c"], 55.0)
 
     def test_ends(self):
         self.assertIn("charging", self.go(2, flip_ma=10.0))
         self.assertTrue(self.g.frozen)
         self.setUp()
-        self.assertIn("surface", self.go(2, surface_c=45.0))
+        self.assertIn("flip battery 45.0", self.go(2, flip_c=45.0))
         self.setUp()
         self.assertIn("budget", self.go(700))
         self.setUp()
@@ -205,7 +200,7 @@ class Steps(unittest.TestCase):
         self.setUp()
         self.assertIn("30 minutes", self.go(2000, gaps=["gone"]))
         self.setUp()
-        self.assertIn("times in an hour", [self.go(140 * (i % 2) + 2, **({} if i % 2 else {"flip_c": 42})) or "" for i in range(22)][-2])
+        self.assertIn("times in an hour", [self.go(140 * (i % 2) + 2, **({} if i % 2 else {"flip_c": 43})) or "" for i in range(22)][-2])
 
     def test_owner(self):
         self.go(4, "pause")
@@ -217,7 +212,7 @@ class Steps(unittest.TestCase):
         self.assertIn("owner", self.go(2, "stop"))
 
     def test_safe_time_dates_from_the_suspension(self):
-        self.go(2, flip_c=42.0)
+        self.go(2, flip_c=43.0)
         self.s.frozen_wall -= 1000
         self.assertAlmostEqual(self.s.safe(), time.time() - 1000 - ob.MARGIN, delta=5)
 

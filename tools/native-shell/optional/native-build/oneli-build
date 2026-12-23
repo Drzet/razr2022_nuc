@@ -31,8 +31,9 @@ MB = 1 << 20
 WORKLOAD = json.loads((HERE / "workload.json").read_text()) if (HERE / "workload.json").exists() else {}
 
 # reading: (suspend at, may go on at or below, stop for the owner at)
-LIMITS = {"flip_c": (42.0, 40.0, 45.0), "main_c": (42.0, 40.0, 45.0), "surface_c": (43.0, 40.0, 45.0),
-          "chip_c": (90.0, 60.0, None)}
+# Owner's decision, 23 December 23:07: the flip battery leads. The surface estimate and
+# the chip are recorded, not judged. The hardware limits the chip by itself at about 95 C.
+LIMITS = {"flip_c": (43.0, 41.0, 45.0), "main_c": (42.0, 40.0, 45.0)}
 NAMES = {"flip_c": "flip battery", "main_c": "main battery", "surface_c": "surface estimate", "chip_c": "chip"}
 FRESH = 25                 # s, both logs write every 10 s
 COOL_FOR = 120             # s without any complaint before it goes on
@@ -144,7 +145,6 @@ class Readings:
         if f:
             gaps += ["no value: " + k for k in ("flip_c", "main_c", "flip_ma", "main_ma", "charger") if r[k] is None]
         if h:
-            gaps += ["no value: " + k for k in ("surface_c",) if r[k] is None]
             gaps += ["no value: " + c for c in ("cpu0_req", "cpu4_req", "cpu7_req") if number(h, c) is None]
         if r["chip_c"] is None:
             gaps.append("no chip temperature")
@@ -335,7 +335,7 @@ class Supervisor:
         self.run, self.state, self.readings, self.group = run, state, readings, group
         self.active = self.waited = 0.0
         self.paused_at = self.good_since = None
-        self.reason, self.pauses, self.mem_pauses, self.hot, self.mem_since = "", [], [], 0, None
+        self.reason, self.pauses, self.mem_pauses, self.mem_since = "", [], [], None
         self.objects = 0
         self.objects_at, self.row_at, self.cpu = None, None, None
         self.dir = STATE / "records"
@@ -396,14 +396,10 @@ class Supervisor:
             self.waited += dt
         else:
             self.active += dt
-        for k in LIMITS:
+        for k in NAMES:
             if r[k] is not None:
                 self.peak[k] = max(r[k], self.peak.get(k, -99))
         verdict, why = judge(r, frozen)
-        # One chip reading alone can be a spike, a second one 2 s later is not.
-        self.hot = self.hot + 1 if verdict == "pause" and why == "%s %.1f C" % (NAMES["chip_c"], r["chip_c"] or 0) else 0
-        if not frozen and self.hot == 1:
-            verdict = "go"
         if order == "stop":
             return "stopped by the owner"
         if verdict == "stop":
@@ -924,7 +920,7 @@ def cmd_rehearse(a):
     try:
         p = begin()
         expect(p, "job runs", True, 20)
-        for text, change in (("surface estimate 43.5 C", {"surface_c": 43.5}), ("flip battery 42.5 C", {"flip_c": 42.5}),
+        for text, change in (("flip battery 43.5 C", {"flip_c": 43.5}), ("main battery 42.5 C", {"main_c": 42.5}),
                              ("flip temperature empty", {"flip_c": ""}), ("readings stop", {"silent": True})):
             p.set(**change)
             expect(p, text + ": suspended", False, FRESH + 15)
