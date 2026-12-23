@@ -15,7 +15,7 @@ Labels: **[SOURCE]** read in code. **[CHECKED]** compiled or run here on the hos
 
 | Link | State on oneli |
 |---|---|
-| Monitor announces audio in its EDID | **Unknown.** Without it the driver never reports a sound sink. Step 0 |
+| Monitor announces audio in its EDID | **Yes**, read on the phone 23 December 20:56 |
 | `msm` DP audio registers, clocks, `#sound-dai-cells` | Present, `mdss_dp0` enabled [SOURCE] |
 | `hdmi-codec`, the DP end of the sound card | Already built in the default config [CHECKED] |
 | ADSP, GPR, `q6apm`, `q6prm` | Nodes enabled in our DTB. Modules left out since e929714 because of the reset |
@@ -55,7 +55,7 @@ EOF
 ls -d /sys/bus/platform/devices/hdmi-audio-codec*; lsmod | grep hdmi_codec
 ```
 
-First try, 23 December 20:50: 0 bytes received. That is no reading, not "no audio". The older one-line command could not tell the two apart.
+**Result, 23 December 20:56 (owner): `DP-1 connected 256 bytes audio: yes`.** Monitor part of step 0 passed. The earlier 0 bytes at 20:50 was without a monitor.
 
 On the build host, with the journals saved on 22 December:
 
