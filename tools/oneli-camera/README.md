@@ -2,7 +2,7 @@
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**One session for all three cameras on the normal desktop kernel. Waits for Astra's release.** Base `74a0e8e8`, camera `fdccd857`. BOB stays at 3.320 V. No fingerprint, no regulator change. The main camera's stabiliser stays without power.
+**One session for all three cameras on the normal desktop kernel. Waits for Astra's release.** Base `74a0e8e8`, camera `78f16fee`. BOB stays at 3.320 V. No fingerprint, no regulator change. The main camera's stabiliser stays without power.
 
 This kernel is the installed Iris3-cover2 plus the cameras: cover, decoder and both battery logs keep working. It is only started from RAM. Iris3-cover2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone.**
 
@@ -15,7 +15,7 @@ Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Le
 The kernel is compiled on the phone itself, under package T's supervision: [build contract](../../docs/handoffs/oneli-camera-native-build.md). Wait for T's supervisor. When its result is `PASS` and the exported set lies in `~/oneli/camera3-set` on cat5, use one terminal for everything:
 
 ```bash
-CAM=fdccd8574366b22bc02fcfc4cc1701eb97320762
+CAM=78f16fee78e22a82f9c0144489db627c664db2af
 ID=c67bb9ad; REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; IMG=~/oneli/shell/oneli-shell-$ID.img
 (cd ~/oneli/shell && sha256sum -c iris3-cover2.sha256) && SUM=$(sha256sum $IMG | cut -c1-64) && echo "image ok"
 cd ~/oneli/razr2022_nuc && git fetch -q origin main claude/oneli-camera && git worktree add -q --detach ~/oneli/camera-tools-${CAM:0:7} $CAM; cd ~/oneli/camera-tools-${CAM:0:7}

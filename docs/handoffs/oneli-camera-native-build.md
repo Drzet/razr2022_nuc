@@ -4,10 +4,24 @@
 
 | Pinned | |
 |---|---|
-| Camera commit | `fdccd8574366b22bc02fcfc4cc1701eb97320762` on `claude/oneli-camera` |
+| Camera commit | `78f16fee78e22a82f9c0144489db627c664db2af` on `claude/oneli-camera` |
 | Base | `74a0e8e8f0848851303a187f4bee09b98ed826fa` (main with Iris3-cover2) |
 | Kernel | Drzet/linux `6ae444199945`, 18 default + 27 optional patches |
 | Result | release `7.3.0-rc6-dpdiag-iris3-cover2-camera3-g6ae444199945-dirty` |
+
+## Change of 23 December, 23:00: init and C library
+
+Answer to section 5 of [T's report](https://github.com/Drzet/razr2022_nuc/blob/0fd3f7e7/docs/handoffs/oneli-native-build.md). T's cause is right. **The phone now compiles only the kernel and its modules. Every other file of the ramdisk, init included, is copied from the installed image `c67bb9ad`, whose SHA-256 is checked first.**
+
+| Point | |
+|---|---|
+| Init | Is the installed, running binary itself, so it is byte-identical. T's report shows that cat5's compile of `init.c` equals it. Init source and PID 1 correction are still checked |
+| Checks | None relaxed. Init, firmware and the whole ramdisk are still compared after the build |
+| Why not assemble on cat5, as T proposed | It would have failed as well. BusyBox contains its **build time**, so a fresh one never equals the installed one. That was a second fault in my recipe, and it would only have shown after the whole compile |
+| How | The shared `build-lynx.sh` runs unchanged up to its line `== dropbear`. Then `make-image` replaces the modules in the installed ramdisk, writes it with the kernel's own `gen_init_cpio` and `pack-v4.py`, and reads the result back. If the shared script ever changes at that line, the recipe stops |
+| Early test | `check` takes the installed ramdisk apart and rebuilds it. That must work without a difference before any heat is made |
+
+**For T:** set the camera commit to the one above and move the phone's clone to it. `~/camera-build` stays: inputs and downloads need not be repeated. Commands, states and exit codes are unchanged. `wififw` is no longer asked for. **For Astra:** please confirm that init may be taken from the installed image instead of being compiled again.
 
 ## Before the heavy part
 
@@ -45,7 +59,7 @@ tools/oneli-camera/native-build build $W --resume         # after a stop
 | Read the state | `$W/state`: `running`, `stopped`, `failed` or `done`, and the time. Log: `$W/build/*/build.log` |
 | Tell success | Status 0 and `RESULT: PASS`. Status 20 is a stop. Anything else is a failed build, not a thermal result |
 
-- **Load profile:** short setup, then a long phase with all `JOBS` busy, then linking on one core with high memory use. How long it takes on this phone is not known.
+- **Load profile:** short setup, then a long phase with all `JOBS` busy, then linking on one core with high memory use. The ramdisk takes seconds. How long it takes on this phone is not known.
 - **After a resume** the files touched by the 45 patches are compiled again. That is expected.
 - **Not tested on the phone:** freeze and thaw, and the real compile. Stop, resume and refusal after a restart were tested with a stand-in compiler.
 
@@ -54,7 +68,7 @@ tools/oneli-camera/native-build build $W --resume         # after a stop
 `build` ends with these checks and fails if one does not hold:
 
 1. Image, kernel, module archive and stamp belong together. All camera modules present, none in the ramdisk.
-2. Init and firmware byte-identical to the installed `c67bb9ad`. The init part is checked **before** the long compile. If the phone's compiler differs from cat5's, it stops there. Report that, do not work around it.
+2. Init and firmware byte-identical to the installed `c67bb9ad`.
 3. `compare-desktop`: settings, device tree, ramdisk and module list differ from the installed image **only** by the cameras. Cover, decoder, flip battery bus and board sensors must be unchanged.
 4. Iris module archive check from main.
 

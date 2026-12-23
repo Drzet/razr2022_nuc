@@ -4,7 +4,7 @@
 
 | Pinned | |
 |---|---|
-| Camera commit | `fdccd8574366b22bc02fcfc4cc1701eb97320762` (later commits on the branch change documents only) |
+| Camera commit | `78f16fee78e22a82f9c0144489db627c664db2af` (later commits on the branch change documents only) |
 | Base | main `74a0e8e8f0848851303a187f4bee09b98ed826fa` |
 | Installed desktop, recovery | Iris3-cover2 `oneli-shell-c67bb9ad.img`, release `7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty` |
 | New release | `7.3.0-rc6-dpdiag-iris3-cover2-camera3-…`, modules in a directory of its own |
@@ -37,7 +37,7 @@
 
 | Condition | Enforced by |
 |---|---|
-| Init byte-identical to the installed image | Hard stop in `build-set` before the long build, and in `camset check` and `camset boot` |
+| Init byte-identical to the installed image | `make-image` copies it from there. Hard stop in `camset check` and `camset boot` |
 | Both commits pinned | `build-set` takes both and refuses any other checkout |
 | BOB at 3.320 V | `trial` reads it before the start and after each stage |
 | No other experiment | `trial` stops if the fingerprint driver is loaded. On camera2 also for the decoder |
@@ -47,7 +47,7 @@
 
 | Point | Result |
 |---|---|
-| Init | `init.c` is the same file (blob c14c1cfd) as in the installed image. That one was compiled on cat5, the new one is compiled on the phone, so the bytes match only with the same compiler and C library. Checked before the long build |
+| Init | Copied from the installed image, not compiled again. See the [change of 23 December](oneli-camera-native-build.md#change-of-23-december-2300-init-and-c-library) |
 | Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. Check the full image SHA-256 against `~/oneli/shell/iris3-cover2.sha256` on cat5 |
 | Modules | The installed cover release, the rollback sets and camera3 have separate directories. `unpush` removes only the camera one |
 | Return | `boot_a`, release, decoder check from main, and the health record made on Iris3-cover2 before the trial |
@@ -161,8 +161,10 @@ Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/s
 | Compile | Board file and all objects in media, regulator, Qualcomm clocks, I2C, panels, ADC and dma-buf. **No link, no modules, no image.** The same drivers linked in full on the older base (420 modules) |
 | Shared rails | `rails.py` passes against the cover desktop, which already uses L5B and L10C for the panel |
 | Emulation with KASAN and lock checks | 9 scenarios pass with the combined device tree. The driver files are byte-identical to the emulated ones |
-| Tools | Set, capture, trial, PID 1 and native build tests pass, among them stop, resume, restart in between, changed input, wrong init, warm battery, stopped log |
-| Downloads | Kernel and Dropbear fetched for real. BusyBox comes from cat5 in the bundle |
+| Tools | Set, capture, trial, PID 1 and native build tests pass, among them stop, resume, restart in between, changed input, changed installed image, warm battery, stopped log |
+| Image | `make-image` on a ramdisk with folders, links and device nodes: order, modes and all files except modules as installed. **The real `c67bb9ad` is not available here**, `check` on the phone tests it first |
+| Real recipe | The first part of the shared script ran here on the real kernel source up to the start of the compile: 45 patches, settings, checks |
+| Downloads | Kernel source fetched for real. Nothing else is needed any more |
 | Schemas | Unchanged: bindings pass. The CAMSS schema demands `clock-lanes`, which a C-PHY link does not have |
 | **Not repeated** | The preparation and rollback run on Debian 13 ARM64, [passed](https://github.com/Drzet/razr2022_nuc/actions/runs/51359099330) for 1d00e18. Since then: two more drivers held back, one lookup rewritten |
 
@@ -186,7 +188,6 @@ My remaining four camera workflows start by hand only, so pushes to this branch 
 ## 6. Risks and limits
 
 - Cold-start testing is closed. The six starts of 69a1eefa had no recorded Wi-Fi state. A restart during this session is a stop, not a cold-start result.
-- The init comparison needs the same compiler and C library on the phone as on cat5 when the installed image was built. If either differs it stops. That should be reported, not worked around.
 - No autofocus and no colour tuning. CPU load and picture quality are unknown.
 - After a login, WirePlumber can start before the camera devices are accessible (seen on diting). The runbook restarts it. A permanent solution comes after the trial.
 - The inner camera's video may be too slow in software, because it always reads 8 megapixels. That is noted, not a failure of the session.
