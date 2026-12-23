@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Slanted picture at 1366x768: show the monitor's timing, or try an even one.
+
+  monitor-1366          show the timings, change nothing
+  monitor-1366 try      give the driver the same timing with even numbers
+  monitor-1366 off      undo (a restart undoes it too)
+
+After try or off: unplug the monitor's HDMI cable for 5 seconds, plug it in again.
+Nothing is written to the monitor or to disk."""
+import glob
+import os
+import sys
+
+
+def timings(e):
+    """Offsets of all detailed timings, in the base block and CTA extensions."""
+    spots = [54, 72, 90, 108]
+    for b in range(128, len(e) - 127, 128):
+        if e[b] == 2 and e[b + 2] >= 4:
+            spots += range(b + e[b + 2], b + 127 - 17, 18)
+    return [o for o in spots if e[o] or e[o + 1]]
+
+
+def read(e, o):
+    d = e[o:o + 18]
+    w, blank = d[2] | (d[4] & 0xf0) << 4, d[3] | (d[4] & 15) << 8
+    h, vblank = d[5] | (d[7] & 0xf0) << 4, d[6] | (d[7] & 15) << 8
+    front, sync = d[8] | (d[11] & 0xc0) << 2, d[9] | (d[11] & 0x30) << 4
+    return dict(clock=(d[0] | d[1] << 8) * 10, w=w, h=h, front=front, sync=sync, back=blank - front - sync,
+                total=w + blank, lines=h + vblank)
+
+
+def sent(t):
+    """Line length the display driver sends: it halves each part and drops the rest."""
+    return 2 * (t["w"] // 2 + t["sync"] // 2 + (t["front"] + t["back"]) // 2)
+
+
+def even(e):
+    """Same line length, sync one pixel shorter. Returns the changed offsets."""
+    done = []
+    for o in timings(e):
+        t = read(e, o)
+        if sent(t) != t["total"] and t["total"] % 2 == 0 and t["sync"] % 2 and t["sync"] > 1:
+            e[o + 9] = (t["sync"] - 1) & 255
+            e[o + 11] = e[o + 11] & ~0x30 | ((t["sync"] - 1) >> 8) << 4
+            b = o // 128 * 128
+            e[b + 127] = -sum(e[b:b + 127]) & 255
+            done.append(o)
+    return done
+
+
+def show(e):
+    for o in timings(e):
+        t = read(e, o)
+        n = sent(t)
+        print(f"  {t['w']}x{t['h']} {t['clock'] / 1000:.2f} MHz, front {t['front']} sync {t['sync']} back {t['back']},"
+              f" line {t['total']}, driver sends {n}: {'ok' if n == t['total'] else 'TOO SHORT'}")
+
+
+def main(argv):
+    mode = argv[1] if len(argv) == 2 else "show" if len(argv) == 1 else ""
+    if mode not in ("show", "try", "off"):
+        raise SystemExit(__doc__)
+    if mode == "off":
+        for f in glob.glob("/sys/kernel/debug/dri/*/DP-*/edid_override"):
+            with open(f, "wb", buffering=0) as out:
+                out.write(b"reset")
+        print("RESULT: undone. Replug the monitor.")
+        return
+    found = [c for c in glob.glob("/sys/class/drm/card*-DP-*") if open(c + "/status").read().strip() == "connected"]
+    if not found:
+        raise SystemExit("STOP: no monitor connected")
+    e = bytearray(open(found[0] + "/edid", "rb").read())
+    if len(e) < 128 or len(e) % 128 or e[:8] != b"\0\xff\xff\xff\xff\xff\xff\0":
+        raise SystemExit("STOP: the monitor's description is not readable")
+    print("monitor:")
+    show(e)
+    if mode == "show":
+        return
+    if not even(e):
+        raise SystemExit("RESULT: nothing to change, no affected timing here")
+    files = glob.glob(f"/sys/kernel/debug/dri/*/{os.path.basename(found[0]).split('-', 1)[1]}/edid_override")
+    if not files:
+        raise SystemExit("STOP: no edid_override, run with sudo")
+    with open(files[0], "wb", buffering=0) as out:
+        out.write(bytes(e))
+    print("given to the driver:")
+    show(e)
+    print("RESULT: ready. Replug the monitor's HDMI cable, then choose 1366x768.")
+
+
+if __name__ == "__main__":
+    main(sys.argv)
