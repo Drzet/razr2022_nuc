@@ -8,7 +8,7 @@
  * side is up, so an external monitor is never touched. Plain kernel calls.
  *
  *   cover-wake             the above, from dp-up
- *   cover-wake --ruler     which lines are visible: a ruler for 2 minutes, pixel
+ *   cover-wake --ruler     which lines are visible: a ruler for 10 minutes, pixel
  *                          for pixel and not rotated. Stop the desktop first.
  */
 #include <errno.h>
@@ -135,7 +135,10 @@ int main(int argc, char **argv)
 		struct drm_mode_crtc off = { .crtc_id = crtc };
 		if (io(DRM_IOCTL_MODE_SETCRTC, &on)) return stop("on");
 		clocks(t);
-		if (answers()) { printf("cover-wake: panel answers at start %d\n", t); fflush(stdout); if (show) sleep(120); return 0; }
+		if (answers()) { printf("cover-wake: panel answers at start %d\n", t); fflush(stdout); 
+			/* Send the picture again and again: window-test changes the panel meanwhile. */
+			for (int i = 0; show && i < 1200; i++) { usleep(500000); io(DRM_IOCTL_MODE_SETCRTC, &on); }
+			return 0; }
 		usleep(200000);
 		if (io(DRM_IOCTL_MODE_SETCRTC, &off)) return stop("off");
 		usleep(300000);

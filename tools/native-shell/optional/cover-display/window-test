@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB with the cover image running. Finds the panel's first
+# visible line with the ruler: no restart, no flash. The next off/on of the
+# cover or a restart brings the driver's own setting back.
+#   window-test [START ...]    starting lines to try, default 0 4 8 12
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); K=~/oneli/linux-ncm; T=$(mktemp -d); LINES=574
+trap 'S "pkill -x cw; rmmod cover_window; systemctl start sddm" >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
+sudo nmcli device set usb0 managed no 2>/dev/null || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up
+S() { ssh -n -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+rel=$(S uname -r); [ "$rel" = "$(cat $K/out/include/config/kernel.release)" ] || { echo "STOP: the phone runs $rel, not the kernel built last"; exit 1; }
+cp "$D"/window/* "$T/"; make -s -C $K O=out M="$T" modules >"$T/log" 2>&1 || { tail -5 "$T/log"; echo "STOP: test module"; exit 1; }
+gcc -static -O2 -o "$T/cw" "$D/cover-wake.c"
+scp -q -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$T/cw" "$T/cover_window.ko" root@172.16.42.1:/run/
+S 'systemctl stop sddm; sleep 1; setsid /run/cw --ruler > /run/cw.log 2>&1 < /dev/null & sleep 2; cat /run/cw.log'
+echo; echo "The cover shows the ruler. For each try, type the smallest line you can see at"
+echo "the edge near the 1 and at the edge near the 2. A coloured strip there: type s."; echo
+for a in "${@:-0 4 8 12}"; do for f in $a; do
+  S "rmmod cover_window 2>/dev/null; insmod /run/cover_window.ko first=$f last=$((f + LINES - 1))" || { echo "STOP: the panel did not take it"; exit 1; }
+  sleep 1; read -rp "start $f: edge near the 1: " one; read -rp "start $f: edge near the 2: " two; echo "start $f: $one / $two" >> "$T/res"
+done; done
+echo "--- result, please paste"; cat "$T/res"
