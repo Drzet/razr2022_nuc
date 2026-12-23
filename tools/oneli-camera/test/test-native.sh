@@ -5,11 +5,12 @@
 #   test-native.sh PARTS_DIR   desktop.config desktop.dtb camera.config camera.dtb
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd); top=$(cd "$here/../.." && pwd); parts=$(realpath "$1")
+[ "$(id -u)" = 0 ] || [ -n "${IN_CLONE:-}" ] || { echo "run as root: it tests in a clone as an ordinary user"; exit 2; }
 [ "$(id -u)" != 0 ] || { u=${TEST_USER:-nobody}; t=$(mktemp -d); chmod 755 "$t"; git -c safe.directory='*' clone -q "$top" "$t/repo"; cp -r "$parts" "$t/parts"
   chown -R "$u" "$t"; [ -z "$(git -C "$top" status --porcelain -- tools)" ] || echo "note: only committed files are tested"
-  runuser -u "$u" -- env HOME="$t" TMPDIR="$t" bash "$t/repo/tools/oneli-camera/test/test-native.sh" "$t/parts"; rc=$?; rm -rf "$t"; exit $rc; }
+  runuser -u "$u" -- env IN_CLONE=1 HOME="$t" TMPDIR="$t" bash "$t/repo/tools/oneli-camera/test/test-native.sh" "$t/parts"; rc=$?; rm -rf "$t"; exit $rc; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; bad=0; N=$here/native-build; B=$here/build-set
-git -C "$top" config user.email t@t; git -C "$top" config user.name t
+git -C "$top" config user.email t@t; git -C "$top" config user.name t; git -C "$top" config commit.gpgsign false   # a throwaway clone
 # base: main with a stand-in for the long build
 MAIN=74a0e8e8f0848851303a187f4bee09b98ed826fa
 git -C "$top" worktree add -q --detach "$t/base" $MAIN
@@ -46,7 +47,7 @@ gone() { [ -z "$(pgrep -f compiler-stand-in)" ] && echo "ok    $1" || { echo "WR
 fresh() { rm -rf "$w"/build/*-*/ "$w/state"; git -C "$top" worktree prune; }
 
 try 0 READY "ready" "$NB" check "$w"
-echo flex > "$t/absent"; try 1 "not ready" "package missing" "$NB" check "$w"; "$NB" check "$w" 2>&1 | grep -q "apt-get install.* flex" || { echo "WRONG: package not named"; bad=1; }; rm "$t/absent"
+echo flex > "$t/absent"; try 1 "not ready" "package missing" "$NB" check "$w"; try 1 "apt-get install.* flex" "package named" "$NB" check "$w"; rm "$t/absent"
 echo 7.3.0-other > "$t/release"; try 1 "not ready" "another kernel is running" "$NB" build "$w"; echo 7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty > "$t/release"
 echo y >> "$i/dp-art2/kernel.config"; try 1 "inputs changed" "input changed" "$NB" build "$w"; seal
 try 1 "nothing to resume" "resume without a build" "$NB" build "$w" --resume; is state "$(cut -d' ' -f1 "$w/state")" failed; fresh
