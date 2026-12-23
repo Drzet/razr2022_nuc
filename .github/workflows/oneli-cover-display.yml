@@ -27,11 +27,10 @@ jobs:
       - name: Test program on a virtual display
         run: |
           set -euo pipefail
-          sudo apt-get update -q; sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" >/dev/null
           curl -sfLo font.c https://raw.githubusercontent.com/Drzet/linux/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/lib/fonts/font_8x16.c
           python3 -I $D/ramboot/make-font font.c > font.h
           gcc -static -O2 -Wall -Wextra -Wno-format-truncation -I. -o covertest $D/ramboot/covertest.c
-          sudo modprobe vkms; sleep 1; ls -l /dev/dri
+          sudo modprobe vkms || { find /lib/modules/$(uname -r) -name "*vkms*"; ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm | head -40; exit 1; }; sleep 1; ls -l /dev/dri
           sudo timeout 120 ./covertest --virtual --short | tee cover.log || true
           grep -qx 'R sequence done' cover.log
   build:
@@ -85,7 +84,7 @@ jobs:
       - name: Unpack the image as the phone would
         run: |
           set -euo pipefail
-          sudo apt-get update -q; sudo apt-get install -y -q lz4 cpio kmod "linux-modules-extra-$(uname -r)" >/dev/null
+          sudo apt-get update -q; sudo apt-get install -y -q lz4 cpio kmod >/dev/null
           (cd img && sha256sum -c SHA256SUMS)
           python3 - img/oneli-covertest-*.img > rd.lz4 <<'P'
           import struct, sys
@@ -115,7 +114,7 @@ jobs:
       - name: Real test program on a virtual display
         run: |
           set -euo pipefail
-          sudo modprobe vkms; sleep 1; ls -l /dev/dri
+          sudo modprobe vkms || { find /lib/modules/$(uname -r) -name "*vkms*"; ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm | head -40; exit 1; }; sleep 1; ls -l /dev/dri
           sudo timeout 120 rd/bin/covertest --virtual --short | tee cover.log || true
           for x in 'display_driver ok' 'cover_found yes' 'cover_on ok' 'cover_off ok' 'cover_on_again ok' 'sequence done'; do grep -qx "R $x" cover.log || { echo "missing: $x"; exit 1; }; done
           awk '$2 == "cover_fps" && $3 > 50 && $3 < 70 {f=1} END {exit !f}' cover.log
