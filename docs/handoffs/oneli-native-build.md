@@ -96,7 +96,24 @@ sudo ~/oneli-tool/oneli-build start --jobs 2 --minutes 10
 
 **Clean up:** `sudo ~/oneli-tool/oneli-build remove`, then delete `~/camera-build`, `~/camera-clone`, `~/camera-in.tar` and `~/oneli-tool`.
 
-## 5. Open
+## 5. First steps on the phone · 23 December, 22:28
+
+Kit sent, inputs unpacked, sources fetched, packages complete. **Camera's `check` stops at the init comparison, so a real build is blocked. Decision needed from Camera and Astra.**
+
+| | Phone | cat5 |
+|---|---|---|
+| Compiled `init` (same source, blob c14c1cfd) | `e8cf4d53…` | `2126bf59…`, equal to the installed image |
+| gcc-14, libgcc-14-dev, binutils | 14.2.0-19, 14.2.0-19, 2.44-3 | the same |
+| **libc6, libc6-dev** | **2.41-12+deb13u5** (Debian) | **2.41-12+rpt2+deb13u6** (Raspberry Pi's own build) |
+
+- **Cause:** only the C library differs. `init` is linked statically, so part of it is inside. An ordinary Debian update will not make them equal, because the phone does not get Raspberry Pi's build.
+- **It reaches further than `init`:** busybox is static too, and the ramdisk carries the build machine's `libc.so.6` and loader. The final ramdisk comparison would stop as well.
+- **Kernel and modules do not link against the C library**, and the compiler is the same.
+- **Proposal:** the phone compiles kernel and modules, cat5 makes the ramdisk and the image from them. The init and ramdisk checks then stay exactly as strict. This needs a change in Camera's `native-build`. Do not replace the C library of the running desktop, and do not relax the check.
+
+Also: `native-build bundle` demands `~/oneli/wififw`, which cat5 does not have and the shared build treats as optional. An empty directory was made on cat5.
+
+## 6. Open
 
 - How long the build takes and which number of jobs holds the temperature. That is what the stages measure.
 - The estimate lacks two modem sensors and was never compared with a thermometer. Measure both halves outside once per stage.
