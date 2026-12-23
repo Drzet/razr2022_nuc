@@ -7,7 +7,7 @@
 #   install-monitoring --back    flash iris2 again and check it
 #   install-monitoring --remove  take the monitor off the phone
 # The trial writes no boot partition: a restart returns to what is flashed, iris2
-# or the first cover build (iris3-cover1, flashed 23 December). The iris2 and
+# or iris3-cover1 if that was flashed. The iris2 and
 # iris1 modules on the phone stay. No charger, clock or thermal setting changes.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-2ccb7fe8
