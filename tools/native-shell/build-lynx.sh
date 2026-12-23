@@ -67,7 +67,10 @@ printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\nCON
 for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
 for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
-  grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
+  case "$x" in
+    *=n) ! grep -q "^${x%=n}=" $K/out/.config ;;   # kconfig writes "is not set", never =n
+    *) grep -qx "$x" $K/out/.config ;;
+  esac || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
 grep -q '^CONFIG_BOOT_CONFIG=y' $K/out/.config && { echo "CONFIG CHECK FAILED: BOOT_CONFIG must stay off (FDT adapter)"; exit 1; }
 diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) > $W/config-delta.txt || true
 echo "config ($BASE): $(grep -c '^CONFIG_.*=[ym]$' $K/out/.config) enabled options, $(grep -c '^>' $W/config-delta.txt) lines added / $(grep -c '^<' $W/config-delta.txt) removed vs producer (full diff: $W/config-delta.txt)"
@@ -84,7 +87,7 @@ rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRI
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 # Build id: over every module file, so a rebuilt module changes it even when
 # the module list (modules.dep) stays the same. push-modules writes this value.
-(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
+(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | LC_ALL=C sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
 cp oneli-modules.md5 modules-$REL.id; echo "modules build id $(cat oneli-modules.md5)"
 
 echo "== boot module set (UFS, DSPs, battery) with dependencies"

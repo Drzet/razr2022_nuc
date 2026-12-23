@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Docked phone, desktop user. Acceptance test for the iris2 kernel (Astra,
+22 Dec 20:03): Firefox with decoder-owned buffers and the packaged Moonlight
+over V4L2, both without the surface-owned workaround, and no new graphics
+faults while they run. Then a short check that the VA-API fallback still works.
+Usage: accept-iris2 [PIN ADDRESS]   default address 172.16.43.2"""
+import gzip, json, os, pathlib, re, shutil, subprocess, sys
+K = pathlib.Path(__file__).resolve().parent; W = pathlib.Path.home() / "video-test"
+pin, addr = (sys.argv[1:3] if len(sys.argv) > 2 else ("0000", "172.16.43.2"))
+def halt(m): sys.exit("STOP: " + m)
+if not os.environ.get("WAYLAND_DISPLAY"): halt("run this in a terminal on the phone's desktop")
+rel = os.uname().release
+if "-dpdiag-iris2-" not in rel: halt(f"this is kernel {rel}, not iris2")
+if "CONFIG_DMABUF_DEBUG=y" in gzip.open("/proc/config.gz", "rt").read(): halt("DMABUF_DEBUG is still on")
+if subprocess.run(["sudo", "-v"]).returncode: halt("the kernel log needs your password")
+for f in ("browser.py", "decode.py"): shutil.copy(K / f, W / f)
+shutil.copy(K / "run-browser", W / "run")
+def klog(*a): return subprocess.run(["sudo", "journalctl", "-k", "-b", "-o", "cat", "--no-pager", *a], capture_output=True, text=True).stdout
+cursor = re.search(r"-- cursor: (.+)", klog("-n", "1", "--show-cursor"))
+if not cursor: halt("could not mark the kernel log")
+cursor = cursor[1].strip()
+# Proof that the reader works: a line written now must be found at the end.
+MARK = f"oneli-accept-{os.getpid()}"
+subprocess.run(["sudo", "tee", "/dev/kmsg"], input=MARK + "\n", text=True, stdout=subprocess.DEVNULL)
+KINDS = {"GPU translation faults": r"gpu fault|fault_handler: \d+ callbacks", "unmap warnings": r"WARNING:.*(arm_lpae|io-pgtable)|__arm_lpae_unmap\+",
+         "GMU timeouts": r"gmu.*\*ERROR\*|Timeout waiting for GMU|a6xx_hfi.*timed out", "GPU recoveries": r"hangcheck|recover_worker", "lost log messages": r"messages lost|buffer overrun"}
+def news():
+    t = klog("--after-cursor", cursor).splitlines(); return {k: sum(bool(re.search(r, l, re.I)) for l in t) for k, r in KINDS.items()}, len(t)
+def step(cmd, env=None):
+    p = subprocess.Popen(cmd, cwd=W, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"); out = []
+    for l in p.stdout: print("  " + l, end="", flush=True); out.append(l)
+    p.wait(); return "".join(out)
+base, res = os.environ | {}, {}
+for k in ("V4L2VA_OWN_BUFFERS", "V4L2VA_DUMP", "LIBVA_DRIVER_NAME"): os.environ.pop(k, None)
+
+print(f"kernel {rel}\n== 1 of 3: Firefox, decoder-owned buffers")
+step(["./run", "firefox"], {"V4L2VA_OWN_BUFFERS": "0"})
+d = max(W.glob("firefox-*"), key=lambda p: p.stat().st_mtime); j = lambda f: json.loads((d / f).read_text()) if (d / f).exists() else {}
+c, h = j("comparison.json"), j("hardware/result.json"); log = (d / "hardware/browser.log").read_text(errors="replace") if (d / "hardware/browser.log").exists() else ""
+m = re.search(r"Allocated \d+ CAPTURE buffers.*", log); own = m[0].strip() if m else "not logged"; e = c.get("mean_absolute_rgb_error")
+res["Firefox shows the chip's pictures"] = c.get("matched_timestamps") == 6 and e is not None and e < 4.5 and h.get("bridge_pictures", 0) >= 0.9 * (h.get("total") or 1e9) and "surface-owned" not in own
+print(f"  buffers: {own}\n  new kernel messages: {news()[0]}")
+
+print("== 2 of 3: packaged Moonlight, V4L2, chip then CPU")
+packaged = next((l for l in subprocess.run(["dpkg", "-L", "moonlight-qt"], capture_output=True, text=True).stdout.splitlines() if re.match(r"/usr/bin/moonlight", l)), None)
+if not packaged: halt("the packaged Moonlight is not installed")
+t = step(["bash", str(K / "moonlight-stream"), pin, addr], {"MOONLIGHT": packaged})
+hw = t[t.find("\nhardware: "):t.find("\nsoftware: ")]; g = lambda r, s: float(x[1]) if (x := re.search(r, s)) else None
+arrive, shown, sig, diff = g(r"\bin ([\d.]+)", hw), g(r"shown ([\d.]+)", hw), g(r"chip signals (\d+)", hw), g(r"screenshots: difference ([\d.]+)", t)
+res["Moonlight decodes on the chip over V4L2"] = "v4l2m2m" in hw and "VAAPI" not in hw and (sig or 0) >= 300
+res["Moonlight shows what arrives"] = bool(arrive and shown and arrive > 10 and shown >= 0.95 * arrive)
+res["Moonlight picture resembles the CPU's"] = diff is not None and diff < 12
+print(f"  new kernel messages: {news()[0]}")
+
+print("== 3 of 3: VA-API fallback (oneli6), game stream clip")
+if (W / "game.mp4").exists():
+    o = W / f"accept-{os.getpid()}"; subprocess.run([sys.executable, "decode.py", "game.mp4", str(o)], cwd=W, capture_output=True)
+    r = json.loads((o / "report.json").read_text()) if (o / "report.json").exists() else {}; res["VA-API fallback still bit exact"] = r.get("hardware_results") == "pass"
+else: res["VA-API fallback still bit exact"] = False; print("  game.mp4 is missing, run phone-update first")
+
+n, total = news()
+res["kernel log reader works"] = MARK in klog("--after-cursor", cursor)
+print("\n== acceptance")
+for k, v in n.items(): res[f"no {k}"] = v == 0
+for k, v in res.items(): print(f"  {'ok  ' if v else 'FAIL'} {k}" + (f": {n[k[3:]]}" if k.startswith("no ") and not v else ""))
+print(f"  ({total} new kernel lines in all)")
+print("RESULT:", "PASS, if both pictures looked clean to you" if all(res.values()) else "CHECK, see FAIL above")

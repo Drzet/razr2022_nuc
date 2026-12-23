@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Short count of kernel warnings and graphics memory faults since boot."""
+import re, subprocess
+t = subprocess.run(["sudo", "journalctl", "-k", "-b", "-o", "short-monotonic", "--no-hostname"], capture_output=True, text=True).stdout.splitlines()
+n = {}
+for l in t:
+    m = re.match(r"\[\s*([\d.]+)\] (?:kernel: )?(.*)", l)
+    if not m: continue
+    s, b = m[1], m[2]
+    if w := re.search(r"WARNING: (\S+) at (\S+?)\+.*?: (.+)/\d+", b): k = f"warning {w[1]} {w[2]} ({w[3]})"
+    elif w := re.search(r"gpu fault: .*dir=(\w+) type=(\w+) source=(\w+)", b): k = f"gpu fault {w[1]} {w[2]} {w[3]}"
+    elif re.search(r"\*ERROR\*|hangcheck", b): k = re.sub(r"0x[0-9a-f]+|[0-9a-f]{6,}|\d+", "#", b)[:110]
+    else: continue
+    c = n.setdefault(k, [0, s, s]); c[0] += 1; c[2] = s
+for k, (c, a, z) in sorted(n.items(), key=lambda x: float(x[1][1])): print(f"{c}x, {a} to {z} s: {k}")
+print("no warnings or graphics faults" if not n else f"{len(n)} kinds")

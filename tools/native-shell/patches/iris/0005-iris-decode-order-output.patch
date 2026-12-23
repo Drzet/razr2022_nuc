@@ -1,0 +1,256 @@
+Subject: [PATCH] media: iris: support decode order output (display delay controls)
+
+Adapt royka1 patch 0083 (diting-ubuntu e6dca265ed0d, original commit
+fc89eb0658b268877a5ea188f2703108f7dfdb5b, GPL-2.0-only) to Drzet/linux
+6ae444199945 plus iris 0001-0004. Only the enum context differs.
+
+The VA-API bridge asks for decode order output with these controls. Without
+them the firmware reorders, and a frame-by-frame VA-API client loses the
+pictures still held back at the end of the stream (22 Dec 2026 on oneli:
+292 of 300 frames). Nothing changes unless a client sets the controls.
+
+diff --git a/drivers/media/platform/qcom/iris/iris_ctrls.c b/drivers/media/platform/qcom/iris/iris_ctrls.c
+index bf17d310e..5ec49e199 100644
+--- a/drivers/media/platform/qcom/iris/iris_ctrls.c
++++ b/drivers/media/platform/qcom/iris/iris_ctrls.c
+@@ -13,24 +13,28 @@
+ 
+ #define CABAC_MAX_BITRATE 160000000
+ #define CAVLC_MAX_BITRATE 220000000
+ 
+ static inline bool iris_valid_cap_id(enum platform_inst_fw_cap_type cap_id)
+ {
+ 	return cap_id >= 1 && cap_id < INST_FW_CAP_MAX;
+ }
+ 
+ static enum platform_inst_fw_cap_type iris_get_cap_id(u32 id)
+ {
+ 	switch (id) {
++	case V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY_ENABLE:
++		return DISPLAY_DELAY_ENABLE;
++	case V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY:
++		return DISPLAY_DELAY;
+ 	case V4L2_CID_MPEG_VIDEO_H264_PROFILE:
+ 		return PROFILE_H264;
+ 	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE:
+ 		return PROFILE_HEVC;
+ 	case V4L2_CID_MPEG_VIDEO_VP9_PROFILE:
+ 		return PROFILE_VP9;
+ 	case V4L2_CID_MPEG_VIDEO_H264_LEVEL:
+ 		return LEVEL_H264;
+ 	case V4L2_CID_MPEG_VIDEO_HEVC_LEVEL:
+ 		return LEVEL_HEVC;
+ 	case V4L2_CID_MPEG_VIDEO_VP9_LEVEL:
+ 		return LEVEL_VP9;
+@@ -158,24 +162,28 @@ static enum platform_inst_fw_cap_type iris_get_cap_id(u32 id)
+ 		return REQUEST_SYNC_FRAME;
+ 	default:
+ 		return INST_FW_CAP_MAX;
+ 	}
+ }
+ 
+ static u32 iris_get_v4l2_id(enum platform_inst_fw_cap_type cap_id)
+ {
+ 	if (!iris_valid_cap_id(cap_id))
+ 		return 0;
+ 
+ 	switch (cap_id) {
++	case DISPLAY_DELAY_ENABLE:
++		return V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY_ENABLE;
++	case DISPLAY_DELAY:
++		return V4L2_CID_MPEG_VIDEO_DEC_DISPLAY_DELAY;
+ 	case PROFILE_H264:
+ 		return V4L2_CID_MPEG_VIDEO_H264_PROFILE;
+ 	case PROFILE_HEVC:
+ 		return V4L2_CID_MPEG_VIDEO_HEVC_PROFILE;
+ 	case PROFILE_VP9:
+ 		return V4L2_CID_MPEG_VIDEO_VP9_PROFILE;
+ 	case LEVEL_H264:
+ 		return V4L2_CID_MPEG_VIDEO_H264_LEVEL;
+ 	case LEVEL_HEVC:
+ 		return V4L2_CID_MPEG_VIDEO_HEVC_LEVEL;
+ 	case LEVEL_VP9:
+ 		return V4L2_CID_MPEG_VIDEO_VP9_LEVEL;
+@@ -502,24 +510,45 @@ int iris_set_u32(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id)
+ {
+ 	const struct iris_hfi_session_ops *hfi_ops = inst->hfi_session_ops;
+ 	u32 hfi_value = inst->fw_caps[cap_id].value;
+ 	u32 hfi_id = inst->fw_caps[cap_id].hfi_id;
+ 
+ 	return hfi_ops->session_set_property(inst, hfi_id,
+ 					     HFI_HOST_FLAGS_NONE,
+ 					     iris_get_port_info(inst, cap_id),
+ 					     HFI_PAYLOAD_U32,
+ 					     &hfi_value, sizeof(u32));
+ }
+ 
++/*
++ * A display delay of 0 asks for pictures in decode order: each frame is
++ * returned as soon as it is decoded instead of after reordering. The
++ * firmware default (display order) is left alone otherwise.
++ */
++int iris_set_decode_order(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id)
++{
++	const struct iris_hfi_session_ops *hfi_ops = inst->hfi_session_ops;
++	u32 hfi_id = inst->fw_caps[cap_id].hfi_id;
++	u32 decode_order = 1;
++
++	if (!inst->fw_caps[DISPLAY_DELAY_ENABLE].value || inst->fw_caps[DISPLAY_DELAY].value)
++		return 0;
++
++	return hfi_ops->session_set_property(inst, hfi_id,
++					     HFI_HOST_FLAGS_NONE,
++					     iris_get_port_info(inst, cap_id),
++					     HFI_PAYLOAD_U32,
++					     &decode_order, sizeof(u32));
++}
++
+ int iris_set_stage(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id)
+ {
+ 	const struct iris_hfi_session_ops *hfi_ops = inst->hfi_session_ops;
+ 	struct v4l2_format *inp_f = inst->fmt_src;
+ 	u32 hfi_id = inst->fw_caps[cap_id].hfi_id;
+ 	u32 height = inp_f->fmt.pix_mp.height;
+ 	u32 width = inp_f->fmt.pix_mp.width;
+ 	u32 work_mode = STAGE_2;
+ 
+ 	if (inst->domain == DECODER) {
+ 		if (iris_res_is_less_than(width, height, 1280, 720))
+ 			work_mode = STAGE_1;
+diff --git a/drivers/media/platform/qcom/iris/iris_ctrls.h b/drivers/media/platform/qcom/iris/iris_ctrls.h
+index 5180d53d3..f3c39359c 100644
+--- a/drivers/media/platform/qcom/iris/iris_ctrls.h
++++ b/drivers/media/platform/qcom/iris/iris_ctrls.h
+@@ -7,24 +7,25 @@
+ #define __IRIS_CTRLS_H__
+ 
+ #include "iris_platform_common.h"
+ 
+ struct iris_core;
+ struct iris_inst;
+ 
+ int iris_ctrls_init(struct iris_inst *inst);
+ void iris_session_init_caps(struct iris_core *core);
+ int iris_set_u32_enum(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_stage(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_pipe(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
++int iris_set_decode_order(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_u32(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_profile(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_level(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_profile_level_gen1(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_header_mode_gen1(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_header_mode_gen2(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_bitrate_gen1(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_bitrate_gen2(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_peak_bitrate(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_bitrate_mode_gen1(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_bitrate_mode_gen2(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+ int iris_set_entropy_mode_gen1(struct iris_inst *inst, enum platform_inst_fw_cap_type cap_id);
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
+index 963976d2c..c35b6b22b 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2.c
+@@ -1067,24 +1067,41 @@ static const struct platform_inst_fw_cap inst_fw_cap_sm8550_dec[] = {
+ 		.step_or_mask = 1,
+ 		.hfi_id = HFI_PROP_PIPE,
+ 		.set = iris_set_pipe,
+ 	},
+ 	{
+ 		.cap_id = POC,
+ 		.min = 0,
+ 		.max = 2,
+ 		.step_or_mask = 1,
+ 		.value = 1,
+ 		.hfi_id = HFI_PROP_PIC_ORDER_CNT_TYPE,
+ 	},
++	{
++		.cap_id = DISPLAY_DELAY_ENABLE,
++		.min = 0,
++		.max = 1,
++		.step_or_mask = 1,
++		.value = 0,
++		.hfi_id = HFI_PROP_DECODE_ORDER_OUTPUT,
++		.flags = CAP_FLAG_INPUT_PORT,
++		.set = iris_set_decode_order,
++	},
++	{
++		.cap_id = DISPLAY_DELAY,
++		.min = 0,
++		.max = 16383,
++		.step_or_mask = 1,
++		.value = 0,
++	},
+ 	{
+ 		.cap_id = CODED_FRAMES,
+ 		.min = CODED_FRAMES_PROGRESSIVE,
+ 		.max = CODED_FRAMES_PROGRESSIVE,
+ 		.step_or_mask = 0,
+ 		.value = CODED_FRAMES_PROGRESSIVE,
+ 		.hfi_id = HFI_PROP_CODED_FRAMES,
+ 	},
+ 	{
+ 		.cap_id = BIT_DEPTH,
+ 		.min = BIT_DEPTH_8,
+ 		.max = BIT_DEPTH_10,
+diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h b/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h
+index f43aea100..b222f7437 100644
+--- a/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h
++++ b/drivers/media/platform/qcom/iris/iris_hfi_gen2_defines.h
+@@ -122,24 +122,25 @@ enum hfi_rotation {
+ 
+ enum hfi_flip {
+ 	HFI_DISABLE_FLIP    = 0x00000000,
+ 	HFI_HORIZONTAL_FLIP = 0x00000001,
+ 	HFI_VERTICAL_FLIP   = 0x00000002,
+ };
+ 
+ #define HFI_PROP_FLIP				0x0300014c
+ #define HFI_PROP_SIGNAL_COLOR_INFO		0x03000155
+ #define HFI_PROP_PICTURE_TYPE			0x03000162
+ #define HFI_PROP_DEC_DEFAULT_HEADER		0x03000168
+ #define HFI_PROP_DEC_START_FROM_RAP_FRAME	0x03000169
++#define HFI_PROP_DECODE_ORDER_OUTPUT		0x0300015b
+ #define HFI_PROP_NO_OUTPUT			0x0300016a
+ #define HFI_PROP_BUFFER_MARK			0x0300016c
+ #define HFI_PROP_WORST_COMPRESSION_RATIO	0x03000174
+ #define HFI_PROP_WORST_COMPLEXITY_FACTOR	0x03000175
+ #define HFI_PROP_RAW_RESOLUTION		0x03000178
+ #define HFI_PROP_TOTAL_PEAK_BITRATE		0x0300017C
+ #define HFI_PROP_AV1_FILM_GRAIN_PRESENT	0x03000180
+ #define HFI_PROP_AV1_SUPER_BLOCK_ENABLED	0x03000181
+ #define HFI_PROP_AV1_OP_POINT			0x03000182
+ #define HFI_PROP_IR_CYCLIC_PERIOD		0x0300017E
+ #define HFI_PROP_OPB_ENABLE			0x03000184
+ #define HFI_PROP_AV1_TILE_ROWS_COLUMNS		0x03000187
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
+index 419fadf98..6eca28998 100644
+--- a/drivers/media/platform/qcom/iris/iris_platform_common.h
++++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
+@@ -179,24 +179,26 @@ enum platform_inst_fw_cap_type {
+ 	LAYER2_BITRATE_H264,
+ 	LAYER3_BITRATE_H264,
+ 	LAYER4_BITRATE_H264,
+ 	LAYER5_BITRATE_H264,
+ 	LAYER0_BITRATE_HEVC,
+ 	LAYER1_BITRATE_HEVC,
+ 	LAYER2_BITRATE_HEVC,
+ 	LAYER3_BITRATE_HEVC,
+ 	LAYER4_BITRATE_HEVC,
+ 	LAYER5_BITRATE_HEVC,
+ 	REQUEST_SYNC_FRAME,
+ 	TIME_DELTA_BASED_RC,
++	DISPLAY_DELAY_ENABLE,
++	DISPLAY_DELAY,
+ 	INST_FW_CAP_MAX,
+ };
+ 
+ enum platform_inst_fw_cap_flags {
+ 	CAP_FLAG_DYNAMIC_ALLOWED	= BIT(0),
+ 	CAP_FLAG_MENU			= BIT(1),
+ 	CAP_FLAG_INPUT_PORT		= BIT(2),
+ 	CAP_FLAG_OUTPUT_PORT		= BIT(3),
+ 	CAP_FLAG_CLIENT_SET		= BIT(4),
+ 	CAP_FLAG_BITMASK		= BIT(5),
+ 	CAP_FLAG_VOLATILE		= BIT(6),
+ };

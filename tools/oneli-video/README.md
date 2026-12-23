@@ -1,9 +1,9 @@
 # Oneli video userspace
 
 Debian 13 ARM64, stateful Iris V4L2, 8-bit NV12. No kernel/firmware changes,
-services, desktop-wide flags or deployment. H.264 first; HEVC Main and VP9
-profile 0 follow only after success. This is an **offline candidate**, not
-hardware-qualified.
+services or desktop-wide flags. **Qualified on the handset on 22 December 2026**
+for H.264 and HEVC Main at 1080p60. VP9 profile 0 works in a browser and is not
+compared bit for bit. [Results and limits](../../docs/handoffs/oneli-iris.md).
 
 ## Reuse decision
 
@@ -18,19 +18,19 @@ and encoding. Defer unless the Diting hardware path fails. Native V4L2 via
 FFmpeg avoids VA translation and is the reference; mpv/GStreamer can be useful
 later but do not replace frame verification. Turnip Vulkan is independent.
 
-Our patch discovers Iris by QUERYCAP, compressed OUTPUT and NV12 CAPTURE;
-limits advertised profiles to H.264/HEVC Main/VP9 profile 0, and logs successful
-decoded pictures. Iris card spelling is verified from iris_vidc.c at kernel
-6ae444199945eae07c5e3dccec9b9e6ed33e8dd1. [INFERRED] It is unchanged in the
-candidate; verify live. The bridge uses standard Diting buffer paths and does
-not import snap service or global browser overrides.
+Patch 0003 finds Iris by QUERYCAP, compressed OUTPUT and NV12 CAPTURE, limits the
+profiles to H.264/HEVC Main/VP9 profile 0 and logs decoded pictures. Patches 0004
+to 0008 fix faults found on the phone; each is explained in the
+[handoff](../../docs/handoffs/oneli-video-userspace.md). `V4L2VA_OWN_BUFFERS=0`
+uses decoder-owned buffers, `V4L2VA_DUMP=<directory>` records decoder input and output.
 
 ## Build
 
-On a separate Debian 13 ARM64 builder with network, prerequisites:
+On the phone, `phone-update --package-only` builds and installs the package.
+On another Debian 13 ARM64 builder with network, prerequisites:
 `build-essential git debhelper meson ninja-build pkgconf libva-dev libdrm-dev libgbm-dev`.
 Run `bash tools/oneli-video/build-deb.sh /path/to/output`. The recipe checks out
-the exact upstream source, checks/applies all three patches, builds a binary
+the exact upstream source, checks/applies all eight patches, builds a binary
 Debian package and writes SHA256SUMS. Inspect package contents for the
 `v4l2_drv_video.so` and `msm_drv_video.so` symlink under the ARM64 multiarch dri
 directory before installing. Installation is owner-controlled; this assignment
@@ -76,15 +76,29 @@ actual picture evidence; no automatic hardware success claim based on
 advertised features or smooth playback. Browser build feature differences,
 missing hardware logs, or unsupported contained codec are inconclusive/fail
 rather than proof of acceleration. Separate profiles are discarded; installed
-user data is not changed. Repeat with supported HEVC and VP9 clips. See
-[Moonlight follow-up](moonlight.md). No browser or Moonlight hardware results
-have been obtained.
+user data is not changed. See [Moonlight](moonlight.md).
 
 Browser runs exit nonzero on a blocked stage, incomplete playback, missing
 hardware trace, bridge activity in the CPU control or no paired samples.
 A zero exit still requires visual/error review of the sampled frames.
 
+## Other tools
+
+| Tool | Use |
+|---|---|
+| `run-browser`, `compare-stills.py` | both browsers, chip against CPU, short result; where stills differ |
+| `phone-update` | build and install the package, then repeat the FFmpeg and browser tests |
+| `hevc-check` | HEVC Main, direct, reopened and VA-API, bit exact |
+| `accept-iris2` | acceptance of the installed kernel: browser, Moonlight, no graphics faults |
+| `kernel-warnings` | short count of kernel warnings and graphics faults since boot |
+| `qualify-stream` | prepared streaming run, see [Moonlight](moonlight.md) |
+| `followup-checks` | [three open questions](../../docs/notes/iris-followups-2026-12-22.md) |
+
 ## Offline checks
+
+`python3 -m unittest tests.test_oneli_iris` tests the driver fixes, build checks
+and report tools without a phone. Record of the first candidate, 21 December:
+
 
 Debian 13 x86_64 host FFmpeg 7.1.6: raw Diting patches applied cleanly to the
 connector-retrieved upstream files. Python syntax and shell syntax passed.
