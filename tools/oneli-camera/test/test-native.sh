@@ -42,7 +42,7 @@ printf '#!/bin/bash\n[ "$1" = --print-architecture ] && echo arm64 || /usr/bin/d
 printf '#!/bin/bash\n[ "${@: -1}" = "$(cat %s/absent 2>/dev/null)" ] && echo not-installed || echo installed\n' "$t" > "$t/bin/dpkg-query"; chmod +x "$t"/bin/*
 export PATH="$t/bin:$PATH" MIN_FREE_GB=1
 w=$t/work; i=$w/inputs/oneli; mkdir -p "$w/build" "$i/installed" "$i"/dp-art2; echo x > "$i/dp-art2/kernel.config"
-echo "an init with another C library" > "$t/init"; git init -q "$t/linux"; mkdir "$t/linux/usr"; cp "$GEN" "$t/linux/usr/gen_init_cpio.c"
+echo "an init with another C library" > "$t/init"; git init -q "$t/linux"; mkdir "$t/linux/usr"; cp "$GEN" "$t/linux/usr/gen_init_cpio.c"; git -C "$t/linux" add -A; git -C "$t/linux" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm x
 fake() { python3 "$here/test/fake-set.py" desktop "$1" "$parts" "$t/init" "$t/linux" "$top/tools/native-shell/pack-v4.py"; }; fake "$i/installed"
 ID=$(basename "$i"/installed/oneli-shell-*.img .img); ID=${ID#oneli-shell-}; (cd "$i/installed" && sha256sum *.img *.tar *.id > iris3-cover2.sha256)
 seal() { (cd "$i" && find . -type f -exec sha256sum {} + | sort -k2) > "$w/inputs/SHA256SUMS"; }; seal
