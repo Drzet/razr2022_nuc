@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Temperatures and real clocks of one moment in one line. Read-only.
+
+  oneli-heat-log                      log every 10 s to /var/log/oneli-heat
+  oneli-heat-log --analyse [FILE..]   does anything slow the chip as a battery warms up?
+
+The flip battery is read by oneli-flip-watch alone. This takes its newest line,
+if it is from this boot and fresh. The rest comes from oneli-thermal. An empty
+field was not readable or not trusted, the reason is in "problems". It warns at
+45 C surface estimate and when the flip log stops. It changes no setting.
+"""
+import argparse, csv, importlib.machinery, importlib.util, statistics, sys, time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+
+
+def load(name):
+    p = next(d / name for d in (HERE, HERE.parent / "pack-telemetry", HERE.parent / "thermal") if (d / name).exists())
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), str(p))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(m)
+    return m
+
+
+thermal, watch = load("oneli-thermal"), load("oneli-flip-watch")
+LOGS = Path("/var/log/oneli-heat")
+CLUSTERS = ("cpu0", "cpu4", "cpu7")
+FRESH = 30
+FIELDS = ("time", "boot", "uptime_s", "flip_c", "flip_ma", "main_c", "main_ma", "chip_max_c", "cpu_max_c", "gpu_max_c",
+          "surface_c") + thermal.BOARD + tuple(
+          c + k for c in CLUSTERS for k in ("_max", "_cap", "_req", "_real", "_events")) + (
+          "gpu_cap", "gpu_req", "gpu_real", "gpu_busy", "linux_cooling", "problems")
+
+
+def newest(logs):
+    """Last complete line of the newest flip log, or None."""
+    files = sorted(Path(logs).glob("*.csv"))
+    if not files:
+        return None
+    text = files[-1].read_text(errors="replace")
+    lines = text[:text.rfind("\n") + 1].splitlines()
+    if len(lines) < 2:
+        return None
+    r = dict(zip(csv.DictReader(lines[:1]).fieldnames, next(csv.reader(lines[-1:]))))
+    return r if set(watch.FIELDS) <= set(r) else None
+
+
+def flip(logs, uptime, now):
+    """The flip reading that belongs to this moment, or the reason why there is none."""
+    r = newest(logs)
+    if not r:
+        return None, "flip log: nothing there"
+    try:
+        age, wall = uptime - int(r["uptime_s"]), now - time.mktime(time.strptime(r["time"], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return None, "flip log: line not readable"
+    if not -2 <= age <= FRESH or abs(wall) > FRESH + 5:
+        return None, "flip log: last line is old or from another boot"
+    return r, "flip: " + r["error"] if r["error"] else None
+
+
+def mhz(e, unit):
+    return round(e["value"] / unit) if e.get("state") == "ok" and e["value"] is not None else ""
+
+
+def row(rep, f, problem, boot, uptime):
+    r = dict.fromkeys(FIELDS, "")
+    r.update(time=time.strftime("%Y-%m-%dT%H:%M:%S"), boot=boot[:8], uptime_s=uptime)
+    bad = [problem] if problem else []
+    for k in ("flip_c", "flip_ma", "main_ma"):
+        r[k] = f[k] if f else ""
+    good = {k: e["value"] / 1000 for k, e in rep["soc"].items() if e["state"] == "ok"}
+    for name, start in (("chip_max_c", ""), ("cpu_max_c", "cpu"), ("gpu_max_c", "gpu")):
+        v = [t for k, t in good.items() if k.startswith(start)]
+        r[name] = max(v) if v else ""
+    for k, e in list(rep["board"].items()) + [("main_c", rep["battery"]), ("surface_c", rep["surface"]["fuse"])]:
+        if e["state"] == "ok":
+            r[k] = e["value"] / 1000
+        else:
+            bad.append("%s %s" % (k, e["state"]))
+    for c in CLUSTERS:
+        x = rep["cpu"].get(c)
+        if x:
+            real = mhz(x["measured"], 1000)
+            r.update({c + "_max": mhz(x["max"], 1000), c + "_cap": mhz(x["cap"], 1000), c + "_req": mhz(x["requested"], 1000),
+                      c + "_real": real if real != "" else mhz(x["hardware"], 1000), c + "_events": x["throttle_events"]["new"]})
+            if r[c + "_events"] is None:
+                r[c + "_events"] = ""
+    g = rep["gpu"]
+    if "error" not in g:
+        r.update(gpu_cap=mhz(g["cap"], 1000000), gpu_req=mhz(g["requested"], 1000000), gpu_real=mhz(g["measured"], 1000000),
+                 gpu_busy=g.get("busy_percent", 0))
+    r["linux_cooling"] = " ".join(sorted(rep["cooling_active"])).replace(",", " ")
+    r["problems"] = "; ".join(bad)
+    return r
+
+
+def found(r, blind):
+    out = []
+    if r["surface_c"] != "" and r["surface_c"] >= 45:
+        out.append(("surface", "SURFACE ESTIMATE %.1f C. Stop the load." % r["surface_c"]))
+    if blind >= 6:
+        out.append(("flip log", "The flip battery log has stopped or shows no temperature. Stop the load."))
+    return out
+
+
+# ---- analysis --------------------------------------------------------------
+FLIP = (36, 38, 40, 42)
+CHIP = (70, 85)
+MIN_N, MIN_BLOCKS, DROP = 20, 3, 0.05
+
+
+def band(v, edges):
+    return sum(v >= e for e in edges)
+
+
+def name(b, edges):
+    return "under %d" % edges[0] if not b else "%d and up" % edges[-1] if b == len(edges) else "%d to %d" % (edges[b - 1], edges[b])
+
+
+def points(rows, unit, sensor):
+    """(sensor, chip, real/requested, block) at near-full demand that Linux itself did not cap."""
+    out = []
+    num = lambda r, k: float(r[k]) if r.get(k) not in ("", None) else None
+    top = max((num(r, unit + "_req") or 0 for r in rows), default=0)
+    for r in rows:
+        req, real, cap = (num(r, unit + k) for k in ("_req", "_real", "_cap"))
+        t, chip = num(r, sensor), num(r, "chip_max_c")
+        full = top if unit == "gpu" else num(r, unit + "_max")
+        if None in (req, real, cap, t, chip, full) or not full or req < 0.9 * full or cap < full:
+            continue
+        if unit == "gpu" and (num(r, "gpu_busy") or 0) < 50:
+            continue
+        out.append((t, chip, real / req, (r["boot"], int(float(r["uptime_s"])) // 300)))
+    return out
+
+
+def analyse(rows):
+    boots = {}
+    for r in rows:
+        boots.setdefault(r["boot"], []).append(r)
+    have = [r for r in rows if r["flip_c"]]
+    L = ["%d samples, %d boot(s), %d with a flip temperature, %d with a surface estimate" %
+         (len(rows), len(boots), len(have), sum(bool(r["surface_c"]) for r in rows))]
+    if not have:
+        return L + ["RESULT: no answer, the flip temperature is missing."]
+    span = lambda k: [float(r[k]) for r in rows if r[k]]
+    for k in ("flip_c", "main_c", "surface_c", "chip_max_c"):
+        v = span(k)
+        if v:
+            L.append("  %-11s %.1f to %.1f C" % (k, min(v), max(v)))
+    top = max(span("flip_c"))
+    L += ["", "Real clock as a share of the requested clock, only while nearly full speed was", "requested and Linux set no limit itself:"]
+    hit, tested = [], 0
+    for unit in CLUSTERS + ("gpu",):
+        p, cells = points(rows, unit, "flip_c"), {}
+        for t, chip, share, block in p:
+            cells.setdefault((band(chip, CHIP), band(t, FLIP)), []).append((share, block))
+        L.append("  %s: %d samples" % (unit, len(p)))
+        solid = {}
+        for (c, f), v in sorted(cells.items()):
+            n, blocks, mid = len(v), len({b for _, b in v}), statistics.median(s for s, _ in v)
+            enough = n >= MIN_N and blocks >= MIN_BLOCKS
+            L.append("    chip %-9s flip %-9s %4d samples  %3.0f %%%s" % (name(c, CHIP), name(f, FLIP), n, mid * 100, "" if enough else "  (too few)"))
+            if enough:
+                solid.setdefault(c, {})[f] = mid
+        for c, by in solid.items():
+            if len(by) > 1:
+                tested += 1
+                lo, hi = min(by), max(by)
+                if by[lo] - by[hi] >= DROP:
+                    hit.append("%s at chip %s C: %.0f %% with the flip battery %s C, %.0f %% at %s C" % (
+                        unit, name(c, CHIP), by[lo] * 100, name(lo, FLIP), by[hi] * 100, name(hi, FLIP)))
+    L.append("")
+    if top > 40.5:
+        L.append("The flip battery reached %.1f C. Nothing keeps it at 40 C." % top)
+    else:
+        L.append("The flip battery stayed at %.1f C or below. That alone does not show a limit." % top)
+    if hit:
+        L += ["RESULT: a limit outside Linux is possible. At the same chip temperature the clock was lower with a warmer battery:"]
+        L += ["  " + h for h in hit]
+        L.append("The battery warms with the board and case, so this does not show which sensor is behind it.")
+    elif tested:
+        L.append("RESULT: no sign of a limit tied to battery heat, up to %.1f C. Higher temperatures are not covered." % top)
+    else:
+        L.append("RESULT: no answer yet. Full-speed moments at two different battery temperatures are missing. Do not add load for this.")
+    return L
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("--every", type=int, default=10)
+    a.add_argument("--analyse", nargs="*", metavar="FILE")
+    o = a.parse_args()
+    if o.analyse is not None:
+        files = o.analyse or sorted(LOGS.glob("*.csv"))
+        rows = []
+        for p in files:
+            with open(p, newline="") as fh:
+                rows += [r for r in csv.DictReader(fh) if None not in r.values() and r.get("boot")]
+        print("\n".join(analyse(rows)) if rows else "no samples in " + (", ".join(map(str, files)) or str(LOGS)))
+        return
+    LOGS.mkdir(parents=True, exist_ok=True)
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    m, alarms, blind = thermal.Monitor(), watch.Alarms(), 0
+    expected = watch.packs.find_bus(Path("/")) is not None
+    while True:
+        started = time.monotonic()
+        rep = m.report()
+        up = round(time.clock_gettime(time.CLOCK_BOOTTIME))
+        r = row(rep, *flip(watch.LOGS, up, time.time()), boot, up)
+        watch.write(LOGS, r, FIELDS)
+        blind = blind + 1 if r["flip_c"] == "" and expected else 0
+        alarms.step(found(r, blind))
+        time.sleep(max(1, max(5, o.every) - (time.monotonic() - started)))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

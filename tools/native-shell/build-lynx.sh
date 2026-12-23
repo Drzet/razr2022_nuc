@@ -94,7 +94,7 @@ echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
 WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
 # Optional (not auto-loaded): USB-C role + common USB Ethernet dongle drivers.
-OPT="gpucc-sm8450 pm8941-pwrkey qcom-pon phy-qcom-qmp-pcie qrtr-mhi uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config msm hci_uart btqca"
+OPT="gpucc-sm8450 pm8941-pwrkey qcom-pon phy-qcom-qmp-pcie qrtr-mhi uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config panel-oneli-cover msm hci_uart btqca"
 : > bootmods
 for m in $WANT $OPT; do
   re=$(echo "$m" | sed 's/[-_]/[-_]/g')
@@ -205,6 +205,10 @@ file /bin/sway-up $HERE/sway-up 0755 0 0
 file /bin/wifi-up $HERE/wifi-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
+if grep -q '/panel-oneli-cover\.ko$' bootmods; then
+  "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -o cover-wake "$HERE/optional/cover-display/cover-wake.c"
+  echo "file /bin/cover-wake $W/cover-wake 0755 0 0" >> list
+fi
 cat bootmods.list >> list
 # Redistributable linux-firmware blobs staged on the build host (optional):
 #   ~/oneli/gpufw/gmu_gen70000.bin   -> /lib/firmware/qcom/   (A730 GMU)

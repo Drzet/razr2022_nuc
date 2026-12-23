@@ -1,0 +1,43 @@
+From 2bec72f7923d65fc4612bcf55f549263832fc01b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 19:29:54 +0000
+Subject: [PATCH 2/2] iio: adc: qcom-spmi-adc5: report an ADC7 conversion
+ timeout
+
+adc7_do_conversion() ignores the result of wait_for_completion_timeout()
+and then reads the data registers. If the conversion interrupt does not
+arrive, the caller gets the previous result with a success code, possibly
+from a different channel. For a thermistor that is a plausible but wrong
+temperature.
+
+Return -ETIMEDOUT, as the Gen3 driver does. Mainline 7.4 has the same code.
+Compile tested. Not tested on hardware. Not submitted upstream.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ drivers/iio/adc/qcom-spmi-adc5.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/iio/adc/qcom-spmi-adc5.c b/drivers/iio/adc/qcom-spmi-adc5.c
+index 83ecd3adf..d68a49881 100644
+--- a/drivers/iio/adc/qcom-spmi-adc5.c
++++ b/drivers/iio/adc/qcom-spmi-adc5.c
+@@ -367,8 +367,16 @@ static int adc7_do_conversion(struct adc5_chip *adc,
+ 		goto unlock;
+ 	}
+ 
+-	/* No support for polling mode at present */
+-	wait_for_completion_timeout(&adc->complete, ADC7_CONV_TIMEOUT);
++	/*
++	 * No support for polling mode at present. The data registers keep the
++	 * result of the previous conversion, which may be another channel's.
++	 */
++	if (!wait_for_completion_timeout(&adc->complete, ADC7_CONV_TIMEOUT)) {
++		dev_err_ratelimited(adc->dev, "%s conversion timed out\n",
++				    prop->channel_name);
++		ret = -ETIMEDOUT;
++		goto unlock;
++	}
+ 
+ 	ret = adc5_read(adc, ADC5_USR_STATUS1, &status, 1);
+ 	if (ret)

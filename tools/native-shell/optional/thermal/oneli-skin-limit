@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Optional: lower CPU and GPU clocks when the case gets hot, as Motorola does.
+
+  oneli-skin-limit            show what it would do, changes nothing
+  oneli-skin-limit --apply    do it until stopped, then restore the old limits
+
+Proposal, not tested on the phone and not installed by anything. Needs the
+board sensors (patches/0001). Uses the thresholds and clocks of Motorola's
+default profile. It only ever lowers a maximum clock. It never touches
+voltages, trips, governors or minimum clocks, and turns no core off: where
+Motorola stops CPU 7, this uses its lowest clock. If the sensors fail, it goes
+one step down and stays there until they return.
+"""
+import argparse, importlib.machinery, importlib.util, os, signal, sys, time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_l = importlib.machinery.SourceFileLoader("oneli_thermal", str(Path(__file__).resolve().with_name("oneli-thermal")))
+ot = importlib.util.module_from_spec(importlib.util.spec_from_loader("oneli_thermal", _l))
+_l.exec_module(ot)
+
+
+class Target:
+    def __init__(self, name, limit, lowest):
+        self.name, self.limit, self.steps = name, limit, ot.CAPS[name]
+        self.lowest, self.level, self.wrote = lowest, 0, None
+        self.original = int(ot.rd(limit))
+
+    def choose(self, temp):
+        """Next level. temp None means the sensors are not usable."""
+        if temp is None:
+            return max(self.level, 1)
+        up = sum(temp >= s[0] for s in self.steps)
+        if up >= self.level:
+            return up
+        level = self.level
+        while level > up and temp < self.steps[level - 1][1]:
+            level -= 1
+        return level
+
+    def cap(self, level):
+        if not level:
+            return self.original
+        c = self.steps[level - 1][2]
+        return min(self.original, max(self.lowest, c if c is not None else self.lowest))
+
+    def write(self, value):
+        fd = os.open(self.limit, os.O_WRONLY | os.O_CLOEXEC)
+        try:
+            os.write(fd, b"%d\n" % value)
+        finally:
+            os.close(fd)
+        # Clocks come from a table, so the kernel may round the value.
+        self.wrote = int(ot.rd(self.limit))
+
+    def step(self, temp, apply):
+        level = self.choose(temp)
+        want, changed = self.cap(level), level != self.level
+        self.level = level
+        if apply and changed:
+            self.write(want)
+        return changed, want
+
+    def restore(self):
+        """Leave a limit alone if somebody else changed it meanwhile."""
+        if self.wrote is not None and int(ot.rd(self.limit)) == self.wrote:
+            self.write(self.original)
+
+
+def targets(root):
+    out = []
+    for c in ("cpu0", "cpu4", "cpu7"):
+        p = root / "sys/devices/system/cpu/cpufreq" / ("policy" + c[3:])
+        if p.is_dir():
+            out.append(Target(c, p / "scaling_max_freq", int(ot.rd(p / "cpuinfo_min_freq"))))
+    for d in (root / "sys/class/devfreq").glob("*.gpu"):
+        out.append(Target("gpu", d / "max_freq", int(ot.rd(d / "min_freq"))))
+    return out
+
+
+def surface(root):
+    e = ot.surface(ot.board(root))["fuse"]
+    return e["value"] if e["state"] == "ok" else None
+
+
+def run(root, apply, every=2.0, rounds=None, sleep=time.sleep, out=print, sensor=surface):
+    ts = targets(root)
+    if not ts:
+        sys.exit("no CPU or GPU clock control found")
+    if sensor(root) is None:
+        sys.exit("the board sensors are not available, nothing to do (needs patches/0001)")
+    misses, n = 0, 0
+    try:
+        while rounds is None or n < rounds:
+            n += 1
+            temp = sensor(root)
+            misses = misses + 1 if temp is None else 0
+            if temp is None and misses < 3:  # a single failed conversion is not a fault
+                sleep(every)
+                continue
+            for t in ts:
+                changed, want = t.step(temp, apply)
+                if changed:
+                    scale = 1000000 if t.name == "gpu" else 1000
+                    out("%s surface %s: %s step %d, maximum %d MHz%s" % (
+                        time.strftime("%H:%M:%S"), "unknown" if temp is None else "%.1f C" % (temp / 1000), t.name,
+                        t.level, want / scale, "" if apply else " (not applied)"))
+            sleep(every)
+    finally:
+        if apply:
+            for t in ts:
+                try:
+                    t.restore()
+                except OSError as e:
+                    out("could not restore %s: %s. A reboot does." % (t.name, ot.why(e)))
+    return ts
+
+
+def cli():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--root", type=Path, default=Path("/"), help=argparse.SUPPRESS)
+    a = ap.parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    print("Limits are %s. Ctrl-C to stop." % ("applied" if a.apply else "only shown, not applied"), flush=True)
+    try:
+        run(a.root, a.apply, out=lambda s: print(s, flush=True))
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    cli()
