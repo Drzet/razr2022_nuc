@@ -1,6 +1,6 @@
 # Kernel build on Oneli as a supervised thermal test (T) · 23 December 2026
 
-**Rehearsal passed on the phone, 23 December 22:33. No kernel has been compiled. Camera has solved the init difference in `78f16fee`. What remains is Astra: the telemetry review, and Camera's question whether init may be copied from the installed image.** The result will be Camera's next desktop kernel, release `…-iris3-cover2-camera3-…`.
+**Rehearsal passed on the phone, 23 December 22:33. No kernel has been compiled. Camera has solved the init difference in `78f16fee`. Astra accepted it, `init` copied from the installed image included, and said to proceed. **Stage 1 is released: 2 jobs, 10 minutes.** Stages 2 and 3 stay locked until its report and the telemetry have been reviewed.** The result will be Camera's next desktop kernel, release `…-iris3-cover2-camera3-…`.
 
 - Branch `claude/native-build` from main `74a0e8e8`. Files: `tools/native-shell/optional/native-build/`. No shared or Camera file is changed.
 - Division of work: [Camera's native-build](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-camera/docs/handoffs/oneli-camera-native-build.md) at `78f16fee` builds and checks the kernel. `oneli-build` decides when it may run and records what happens.
@@ -135,6 +135,8 @@ The command that was used, in the dock, as the desktop user:
 ```
 R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1fb6dc01a4f34d8fcfc737; git -C $C fetch -q $R claude/oneli-camera claude/native-build && git -C $C -c advice.detachedHead=false checkout -q 78f16fee78e22a82f9c0144489db627c664db2af && git -C $C archive $T:tools/native-shell/optional/native-build oneli-build workload.json release.json | tar x -C ~/oneli-tool && sudo ~/oneli-tool/oneli-build setup ~/camera-build $C && $C/tools/oneli-camera/native-build check ~/camera-build; sudo ~/oneli-tool/oneli-build check
 ```
+
+**Release, 22:58.** Astra's answer accepts `78f16fee` and says "Proceed with the build". It does not mention the telemetry review. I therefore opened only stage 1, the step I had asked for.
 
 ## 6. Open
 

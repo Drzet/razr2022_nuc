@@ -1,6 +1,6 @@
 {
- "released": false,
- "reason": "Astra has not reviewed the Iris3-cover2 telemetry yet",
+ "released": true,
+ "basis": "Astra, relayed by the owner 23 December 22:58: accepts 78f16fee, proceed with the build. Applied to stage 1 only, the telemetry review was not mentioned",
  "commit": "78f16fee78e22a82f9c0144489db627c664db2af",
  "max_jobs": 2,
  "max_minutes": 10
