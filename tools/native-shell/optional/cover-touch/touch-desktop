@@ -32,6 +32,8 @@ def ask(*cmd):
 ask("busctl", "--user", "call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "unloadEffect", "s", "touchpoints")
 locked = ask("busctl", "--user", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive")
 print("screen locked: " + locked)
+node = "/sys/firmware/devicetree/base/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@24/touchscreen-inverted-"
+print("this build turns: " + (" and ".join(a for a in "xy" if os.path.exists(node + a)) or "nothing"))
 if locked == "b true":
     sys.exit("STOP: unlock the desktop first")
 # The cover's size in the desktop's own units
@@ -44,7 +46,7 @@ if not size:
     sys.exit("STOP: KDE has no cover display")
 p = subprocess.Popen(AS + ["WAYLAND_DEBUG=1", "konsole", "--separate", "--fullscreen", "-e", "sleep", str(int(LEFT) + 5)],
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
-print("A terminal fills the cover (%dx%d). Tap: %s." % (*size, ", ".join(CORNERS)))
+print("A terminal fills the cover (%dx%d). Hold it so that its text is upright. Tap: %s." % (*size, ", ".join(CORNERS)))
 end, buf, touch, mouse, bound, n, bad = time.time() + LEFT, b"", 0, 0, False, 0, 0
 try:
     while n < 5 and time.time() < end:
