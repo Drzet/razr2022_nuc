@@ -1,0 +1,7 @@
+{
+ "released": false,
+ "reason": "Astra has not reviewed the Iris3-cover2 telemetry yet",
+ "source": "",
+ "max_jobs": 2,
+ "max_minutes": 10
+}
