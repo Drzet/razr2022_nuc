@@ -37,7 +37,9 @@ Draft: [0001-oneli-cover-display-draft.patch](../../tools/native-shell/optional/
 
 1. Kconfig entry, and the panel module plus backlight support in the boot module set. `dp-up` must load the panel before `msm`.
 2. Review of the draft, a separate release name, Iris2 as rollback.
-3. One owner build, started once from RAM with `fastboot boot`, not flashed. Pass: picture on the cover, external monitor unchanged, no new display errors.
+3. One owner build, RAM only, in two steps. **Step 1:** `fastboot boot` with everything inside the image and Debian not mounted, as in the [flip diagnostic](https://github.com/Drzet/razr2022_nuc/blob/324c14c2f97c459cd3883669d39f760e5fb1e030/docs/handoffs/oneli-flipdiag-runbook.md). Nothing is flashed or installed, no `push-modules`. Pass: test picture on the cover, brightness and blanking work, external monitor shows the text console, no new display errors. A restart returns to the installed system. **Step 2,** only after a pass and review: KDE with two screens, which needs the matching full module set in Debian.
+
+The build is incremental if the last build tree is still on the build host: panel module, two files in `msm`, and a relinked kernel image, because the DTB is linked into it.
 
 Later, separate steps: touch (Parade TMA525B at I2C 0x24, interrupt 85, reset 126; the mainline `cyttsp5` driver lists only TT21000, so compatibility is open) and the hinge sensor.
 
