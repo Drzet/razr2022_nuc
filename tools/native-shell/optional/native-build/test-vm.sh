@@ -15,7 +15,7 @@ echo private > $H/secret; chmod 644 $H/secret
 cp "$D/oneli-build" "$D/release.json" r/opt/tool/
 # Shorter waits, otherwise the program as delivered
 sed -i -e 's/^COOL_FOR = 120 /COOL_FOR = 6 /' -e 's/^MARGIN = 120 /MARGIN = 6 /' -e 's/^FREE_GB = 20 /FREE_GB = 0 /' -e 's/need = 5 if have/need = 0 if have/' \
-  -e 's/^PER_JOB_MB = 600/PER_JOB_MB = 100/' -e 's/^MEM_LOW, MEM_OK = 700, 1200/MEM_LOW, MEM_OK = 200, 300/' r/opt/tool/oneli-build
+  -e 's/^PER_JOB_MB = 500/PER_JOB_MB = 100/' -e 's/^MEM_LOW, MEM_OK = 700, 1200/MEM_LOW, MEM_OK = 200, 300/' r/opt/tool/oneli-build
 [ "$(diff "$D/oneli-build" r/opt/tool/oneli-build | grep -c '^>')" = 6 ]
 # Camera's real native-build. Only its phone checks are skipped, and build-set is a small C project.
 echo image > $H/work/inputs/oneli/installed/oneli-shell-c67bb9ad.img; cp $H/work/inputs/oneli/installed/*.img r/opt/boot_a

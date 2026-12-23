@@ -42,7 +42,7 @@ MAX_MEM_PAUSES = 3         # per hour. A suspended job looks relaxed but keeps i
 MARGIN = 120               # s before an unclean end, results from then on are made again
 MEM_LOW, MEM_OK = 700, 1200     # MB available
 PSI_HIGH, PSI_OK = 20.0, 5.0    # % of time all tasks waited for memory, 10 s average
-PER_JOB_MB = 600
+PER_JOB_MB = 500           # a guess for the start only. MemoryMax and the pressure limits do the guarding
 MAIN_LOW = 30              # % main battery
 FREE_GB = 20               # for a new build, 5 to go on
 

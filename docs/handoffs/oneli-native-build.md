@@ -143,4 +143,4 @@ R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1
 - How long the build takes and which number of jobs holds the temperature. That is what the stages measure.
 - The estimate lacks two modem sensors and was never compared with a thermometer. Measure both halves outside once per stage.
 - Camera's check needs 4 GB of free memory at every start. Close the browser first.
-- No swap is set up. If memory ends a run, use fewer jobs.
+- The phone has 4 GB of zram swap (owner). It softens memory peaks but takes its space from the same memory, and Camera's 4 GB check does not count it. The build may use 4532 MB and 1 GB of swap. At 23:00 the start with 8 jobs was refused because I had assumed 600 MB per compiler, now 500 MB. That is a guess for the start check only. The memory limit and the pressure limits are unchanged. If memory ends a run, use fewer jobs.
