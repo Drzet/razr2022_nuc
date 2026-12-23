@@ -25,7 +25,7 @@ diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/ar
 index 99ad08102..714a14846 100644
 --- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
-@@ -66,3 +66,49 @@ cover_te: cover-te-state {
+@@ -66,3 +66,50 @@ cover_te: cover-te-state {
  		bias-pull-down;
  	};
  };
@@ -50,10 +50,11 @@ index 99ad08102..714a14846 100644
 +		interrupts-extended = <&tlmm 85 IRQ_TYPE_EDGE_FALLING>;
 +		reset-gpios = <&tlmm 126 GPIO_ACTIVE_LOW>;
 +		/*
-+		 * Measured 23 Dec: x runs against the panel's own columns, y with
-+		 * its lines. The 180 degrees of the panel are the desktop's part.
++		 * The panel is mounted at 180 degrees, the digitizer is not. The
++		 * desktop turns touch with the picture, so turn it to match first.
 +		 */
 +		touchscreen-inverted-x;
++		touchscreen-inverted-y;
 +		vdd-supply = <&oneli_l3c>;
 +		vddio-supply = <&oneli_l2c>;
 +		pinctrl-names = "default";
