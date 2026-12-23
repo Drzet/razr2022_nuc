@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Hardware info on the cover screen. Run on the phone while the desktop is up,
+# as the desktop user, or as root over SSH.
+#   cover-hwinfo            install or update, and place it on the cover screen
+#   cover-hwinfo --remove   take it off again
+# COVER=<output> picks another screen. Writes only into the user's home.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); ID=org.oneli.hwinfo; COVER=${COVER:-DSI-1}
+halt() { echo "STOP: $1" >&2; exit 1; }
+if [ "$(id -u)" = 0 ] && [ -z "${HWINFO_AS_ROOT:-}" ]; then
+  P=$(pgrep -o -x plasmashell) || halt "no Plasma desktop is running, log in first"
+  U=$(ps -o uid= -p "$P" | tr -d ' '); N=$(id -nu "$U"); X=$(mktemp -d); trap 'rm -rf "$X"' EXIT
+  cp -r "$D/$ID" "$D/cover-hwinfo" "$X/"; chmod -R a+rX "$X"
+  W=$(tr '\0' '\n' < "/proc/$P/environ" | grep -m1 ^WAYLAND_DISPLAY= || echo WAYLAND_DISPLAY=wayland-0)
+  runuser -u "$N" -- env HOME="$(getent passwd "$U" | cut -d: -f6)" XDG_RUNTIME_DIR="/run/user/$U" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$U/bus" "$W" COVER="$COVER" bash "$X/cover-hwinfo" "$@"
+  exit
+fi
+T=${XDG_DATA_HOME:-$HOME/.local/share}/plasma/plasmoids/$ID
+js() { busctl --user --timeout=20 call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "$1"; }
+CLEAR="desktops().forEach(function(d){d.widgets('$ID').forEach(function(w){w.remove()})});"
+js 'print("ok")' >/dev/null || halt "Plasma does not answer. Is the desktop logged in?"
+if [ "${1:-}" = --remove ]; then js "$CLEAR" >/dev/null; rm -rf "$T"; echo "RESULT: removed"; exit; fi
+[ $# = 0 ] || { sed -n '3,8p' "$0"; exit 2; }
+ls -d /usr/lib/*/qt6/qml/org/kde/plasma/plasma5support >/dev/null 2>&1 || halt "missing package: sudo apt install qml6-module-org-kde-plasma-plasma5support"
+command -v kscreen-doctor >/dev/null || halt "missing package: sudo apt install libkscreen-bin"
+python3 -I -S "$D/$ID/contents/code/hwinfo.py" --slow | python3 -c 'import json,sys; d=json.load(sys.stdin); print("logs: flip %s, heat %s" % tuple("read" if x else "NOT readable or not running" for x in d["logs"]))' || halt "the reader does not work here"
+# Plasma numbers its screens, so find the cover by its place on the desktop.
+G=$(kscreen-doctor -j | COVER=$COVER python3 -c '
+import json, os, sys
+o = [x for x in json.load(sys.stdin)["outputs"] if x["name"] == os.environ["COVER"] and x["enabled"]]
+print(o[0]["pos"]["x"], o[0]["pos"]["y"], o[0].get("priority", 0)) if o else sys.exit(1)') || halt "screen $COVER is not on"
+read -r X Y MAIN <<< "$G"
+[ "$MAIN" != 1 ] || halt "$COVER is the main screen now, this would hide the desktop. Connect the monitor and make it the primary screen first"
+new=1; [ ! -d "$T" ] || new=; js "$CLEAR" >/dev/null
+rm -rf "$T"; mkdir -p "$(dirname "$T")"; cp -r "$D/$ID" "$T"
+if [ -z "$new" ]; then  # Plasma keeps the old code until it restarts
+  systemctl --user restart plasma-plasmashell.service; for _ in $(seq 20); do sleep 1; js 'print("ok")' >/dev/null 2>&1 && break; done; sleep 3
+fi
+R=$(js "var n=0; desktops().forEach(function(d){ if(d.screen<0) return; var g=screenGeometry(d.screen); if(g.x!=$X||g.y!=$Y) return;
+  d.wallpaperPlugin='org.kde.color'; d.currentConfigGroup=['Wallpaper','org.kde.color','General']; d.writeConfig('Color','#000000');
+  if(d.addWidget('$ID',0,0,g.width,g.height)) n++; }); print('placed '+n);")
+[[ $R = *"placed 1"* ]] || halt "not placed on $COVER: $R"
+echo "RESULT: hardware info is on $COVER"

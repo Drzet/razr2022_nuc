@@ -1,0 +1,13 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "System Information",
+        "Description": "Temperatures, clocks, load and both batteries for the cover screen",
+        "Icon": "utilities-system-monitor",
+        "Id": "org.oneli.hwinfo",
+        "License": "GPL-2.0-only",
+        "Name": "Oneli hardware info",
+        "Version": "1.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}
