@@ -18,7 +18,24 @@ defaults:
 env:
   D: tools/native-shell/optional/cover-display
 jobs:
+  quick:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Test program on a virtual display
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -y -q "linux-modules-extra-$(uname -r)" >/dev/null
+          curl -sfLo font.c https://raw.githubusercontent.com/Drzet/linux/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/lib/fonts/font_8x16.c
+          python3 -I $D/ramboot/make-font font.c > font.h
+          gcc -static -O2 -Wall -Wextra -Wno-format-truncation -I. -o covertest $D/ramboot/covertest.c
+          sudo modprobe vkms; sleep 1; ls -l /dev/dri
+          sudo timeout 120 ./covertest --virtual --short | tee cover.log || true
+          grep -qx 'R sequence done' cover.log
   build:
+    needs: quick
     runs-on: ubuntu-24.04-arm
     container: debian:trixie # like cat5
     timeout-minutes: 240
@@ -47,7 +64,7 @@ jobs:
           make -s -C "$K" O=out ARCH=arm64 olddefconfig </dev/null
           make -s -C "$K" O=out ARCH=arm64 qcom/sm8475-motorola-oneli.dtb </dev/null
           python3 -I $D/ramboot/compare-dtb "$K/out/$T" new.dtb | tee dtb.diff
-          diff "$K/out/.config" new.config | grep '^[<>]' | tee config.diff
+          { diff "$K/out/.config" new.config || true; } | grep '^[<>]' | tee config.diff
           ! grep -v ONELI_COVER config.diff
       - name: Collect
         run: |
