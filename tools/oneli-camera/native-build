@@ -31,12 +31,13 @@ user() { [ "$(id -u)" != 0 ] || die "run this as an ordinary user, not as root";
 missing() { local p; for p in $PACKAGES; do [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || printf '%s ' "$p"; done; }
 
 bundle() {
-  local out o=~/oneli t s; out=$(realpath -m "${1:?output file}"); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; s=$o/shell/iris3-cover2.sha256
+  local out o=~/oneli t s; out=$(realpath -m "${1:?output file}"); t=$(mktemp -d); trap "rm -rf '$t'" EXIT; s=$o/shell/iris3-cover2.sha256
   [ -s "$s" ] || die "$s is missing"
   (cd "$o/shell" && sha256sum --quiet -c "$s") || die "the installed set on this machine is not intact"
   grep -q " oneli-shell-$ID.img$" "$s" || die "$s does not name image $ID"
   mkdir -p "$t/oneli/installed"; ln -s "$o/shell"/{oneli-shell-$ID.img,modules-$REL.tar,modules-$REL.id,iris3-cover2.sha256} "$t/oneli/installed/"
   for i in dp-art2 gpufw btfw wififw; do [ -d "$o/$i" ] || die "$o/$i is missing"; ln -s "$o/$i" "$t/oneli/$i"; done
+  [ ! -s "$o/shell/$BB" ] || ln -s "$o/shell/$BB" "$t/oneli/$BB"
   (cd "$t/oneli" && find -L . -type f -exec sha256sum {} + | sort -k2) > "$t/SHA256SUMS"
   (umask 077; tar -C "$t" -chf "$out" SHA256SUMS oneli); echo "private, do not publish: $out ($(du -h "$out" | cut -f1))"
 }
@@ -51,7 +52,7 @@ fetch() {
   git -C "$s/linux-ncm" cat-file -e "$KCOMMIT^{tree}" 2>/dev/null || git -C "$s/linux-ncm" fetch -q --depth 1 origin $KCOMMIT
   git -C "$s/linux-ncm" -c advice.detachedHead=false checkout -q -f $KCOMMIT
   cp "$s/linux-ncm/usr/gen_init_cpio.c" "$s/shell/"
-  [ -s "$s/shell/$BB" ] || curl -fsSL -o "$s/shell/$BB" "https://busybox.net/downloads/$BB"
+  [ -s "$s/shell/$BB" ] || cp "$w/inputs/oneli/$BB" "$s/shell/" 2>/dev/null || curl -fsSL -o "$s/shell/$BB" "https://busybox.net/downloads/$BB"
   echo "$(sed -n 's/^BB_SHA=//p' "$n")  $s/shell/$BB" | sha256sum -c --quiet || { rm -f "$s/shell/$BB"; die "busybox checksum"; }
   db=$(sed -n 's/^DB_TAG=//p' "$n")
   [ -d "$s/shell/dropbear" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch "$db" https://github.com/mkj/dropbear "$s/shell/dropbear"
