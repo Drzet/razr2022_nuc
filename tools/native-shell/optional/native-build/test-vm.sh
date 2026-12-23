@@ -8,7 +8,7 @@ D=$(cd "$(dirname "$0")" && pwd); W=$(realpath -m "$1"); M=$2; mkdir -p "$W"; cd
 SUITE=${SUITE:-trixie} MIRROR=${MIRROR:-http://deb.debian.org/debian}
 [ -d vmroot ] || mmdebstrap --quiet --variant=minbase --include=systemd,systemd-sysv,dbus,python3,git,make,gcc,libc6-dev,${KPKG:-linux-image-amd64},util-linux,procps,kmod "$SUITE" vmroot "$MIRROR"
 rm -rf r; cp -a vmroot r
-C=${CAMERA:-fdccd8574366b22bc02fcfc4cc1701eb97320762}; V=$(ls r/lib/modules | head -1); H=r/home/zet
+C=${CAMERA:-78f16fee78e22a82f9c0144489db627c664db2af}; V=$(ls r/lib/modules | head -1); H=r/home/zet
 mkdir -p r/opt/tool $H/work/inputs/oneli/installed $H/work/seed $H/clone/tools/oneli-camera r/var/log/oneli-{flip,heat}
 echo ok > $H/work/seed/complete; echo 'zet:x:1000:1000::/home/zet:/bin/bash' >> r/etc/passwd; echo 'zet:x:1000:' >> r/etc/group
 echo private > $H/secret; chmod 644 $H/secret

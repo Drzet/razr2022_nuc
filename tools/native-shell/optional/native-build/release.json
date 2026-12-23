@@ -1,7 +1,7 @@
 {
  "released": false,
  "reason": "Astra has not reviewed the Iris3-cover2 telemetry yet",
- "commit": "fdccd8574366b22bc02fcfc4cc1701eb97320762",
+ "commit": "78f16fee78e22a82f9c0144489db627c664db2af",
  "max_jobs": 2,
  "max_minutes": 10
 }

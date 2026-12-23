@@ -57,9 +57,14 @@ class Judge(unittest.TestCase):
 
 
 class Logs(unittest.TestCase):
-    """Rows in the exact format of the installed loggers."""
+    """Rows in the exact format of the installed loggers. The clock stands still, so a
+    stalled or corrected clock on the test machine cannot make a fresh row look old."""
 
     def setUp(self):
+        wall, up = time.time(), time.clock_gettime(time.CLOCK_BOOTTIME) + 100
+        self.wall, self.up = wall, up
+        ob.time = type("T", (), dict(vars(time), time=lambda: wall, clock_gettime=lambda c: up))
+        self.addCleanup(setattr, ob, "time", time)
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
         self.d = Path(t.name)
@@ -73,8 +78,8 @@ class Logs(unittest.TestCase):
         (self.d / "proc/meminfo").write_text("MemTotal: 7800000 kB\nMemAvailable: 5000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
 
     def put(self, age=0, flip={}, heatrow={}, day=None):
-        now = time.time() - age
-        base = {"time": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)), "uptime_s": round(time.clock_gettime(time.CLOCK_BOOTTIME) - age)}
+        now = self.wall - age
+        base = {"time": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)), "uptime_s": round(self.up - age)}
         f = dict(dict.fromkeys(heat.watch.FIELDS, ""), **base, flip_c=35.1, flip_ma=0, charger="no", main_c=33.0, main_ma=-250)
         h = dict(dict.fromkeys(heat.FIELDS, ""), **base, boot=(ob.rd("/proc/sys/kernel/random/boot_id"))[:8], surface_c=36.2, chip_max_c=50, cpu0_req=1785, cpu4_req=2745, cpu7_req=3187)
         f.update(flip), h.update(heatrow)
