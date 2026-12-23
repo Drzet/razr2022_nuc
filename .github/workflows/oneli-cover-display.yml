@@ -93,8 +93,8 @@ jobs:
           P
           mkdir rd; lz4 -dc rd.lz4 | (cd rd && sudo cpio -idm --quiet)
           rel=$(ls rd/lib/modules | grep dpdiag-cover1); echo "release $rel"
-          for m in panel-oneli-cover msm; do f=$(find rd/lib/modules/$rel -name $m.ko); modinfo "$f" | grep -E '^(vermagic|depends|alias)' | head -6; done
-          modinfo "$(find rd/lib/modules/$rel -name panel-oneli-cover.ko)" | grep -q "vermagic: *$rel "
+          for m in panel-oneli-cover msm; do f=$(find rd/lib/modules/$rel -name $m.ko); modinfo "$f" | grep -E '^(vermagic|depends)'; done
+          modinfo "$(find rd/lib/modules/$rel -name panel-oneli-cover.ko)" | grep "vermagic: *$rel "
       - name: Load order in the start script
         run: |
           set -euo pipefail

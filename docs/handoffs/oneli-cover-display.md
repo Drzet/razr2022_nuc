@@ -1,6 +1,6 @@
 # Internal screens · feasibility · 23 December 2026
 
-**The cover screen is feasible and clearly the easier one.** A draft driver and board description compile on the current Iris2 patch stack. Nothing has run on the phone. Not assigned in the queue: the owner asked for this check. A hardware test waits for Astra and must not delay or join the monitoring build.
+**The cover screen is feasible and clearly the easier one.** A driver and a RAM-only test image exist. Nothing has run on the phone yet. **The owner asked for this directly on 23 December and runs the RAM test himself. Astra gets the result afterwards.** It is not part of any default build and does not touch the monitoring candidate.
 
 ## Why the cover screen
 
@@ -19,11 +19,12 @@ This is also a burn-in risk today: a fixed picture on an OLED for as long as the
 
 ## What is ready
 
-Draft: [0001-oneli-cover-display-draft.patch](../../tools/native-shell/optional/cover-display/0001-oneli-cover-display-draft.patch). It holds the panel driver, the SM8475 display PHY settings from the Nothing Phone 2 port, two supplies and the DSI1 nodes.
+- [Patch](../../tools/native-shell/optional/cover-display/0001-oneli-cover-display.patch): panel driver as its own module, the SM8475 display PHY settings from the Nothing Phone 2 port, two supplies and the DSI1 nodes. Applies on the default stack and on Iris2.
+- [RAM image recipe](../../tools/native-shell/optional/cover-display/ramboot/build-ramboot): same base (`fc07972`, qualified init) and method as the flip battery image. **Image `oneli-covertest-0dfb3125.img`**, SHA-256 `0dfb31250f71e3882207a354de5cf427d9d544b46d6c4c68774d33c52c295b09`, release `7.3.0-rc6-dpdiag-cover1-g6ae444199945-dirty`, [artifact 17632142048](https://github.com/Drzet/razr2022_nuc/actions/runs/51257442027/artifacts/17632142048), kept 90 days.
+- Checked on the hosted runner: 16 device tree differences and one added setting, all for the cover; the ramdisk differs only by the test files and the cover module; start order; the test program from the image ran on a virtual display at 60 pictures/s including off and on again ([build](https://github.com/Drzet/razr2022_nuc/actions/runs/51257442027), [image checks](https://github.com/Drzet/razr2022_nuc/actions/runs/51259918920)). The build run is marked failed only because of a scripting slip in its last check job; the same checks passed on the same image in the second run. A virtual display proves the program, not the panel, its driver or the wiring.
+- Pins: reset 123, power enables 127 and 128, tearing signal 87. No use of these pins or of L2C/L3C found in the camera and fingerprint branches. Voltages are the ones Motorola uses.
 
-- Applies after the 18 default and 5 Iris patches on 6ae444199945. The driver, both PHY files and the DTB compile with clang and a stand-in configuration. One DTB warning, on the unchanged inner-screen node.
-- Pins: reset 123, power enables 127 and 128, tearing signal 87. No use of these pins or of L2C/L3C found in the camera and fingerprint branches.
-- Voltages are the ones Motorola uses.
+The test shows a picture, moves a square and counts pictures per second, changes brightness, switches the screen off and on, then waits for the external monitor and gives it a **separate** picture. The driver also asks the panel for its status: 0x9c means on and healthy.
 
 ## Risks
 
@@ -33,13 +34,43 @@ Draft: [0001-oneli-cover-display-draft.patch](../../tools/native-shell/optional/
 4. KDE will see a second monitor. The login screen would no longer lose its last screen on undocking, which may help the known greeter problem [INFERRED].
 5. OLED burn-in and some extra heat near the flip pack, not measured. Use low brightness and a timeout.
 
-## Left before a first test
+## Owner run, about 10 minutes
 
-1. Kconfig entry, and the panel module plus backlight support in the boot module set. `dp-up` must load the panel before `msm`.
-2. Review of the draft, a separate release name, Iris2 as rollback.
-3. One owner build, RAM only, in two steps. **Step 1:** `fastboot boot` with everything inside the image and Debian not mounted, as in the [flip diagnostic](https://github.com/Drzet/razr2022_nuc/blob/324c14c2f97c459cd3883669d39f760e5fb1e030/docs/handoffs/oneli-flipdiag-runbook.md). Nothing is flashed or installed, no `push-modules`. Pass: test picture on the cover, brightness and blanking work, external monitor shows the text console, no new display errors. A restart returns to the installed system. **Step 2,** only after a pass and review: KDE with two screens, which needs the matching full module set in Debian.
+Nothing is flashed or installed. Debian on the phone is never mounted. Do not run `push-modules`. After 30 minutes the phone restarts into the installed system by itself.
 
-The build is incremental if the last build tree is still on the build host: panel module, two files in `msm`, and a relinked kernel image, because the DTB is linked into it.
+**A. Get the image on cat5.** Continue only if it prints `OK`.
+
+```
+mkdir -p ~/oneli/cover && cd ~/oneli/cover && gh api repos/Drzet/razr2022_nuc/actions/artifacts/17632142048/zip > image.zip && python3 -m zipfile -e image.zip . && echo "0dfb31250f71e3882207a354de5cf427d9d544b46d6c4c68774d33c52c295b09  oneli-covertest-0dfb3125.img" | sha256sum -c
+```
+
+**B. Start it.** Unplug everything, shut down, then hold Volume Down while switching on until fastboot appears. Connect to cat5.
+
+```
+cd ~/oneli/cover && echo "0dfb31250f71e3882207a354de5cf427d9d544b46d6c4c68774d33c52c295b09  oneli-covertest-0dfb3125.img" | sha256sum -c && sudo fastboot boot oneli-covertest-0dfb3125.img
+```
+
+**C. Watch the cover, about 1.5 minutes.** Picture with TOP arrow and colour bars, moving orange square, dim and bright, dark for 6 s, picture again.
+
+**D. Get the result.**
+
+```
+sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; cd ~/oneli/cover && L=cover-$(date +%H%M).log && ssh -o ConnectTimeout=10 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 '/bin/cover-report; echo ==FULL; cat /run/cover.log /run/dp-up.out /run/oneli-up.log /run/cover-dmesg' > $L; sed '/^==FULL/,$d' $L
+```
+
+**E. External monitor, only after a pass.** Connect the phone to the dock with the monitor, wait one minute. Expected: a different picture on each screen. Then back to cat5 and repeat D. A reset while docking is the known USB fault, not a cover result.
+
+**F. Go back.** Hold the power button until the phone switches off, then start it normally.
+
+**Stop without a second try** if there is no picture and D gives no answer.
+
+## Limits of this test
+
+KDE, the GPU, touch and Bluetooth are not part of it. The first picture may look garbled until the screen has been switched off once: the Nothing Phone 2 port reports this and has a fix we have not taken. A failed cover driver leaves both screens dark in this image only.
+
+## After a pass
+
+KDE with two screens. That needs the patch in a normal build, the cover module loaded before `msm` in `dp-up`, and the matching full module set in Debian. Separate decision by Astra.
 
 Later, separate steps: touch (Parade TMA525B at I2C 0x24, interrupt 85, reset 126; the mainline `cyttsp5` driver lists only TT21000, so compatibility is open) and the hinge sensor.
 
