@@ -35,7 +35,7 @@ git -C "$dir/src" checkout -q "$own" -- $P
 if git -C "$dir/src" diff --cached --name-only $BASE | grep -v "^$P/"; then echo "STOP: base files changed"; exit 1; fi
 echo "base $BASE"; echo "cover test $own"; echo "log $dir/build.log"
 ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
-  export HOME="$home" ART="$art"
+  export HOME="$home" ART="$art" JOBS="${JOBS:-$(nproc)}"   # all cores, the default on ARM64 is 2
   source "$dir/src/$P/ramboot/options.sh"
   bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
 grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }

@@ -98,6 +98,8 @@ Start as in B, with:
 I=$(ls -t ~/oneli/cover-build/*/oneli-covertest-*.img | head -1); H=$(sha256sum < "$I" | cut -c1-8); case "$I" in *-$H.img) echo "starting $I"; sudo fastboot boot "$I";; *) echo "STOP: image damaged or missing";; esac
 ```
 
+Built on cat5 on 23 December, 17:43: `oneli-covertest-1f813a55.img` from 46da645, 43 minutes with 2 workers and 66 minutes of processor time. That is close to a full compile, so the finished objects were not reused as intended; reason not known yet. The script now uses all cores.
+
 Cat5 only, about 2 minutes, then command D. It measures normal link and fast link, each with live drawing and with finished pictures. 60 only with finished pictures: drawing was the brake, keep Motorola's speed. 60 only on the fast link: use it, if the picture is free of flicker. This image also lights a monitor that is already connected.
 
 ## Limits of this test
