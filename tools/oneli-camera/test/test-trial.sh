@@ -10,7 +10,7 @@ cat > "$t/bin/dmesg" <<P
 #!/bin/bash
 echo "hi1336 20-0020: Hi1336 found"; for i in \$(seq \$(cat $t/faults)); do echo "Internal error: Oops"; done
 P
-printf '#!/bin/bash\necho 7.3.0-rc6-dpdiag-camera2-gtest\n' > "$t/bin/uname"; printf '#!/bin/bash\necho "$*" >> %s/loaded\n' "$t" > "$t/bin/modprobe"; printf '#!/bin/bash\ncat %s/failed\n' "$t" > "$t/bin/systemctl"
+printf '#!/bin/bash\necho "${TEST_RELEASE:-7.3.0-rc6-dpdiag-camera2-gtest}"\n' > "$t/bin/uname"; printf '#!/bin/bash\necho "$*" >> %s/loaded\n' "$t" > "$t/bin/modprobe"; printf '#!/bin/bash\ncat %s/failed\n' "$t" > "$t/bin/systemctl"
 printf '#!/bin/bash\necho x >> %s/cams; exec python3 %s/bin/cam.py "$@"\n' "$t" "$t" > "$t/cam.sh"; mv "$t/bin/cam" "$t/bin/cam.py"; mv "$t/cam.sh" "$t/bin/cam"; chmod +x "$t"/bin/*
 S=$t/sys D=$t/var; mkdir -p "$S/class/drm/card1-DP-1" "$S/class/net/wlp1s0" "$S/class/bluetooth/hci0" "$S/bus/usb/devices" "$S/class/regulator/regulator.9"; echo oneli-bobc-from-variable-bplus > "$S/class/regulator/regulator.9/name"
 sed -i "s|^D=/var/lib.*|D=$D; SYS=$S; BOOT=$t/boot; MODULES=$t/modules|; s|^STATUS=.*|STATUS=$D/state|; s|^root() .*|root() { :; }|; s|sleep 3$|:|; s|sleep 0.3|:|" "$t/oneli-camera"
@@ -39,6 +39,16 @@ cp "$t/keep" "$t/bin/v4l2-ctl"
 new; export STAGE_LIMIT=4; CASE=hang; try 1 "did not come back" "a stage hangs" trial raw; is "went on" "$(stages .)" 2; unset STAGE_LIMIT; CASE=good
 new; echo "begin main-full boot-a" > "$D/trial"; echo boot-b > "$t/boot"; try 1 "RESTARTED during 'main-full'" "reset during a stage" trial raw
 new; echo down > "$S/class/net/wlp1s0/operstate"; try 1 "REGRESSION" "Wi-Fi lost before the first stage" trial raw; [ ! -s "$D/trial" ] || { echo "WRONG: started anyway"; bad=1; }
+cover="$S/class/drm/card0-DSI-1"
+mkdir -p "$cover"; echo connected > "$cover/status"; new
+echo disconnected > "$cover/status"; try 1 "REGRESSION" "present cover changed" health check
+rm "$cover/status"; try 0 "as recorded" "camera2 omits cover" health check
+echo disconnected > "$S/class/drm/card1-DP-1/status"; try 1 "REGRESSION" "DP lost while cover absent" health check
+echo connected > "$S/class/drm/card1-DP-1/status"
+export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty
+try 1 "REGRESSION" "desktop did not restore cover" health check
+echo connected > "$cover/status"; try 0 "as recorded" "desktop restored cover" health check
+unset TEST_RELEASE; rm "$cover/status"
 new; echo disconnected > "$S/class/drm/card1-DP-1/status"; try 1 "REGRESSION" "display lost" trial raw
 new; echo "foo.service loaded failed failed Foo" > "$t/failed"; try 1 "failed service foo" "service failed" trial raw
 new; echo 3416000 > "$S/class/regulator/regulator.9/microvolts"; try 1 "supply BOB 3416000" "BOB changed" trial raw; run health save >/dev/null; try 1 "not recorded at 3.320" "BOB already changed before" trial raw

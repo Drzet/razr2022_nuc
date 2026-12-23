@@ -199,15 +199,22 @@ health_now() {
 }
 health() {
   root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
-  local i f0 f1
+  local i f0 f1 baseline
   case ${1:-} in
     save) health_now > "$D/health"; cat "$D/health";;
     check) [ -f "$D/health" ] || die "no record, run 'health save' on the installed kernel first"
+      baseline="$D/health"
+      # Only the temporary camera2 kernel omits the cover. Keep the saved
+      # record intact so the desktop must restore DSI-1 on return.
+      if [[ $(uname -r) == *-dpdiag-camera2-* ]] && ! compgen -G "$SYS/class/drm/card*-DSI-1/status" >/dev/null; then
+        sed '/^display DSI-1 /d' "$D/health" > "$D/health-camera2"
+        baseline="$D/health-camera2"
+      fi
       for i in 1 2 3 4 5 6 7 8 9 10; do health_now > "$D/health-now"
         f0=$(sed -n 's/^kernel faults //p' "$D/health"); f1=$(sed -n 's/^kernel faults //p' "$D/health-now")
         # fewer kernel faults than before is no regression
-        ! { [ "$f1" -le "$f0" ] && cmp -s <(grep -v '^kernel faults' "$D/health") <(grep -v '^kernel faults' "$D/health-now"); } || { echo "health: as recorded"; return 0; }; sleep "${HEALTH_WAIT:-2}"; done
-      echo "REGRESSION against the record (< before, > now):"; diff "$D/health" "$D/health-now" || true; return 1;;
+        ! { [ "$f1" -le "$f0" ] && cmp -s <(grep -v '^kernel faults' "$baseline") <(grep -v '^kernel faults' "$D/health-now"); } || { echo "health: as recorded"; return 0; }; sleep "${HEALTH_WAIT:-2}"; done
+      echo "REGRESSION against the record (< before, > now):"; diff "$baseline" "$D/health-now" || true; return 1;;
     *) die "health save|check";; esac
 }
 
