@@ -6,6 +6,8 @@
         RAW and LOG from: v4l2-ctl --verbose --stream-mmap=4 --stream-to=RAW
   camcheck.py cam LOG STREAM_BYTES COUNT MIN_FPS [FRAME_FILE...]
         LOG from: cam --strict-formats -C COUNT
+  camcheck.py sharp RAW WIDTH HEIGHT STRIDE
+        one number for the sharpness of the middle of the last frame
 
 Byte counts cannot show a cut-off frame here: the kernel's camss driver marks
 every buffer as full before the hardware writes to it. So the raw check looks
@@ -119,7 +121,20 @@ def cam(a):
     fail(errors)
 
 
-if len(sys.argv) >= 7 and sys.argv[1] == "raw" and len(sys.argv) in (8, 9):
+def sharp(a):
+    """Fine detail against brightness. Only comparable for the same scene."""
+    w, h, stride = map(int, a[1:4])
+    b = np.memmap(a[0], np.uint8, "r")[-stride * h:].reshape(h, stride)[:, : w * 5 // 4]
+    # the high eight bits of one colour out of the middle half
+    g = b.reshape(h, -1, 5)[h // 4 & ~1: h * 3 // 4: 2, :, 0:3:2].reshape(h // 4, -1).astype(np.float32)
+    g = g[:, g.shape[1] // 4: g.shape[1] * 3 // 4] - 16
+    lap = 4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+    print(f"{lap.var() / max(g.mean(), 1) ** 2 * 1000:.2f}")
+
+
+if len(sys.argv) == 6 and sys.argv[1] == "sharp":
+    sharp(sys.argv[2:])
+elif len(sys.argv) >= 7 and sys.argv[1] == "raw" and len(sys.argv) in (8, 9):
     raw(sys.argv[2:])
 elif len(sys.argv) >= 6 and sys.argv[1] == "cam":
     cam(sys.argv[2:])

@@ -10,9 +10,10 @@ export SIZE_FILE=$t/size
 cat > "$t/bin/media-ctl" <<'P'
 #!/bin/bash
 case "$*" in
- *" -p") printf 'driver          qcom-camss\n- entity 1: hi1336 20-0020 (1 pad)\n';;
- *--get-v4l2*) s=$(cat "$SIZE_FILE" 2>/dev/null || echo 2104x1560); [ "$CASE" != pad ] || [[ $* != *csid0*:1* ]] || s=2104x1558
-   printf '\t\t[fmt:SGBRG10_1X10/%s@1/30 field:none colorspace:raw]\n' $s;;
+ *" -p") printf 'driver          qcom-camss\n'; n=1; for i in "hi1336 20-0020" "ov32c4c 18-0010" "ov50a 19-0010" "dw9800k 20-000c" "ak7375 19-000c"; do
+   [[ " ${GONE:-} " == *" ${i% *} "* ]] || printf -- '- entity %s: %s (1 pad)\n' $((n++)) "$i"; done; for i in {1..60}; do echo "- entity 9$i: msm_vfe${i}_rdi0 (2 pads, 2 links)"; done;;
+ *--get-v4l2*) s=$(cat "$SIZE_FILE" 2>/dev/null || echo 2104x1560); b=SGBRG; [[ $* != *ov50a* ]] || b=SBGGR; [[ $* != *--get-v4l2*:0* ]] || [[ $* != *hi1336*  && $* != *ov*  ]] || echo $b > "$SIZE_FILE.b"; b=$(cat "$SIZE_FILE.b"); [ "$CASE" != pad ] || [[ $* != *csid0*:1* ]] || s=2104x1558
+   printf '\t\t[fmt:%s10_1X10/%s@1/30 field:none colorspace:raw]\n' $b $s;;
  *" -V "*) [ "$CASE" != refuse ] && sed 's/.*10_1X10.\([0-9x]*\).*/\1/' <<< "$*" > "$SIZE_FILE";;
  *" -e "*) echo /dev/x;;
 esac
@@ -25,7 +26,7 @@ c, a = os.environ["CASE"], " ".join(sys.argv[1:])
 W, H = map(int, open(os.environ["SIZE_FILE"]).read().split("x"))
 S = (W * 10 // 8 + 15) // 16 * 16
 if "--get-fmt-video" in a:
-    print(f"Format Video Capture Multiplanar:\n\tWidth/Height      : {W}/{H if c != 'node' else H - 2}\n\tPixel Format      : '{'pGAA' if c != 'fourcc' else 'pRAA'}' (10-bit Bayer)")
+    print(f"Format Video Capture Multiplanar:\n\tWidth/Height      : {W}/{H if c != 'node' else H - 2}\n\tPixel Format      : '{('pBAA' if 'SBGGR' in open(os.environ['SIZE_FILE'] + '.b').read() else 'pGAA') if c != 'fourcc' else 'pRAA'}' (10-bit Bayer)")
     print(f"\tField             : None\n\tNumber of planes  : 1\n\tPlane 0           :\n\t   Bytes per Line : {S}\n\t   Size Image     : {S * H if c != 'size' else S * H - 1}")
 elif "--stream-to" in a:
     n = int(a.split("--stream-count=")[1].split()[0]); r = np.random.default_rng(1)
@@ -50,8 +51,8 @@ cat > "$t/bin/cam" <<'P'
 import os, sys, time
 import numpy as np
 c, a = os.environ["CASE"], sys.argv[1:]
-if "-l" in a: print("Available cameras:" + ("" if c == "nocam" else "\n1: Internal back camera (/base/soc/cci/camera@20)")); sys.exit()
-assert "--strict-formats" in a
+if "-l" in a: print("Available cameras:" + ("" if c == "nocam" else "".join(f"\n{i}: x camera (/base/soc@0/{p})" for i, p in enumerate(("cci@ac15000/i2c-bus@0/camera@10", "cci@ac15000/i2c-bus@1/camera@10", "cci@ac16000/i2c-bus@1/camera@20"), 1)))); sys.exit()
+assert "--strict-formats" in a and a[a.index("-c") + 1].startswith("/base/")
 if c == "adjust": print("Adjusting camera configuration disallowed by --strict-formats argument"); sys.exit(1)
 n = int([x for x in a if x.startswith("-C")][0][2:]); out = [x for x in a if x.startswith("--file=")]
 w, h = (int(" ".join(a).split(k)[1].split(",")[0]) for k in ("width=", "height=")); size = w * h * 4; r = np.random.default_rng(2); fps = 21 if c == "slow" else 30; t0 = time.time()
@@ -75,12 +76,13 @@ try() { # expected status, needle, case, command...
 }
 R=(raw binned 8 "$t/o.raw")
 try 0 PASS good "${R[@]}"
+for m in inner main main-full main-bars; do try 0 PASS good raw $m 6 "$t/o.raw"; done
 try 1 "negotiated" pad "${R[@]}"; try 1 refused refuse "${R[@]}"; try 1 "video node negotiated" node "${R[@]}"; try 1 "video node negotiated" fourcc "${R[@]}"
 try 1 "does not match" size "${R[@]}"; try 1 "never written, from row 900" short "${R[@]}"; try 1 "identical to frame 2, from row 768" stale "${R[@]}"
 try 1 "complete frames need" cut "${R[@]}"; try 1 "sequence jumps" gap "${R[@]}"; try 1 "flagged" flag "${R[@]}"; try 1 "8 requested" timeout "${R[@]}"
 try 1 "status 1" exit "${R[@]}"; try 1 "kernel log" klog "${R[@]}"; try 1 "within 23 s" hang "${R[@]}"; try 1 "cannot show stale" good raw binned 3 "$t/o.raw"
 V=(video 1280x720 16)
-try 0 "PASS: 480" good "${V[@]}"; try 1 "no camera" nocam "${V[@]}"; try 1 "status 1" adjust "${V[@]}"; try 1 "requested" lost "${V[@]}"; try 1 uniform black "${V[@]}"
+try 0 "PASS: 480" good "${V[@]}"; try 0 "PASS: 480" good "${V[@]}" main; try 1 "camera: ultrawide inner main" good "${V[@]}" side; try 1 "does not list" nocam "${V[@]}"; try 1 "status 1" adjust "${V[@]}"; try 1 "requested" lost "${V[@]}"; try 1 uniform black "${V[@]}"
 try 1 "frame sizes" bytes "${V[@]}"; try 1 "below 29" slow "${V[@]}"; try 1 "sequence jumps" vgap "${V[@]}"; try 1 "status 3" vexit "${V[@]}"
 try 1 "libcamera reported" err "${V[@]}"; try 1 "time limit" vhang "${V[@]}"; try 1 "kernel log" klog "${V[@]}"
 [ $bad = 0 ] && echo "ALL CAPTURE CASES AS EXPECTED"; exit $bad

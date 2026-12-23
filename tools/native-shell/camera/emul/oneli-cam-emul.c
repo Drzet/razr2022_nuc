@@ -4,7 +4,7 @@
  * sensor, lens and power chip drivers can be exercised without a phone.
  *
  * One device provides the I2C bus with register models of the WL2864C,
- * Hi1336, OV32C4C and lens, the reset GPIOs and the MCLKs. Sensors answer
+ * Hi1336, OV32C4C, OV50A and lenses, the reset GPIOs and the MCLKs. Sensors answer
  * only when their supplies and clock are on and reset is released. A media
  * notifier stands in for CAMSS, then runs the checks and logs "T:" lines.
  */
@@ -15,6 +15,7 @@
 #include <linux/kthread.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/reboot.h>
@@ -22,17 +23,21 @@
 #include <media/v4l2-ctrls.h>
 #include <media/v4l2-device.h>
 #include <media/v4l2-fwnode.h>
+#include "../platform/qcom/camss/camss.h"
 
 static bool lens_nack;
 core_param(lens_nack, lens_nack, bool, 0444);
+static bool main_nack;
+core_param(main_nack, main_nack, bool, 0444);
+static int bus_b = -1;
 static bool dump;
 core_param(emul_dump, dump, bool, 0444);
 
 static struct {
 	u8 ldo[16];
-	u8 hi[0x10000], ov[0x10000], lens[16];
-	bool mclk[2], reset[2];		/* 0: Hi1336, 1: OV32C4C; reset = held */
-	unsigned int hi_writes, ov_writes, lens_writes, dead, sys_writes;
+	u8 hi[0x10000], ov[0x10000], om[0x10000], lens[16], ak[16];
+	bool mclk[3], reset[3];		/* 0: Hi1336, 1: OV32C4C, 2: OV50A; reset = held */
+	unsigned int hi_writes, ov_writes, lens_writes, dead, sys_writes, om_writes, ois;
 	bool trace;
 	int fails;
 } e;
@@ -44,7 +49,8 @@ static struct {
 static bool alive(int s)
 {
 	/* LDO1, 3, 7 for the Hi1336; LDO2 and 7 for the OV32C4C (AVDD is a fixed one) */
-	u8 need = s ? 0x42 : 0x45;
+	/* OV50A: LDO7 only, its other two rails are fixed ones */
+	u8 need = s == 2 ? 0x40 : s ? 0x42 : 0x45;
 
 	return (e.ldo[14] & need) == need && e.mclk[s] && !e.reset[s];
 }
@@ -52,13 +58,18 @@ static bool alive(int s)
 static int xfer(struct i2c_adapter *a, struct i2c_msg *m, int n)
 {
 	static u16 ptr;
+	bool b = i2c_adapter_id(a) == bus_b;	/* CCI0 master 1 */
 	u8 *mem;
 	int i, j;
 
 	for (i = 0; i < n; i++) {
 		int aw = 2;
 
-		switch (m[i].addr) {
+		switch (m[i].addr | b << 8) {
+		/* The stabiliser must never be touched */
+		case 0x172: e.ois++; return -ENXIO;
+		case 0x110: mem = e.om; if (main_nack) return -ENXIO; if (!alive(2)) { e.dead++; return -ENXIO; } break;
+		case 0x10c: mem = e.ak; aw = 1; if (lens_nack || (e.ldo[14] & 0x60) != 0x60) return -ENXIO; break;
 		case 0x29: mem = e.ldo; aw = 1; break;
 		case 0x0c: mem = e.lens; aw = 1;
 			if (lens_nack || (e.ldo[14] & 0x48) != 0x48)
@@ -81,9 +92,11 @@ static int xfer(struct i2c_adapter *a, struct i2c_msg *m, int n)
 				TR("LDO enable %02x -> %02x", mem[14], m[i].buf[j]);
 			mem[ptr + j - aw] = m[i].buf[j];
 		}
+		if (m[i].len > aw && mem == e.om)
+			e.om_writes++;
 		if (m[i].len > aw && m[i].addr == 0x20)
 			e.hi_writes++;
-		if (m[i].len > aw && m[i].addr == 0x10)
+		if (m[i].len > aw && mem == e.ov)
 			e.ov_writes++;
 	}
 	return n;
@@ -92,6 +105,7 @@ static int xfer(struct i2c_adapter *a, struct i2c_msg *m, int n)
 static u32 func(struct i2c_adapter *a) { return I2C_FUNC_I2C; }
 static const struct i2c_algorithm algo = { .xfer = xfer, .functionality = func };
 static struct i2c_adapter adap = { .owner = THIS_MODULE, .algo = &algo, .name = "oneli-emul" };
+static struct i2c_adapter adapb = { .owner = THIS_MODULE, .algo = &algo, .name = "oneli-emul-b", .nr = 9 };
 
 static int gset(struct gpio_chip *c, unsigned int o, int v)
 {
@@ -100,26 +114,34 @@ static int gset(struct gpio_chip *c, unsigned int o, int v)
 	e.reset[o] = !v;
 	/* registers are lost while in reset */
 	if (!v && !o) { memset(e.hi, 0, sizeof(e.hi)); e.hi[0x716] = 0x13; e.hi[0x717] = 0x36; }
-	if (!v && o) { memset(e.ov, 0, sizeof(e.ov)); e.ov[0x300b] = 0x32; e.ov[0x300c] = 0x43; }
+	if (!v && o == 2) { memset(e.om, 0, sizeof(e.om)); e.om[0x300b] = 0x50; e.om[0x300c] = 0x41; }
+	if (!v && o == 1) { memset(e.ov, 0, sizeof(e.ov)); e.ov[0x300b] = 0x32; e.ov[0x300c] = 0x43; }
 	return 0;
 }
 static int gout(struct gpio_chip *c, unsigned int o, int v) { return gset(c, o, v); }
-static struct gpio_chip gc = { .label = "emul", .ngpio = 2, .base = -1, .set = gset,
+static struct gpio_chip gc = { .label = "emul", .ngpio = 3, .base = -1, .set = gset,
 			       .direction_output = gout, .owner = THIS_MODULE };
 
 static int c_on(struct clk_hw *h);
 static void c_off(struct clk_hw *h);
 static unsigned long c_rate(struct clk_hw *h, unsigned long p) { return 24000000; }
 static const struct clk_ops cops = { .prepare = c_on, .unprepare = c_off, .recalc_rate = c_rate };
-static struct clk_init_data ci[2] = { { .name = "mclk0", .ops = &cops }, { .name = "mclk1", .ops = &cops } };
-static struct clk_hw chw[2] = { { .init = &ci[0] }, { .init = &ci[1] } };
+static struct clk_init_data ci[3] = { { .name = "mclk0", .ops = &cops }, { .name = "mclk1", .ops = &cops }, { .name = "mclk2", .ops = &cops } };
+static struct clk_hw chw[3] = { { .init = &ci[0] }, { .init = &ci[1] }, { .init = &ci[2] } };
 static int c_on(struct clk_hw *h) { e.mclk[h - chw] = true; TR("MCLK %d on", (int)(h - chw)); return 0; }
 static void c_off(struct clk_hw *h) { e.mclk[h - chw] = false; TR("MCLK %d off", (int)(h - chw)); }
+static unsigned long any_rate = 400000000;
+static unsigned long a_rate(struct clk_hw *h, unsigned long p) { return any_rate; }
+static int a_det(struct clk_hw *h, struct clk_rate_request *q) { return 0; }
+static int a_set(struct clk_hw *h, unsigned long r, unsigned long p) { any_rate = r; return 0; }
+static const struct clk_ops aops = { .recalc_rate = a_rate, .determine_rate = a_det, .set_rate = a_set };
+static struct clk_init_data ai = { .name = "any", .ops = &aops };
+static struct clk_hw ahw = { .init = &ai };
 static struct clk_hw_onecell_data *cd;
 
 static struct v4l2_device vdev;
 static struct v4l2_async_notifier nf;
-static struct v4l2_subdev *found[4];
+static struct v4l2_subdev *found[8];
 static int nfound;
 
 static s64 ctl(struct v4l2_subdev *sd, u32 id)
@@ -149,10 +171,11 @@ static int setfmt(struct v4l2_subdev *sd, u32 w, u32 h, struct v4l2_subdev_forma
 }
 #define R16(m, a) ((m)[a] << 8 | (m)[(a) + 1])
 
-static void test_mode(struct v4l2_subdev *sd, bool hi, u32 w, u32 h, u32 rate_khz, u32 mfps)
+static void test_mode(struct v4l2_subdev *sd, int s, u32 w, u32 h, u32 rate_khz, u32 mfps)
 {
 	struct v4l2_subdev_format f;
-	u8 *m = hi ? e.hi : e.ov;
+	bool hi = !s;
+	u8 *m = hi ? e.hi : s == 2 ? e.om : e.ov;
 	s64 rate, frame;
 	u32 fps, vts, on;
 	int ret, i;
@@ -181,11 +204,14 @@ static void test_mode(struct v4l2_subdev *sd, bool hi, u32 w, u32 h, u32 rate_kh
 			if (hi && R16(m, i))
 				pr_info("D: %u %04x %04x\n", w, i, R16(m, i));
 	}
-	CHECK(setfmt(sd, hi ? 1280 : 100, 720, &f) == (hi && w != 1920 ? -EBUSY : 0), "mode change while streaming refused");
+	CHECK(setfmt(sd, hi ? 1280 : s == 2 ? 6144 - w : 100, hi ? 720 : s == 2 ? 4224 - h : 720, &f) == ((hi && w != 1920) || s == 2 ? -EBUSY : 0), "mode change while streaming refused");
 	ret = setctl(sd, V4L2_CID_VBLANK, ctl(sd, V4L2_CID_VBLANK) + 100);
 	CHECK(!ret && (hi ? R16(m, 0x020e) : R16(m, 0x380e)) == vts + 100, "longer frame applied live");
 	ret = setctl(sd, V4L2_CID_EXPOSURE, 1234);
 	CHECK(!ret && (hi ? R16(m, 0x020a) : R16(m, 0x3501)) == 1234, "exposure applied live");
+	if (s == 2)
+		CHECK(!setctl(sd, V4L2_CID_TEST_PATTERN, 1) && R16(m, 0x50c1) == 0x01ff && R16(m, 0x53c1) == 0x01ff &&
+		      !setctl(sd, V4L2_CID_TEST_PATTERN, 0) && !R16(m, 0x50c1), "test pattern on and off");
 	ret = setctl(sd, V4L2_CID_ANALOGUE_GAIN, hi ? 48 : 1024);
 	CHECK(!ret && (hi ? m[0x0213] : R16(m, 0x3508)) == (hi ? 48 : 1024), "gain applied live");
 	ret = v4l2_subdev_call(sd, video, s_stream, 0);
@@ -194,7 +220,7 @@ static void test_mode(struct v4l2_subdev *sd, bool hi, u32 w, u32 h, u32 rate_kh
 	e.trace = true;
 	msleep(1500);
 	e.trace = false;
-	CHECK(!alive(!hi) && !e.mclk[!hi] && (e.ldo[14] & (hi ? 0x05 : 0x02)) == 0, "powered down, LDO enable %02x", e.ldo[14]);
+	CHECK(!alive(s) && !e.mclk[s] && e.reset[s] && (e.ldo[14] & (hi ? 0x05 : s == 2 ? 0x40 : 0x02)) == 0, "powered down, LDO enable %02x", e.ldo[14]);
 }
 
 static int run(void *d)
@@ -209,6 +235,7 @@ static int run(void *d)
 	for (i = 0; e.ldo[14] && i < 50; i++)
 		msleep(100);
 	CHECK(e.ldo[14] == 0, "all LDOs off %d ms after probe (%02x)", 1500 + i * 100, e.ldo[14]);
+	CHECK(!e.ois, "stabiliser never addressed (%u)", e.ois);
 	CHECK(e.ldo[3] == 40 && e.ldo[5] == 128 && e.ldo[6] == 128 && e.ldo[9] == 48,
 	      "LDO codes %u %u %u %u = 1.1, 2.8, 2.8, 1.8 V", e.ldo[3], e.ldo[5], e.ldo[6], e.ldo[9]);
 	for (i = 0; i < nfound; i++) {
@@ -224,10 +251,10 @@ static int run(void *d)
 				if ((l->flags & MEDIA_LNK_FL_LINK_TYPE) == MEDIA_LNK_FL_ANCILLARY_LINK)
 					lens = true;
 			CHECK(lens, "lens linked to the sensor");
-			test_mode(sd, true, 2104, 1560, 357000, 30010);
-			test_mode(sd, true, 1920, 1080, 357000, 30010);
+			test_mode(sd, 0, 2104, 1560, 357000, 30010);
+			test_mode(sd, 0, 1920, 1080, 357000, 30010);
 			CHECK(!setfmt(sd, 1920, 1080, &f) && !setctl(sd, V4L2_CID_VBLANK, 585), "1080p at 60 fps accepted");
-			test_mode(sd, true, 4208, 3120, 714000, 30010);
+			test_mode(sd, 0, 4208, 3120, 714000, 30010);
 			/* flips change the Bayer order */
 			setctl(sd, V4L2_CID_HFLIP, 1);
 			setfmt(sd, 2104, 1560, &f);
@@ -236,12 +263,35 @@ static int run(void *d)
 			setctl(sd, V4L2_CID_VFLIP, 1);
 			setfmt(sd, 2104, 1560, &f);
 			CHECK(f.format.code == MEDIA_BUS_FMT_SRGGB10_1X10, "flipped code %04x", f.format.code);
+		} else if (!strncmp(sd->name, "ov50a", 5)) {
+			test_mode(sd, 2, 2048, 1152, 959595, 30006);
+			test_mode(sd, 2, 4096, 3072, 959595, 30020);
+			CHECK(!setfmt(sd, 2048, 1152, &f) && !setctl(sd, V4L2_CID_VBLANK, 928), "2048x1152 at 60 fps accepted");
+			CHECK(f.format.code == MEDIA_BUS_FMT_SBGGR10_1X10, "code %04x", f.format.code);
+			for (int k = 0; k < nfound; k++) {
+				struct v4l2_subdev *l = found[k];
+				int ret;
+
+				if (strncmp(l->name, "ak7375", 6))
+					continue;
+				ret = l->internal_ops->open(l, NULL);
+				if (lens_nack) {
+					CHECK(ret && !e.ldo[14], "silent main lens: open refused, supplies off (%02x)", e.ldo[14]);
+					continue;
+				}
+				CHECK(!ret && !setctl(l, V4L2_CID_FOCUS_ABSOLUTE, 2000) && R16(e.ak, 0) == 2000 << 4 && !e.ak[2],
+				      "main lens moved to %u", R16(e.ak, 0) >> 4);
+				l->internal_ops->close(l, NULL);
+				msleep(300);
+				CHECK(!R16(e.ak, 0) && e.ak[2] == 0x20 && !e.ldo[14], "main lens parked, asleep, supplies off (%02x)", e.ldo[14]);
+			}
 		} else {
-			test_mode(sd, false, 3264, 2448, 400000, 30004);
+			test_mode(sd, 1, 3264, 2448, 400000, 30004);
 			CHECK(e.sys_writes == 2, "system address written (%u)", e.sys_writes);
 		}
 	}
-	pr_info("T: lens writes %u, Hi1336 writes %u, OV32C4C writes %u\n", e.lens_writes, e.hi_writes, e.ov_writes);
+	pr_info("T: lens writes %u, Hi1336 writes %u, OV32C4C writes %u, OV50A writes %u\n", e.lens_writes, e.hi_writes, e.ov_writes, e.om_writes);
+	CHECK(!e.ois, "stabiliser never addressed (%u)", e.ois);
 	pr_info("T: RESULT %s (%d failures)\n", e.fails ? "FAILED" : "PASSED", e.fails);
 	kernel_power_off();
 	return 0;
@@ -263,6 +313,7 @@ static int complete_(struct v4l2_async_notifier *n)
 }
 static const struct v4l2_async_notifier_operations nops = { .bound = bound, .complete = complete_ };
 static struct media_device mdev;
+static int camss_run(void *d);
 
 static int probe(struct platform_device *p)
 {
@@ -272,24 +323,33 @@ static int probe(struct platform_device *p)
 
 	gset(NULL, 0, 0);
 	gset(NULL, 1, 0);
+	gset(NULL, 2, 0);
 	gc.parent = dev;
 	ret = devm_gpiochip_add_data(dev, &gc, NULL);
 	if (ret)
 		return ret;
-	cd = devm_kzalloc(dev, struct_size(cd, hws, 2), GFP_KERNEL);
-	cd->num = 2;
-	for (i = 0; i < 2; i++) {
+	cd = devm_kzalloc(dev, struct_size(cd, hws, 4), GFP_KERNEL);
+	cd->num = 4;
+	for (i = 0; i < 3; i++) {
 		ret = devm_clk_hw_register(dev, &chw[i]);
 		if (ret)
 			return ret;
 		cd->hws[i] = &chw[i];
 	}
+	ret = devm_clk_hw_register(dev, &ahw);
+	if (ret)
+		return ret;
+	cd->hws[3] = &ahw;
 	ret = devm_of_clk_add_hw_provider(dev, of_clk_hw_onecell_get, cd);
 	if (ret)
 		return ret;
 	strscpy(mdev.model, "emul");
 	mdev.dev = dev;
 	media_device_init(&mdev);
+	if (of_find_compatible_node(NULL, NULL, "qcom,sm8450-camss")) {
+		kthread_run(camss_run, NULL, "emul-camss");
+		goto buses;
+	}
 	vdev.mdev = &mdev;
 	ret = v4l2_device_register(dev, &vdev);
 	if (ret)
@@ -305,9 +365,90 @@ static int probe(struct platform_device *p)
 	ret = v4l2_async_nf_register(&nf);
 	if (ret)
 		return ret;
+buses:
+	adapb.dev.parent = dev;
+	adapb.dev.of_node = of_get_child_by_name(dev->of_node, "i2c-bus-b");
+	if (adapb.dev.of_node) {
+		bus_b = adapb.nr;
+		ret = i2c_add_numbered_adapter(&adapb);
+		if (ret)
+			return ret;
+	}
 	adap.dev.parent = dev;
 	adap.dev.of_node = of_get_child_by_name(dev->of_node, "i2c-bus");
 	return i2c_add_adapter(&adap);
+}
+
+/*
+ * With the real CAMSS driver on plain memory instead of registers: which
+ * sensors reach the graph, and what the start of the main camera's link writes.
+ */
+static const struct { u16 reg, val; } cphy_1924[] = {	/* Motorola cam_csiphy_2_1_3_hwreg.h, 4560 step */
+	{ 0x0270, 0x00 }, { 0x0274, 0x03 }, { 0x0278, 0x2E }, { 0x0288, 0x20 }, { 0x028C, 0x30 },
+	{ 0x026C, 0x3D }, { 0x0290, 0x02 }, { 0x0214, 0x00 }, { 0x108C, 0x00 }, { 0x0670, 0x00 },
+	{ 0x0674, 0x03 }, { 0x0678, 0x2E }, { 0x0688, 0x20 }, { 0x068C, 0x30 }, { 0x066C, 0x3D },
+	{ 0x0690, 0x02 }, { 0x0614, 0x00 }, { 0x108C, 0x00 }, { 0x0A70, 0x00 }, { 0x0A74, 0x03 },
+	{ 0x0A78, 0x2E }, { 0x0A88, 0x20 }, { 0x0A8C, 0x30 }, { 0x0A6C, 0x3D }, { 0x0A90, 0x02 },
+	{ 0x0A14, 0x00 }, { 0x108C, 0x00 },
+};
+static char *expect = "";
+core_param(emul_expect, expect, charp, 0444);
+
+static struct v4l2_subdev *linked(struct camss *c, int phy)
+{
+	struct media_pad *p = media_pad_remote_pad_first(&c->csiphy[phy].pads[MSM_CSIPHY_PAD_SINK]);
+
+	return p ? media_entity_to_v4l2_subdev(p->entity) : NULL;
+}
+
+static int camss_run(void *d)
+{
+	struct device_node *np = of_find_compatible_node(NULL, NULL, "qcom,sm8450-camss");
+	struct platform_device *p = of_find_device_by_node(np);
+	struct camss *c;
+	char got[64] = "";
+	int i, bad = 0;
+
+	ssleep(6);
+	c = p ? platform_get_drvdata(p) : NULL;
+	if (!c || !c->res) {
+		pr_info("T: FAIL CAMSS did not probe\n");
+		e.fails++;
+		goto out;
+	}
+	for (i = 0; i < c->res->csiphy_num; i++) {
+		struct v4l2_subdev *sd = linked(c, i);
+
+		if (sd)
+			snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%d:%.*s", *got ? "," : "", i,
+				 (int)strcspn(sd->name, " "), sd->name);
+	}
+	/* The cameras count only if user space can see them */
+	if (!c->csiphy[0].subdev.devnode)
+		strscpy(got, "none");
+	CHECK(!strcmp(got, expect), "sensors in the graph: %s (expected %s)", got, expect);
+	if (strstr(got, "1:ov50a")) {
+		struct csiphy_device *phy = &c->csiphy[1];
+		int ret = v4l2_subdev_call(&phy->subdev, core, s_power, 1);
+
+		CHECK(!ret && phy->cfg.csi2->cphy && phy->cfg.csi2->lane_cfg.num_data == 3, "main camera link: C-PHY, %d trios, timer %u",
+		      phy->cfg.csi2->lane_cfg.num_data, phy->timer_clk_rate);
+		ret = v4l2_subdev_call(&phy->subdev, video, s_stream, 1);
+		for (i = 0; i < ARRAY_SIZE(cphy_1924); i++)
+			if (readl(phy->base + cphy_1924[i].reg) != cphy_1924[i].val) {
+				pr_info("T:   %04x is %02x, published %02x\n", cphy_1924[i].reg,
+					readl(phy->base + cphy_1924[i].reg), cphy_1924[i].val);
+				bad++;
+			}
+		CHECK(!ret && !bad, "link registers as published for its rate (%zu)", ARRAY_SIZE(cphy_1924));
+		v4l2_subdev_call(&phy->subdev, video, s_stream, 0);
+		v4l2_subdev_call(&phy->subdev, core, s_power, 0);
+	}
+	CHECK(!e.ois, "stabiliser never addressed (%u)", e.ois);
+out:
+	pr_info("T: RESULT %s (%d failures)\n", e.fails ? "FAILED" : "PASSED", e.fails);
+	kernel_power_off();
+	return 0;
 }
 
 /* A sensor that never binds leaves the notifier waiting: report that too */

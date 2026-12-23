@@ -6,8 +6,8 @@
 
 Clones of MotorolaMobilityLLC/kernel-mtk and
 MotorolaMobilityLLC/vendor-mediatek-kernel_modules-mtkcam on GitHub
-(git clone --filter=tree:0 --no-checkout is enough). Writes hi1336_tables.h
-and ov32c4c_tables.h. No stock vendor data is used.
+(git clone --filter=tree:0 --no-checkout is enough). Writes hi1336_tables.h,
+ov32c4c_tables.h and ov50a_tables.h. No stock vendor data is used.
 """
 import re
 import subprocess
@@ -22,6 +22,8 @@ SST = "af627d7a452426559cfa0ff02a055846989b44f9"
 DUBAI = (SST, IMG + "src-v4l2/common/mot_dubai_hi1336_mipi_raw/mot_dubai_hi1336mipiraw_Sensor.c")
 AITO = ("af772d38c8d8ac4b2831ba8f1ce36fbb56e62b8a",
         "imgsensor/src-v4l2/common/mot_aito_hi1336_mipi_raw/hi1336_Sensor_setting.h")
+AION = "4cbe43fe20dc19b9c5218553468efb3b868567c5"
+O50 = IMG + "src-v4l2/common/mot_aion_ov50a_mipi_raw/setting/OV50A40_"
 OV = IMG + "src-v4l2/common/mot_dubai_ov32c_mipi_raw/setting/"
 
 
@@ -90,6 +92,17 @@ def main():
         emit(f, "ov32c4c_reg", "ov32c4c_init_regs", "Initialisation", ov, 2)
         emit(f, "ov32c4c_reg", "ov32c4c_3264x2448_regs", "3264x2448, 4-cell binned, 800 Mbit/s per lane, 30 fps",
              pairs(strip(show(repo, SST, f"{OV}mot_dubai_ov32c_3264x2448_30fps.h"))), 2)
+    # Crosstalk data only serves the full 50 MP mode, so use the table without it.
+    # The driver resets, starts and stops the sensor.
+    o50 = lambda n: [r for r in pairs(strip(show(repo, AION, O50 + n))) if r[0] not in (0x0100, 0x0103)]
+    with open(f"{out}/ov50a_tables.h", "w") as f:
+        f.write(head + f" * aion   = {AION}\n * OV50A40, 24 MHz MCLK, 3 trio C-PHY, 1.92 Gsym/s, RAW10.\n */\n")
+        emit(f, "ov50a_reg", "ov50a_init_regs", "Initialisation, without crosstalk data",
+             o50("Initial_CPHY_3Trio_1924Msps_20230307_remove_xtalk_data.h"), 2)
+        emit(f, "ov50a_reg", "ov50a_2048x1152_regs", "2048x1152, up to 60 fps",
+             o50("2048x1152_4C2SCG_10bit_60fps_AG255_PDVC1_2048x576_1924Msps_20230202.h"), 2)
+        emit(f, "ov50a_reg", "ov50a_4096x3072_regs", "4096x3072, 30 fps",
+             o50("4096x3072_4C2SCG_10bit_30fps_AG255_PDVC1_4096x768_1924Msps_20230202.h"), 2)
     print(len(init), len(ov))
 
 

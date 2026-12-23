@@ -10,13 +10,18 @@
 		gpio-controller;
 		#gpio-cells = <2>;
 		#clock-cells = <1>;
+		#power-domain-cells = <0>;
 
+#ifndef CAMSS
 		ports {
 			#address-cells = <1>;
 			#size-cells = <0>;
 			port@4 {
 				reg = <4>;
 				rx4: endpoint {
+					bus-type = <4>;
+					clock-lanes = <7>;
+					data-lanes = <0 1 2 3>;
 					remote-endpoint = <&uw>;
 				};
 			};
@@ -24,11 +29,60 @@
 			port@2 {
 				reg = <2>;
 				rx2: endpoint {
+					bus-type = <4>;
+					clock-lanes = <7>;
+					data-lanes = <0 1 2 3>;
 					remote-endpoint = <&front>;
 				};
 			};
 #endif
+#ifdef MAIN
+			port@1 {
+				reg = <1>;
+				rx1: endpoint {
+					bus-type = <1>;
+					data-lanes = <0 1 2>;
+					remote-endpoint = <&main>;
+				};
+			};
+#endif
 		};
+#endif
+
+#ifdef MAIN
+		i2c-bus-b {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			mlens: camera-lens@c {
+				compatible = "asahi-kasei,ak7377";
+				reg = <0x0c>;
+				vdd-supply = <&l6>;
+				vio-supply = <&l7>;
+			};
+
+			camera@10 {
+				compatible = "ovti,ov50a";
+				reg = <0x10>;
+				clocks = <&hw 2>;
+				reset-gpios = <&hw 2 1>;
+				vddio-supply = <&l7>;
+				vdda-supply = <&vin>;
+				vddd-supply = <&vin>;
+				lens-focus = <&mlens>;
+				orientation = <1>;
+				rotation = <90>;
+				port {
+					main: endpoint {
+						bus-type = <1>;
+						data-lanes = <1 2 3>;
+						link-frequencies = /bits/ 64 <959595000>;
+						remote-endpoint = <&rx1>;
+					};
+				};
+			};
+		};
+#endif
 
 		i2c-bus {
 			#address-cells = <1>;
@@ -44,6 +98,7 @@
 					l2: ldo2 { regulator-min-microvolt = <1100000>; regulator-max-microvolt = <1100000>; };
 					l3: ldo3 { regulator-min-microvolt = <2800000>; regulator-max-microvolt = <2800000>; };
 					l4: ldo4 { regulator-min-microvolt = <2800000>; regulator-max-microvolt = <2800000>; };
+					l6: ldo6 { regulator-min-microvolt = <2800000>; regulator-max-microvolt = <2800000>; };
 					l7: ldo7 { regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; };
 				};
 			};
@@ -100,4 +155,50 @@
 #endif
 		};
 	};
+
+#ifdef CAMSS
+	/* 64 MiB of RAM that the kernel leaves alone (mem=) stand in for the registers */
+	isp@7c000000 {
+		compatible = "qcom,sm8450-camss";
+		CAMSS_PROPS
+		power-domains = <&hw>;
+		vdda-phy-supply = <&vin>;
+		vdda-pll-supply = <&vin>;
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+			port@4 {
+				reg = <4>;
+				rx4: endpoint {
+					bus-type = <4>;
+					clock-lanes = <7>;
+					data-lanes = <0 1 2 3>;
+					remote-endpoint = <&uw>;
+				};
+			};
+#ifdef FRONT
+			port@2 {
+				reg = <2>;
+				rx2: endpoint {
+					bus-type = <4>;
+					clock-lanes = <7>;
+					data-lanes = <0 1 2 3>;
+					remote-endpoint = <&front>;
+				};
+			};
+#endif
+#ifdef MAIN
+			port@1 {
+				reg = <1>;
+				rx1: endpoint {
+					bus-type = <1>;
+					data-lanes = <0 1 2>;
+					remote-endpoint = <&main>;
+				};
+			};
+#endif
+		};
+	};
+#endif
 };

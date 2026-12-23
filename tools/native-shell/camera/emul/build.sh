@@ -12,4 +12,7 @@ make -s -C "$K" O="$O" olddefconfig </dev/null
 grep -E '^CONFIG_' "$H/emul.config" | grep -v '=n$' | while read -r l; do
   grep -qx "$l" "$O/.config" || { echo "config lost: $l"; exit 1; }; done
 make -s -C "$K" O="$O" -j"$(nproc)" Image </dev/null
-"$H/run.sh" "$O/arch/arm64/boot/Image" "$O/run"
+# oneli's own device tree supplies the receiver's resource names
+make -s -C "$K" O="$O-dt" defconfig </dev/null; make -s -C "$K" O="$O-dt" qcom/sm8475-motorola-oneli.dtb </dev/null 2>/dev/null
+dtc -q -I dtb -O dts "$O-dt/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb" > "$O/oneli.dts"
+DTS=$O/oneli.dts "$H/run.sh" "$O/arch/arm64/boot/Image" "$O/run"

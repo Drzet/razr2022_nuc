@@ -28,7 +28,7 @@ import subprocess
 import sys
 import tarfile
 
-CAMERA = ("qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov32c4c", "dw9719", "wl2864c-regulator")
+CAMERA = ("qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov32c4c", "ov50a", "dw9719", "ak7375", "wl2864c-regulator")
 FIRMWARE = ("lib/firmware/qcom/gmu_gen70000.bin", "lib/firmware/qca/hpbtfw21.tlv", "lib/firmware/qca/hpnv21g.bin")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 P = 4096

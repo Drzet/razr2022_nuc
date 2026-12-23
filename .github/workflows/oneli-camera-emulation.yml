@@ -1,14 +1,6 @@
 name: Oneli camera drivers and emulation
 on:
-  workflow_dispatch:
-  push:
-    branches: [claude/oneli-camera]
-    paths:
-      - '.github/workflows/oneli-camera-emulation.yml'
-      - 'tools/native-shell/patches/camera/**'
-      - 'tools/native-shell/camera/emul/**'
-      - 'tools/native-shell/camera/options.sh'
-      - 'tools/native-shell/camera/rails.py'
+  workflow_dispatch:      # by hand only: cat5 does the building
 permissions:
   contents: read
   actions: read
@@ -41,14 +33,14 @@ jobs:
           P=$PWD/tools/native-shell/patches
           mkdir base; git -C k archive HEAD | tar -x -C base
           L=$(sed -n 's/^export PATCHES="\(.*\) \${EXTRA_PATCHES.*/\1/p' tools/native-shell/build-combined.sh); test -n "$L"
-          export CAMERA_FRONT=1; source tools/native-shell/camera/options.sh
+          source tools/native-shell/camera/options.sh
           for p in $L; do git -C base apply "$P/$p" 2>/dev/null || (cd base && patch -s -p1 < "$P/$p"); done
           for p in $L $EXTRA_PATCHES; do echo "$p"; git -C k apply "$P/$p"; done
-      - name: Bindings and board check, both cameras
+      - name: Bindings and board check, all cameras
         run: |
           set -euo pipefail
           export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-          S=hynix,hi1336.yaml:ovti,ov32c4c.yaml:willsemi,wl2864c.yaml:dongwoon,dw9719.yaml:qcom,sm8450-camss.yaml
+          S=hynix,hi1336.yaml:ovti,ov32c4c.yaml:ovti,ov50a.yaml:asahi-kasei,ak7375.yaml:willsemi,wl2864c.yaml:dongwoon,dw9719.yaml:qcom,sm8450-camss.yaml
           make -s -C k defconfig
           make -s -C k dt_binding_check DT_SCHEMA_FILES=$S
           make -s -C k CHECK_DTBS=y DT_SCHEMA_FILES=$S qcom/sm8475-motorola-oneli.dtb 2>&1 | tee dtbs.txt

@@ -21,6 +21,5 @@ sed "s/^\tif (getpid() != 1) _exit(128 + sig);/\tif (getpid() == 1) _exit(128 + 
 sed "s/^\tif (getpid() != 1) _exit(128 + sig);/\tif (sig != SIGTERM \&\& getpid() != 1) _exit(128 + sig);/" "$t/new.c" > "$t/m.c"; try 1 "SIGTERM in a child" "guard skips SIGTERM" "$here/check-init" "$t/m.c"
 try 1 "PID 1 correction missing" "build-set on b4e0fc0531" "$here/build-set" b4e0fc0531 HEAD "$t/work" --evidence-only
 try 1 "not camera commit" "build-set with another camera commit" "$here/build-set" fc07972 4edca33 "$t/work" --evidence-only
-try 1 "not released yet" "build-set with the inner camera" env CAMERA_FRONT=1 "$here/build-set" fc07972 HEAD "$t/work" --evidence-only
 [ ! -e "$t/work" ] || { echo "WRONG: build-set left files behind"; bad=1; }
 [ $bad = 0 ] && echo "ALL PID 1 CASES AS EXPECTED"; exit $bad

@@ -3,14 +3,7 @@ name: Oneli camera stock facts (metadata only)
 # hashes, wiring facts and register ADDRESSES. No stock file, register value
 # or image is uploaded. Same package as the fingerprint inventory.
 on:
-  workflow_dispatch:
-  push:
-    branches: [claude/oneli-camera]
-    paths:
-      - '.github/workflows/oneli-camera-stock.yml'
-      - 'tools/native-shell/camera/camfacts.py'
-      - 'tools/native-shell/camera/camcmp.py'
-      - 'tools/native-shell/camera/dtbocam.py'
+  workflow_dispatch:      # by hand only: cat5 does the building
 permissions:
   contents: read
 concurrency:

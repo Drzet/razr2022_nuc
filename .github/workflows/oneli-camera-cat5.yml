@@ -1,18 +1,11 @@
 name: Oneli camera native ARM64 build
 # The owner's command, on Debian 13 ARM64 like cat5, on the PID 1 fix branch.
 on:
-  workflow_dispatch:
+  workflow_dispatch:      # by hand only: cat5 does the building
     inputs:
       base:
         description: Base commit with the qualified PID 1 correction
         default: fc079720
-  push:
-    branches: [claude/oneli-camera]
-    paths:
-      - '.github/workflows/oneli-camera-cat5.yml'
-      - 'tools/oneli-camera/build-set'
-      - 'tools/native-shell/patches/camera/**'
-      - 'tools/native-shell/camera/options.sh'
 permissions:
   contents: read
   actions: read
@@ -67,7 +60,7 @@ jobs:
           C=tools/oneli-camera/camset; S=$(ls /work/*/home/oneli/shell/camera-set-*.json); H=root@127.0.0.1; ls -ld /lib
           $C check "$S"
           $C push "$S" $H; $C push "$S" $H | tail -1; $C phone "$S" $H | tail -3
-          M=$(ls /lib/modules/*-camera1-*/kernel/drivers/media/i2c/hi1336.ko*); cp "$M" /m; echo >> "$M"
+          M=$(ls /lib/modules/*-camera2-*/kernel/drivers/media/i2c/hi1336.ko*); cp "$M" /m; echo >> "$M"
           ! $C phone "$S" $H; cp /m "$M"
           $C unpush "$S" $H; test -z "$(ls /lib/modules)"; test -z "$(ls -d /var/tmp/camset.* 2>/dev/null)"; test -L /lib
           ! $C boot "$S" --baseline "$(ls /work/*/home/oneli/shell/oneli-shell-*.img)" "$(sha256sum /work/*/home/oneli/shell/oneli-shell-*.img | cut -c1-64)"

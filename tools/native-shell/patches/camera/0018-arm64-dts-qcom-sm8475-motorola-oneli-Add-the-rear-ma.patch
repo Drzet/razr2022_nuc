@@ -1,0 +1,206 @@
+From 906436a5d3df4e7be6d6a21f8619f4786f022476 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 17:34:29 +0000
+Subject: [PATCH 18/18] arm64: dts: qcom: sm8475-motorola-oneli: Add the rear
+ main camera
+
+OV50A over three trios C-PHY on CSIPHY1, AK7377 lens. The stabiliser has no
+node and stays unpowered.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ .../sm8475-motorola-oneli-camera-front.dtsi   |   9 +-
+ .../sm8475-motorola-oneli-camera-main.dtsi    | 137 ++++++++++++++++++
+ .../qcom/sm8475-motorola-oneli-camera.dtsi    |   2 +-
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   |   1 +
+ 4 files changed, 142 insertions(+), 7 deletions(-)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-front.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-front.dtsi
+index 3e69cc07e..d48127b9d 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-front.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-front.dtsi
+@@ -1,12 +1,9 @@
+ // SPDX-License-Identifier: BSD-3-Clause
+ /*
+- * Motorola razr 2022 (oneli): inner (selfie) camera. OPTIONAL, see
+- * docs/handoffs/oneli-camera.md: CAMSS shows no camera at all while an
+- * enabled sensor fails to probe, so this is a separate patch.
++ * Motorola razr 2022 (oneli): inner (selfie) camera.
+  *
+- * Source as in sm8475-motorola-oneli-camera.dtsi (front_main). I2C address
+- * and the four lane D-PHY link are [INFERRED] from Motorola's driver for the
+- * same sensor on another phone; confirm with camfacts.py before building.
++ * Source as in sm8475-motorola-oneli-camera.dtsi (front_main). Address and
++ * four lane D-PHY link as in oneli's stock sensor file.
+  * Stock feeds 19.2 MHz MCLK. The published tables are for 24 MHz, so 24 MHz
+  * is used here.
+  */
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi
+new file mode 100644
+index 000000000..f653001be
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi
+@@ -0,0 +1,137 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Motorola razr 2022 (oneli): rear main camera, OV50A with an AK7377 lens.
++ *
++ * Source as in sm8475-motorola-oneli-camera.dtsi (rear_main). Address, three
++ * trio C-PHY link and lens type as in oneli's stock sensor file.
++ *
++ * The module also has a DW9781C stabiliser at 0x72 on this bus, supplied by
++ * LDO5. It has no node and its supply stays off: the published drivers can
++ * erase its firmware.
++ */
++
++/ {
++	oneli_cam_main_avdd: regulator-oneli-cam-main-avdd {
++		compatible = "regulator-fixed";
++		regulator-name = "oneli-cam-main-avdd";
++		regulator-min-microvolt = <2800000>;
++		regulator-max-microvolt = <2800000>;
++		regulator-enable-ramp-delay = <233>;
++		gpio = <&tlmm 122 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&oneli_bobc>;
++		pinctrl-0 = <&oneli_cam_main_avdd_en>;
++		pinctrl-names = "default";
++	};
++
++	oneli_cam_main_dvdd: regulator-oneli-cam-main-dvdd {
++		compatible = "regulator-fixed";
++		regulator-name = "oneli-cam-main-dvdd";
++		regulator-min-microvolt = <1100000>;
++		regulator-max-microvolt = <1100000>;
++		regulator-enable-ramp-delay = <233>;
++		gpio = <&tlmm 120 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&oneli_s12b>;
++		pinctrl-0 = <&oneli_cam_main_dvdd_en>;
++		pinctrl-names = "default";
++	};
++};
++
++&oneli_cam_pmic {
++	regulators {
++		oneli_cam_main_afvdd: ldo6 {
++			regulator-name = "oneli-cam-main-afvdd";
++			regulator-min-microvolt = <2800000>;
++			regulator-max-microvolt = <2800000>;
++		};
++	};
++};
++
++&camss {
++	ports {
++		port@1 {
++			oneli_csiphy1_in: endpoint {
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <0 1 2>;
++				remote-endpoint = <&oneli_cam_main_out>;
++			};
++		};
++	};
++};
++
++&cci0 {
++	status = "okay";
++};
++
++&cci0_i2c1 {
++	clock-frequency = <400000>;
++
++	oneli_cam_main_lens: camera-lens@c {
++		compatible = "asahi-kasei,ak7377";
++		reg = <0x0c>;
++		vdd-supply = <&oneli_cam_main_afvdd>;
++		vio-supply = <&oneli_cam_vio>;
++	};
++
++	camera@10 {
++		compatible = "ovti,ov50a";
++		reg = <0x10>;
++
++		clocks = <&camcc CAM_CC_MCLK2_CLK>;
++		assigned-clocks = <&camcc CAM_CC_MCLK2_CLK>;
++		assigned-clock-rates = <24000000>;
++
++		reset-gpios = <&tlmm 117 GPIO_ACTIVE_LOW>;
++		pinctrl-0 = <&oneli_cam_mclk2>, <&oneli_cam_main_reset>;
++		pinctrl-names = "default";
++
++		vddio-supply = <&oneli_cam_vio>;
++		vdda-supply = <&oneli_cam_main_avdd>;
++		vddd-supply = <&oneli_cam_main_dvdd>;
++
++		lens-focus = <&oneli_cam_main_lens>;
++		orientation = <1>;
++		/* Stock roll 90; to be confirmed against a picture */
++		rotation = <90>;
++
++		port {
++			oneli_cam_main_out: endpoint {
++				bus-type = <MEDIA_BUS_TYPE_CSI2_CPHY>;
++				data-lanes = <1 2 3>;
++				link-frequencies = /bits/ 64 <959595000>;
++				remote-endpoint = <&oneli_csiphy1_in>;
++			};
++		};
++	};
++};
++
++&tlmm {
++	oneli_cam_main_dvdd_en: oneli-cam-main-dvdd-en-state {
++		pins = "gpio120";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	oneli_cam_main_avdd_en: oneli-cam-main-avdd-en-state {
++		pins = "gpio122";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	oneli_cam_mclk2: oneli-cam-mclk2-state {
++		pins = "gpio102";
++		function = "cam_mclk";
++		drive-strength = <6>;
++		bias-disable;
++	};
++
++	oneli_cam_main_reset: oneli-cam-main-reset-state {
++		pins = "gpio117";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
+index 7e3a8a6b4..7dec5cd50 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
+@@ -30,7 +30,7 @@ oneli_cam_pmic: regulator@29 {
+ 		vin1-supply = <&oneli_s12b>;
+ 		vin2-supply = <&oneli_bobc>;
+ 
+-		/* LDO5 and LDO6 (main camera stabiliser and lens) stay off */
++		/* LDO5 (main camera stabiliser) stays off */
+ 		regulators {
+ 			oneli_cam_uw_dvdd: ldo1 {
+ 				regulator-name = "oneli-cam-uw-dvdd";
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 7a34e0088..52db9dff1 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -624,6 +624,7 @@ led-0 {
+ #include "sm8475-motorola-oneli-dp-display.dtsi"
+ #include "sm8475-motorola-oneli-camera.dtsi"
+ #include "sm8475-motorola-oneli-camera-front.dtsi"
++#include "sm8475-motorola-oneli-camera-main.dtsi"
+ 
+ /*
+  * Experimental GPU enable (GPU1 fragment oneli-gpu-enable.dtsi). GPUCC,

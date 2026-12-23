@@ -36,7 +36,7 @@ snapshot() { # directory
 }
 
 conf() { echo "# oneli-camera: drivers are loaded by hand during the trial (oneli-camera up)"
-  for m in wl2864c_regulator i2c_qcom_cci dw9719 hi1336 ov32c4c qcom_camss; do echo "blacklist $m"; done; }
+  for m in wl2864c_regulator i2c_qcom_cci dw9719 ak7375 hi1336 ov32c4c ov50a qcom_camss; do echo "blacklist $m"; done; }
 # The active desktop user gets access through logind, like for any webcam.
 # udmabuf: libcamera's software image processing allocates its buffers there.
 rule() { echo 'SUBSYSTEM=="media", KERNEL=="media[0-9]*", TAG+="uaccess"'
@@ -104,7 +104,7 @@ rollback() {
   if [ ${#new[@]} -gt 0 ] || [ ${#back[@]} -gt 0 ]; then
     local plan args=("${back[@]}"); for p in "${new[@]}"; do args+=("$p-"); done
     plan=$("${APT[@]}" -s --allow-downgrades --purge install "${args[@]}") || die "rollback not possible as planned"
-    while read -r p; do printf '%s\n' "${new[@]%%:*}" | grep -qxF "${p%%:*}" || die "$p needs a package that would be removed. Remove $p first or keep the trial packages"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
+    while read -r p; do grep -qxF "${p%%:*}" <<< "$(printf '%s\n' "${new[@]%%:*}")" || die "$p needs a package that would be removed. Remove $p first or keep the trial packages"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
     "${APT[@]}" --allow-downgrades --allow-change-held-packages --purge install "${args[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "package rollback failed"; }
   fi
   # 3. marks of the replaced packages

@@ -1,13 +1,6 @@
 name: Oneli camera candidate
 on:
-  workflow_dispatch:
-  push:
-    branches: [claude/oneli-camera]
-    paths:
-      - 'tools/native-shell/patches/camera/**'
-      - 'tools/native-shell/camera/options.sh'
-      - 'tools/oneli-camera/*.patch'
-      - 'tools/oneli-camera/build-deb.sh'
+  workflow_dispatch:      # by hand only: cat5 does the building
 permissions:
   contents: read
   actions: read
@@ -48,13 +41,13 @@ jobs:
           set -euo pipefail
           out=$GITHUB_WORKSPACE/out; mkdir -p "$out"
           cd ~/oneli/shell
-          T=$(ls modules-*-camera1-*.tar); tar tf "$T" > all.txt; echo "$(grep -c '\.ko' all.txt) modules"
-          for m in qcom-camss i2c-qcom-cci camcc-sm8450 hi1336 ov32c4c dw9719 wl2864c-regulator; do grep "/$m\.ko" all.txt; done
-          for a in hynix,hi1336 ovti,ov32c4c willsemi,wl2864c dongwoon,dw9800k qcom,sm8450-camss; do
+          T=$(ls modules-*-camera2-*.tar); tar tf "$T" > all.txt; echo "$(grep -c '\.ko' all.txt) modules"
+          for m in qcom-camss i2c-qcom-cci camcc-sm8450 hi1336 ov32c4c ov50a dw9719 ak7375 wl2864c-regulator; do grep "/$m\.ko" all.txt; done
+          for a in hynix,hi1336 ovti,ov32c4c ovti,ov50a asahi-kasei,ak7377 willsemi,wl2864c dongwoon,dw9800k qcom,sm8450-camss; do
             grep -h "C$a " modroot/lib/modules/*/modules.alias | sed -n 1p | grep .
           done
           # No camera module may be in the ramdisk's boot subset
-          ! grep -E 'camss|hi1336|ov32c4c|wl2864c|qcom-cci|dw9719' bootmods
+          ! grep -E 'camss|hi1336|ov32c4c|ov50a|ak7375|wl2864c|qcom-cci|dw9719' bootmods
           cp "$T" modules-*.id Image "$out/"
           cp ~/oneli/linux-ncm/out/.config "$out/resolved.config"
           cp "$GITHUB_WORKSPACE/build.log" "$out/"

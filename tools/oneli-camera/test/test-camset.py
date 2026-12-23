@@ -16,10 +16,10 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "../camset")
 sys.dont_write_bytecode = True
-REL = "7.3.0-rc6-dpdiag-camera1-gtest-dirty"
+REL = "7.3.0-rc6-dpdiag-camera2-gtest-dirty"
 ID = "ab" * 20
 FW = {"lib/firmware/qcom/gmu_gen70000.bin": b"gmu", "lib/firmware/qca/hpbtfw21.tlv": b"bt", "lib/firmware/qca/hpnv21g.bin": b"nv"}
-CAM = ["qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov32c4c", "dw9719", "wl2864c-regulator"]
+CAM = ["qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov32c4c", "ov50a", "dw9719", "ak7375", "wl2864c-regulator"]
 sha = lambda b: hashlib.sha256(b).hexdigest()
 
 def cpio(files):

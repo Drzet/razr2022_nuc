@@ -13,12 +13,10 @@
 # ~/oneli/shell and the qualified image with its modules are not touched, and
 # "newest file" helpers such as push-modules never see the camera archive.
 # Inputs come from ~/oneli: dp-art2 (or ART), gpufw, btfw, wififw.
-# JOBS=N overrides the default (2 on ARM64). Ultrawide only: CAMERA_FRONT=1 is
-# refused until the inner camera is released.
+# JOBS=N overrides the default (2 on ARM64).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
 { [ $# = 5 ] || { [ $# = 4 ] && [ "$4" = --evidence-only ]; }; } || { sed -n '3,20p' "$0"; exit 2; }
-[ "${CAMERA_FRONT:-0}" = 0 ] || { echo "STOP: the inner camera is not released yet, unset CAMERA_FRONT"; exit 1; }
 base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" rev-parse --verify "$2^{commit}")
 [ "$cam" = "$(git -C "$here" rev-parse HEAD)" ] || { echo "STOP: this checkout is not camera commit $2"; exit 1; }
 [ -z "$(git -C "$here" status --porcelain -- tools)" ] || { echo "STOP: uncommitted changes under tools/"; exit 1; }

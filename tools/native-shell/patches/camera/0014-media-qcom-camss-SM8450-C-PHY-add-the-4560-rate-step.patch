@@ -1,0 +1,65 @@
+From 4642aa1f22e673dc34c192cbdb41ae75c89331cf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 17:34:27 +0000
+Subject: [PATCH 14/18] media: qcom: camss: SM8450 C-PHY: add the 4560 rate
+ step
+
+Motorola's table for this PHY has a step between the two that were imported.
+A 1.92 Gsym/s sensor belongs there.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ .../qcom/camss/camss-csiphy-3ph-1-0.c         | 33 +++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
+index 30a58547b..12603bb91 100644
+--- a/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
++++ b/drivers/media/platform/qcom/camss/camss-csiphy-3ph-1-0.c
+@@ -1283,6 +1283,34 @@ static const struct csiphy_lane_regs lane_regs_sm8450_cphy_3876[] = {
+ };
+ 
+ /* up to 2100 Msym/s per trio */
++static const struct csiphy_lane_regs lane_regs_sm8450_cphy_4560[] = {
++	{0x0270, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0274, 0x03, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0278, 0x2E, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0288, 0x20, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x028C, 0x30, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x026C, 0x3D, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0290, 0x02, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0214, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x108C, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0670, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0674, 0x03, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0678, 0x2E, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0688, 0x20, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x068C, 0x30, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x066C, 0x3D, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0690, 0x02, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0614, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A70, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A74, 0x03, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A78, 0x2E, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A88, 0x20, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A8C, 0x30, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A6C, 0x3D, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A90, 0x02, 0, CSIPHY_DEFAULT_PARAMS},
++	{0x0A14, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
++};
++
+ static const struct csiphy_lane_regs lane_regs_sm8450_cphy_4788[] = {
+ 	{0x0270, 0x00, 0, CSIPHY_DEFAULT_PARAMS},
+ 	{0x0274, 0x03, 0, CSIPHY_DEFAULT_PARAMS},
+@@ -1346,6 +1374,11 @@ static const struct csiphy_data_rate_regs data_rate_regs_sm8450_cphy[] = {
+ 		.regs = lane_regs_sm8450_cphy_3876,
+ 		.array_size = ARRAY_SIZE(lane_regs_sm8450_cphy_3876),
+ 	},
++	{
++		.bandwidth = 4560000000ULL,
++		.regs = lane_regs_sm8450_cphy_4560,
++		.array_size = ARRAY_SIZE(lane_regs_sm8450_cphy_4560),
++	},
+ 	{
+ 		.bandwidth = 4788000000ULL,
+ 		.regs = lane_regs_sm8450_cphy_4788,
