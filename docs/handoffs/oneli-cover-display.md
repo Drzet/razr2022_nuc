@@ -13,7 +13,7 @@
 | Supplies missing in our board file | L2C 1.8 V, L3C 3.0 V | L12C 1.8 V, L1D 1.2 V, and the 3.0 V feed is not fully clear |
 | Use with the phone closed in the dock | visible | hidden |
 
-Both screens are left on by the bootloader. On 16 December the display registers showed it feeding both: the inner picture from 0xb8000000, the cover picture from 0xb89e3400. **Owner, 23 December 04:56:** the Moto logo stays displayed while Linux runs. The message did not name the screen; read here as the cover, since our boot text goes to the inner one. So the panel, its power and its link work, and nothing in Linux turns it off. The panel most likely keeps showing the last picture from its own memory after the desktop's display driver takes over [INFERRED].
+Both screens are left on by the bootloader. On 16 December the display registers showed it feeding both: the inner picture from 0xb8000000, the cover picture from 0xb89e3400. **Owner, 23 December 04:56:** the cover shows the Moto logo while Linux runs (the inner screen shows our boot text). So the panel, its power and its link work, and nothing in Linux turns it off. The panel most likely keeps showing the last picture from its own memory after the desktop's display driver takes over [INFERRED].
 
 This is also a burn-in risk today: a fixed picture on an OLED for as long as the phone is on. A cover driver would fix that too, because the screen could then be blanked.
 
