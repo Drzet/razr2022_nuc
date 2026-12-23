@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""touch-watch [SECONDS] [FILE]: raw fingers of the cover touch. Read-only."""
+import glob, os, select, struct, sys, time
+EV = struct.Struct("llHHi")
+SLOT, X, Y, ID = 0x2F, 0x35, 0x36, 0x39
+left = float(sys.argv[1]) if len(sys.argv) > 1 else 60
+if len(sys.argv) > 2:
+    path = sys.argv[2]
+else:
+    found = [n.split("/")[4] for n in glob.glob("/sys/class/input/event*/device/name") if open(n).read().strip() == "cyttsp5"]
+    if not found:
+        sys.exit("STOP: no touch device")
+    path = "/dev/input/" + found[0]
+fd, slot, f, seen, low, high = os.open(path, os.O_RDONLY), 0, {}, 0, [1 << 16] * 2, [-1] * 2
+print("Hold the cover upright as you read it. Tap: top left, top right, bottom right, bottom left.")
+print("Then drag along all four edges, and tap with two fingers. %d seconds." % left)
+end, down = time.time() + left, {}
+while time.time() < end and select.select([fd], [], [], max(0, end - time.time()))[0]:
+    data = os.read(fd, EV.size * 64)
+    if not data:
+        break
+    for _, _, t, c, v in EV.iter_unpack(data):
+        if t == 3 and c == SLOT:
+            slot = v
+        elif t == 3 and c == ID:
+            f.pop(slot, None)
+            if v >= 0:
+                f[slot] = [None, None]
+        elif t == 3 and c in (X, Y) and slot in f:
+            f[slot][c - X] = v
+            low[c - X], high[c - X] = min(low[c - X], v), max(high[c - X], v)
+        elif t == 0 and c == 0:
+            for s in f.keys() - down.keys():
+                seen += 1
+                print("finger %d down at x %s y %s (%d on the screen)" % (s, *f[s], len(f)))
+            for s in down.keys() - f.keys():
+                print("finger %d up" % s)
+            down = {s: 1 for s in f}
+if not seen:
+    sys.exit("RESULT: no touch seen")
+print("RESULT: %d touches, x %d..%d, y %d..%d, %s" % (seen, low[0], high[0], low[1], high[1],
+      "still down: %s" % sorted(f) if f else "all fingers released"))

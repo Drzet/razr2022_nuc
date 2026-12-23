@@ -62,7 +62,7 @@
 
 ## Open, no action needed now
 
-- Touch: Parade TMA525B at I2C 0x24, interrupt 85, reset 126. Mainline `cyttsp5` lists only TT21000.
+- Touch: Parade TMA525B, patch and RAM trial ready, see [cover touch](oneli-cover-touch.md).
 - Hinge sensor, inner screen (CSOT NT37701A, compressed, harder).
 - KDE chooses a large scale for this small screen. It is a setting: `kscreen-doctor output.DSI-1.scale.1.25`.
 - OLED burn-in: use low brightness and a timeout. The installed system came up at 255 of 255.
