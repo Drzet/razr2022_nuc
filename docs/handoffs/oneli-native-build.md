@@ -1,0 +1,104 @@
+# Kernel build on Oneli as a supervised thermal test (T) · 23 December 2026
+
+**Ready for the rehearsal, which compiles nothing. Compiling stays locked until Astra has reviewed the telemetry.** The result is Camera's next desktop kernel, release `…-iris3-cover2-camera3-…`. Nothing has run on the phone.
+
+- Branch `claude/native-build` from main `74a0e8e8`. Files: `tools/native-shell/optional/native-build/`. No shared or Camera file is changed.
+- Division of work: [Camera's native-build](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-camera/docs/handoffs/oneli-camera-native-build.md) at `fdccd857` builds and checks the kernel. `oneli-build` decides when it may run and records what happens.
+
+## 1. For Astra: the release
+
+`release.json` holds the lock. To open it, commit `"released": true` with `max_jobs` and `max_minutes`. It is valid for one camera commit only.
+
+| Stage | Limits | Then review |
+|---|---|---|
+| 1 | 2 jobs, 10 min | temperatures level off, no suspension |
+| 2 | 4 jobs, 20 min | same, and memory |
+| 3 | the setting that held, up to 600 min | finishes the kernel |
+
+Minutes count work, not suspension. Each stage goes on with the objects of the one before. **Evidence for the review:** section 4 of the [monitoring handoff](oneli-monitoring.md). The stages are my proposal.
+
+## 2. What it does
+
+| Reading | Suspend at | Goes on at | Ends the run at |
+|---|---|---|---|
+| Flip battery, main battery | 42 °C | 40 °C | 45 °C |
+| Surface estimate | 43 °C | 40 °C | 45 °C |
+| Chip, two readings 2 s apart | 90 °C | 60 °C | hardware limits at about 95 °C |
+| Flip battery charging | | | at once |
+| Any reading missing, faulty or older than 25 s | at once | when back | after 30 min |
+| Memory | under 700 MB, or tasks stalled 20 % of the time | 1200 MB, 5 % | third time in an hour |
+| Main battery level | | | under 30 % |
+
+- It goes on only after **2 minutes** without any complaint. More than 10 suspensions in an hour end the run. 45 °C is the project's stop value, **the others are my choice** and not measured on this phone.
+- "Ends" is a clean stop. `start` goes on later. After a restart of the phone Camera's rule is a fresh build.
+- Battery and surface values come from the two installed logs, so the gauge keeps one reader. They are up to 10 s old. The chip is read every 2 s.
+- **If the supervisor dies or hangs, systemd ends the build,** within 2 s and about 30 s.
+- Records: one line every 10 s with temperatures, real and requested clocks, cores used, memory, pressure, objects and build phase, plus every event with its time. `report` sums them up.
+
+**Isolation.** The compiler runs as the desktop user without network, devices, sudo or system bus. It can write only to the work directory and the clone, and the rest of the home directory is hidden. It has low priority against the desktop and a memory limit. Nothing is enabled: the units vanish with a restart. No command flashes, installs or restarts anything. After each run Camera's `recovery check` compares `boot_a` and all installed modules.
+
+## 3. Evidence
+
+| Check | Result |
+|---|---|
+| Decisions and log formats of the installed loggers | 18 host tests pass |
+| Real systemd and control groups in a virtual machine, Camera's real `native-build`, small C project instead of the kernel | all pass, see below |
+| `send-to-phone`, Camera's `unpack`, `setup` | pass with stand-in files |
+
+In the virtual machine (x86, systemd 255): suspended in 8 ms, then no CPU time and no new object. Goes on after cooling. Stop and restart kept 12 of 12 objects. A cut-off object after a killed supervisor was made again, and the finished program was correct. Memory exhaustion ended the job, not the system. Nine attempts to leave the isolation were refused.
+
+**Found by these tests and fixed:** the job waited for the supervisor and the supervisor for the job. A job at its memory limit was suspended and resumed forever.
+
+**Not tested:** the phone, systemd 257, the real kernel under this supervisor. The rehearsal covers the first two.
+
+**For Camera:** after a kill without end signal in the same boot, your `--resume` would trust a cut-off object. The supervisor removes those first. No change needed for this run.
+
+## 4. Owner procedure
+
+**A. cat5, phone on cat5 USB.** Copies the kit into zet's home. The archive holds private inputs.
+
+```
+cd ~/oneli/razr2022_nuc && git fetch -q origin claude/oneli-camera claude/native-build && { [ -d ~/oneli/native-src ] || git worktree add --detach ~/oneli/native-src origin/claude/native-build; } && git -C ~/oneli/native-src checkout -q --detach origin/claude/native-build && sudo ip link set usb0 up && sudo ip addr replace 172.16.42.2/24 dev usb0 && ~/oneli/native-src/tools/native-shell/optional/native-build/send-to-phone
+```
+
+**B. Dock.** Close all SSH sessions over USB, then plug into the dock. All further steps run in a terminal on the phone's desktop.
+
+```
+cd ~ && N=~/camera-clone/tools/oneli-camera/native-build && $N unpack ~/camera-build ~/camera-in.tar && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=pack.threads GIT_CONFIG_VALUE_0=1 $N fetch ~/camera-build; $N check ~/camera-build
+```
+
+If packages are missing, `check` prints the `apt-get` line. Run it with sudo, but **answer no if apt wants to upgrade or remove anything**, and paste that. Repeat `$N check ~/camera-build` until it says `READY`.
+
+**C. Set up and rehearse.** Takes about 4 minutes. It feeds in false readings and must suspend an idle job each time.
+
+```
+sudo ~/camera-clone/tools/oneli-camera/native-build recovery ~/camera-build save && sudo ~/oneli-tool/oneli-build setup ~/camera-build ~/camera-clone && sudo ~/oneli-tool/oneli-build rehearse; sudo ~/oneli-tool/oneli-build check
+```
+
+Paste the output. Expected: `RESULT: PASS`, then `phone is ready, waiting for the release`. **Stop here until Astra releases.**
+
+**D. After a release.** On cat5 repeat step A with `send-to-phone --tool` at the end. Then in the dock, with Astra's numbers:
+
+```
+sudo ~/oneli-tool/oneli-build start --jobs 2 --minutes 10
+```
+
+| Want | Command, each with `sudo ~/oneli-tool/oneli-build` |
+|---|---|
+| See how it goes | `status` |
+| Suspend, go on | `pause`, `continue` |
+| Stop, go on later | `stop`, then `start` with the same or another number of jobs |
+| Paste for the review | `report` |
+
+**Stay near the phone.** The logs warn on the desktop as before. If the case feels too hot, run `stop`, whatever the numbers say.
+
+**E. When `status` says `built`:** follow "After the build" in Camera's document. Nothing is installed.
+
+**Clean up:** `sudo ~/oneli-tool/oneli-build remove`, then delete `~/camera-build`, `~/camera-clone`, `~/camera-in.tar` and `~/oneli-tool`.
+
+## 5. Open
+
+- How long the build takes and which number of jobs holds the temperature. That is what the stages measure.
+- The estimate lacks two modem sensors and was never compared with a thermometer. Measure both halves outside once per stage.
+- Camera's check needs 4 GB of free memory at every start. Close the browser first.
+- No swap is set up. If memory ends a run, use fewer jobs.
