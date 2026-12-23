@@ -23,7 +23,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd); export LC_ALL=C.UTF-8 PATH="$PATH:/usr/sbin:/sbin"
 REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; ID=c67bb9ad
-KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1; BB=busybox-1.36.1.tar.bz2
+KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
 BASE=${BASE_COMMIT:-74a0e8e8f0848851303a187f4bee09b98ed826fa}
 PACKAGES="gcc libc6-dev binutils make lz4 bzip2 zstd kmod python3 curl git bc bison flex libssl-dev libelf-dev cpio perl"
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -36,8 +36,7 @@ bundle() {
   (cd "$o/shell" && sha256sum --quiet -c "$s") || die "the installed set on this machine is not intact"
   grep -q " oneli-shell-$ID.img$" "$s" || die "$s does not name image $ID"
   mkdir -p "$t/oneli/installed"; ln -s "$o/shell"/{oneli-shell-$ID.img,modules-$REL.tar,modules-$REL.id,iris3-cover2.sha256} "$t/oneli/installed/"
-  for i in dp-art2 gpufw btfw wififw; do [ -d "$o/$i" ] || die "$o/$i is missing"; ln -s "$o/$i" "$t/oneli/$i"; done
-  [ ! -s "$o/shell/$BB" ] || ln -s "$o/shell/$BB" "$t/oneli/$BB"
+  [ -d "$o/dp-art2" ] || die "$o/dp-art2 is missing"; ln -s "$o/dp-art2" "$t/oneli/dp-art2"
   (cd "$t/oneli" && find -L . -type f -exec sha256sum {} + | sort -k2) > "$t/SHA256SUMS"
   (umask 077; tar -C "$t" -chf "$out" SHA256SUMS oneli); echo "private, do not publish: $out ($(du -h "$out" | cut -f1))"
 }
@@ -47,16 +46,10 @@ unpack() {
   (cd "$w/inputs/oneli" && sha256sum --quiet -c ../SHA256SUMS) || die "damaged inputs"; echo "inputs complete"
 }
 fetch() {
-  user; local w s n db; w=$(realpath "$1"); s=$w/seed; mkdir -p "$s/shell" "$s/linux-ncm"; n=$here/tools/native-shell/build-lynx.sh
+  user; local w s; w=$(realpath "$1"); s=$w/seed; mkdir -p "$s/linux-ncm"
   [ -d "$s/linux-ncm/.git" ] || { git init -q "$s/linux-ncm"; git -C "$s/linux-ncm" remote add origin https://github.com/Drzet/linux; }
   git -C "$s/linux-ncm" cat-file -e "$KCOMMIT^{tree}" 2>/dev/null || git -C "$s/linux-ncm" fetch -q --depth 1 origin $KCOMMIT
   git -C "$s/linux-ncm" -c advice.detachedHead=false checkout -q -f $KCOMMIT
-  cp "$s/linux-ncm/usr/gen_init_cpio.c" "$s/shell/"
-  [ -s "$s/shell/$BB" ] || cp "$w/inputs/oneli/$BB" "$s/shell/" 2>/dev/null || curl -fsSL -o "$s/shell/$BB" "https://busybox.net/downloads/$BB"
-  echo "$(sed -n 's/^BB_SHA=//p' "$n")  $s/shell/$BB" | sha256sum -c --quiet || { rm -f "$s/shell/$BB"; die "busybox checksum"; }
-  db=$(sed -n 's/^DB_TAG=//p' "$n")
-  [ -d "$s/shell/dropbear" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch "$db" https://github.com/mkj/dropbear "$s/shell/dropbear"
-  [ "$(git -C "$s/shell/dropbear" rev-parse HEAD)" = "$(sed -n 's/^DB_COMMIT=//p' "$n")" ] || die "dropbear commit"
   echo ok > "$s/complete"; echo "downloads complete: $(du -sh "$s" | cut -f1)"
 }
 inputs() { # WORK: sets IMG and SUM
@@ -83,7 +76,7 @@ check() {
   git -C "$here" cat-file -e "$BASE^{commit}" 2>/dev/null && ok "base ${BASE:0:8}" || no "base $BASE is not in this checkout, fetch main"
   [ $bad = 0 ] || die "not ready"
   inputs "$w"; ok "inputs and downloads intact"
-  ONLY_INIT=1 HOME=$w/inputs "$here/tools/oneli-camera/build-set" "$BASE" HEAD "$w/build" "$IMG" "$SUM" || die "init differs from the installed one: this compiler or C library is not the one from cat5. Report it"
+  ONLY_CHECK=1 HOME=$w/inputs SEED=$w/seed "$here/tools/oneli-camera/build-set" "$BASE" HEAD "$w/build" "$IMG" "$SUM" || die "not ready, see the line above"
   echo "READY. Nothing was changed."
 }
 build() {

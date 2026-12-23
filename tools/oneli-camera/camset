@@ -8,6 +8,7 @@ Build host only. Nothing is chosen by file date: every step names the set.
         after a build: check the outputs named in the log, write SET.json
   camset check SET.json [--baseline INSTALLED.img SHA256]
         re-verify everything offline; --baseline is required before a boot
+  camset image IMAGE SHA256        is this image file intact?
   camset init INIT IMAGE SHA256    is this compiled init the one in IMAGE?
   camset installed IMAGE SHA256 HOST   read-only: is IMAGE in the phone's boot_a?
   camset phone SET.json HOST       read-only: is this set installed / running?
@@ -225,12 +226,17 @@ def record(d, log, base, cam):
 
 
 def main(a):
-    if len(a) < 2 or a[0] not in ("record", "check", "phone", "push", "unpush", "boot", "init", "installed"):
+    if len(a) < 2 or a[0] not in ("record", "check", "phone", "push", "unpush", "boot", "init", "image", "installed"):
         sys.exit(__doc__)
     if a[0] == "record":
         if len(a) != 5:
             sys.exit(__doc__)
         return record(*a[1:])
+    if a[0] == "image":
+        if len(a) != 3:
+            sys.exit(__doc__)
+        need(sha(read(a[1])) == a[2].lower(), f"{os.path.basename(a[1])}: SHA-256 {a[2][:16]}…")
+        return None
     if a[0] in ("init", "installed"):
         if len(a) != 4:
             sys.exit(__doc__)

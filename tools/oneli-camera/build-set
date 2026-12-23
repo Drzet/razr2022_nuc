@@ -2,25 +2,27 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Build the camera candidate on an exact, already qualified base commit.
 #   build-set BASE_COMMIT CAMERA_COMMIT WORKDIR INSTALLED.img SHA256
-#   build-set BASE_COMMIT CAMERA_COMMIT WORKDIR --evidence-only   (CI, never to boot)
 # The installed Iris3-cover2 desktop plus all three cameras. BASE is a commit of
 # main that has Iris3-cover2 (74a0e8e8 or later): its init.c, patches and build
 # scripts are used. The camera files are laid over it. On the phone itself run
 # this through native-build. The older camera2 recipe stays at e8ccefa4.
 #
-# CAMERA is pinned: this checkout must be exactly that commit. Before the long
-# build, init.c is compiled and compared with the init in the installed image.
+# CAMERA is pinned: this checkout must be exactly that commit.
+#
+# Only the kernel and its modules are compiled, with the first part of the shared
+# build-lynx.sh. Everything else in the ramdisk, init included, is taken from the
+# installed image (make-image), so it does not depend on this machine's C library.
 #
 # The build runs with its own home inside WORKDIR, so ~/oneli/linux-ncm,
 # ~/oneli/shell and the qualified image with its modules are not touched, and
 # "newest file" helpers such as push-modules never see the camera archive.
-# Inputs come from ~/oneli: dp-art2 (or ART), gpufw, btfw, wififw.
+# Input from ~/oneli: dp-art2 (or ART).
 # JOBS=N overrides the default (2 on ARM64). RESUME=1 goes on with a stopped
 # build of the same two commits. SEED=DIR: downloads made earlier by native-build.
-# ONLY_INIT=1 ends after the short init comparison.
+# ONLY_CHECK=1 ends after the short checks before the build.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd)
-{ [ $# = 5 ] || { [ $# = 4 ] && [ "$4" = --evidence-only ]; }; } || { sed -n '3,25p' "$0"; exit 2; }
+[ $# = 5 ] || { sed -n '3,26p' "$0"; exit 2; }
 base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" rev-parse --verify "$2^{commit}")
 [ "$cam" = "$(git -C "$here" rev-parse HEAD)" ] || { echo "STOP: this checkout is not camera commit $2"; exit 1; }
 [ -z "$(git -C "$here" status --porcelain -- tools)" ] || { echo "STOP: uncommitted changes under tools/"; exit 1; }
@@ -28,13 +30,13 @@ base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" re
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; ini=$tmp/init.c
 git -C "$here" show "$base:tools/native-shell/init.c" > "$ini"
 "$here/tools/oneli-camera/check-init" "$ini" || { echo "Base ${base:0:10} is refused. Use the qualified corrected commit."; exit 1; }
-if [ $# = 5 ]; then
-  # the same command as build-lynx.sh, native or cross
-  (cd "$tmp"; . "$here/tools/native-shell/build-host.sh"; "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wno-format-truncation -o init init.c)
-  "$here/tools/oneli-camera/camset" init "$tmp/init" "$4" "$5" || { echo "The compiler or C library here differs from the one that built the installed image. Report this, do not work around it."; exit 1; }
-fi
-[ -z "${ONLY_INIT:-}" ] || exit 0
 git -C "$here" cat-file -e "$base:tools/native-shell/optional/cover-display/0001-oneli-cover-display.patch" 2>/dev/null || { echo "STOP: base ${base:0:10} has no Iris3-cover2. Use main at 74a0e8e8 or later."; exit 1; }
+"$here/tools/oneli-camera/camset" image "$4" "$5"
+git -C "$here" show "$base:tools/native-shell/build-lynx.sh" > "$tmp/lynx"
+CUT='echo "== dropbear $DB_TAG"'   # here the kernel part ends
+[ "$(grep -cxF "$CUT" "$tmp/lynx")" = 1 ] && grep -qx 'exec bash "$(dirname "$0")/build-lynx.sh" "$@"' <<< "$(git -C "$here" show "$base:tools/native-shell/build-combined.sh")" || { echo "STOP: the shared build script is not the one this recipe was written for"; exit 1; }
+if [ -n "${SEED:-}" ]; then "$here/tools/oneli-camera/make-image" --roundtrip "$4" "$SEED/linux-ncm"; fi
+[ -z "${ONLY_CHECK:-}" ] || exit 0
 work=$(realpath -m "$3"); id=${base:0:7}-${cam:0:7}; dir=$work/$id
 K=$dir/home/oneli/linux-ncm
 if [ -n "${RESUME:-}" ]; then
@@ -44,8 +46,6 @@ if [ -n "${RESUME:-}" ]; then
   [ -z "$(git -C "$dir/src" status --porcelain --untracked-files=no | grep -v '^[AMD]  ' || true)" ] || { echo "STOP: $dir/src was changed"; exit 1; }
   # A git reset keeps files that patches added. The compiled objects in out/ stay.
   [ ! -d "$K/.git" ] || git -C "$K" clean -fdq -e /out
-  # The small tools restart from the beginning, a half configured tree would stay broken
-  [ -e "$dir/home/oneli/shell/dropbearmulti" ] || rm -rf "$dir/home/oneli/shell/dropbear"
   cat "$dir/build.log" >> "$dir/build-earlier.log" 2>/dev/null || true
 else
   [ ! -e "$dir" ] || { echo "STOP: $dir exists. Remove it, use another WORKDIR, or RESUME=1."; exit 1; }
@@ -57,7 +57,6 @@ else
     [ -z "$(git -C "$here" ls-tree "$base" -- "$p")" ] || { git -C "$dir/src" rm -rq --cached -- "$p"; rm -rf "${dir:?}/src/$p"; }
     git -C "$dir/src" checkout -q "$cam" -- "$p"
   done
-  for i in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$i" ] || ln -s "$(realpath "$HOME/oneli/$i")" "$dir/home/oneli/$i"; done
   cat /proc/sys/kernel/random/boot_id > "$dir/started"
 fi
 # Only additions: nothing the base uses may change
@@ -71,20 +70,24 @@ echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"
 ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
   export HOME="$dir/home" ART="$art"
   source "$dir/src/tools/native-shell/camera/options-desktop.sh"
-  bash "$dir/src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
+  # New files beside the shared scripts, which stay as they are. "&&" throughout:
+  # bash ignores "set -e" in a block that is followed by "||".
+  N=$dir/src/tools/native-shell
+  sed '/^echo "== dropbear /,$d' "$N/build-lynx.sh" > "$N/camera-kernel-part.sh" &&
+  sed 's|/build-lynx.sh" "$@"$|/camera-kernel-part.sh" "$@"|' "$N/build-combined.sh" > "$N/camera-combined.sh" &&
+  bash "$N/camera-combined.sh" &&
+  "$here/tools/oneli-camera/make-image" "$4" "$HOME/oneli/shell" "$K" "$N/pack-v4.py" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
 grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
 n=$(source "$dir/src/tools/native-shell/camera/options-desktop.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$dir/build.log" || { echo "STOP: not applied: $p" >&2; exit 1; }; done; wc -w <<< "$EXTRA_PATCHES")
 [ "$n" = 27 ] || { echo "STOP: $n optional patches, expected 27"; exit 1; }
 cp "$K/out/.config" "$dir/resolved.config"; gcc --version | head -1 > "$dir/host.txt"; dpkg-query -W -f='${Package} ${Version}\n' gcc binutils libc6-dev libssl-dev libelf-dev >> "$dir/host.txt" 2>/dev/null || true
-grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|init:|firmware:|DONE)' "$dir/build.log"
+grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|ramdisk:|DONE)' "$dir/build.log"
 "$dir/src/tools/oneli-camera/camset" record "$dir/home/oneli/shell" "$dir/build.log" "$base" "$cam"
 T=$dir/src/tools; out=$dir/home/oneli/shell
 new=$(sed -n 's/^DONE: //p' "$dir/build.log" | tail -1); rel=$(sed -n 's/^kernel release //p' "$dir/build.log" | tail -1)
 python3 "$T/native-shell/iris/check.py" --archive "$out/modules-$rel.tar"
-if [ $# = 5 ]; then
-  "$T/oneli-camera/camset" check "$out"/camera-set-*.json --baseline "$4" "$5"
-  "$T/oneli-camera/compare-desktop" "$4" "$new"
-  old=$(dirname "$4")/modules-${rel/-camera3/}.tar
-  if [ -s "$old" ]; then "$T/oneli-camera/compare-desktop" --modules "$old" "$out/modules-$rel.tar"; else echo "note: $(basename "$old") is not beside the image, module lists not compared"; fi
-fi
+"$T/oneli-camera/camset" check "$out"/camera-set-*.json --baseline "$4" "$5"
+"$T/oneli-camera/compare-desktop" "$4" "$new"
+old=$(dirname "$4")/modules-${rel/-camera3/}.tar
+if [ -s "$old" ]; then "$T/oneli-camera/compare-desktop" --modules "$old" "$out/modules-$rel.tar"; else echo "note: $(basename "$old") is not beside the image, module lists not compared"; fi
 echo "RESULT: PASS, built and checked: $out. Nothing installed."

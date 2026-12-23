@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Boot image from a new kernel and the ramdisk of the installed image.
+
+  make-image INSTALLED.img SHELL_DIR LINUX_DIR PACK_V4     new kernel and modules
+  make-image --roundtrip INSTALLED.img LINUX_DIR           can this image be taken
+                                                           apart and rebuilt exactly?
+
+Only kernel modules and their stamp are replaced. Every other entry (init,
+busybox, dropbear, C library, scripts, firmware) is copied byte for byte, with
+its mode, owner and order. So the result does not depend on the C library, the
+compiler or the clock of the building machine: busybox, for one, contains its
+build time and a fresh one can never equal the installed one.
+SHELL_DIR is where the kernel part of build-lynx.sh left Image, modroot,
+bootmods.list, oneli-modules.md5 and the .ko files. The archive is written by the
+kernel's own gen_init_cpio, packed like in build-lynx.sh and read back.
+"""
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def stop(text):
+    raise SystemExit("STOP: " + text)
+
+
+def parts(path):
+    b = Path(path).read_bytes()
+    if b[:8] != b"ANDROID!" or struct.unpack_from("<I", b, 40)[0] != 4:
+        stop("%s is not a version 4 boot image" % path)
+    k, r = struct.unpack_from("<2I", b, 8)
+    at = 4096 + (k + 4095 & ~4095)
+    p = subprocess.run(["lz4", "-dc"], input=b[at:at + r], stdout=subprocess.PIPE, check=True)
+    return b[4096:4096 + k], p.stdout
+
+
+def entries(b):
+    """[(name, mode, uid, gid, (major, minor), data)] in archive order"""
+    out, at = [], 0
+    while True:
+        if b[at:at + 6] != b"070701":
+            stop("the ramdisk is not a plain newc archive at %d" % at)
+        f = [int(b[at + 6 + i * 8:at + 14 + i * 8], 16) for i in range(13)]
+        s = at + 110
+        name = b[s:s + f[11]].split(b"\0")[0].decode()
+        d = s + f[11] + 3 & ~3
+        if name == "TRAILER!!!":
+            if b[d:].strip(b"\0"):
+                stop("a second archive follows, that is not expected")
+            return out
+        if f[4] > 1 and f[1] & 0o170000 == 0o100000:
+            stop("hard link " + name)
+        out.append((name, f[1], f[2], f[3], (f[9], f[10]), b[d:d + f[6]]))
+        at = d + f[6] + 3 & ~3
+
+
+def write(items, linux, out):
+    """gen_init_cpio list and archive. Data comes from files with neutral names."""
+    with tempfile.TemporaryDirectory() as t:
+        lines = []
+        for i, (name, mode, uid, gid, dev, data) in enumerate(items):
+            if re.search(r"\s|\$", name):
+                stop("unexpected name %r" % name)
+            kind, tail = mode & 0o170000, "%04o %d %d" % (mode & 0o7777, uid, gid)
+            if kind == 0o100000:
+                Path(t, str(i)).write_bytes(data)
+                lines.append("file /%s %s/%d %s" % (name, t, i, tail))
+            elif kind == 0o040000:
+                lines.append("dir /%s %s" % (name, tail))
+            elif kind == 0o120000:
+                lines.append("slink /%s %s %s" % (name, data.rstrip(b"\0").decode(), tail))
+            elif kind in (0o020000, 0o060000):
+                lines.append("nod /%s %s %s %d %d" % (name, tail, "c" if kind == 0o020000 else "b", *dev))
+            else:
+                stop("unexpected kind of entry: " + name)
+        Path(t, "list").write_text("\n".join(lines) + "\n")
+        subprocess.run(["gcc", "-O2", "-w", "-o", t + "/gen", str(Path(linux, "usr/gen_init_cpio.c"))], check=True)
+        with open(out, "wb") as f:
+            subprocess.run([t + "/gen", t + "/list"], stdout=f, check=True)
+
+
+def plain(e):
+    """An entry without what gen_init_cpio may write in another way: the 0 behind a link target"""
+    return e[:5] + (e[5].rstrip(b"\0") if e[1] & 0o170000 == 0o120000 else e[5],)
+
+
+def new_items(old, w):
+    """The installed entries with the modules of the new build in their place"""
+    dirs = {m[1] for e in old if (m := re.match(r"lib/modules/([^/]+)/", e[0]))}
+    if len(dirs) != 1:
+        stop("expected the modules of one release in the installed ramdisk, found %s" % sorted(dirs))
+    rel, tree = dirs.pop(), []
+    for line in (w / "bootmods.list").read_text().splitlines():
+        f = line.split()
+        if f[0] == "dir":
+            tree.append((f[1].lstrip("/"), 0o040000 | int(f[2], 8), int(f[3]), int(f[4]), (0, 0), b""))
+        else:
+            tree.append((f[1].lstrip("/"), 0o100000 | int(f[3], 8), int(f[4]), int(f[5]), (0, 0), Path(f[2]).read_bytes()))
+    out, done = [], False
+    for e in old:
+        name = e[0]
+        if name == "lib/modules/" + rel or name.startswith("lib/modules/%s/" % rel):
+            if not done:
+                out += tree
+                done = True
+            continue
+        if re.fullmatch(r"lib/modules/[^/]+\.ko", name):
+            e = e[:5] + ((w / name.rsplit("/", 1)[1]).read_bytes(),)
+        elif name == "etc/oneli-modules.md5":
+            e = e[:5] + ((w / "oneli-modules.md5").read_bytes(),)
+        elif name.endswith(".ko"):
+            stop("kernel module in an unexpected place: " + name)
+        out.append(e)
+    return out
+
+
+def check(got, want, what):
+    if [plain(e) for e in got] != [plain(e) for e in want]:
+        stop(what)
+
+
+def main(a):
+    if len(a) == 3 and a[0] == "--roundtrip":
+        old = entries(parts(a[1])[1])
+        with tempfile.TemporaryDirectory() as t:
+            write(old, a[2], t + "/rd")
+            check(entries(Path(t, "rd").read_bytes()), old, "the installed ramdisk cannot be rebuilt exactly")
+        print("installed ramdisk: %d entries taken apart and rebuilt without a difference" % len(old))
+        return
+    if len(a) != 4:
+        raise SystemExit(__doc__)
+    w = Path(a[1])
+    old = entries(parts(a[0])[1])
+    items = new_items(old, w)
+    print("== ramdisk")
+    write(items, a[2], w / "ramdisk.cpio")
+    subprocess.run(["lz4", "-l", "-9", "-f", "-q", str(w / "ramdisk.cpio"), str(w / "ramdisk.lz4")], check=True)
+    print("== boot image")
+    sys.stdout.flush()
+    img = w / "oneli-shell.img"
+    subprocess.run([sys.executable, a[3], str(w / "Image"), str(w / "ramdisk.lz4"), str(img)], check=True)
+    if img.stat().st_size > 96 << 20:
+        stop("the image is larger than boot_a")
+    kernel, rd = parts(img)
+    if kernel != (w / "Image").read_bytes():
+        stop("the kernel in the image is not the one that was built")
+    new = entries(rd)
+    check(new, items, "the finished ramdisk does not hold what was put in")
+    keep = lambda x: [plain(e) for e in x if not e[0].startswith("lib/modules/") and e[0] != "etc/oneli-modules.md5"]
+    if keep(new) != keep(old):
+        stop("something besides the kernel modules changed")
+    print("ramdisk: %d entries from the installed image unchanged, init %s" % (len(keep(old)), hashlib.sha256(dict((e[0], e[5]) for e in new)["init"]).hexdigest()[:16]))
+    h = hashlib.sha256(img.read_bytes()).hexdigest()[:8]
+    os.rename(img, w / ("oneli-shell-%s.img" % h))
+    print("DONE: %s/oneli-shell-%s.img" % (w.resolve(), h))
+
+
+main(sys.argv[1:])
