@@ -1,8 +1,9 @@
 name: Oneli optional Iris ARM64 check
 on:
+  workflow_dispatch:
   push:
-    branches: [sol/oneli-iris, astra/oneli-cat5-build]
-    paths: ['tools/native-shell/patches/iris/**', 'tools/native-shell/iris/options.sh', 'tools/native-shell/iris/qualify.sh', '.github/workflows/oneli-iris.yml']
+    branches: [main]
+    paths: ['tools/native-shell/build-host.sh', 'tools/native-shell/patches/iris/**', 'tools/native-shell/iris/options.sh', 'tools/native-shell/iris/qualify.sh']
 permissions:
   contents: read
   actions: read
@@ -11,7 +12,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   decoder:
-    runs-on: ${{ github.ref_name == 'astra/oneli-cat5-build' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -38,6 +43,6 @@ jobs:
           bash tools/native-shell/iris/qualify.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: iris-compile-evidence
+          name: iris-compile-evidence-${{ matrix.runner }}
           path: evidence/
           if-no-files-found: error
