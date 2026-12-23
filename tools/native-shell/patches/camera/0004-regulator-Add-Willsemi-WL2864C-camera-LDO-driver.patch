@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 14:07:00 +0000
-Subject: [PATCH 4/9] regulator: Add Willsemi WL2864C camera LDO driver
+Subject: [PATCH 04/19] regulator: Add Willsemi WL2864C camera LDO driver
 
 Seven I2C controlled LDOs. Register layout, voltage ranges and start-up values
 from Motorola's GPL driver (motorola-kernel-modules 3be221856e99,

@@ -1,7 +1,7 @@
-From 8e6cc7689f9d1e1d3d08496855c5a4dc879032b0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 18:14:18 +0000
-Subject: [PATCH] dma-buf: no debug checks together with drm/msm
+Subject: [PATCH 19/19] dma-buf: no debug checks together with drm/msm
 
 With DMABUF_DEBUG=y importers get a page list without lengths. drm/msm walks
 those lengths, maps nothing and the GPU reads unmapped memory. Seen on oneli

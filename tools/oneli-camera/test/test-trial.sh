@@ -27,14 +27,13 @@ is "stages passed" "$(grep -c '^ok ' "$D/trial")" 22; is mask "$(grep -o 'csiphy
 ls "$D"/results/{ultrawide,inner,main}-repeat{1,2,3}.png "$D"/results/{ultrawide,main}-{full,bars,focus}.png > /dev/null || bad=1
 [ -z "$(find "$D/results" -name '*.raw')" ] || { echo "WRONG: raw files left"; bad=1; }
 echo boot-b > "$t/boot"; try 1 "restarted since" "restart between the parts" trial video
-try 0 "DONE: trial video" "restart by the owner" trial video --restarted; is "video stages" "$(stages video)" 4
+try 1 "cannot read the flip battery" "video stays held on camera2" trial video --restarted
 new ov50a; try 0 "main: does not answer" "main camera silent, the others go on" trial raw; is mask "$(grep -o 'csiphy_ports=.*' "$t/loaded")" csiphy_ports=20; is "main stages" "$(stages main)" 0; is good "$(awk '{print $2}' "$D/good" | xargs)" "ultrawide inner"
 new "hi1336 ov32c4c ov50a"; try 1 "no camera could be started" "no sensor answers" trial raw; try 1 "ended at 'sensors'" "no going on after that" trial raw
 new; CASE=stale; try 1 "no camera gave a complete set" "every capture stale" trial raw; is "stages after a failed picture" "$(stages repeat)" 0; CASE=good
 # only the main camera gives a bad picture
 new; cp "$t/bin/v4l2-ctl" "$t/keep"; mv "$t/bin/v4l2-ctl" "$t/bin/v.py"; printf '#!/bin/bash\n[ "$(cat "$SIZE_FILE")" != 2048x1152 ] || export CASE=short\nexec python3 %s/bin/v.py "$@"\n' "$t" > "$t/bin/v4l2-ctl"; chmod +x "$t/bin/v4l2-ctl"
 try 0 "main: 0 stages passed; failed: bars picture" "main camera picture broken, the others complete" trial raw; is good "$(awk '{print $2}' "$D/good" | xargs)" "ultrawide inner"
-try 0 "DONE: trial video" "video with the two good ones" trial video; is "main video" "$(stages main-video)" 0
 cp "$t/keep" "$t/bin/v4l2-ctl"
 new; export STAGE_LIMIT=4; CASE=hang; try 1 "did not come back" "a stage hangs" trial raw; is "went on" "$(stages .)" 2; unset STAGE_LIMIT; CASE=good
 new; echo "begin main-full boot-a" > "$D/trial"; echo boot-b > "$t/boot"; try 1 "RESTARTED during 'main-full'" "reset during a stage" trial raw
@@ -57,4 +56,44 @@ new; echo 2 > "$t/faults"; try 1 "kernel faults 2" "new kernel fault" trial raw
 new; echo 0 > "$t/faults"; try 0 "as recorded" "fewer kernel faults" health check
 new; printf '#!/bin/bash\n[[ "$*" != *--stream-to* ]] || echo down > %s/class/net/wlp1s0/operstate\nexec python3 %s/keep "$@"\n' "$S" "$t" > "$t/bin/v4l2-ctl"
 try 1 "regression after 'ultrawide-bars'" "Wi-Fi lost during a capture" trial raw; is "stages after the regression" "$(stages .)" 2
+# --- the desktop kernel: cover, logs, decoder and battery limits. The gate uses the real monitoring code.
+export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover2-camera3-gtest; O=$here/../native-shell/optional; P=$t/packs; mkdir -p "$P" "$t/flip" "$t/dec"
+cp "$O"/monitoring/oneli-heat-log "$O"/pack-telemetry/oneli-{packs,flip-watch} "$O"/thermal/oneli-thermal "$O"/thermal/stock-policy.json "$P/"; sed -i "s|/var/log/oneli-flip|$t/flip|" "$P/oneli-flip-watch"
+printf '#!/bin/bash\ncat %s/logs; ! grep -q FAIL %s/logs\n' "$t" "$t" > "$P/monitor-check"; chmod +x "$P/monitor-check"
+echo x > "$t/dec/clip.mp4"; printf 'import os, sys\nsys.exit(int(open("%s/decoder").read()))\n' "$t" > "$t/dec/decode.py"
+sed -i "s|^PACKS=.*|PACKS=$P; DECODE=$t/dec|" "$t/oneli-camera"
+flip() { ( cd "$P"; python3 - "$t/flip" "$@" <<'PY'
+import csv, sys, time
+F = ("time","uptime_s","flip_c","gauge_chip_c","flip_ma","flip_mv","flip_pct","charger","main_c","main_ma","cpu_max_c","gpu_max_c","linux_throttle","error")
+d, f, m, err = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else ""
+off = 3000 if err != "old" else -300
+r = dict.fromkeys(F, ""); r.update(time=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() + min(off, 0))), uptime_s=round(time.clock_gettime(time.CLOCK_BOOTTIME)) + min(off, 0), flip_c=f, main_c=m, error="" if err == "old" else err)
+with open(d + "/2026-12-23.csv", "w", newline="") as h:
+    w = csv.DictWriter(h, F); w.writeheader(); w.writerow(r)
+PY
+) ; }
+live() { while :; do flip "$@"; sleep 5; done; }   # a log that keeps growing
+desk() { mkdir -p "$cover"; echo connected > "$cover/status"; new "${1:-}"; echo "RESULT: PASS" > "$t/logs"; echo 0 > "$t/decoder"; }
+calm() { [ -z "${L:-}" ] || { kill $L; wait $L 2>/dev/null; }; L=; [ $# = 0 ] || { flip "$@"; live "$@" & L=$!; }; }
+grep -q '^qcom_iris ' "$t/modules" || echo "qcom_iris 1 0 - Live 0" >> "$t/modules"; cp "$t/modules" "$t/modules-desk"
+cp "$t/keep" "$t/bin/v4l2-ctl"; calm 31.5 33.0
+desk; cp "$t/modules-desk" "$t/modules"; try 0 "DONE: trial raw" "desktop kernel, decoder loaded" trial raw; is "desktop stages" "$(grep -c '^ok desktop' "$D/trial")" 2; is "camera stages" "$(grep -cE '^ok (ultrawide|inner|main)-' "$D/trial")" 21
+echo boot-b > "$t/boot"; try 1 "restarted since" "restart between the parts, desktop kernel" trial video
+try 0 "DONE: trial video" "video after a restart by the owner" trial video --restarted; is "video stages" "$(stages video)" 4
+desk; cp "$t/modules-desk" "$t/modules"; echo "good inner boot-a" > "$D/good"; try 0 "DONE: trial video" "video with one good camera" trial video; is "other video" "$(stages 'main\|ultra')" 0
+desk; cp "$t/modules-desk" "$t/modules"
+rm "$cover/status"; try 1 "REGRESSION" "cover missing on the desktop kernel" trial raw
+desk; echo "RESULT: FAIL" > "$t/logs"; try 1 "do not work" "a log is not live" trial raw; is "stages without logs" "$(stages .)" 1
+desk; echo 2 > "$t/decoder"; try 1 "do not work" "decoder broken before the cameras" trial raw
+desk; echo "fpc1264_tee 1 0 - Live 0" >> "$t/modules"; try 1 "another experiment" "fingerprint driver on the desktop kernel" trial raw; cp "$t/modules-desk" "$t/modules"
+desk; calm 40.2 33.0; try 1 "not started" "flip battery warm at the start" trial raw; [ ! -s "$D/trial" ] || { echo "WRONG: started warm"; bad=1; }
+desk; calm 31.0 45.1; try 1 "not started" "main battery hot at the start" trial raw
+desk; calm 31.0 32.0 "gauge: no answer"; try 1 "not started" "flip reading with an error" trial raw
+desk; calm; flip 31.0 32.0 old; try 1 "not started" "flip log stopped" trial raw
+desk; calm 39.0 39.0; printf '#!/bin/bash\n[[ "$*" != *--stream-to* ]] || touch %s/heat\nexec python3 %s/keep "$@"\n' "$t" "$t" > "$t/bin/v4l2-ctl"
+( while [ ! -e "$t/heat" ]; do sleep 0.1; done; kill $L; while [ -e "$t/heat" ]; do flip 45.0 39.0; sleep 0.2; done ) & H=$!
+try 1 "too warm or not readable after" "flip battery reaches 45 during the pictures" trial raw; rm -f "$t/heat"; wait $H; L=; try 1 "Report, then roll back" "no going on after that" trial raw; cp "$t/keep" "$t/bin/v4l2-ctl"
+export TEST_RELEASE=7.3.0-rc6-dpdiag-camera2-gtest; rm -rf "$cover"; calm; new; mkdir -p "$D"
+cp "$t/modules-desk" "$t/modules"; try 1 "another experiment" "decoder on the camera2 kernel" trial raw
+calm; unset TEST_RELEASE
 [ $bad = 0 ] && echo "ALL TRIAL CASES AS EXPECTED"; exit $bad

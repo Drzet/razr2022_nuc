@@ -264,7 +264,7 @@ def main(a):
         sys.exit(__doc__)
     host, rel = a[2], s["release"]
     cable(host)
-    if not re.fullmatch(r"[\w.+-]*-dpdiag-camera[\w.+-]*", rel):
+    if not re.fullmatch(r"[\w.+-]*-(dpdiag-camera2|iris3-cover2-camera3)-[\w.+-]*", rel):
         raise Stop("not a camera release")
     if a[0] == "phone":
         got = installed(s, d, host)

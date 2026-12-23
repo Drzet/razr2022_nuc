@@ -1,7 +1,7 @@
-From 4642aa1f22e673dc34c192cbdb41ae75c89331cf Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 17:34:27 +0000
-Subject: [PATCH 14/18] media: qcom: camss: SM8450 C-PHY: add the 4560 rate
+Subject: [PATCH 14/19] media: qcom: camss: SM8450 C-PHY: add the 4560 rate
  step
 
 Motorola's table for this PHY has a step between the two that were imported.

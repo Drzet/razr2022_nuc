@@ -1,0 +1,115 @@
+Diagnosis: V4L2VA_DUMP=<directory> keeps the decoder input and a CRC of every
+picture. Off by default.
+
+diff --git a/src/vabackend.c b/src/vabackend.c
+index 9596d56..521c564 100644
+--- a/src/vabackend.c
++++ b/src/vabackend.c
+@@ -896,6 +896,86 @@ static VAStatus v4l2_RenderPicture(
+     return VA_STATUS_SUCCESS;
+ }
+ 
++/*
++ * Diagnosis only, with V4L2VA_DUMP=<directory>: keep the bitstream exactly as
++ * the decoder gets it, and a CRC of every picture as it sits in the surface
++ * when vaEndPicture returns. A software decode of the same bitstream then
++ * tells a wrong decode from a wrong display.
++ */
++static uint32_t crc32_rows(uint32_t crc, const uint8_t *p, size_t stride, size_t width, size_t rows)
++{
++    static uint32_t t[8][256];
++    if (t[0][1] == 0) {
++        for (uint32_t i = 0; i < 256; i++) {
++            uint32_t c = i;
++            for (int k = 0; k < 8; k++)
++                c = (c >> 1) ^ (0xedb88320u & -(c & 1));
++            t[0][i] = c;
++        }
++        for (uint32_t i = 0; i < 256; i++)
++            for (int k = 1; k < 8; k++)
++                t[k][i] = (t[k - 1][i] >> 8) ^ t[0][t[k - 1][i] & 0xff];
++    }
++    uint8_t line[8192];
++    if (width > sizeof(line))
++        return 0;
++    crc = ~crc;
++    for (size_t y = 0; y < rows; y++) {
++        memcpy(line, p + y * stride, width);    /* the buffer is slow to read */
++        size_t x = 0;
++        for (; x + 8 <= width; x += 8) {
++            uint32_t a, b;
++            memcpy(&a, line + x, 4);
++            memcpy(&b, line + x + 4, 4);
++            a ^= crc;
++            crc = t[7][a & 0xff] ^ t[6][(a >> 8) & 0xff] ^ t[5][(a >> 16) & 0xff] ^ t[4][a >> 24] ^
++                  t[3][b & 0xff] ^ t[2][(b >> 8) & 0xff] ^ t[1][(b >> 16) & 0xff] ^ t[0][b >> 24];
++        }
++        for (; x < width; x++)
++            crc = (crc >> 8) ^ t[0][(crc ^ line[x]) & 0xff];
++    }
++    return ~crc;
++}
++
++static void dump_picture(V4L2Context *context, V4L2Surface *surface)
++{
++    const char *dir = getenv("V4L2VA_DUMP");
++    if (dir == NULL || context->bitstream.size == 0)
++        return;
++
++    static int serial;
++    if (context->dump_id == 0)
++        context->dump_id = __sync_add_and_fetch(&serial, 1);
++
++    char path[512];
++    snprintf(path, sizeof(path), "%s/%d-%d.bits", dir, (int)getpid(), context->dump_id);
++    FILE *f = fopen(path, "ab");
++    if (f != NULL) {
++        fwrite(context->bitstream.data, 1, context->bitstream.size, f);
++        fclose(f);
++    }
++
++    uint32_t crc = 0;
++    bool have = surface != NULL && surface->own_ptr != NULL && surface->decoded && !surface->failed;
++    uint32_t rows = context->height == 1088 ? 1080 : context->height;
++    if (have) {
++        struct dma_buf_sync sync = { .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
++        ioctl(surface->own_fd, DMA_BUF_IOCTL_SYNC, &sync);
++        crc = crc32_rows(0, surface->own_ptr, surface->own_stride, context->width, rows);
++        crc = crc32_rows(crc, surface->own_ptr + surface->own_uv_offset, surface->own_stride,
++                         context->width, rows / 2);
++        sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
++        ioctl(surface->own_fd, DMA_BUF_IOCTL_SYNC, &sync);
++    }
++    snprintf(path, sizeof(path), "%s/%d-%d.crc", dir, (int)getpid(), context->dump_id);
++    f = fopen(path, "a");
++    if (f != NULL) {
++        fprintf(f, "%s %08x %zu %ux%u %p\n", have ? "ok" : "none", crc, context->bitstream.size,
++                context->width, rows, (void *)surface);
++        fclose(f);
++    }
++}
++
+ static VAStatus v4l2_EndPicture(
+     VADriverContextP ctx,
+     VAContextID context_id)
+@@ -957,6 +1037,7 @@ static VAStatus v4l2_EndPicture(
+         if (!target->decoded)
+             LOG("EndPicture: picture for surface %p did not arrive", (void *)target);
+     }
++    dump_picture(context, target);
+ 
+     pthread_mutex_unlock(&context->mutex);
+     return VA_STATUS_SUCCESS;
+diff --git a/src/vabackend.h b/src/vabackend.h
+index 7995cef..9f8dba8 100644
+--- a/src/vabackend.h
++++ b/src/vabackend.h
+@@ -213,6 +213,8 @@ typedef struct V4L2Context {
+         size_t          last_pps_size;
+     } hevc;
+ 
++    int                 dump_id;        /* V4L2VA_DUMP file number, 0: none yet */
++
+     /* Track buffers used in current frame for cleanup */
+     VABufferID          frame_buffers[MAX_FRAME_BUFFERS];
+     int                 num_frame_buffers;

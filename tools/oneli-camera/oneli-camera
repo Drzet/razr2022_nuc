@@ -26,8 +26,11 @@ CAMS="ultrawide inner main"
 facts() { # name: CSIPHY, driver, place in the device tree (as libcamera names it)
   case $1 in ultrawide) echo "4 hi1336 cci@ac16000/i2c-bus@1/camera@20";; inner) echo "2 ov32c4c cci@ac15000/i2c-bus@0/camera@10";;
     main) echo "1 ov50a cci@ac15000/i2c-bus@1/camera@10";; *) die "camera: $CAMS";; esac; }
+START_AT=40 STOP_AT=45   # C, both batteries. 40: Motorola starts to slow down. 45: package T
 LOGS="wl2864c|hi1336|ov32c4c|ov50a|dw97|ak7375|camss|i2c-qcom-cci|csiphy|csid"
 D=/var/lib/oneli-camera; SYS=/sys; BOOT=/proc/sys/kernel/random/boot_id; MODULES=/proc/modules
+PACKS=/usr/local/lib/oneli-packs; DECODE=/root/iris-test
+desk() { [[ $(uname -r) == *-iris3-cover2-camera3-* ]]; }   # the full desktop, not the camera2 fallback
 TMP=; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
 die() { echo "STOP: $*" >&2; exit 1; }
 root() { [ "$(id -u)" = 0 ] || die "run this step as root"; }
@@ -46,7 +49,7 @@ entity() { local l; l=$(media-ctl -d "$1" -p | sed -n "s/^- entity [0-9]*: \($2 
 up() {
   root
   [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
-  [[ $(uname -r) == *-camera2-* ]] || die "not the camera kernel: $(uname -r)"
+  [[ $(uname -r) == *-camera[23]-* ]] || die "not the camera kernel: $(uname -r)"
   local m c phy drv place mask=0 d found=
   if [ ! -d "$SYS/module/qcom_camss" ]; then
     modprobe camcc_sm8450; for m in $MODS; do echo "+ modprobe $m"; modprobe "$m"; sleep 0.3; done
@@ -218,9 +221,39 @@ health() {
     *) die "health save|check";; esac
 }
 
+# Both batteries from the monitoring log, below LIMIT and not older than 30 s.
+# No reading counts as too hot. The camera2 fallback has no flip battery bus.
+gate() {
+  python3 - "$1" "$PACKS/oneli-heat-log" <<'P'
+import importlib.machinery, importlib.util, os, subprocess, sys, time
+sys.dont_write_bytecode = True
+limit, path = float(sys.argv[1]), sys.argv[2]
+if not os.path.exists(path):
+    sys.exit("STOP: the battery monitoring is not installed")
+l = importlib.machinery.SourceFileLoader("heat", path); h = importlib.util.module_from_spec(importlib.util.spec_from_loader("heat", l)); l.exec_module(h)
+r, why = h.flip(h.watch.LOGS, round(time.clock_gettime(time.CLOCK_BOOTTIME)), time.time())
+if not r or why or not r["flip_c"] or not r["main_c"]:
+    sys.exit(f"STOP: no reliable battery reading ({why or 'empty field'})")
+if subprocess.run(["systemctl", "-q", "is-active", "oneli-heat-log"]).returncode:
+    sys.exit("STOP: the heat log is not running")
+print(f"batteries: flip {r['flip_c']} C, main {r['main_c']} C, limit {limit:g} C")
+if max(float(r["flip_c"]), float(r["main_c"])) >= limit:
+    sys.exit("STOP: too warm")
+P
+}
+# Cover, both logs and decoder of the installed desktop. The decode is the same
+# 5 second clip that the monitoring installer uses.
+desktop() {
+  local c out; c=$(cat "$SYS"/class/drm/card*-DSI-1/status 2>/dev/null) || true; [ "$c" = connected ] || die "the cover screen is ${c:-missing}"
+  "$PACKS/monitor-check" || die "the battery or heat log is not live"
+  [ -s "$DECODE/clip.mp4" ] && [ -s "$DECODE/decode.py" ] || die "no decoder test on the phone. Run tools/native-shell/iris/run-direct from cat5 first"
+  out=$(mktemp -d "$D/results/decoder.XXXXXX"); (cd "$DECODE" && timeout -k 5 100 python3 decode.py clip.mp4 "$out/run" --direct-only) > "$out/log" 2>&1 || { tail -5 "$out/log"; die "the video decoder test failed"; }
+  echo "cover connected, both logs live, decoder bit exact"
+}
+
 # One stage, in a process of its own: written to disk before and after, so that
 # a failure is always recorded and a restart is recognised. A failed camera
-# returns 1. Only a stage named 'sensors', a hang or a regression ends the trial.
+# returns 1. Only 'sensors' or 'desktop', a hang, a regression or a warm battery ends the trial.
 stage() {
   local name=$1 rc=0 end=; shift
   echo "== $name"; echo "begin $name $(cat "$BOOT")" >> "$D/trial"; sync
@@ -229,6 +262,8 @@ stage() {
   [ $rc != 124 ] && [ $rc != 137 ] || end="'$name' did not come back"
   health check || end="regression after '$name'"
   [ $rc = 0 ] || [ "$name" != sensors ] || end="no camera could be started"
+  [ $rc = 0 ] || [[ $name != desktop* ]] || end="cover, logs or decoder do not work"
+  ! desk || gate "$STOP_AT" || end="battery too warm or not readable after '$name'"
   if [ -n "$end" ]; then echo "fail $name $(cat "$BOOT")" >> "$D/trial"; sync; die "trial ended: $end. Results: $D/results. Report, then roll back"; fi
   if [ $rc != 0 ]; then echo "miss $name $(cat "$BOOT")" >> "$D/trial"; sync; echo "NOTED: $name failed, going on"; return 1; fi
   echo "ok $name $(cat "$BOOT")" >> "$D/trial"; sync
@@ -248,9 +283,10 @@ summary() { # what each camera did
 trial() {
   root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
   [ -f "$D/health" ] || die "run 'health save' on the installed kernel first"
-  [[ $(uname -r) == *-camera2-* ]] || die "not the camera kernel: $(uname -r)"
+  [[ $(uname -r) == *-camera[23]-* ]] || die "not the camera kernel: $(uname -r)"
   grep -qx 'supply BOB 3320000' "$D/health" || die "BOB is not recorded at 3.320 V: $(grep BOB "$D/health" || echo "no reading")"
-  ! grep -E '^(qseecomtee|fpc1264_tee|iris) ' "$MODULES" || die "another experiment is loaded, camera only"
+  local other='qseecomtee|fpc1264_tee'; desk || other="$other|qcom_iris"
+  ! grep -E "^($other) " "$MODULES" || die "another experiment is loaded, camera only"
   local what name boot now i c m more; now=$(cat "$BOOT"); mkdir -p "$D/results"; touch "$D/trial"
   read -r what name boot < <(tail -1 "$D/trial") || true
   case ${what:-} in
@@ -260,6 +296,7 @@ trial() {
   [ "${1:-}" != raw ] || { cat "$D/trial" >> "$D/trial.log"; : > "$D/trial"; rm -f "$D/good"; }
   case ${1:-} in
     raw) health check || die "display, network, services or kernel differ from the installed system"
+      ! desk || { gate "$START_AT" || die "not started"; stage desktop _desktop; }
       stage sensors up
       for c in $(cat "$D/cameras"); do case $c in ultrawide) m=binned; more="1080 full";; inner) m=inner; more=;; main) m=main; more=main-full;; esac
         # the pattern alone does not decide about a camera
@@ -270,17 +307,20 @@ trial() {
         [ -z "$more" ] || stage $c-again _picture $m $c-again 8 || continue
         [ -z "$more" ] || stage $c-focus _sweep $m $c-focus || true
         echo "good $c $now" >> "$D/good"; done
+      ! desk || stage desktop-after _desktop
       summary; [ -s "$D/good" ] || die "no camera gave a complete set of pictures";;
     video) [ -s "$D/good" ] || die "trial raw has to pass for at least one camera first"
+      desk || die "held: this kernel cannot read the flip battery"
+      gate "$START_AT" || die "not started"
       for c in $(awk '{print $2}' "$D/good"); do stage "$c-video720" video 1280x720 20 "$c" || true; done
       for c in $(awk '{print $2}' "$D/good"); do [ "$c" = inner ] || { stage "$c-video1080" video 1920x1080 20 "$c" || true; break; }; done
-      summary;;
+      stage desktop-after _desktop; summary;;
     *) die "trial raw|video";; esac
   echo "DONE: trial $1, no restart and no regression. Results: $D/results"
 }
 
 case ${1:-} in
-  up) up;; health) health "${2:-}";; _picture) picture "$2" "$3" "$4";; _sweep) sweep "$2" "$3";; trial) trial "${2:-}" "${3:-}";; report) report "${2:-}";;
+  up) up;; health) health "${2:-}";; _picture) picture "$2" "$3" "$4";; _sweep) sweep "$2" "$3";; _desktop) desktop;; trial) trial "${2:-}" "${3:-}";; report) report "${2:-}";;
   raw) shift; raw "$@";; video) shift; video "$@";;
   *) sed -n '2,/^set -e/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 1;;
 esac

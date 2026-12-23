@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root: do both logs work right now? Takes 35 s, changes nothing.
+
+Prints PASS only if both logs grew by at least two lines meanwhile, with fresh
+and complete readings of both batteries and no reported fault. Board sensors are
+listed, a missing one is named, but judging them needs the owner's thermometer.
+"""
+import importlib.machinery, importlib.util, os, subprocess, sys, time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_l = importlib.machinery.SourceFileLoader("heat", str(Path(__file__).resolve().parent / "oneli-heat-log"))
+heat = importlib.util.module_from_spec(importlib.util.spec_from_loader("heat", _l))
+_l.exec_module(heat)
+NEED_FLIP = ("flip_c", "flip_ma", "flip_mv", "flip_pct", "charger", "main_c", "main_ma")
+NEED_HEAT = ("flip_c", "main_c", "chip_max_c", "cpu0_req")
+
+
+def rows(logs):
+    files = sorted(Path(logs).glob("*.csv"))[-2:]
+    return sum(max(0, p.read_text(errors="replace").count("\n") - 1) for p in files), heat.newest(logs) if logs == heat.watch.LOGS else last(files)
+
+
+def last(files):
+    import csv
+    r = None
+    for p in files:
+        with open(p, newline="") as fh:
+            for r in csv.DictReader(fh):
+                pass
+    return r
+
+
+def judge(name, before, after, r, need, uptime):
+    out = []
+    if after - before < 2:
+        out.append("%s: only %d new line(s) in 35 s" % (name, after - before))
+    if not r:
+        return out + [name + ": no line"]
+    if not 0 <= uptime - int(r["uptime_s"]) <= heat.FRESH:
+        out.append(name + ": newest line is old or from another boot")
+    out += ["%s: %s is empty" % (name, k) for k in need if r.get(k, "") == ""]
+    if r.get("error"):
+        out.append("%s: %s" % (name, r["error"]))
+    return out
+
+
+def main():
+    bad = []
+    for u in ("oneli-flip-watch", "oneli-heat-log"):
+        for q in ("is-active", "is-enabled"):
+            if subprocess.run(["systemctl", "-q", q, u]).returncode:
+                bad.append("%s: %s says no" % (u, q))
+    a = [rows(d)[0] for d in (heat.watch.LOGS, heat.LOGS)]
+    time.sleep(35)
+    (n1, f), (n2, h) = (rows(d) for d in (heat.watch.LOGS, heat.LOGS))
+    up = round(time.clock_gettime(time.CLOCK_BOOTTIME))
+    bad += judge("flip log", a[0], n1, f, NEED_FLIP, up) + judge("heat log", a[1], n2, h, NEED_HEAT, up)
+    batteries = sorted(p.name for p in Path("/sys/class/power_supply").glob("*") if (p / "type").read_text().strip() == "Battery")
+    if any("bq27" in b for b in batteries):
+        bad.append("the flip pack is registered as a system battery")
+    print("kernel", os.uname().release)
+    if f:
+        print("flip %s C %s mA %s mV %s %%, charger %s | main %s C %s mA" % tuple(f[k] for k in NEED_FLIP))
+    if h:
+        print("chip %s C, surface estimate %s C (a formula, not a measurement)" % (h["chip_max_c"] or "?", h["surface_c"] or "?"))
+        print("board " + ", ".join("%s %s" % (k, h[k] or "?") for k in heat.thermal.BOARD))
+        print("real clocks MHz " + ", ".join("%s %s of %s" % (c, h[c + "_real"] or "idle or ?", h[c + "_req"] or "?") for c in heat.CLUSTERS + ("gpu",)))
+        print("notes: " + (h["problems"] or "none"))
+    print("batteries on the desktop: " + (", ".join(batteries) or "none"))
+    print("\n".join("  ! " + b for b in bad))
+    print("RESULT: " + ("FAIL" if bad else "PASS, both logs are live"))
+    return bool(bad)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

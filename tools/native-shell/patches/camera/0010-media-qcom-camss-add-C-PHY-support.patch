@@ -1,7 +1,7 @@
-From 10935ac86ceb2e951f647324ada0c699aacd05a0 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: royka1 <397414+royka1@users.noreply.github.com>
 Date: Mon, 17 Aug 2026 13:25:38 +0200
-Subject: [PATCH 10/18] media: qcom: camss: add C-PHY support
+Subject: [PATCH 10/19] media: qcom: camss: add C-PHY support
 
 Every lane table in the CSIPHY driver is a D-PHY one, the endpoint parser
 rejects anything that is not D-PHY outright, and CSI2_RX_CFG0's PHY type

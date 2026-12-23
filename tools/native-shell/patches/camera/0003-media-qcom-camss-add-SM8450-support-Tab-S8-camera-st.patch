@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Aaron Bockelie <aaronsb@gmail.com>
 Date: Tue, 13 Oct 2026 15:59:53 +0200
-Subject: [PATCH 3/9] media: qcom: camss: add SM8450 support (Tab S8+ camera
+Subject: [PATCH 03/19] media: qcom: camss: add SM8450 support (Tab S8+ camera
  stage 1)
 
 Adds the qcom,sm8450-camss compatible, its resource tables, a binding and

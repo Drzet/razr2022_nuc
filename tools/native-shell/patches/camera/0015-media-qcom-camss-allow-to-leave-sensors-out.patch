@@ -1,7 +1,7 @@
-From 113472087b3d721b339f8318187c75f737713c73 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 17:34:28 +0000
-Subject: [PATCH 15/18] media: qcom: camss: allow to leave sensors out
+Subject: [PATCH 15/19] media: qcom: camss: allow to leave sensors out
 
 The media device registers only once every sensor of the device tree is bound.
 One silent sensor therefore hides all others. The csiphy_ports parameter

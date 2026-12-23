@@ -1,0 +1,64 @@
+From bff8415c2eb4f5d309eb85b200e1b8a3f8d4870f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:17:05 +0000
+Subject: [PATCH] soc: qcom: pdr: ack a service-up indication before notifying
+ clients
+
+pdr_indack_work() runs the client's status callback and then acks the
+indication. That order is needed when a protection domain goes down: the
+ack tells the remote side that the clients released its resources, see
+72fe996f9643 ("soc: qcom: pdr: Reorder the PD state indication ack").
+
+When a domain comes up nothing is released, but the callback can take
+long: apr registers and probes its services there, and q6apm waits for
+an ADSP reply inside probe. Ack SERVREG_SERVICE_STATE_UP first. Every
+other state keeps the existing order, and each indication is still acked
+exactly once.
+
+Only indications are acked. When the domain is already up at listener
+registration, pdr_notifier_work() runs the callback and no ack exists,
+so this patch changes nothing there.
+
+Experiment for oneli, not a proven fix. The idea and the reported symptom
+("Servreg ack timedout:msm/adsp/audio_pd") come from the Xiaomi 12 Pro
+port, Blaze414/postmarketOS-zeus commit 1681870622753147 by YusufAlZadid.
+Its follow-up 3fc35ca0c830 found that the slow callback was caused by a
+dropped GPR reply, which 0034 fixes separately. Written for this tree,
+not copied. Not submitted upstream.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ drivers/soc/qcom/pdr_interface.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/soc/qcom/pdr_interface.c b/drivers/soc/qcom/pdr_interface.c
+index 6d879e154..f26f678d1 100644
+--- a/drivers/soc/qcom/pdr_interface.c
++++ b/drivers/soc/qcom/pdr_interface.c
+@@ -275,13 +275,22 @@ static void pdr_indack_work(struct work_struct *work)
+ 	list_for_each_entry_safe(ind, tmp, &pdr->indack_list, node) {
+ 		pds = ind->pds;
+ 
++		/*
++		 * A PD coming up waits for no client to release anything, so
++		 * a client that is slow in its status callback (apr probes
++		 * its services there) must not delay the ack.
++		 */
++		if (ind->curr_state == SERVREG_SERVICE_STATE_UP)
++			pdr_send_indack_msg(pdr, pds, ind->transaction_id);
++
+ 		mutex_lock(&pdr->status_lock);
+ 		pds->state = ind->curr_state;
+ 		pdr->status(pds->state, pds->service_path, pdr->priv);
+ 		mutex_unlock(&pdr->status_lock);
+ 
+ 		/* Ack the indication after clients release the PD resources */
+-		pdr_send_indack_msg(pdr, pds, ind->transaction_id);
++		if (ind->curr_state != SERVREG_SERVICE_STATE_UP)
++			pdr_send_indack_msg(pdr, pds, ind->transaction_id);
+ 
+ 		mutex_lock(&pdr->list_lock);
+ 		list_del(&ind->node);
+-- 
+2.43.0
+

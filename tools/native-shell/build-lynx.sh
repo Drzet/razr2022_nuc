@@ -67,7 +67,10 @@ printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\nCON
 for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
 for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
-  grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
+  case "$x" in
+    *=n) ! grep -q "^${x%=n}=" $K/out/.config ;;   # kconfig writes "is not set", never =n
+    *) grep -qx "$x" $K/out/.config ;;
+  esac || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
 grep -q '^CONFIG_BOOT_CONFIG=y' $K/out/.config && { echo "CONFIG CHECK FAILED: BOOT_CONFIG must stay off (FDT adapter)"; exit 1; }
 diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) > $W/config-delta.txt || true
 echo "config ($BASE): $(grep -c '^CONFIG_.*=[ym]$' $K/out/.config) enabled options, $(grep -c '^>' $W/config-delta.txt) lines added / $(grep -c '^<' $W/config-delta.txt) removed vs producer (full diff: $W/config-delta.txt)"
@@ -84,14 +87,14 @@ rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRI
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 # Build id: over every module file, so a rebuilt module changes it even when
 # the module list (modules.dep) stays the same. push-modules writes this value.
-(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
+(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | LC_ALL=C sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
 cp oneli-modules.md5 modules-$REL.id; echo "modules build id $(cat oneli-modules.md5)"
 
 echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
 WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
 # Optional (not auto-loaded): USB-C role + common USB Ethernet dongle drivers.
-OPT="gpucc-sm8450 pm8941-pwrkey qcom-pon phy-qcom-qmp-pcie qrtr-mhi uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config msm hci_uart btqca"
+OPT="gpucc-sm8450 pm8941-pwrkey qcom-pon phy-qcom-qmp-pcie qrtr-mhi uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config panel-oneli-cover msm hci_uart btqca"
 : > bootmods
 for m in $WANT $OPT; do
   re=$(echo "$m" | sed 's/[-_]/[-_]/g')
@@ -202,6 +205,10 @@ file /bin/sway-up $HERE/sway-up 0755 0 0
 file /bin/wifi-up $HERE/wifi-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
+if grep -q '/panel-oneli-cover\.ko$' bootmods; then
+  "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -o cover-wake "$HERE/optional/cover-display/cover-wake.c"
+  echo "file /bin/cover-wake $W/cover-wake 0755 0 0" >> list
+fi
 cat bootmods.list >> list
 # Redistributable linux-firmware blobs staged on the build host (optional):
 #   ~/oneli/gpufw/gmu_gen70000.bin   -> /lib/firmware/qcom/   (A730 GMU)

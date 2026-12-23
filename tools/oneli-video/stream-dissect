@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Why does the video chip reject this recorded H.264 stream? Prints its
+headers, then replays the first 60 frames directly on the chip with one thing
+changed at a time. Usage: stream-dissect [stream directory]"""
+import pathlib, re, subprocess, sys, tempfile, zlib
+W = pathlib.Path.home() / "video-test"
+d = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else max((p.parent for p in W.glob("stream-*/dump")), key=lambda p: p.stat().st_mtime)
+bits = max((d / "dump").glob("*.bits"), key=lambda p: p.stat().st_size); raw = bits.read_bytes()
+sizes = [int(l.split()[2]) for l in bits.with_suffix(".crc").read_text().splitlines()]
+frames, o = [], 0
+for s in sizes[:60]: frames.append(raw[o:o + s]); o += s
+def nals(b):
+    p = [m.end() for m in re.finditer(b"\0\0\1", b)]
+    return [b[a:(p[i + 1] - 3 if i + 1 < len(p) else len(b))] for i, a in enumerate(p)]
+def join(ns, sc=b"\0\0\1"): return b"".join(sc + n for n in ns)
+def headers(path, n):
+    t = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "trace", "-i", str(path), "-map", "0:v", "-c", "copy", "-bsf:v", "trace_headers", "-frames:v", str(n), "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
+    out, cur, skip = [], None, re.compile(r"forbidden|uuid|payload|reserved|alignment|ff_byte|stop_one")
+    for l in t.splitlines():
+        if m := re.search(r"\] (Sequence Parameter Set|Picture Parameter Set|Slice Header|Supplemental.*|Access Unit.*)$", l): cur = [m[1]]; out.append(cur)
+        elif cur is not None and (m := re.search(r"\] \d+\s+(\S+)\s+[01]+ = (-?\d+)", l)) and not skip.search(m[1]): cur.append(f"{m[1]}={m[2]}")
+    seen = []
+    for c in out:
+        s = " ".join(c)
+        if s not in seen: seen.append(s)
+    return seen
+class R:
+    def __init__(s, b): s.b = "".join(f"{x:08b}" for x in b.replace(b"\0\0\3", b"\0\0")); s.i = 0
+    def u(s, n): v = s.b[s.i:s.i + n]; s.i += n; return int(v, 2)
+    def ue(s):
+        z = 0
+        while s.b[s.i] == "0": z += 1; s.i += 1
+        return s.u(z + 1) - 1
+def ue(v): b = bin(v + 1)[2:]; return "0" * (len(b) - 1) + b
+def sps(old, refs=None, level=None, vui=False, cons=None):
+    """Rewrite the driver's own simple baseline SPS (no VUI)."""
+    r = R(old[1:]); prof, c, lev = r.u(8), r.u(8), r.u(8); assert prof == 66, "not a baseline stream"
+    s = f"{prof:08b}{c if cons is None else cons:08b}{level or lev:08b}" + ue(r.ue()) + ue(r.ue()); t = r.ue(); s += ue(t)
+    if t == 0: s += ue(r.ue())
+    assert t in (0, 2)
+    n = r.ue(); s += ue(refs or n) + str(r.u(1)) + ue(r.ue()) + ue(r.ue()) + str(r.u(1)) + str(r.u(1)); crop = r.u(1); s += str(crop)
+    if crop: s += "".join(ue(r.ue()) for _ in range(4))
+    s += "1" + "0" * 7 + "0" + "1" + "1" + ue(0) + ue(0) + ue(11) + ue(11) + ue(0) + ue(refs or n) if vui else "0"
+    s += "1"; s += "0" * (-len(s) % 8); b = bytes(int(s[i:i + 8], 2) for i in range(0, len(s), 8)); e, z = bytearray(old[:1]), 0
+    for x in b:
+        if z >= 2 and x <= 3: e.append(3); z = 0
+        e.append(x); z = z + 1 if x == 0 else 0
+    return bytes(e)
+def crcs(data, *pre, w=1920, h=1080):
+    with tempfile.NamedTemporaryFile(suffix=".h264") as f:
+        f.write(data); f.flush()
+        p = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "quiet", *pre, "-f", "h264", "-i", f.name, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "nv12", "-"], stdout=subprocess.PIPE); out = []
+        while len(b := p.stdout.read(w * h * 3 // 2)) == w * h * 3 // 2: out.append(zlib.crc32(b))
+        p.wait(); return out
+print("recording:", d.name, "| frames used:", len(frames))
+print("first frames, NAL type:size:", " | ".join(" ".join(f"{n[0] & 31}:{len(n)}" for n in nals(f)) for f in frames[:4]))
+with tempfile.NamedTemporaryFile(suffix=".h264") as f:
+    f.write(b"".join(frames[:3])); f.flush(); print("== headers, live"); [print("  " + l) for l in headers(f.name, 3)[:12]]
+if (W / "game.mp4").exists(): print("== headers, game.mp4"); [print("  " + l) for l in headers(W / "game.mp4", 2)[:9]]
+fl = {}
+for l in (d / "hardware.log").read_text(errors="replace").splitlines():
+    if m := re.search(r"(\d+) bytes, flags (0x\w+)\) has no picture", l): k = f"{m[1]} bytes, flags {m[2]}"; fl[k] = fl.get(k, 0) + 1
+print("== rejected pictures:", fl or "none logged")
+N = [nals(f) for f in frames]
+def change(fn): return b"".join(join(fn(i, list(n))) for i, n in enumerate(N))
+def ps(**k): return change(lambda i, n: [sps(x, **k) if x[0] & 31 == 7 else x for x in n])
+head = [x for x in N[0] if x[0] & 31 in (7, 8)]
+V = {"as recorded": b"".join(frames), "4-byte start codes": b"".join(join(n, b"\0\0\0\1") for n in N), "2 reference frames": ps(refs=2), "4 reference frames": ps(refs=4),
+     "level 5.1": ps(level=51), "buffer size stated": ps(vui=True), "2 refs, buffer size stated": ps(refs=2, vui=True),
+     "frame marker before each frame": change(lambda i, n: [b"\x09\xf0"] + n), "headers before each frame": change(lambda i, n: n if i == 0 else head + n),
+     "zero padding after each frame": b"".join(f + b"\0" * 64 for f in frames)}
+print("== replay on the chip, 60 frames, pictures equal to software")
+good = crcs(V["as recorded"])
+for k, v in V.items():
+    try: g = crcs(v, "-c:v", "h264_v4l2m2m")
+    except Exception as e: g = []; print(k, e)
+    print(f"  {k}: {sum(a == b for a, b in zip(g, good))} of {len(good)} right, {len(g)} returned")
+print("== same pictures encoded again, chip against software")
+with tempfile.TemporaryDirectory() as t:
+    src = pathlib.Path(t, "in.h264"); src.write_bytes(V["as recorded"])
+    for k, a in {"1 slice": ["-slices", "1"], "3 slices": ["-slices", "3"], "4 slices": ["-slices", "4"], "3 slices, constant 20 Mbit/s": ["-slices", "3", "-b:v", "20M", "-maxrate", "20M", "-bufsize", "333k"]}.items():
+        e = pathlib.Path(t, "e.h264")
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "h264", "-i", str(src), "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "baseline", "-refs", "1", *a, "-pix_fmt", "yuv420p", "-f", "h264", str(e)])
+        b = e.read_bytes(); g, h = crcs(b, "-c:v", "h264_v4l2m2m"), crcs(b)
+        print(f"  {k}: {sum(x == y for x, y in zip(g, h))} of {len(h)} right, {len(g)} returned")
+r = subprocess.run(["sudo", "dmesg"], capture_output=True, text=True).stdout.splitlines(); r = [l for l in r if re.search(r"iris|vidc|aa00000", l)]
+print(f"== kernel, decoder lines: {len(r)}"); [print("  " + l[:150]) for l in r[-6:]]

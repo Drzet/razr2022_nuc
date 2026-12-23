@@ -1,7 +1,7 @@
-From 726007489615dbe4ca5636bb4571819f07877b9b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: royka1 <397414+royka1@users.noreply.github.com>
 Date: Tue, 13 Oct 2026 18:30:42 +0200
-Subject: [PATCH 13/18] media: qcom: camss: C-PHY on SM8450/SM8475 (CSIPHY
+Subject: [PATCH 13/19] media: qcom: camss: C-PHY on SM8450/SM8475 (CSIPHY
  v2.1.3)
 
 On top of the C-PHY support from the Xiaomi Mi 10T (SM8250) port:

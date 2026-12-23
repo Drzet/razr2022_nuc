@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Replace files inside the ramdisk of an existing oneli boot image, without a
+build: kernel, modules, module id, header and cmdline stay byte-identical, so
+the full module set on the phone keeps matching and an A/B test differs only in
+the replaced file.
+Usage: repack-file in.img out.img bin/oneli-up=path/to/oneli-up [name=file ...]
+Needs the lz4 command (the build host has it)."""
+import hashlib, struct, subprocess, sys
+P = 4096
+src, dst, subs = sys.argv[1], sys.argv[2], dict(a.split('=', 1) for a in sys.argv[3:])
+assert subs and src != dst, __doc__
+img = open(src, 'rb').read()
+assert img[:8] == b'ANDROID!' and struct.unpack_from('<I', img, 40)[0] == 4, 'not a v4 boot image'
+ks, rs = struct.unpack_from('<2I', img, 8)
+assert struct.unpack_from('<I', img, 1580)[0] == 0, 'signed image not supported'
+up = lambda n: (n + P - 1) // P * P
+kernel = img[P:P + ks]; ro = P + up(ks); rd = img[ro:ro + rs]
+assert rd[:4] == bytes.fromhex('02214c18'), 'ramdisk is not legacy lz4'
+lz = lambda a, b: subprocess.run(['lz4', *a], input=b, stdout=subprocess.PIPE, check=True).stdout
+cpio = lz(['-dc'], rd)
+
+out, pos, done = bytearray(), 0, set()
+a4 = lambda n: (n + 3) & ~3
+while True:
+    assert cpio[pos:pos + 6] == b'070701', f'bad cpio header at {pos}'
+    f = [int(cpio[pos + 6 + 8 * i:pos + 14 + 8 * i], 16) for i in range(13)]
+    size, nlen = f[6], f[11]
+    name = cpio[pos + 110:pos + 110 + nlen - 1].decode()
+    body = a4(pos + 110 + nlen)
+    data = cpio[body:body + size]
+    key = name.lstrip('/')
+    if key in subs:
+        assert f[1] & 0o170000 == 0o100000 and f[4] == 1, f'{name}: not a plain file'
+        data = open(subs[key], 'rb').read(); f[6] = len(data); done.add(key)
+    out += b'070701' + b''.join(b'%08X' % v for v in f) + cpio[pos + 110:pos + 110 + nlen]
+    out += bytes(-len(out) % 4) + data
+    out += bytes(-len(out) % 4)
+    pos = a4(body + size)
+    if name == 'TRAILER!!!': break
+assert done == set(subs), f'not in ramdisk: {set(subs) - done}'
+out += bytes(-len(out) % 512)
+
+rd2 = lz(['-l', '-9', '-c'], bytes(out))
+assert lz(['-dc'], rd2) == bytes(out), 'lz4 round trip failed'
+h = bytearray(img[:P]); struct.pack_into('<I', h, 12, len(rd2))
+pad = lambda b: b + bytes(-len(b) % P)
+new = bytes(h) + pad(kernel) + pad(rd2)
+assert len(new) <= 100663296, 'larger than boot_a (96 MiB)'
+open(dst, 'wb').write(new)
+print('kernel unchanged', hashlib.sha256(kernel).hexdigest()[:16])
+print('replaced', ', '.join(sorted(done)))
+print('image', dst, len(new), hashlib.sha256(new).hexdigest())

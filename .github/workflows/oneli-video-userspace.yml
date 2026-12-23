@@ -2,8 +2,8 @@ name: Oneli userspace ARM64 package
 on:
   workflow_dispatch:
   push:
-    branches: [sol/oneli-video-userspace]
-    paths: ['tools/oneli-video/**', '.github/workflows/oneli-video-userspace.yml']
+    branches: [main]
+    paths: ['tools/oneli-video/**']
 permissions:
   contents: read
 jobs:

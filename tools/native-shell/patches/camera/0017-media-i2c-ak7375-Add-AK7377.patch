@@ -1,7 +1,7 @@
-From 26e76090fd5606f3498ac4a80eb29a6e1c346982 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 17:34:28 +0000
-Subject: [PATCH 17/18] media: i2c: ak7375: Add AK7377
+Subject: [PATCH 17/19] media: i2c: ak7375: Add AK7377
 
 Also switch the supplies off again when the lens does not answer.
 

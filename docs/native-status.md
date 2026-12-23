@@ -1,6 +1,8 @@
 # oneli native Linux: status (19 Dec 2026, 23:15)
 
-Repo `Drzet/razr2022_nuc`, branch `claude/native-shell` (code last changed in 40d2d44; later commits are docs only) (kernel changes are patch files in `tools/native-shell/patches`; owner builds and flashes on Lynx). Historical detail: `claude/notes` notes (h)–(o). Read this doc first after any context compaction.
+> Dated lab notebook. The entries span 19–22 December. “Running now” refers to its entry date. Use [current status](STATUS.md) for image identity and [section 6](notes/reset-loop-review-2026-12-22.md) for timing corrections.
+
+Repo `Drzet/razr2022_nuc`, branch `claude/native-shell` (code last changed in 40d2d44; later commits are docs only) (kernel changes are patch files in `tools/native-shell/patches`; owner builds and flashes on Lynx). Historical detail: `claude/notes` notes (h)–(o). Resume from [the coordinator handover](COORDINATOR_HANDOVER.md).
 
 > Historical snapshot. See [current status](STATUS.md), [active queue](NEXT_TASKS.md) and [20 December lab notes](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md). The older Wi-Fi failure and assignments below are superseded.
 

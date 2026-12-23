@@ -1,7 +1,7 @@
-From 787216d388419a7a35e613a645eb002521f31693 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: royka1 <397414+royka1@users.noreply.github.com>
 Date: Mon, 17 Aug 2026 23:12:06 +0200
-Subject: [PATCH 12/18] media: qcom: camss: rate C-PHY settings per trio, not
+Subject: [PATCH 12/19] media: qcom: camss: rate C-PHY settings per trio, not
  per link
 
 The data-rate table was compared against the total rate across all

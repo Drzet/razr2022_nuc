@@ -1,0 +1,52 @@
+name: Oneli flip charger owner scan (metadata only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/pack-telemetry]
+    paths:
+      - '.github/workflows/oneli-flip-owner-scan.yml'
+      - 'tools/native-shell/optional/pack-telemetry/scan-owner.py'
+permissions:
+  contents: read
+env:
+  STOCK_URL: https://mirrors-obs-1.lolinet.com/firmware/lenomola/2022/oneli/official/RETGB/XT2251-1_ONELI_RETEU_14_U2SLS34.1-42-14-11_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
+  ZIP_SHA256: 620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c
+  VPU_REF: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+jobs:
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {ref: "${{ env.VPU_REF }}", path: vpu, persist-credentials: false}
+      - name: Download, verify, unpack, scan
+        run: |
+          set -euo pipefail
+          S=$PWD/tools/native-shell/optional/pack-telemetry/scan-owner.py; V=$PWD/vpu/scripts/inspect-oneli-moto-radio.py
+          python3 -m py_compile "$S"; mkdir -p evidence; E=$PWD/evidence; cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 1500 --max-filesize 4700000000 -o s.zip "$STOCK_URL"
+          echo "$ZIP_SHA256  s.zip" | sha256sum -c -
+          unzip -l s.zip | awk '{print $4, $1}' | tee "$E/members.txt"
+          mkdir -p boot dsp mnt
+          for m in bootloader.img radio.img; do unzip -p s.zip $m > $m; done; rm -f s.zip
+          python3 - "$V" <<'P'
+          import importlib.util, sys
+          from pathlib import Path
+          s = importlib.util.spec_from_file_location("r", sys.argv[1]); r = importlib.util.module_from_spec(s); s.loader.exec_module(r)
+          for img in ("bootloader.img", "radio.img"):
+              b = Path(img).read_bytes()
+              for n, o, z in r.parse_single_lonely(b)[1]:
+                  print(img, n, z)
+                  if n == "NON-HLOS.bin":
+                      r.decode_android_sparse(memoryview(b)[o:o + z], Path("nonhlos.img"))
+                  elif img == "bootloader.img":
+                      Path("boot", n.replace("/", "_")).write_bytes(b[o:o + z])
+          P
+          sudo mount -o loop,ro,noload nonhlos.img mnt
+          sudo find mnt -type f \( -iname 'adsp*' -o -iname '*charg*' -o -iname '*batt*' \) -exec cp {} dsp/ \; ; sudo chown -R "$USER" dsp
+          python3 -I "$S" boot dsp | tee "$E/owner-scan.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with: {name: oneli-flip-owner-scan, path: evidence/, retention-days: 90}

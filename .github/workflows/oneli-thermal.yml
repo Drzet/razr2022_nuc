@@ -1,0 +1,88 @@
+name: Oneli thermal (offline)
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/thermal, main]
+    paths:
+      - '.github/workflows/oneli-thermal.yml'
+      - 'tools/native-shell/optional/thermal/**'
+      - '!tools/native-shell/optional/thermal/policy-facts.py'
+permissions:
+  contents: read
+concurrency:
+  group: oneli-thermal-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+  # coexistence checks only
+  PACKS: aa198d0a72cf022d3bb7f6e7d627201a971b8257
+  FINGERPRINT: abef9540e598c12224b77b5f377779d4b42ecd3e
+  CAMERA: 4edca339c4071a5ca3076a5643dc0c681dc459d4
+  D: tools/native-shell/optional/thermal
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends flex bison bc libssl-dev libelf-dev gcc-aarch64-linux-gnu device-tree-compiler strace
+          pip install -q dtschema
+      - name: Kernel source and default stack
+        run: |
+          set -euo pipefail
+          git init -q k; git -C k fetch -q --depth 1 https://github.com/Drzet/linux "$KCOMMIT"; git -C k checkout -q FETCH_HEAD
+          S=$PWD/tools/native-shell
+          L=$(sed -n 's/^export PATCHES="\(.*\) \${EXTRA_PATCHES.*/\1/p' "$S/build-combined.sh"); test -n "$L"
+          for p in $L; do git -C k apply "$S/patches/$p"; done
+          git -C k add -A; git -C k -c user.name=ci -c user.email=ci@localhost commit -qm default
+          cp -r k control
+      - name: Host tests and unit conversion through the kernel's own code
+        run: |
+          set -euo pipefail
+          python3 $D/test_thermal.py -v --vadc k
+          strace -f -o st.txt python3 -B $D/oneli-thermal --json >/dev/null
+          ! grep -E 'open(at)?\(.*(O_WRONLY|O_RDWR|O_CREAT)|unlink|rename|mkdir' st.txt
+      - name: Optional patches
+        run: |
+          set -euo pipefail
+          S=$PWD/tools/native-shell
+          (. $D/options.sh; for p in $EXTRA_PATCHES; do echo "$p"; git -C k apply "$S/patches/$p"; done)
+      - name: Build the changed objects, device tree and schema check
+        env: {ARCH: arm64, CROSS_COMPILE: aarch64-linux-gnu-}
+        run: |
+          set -euo pipefail
+          for t in 1 0; do
+            make -s -C k O=../out defconfig
+            (TRACE=$t; . $D/options.sh; for x in $EXTRA_CONFIG; do echo "$x"; done) | tee -a out/.config > want
+            make -s -C k O=../out olddefconfig
+            while read -r x; do grep -qx -- "$x" out/.config || { echo "not applied: $x"; exit 1; }; done < want
+          done
+          make -s -C k O=../out -j"$(nproc)" modules_prepare
+          make -C k O=../out -j"$(nproc)" W=1 drivers/iio/adc/qcom-spmi-adc5.o drivers/iio/adc/qcom-vadc-common.o
+          make -C k O=../out CHECK_DTBS=y DT_SCHEMA_FILES=iio/adc/qcom,spmi-vadc.yaml qcom/sm8475-motorola-oneli.dtb 2>&1 | tee dt.txt
+          ! grep 'oneli.dtb:' dt.txt
+          B=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; dtc -q -I dtb -O dts out/$B > new.dts
+          sha256sum out/$B out/drivers/iio/adc/qcom-spmi-adc5.o
+          make -s -C control O=../outc defconfig; make -s -C control O=../outc qcom/sm8475-motorola-oneli.dtb; dtc -q -I dtb -O dts outc/$B > old.dts
+          diff old.dts new.dts > d.txt || true
+          ! grep '^<' d.txt; test "$(grep -c 'channel@' d.txt)" = 11; ! grep -E 'trip|cooling|thermal-sensors' d.txt
+      - name: ADC timeout test, control then patched
+        run: |
+          set -euo pipefail
+          $D/run-adc7-test.sh "$PWD/control" "$PWD/um" stale | tee c.txt; grep -q '^ok 1 oneli-adc7' c.txt
+          rm -rf um; git -C k add -A
+          $D/run-adc7-test.sh "$PWD/k" "$PWD/um" | tee p.txt; grep -q '^ok 1 oneli-adc7' p.txt
+      - name: Applies together with the pack, fingerprint and camera patches
+        run: |
+          set -euo pipefail
+          git -C control reset -q --hard; git -C control clean -fdq
+          for x in "$PACKS tools/native-shell/optional/pack-telemetry/patches" "$FINGERPRINT tools/fingerprint/patches" "$CAMERA tools/native-shell/patches/camera"; do
+            set -- $x; rm -rf o; git init -q o; git -C o fetch -q --depth 1 https://github.com/Drzet/razr2022_nuc "$1"; git -C o checkout -q FETCH_HEAD
+            for p in o/$2/*.patch; do git -C control apply "$PWD/$p"; done; echo "ok $2"
+          done
+          for p in $D/patches/*.patch; do git -C control apply "$PWD/$p"; done

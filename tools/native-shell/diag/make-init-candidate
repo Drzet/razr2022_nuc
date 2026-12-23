@@ -1,0 +1,45 @@
+#!/bin/sh
+# Build host only, does not touch the phone. Swap a rebuilt init into an
+# existing boot image; kernel, modules, stamp and everything else stay the same.
+#   make-init-candidate IN.img EXPECTED_SHA256 MODULES.tar EXPECTED_SHA256 EXPECTED_STAMP
+# Stops unless both archives match and the original init rebuilds byte-identically.
+set -eu
+[ $# = 5 ] || { sed -n '2,6p' "$0"; exit 2; }
+T=$(cd "$(dirname "$0")/.." && pwd); IN=$1; BASE=e929714
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+sha() { sha256sum "$1" | cut -c1-64; }
+[ "$(sha "$IN")" = "$2" ] || { echo "STOP: input image hash differs"; exit 1; }
+[ "$(sha "$3")" = "$4" ] && echo "hashes: image and modules tar match the record" || { echo "STOP: modules tar hash differs"; exit 1; }
+# Same stamp as build-lynx.sh: md5 over the md5 list of all module files. The
+# list order depends on the build shell's locale, so try that one and C.
+mkdir "$W/m"; tar -C "$W/m" -xf "$3"; D=$(echo "$W"/m/lib/modules/*); [ -d "$D" ] || { echo "STOP: unexpected modules tar layout"; exit 1; }
+stamp() { (cd "$D" && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -c1-32; }
+A=$(stamp); C=$(LC_ALL=C; export LC_ALL; stamp)
+if [ "$A" = "$5" ] || [ "$C" = "$5" ]; then echo "modules tar: matches the phone's stamp ($(find "$D" -type f -name '*.ko*' | wc -l) modules)"
+else echo "STOP: modules tar stamp is $A (or $C)"; exit 1; fi
+# The compiled file records its source name, so both must be called init.c.
+cc_init() { (cd "$1" && ${CROSS_COMPILE:-}gcc -static -O2 -Wall -Wno-format-truncation -o init init.c); }
+mkdir "$W/old" "$W/new"
+git -C "$T" show $BASE:tools/native-shell/init.c > "$W/old/init.c"; cp "$T/init.c" "$W/new/init.c"
+cc_init "$W/old"; cc_init "$W/new"
+echo "source change:"; diff "$W/old/init.c" "$W/new/init.c" || true
+# Controls: the packing step alone, then the rebuilt original init.
+python3 - "$IN" "$W/orig" <<'P'
+import struct, subprocess, sys
+b = open(sys.argv[1], 'rb').read(); k, r = struct.unpack_from('<2I', b, 8); o = 4096 + (k + 4095) // 4096 * 4096
+c = subprocess.run(['lz4', '-dc'], input=b[o:o + r], stdout=subprocess.PIPE, check=True).stdout; p = 0
+while True:
+    f = [int(c[p + 6 + 8 * i:p + 14 + 8 * i], 16) for i in range(13)]; n = c[p + 110:p + 109 + f[11]].decode()
+    d = (p + 110 + f[11] + 3) & ~3
+    if n.lstrip('/') == 'init': open(sys.argv[2], 'wb').write(c[d:d + f[6]]); break
+    if n == 'TRAILER!!!': sys.exit('STOP: no init in the ramdisk')
+    p = (d + f[6] + 3) & ~3
+P
+"$T/repack-file" "$IN" "$W/pack.img" init="$W/orig" >/dev/null
+[ "$(sha "$W/pack.img")" = "$2" ] && echo "control 1: unpack and repack gives the same image" || { echo "STOP: repacking alone changes the image ($(lz4 --version | head -1)). No candidate written."; exit 1; }
+[ "$(sha "$W/orig")" = "$(sha "$W/old/init")" ] && echo "control 2: original init rebuilt byte for byte, so the original image is reproduced exactly" ||
+  { echo "STOP: the rebuilt original init differs. No candidate written."; ls -l "$W/orig" "$W/old/init"; gcc --version | head -1
+    strings -a "$W/orig" | grep -m2 'GCC: ' ; readelf -n "$W/orig" "$W/old/init" | grep 'Build ID'; exit 1; }
+"$T/repack-file" "$IN" "$W/new.img" init="$W/new/init"
+H=$(sha "$W/new.img"); O=$(dirname "$IN")/oneli-shell-$(echo "$H" | cut -c1-8).img
+cp "$W/new.img" "$O"; [ "$(sha "$O")" = "$H" ] && echo "CANDIDATE: $O"

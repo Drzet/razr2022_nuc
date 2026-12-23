@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""compare-dtb OLD.dtb NEW.dtb   stops unless only the cover display differs"""
+import struct
+import sys
+
+D = "/soc@0/display-subsystem@ae00000/"
+DSI, PHY = D + "dsi@ae96000", D + "phy@ae96400"
+CHANGED = {(DSI, "status"), (DSI, "vdda-supply"), (PHY, "status"), (PHY, "compatible"),
+           (PHY, "vdds-supply"), ("/soc@0/clock-controller@af00000", "clocks")}
+
+
+def load(path):
+    b = open(path, "rb").read()
+    at, strings = struct.unpack_from(">2I", b, 8)
+    stack, out = [], {}
+    while True:
+        tag, = struct.unpack_from(">I", b, at)
+        at += 4
+        here = "/".join(stack) or "/"
+        if tag == 1:
+            end = b.index(b"\0", at)
+            stack.append(b[at:end].decode())
+            at = (end + 4) & ~3
+            out["/".join(stack) or "/"] = {}
+        elif tag == 2:
+            stack.pop()
+        elif tag == 3:
+            size, name = struct.unpack_from(">2I", b, at)
+            at += 8
+            start = strings + name
+            out[here][b[start:b.index(b"\0", start)].decode()] = b[at:at + size]
+            at = (at + size + 3) & ~3
+        elif tag == 9:
+            return out
+
+
+def expected(node, what):
+    if (node, what) in CHANGED:
+        return True
+    if node.startswith(DSI + "/"):
+        return what == "added" or node.endswith("port@1/endpoint")
+    if node == "/soc@0/pinctrl@f100000/cover-te-state":
+        return what == "added"
+    if "/regulators-1" in node:
+        return (what == "added" and node.endswith(("/ldo2", "/ldo3"))) or what == "vdd-l3-l4-l5-l7-l13-supply"
+    return False
+
+
+def main():
+    a, b = load(sys.argv[1]), load(sys.argv[2])
+    # Reference numbers shift when nodes are added: compare what they point at.
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+
+    def same(v, w):
+        """Equal cell by cell: the same number, or references to the same node."""
+        if len(v) != len(w):
+            return False
+        for i in range(0, len(v), 4):
+            c, d = v[i:i + 4], w[i:i + 4]
+            if c != d and (refs[0].get(c) is None or refs[0].get(c) != refs[1].get(d)):
+                return False
+        return True
+
+    seen = []
+    for node in sorted(a.keys() | b.keys()):
+        if node.startswith(("/__symbols__", "/__fixups__", "/__local_fixups__")):
+            continue
+        x, y = a.get(node), b.get(node)
+        if x is None or y is None:
+            seen.append((node, "removed" if y is None else "added"))
+            continue
+        seen += [(node, q) for q in sorted(x.keys() | y.keys()) if q != "phandle"
+                 and (q not in x or q not in y or not same(x[q], y[q]))]
+    for node, what in seen:
+        print(" ", node, what)
+    bad = [s for s in seen if not expected(*s)]
+    if bad or len(seen) < 10:
+        sys.exit(f"STOP: unexpected differences {bad}")
+    print(f"PASS: {len(seen)} differences, all for the cover display")
+
+
+main()

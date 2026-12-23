@@ -1,0 +1,123 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Build the camera desktop kernel on the phone itself, under a supervisor.
+#
+# On cat5:
+#   bundle OUT.tar          the private inputs and the installed set, for WORK/inputs
+# On the phone, as an ordinary user (never root), in this order:
+#   unpack WORK IN.tar      check and unpack them
+#   fetch WORK              all downloads (needs the network, little heat)
+#   check WORK              may it start? Changes nothing. Names missing packages
+#   build WORK [--resume]   the heavy part. No network, no package changes
+#   export WORK OUT_DIR     the finished set with checksums, to copy to cat5
+# On the phone, as root:
+#   recovery WORK save|check   hash boot_a and the installed modules before and after
+#
+# For the supervisor: 'build' stays in the foreground with all its children, so
+# one systemd unit can hold, freeze, limit or stop it. JOBS=N sets the number of
+# compiler jobs at the start. SIGTERM stops it cleanly.
+# WORK/state holds one line: PHASE UNIX_TIME.  PHASE: running, stopped, failed, done
+# Exit status: 0 done and verified, 20 stopped by a signal (build --resume goes on,
+# but not after a restart of the phone), anything else failed.
+# It never writes outside WORK. It reads no temperature: that is the supervisor's job.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd); export LC_ALL=C.UTF-8 PATH="$PATH:/usr/sbin:/sbin"
+REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; ID=c67bb9ad
+KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1; BB=busybox-1.36.1.tar.bz2
+BASE=${BASE_COMMIT:-74a0e8e8f0848851303a187f4bee09b98ed826fa}
+PACKAGES="gcc libc6-dev binutils make lz4 bzip2 zstd kmod python3 curl git bc bison flex libssl-dev libelf-dev cpio perl"
+die() { echo "STOP: $*" >&2; exit 1; }
+user() { [ "$(id -u)" != 0 ] || die "run this as an ordinary user, not as root"; }
+missing() { local p; for p in $PACKAGES; do [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || printf '%s ' "$p"; done; }
+
+bundle() {
+  local out o=~/oneli t s; out=$(realpath -m "${1:?output file}"); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; s=$o/shell/iris3-cover2.sha256
+  [ -s "$s" ] || die "$s is missing"
+  (cd "$o/shell" && sha256sum --quiet -c "$s") || die "the installed set on this machine is not intact"
+  grep -q " oneli-shell-$ID.img$" "$s" || die "$s does not name image $ID"
+  mkdir -p "$t/oneli/installed"; ln -s "$o/shell"/{oneli-shell-$ID.img,modules-$REL.tar,modules-$REL.id,iris3-cover2.sha256} "$t/oneli/installed/"
+  for i in dp-art2 gpufw btfw wififw; do [ -d "$o/$i" ] || die "$o/$i is missing"; ln -s "$o/$i" "$t/oneli/$i"; done
+  (cd "$t/oneli" && find -L . -type f -exec sha256sum {} + | sort -k2) > "$t/SHA256SUMS"
+  (umask 077; tar -C "$t" -chf "$out" SHA256SUMS oneli); echo "private, do not publish: $out ($(du -h "$out" | cut -f1))"
+}
+unpack() {
+  user; local w; w=$(realpath -m "$1"); [ ! -e "$w/inputs" ] || die "$w/inputs exists"
+  mkdir -p -m 700 "$w/inputs"; tar -C "$w/inputs" -xf "${2:?archive from bundle}"
+  (cd "$w/inputs/oneli" && sha256sum --quiet -c ../SHA256SUMS) || die "damaged inputs"; echo "inputs complete"
+}
+fetch() {
+  user; local w s n db; w=$(realpath "$1"); s=$w/seed; mkdir -p "$s/shell" "$s/linux-ncm"; n=$here/tools/native-shell/build-lynx.sh
+  [ -d "$s/linux-ncm/.git" ] || { git init -q "$s/linux-ncm"; git -C "$s/linux-ncm" remote add origin https://github.com/Drzet/linux; }
+  git -C "$s/linux-ncm" cat-file -e "$KCOMMIT^{tree}" 2>/dev/null || git -C "$s/linux-ncm" fetch -q --depth 1 origin $KCOMMIT
+  git -C "$s/linux-ncm" -c advice.detachedHead=false checkout -q -f $KCOMMIT
+  cp "$s/linux-ncm/usr/gen_init_cpio.c" "$s/shell/"
+  [ -s "$s/shell/$BB" ] || curl -fsSL -o "$s/shell/$BB" "https://busybox.net/downloads/$BB"
+  echo "$(sed -n 's/^BB_SHA=//p' "$n")  $s/shell/$BB" | sha256sum -c --quiet || { rm -f "$s/shell/$BB"; die "busybox checksum"; }
+  db=$(sed -n 's/^DB_TAG=//p' "$n")
+  [ -d "$s/shell/dropbear" ] || git -c advice.detachedHead=false clone -q --depth 1 --branch "$db" https://github.com/mkj/dropbear "$s/shell/dropbear"
+  [ "$(git -C "$s/shell/dropbear" rev-parse HEAD)" = "$(sed -n 's/^DB_COMMIT=//p' "$n")" ] || die "dropbear commit"
+  echo ok > "$s/complete"; echo "downloads complete: $(du -sh "$s" | cut -f1)"
+}
+inputs() { # WORK: sets IMG and SUM
+  local i=$1/inputs/oneli; [ -s "$1/seed/complete" ] || die "run fetch first"; [ -d "$i" ] || die "run unpack first"
+  (cd "$i" && sha256sum --quiet -c ../SHA256SUMS) || die "inputs changed since unpack"
+  IMG=$i/installed/oneli-shell-$ID.img; SUM=$(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$i/installed/iris3-cover2.sha256"); [ -n "$SUM" ] || die "no checksum for the installed image"
+}
+shim() { # the shared build script calls apt. Here it may only confirm, never install
+  mkdir -p "$1/shim" "$1/tmp"
+  cat > "$1/shim/apt-get" <<'S'
+#!/bin/bash
+for p in "$@"; do case $p in -*|install) ;; *) [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || { echo "not installed: $p" >&2; exit 1; };; esac; done
+S
+  printf '#!/bin/bash\n[ "$(basename "$1")" = apt-get ] || { echo "sudo is not used in this build: $*" >&2; exit 1; }\nexec "$@"\n' > "$1/shim/sudo"; chmod +x "$1/shim"/*
+}
+check() {
+  user; local w m bad=0 free mem; w=$(realpath "$1"); no() { echo "  NO  $*"; bad=1; }; ok() { echo "  ok  $*"; }
+  [ "$(dpkg --print-architecture)" = arm64 ] && ok "ARM64 Debian $(cat /etc/debian_version)" || no "not an ARM64 userland"
+  [ "$(uname -r)" = $REL ] && ok "running the installed desktop" || no "running $(uname -r), expected $REL"
+  m=$(missing); [ -z "$m" ] && ok "all build packages installed" || no "missing packages. As root: apt-get install --no-install-recommends $m"
+  free=$(df -Pk "$w" | awk 'NR==2 {print int($4/1048576)}'); [ "$free" -ge "${MIN_FREE_GB:-20}" ] && ok "$free GB free" || no "$free GB free, ${MIN_FREE_GB:-20} needed"
+  mem=$(awk '/^MemAvailable/ {print int($2/1048576)}' /proc/meminfo); [ "$mem" -ge 4 ] && ok "$mem GB memory available" || no "$mem GB memory available, 4 needed"
+  [ -z "$(git -C "$here" status --porcelain -- tools)" ] && ok "clean checkout $(git -C "$here" rev-parse --short HEAD)" || no "local changes under tools/"
+  git -C "$here" cat-file -e "$BASE^{commit}" 2>/dev/null && ok "base ${BASE:0:8}" || no "base $BASE is not in this checkout, fetch main"
+  [ $bad = 0 ] || die "not ready"
+  inputs "$w"; ok "inputs and downloads intact"
+  ONLY_INIT=1 HOME=$w/inputs "$here/tools/oneli-camera/build-set" "$BASE" HEAD "$w/build" "$IMG" "$SUM" || die "init differs from the installed one: this compiler or C library is not the one from cat5. Report it"
+  echo "READY. Nothing was changed."
+}
+build() {
+  local w pid rc=0 stop=; w=$(realpath "$1"); [ "${2:-}" = --resume ] || [ -z "${2:-}" ] || die "build WORK [--resume]"
+  check "$w"; shim "$w"
+  mark() { echo "$1 $(date +%s)" > "$w/state"; }
+  mark running
+  # its own process group, so that a stop reaches the compilers too
+  env HOME="$w/inputs" SEED="$w/seed" TMPDIR="$w/tmp" PATH="$w/shim:$PATH" RESUME="${2:+1}" setsid "$here/tools/oneli-camera/build-set" "$BASE" HEAD "$w/build" "$IMG" "$SUM" &
+  pid=$!; trap 'stop=1; kill -CONT -- -$pid 2>/dev/null; kill -TERM -- -$pid 2>/dev/null' TERM INT HUP
+  wait $pid || rc=$?
+  while kill -0 -- -$pid 2>/dev/null; do sleep 1; done
+  if [ -n "$stop" ]; then mark stopped; echo "stopped. Go on with: build $w --resume"; exit 20; fi
+  [ $rc = 0 ] || { mark failed; exit $rc; }
+  mark done
+}
+export_set() {
+  user; local w d s out f; w=$(realpath "$1"); out=$(realpath -m "${2:?output directory}"); [ "$(cut -d' ' -f1 "$w/state" 2>/dev/null)" = "done" ] || die "no finished build"
+  d=$(echo "$w"/build/*/); [ -d "$d" ] || die "more than one build in $w/build"; s=$(echo "$d"home/oneli/shell/camera-set-*.json); [ -f "$s" ] || die "expected one set file"
+  [ ! -e "$out" ] || die "$out exists"; mkdir -p "$out"
+  for f in $(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); m=s["modules"]; print(s["image"], m, m[:-4] + ".id")' "$s"); do cp "$d/home/oneli/shell/$f" "$out/"; done
+  cp "$s" "$d/build.log" "$d/resolved.config" "$d/host.txt" "$out/"; (cd "$out" && sha256sum -- * > SHA256SUMS); echo "set in $out"
+}
+recovery() { # as root, reads only
+  [ "$(id -u)" = 0 ] || die "run this step as root"
+  local w now size; w=$(realpath "$1"); size=$(stat -c %s "$w/inputs/oneli/installed/oneli-shell-$ID.img")
+  now=$(echo "boot_a $(head -c "$size" "${BOOT_A:-/dev/disk/by-partlabel/boot_a}" | sha256sum | cut -d' ' -f1)"; for m in "${MODDIR:-/lib/modules}"/*/; do echo "modules $(basename "$m") $(cd "$m" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"; done)
+  case ${2:-} in
+    save) grep -q "^modules $REL " <<< "$now" || die "the modules of $REL are not installed"
+      [ "boot_a $(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$w/inputs/oneli/installed/iris3-cover2.sha256")" = "$(head -1 <<< "$now")" ] || die "boot_a does not hold image $ID"
+      echo "$now" > "$w/recovery"; echo "$now";;
+    check) diff "$w/recovery" - <<< "$now" && echo "PASS: boot_a and all installed modules unchanged" || die "the recovery set changed";;
+    *) die "recovery WORK save|check";; esac
+}
+case ${1:-} in
+  bundle) bundle "${2:-}";; unpack|fetch|check|build|recovery) c=$1; shift; [ -n "${1:-}" ] || die "$c WORK"; "$c" "$@";; export) shift; export_set "$@";;
+  *) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2;;
+esac

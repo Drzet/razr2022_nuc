@@ -1,7 +1,7 @@
-From ba62435de6840b0c355a8e21004aba4dfc82d534 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: royka1 <397414+royka1@users.noreply.github.com>
 Date: Mon, 17 Aug 2026 18:05:21 +0200
-Subject: [PATCH 11/18] media: qcom: camss: correct the C-PHY configuration
+Subject: [PATCH 11/19] media: qcom: camss: correct the C-PHY configuration
  against a live dump
 
 With the first C-PHY attempt the link trained and full-width lines

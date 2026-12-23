@@ -1,0 +1,279 @@
+{
+ "source": "thermal-engine-oneli.conf, vendor_a of XT2251-1 RETEU 14 U2SLS34.1-42-14-11, functional fields only",
+ "sha256": "6b4f36e9e1a4e83b501831a5908bd1dbe204ad6528243ddae225042bd5b3bf18",
+ "run": "https://github.com/Drzet/razr2022_nuc/actions/runs/51146110470",
+ "other_profiles_sha256": {
+  "thermal-engine-oneli-bperf.conf": "6b4f36e9e1a4e83b501831a5908bd1dbe204ad6528243ddae225042bd5b3bf18",
+  "thermal-engine-oneli-camera.conf": "1026fb666e5cc267e5d4b55b2e2a4c816c25b1fba280aae7aaf6c29c04bc495f",
+  "thermal-engine-oneli-game-g1.conf": "b27408ad255cc826609b34090dfd19348579555e76e9a84974c1f26a80f0b3c4",
+  "thermal-engine-oneli-game-perf.conf": "b27408ad255cc826609b34090dfd19348579555e76e9a84974c1f26a80f0b3c4",
+  "thermal-engine-oneli-gb.conf": "d5e97ae94dd99ce60cf0271ac27aa88c682f14b31f0c519029cd5ecebfc55714",
+  "thermal-engine-oneli-nlbr.conf": "13d07c1de6b7bda93c9881e323fe79d7d4cba1173a427fca9d02291027d3d237",
+  "thermal-engine-oneli-perf.conf": "d2cac830ed8ebe5402abcf1671e344ee931bd0bb58a53a9c413d1ef7f6f99f20",
+  "thermal-engine-oneli-pugb.conf": "c44a70ff0ace9efbf559ecbc307921e52a6fee0c60cffa32d2a8dc1b5cc4b0d2",
+  "thermal-engine-oneli-vc.conf": "822d422220bf3f2f23fba6aca85206d1a50bc7b1a12f26f7c00e129b36847760",
+  "thermal-engine.conf": "c32b39af7a19759a7db7f8b2d92d069a0534848aa7a195ca2cec24aa6c317cb3"
+ },
+ "sections": {
+  "FRONT_TEMP": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm"],
+   "thresholds": [-18000],
+   "thresholds_clr": [-20000],
+   "sensors": ["msm-therm", "schg-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "weights": [10, 30, 15, 20, 25],
+   "offsets": [-600, 0, 0, 0, 0],
+   "sampling": [2000],
+   "math": [0],
+   "sys_temp": true
+  },
+  "REPORT-FRONT-TEMP": {
+   "algo_type": ["monitor"],
+   "sampling": [300000],
+   "sensor": ["FRONT_TEMP"],
+   "thresholds": [42000],
+   "thresholds_clr": [40000],
+   "actions": ["report"],
+   "action_info": ["1"]
+  },
+  "BACK_TEMP": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm"],
+   "thresholds": [-18000],
+   "thresholds_clr": [-20000],
+   "sensors": ["msm-therm", "schg-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "weights": [10, 30, 15, 20, 25],
+   "offsets": [-600, 0, 0, 0, 0],
+   "sampling": [2000],
+   "math": [0],
+   "sys_temp": true
+  },
+  "REPORT-BACK-TEMP": {
+   "algo_type": ["monitor"],
+   "sampling": [300000],
+   "sensor": ["BACK_TEMP"],
+   "thresholds": [44000],
+   "thresholds_clr": [42000],
+   "actions": ["report"],
+   "action_info": ["1"]
+  },
+  "FUSE_TEMP": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm"],
+   "thresholds": [-18000],
+   "thresholds_clr": [-20000],
+   "sensors": ["msm-therm", "schg-therm", "chg-therm", "wifi-therm", "pa-therm0", "pa-therm1"],
+   "weights": [19, 24, 18, 14, 13, 13],
+   "offsets": [-600, 0, 0, 0, 0, 0],
+   "sampling": [2000],
+   "math": [0],
+   "sys_temp": true
+  },
+  "MON-MSM-CPU0": {
+   "algo_type": ["monitor"],
+   "sampling": [5000],
+   "sensor": ["FUSE_TEMP"],
+   "thresholds": [42000],
+   "thresholds_clr": [40000],
+   "actions": ["cpu-cluster0"],
+   "action_info": ["1440000"]
+  },
+  "VIRTUAL-CPUS": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "quiet-therm"],
+   "trip_sensor_logic": ["&&"],
+   "thresholds": [43000, 41000],
+   "thresholds_clr": [40000, 39000],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SS-MSM-CPU4": {
+   "algo_type": ["ss"],
+   "sampling": [2000],
+   "sensor": ["VIRTUAL-CPUS"],
+   "device": ["cpu-cluster1"],
+   "set_point": [46000],
+   "set_point_clr": [44000],
+   "device_max_limit": [1766400]
+  },
+  "MON-MSM-CPU4": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["FUSE_TEMP"],
+   "thresholds": [40000, 42000, 45000],
+   "thresholds_clr": [39000, 40000, 43000],
+   "actions": ["cpu-cluster1", "cpu-cluster1", "cpu-cluster1"],
+   "action_info": ["1651200", "1440000", "1209600"]
+  },
+  "SS-MSM-CPU7": {
+   "algo_type": ["ss"],
+   "sampling": [2000],
+   "sensor": ["VIRTUAL-CPUS"],
+   "device": ["cpu-cluster2"],
+   "set_point": [46000],
+   "set_point_clr": [44000],
+   "device_max_limit": [1536000]
+  },
+  "MON-MSM-CPU7": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["FUSE_TEMP"],
+   "thresholds": [40000, 42000, 45000],
+   "thresholds_clr": [39000, 41000, 42000],
+   "actions": ["cpu-cluster2", "cpu-cluster2", "hotplug_7"],
+   "action_info": ["1401600", "1286400", "1"]
+  },
+  "MON-MSM-GPU": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["FUSE_TEMP"],
+   "thresholds": [41000, 43000, 44000, 46000],
+   "thresholds_clr": [40000, 41000, 42000, 44000],
+   "actions": ["gpu", "gpu", "gpu", "gpu"],
+   "action_info": ["580000000", "439000000", "364000000", "324000000"]
+  },
+  "MON-CHG-BATT": {
+   "algo_type": ["monitor"],
+   "sampling": [5000],
+   "sensor": ["schg-therm"],
+   "thresholds": [36000, 38000, 40000],
+   "thresholds_clr": [34000, 36000, 38000],
+   "actions": ["battery", "battery", "battery"],
+   "action_info": ["8", "7", "6"],
+   "override_c": [6000]
+  },
+  "MON-CHG-BATT2": {
+   "algo_type": ["monitor"],
+   "sampling": [5000],
+   "sensor": ["FUSE_TEMP"],
+   "thresholds": [38000, 46000],
+   "thresholds_clr": [36000, 44000],
+   "actions": ["battery", "battery"],
+   "action_info": ["4", "3"]
+  },
+  "MON-CHG-BATT3": {
+   "algo_type": ["monitor"],
+   "sampling": [5000],
+   "sensor": ["FUSE_TEMP"],
+   "thresholds": [36000, 38000, 40000],
+   "thresholds_clr": [34000, 36000, 38000],
+   "actions": ["charger", "charger", "charger"],
+   "action_info": ["3", "2", "1"]
+  },
+  "VR-SKIN1": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "wifi-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "trip_sensor_logic": ["&&", "&&", "&&", "&&"],
+   "thresholds": [47600, 44000, 42800, 41700, 39800],
+   "thresholds_clr": [44900, 41500, 40300, 39500, 37900],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SKIN1": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["VR-SKIN1"],
+   "thresholds": [45000],
+   "thresholds_clr": [42000],
+   "actions": ["report"],
+   "action_info": ["40"]
+  },
+  "VR-SKIN2": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "wifi-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "trip_sensor_logic": ["&&", "&&", "&&", "&&"],
+   "thresholds": [49600, 46100, 45000, 44100, 42300],
+   "thresholds_clr": [47000, 44000, 42000, 42000, 40000],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SKIN2": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["VR-SKIN2"],
+   "thresholds": [50000],
+   "thresholds_clr": [45000],
+   "actions": ["report"],
+   "action_info": ["42"]
+  },
+  "VR-SKIN3": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "wifi-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "trip_sensor_logic": ["&&", "&&", "&&", "&&"],
+   "thresholds": [52100, 48400, 47300, 46300, 44400],
+   "thresholds_clr": [49500, 46000, 45000, 44000, 42000],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SKIN3": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["VR-SKIN3"],
+   "thresholds": [55000],
+   "thresholds_clr": [50000],
+   "actions": ["report"],
+   "action_info": ["44"]
+  },
+  "VR-SKIN4": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "wifi-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "trip_sensor_logic": ["&&", "&&", "&&", "&&"],
+   "thresholds": [54400, 50700, 49700, 48800, 47000],
+   "thresholds_clr": [52000, 48000, 47000, 46000, 44000],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SKIN4": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["VR-SKIN4"],
+   "thresholds": [60000],
+   "thresholds_clr": [55000],
+   "actions": ["report"],
+   "action_info": ["46"]
+  },
+  "VR-SKIN5": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "wifi-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "trip_sensor_logic": ["&&", "&&", "&&", "&&"],
+   "thresholds": [56800, 53000, 52000, 51000, 49100],
+   "thresholds_clr": [52000, 50000, 49000, 48000, 47000],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SKIN5": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["VR-SKIN5"],
+   "thresholds": [65000],
+   "thresholds_clr": [60000],
+   "actions": ["report"],
+   "action_info": ["48"]
+  },
+  "VR-SKIN6": {
+   "algo_type": ["virtual"],
+   "trip_sensor": ["msm-therm", "wifi-therm", "quiet-therm", "pa-therm0", "pa-therm1"],
+   "trip_sensor_logic": ["&&", "&&", "&&", "&&"],
+   "thresholds": [58700, 54700, 54000, 53000, 51000],
+   "thresholds_clr": [56000, 53400, 52000, 51000, 49000],
+   "sensors": ["cpu-0-0", "cpu-0-3", "cpu-1-0", "cpu-1-4", "cpu-1-7", "cpu-1-8"],
+   "sampling": [2000],
+   "math": [2]
+  },
+  "SKIN6": {
+   "algo_type": ["monitor"],
+   "sampling": [2000],
+   "sensor": ["VR-SKIN6"],
+   "thresholds": [70000],
+   "thresholds_clr": [65000],
+   "actions": ["report"],
+   "action_info": ["50"]
+  }
+ }
+}

@@ -1,7 +1,7 @@
-From fec6c04e35f1e541418a606521fa95eac67ee447 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 17:34:28 +0000
-Subject: [PATCH 16/18] media: i2c: Add OmniVision OV50A image sensor driver
+Subject: [PATCH 16/19] media: i2c: Add OmniVision OV50A image sensor driver
 
 Assisted-by: Claude:claude-opus-5-6
 ---

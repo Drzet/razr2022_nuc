@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 14:07:01 +0000
-Subject: [PATCH 7/9] media: i2c: dw9719: I/O supply, runtime PM fix, tolerate
- a silent DW9800K
+Subject: [PATCH 07/19] media: i2c: dw9719: I/O supply, runtime PM fix,
+ tolerate a silent DW9800K
 
 Camera modules can feed the lens driver's I/O from its own rail.
 
