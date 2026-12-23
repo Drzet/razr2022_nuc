@@ -43,6 +43,7 @@ check_new() {
   S 'python3 - --live' < "$T/iris/check.py"
   # The external monitor depends on the cover driver, so this decides about --keep.
   S 'set -e; c=$(ls -d /sys/class/drm/card*-DSI-1); [ "$(cat $c/status)" = connected ]; [ -e /sys/class/backlight/oneli-cover ]; ls -d /sys/class/drm/card*-DP-1 >/dev/null; echo "cover display $(head -1 $c/modes), $(cat $c/enabled), brightness $(cat /sys/class/backlight/oneli-cover/brightness) of 255; monitor output present"' || halt "cover display or monitor output missing, do not keep this image"
+  S 'n=$(dmesg | grep -c "panel does not answer"); case $n in 0) echo "cover panel answered at its first start";; 1) echo "cover panel answered only at the second try";; *) echo "NOTE: cover panel does not answer ($n), it is probably black";; esac'
   S "$L/monitor-check" || { [ $? = 255 ] && halt "the USB link to the phone broke during the check"; halt "monitoring is not complete, no sustained load"; }
   echo "Still to do in the dock: open a terminal on the desktop and run"
   echo "  sudo $L/oneli-flip-watch --test-alert"

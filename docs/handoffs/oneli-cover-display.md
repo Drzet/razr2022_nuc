@@ -25,7 +25,9 @@
 
 No pictures missed. Drawing takes 0.7 ms and is not the brake. At Motorola's speed a picture takes 14.6 of 16.7 ms and Linux then misses every second refresh. The driver now uses 480 Mbit/s as its only mode. That build has not run yet; the setting is the one measured here. 480 is above Motorola's own setting, so watch for picture faults in longer use.
 
-**Failed status read.** Motorola's data marks reads right after power-on as unsupported. The driver now reads the status only in test images. In the second run three wake-ups answered 0x9c and one gave no answer in three tries, without visible effect.
+**Failed status read: a real fault, not harmless as written here first.** In both RAM runs the failed read was the first start after boot, all later ones answered 0x9c. Seen under Debian on 23 December, 18:08 (`d28a6a78`): the first start leaves the panel black without any kernel error, the login screen draws to it all the same, and the rate is exactly 30.0. That is what this display driver falls to when the panel sends no refresh signal (`sync_cfg_height` = twice the lines). Off and on once: picture and login screen are there. So the 30.0 in the table above was at least partly this fault and not the link speed. After the off/on in run 1, Motorola's speed gave 44.3; 480 Mbit/s stays.
+
+Fix, not yet run: the driver switches the panel fully off when it loads, so that the first start begins like the later ones, asks it for its status, and repeats once from a full power-off if there is no answer. [INFERRED] that the missing power-off is the cause; the link is also set up for the first time then. If the kernel log says "panel does not answer" twice, look at the link instead.
 
 **Slanted monitor.** Older, separate fault: the same with all kernels so far. 1360x768 is straight. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
 

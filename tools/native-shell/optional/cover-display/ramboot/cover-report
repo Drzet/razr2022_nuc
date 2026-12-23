@@ -8,7 +8,7 @@ echo "panel answered: ${P:-nothing}(0x9c = on and healthy)"
 sed -n 's/^R /  /p' $L
 echo "kernel messages about the display since the start of the test:"
 awk '/cover-test: START/ {f=1} f' $M | grep -iE 'msm|dpu|dsi|mdss|dispcc|disp_cc|panel|clk-rcg2|arm-smmu' \
-  | grep -iE 'error|fail|timeout|timed out|warn|underrun|fault|not readable|update its config' | sed 's/^\[[^]]*\] *//' | sort | uniq -c | sort -rn | head -12 | cut -c1-170
+  | grep -iE 'error|fail|timeout|timed out|warn|underrun|fault|not readable|does not answer|update its config' | sed 's/^\[[^]]*\] *//' | sort | uniq -c | sort -rn | head -12 | cut -c1-170
 bad=; ok() { [ "$(v $1)" = "$2" ] || bad="$bad $1"; }
 ok cover_module ok; ok display_driver ok; ok cover_found yes; ok cover_on ok; ok cover_off ok; ok cover_on_again ok; ok sequence done
 for x in 10 80 160; do ok brightness_$x ok; done
