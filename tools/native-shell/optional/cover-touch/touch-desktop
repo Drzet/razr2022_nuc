@@ -73,7 +73,7 @@ finally:
         pass
 print("window asked KDE for touch: %s, mouse clicks seen: %d" % ("yes" if bound else "NO", mouse))
 j = subprocess.run(["journalctl", "-b", "--no-pager", "-o", "cat", "--since", "-3min"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
-for l in sorted({l for l in j.split("\n") if re.search(r"touch down|touch point|no output assigned|libinput.*(cyttsp5|event)", l, re.I)})[:8]:
+for l in list(dict.fromkeys(l for l in j.split("\n") if re.search(r"touch down|touch point|no output assigned|libinput.*(cyttsp5|event)", l, re.I)))[-12:]:
     print("journal: " + l)
 if n == 5 and not bad:
     print("RESULT: PASS, KDE delivers every touch to the window at the right place")

@@ -6,7 +6,6 @@
 #   try-touch --check    check again
 #   try-touch --watch    show the fingers, 60 seconds
 #   try-touch --desktop  logged-in desktop: what a window on the cover receives
-#   try-touch --flip     first build only: turn y for the desktop until the next restart
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-c67bb9ad
 R3=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; R4=${R3/iris3-cover2/iris3-touch1}; TAR=$W/modules-$R4.tar; OLD=$B/oneli-shell-c67bb9ad.img
@@ -27,14 +26,6 @@ case "${1:-}" in
 --check) check ;;
 --watch) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-watch' < "$D/touch-watch"; S 'python3 -u /run/touch-watch 60' ;;
 --desktop) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-desktop' < "$D/touch-desktop"; S 'python3 -u /run/touch-desktop 60' ;;
---flip)
-  link || halt "phone not reachable on cat5 USB"
-  S 'test ! -e /sys/firmware/devicetree/base/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@24/touchscreen-inverted-y' || halt "this build turns y by itself"
-  # /run is gone after a restart. Loading the driver again makes the desktop read the rule.
-  S 'set -e; mkdir -p /run/udev/rules.d; cat > /run/udev/rules.d/99-cover-touch.rules; udevadm control --reload; modprobe -r cyttsp5; modprobe cyttsp5; udevadm settle; e=$(grep -l "^cyttsp5$" /sys/class/input/event*/device/name | cut -d/ -f5); udevadm info /dev/input/$e | grep CALIBRATION; dmesg | grep "cyttsp5.*points" | tail -1' <<'U' || halt "not turned. Paste the lines above"
-SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="cyttsp5", ENV{LIBINPUT_CALIBRATION_MATRIX}="1 0 0 0 -1 1"
-U
-  echo "RESULT: y turned until the next restart. Tap something on the cover: does it react where you tap?" ;;
 "")
   N=$(cat "$W/iris3-touch1.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-touch first"
   (cd "$W" && sha256sum --quiet -c iris3-touch1.sha256) || halt "the build has changed since its check"
@@ -60,5 +51,5 @@ U
   S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'
   part_is "$OLD" || halt "boot_a changed, that must not happen"
   check ;;
-*) sed -n '3,10p' "$0"; exit 2 ;;
+*) sed -n '3,9p' "$0"; exit 2 ;;
 esac

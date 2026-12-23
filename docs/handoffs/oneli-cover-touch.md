@@ -36,7 +36,7 @@ Asked to tap the four corners, cover held upright as it is read. Raw values:
 | bottom left | 728 | 555 | 71, 555 |
 
 - 14 touches, up to two fingers at once, every finger released.
-- x follows the panel's own lines, y runs against them. Hence `touchscreen-inverted-y`. This rests on the tapping order and on 573 lines, to be confirmed with `try-touch --flip`.
+- x follows the panel's own lines, y runs against them. Hence `touchscreen-inverted-y`. This rests on the tapping order and on 573 lines, to be confirmed with the second build.
 - Range seen: x 25 to 781, y 9 to 568. This fits 573 reported lines without an offset [INFERRED]. Confirmed at 21:29 by the chip's own line: `protocol 1.6, firmware 1.10 config 0x000c, 800x573 points, 54.60x40.95 mm, 5 touches, 0 buttons`. Protocol 1.6 is older than the 0xFFxx value, so this chip should use the old empty value 2 [INFERRED].
 - **Another mainline fault:** the driver reads its inversion setting before it knows the ranges, so an inverted axis gives negative values (simulated: 94 becomes -94). Corrected in the patch.
 
@@ -60,13 +60,14 @@ tools/native-shell/optional/cover-touch/try-touch --watch
 
 `try-touch` starts the image from RAM. `boot_a` stays iris3-cover2 `c67bb9ad`, a restart returns to it. The new modules get a directory of their own.
 
-`--flip` turns y on the first build without a new one, until the next restart. The second build does it in the driver.
+**In KDE, first build with a temporary correction, 21:33: every tap landed one screen height too low.** KWin logged positions of y 419 to 654 on a 348 high screen and found no window there. Cause: KWin 6.3.6 writes the calibration matrix by columns and reads it by rows (`serializeMatrix`, `deserializeMatrix` in `src/backends/libinput/device.cpp`), so the offset of an inverted axis is lost. The eight logged positions minus one screen height (347.3) are all on the screen.
 
-**In KDE (6.3), open.** 21:24: the mouse cursor disappears on touch, so KWin receives it, but nothing visible follows. 21:29: KWin has the device enabled, y turned, the cover as the only output (485x348, scale 1.65, 180 degrees). KWin's touch circles were not seen, which proves nothing: they are about 2 mm in radius and last 0.3 s, a finger covers them. `try-touch --desktop` opens a full screen window and prints the touches it receives.
+- **Do not correct this touchscreen with `LIBINPUT_CALIBRATION_MATRIX` under KDE 6.3.** `try-touch --flip` did that and is removed. It left nothing behind: the rule was in `/run`, and KWin does not save values while loading.
+- The second build turns y in the driver and needs no matrix. **Not yet run on the phone.**
 
 ## Still to check
 
-1. `--flip`: does the desktop react where it is tapped, also with the monitor connected?
+1. Second build: `try-touch`, then `try-touch --desktop` (a full screen window that prints the touches it receives).
 2. Cover off and on by screen timeout. Touch keeps L2C and L3C on. The panel has switches of its own (GPIO 127, 128), so it should still go dark [INFERRED].
 
 KWin assigns a touchscreen without a size to the internal output, here the cover, also with the monitor connected (KWin source f9b25151).
