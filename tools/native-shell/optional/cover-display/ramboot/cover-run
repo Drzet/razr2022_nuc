@@ -11,7 +11,7 @@ for v in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $v/name 2>/dev/n
 rmmod onelifb 2>/dev/null
 echo "cover-test: START" > /dev/kmsg
 # The external monitor needs this driver too, so stop here if it is missing.
-modprobe panel-oneli-cover && r "cover_module ok" || { r "cover_module failed"; exit 1; }
+modprobe panel-oneli-cover test=1 && r "cover_module ok" || { r "cover_module failed"; exit 1; }
 /bin/dp-up > /run/dp-up.out 2>&1
 i=0; while [ $i -lt 30 ] && [ ! -e /dev/dri/card0 ]; do sleep 0.5; i=$((i+1)); done
 [ -e /dev/dri/card0 ] || { r "display_driver missing"; echo "waiting: $(cat /sys/kernel/debug/devices_deferred 2>/dev/null | tr '\n' ' ')"; exit 1; }

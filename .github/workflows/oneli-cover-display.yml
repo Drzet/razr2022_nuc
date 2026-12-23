@@ -92,7 +92,7 @@ jobs:
           assert b[44:56] == b"oneli.manual"; sys.stdout.buffer.write(b[o:o + r])
           P
           mkdir rd; lz4 -dc rd.lz4 | (cd rd && sudo cpio -idm --quiet)
-          rel=$(ls rd/lib/modules | grep dpdiag-cover1); echo "release $rel"
+          rel=$(ls rd/lib/modules | grep dpdiag-cover2); echo "release $rel"
           for m in panel-oneli-cover msm; do f=$(find rd/lib/modules/$rel -name $m.ko); modinfo "$f" | grep -E '^(vermagic|depends)'; done
           modinfo "$(find rd/lib/modules/$rel -name panel-oneli-cover.ko)" | grep "vermagic: *$rel "
       - name: Load order in the start script
@@ -110,15 +110,15 @@ jobs:
           for x in dmesg modprobe rmmod dp-up covertest; do sudo rm -f rt/bin/$x; sudo cp rt/bin/fake rt/bin/$x; done
           sudo mkdir -p rt/run rt/tmp; sudo chroot rt /bin/busybox sh -c 'export PATH=/bin; sh /bin/cover-run' | tee run.txt
           grep -vE '^dmesg' rt/calls | tee calls.txt
-          printf 'rmmod onelifb\nmodprobe panel-oneli-cover\ndp-up \ncovertest \n' | diff - calls.txt
+          printf 'rmmod onelifb\nmodprobe panel-oneli-cover test=1\ndp-up \ncovertest \n' | diff - calls.txt
       - name: Real test program on a virtual display
         run: |
           set -euo pipefail
           sudo modprobe vkms || { find /lib/modules/$(uname -r) -name "*vkms*"; ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm | head -40; exit 1; }; sleep 1; ls -l /dev/dri
           sudo timeout 120 rd/bin/covertest --virtual --short | tee cover.log || true
           for x in 'display_driver ok' 'cover_found yes' 'cover_on ok' 'cover_off ok' 'cover_on_again ok' 'sequence done'; do grep -qx "R $x" cover.log || { echo "missing: $x"; exit 1; }; done
-          awk '$2 == "cover_fps" && $3 > 50 && $3 < 70 {f=1} END {exit !f}' cover.log
+          awk '$2 == "normal_drawn" && $3 > 50 && $3 < 70 {f=1} END {exit !f}' cover.log
           printf '[ 1.0] cover-test: START\n[ 2.0] panel status 0x9c\n' > m
-          sed 's/ failed$/ ok/; $ a R cover_module ok' cover.log > l; sudo cp l m rd/; sudo mount -t proc none rd/proc
+          sed 's/ failed$/ ok/; s/^R fast_on not offered/R fast_on ok\nR back_to_normal ok/; $ a R cover_module ok' cover.log > l; sudo cp l m rd/; sudo mount -t proc none rd/proc
           sudo chroot rd /bin/busybox sh -c '/bin/busybox --install -s /bin; export PATH=/bin; sh /bin/cover-report /l /m' | tee report.txt
           grep -q '^RESULT: PASS' report.txt

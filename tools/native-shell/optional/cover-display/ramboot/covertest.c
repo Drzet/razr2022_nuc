@@ -28,9 +28,9 @@
 
 struct buf { uint32_t handle, fb, pitch; uint64_t size; uint8_t *map; };
 struct out {
-	uint32_t conn, crtc, type; int turned, on, cover;
-	struct drm_mode_modeinfo mode; struct buf b[2]; int front;
-	int waiting, flips, late; double sent, first, last;
+	uint32_t conn, crtc, type; int turned, on, cover, tried, has_fast;
+	struct drm_mode_modeinfo mode, fast; struct buf b[2]; int front;
+	int waiting, flips, late, draws; double sent, first, last, drawing;
 };
 
 static int fd = -1, type_wanted = DRM_MODE_CONNECTOR_DSI, brief;
@@ -176,6 +176,9 @@ static void scan(void)
 		struct out *o = &outs[nout]; memset(o, 0, sizeof(*o));
 		o->conn = conns[i]; o->type = c.connector_type; o->mode = md[0]; o->cover = o->type == (uint32_t)type_wanted;
 		for (uint32_t m = 0; m < want; m++) if (md[m].type & DRM_MODE_TYPE_PREFERRED) { o->mode = md[m]; break; }
+		/* The panel driver's second mode: same picture, faster link. */
+		for (uint32_t m = 0; o->cover && m < want; m++)
+			if (md[m].hdisplay == o->mode.hdisplay && md[m].vdisplay == o->mode.vdisplay && md[m].clock > o->mode.clock) { o->fast = md[m]; o->has_fast = 1; }
 		for (uint32_t e = 0; e < c.count_encoders && !o->crtc; e++) {
 			struct drm_mode_get_encoder g = { .encoder_id = ce[e] };
 			if (io(DRM_IOCTL_MODE_GETENCODER, &g)) continue;
@@ -211,18 +214,24 @@ static void events(int ms)
 	}
 }
 
-/* Move the marker on every lit screen as fast as each accepts pictures. */
-static void run(double secs, int pause_ms, const char *note)
+/*
+ * Move the marker on every lit screen as fast as each accepts pictures.
+ * ready = 1: swap two finished pictures, so that drawing cannot be the brake.
+ */
+static void run2(double secs, int pause_ms, const char *note, int ready)
 {
 	static int n; double end = now() + secs;
-	for (int i = 0; i < nout; i++) outs[i].flips = outs[i].late = outs[i].waiting = 0;
+	for (int i = 0; i < nout; i++) outs[i].flips = outs[i].late = outs[i].waiting = outs[i].draws = 0, outs[i].drawing = 0;
 	while (now() < end) {
 		n++;
 		for (int i = 0; i < nout; i++) {
 			struct out *o = &outs[i];
 			if (!o->on) continue;
 			if (o->waiting) { if (now() - o->sent > 1) { o->late++; o->waiting = 0; } continue; }
-			struct pic p = view(o, !o->front); marker(&p, n, note);
+			if (!ready) {
+				double t = now(); struct pic p = view(o, !o->front);
+				marker(&p, n, note); o->drawing += now() - t; o->draws++;
+			}
 			struct drm_mode_crtc_page_flip f = { .crtc_id = o->crtc, .fb_id = o->b[!o->front].fb, .flags = DRM_MODE_PAGE_FLIP_EVENT, .user_data = (uintptr_t)o };
 			if (io(DRM_IOCTL_MODE_PAGE_FLIP, &f)) { if (errno != EBUSY) o->late++; continue; }
 			o->front = !o->front; o->waiting = 1; o->sent = now();
@@ -232,7 +241,20 @@ static void run(double secs, int pause_ms, const char *note)
 	for (int i = 0; i < 50; i++) { int w = 0; for (int k = 0; k < nout; k++) w |= outs[k].waiting; if (!w) break; events(20); }
 }
 
+static void run(double secs, int pause_ms, const char *note) { run2(secs, pause_ms, note, 0); }
+
 static double fps(struct out *o) { return o->flips > 1 && o->last > o->first ? (o->flips - 1) / (o->last - o->first) : 0; }
+
+/* Speed with drawing and with finished pictures, at the current link speed. */
+static void speed(struct out *o, const char *name, const char *note)
+{
+	run(brief ? 1 : 6, 0, note);
+	say("R", "%s_drawn %.1f", name, fps(o)); say("R", "%s_draw_ms %.1f", name, o->draws ? o->drawing / o->draws * 1000 : 0);
+	say("R", "%s_missed %d", name, o->late);
+	for (int b = 0; b < 2; b++) { struct pic p = view(o, b); marker(&p, 20 + 40 * b, note); }
+	run2(brief ? 1 : 6, 0, note, 1);
+	say("R", "%s_ready %.1f", name, fps(o)); say("R", "%s_ready_missed %d", name, o->late);
+}
 
 static void bright(int v)
 {
@@ -277,19 +299,28 @@ int main(int argc, char **argv)
 	bright(80); show(c); e = crtc(c, 1);
 	say("R", "cover_on %s", e ? strerror(-e) : "ok"); if (e) return 1;
 	say("T", "1 test picture"); sleep(brief ? 1 : 10);
-	say("T", "2 moving square"); run(brief ? 2 : 10, 0, "moving square");
-	say("R", "cover_fps %.1f", fps(c)); say("R", "cover_missed %d", c->late);
+	say("T", "2 normal link"); speed(c, "normal", "normal link");
 	say("T", "3 brightness"); static const int lv[] = { 10, 80, 160, 80 };
 	for (int i = 0; i < 4; i++) { bright(lv[i]); run(brief ? 0.3 : 3, 100, lv[i] == 10 ? "dim" : lv[i] == 160 ? "bright" : "normal"); }
 	say("T", "4 screen off"); e = crtc(c, 0); say("R", "cover_off %s", e ? strerror(-e) : "ok"); sleep(brief ? 1 : 6);
 	say("T", "5 screen on again"); show(c); e = crtc(c, 1); say("R", "cover_on_again %s", e ? strerror(-e) : "ok");
-	run(brief ? 1 : 5, 0, "on again"); say("R", "cover_fps_again %.1f", fps(c)); say("R", "cover_missed_again %d", c->late);
-	say("R", "sequence done"); say("T", "6 waiting for the monitor");
+	run(brief ? 1 : 4, 0, "on again");
+	if (c->has_fast) {
+		struct drm_mode_modeinfo normal = c->mode;
+		say("T", "6 fast link"); crtc(c, 0); c->mode = c->fast; show(c); e = crtc(c, 1);
+		say("R", "fast_on %s", e ? strerror(-e) : "ok");
+		if (!e) speed(c, "fast", "fast link: look for flicker");
+		crtc(c, 0); c->mode = normal; show(c); e = crtc(c, 1); say("R", "back_to_normal %s", e ? strerror(-e) : "ok");
+	} else say("R", "fast_on not offered");
+	say("R", "sequence done"); say("T", "7 waiting for the monitor");
 
 	/* Cover keeps moving slowly; a connected monitor gets its own picture. */
 	for (int i = 0; !brief || i < 3; i++) {
-		int had = nout; scan();
-		if (nout > had) for (int k = had; k < nout; k++) {
+		scan();
+		/* Also a monitor that was connected from the start. */
+		for (int k = 0; k < nout; k++) {
+			if (outs[k].cover || outs[k].tried) continue;
+			outs[k].tried = 1;
 			show(&outs[k]); e = crtc(&outs[k], 1); say("R", "monitor_on %s", e ? strerror(-e) : "ok");
 			if (e) continue;
 			run(brief ? 1 : 8, 0, "both screens"); say("R", "monitor_mode %ux%u@%u", outs[k].mode.hdisplay, outs[k].mode.vdisplay, outs[k].mode.vrefresh);
