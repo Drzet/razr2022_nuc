@@ -17,7 +17,7 @@
 
 | Point | Result |
 |---|---|
-| Camera set | Unchanged, as asked in the [integration record](../INTEGRATION-2026-12-23.md). The tools take the installed image as an argument. Only the runbook named 69a1eefa |
+| Camera set | Unchanged, as asked in the [integration record](https://github.com/Drzet/razr2022_nuc/blob/main/docs/INTEGRATION-2026-12-23.md). The tools take the installed image as an argument. Only the runbook named 69a1eefa |
 | Init | `init.c` is the same file (blob c14c1cfd) in the camera base, in the Iris2 build commit bbeecb84 and in main. Both images come from cat5, so the bytes should match. `build-set` proves it before the long build |
 | Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. The full SHA-256 of 2ccb7fe8 is not in the repository, so the runbook takes it from the file and requires the known first eight digits |
 | Modules | Three separate directories: iris1, iris2, camera. `unpush` removes only the camera one |
@@ -138,7 +138,7 @@ Base: Drzet/linux 6ae44419. References: royka1/diting-ubuntu e6dca265, aaronsb/s
 | Native ARM64 build with the owner's command, installing and removing the modules on a stand-in phone | [51147581423](https://github.com/Drzet/razr2022_nuc/actions/runs/51147581423) at 1d00e18, pass on `fc07972`: 405 modules, stamp 199d2c1ce9e1f35de55525ccd5e682ae, image 1feaa381. A changed module on the stand-in was detected. The init compiled separately equals the one in the image, and the init of b4e0fc0531 is refused |
 | The same patches cross-built on the older branch base | [51114724487](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724487), pass |
 | Drivers in QEMU with KASAN and lock checks, bindings, board check, shared rails | [51114724714](https://github.com/Drzet/razr2022_nuc/actions/runs/51114724714), pass |
-| Tools: 9 base and PID 1 cases, the real handoff with both `init.c` versions, 19 set cases, 28 capture cases, 16 trial cases, preparation and rollback | [51146701086](https://github.com/Drzet/razr2022_nuc/actions/runs/51146701086) at 4f1e950, pass. The tools are the same in 1d00e18 |
+| Tools: 9 base and PID 1 cases, the real handoff with both `init.c` versions, 19 set cases, 28 capture cases, 16 trial cases, preparation and rollback | [51359099330](https://github.com/Drzet/razr2022_nuc/actions/runs/51359099330) at afe1bde, pass. The tools are the same in 1d00e18 |
 | libcamera packages next to PipeWire | [Artifact 17563782590](https://github.com/Drzet/razr2022_nuc/actions/runs/51096385088/artifacts/17563782590), ZIP SHA-256 `be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad`, kept until 22 March 2027. That run's red mark comes from an older emulation job |
 
 The CI image is **not for booting**: it has no GPU and Bluetooth firmware, and `camset boot` refuses it. The owner's build on cat5 is the one to test.
