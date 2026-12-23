@@ -1,6 +1,6 @@
 # Cover touch · handoff · 23 December 2026
 
-**The controller is a Parade TMA525B. Linux has a driver for the family (`cyttsp5`) that needed corrections for this chip. Patch, build script and RAM trial are ready. Nothing has run on the phone.** Side project of the owner, no action for Astra yet.
+**Touch works on the phone (RAM trial, build of `14c6025`, 21:15).** The controller is a Parade TMA525B, driver `cyttsp5` with corrections. Direction y is mirrored against the picture in that build. The correction is in the patch now, tested in simulation, **not yet on the phone**. Side project of the owner, no action for Astra yet.
 
 ## Hardware, from Motorola's sources
 
@@ -24,14 +24,30 @@ No other enabled device uses these pins or this bus. Fingerprint, camera and fli
 | A late answer can end the next wait | separate states | wait is reset before each command |
 | Writes a register number before each read | plain read | plain read |
 
-## Checked
+## Result on the phone, `try-touch --watch`
+
+Asked to tap the four corners, cover held upright as it is read. Raw values:
+
+| Corner | x | y | With y turned, after KWin's 180 degrees |
+|---|---|---|---|
+| top left | 688 | 94 | 111, 94 |
+| top right | 80 | 97 | 719, 97 |
+| bottom right | 66 | 532 | 733, 532 |
+| bottom left | 728 | 555 | 71, 555 |
+
+- 14 touches, up to two fingers at once, every finger released.
+- x follows the panel's own lines, y runs against them. Hence `touchscreen-inverted-y`. This rests on the tapping order and on 573 lines, to be confirmed with `try-touch --flip`.
+- Range seen: x 25 to 781, y 9 to 568. This fits 573 reported lines without an offset [INFERRED]. The chip's own line (`... points`) has not been recorded yet.
+- **Another mainline fault:** the driver reads its inversion setting before it knows the ranges, so an inverted axis gives negative values (simulated: 94 becomes -94). Corrected in the patch.
+
+## Checked offline
 
 - **Simulation** (UML kernel with lock checking, simulated chip after Motorola's protocol, [source](../../tools/native-shell/optional/cover-touch/simulation)). Nine start conditions: the patched driver starts in all nine, mainline in five. With mainline every lifted finger stays down until an empty report, patched it is released at once.
   - Mainline fails with: nothing waiting (new and old empty value), a second report waiting, buttons reported.
   - The simulation follows my reading of Motorola's code. It does not prove the behaviour of the real chip.
 - arm64: driver and board device tree compile. All 28 patches apply on 6ae44419. Only new setting: `CONFIG_TOUCHSCREEN_CYTTSP5=m`.
 - Device tree against the installed one: 3 nodes added, 4 properties changed.
-- **Not run:** the build script on cat5, the trial script, anything on the phone.
+- The inversion, with the four taps above, and all nine start conditions again with it.
 
 ## Run on cat5
 
@@ -44,12 +60,13 @@ tools/native-shell/optional/cover-touch/try-touch --watch
 
 `try-touch` starts the image from RAM. `boot_a` stays iris3-cover2 `c67bb9ad`, a restart returns to it. The new modules get a directory of their own.
 
-## What the trial decides
+`--flip` turns y on the first build without a new one, until the next restart. The second build does it in the driver.
 
-1. Does the chip answer, and which resolution does it report (kernel line `cyttsp5 ... points`)?
-2. Raw direction. The panel is mounted at 180 degrees and KWin turns touch with the picture. If the digitizer is mounted the same way nothing is needed, otherwise `touchscreen-inverted-x` and `-y` in the device tree.
-3. Offset. The panel has 600 lines, 573 visible from line 16. If the chip reports 600 lines, touch is up to 16 lines off and needs a correction.
-4. Cover off and on by screen timeout. Touch keeps L2C and L3C on. The panel has switches of its own (GPIO 127, 128), so it should still go dark [INFERRED].
+## Still to check
+
+1. `--flip`: does the desktop react where it is tapped, also with the monitor connected?
+2. The chip's resolution line.
+3. Cover off and on by screen timeout. Touch keeps L2C and L3C on. The panel has switches of its own (GPIO 127, 128), so it should still go dark [INFERRED].
 
 KWin assigns a touchscreen without a size to the internal output, here the cover, also with the monitor connected (KWin source f9b25151).
 

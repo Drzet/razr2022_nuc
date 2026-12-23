@@ -22,56 +22,81 @@ index 037e5d3c4..f881c6a50 100644
    reg:
      maxItems: 1
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
-index 99ad08102..fe4ecf33d 100644
+deleted file mode 100644
+index 99ad08102..000000000
 --- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
-@@ -66,3 +66,44 @@ cover_te: cover-te-state {
- 		bias-pull-down;
- 	};
- };
-+
-+/*
-+ * Cover touch: Parade TMA525B. Bus, address, interrupt, reset and rails from
-+ * MotorolaMobilityLLC/kernel-devicetree 90fa7be1, cape-oneli-touchscreen-overlay.dtsi.
-+ * L2C and L3C are shared with the panel.
-+ */
-+&gpi_dma1 {
-+	status = "okay";
-+};
-+&qupv3_id_1 {
-+	status = "okay";
-+};
-+&i2c13 {
-+	clock-frequency = <400000>;
-+	status = "okay";
-+	touchscreen@24 {
-+		compatible = "parade,tma525b";
-+		reg = <0x24>;
-+		interrupts-extended = <&tlmm 85 IRQ_TYPE_EDGE_FALLING>;
-+		reset-gpios = <&tlmm 126 GPIO_ACTIVE_LOW>;
-+		vdd-supply = <&oneli_l3c>;
-+		vddio-supply = <&oneli_l2c>;
-+		pinctrl-names = "default";
-+		pinctrl-0 = <&cover_touch_int>, <&cover_touch_reset>;
-+	};
-+};
-+&tlmm {
-+	/* [INFERRED] Motorola sets no pull here. */
-+	cover_touch_int: cover-touch-int-state {
-+		pins = "gpio85";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-up;
-+	};
-+	cover_touch_reset: cover-touch-reset-state {
-+		pins = "gpio126";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+};
++++ /dev/null
+@@ -1,68 +0,0 @@
+-// SPDX-License-Identifier: GPL-2.0-only
+-&apps_rsc {
+-	regulators-1 {
+-		vdd-l3-l4-l5-l7-l13-supply = <&oneli_bobc>;
+-		oneli_l2c: ldo2 {
+-			regulator-name = "oneli-l2c-cover-io";
+-			regulator-min-microvolt = <1800000>;
+-			regulator-max-microvolt = <1800000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-		oneli_l3c: ldo3 {
+-			regulator-name = "oneli-l3c-cover-vci";
+-			regulator-min-microvolt = <3000000>;
+-			regulator-max-microvolt = <3000000>;
+-			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+-		};
+-	};
+-};
+-&dispcc {
+-	clocks = <&rpmhcc RPMH_CXO_CLK>, <&rpmhcc RPMH_CXO_CLK_A>,
+-		 <&gcc GCC_DISP_AHB_CLK>, <&sleep_clk>,
+-		 <0>, <0>,
+-		 <&mdss_dsi1_phy DSI_BYTE_PLL_CLK>, <&mdss_dsi1_phy DSI_PIXEL_PLL_CLK>,
+-		 <&usb_1_qmpphy QMP_USB43DP_DP_LINK_CLK>,
+-		 <&usb_1_qmpphy QMP_USB43DP_DP_VCO_DIV_CLK>,
+-		 <0>, <0>, <0>, <0>, <0>, <0>;
+-};
+-&mdss_dsi1_phy {
+-	compatible = "qcom,sm8475-dsi-phy-4nm";
+-	vdds-supply = <&oneli_l5b>;
+-	status = "okay";
+-};
+-&mdss_dsi1 {
+-	vdda-supply = <&oneli_l10c>;
+-	/* First visible line, lines the panel needs */
+-	motorola,panel-lines = <16 600>;
+-	status = "okay";
+-	panel@0 {
+-		compatible = "motorola,oneli-boe-269";
+-		reg = <0>;
+-		vddio-supply = <&oneli_l2c>;
+-		vci-supply = <&oneli_l3c>;
+-		vio-enable-gpios = <&tlmm 128 GPIO_ACTIVE_HIGH>;
+-		vci-enable-gpios = <&tlmm 127 GPIO_ACTIVE_HIGH>;
+-		reset-gpios = <&tlmm 123 GPIO_ACTIVE_LOW>;
+-		pinctrl-names = "default";
+-		pinctrl-0 = <&cover_te>;
+-		rotation = <180>;
+-		port {
+-			cover_in: endpoint {
+-				remote-endpoint = <&mdss_dsi1_out>;
+-			};
+-		};
+-	};
+-};
+-&mdss_dsi1_out {
+-	remote-endpoint = <&cover_in>;
+-	data-lanes = <0 1>;
+-	qcom,te-source = "mdp_vsync_s";
+-};
+-&tlmm {
+-	cover_te: cover-te-state {
+-		pins = "gpio87";
+-		function = "mdp_vsync";
+-		drive-strength = <2>;
+-		bias-pull-down;
+-	};
+-};
 diff --git a/drivers/input/touchscreen/cyttsp5.c b/drivers/input/touchscreen/cyttsp5.c
-index e878a02dc..c6b65f714 100644
+index e878a02dc..5df97bf33 100644
 --- a/drivers/input/touchscreen/cyttsp5.c
 +++ b/drivers/input/touchscreen/cyttsp5.c
 @@ -10,6 +10,7 @@
@@ -190,7 +215,17 @@ index e878a02dc..c6b65f714 100644
  		cyttsp5_get_touch_record(ts, tch, tch_addr);
  
  		/* Convert MAJOR/MINOR from mm to resolution */
-@@ -417,6 +451,10 @@ static int cyttsp5_parse_dt_key_code(struct device *dev)
+@@ -392,6 +426,9 @@ static int cyttsp5_setup_input_device(struct device *dev)
+ 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, MAX_AREA, 0, 0);
+ 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MINOR, 0, MAX_AREA, 0, 0);
+ 
++	/* Needs the ranges set above, an inverted axis is calculated from them */
++	touchscreen_parse_properties(ts->input, true, &ts->prop);
++
+ 	error = input_mt_init_slots(ts->input, si->tch_abs[CY_TCH_T].max,
+ 				    INPUT_MT_DROP_UNUSED | INPUT_MT_DIRECT);
+ 	if (error)
+@@ -417,6 +454,10 @@ static int cyttsp5_parse_dt_key_code(struct device *dev)
  	/* Initialize the button to RESERVED */
  	memset32(si->key_code, KEY_RESERVED,  si->num_btns);
  
@@ -201,7 +236,7 @@ index e878a02dc..c6b65f714 100644
  	return device_property_read_u32_array(dev, "linux,keycodes",
  					      si->key_code, si->num_btns);
  }
-@@ -524,6 +562,7 @@ static int cyttsp5_get_sysinfo_regs(struct cyttsp5 *ts)
+@@ -524,6 +565,7 @@ static int cyttsp5_get_sysinfo_regs(struct cyttsp5 *ts)
  	struct cyttsp5_sensing_conf_data_dev *scd_dev =
  		(struct cyttsp5_sensing_conf_data_dev *)
  		&ts->response_buf[HID_SYSINFO_SENSING_OFFSET];
@@ -209,7 +244,7 @@ index e878a02dc..c6b65f714 100644
  
  	cyttsp5_si_get_btn_data(ts);
  
-@@ -534,6 +573,18 @@ static int cyttsp5_get_sysinfo_regs(struct cyttsp5 *ts)
+@@ -534,6 +576,18 @@ static int cyttsp5_get_sysinfo_regs(struct cyttsp5 *ts)
  	scd->len_x = get_unaligned_le16(&scd_dev->len_x);
  	scd->len_y = get_unaligned_le16(&scd_dev->len_y);
  
@@ -228,7 +263,7 @@ index e878a02dc..c6b65f714 100644
  	return 0;
  }
  
-@@ -548,6 +599,7 @@ static int cyttsp5_hid_output_get_sysinfo(struct cyttsp5 *ts)
+@@ -548,6 +602,7 @@ static int cyttsp5_hid_output_get_sysinfo(struct cyttsp5 *ts)
  	cmd[3] = 0x0; /* Reserved */
  	cmd[4] = HID_OUTPUT_GET_SYSINFO;
  
@@ -236,7 +271,7 @@ index e878a02dc..c6b65f714 100644
  	rc = cyttsp5_write(ts, HID_OUTPUT_REG, cmd,
  			   HID_OUTPUT_GET_SYSINFO_SIZE);
  	if (rc) {
-@@ -569,6 +621,10 @@ static int cyttsp5_hid_output_get_sysinfo(struct cyttsp5 *ts)
+@@ -569,6 +624,10 @@ static int cyttsp5_hid_output_get_sysinfo(struct cyttsp5 *ts)
  		return rc;
  	}
  
@@ -247,7 +282,7 @@ index e878a02dc..c6b65f714 100644
  	return cyttsp5_get_sysinfo_regs(ts);
  }
  
-@@ -582,6 +638,7 @@ static int cyttsp5_power_control(struct cyttsp5 *ts, bool on)
+@@ -582,6 +641,7 @@ static int cyttsp5_power_control(struct cyttsp5 *ts, bool on)
  	SET_CMD_REPORT_ID(cmd[0], state);
  	SET_CMD_OPCODE(cmd[1], HID_CMD_SET_POWER);
  
@@ -255,7 +290,7 @@ index e878a02dc..c6b65f714 100644
  	rc = cyttsp5_write(ts, HID_COMMAND_REG, cmd, sizeof(cmd));
  	if (rc) {
  		dev_err(ts->dev, "Failed to write power command %d", rc);
-@@ -622,6 +679,7 @@ static int cyttsp5_hid_output_bl_launch_app(struct cyttsp5 *ts)
+@@ -622,6 +682,7 @@ static int cyttsp5_hid_output_bl_launch_app(struct cyttsp5 *ts)
  	put_unaligned_le16(crc, &cmd[8]);
  	cmd[10] = HID_OUTPUT_BL_EOP;
  
@@ -263,7 +298,7 @@ index e878a02dc..c6b65f714 100644
  	rc = cyttsp5_write(ts, HID_OUTPUT_REG, cmd,
  			   HID_OUTPUT_BL_LAUNCH_APP_SIZE);
  	if (rc) {
-@@ -652,6 +710,7 @@ static int cyttsp5_get_hid_descriptor(struct cyttsp5 *ts,
+@@ -652,6 +713,7 @@ static int cyttsp5_get_hid_descriptor(struct cyttsp5 *ts,
  	struct device *dev = ts->dev;
  	int rc;
  
@@ -271,7 +306,7 @@ index e878a02dc..c6b65f714 100644
  	rc = cyttsp5_write(ts, HID_DESC_REG, NULL, 0);
  	if (rc) {
  		dev_err(dev, "Failed to get HID descriptor, rc=%d\n", rc);
-@@ -733,21 +792,24 @@ static irqreturn_t cyttsp5_handle_irq(int irq, void *handle)
+@@ -733,21 +795,24 @@ static irqreturn_t cyttsp5_handle_irq(int irq, void *handle)
  	return IRQ_HANDLED;
  }
  
@@ -307,7 +342,7 @@ index e878a02dc..c6b65f714 100644
  }
  
  static int cyttsp5_fill_all_touch(struct cyttsp5 *ts)
-@@ -772,29 +834,45 @@ static int cyttsp5_fill_all_touch(struct cyttsp5 *ts)
+@@ -772,29 +837,45 @@ static int cyttsp5_fill_all_touch(struct cyttsp5 *ts)
  	return 0;
  }
  
@@ -366,7 +401,7 @@ index e878a02dc..c6b65f714 100644
  		return error;
  	}
  
-@@ -878,12 +956,12 @@ static int cyttsp5_probe(struct device *dev, struct regmap *regmap, int irq,
+@@ -878,12 +959,12 @@ static int cyttsp5_probe(struct device *dev, struct regmap *regmap, int irq,
  		return error;
  	}
  
@@ -382,7 +417,7 @@ index e878a02dc..c6b65f714 100644
  
  	error = devm_request_threaded_irq(dev, irq, NULL, cyttsp5_handle_irq,
  					  IRQF_ONESHOT, name, ts);
-@@ -892,7 +970,7 @@ static int cyttsp5_probe(struct device *dev, struct regmap *regmap, int irq,
+@@ -892,7 +973,7 @@ static int cyttsp5_probe(struct device *dev, struct regmap *regmap, int irq,
  		return error;
  	}
  
@@ -391,7 +426,16 @@ index e878a02dc..c6b65f714 100644
  	if (error) {
  		dev_err(ts->dev, "Fail initial startup r=%d\n", error);
  		return error;
-@@ -933,6 +1011,7 @@ static int cyttsp5_i2c_probe(struct i2c_client *client)
+@@ -904,8 +985,6 @@ static int cyttsp5_probe(struct device *dev, struct regmap *regmap, int irq,
+ 		return error;
+ 	}
+ 
+-	touchscreen_parse_properties(ts->input, true, &ts->prop);
+-
+ 	__set_bit(EV_KEY, ts->input->evbit);
+ 	for (i = 0; i < si->num_btns; i++)
+ 		__set_bit(si->key_code[i], ts->input->keybit);
+@@ -933,6 +1012,7 @@ static int cyttsp5_i2c_probe(struct i2c_client *client)
  
  static const struct of_device_id cyttsp5_of_match[] = {
  	{ .compatible = "cypress,tt21000", },

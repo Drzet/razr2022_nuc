@@ -43,7 +43,7 @@ int main(void)
 	else {
 		ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &ax); ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &ay);
 		printf("T RESULT: touch device, x 0..%d y 0..%d\n", ax.maximum, ay.maximum);
-		touch("0,100,200,1,0"); show(fd, "one finger down");
+		touch("0,688,94,1,0"); show(fd, "top left"); touch("0,80,97,2,0"); show(fd, "top right"); touch("0,66,532,2,0"); show(fd, "bottom right"); touch("0,728,555,2,0"); show(fd, "bottom left"); touch("0,100,200,2,0"); show(fd, "one finger");
 		touch("0,110,210,2,0 1,700,500,1,0"); show(fd, "second finger down");
 		touch("0,120,220,2,0 1,700,500,3,0"); show(fd, "second finger lifted");
 		touch("0,120,220,2,0 3,5,5,1,1"); show(fd, "hand near, not touching");

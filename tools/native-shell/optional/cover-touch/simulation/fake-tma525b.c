@@ -11,12 +11,14 @@
 #include <linux/irq_sim.h>
 #include <linux/irqdomain.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
 
 static int autostart = 1; module_param(autostart, int, 0444);	/* starts the application itself */
 static int legacy; module_param(legacy, int, 0444);		/* empty buffer 0x0002 */
 static int stale; module_param(stale, int, 0444);		/* a report waits before the driver comes */
+static int flip; module_param(flip, int, 0444);			/* touchscreen-inverted-y */
 static int quiet; module_param(quiet, int, 0444);		/* no reset report, application running */
 static int buttons; module_param(buttons, int, 0444);
 
@@ -111,6 +113,9 @@ static int set_touch(const char *v, const struct kernel_param *p)
 }
 module_param_call(touch, set_touch, NULL, NULL, 0200);
 
+static const struct property_entry props[] = { PROPERTY_ENTRY_BOOL("touchscreen-inverted-y"), { } };
+static const struct software_node node = { .properties = props };
+
 static int __init fake_init(void)
 {
 	struct irq_domain *d = irq_domain_create_sim(NULL, 1);
@@ -128,6 +133,8 @@ static int __init fake_init(void)
 		schedule_delayed_work(&start_work, msecs_to_jiffies(autostart > 1 ? autostart : 60));
 	i2c_add_adapter(&adap);
 	bi.irq = irq;
+	if (flip)
+		bi.swnode = &node;
 	client = i2c_new_client_device(&adap, &bi);
 	return PTR_ERR_OR_ZERO(client);
 }
