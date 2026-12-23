@@ -1,0 +1,521 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only thermal and clock report for the Oneli phone.
+
+  oneli-thermal               one report (takes 1 s, run as root for all fields)
+  oneli-thermal --json        the same as one JSON line
+  oneli-thermal --watch 5     one JSON line every 5 s until Ctrl-C (minimum 2)
+  oneli-thermal trace FILE    explain a saved kernel trace (docs/handoffs/oneli-thermal.md)
+
+Every value has a state: ok, missing, error, suspect, stale or placeholder. A
+value that cannot be read is never shown as zero. The program only opens files
+for reading. Reading a board sensor makes the kernel run one ADC conversion,
+reading the battery sends one request to the ADSP.
+"""
+import argparse, errno, json, os, re, sys, time
+from pathlib import Path
+
+# Mainline zone -> Motorola zone. Same TSENS block and channel in both trees:
+# sm8450.dtsi @6ae44419, cape-thermal.dtsi @90fa7be1.
+ZONES = {"aoss0": "aoss-0", "cpuss0": "cpuss-0", "cpuss1": "cpuss-1", "cpuss3": "cpuss-2", "cpuss4": "cpuss-3",
+         "cpu4-top": "cpu-1-0", "cpu4-bottom": "cpu-1-1", "cpu5-top": "cpu-1-2", "cpu5-bottom": "cpu-1-3",
+         "cpu6-top": "cpu-1-4", "cpu6-bottom": "cpu-1-5", "cpu7-top": "cpu-1-6", "cpu7-middle": "cpu-1-7",
+         "cpu7-bottom": "cpu-1-8", "gpu-top": "gpuss-0", "gpu-bottom": "gpuss-1", "aoss1": "aoss-1",
+         "cpu0": "cpu-0-0", "cpu1": "cpu-0-1", "cpu2": "cpu-0-2", "cpu3": "cpu-0-3", "cdsp0": "nspss-0",
+         "cdsp1": "nspss-1", "cdsp2": "nspss-2", "video": "video", "mem": "ddr", "modem0": "mdmss-0",
+         "modem1": "mdmss-1", "modem2": "mdmss-2", "modem3": "mdmss-3", "camera0": "camera-0", "camera1": "camera-1"}
+PMICS = ("pm8350", "pm8350b", "pm8350c", "pm8450", "pmr735a")
+BOARD = ("msm_therm", "schg_therm", "chg_therm", "wifi_therm", "quiet_therm", "cam_therm", "conn_therm", "xo_therm",
+         "pmk8350_die", "pm8350_die", "pm8350b_die")
+PLACEHOLDER = 37000   # qcom-spmi-temp-alarm.c DEFAULT_TEMP, no ADC and no alarm
+ADC_TIMEOUT_S = 0.008  # ADC7_CONV_TIMEOUT is 10 ms, 8 to 12 ms at HZ=250
+
+# Motorola's surface estimates, thermal-engine-oneli.conf, percent. The two PA
+# sensors belong to the modem firmware and do not exist in native Linux.
+PA = ("pa-therm0", "pa-therm1")
+ESTIMATES = {
+    "fuse": {"msm_therm": 19, "schg_therm": 24, "chg_therm": 18, "wifi_therm": 14, PA[0]: 13, PA[1]: 13},
+    "front_back": {"msm_therm": 10, "schg_therm": 30, "quiet_therm": 15, PA[0]: 20, PA[1]: 25}}
+OFFSET = {"msm_therm": -600}
+# SKIN1 to SKIN6: reported surface level and the board readings that go with it.
+SKIN = {"msm_therm": (47600, 49600, 52100, 54400, 56800, 58700),
+        "wifi_therm": (44000, 46100, 48400, 50700, 53000, 54700),
+        "quiet_therm": (42800, 45000, 47300, 49700, 52000, 54000)}
+SKIN_LEVEL = (40, 42, 44, 46, 48, 50)
+# Motorola's caps by "fuse": (from, back below, cap). None is "core off" there.
+CAPS = {"cpu0": ((42000, 40000, 1440000),),
+        "cpu4": ((40000, 39000, 1651200), (42000, 40000, 1440000), (45000, 43000, 1209600)),
+        "cpu7": ((40000, 39000, 1401600), (42000, 41000, 1286400), (45000, 42000, None)),
+        "gpu": ((41000, 40000, 580000000), (43000, 41000, 439000000), (44000, 42000, 364000000),
+                (46000, 44000, 324000000))}
+
+
+def rd(path):
+    fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+    try:
+        return os.read(fd, 65536).decode("ascii", "replace").strip()
+    finally:
+        os.close(fd)
+
+
+def why(e):
+    code = getattr(e, "errno", None)
+    return {errno.ENOENT: "not in this kernel", errno.EACCES: "needs root", errno.EPERM: "access refused",
+            errno.ENODATA: "no reading yet", errno.EAGAIN: "no reading now", errno.ETIMEDOUT: "no reply in time",
+            errno.EOPNOTSUPP: "not supported"}.get(code, os.strerror(code) if code else str(e))
+
+
+def val(path):
+    """(integer, None) or (None, reason)."""
+    try:
+        text = rd(path)
+        return int(text), None
+    except ValueError:
+        return None, "not a number: %r" % text[:20]
+    except OSError as e:
+        return None, why(e)
+
+
+def entry(v, reason=None, state="ok", **extra):
+    if v is None:
+        state = "missing" if reason == "not in this kernel" else "error"
+    return dict({"value": v, "state": state}, **({"note": reason} if reason else {}), **extra)
+
+
+# ---- temperatures ----------------------------------------------------------
+def zones(root):
+    found, crit = {}, {}
+    for d in sorted((root / "sys/class/thermal").glob("thermal_zone*")):
+        try:
+            kind = rd(d / "type").removesuffix("-thermal")
+        except OSError:
+            continue
+        v, reason = val(d / "temp")
+        e = entry(v, reason)
+        try:
+            if rd(d / "mode") == "disabled":
+                e.update(state="stale", note="zone is disabled")
+        except OSError:
+            pass
+        if kind in PMICS and v == PLACEHOLDER:
+            e.update(state="placeholder", note="alarm only, no sensor: means below 95 C")
+        elif kind in PMICS and v is not None:
+            e["note"] = "alarm step, not a measurement"
+        elif v is not None and not -40000 <= v <= 150000:
+            e.update(state="suspect", note="outside the sensor range")
+        for t in d.glob("trip_point_*_type"):
+            try:
+                if rd(t) == "critical":
+                    c = int(rd(str(t)[:-4] + "temp"))
+                    crit[kind] = min(c, crit.get(kind, c))
+            except (OSError, ValueError):
+                pass
+        if kind in crit:
+            e["critical"] = crit[kind]
+        found[kind] = e
+    soc = {k: found.pop(k, entry(None, "not in this kernel")) for k in ZONES}
+    pmic = {k: found.pop(k, entry(None, "not in this kernel")) for k in PMICS}
+    return soc, pmic, {k: v for k, v in found.items() if not k.startswith(("qcom-battmgr", "ath11k"))}
+
+
+def board_read(path, clock=time.monotonic):
+    """Unpatched kernels return the previous conversion when one times out."""
+    for _ in range(2):
+        t = clock()
+        v, reason = val(path)
+        took = clock() - t
+        if took < ADC_TIMEOUT_S or v is None:
+            break
+    if v is None:
+        return entry(v, reason)
+    if took >= ADC_TIMEOUT_S:
+        return entry(v, "conversion took %d ms, may be the previous result" % (took * 1000), "suspect")
+    if v <= -30000 or v >= 120000:
+        return entry(v, "looks like an open or shorted sensor", "suspect")
+    return entry(v)
+
+
+def board(root, clock=time.monotonic):
+    paths = {}
+    for p in (root / "sys/bus/iio/devices").glob("iio:device*/in_temp_*_input"):
+        paths[p.name[8:-6]] = p
+    out = {k: board_read(paths[k], clock) if k in paths else entry(None, "not in this kernel") for k in BOARD}
+    if out["conn_therm"]["state"] != "missing":
+        out["conn_therm"].setdefault("note", "sensor not confirmed on this board")
+    return out
+
+
+def good(b, k):
+    return b[k]["value"] if k in b and b[k]["state"] == "ok" else None
+
+
+def surface(b):
+    """Motorola's weighted sums. Missing modem sensors make two bounds."""
+    out = {}
+    for name, weights in ESTIMATES.items():
+        t = {k: good(b, k) for k in weights if k not in PA}
+        if None in t.values():
+            out[name] = entry(None, "needs " + ", ".join(k for k, v in t.items() if v is None))
+            out[name]["state"] = "missing"
+            continue
+        have = sum(weights[k] * (v + OFFSET.get(k, 0)) for k, v in t.items())
+        w, pa = sum(weights[k] for k in t), sum(weights[k] for k in PA)
+        out[name] = entry(round(have / w), "estimate without the two modem sensors", low=round(have / w),
+                          high=round((have + pa * max(t.values())) / (w + pa)))
+        out[name]["value"] = max(out[name]["low"], out[name]["high"])
+    levels = {k: sum(good(b, k) >= x for x in steps) for k, steps in SKIN.items() if good(b, k) is not None}
+    if levels:
+        n = max(levels.values())
+        out["skin_level"] = entry(SKIN_LEVEL[n - 1] * 1000 if n else 0,
+                                  "Motorola's warning level from %s, 0 means below 40 C" % ", ".join(sorted(levels)))
+    else:
+        out["skin_level"] = dict(entry(None, "needs a board sensor"), state="missing")
+    return out
+
+
+# ---- clocks ----------------------------------------------------------------
+def irqs(root):
+    out = {}
+    try:
+        text = rd_all(root / "proc/interrupts")
+    except OSError:
+        return out
+    for line in text.splitlines():
+        m = re.search(r"^\s*\d+:((?:\s+\d+)+)\s.*\bdcvsh-irq-(\d+)$", line)
+        if m:
+            out[int(m[2])] = sum(map(int, m[1].split()))
+    return out
+
+
+def rd_all(path):
+    with open(path, "rb") as f:
+        return f.read().decode("utf-8", "replace")
+
+
+def hw_clock(p, governor):
+    """EPSS domain clock. Only under schedutil: elsewhere the kernel may re-apply
+    the policy when it sees a difference (cpufreq_verify_current_freq)."""
+    if governor != "schedutil":
+        return None, "only read with the schedutil governor"
+    return val(p / "cpuinfo_cur_freq")
+
+
+def cpus(root, burst=20, pause=0.01):
+    out = {}
+    for p in sorted((root / "sys/devices/system/cpu/cpufreq").glob("policy*")):
+        cpu = int(p.name[6:])
+        try:
+            governor = rd(p / "scaling_governor")
+        except OSError as e:
+            governor = why(e)
+        row = {"governor": governor}
+        for k, f in (("max", "cpuinfo_max_freq"), ("cap", "scaling_max_freq"), ("requested", "scaling_cur_freq")):
+            row[k] = entry(*val(p / f))
+        v, reason = val(p / "cpuinfo_avg_freq")
+        row["measured"] = entry(v, "idle" if reason == "no reading now" else reason)
+        if row["measured"].get("note") == "idle":
+            row["measured"]["state"] = "idle"
+        v, reason = hw_clock(p, governor)
+        row["hardware"] = entry(v, reason)
+        low = seen = 0
+        for _ in range(burst if v is not None else 0):
+            a, hw, b = val(p / "scaling_cur_freq")[0], hw_clock(p, governor)[0], val(p / "scaling_cur_freq")[0]
+            if a and hw and a == b:  # the request was stable around the hardware read
+                seen += 1
+                low += hw < a * 0.97
+            time.sleep(pause)
+        row["below_request"] = {"samples": seen, "below": low}
+        out["cpu%d" % cpu] = row
+    return out
+
+
+def gpu_clients(root):
+    """Busy time and clock cycles per GPU client. Together they give the real clock."""
+    out = {}
+    for pid in filter(str.isdigit, os.listdir(root / "proc")):
+        base = root / "proc" / pid
+        try:
+            fds = [f for f in os.listdir(base / "fd") if os.readlink(base / "fd" / f).startswith("/dev/dri/")]
+        except OSError:
+            continue
+        for f in fds:
+            try:
+                info = dict(l.split(":", 1) for l in rd(base / "fdinfo" / f).splitlines() if ":" in l)
+                if info.get("drm-driver", "").strip() == "msm":
+                    out[int(info["drm-client-id"])] = (int(info["drm-engine-gpu"].split()[0]),
+                                                       int(info["drm-cycles-gpu"]))
+            except (OSError, KeyError, ValueError):
+                continue
+    return out
+
+
+def gpu(root, before, after, seconds):
+    d = next((x for x in (root / "sys/class/devfreq").glob("*") if x.name.endswith(".gpu")), None)
+    if not d:
+        return {"error": "no GPU clock control in this kernel"}
+    out = {k: entry(*val(d / f)) for k, f in (("requested", "cur_freq"), ("cap", "max_freq"), ("floor", "min_freq"))}
+    pairs = [(after[c][0] - before[c][0], after[c][1] - before[c][1]) for c in after if c in before]
+    ns = sum(n for n, c in pairs if n > 0 and c >= 0)
+    cycles = sum(c for n, c in pairs if n > 0 and c >= 0)
+    if not after:
+        out["measured"] = entry(None, "no visible GPU client, needs root")
+    elif ns < 1000000:
+        out["measured"] = dict(entry(None, "idle"), state="idle")
+    else:
+        out["measured"] = entry(round(cycles * 1e9 / ns), "average while busy")
+        out["busy_percent"] = round(ns / seconds / 1e7, 1)
+    return out
+
+
+def cooling(root):
+    out = {}
+    for d in (root / "sys/class/thermal").glob("cooling_device*"):
+        cur, _ = val(d / "cur_state")
+        top, _ = val(d / "max_state")
+        try:
+            name = rd(d / "type")
+        except OSError:
+            continue
+        if cur:
+            out[name] = "%s of %s" % (cur, top)
+    return out
+
+
+def battery(root):
+    v, reason = val(root / "sys/class/power_supply/qcom-battmgr-bat/temp")
+    if v is not None and v > 0x7fffffff // 10:  # unsigned division in qcom_battmgr below 0 C
+        v = round((v * 10 - 2 ** 32) / 10)
+    e = entry(None if v is None else v * 100, reason)
+    if v is not None:
+        e["note"] = "main pack only, see oneli-packs for the flip pack"
+        if not -300 <= v <= 1000:
+            e["state"] = "suspect"
+    return e
+
+
+# ---- report ----------------------------------------------------------------
+class Monitor:
+    BATTERY_EVERY, FROZEN_S, MOVED = 10, 120, 3000
+
+    def __init__(self, root=Path("/"), clock=time.monotonic, sleep=time.sleep):
+        self.root, self.clock, self.sleep = root, clock, sleep
+        self.batt, self.batt_at, self.seen = None, None, {}
+        self.mark()
+
+    def mark(self):
+        self.t0, self.irq0, self.gpu0 = self.clock(), irqs(self.root), gpu_clients(self.root)
+
+    def frozen(self, groups, hottest):
+        now = self.clock()
+        for group in groups:
+            for k, e in group.items():
+                if e["state"] != "ok":
+                    self.seen.pop(k, None)
+                    continue
+                last = self.seen.get(k)
+                if not last or last[0] != e["value"]:
+                    self.seen[k] = [e["value"], now, hottest, hottest]
+                    continue
+                last[2], last[3] = min(last[2], hottest), max(last[3], hottest)
+                if now - last[1] >= self.FROZEN_S and last[3] - last[2] >= self.MOVED:
+                    e.update(state="stale", note="unchanged for %d s while the chip temperature moved" % (now - last[1]))
+
+    def report(self):
+        root = self.root
+        soc, pmic, other = zones(root)
+        b = board(root)
+        ok = {k: e["value"] for k, e in soc.items() if e["state"] == "ok"}
+        if ok:
+            self.frozen((soc, b), max(ok.values()))
+            ok = {k: e["value"] for k, e in soc.items() if e["state"] == "ok"}
+        if self.batt_at is None or self.clock() - self.batt_at >= self.BATTERY_EVERY:
+            self.batt, self.batt_at = battery(root), self.clock()
+        cpu, irq1, gpu1, t1 = cpus(root), irqs(root), gpu_clients(root), self.clock()
+        span = max(t1 - self.t0, 0.001)
+        for name, row in cpu.items():
+            n = int(name[3:])
+            row["throttle_events"] = {"total": irq1.get(n), "new": irq1[n] - self.irq0.get(n, 0) if n in irq1 else None}
+        r = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "kernel": os.uname().release, "interval_s": round(span, 2),
+             "soc": soc, "pmic": pmic, "board": b, "surface": surface(b),
+             "battery": dict(self.batt, age_s=round(self.clock() - self.batt_at)),
+             "cpu": cpu, "gpu": gpu(root, self.gpu0, gpu1, span), "cooling_active": cooling(root)}
+        if other:
+            r["other_zones"] = other
+        r["hottest"] = max(ok, key=ok.get) if ok else None
+        margins = [(e["critical"] - e["value"], k) for k, e in soc.items() if e["state"] == "ok" and "critical" in e]
+        r["shutdown_margin"] = min(margins)[0] if margins else None
+        r["warnings"] = warnings(r)
+        self.t0, self.irq0, self.gpu0 = t1, irq1, gpu1
+        return r
+
+
+def warnings(r):
+    w = []
+    lost = [k for k, e in r["soc"].items() if e["state"] != "ok"]
+    if lost:
+        w.append("%d of %d chip sensors have no valid value: %s." % (len(lost), len(ZONES), ", ".join(lost)))
+    if r["shutdown_margin"] is not None and r["shutdown_margin"] < 10000:
+        w.append("The chip is within 10 C of the forced shutdown.")
+    if r["surface"]["fuse"]["state"] == "missing":
+        w.append("No surface estimate. The chip limits say nothing about how hot the case or a battery gets.")
+    elif r["surface"]["fuse"]["value"] >= 45000:
+        w.append("The surface estimate is above 45 C. Stop the load.")
+    if any(e["state"] in ("suspect", "stale") for e in r["board"].values()):
+        w.append("Some board sensors are suspect or stale. Do not rely on the surface estimate.")
+    if r["battery"]["state"] != "ok":
+        w.append("No main battery temperature.")
+    elif r["battery"]["value"] >= 45000:
+        w.append("The main battery is at 45 C or more. Stop the load.")
+    for name, row in r["cpu"].items():
+        if row["below_request"]["below"]:
+            w.append("%s ran below the requested clock in %d of %d samples." %
+                     (name, row["below_request"]["below"], row["below_request"]["samples"]))
+        cap, top = row["cap"]["value"], row["max"]["value"]
+        if cap and top and cap < top:
+            w.append("%s has a software cap of %d MHz." % (name, cap // 1000))
+    return w
+
+
+def show(e, scale=1000, unit="C"):
+    if e["state"] == "idle":
+        return "idle"
+    s = "--" if e["value"] is None else "%.1f %s" % (e["value"] / scale, unit) if unit == "C" else \
+        "%d %s" % (e["value"] / scale, unit)
+    tail = [] if e["state"] == "ok" else [e["state"]]
+    if e.get("note"):
+        tail.append(e["note"])
+    return s + ("  (" + ", ".join(tail) + ")" if tail else "")
+
+
+def text(r):
+    L = ["Oneli thermal report, %s, kernel %s" % (r["time"], r["kernel"]), "", "CHIP"]
+    group = lambda *p: [e["value"] for k, e in r["soc"].items() if e["state"] == "ok" and k.startswith(p)]
+    for title, p in (("CPU 0-3", ("cpu0", "cpu1", "cpu2", "cpu3")), ("CPU 4-6", ("cpu4", "cpu5", "cpu6")),
+                     ("CPU 7", ("cpu7",)), ("GPU", ("gpu",)), ("Memory", ("mem",)), ("Video", ("video",))):
+        g = group(*p)
+        L.append("  %-14s %s" % (title, "%.1f C highest" % (max(g) / 1000) if g else "--"))
+    if r["hottest"]:
+        L.append("  %-14s %s, %.1f C below shutdown" % ("Hottest", r["hottest"], (r["shutdown_margin"] or 0) / 1000)
+                 if r["shutdown_margin"] is not None else "  %-14s %s" % ("Hottest", r["hottest"]))
+    L += ["", "BOARD SENSORS"] + ["  %-14s %s" % (k, show(e)) for k, e in r["board"].items()]
+    L += ["", "SURFACE ESTIMATE  [Motorola's formula, not a measurement]"]
+    for k, e in r["surface"].items():
+        L.append("  %-14s %s" % (k, show(e)))
+    L += ["", "BATTERY"] + ["  %-14s %s, read %d s ago" % ("main", show(r["battery"]), r["battery"]["age_s"])]
+    L += ["", "POWER CHIPS"] + ["  %-14s %s" % (k, show(e)) for k, e in r["pmic"].items()]
+    L += ["", "CPU CLOCKS"]
+    for name, c in r["cpu"].items():
+        L.append("  %-5s requested %s | hardware %s | measured %s | cap %s | throttle events %s (+%s)" % (
+            name, *(show(c[k], 1000, "MHz") for k in ("requested", "hardware", "measured", "cap")),
+            c["throttle_events"]["total"], c["throttle_events"]["new"]))
+    g = r["gpu"]
+    L += ["", "GPU CLOCK", "  " + g["error"] if "error" in g else "  requested %s | measured %s | cap %s | busy %s%%" % (
+        *(show(g[k], 1000000, "MHz") for k in ("requested", "measured", "cap")), g.get("busy_percent", 0))]
+    L += ["", "ACTIVE COOLING"] + (["  %s: step %s" % x for x in r["cooling_active"].items()] or ["  none"])
+    L += ["", "WARNINGS"] + (["  ! " + x for x in r["warnings"]] or ["  none"])
+    return "\n".join(L)
+
+
+# ---- trace -----------------------------------------------------------------
+TOPOLOGY = {0: 0, 1: 0, 2: 0, 3: 0, 4: 4, 5: 4, 6: 4, 7: 7}
+
+
+def trace(lines, cpu_max, capacity):
+    """Time below request per cluster, from cpu_frequency and hw_pressure_update.
+
+    hw_pressure is the capacity lost under the hardware limit:
+        limit = max clock * (1 - pressure / capacity)
+    The driver stops updating it once the limit reaches the request, so a value
+    left behind is not throttling. Only a limit below the request counts.
+    """
+    st = {c: {"req": None, "limit": None, "t": None, "seen": 0.0, "below": 0.0, "lost": 0.0, "min_limit": None,
+              "updates": 0} for c in cpu_max}
+    temps, first, last = {}, None, None
+    num = lambda s, k: int(re.search(r"\b%s=(-?\d+)" % k, s)[1])
+
+    def advance(s, now):
+        if s["t"] is not None and s["req"] and s["limit"]:
+            dt = now - s["t"]
+            s["seen"] += dt
+            if s["limit"] < s["req"] * 0.97:
+                s["below"] += dt
+                s["lost"] += dt * (1 - s["limit"] / s["req"])
+                s["min_limit"] = min(s["limit"], s["min_limit"] or s["limit"])
+        s["t"] = now
+
+    for line in lines:
+        m = re.search(r"\s(\d+\.\d+): (\w+): (.*)", line)
+        if not m:
+            continue
+        now, name, args = float(m[1]), m[2], m[3]
+        if name == "cpu_frequency":
+            c = TOPOLOGY.get(num(args, "cpu_id"))
+        elif name == "hw_pressure_update":
+            c = TOPOLOGY.get(num(args, "cpu"))
+        elif name == "thermal_temperature":
+            z = re.search(r"thermal_zone=(\S+)", args)[1]
+            temps[z] = max(num(args, "temp"), temps.get(z, -273000))
+            c = None
+        else:
+            continue
+        first, last = first if first is not None else now, now
+        if c not in st:
+            continue
+        s = st[c]
+        advance(s, now)
+        if name == "cpu_frequency":
+            s["req"] = num(args, "state")
+            s["limit"] = s["limit"] or cpu_max[c]
+        else:
+            s["updates"] += 1
+            s["limit"] = round(cpu_max[c] * (1 - num(args, "hw_pressure") / capacity[c]))
+    for s in st.values():
+        if last is not None:
+            advance(s, last)
+    return {"seconds": round((last or 0) - (first or 0), 3), "peak_temp": temps, "cpu": {
+        "cpu%d" % c: {"seen_s": round(s["seen"], 3), "below_request_s": round(s["below"], 3),
+                      "below_percent": round(100 * s["below"] / s["seen"], 1) if s["seen"] else None,
+                      "clock_lost_percent": round(100 * s["lost"] / s["seen"], 1) if s["seen"] else None,
+                      "lowest_limit_khz": s["min_limit"], "limit_updates": s["updates"]} for c, s in st.items()}}
+
+
+def trace_cmd(a):
+    top, cap = {}, {}
+    for c in (0, 4, 7):
+        for d, f, given in ((top, "cpufreq/cpuinfo_max_freq", a.max_khz), (cap, "cpu_capacity", a.capacity)):
+            d[c] = given[(0, 4, 7).index(c)] if given else val(a.root / ("sys/devices/system/cpu/cpu%d" % c) / f)[0]
+            if not d[c]:
+                sys.exit("cannot read %s for cpu%d, give --max-khz and --capacity (three numbers: cpu0 cpu4 cpu7)" % (f, c))
+    with open(a.file, encoding="utf-8", errors="replace") as f:
+        print(json.dumps(trace(f, top, cap), indent=1))
+
+
+def cli():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--watch", type=float, metavar="SECONDS")
+    ap.add_argument("--root", type=Path, default=Path("/"), help=argparse.SUPPRESS)
+    sub = ap.add_subparsers(dest="cmd")
+    t = sub.add_parser("trace", help="explain a saved kernel trace")
+    t.add_argument("file")
+    t.add_argument("--max-khz", type=int, nargs=3)
+    t.add_argument("--capacity", type=int, nargs=3)
+    a = ap.parse_args()
+    if a.cmd:
+        return trace_cmd(a)
+    if a.watch is not None and a.watch < 2:
+        ap.error("--watch needs at least 2 seconds")
+    m = Monitor(a.root)
+    try:
+        while True:
+            time.sleep(a.watch or 1)
+            r = m.report()
+            print(json.dumps(r) if a.json or a.watch else text(r), flush=True)
+            if not a.watch:
+                return
+    except (KeyboardInterrupt, BrokenPipeError):
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    cli()
