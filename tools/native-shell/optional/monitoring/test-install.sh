@@ -25,7 +25,7 @@ X=/tmp/reh; echo "fastboot $*" >> $X/fb.log
 case "$1" in devices) echo "X fastboot";; boot) [ -e $X/bootfail ] && exit 1; echo 7.3.0-rc6-dpdiag-iris3-cover1-g6ae444199945-dirty > $X/rel;;
 flash) cp "$3" $X/boot_a; case "$3" in *2ccb*) echo 7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty;; *) echo 7.3.0-rc6-dpdiag-iris3-cover1-g6ae444199945-dirty;; esac > $X/flashedrel;; reboot) cp $X/flashedrel $X/rel;; esac
 S
-printf '#!/bin/bash\n[ "$1" = -n ] && shift; case "$1" in ip) exit 0;; esac; exec "$@"\n' > $X/bin/sudo; printf '#!/bin/bash\ntrue\n' > $X/bin/sleep; chmod +x $X/bin/*
+printf '#!/bin/bash\n[ "$1" = -n ] && shift; case "$1" in ip|nmcli) exit 0;; esac; exec "$@"\n' > $X/bin/sudo; printf '#!/bin/bash\ntrue\n' > $X/bin/sleep; chmod +x $X/bin/*
 I="env HOME=$X/home PATH=$X/bin:$PATH bash $X/tree/tools/native-shell/optional/monitoring/install-monitoring"
 echo "##### keep before trial"; $I --keep; echo "rc=$?"
 echo "##### trial"; $I; echo "rc=$?"; cmp $X/boot_a $B/oneli-shell-2ccb7fe8.img && echo "boot_a still iris2"
