@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Docked phone, desktop user: 1080p60 stream qualification against a real host.
+H.264 and HEVC, each decoded by the chip over V4L2 (packaged Moonlight), by the
+chip through VA-API (own build) and by the CPU. Moonlight's own statistics,
+30 s per run, same bit rate; counts graphics faults meanwhile.
+Usage: qualify-stream PIN ADDRESS [APP]     APP as Sunshine lists it, default Desktop
+The host must show something that moves at 60 FPS the whole time."""
+import json, os, pathlib, re, subprocess, sys, time
+if len(sys.argv) < 3: sys.exit(__doc__)
+pin, host = sys.argv[1:3]; app = sys.argv[3] if len(sys.argv) > 3 else "Desktop"
+SECS = int(os.environ.get("SECS", "30")); H = pathlib.Path.home()
+if not os.environ.get("WAYLAND_DISPLAY") and not os.environ.get("ALLOW_X"): sys.exit("STOP: run this in a terminal on the phone's desktop")
+sh = lambda *c, t=30: subprocess.run(c, capture_output=True, text=True, errors="replace", timeout=t)
+pk = os.environ.get("PACKAGED") or next((l for l in sh("dpkg", "-L", "moonlight-qt").stdout.splitlines() if re.match(r"/usr/bin/moonlight", l)), "")
+va = os.environ.get("MOONLIGHT") or str(H / "moonlight-va/build/app/moonlight")
+for p in (pk, va):
+    if not p or not os.path.exists(p): sys.exit(f"STOP: Moonlight is missing: {p or 'package'}")
+if subprocess.run(["sudo", "-v"]).returncode: sys.exit("STOP: the kernel log needs your password")
+klog = lambda *a: sh("sudo", "journalctl", "-k", "-b", "-o", "cat", "--no-pager", *a).stdout
+cur = re.search(r"-- cursor: (.+)", klog("-n", "1", "--show-cursor")); cur = cur[1].strip() if cur else sys.exit("STOP: could not mark the kernel log")
+mark = f"oneli-qualify-{os.getpid()}"; subprocess.run(["sudo", "tee", "/dev/kmsg"], input=mark + "\n", text=True, stdout=subprocess.DEVNULL)
+def apps():
+    try: return sh("timeout", "-k", "3", "15", va, "list", host).stdout.splitlines()
+    except subprocess.TimeoutExpired: return []
+if app not in apps():
+    print(f"pairing: enter PIN {pin} on the host now (Sunshine web page, PIN tab). Waiting up to 90 s", flush=True)
+    subprocess.run(["timeout", "-k", "3", "90", va, "pair", host, "--pin", pin], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    a = apps()
+    if app not in a: sys.exit(f"STOP: not paired, or no app called {app}. The host lists: {', '.join(a) or 'nothing'}")
+irq = lambda: sum(int(x) for l in open("/proc/interrupts") if "iris" in l for x in l.split()[1:9] if x.isdigit())
+def cpu(): v = open("/proc/stat").readline().split(); return sum(map(int, v[1:4] + v[6:9])) / os.sysconf("SC_CLK_TCK")
+def temp():
+    for p in pathlib.Path("/sys/class/power_supply").glob("*/temp"):
+        try:
+            if (p.parent / "type").read_text().strip() == "Battery": return int(p.read_text()) / 10
+        except (OSError, ValueError): pass
+F = {"arrived": r"Incoming frame rate from network: ([\d.]+)", "shown": r"Rendering frame rate: ([\d.]+)", "lost %": r"dropped by your network connection: ([\d.]+)", "late %": r"network jitter: ([\d.]+)",
+     "host ms": r"Host processing latency min/max/average: [\d.]+/[\d.]+/([\d.]+)", "net ms": r"Average network latency: (\d+)", "decode ms": r"Average decoding time: ([\d.]+)", "queue ms": r"Average frame queue delay: ([\d.]+)", "draw ms": r"Average rendering time[^:]*: ([\d.]+)"}
+out = H / "video-test" / time.strftime("qualify-%H%M%S"); out.mkdir(parents=True); rows = []
+for codec in ("H.264", "HEVC"):
+    for route, exe, dec in (("chip V4L2", pk, "hardware"), ("chip VA-API", va, "hardware"), ("CPU", va, "software")):
+        t = temp()
+        if t is not None and t >= 40: sys.exit(f"STOP: battery at {t} C, let it cool. Results so far: {out}")
+        log = out / f"{codec}-{route}.log".replace(" ", "-"); a, c = irq(), cpu(); print(f"{codec}, {route}, {SECS} s", flush=True)
+        with log.open("wb") as f:
+            # One interrupt only: a second one makes Moonlight drop its statistics.
+            subprocess.run(["timeout", "--foreground", "-s", "INT", "-k", "8", str(SECS + 4), exe, "stream", host, app, "--1080", "--fps", "60", "--bitrate", "20000", "--video-codec", codec, "--video-decoder", dec,
+                            "--display-mode", "fullscreen", "--no-vsync", "--quit-after"], stdout=f, stderr=subprocess.STDOUT)
+        x = log.read_text(errors="replace"); s = x.split("Global video stats")[-1] if "Global video stats" in x else ""
+        r = {"codec": codec, "route": route, **{k: float(m[1]) if (m := re.search(e, s)) else None for k, e in F.items()}, "chip signals": irq() - a, "CPU s": round(cpu() - c, 1), "battery C": temp()}
+        # Moonlight falls back to H.264 without asking when the host lacks HEVC.
+        fmt = re.search(r"Video stream is \d+x\d+x\d+ \(format 0x([0-9a-f]+)\)", x)
+        r["used"] = "none" if not fmt else "H.264" if int(fmt[1], 16) & 0xff else "HEVC" if int(fmt[1], 16) & 0xf00 else "other"
+        r["ok"] = r["used"] == codec and bool(s) and (r["shown"] or 0) >= 0.97 * (r["arrived"] or 1e9) and (route == "CPU") == (r["chip signals"] < 100); rows.append(r); time.sleep(3)
+(out / "results.json").write_text(json.dumps(rows, indent=1))
+codec_of = lambda r: r["codec"]
+cols = ["arrived", "shown", "lost %", "late %", "host ms", "net ms", "decode ms", "queue ms", "draw ms", "CPU s"]
+print("\n" + f"{'':19}" + "".join(f"{c:>10}" for c in cols))
+for r in rows: print(f"{r['codec'] + ', ' + r['route']:19}" + "".join(f"{'-' if r[c] is None else format(r[c], 'g'):>10}" for c in cols) + ("" if r["ok"] else "  CHECK" + (f", stream was {r['used']}" if r["used"] != codec_of(r) else "")))
+print("delay on the phone (decode + queue + draw), ms: " + ", ".join(f"{r['codec']} {r['route']} {r['decode ms'] + r['queue ms'] + r['draw ms']:.1f}" for r in rows if None not in (r["decode ms"], r["queue ms"], r["draw ms"])))
+k = klog("--after-cursor", cur); bad = [l for l in k.splitlines() if re.search(r"gpu fault|__arm_lpae_unmap|GMU.*timeout|Timeout waiting for GMU|hangcheck", l, re.I)]
+print("graphics faults:", len(bad), "| kernel log reader", "works" if mark in k else "FAILED")
+sixty = all((r["arrived"] or 0) >= 58 for r in rows)
+print("RESULT:", "PASS at 60 FPS" if all(r["ok"] for r in rows) and sixty and not bad and mark in k else "CHECK" + ("" if sixty else ", the host did not deliver 60 FPS in every run"), "|", out)

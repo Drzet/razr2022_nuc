@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Compare the kernel settings embedded in two boot images (CONFIG_IKCONFIG).
+
+  compare-config OLD.img NEW.img [CONFIG_X=old:new ...]
+
+Lists every difference. With expected changes given, stops unless the
+differences are exactly those. "n" stands for "not set". Example, the build
+accepted on 22 December 2026:
+
+  compare-config oneli-shell-afd7e99b.img oneli-shell-2ccb7fe8.img \\
+    CONFIG_DMABUF_DEBUG=y:n 'CONFIG_LOCALVERSION="-dpdiag-iris1":"-dpdiag-iris2"'
+"""
+import re
+import sys
+import zlib
+
+
+def settings(path):
+    data = open(path, "rb").read()
+    start = data.find(b"IKCFG_ST")
+    if start < 0:
+        raise SystemExit(f"STOP: no settings inside {path}")
+    text = zlib.decompressobj(31).decompress(data[start + 8:]).decode()
+    return dict(re.findall(r"^(CONFIG_\w+)=(.*)$", text, re.M))
+
+
+def main(argv):
+    if len(argv) < 3:
+        raise SystemExit(__doc__)
+    old, new = settings(argv[1]), settings(argv[2])
+    diff = {k: (old.get(k, "n"), new.get(k, "n"))
+            for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
+    for key, (a, b) in sorted(diff.items()):
+        print(f"  {key}: {a} -> {b}")
+    if len(argv) == 3:
+        print(f"{len(diff)} difference(s), {len(new)} options")
+        return
+    want = {}
+    for item in argv[3:]:
+        key, change = item.split("=", 1)
+        want[key] = tuple(change.split(":", 1))
+    if diff != want:
+        raise SystemExit("STOP: the differences are not the expected ones")
+    print(f"PASS: only the {len(want)} expected change(s), {len(new)} options")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

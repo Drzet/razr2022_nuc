@@ -1,13 +1,24 @@
-# Subsequent Moonlight comparison (pending owner stream)
+# Moonlight
 
-Only after direct/VA-API and browser qualification. Use the already paired owner
-host, same network, same monitor mode, H.264 SDR 1920x1080 60 FPS, identical
-bitrate and host scene for both runs. Do not create a new pair or change the
-host. In Moonlight's settings compare automatic/forced hardware with explicitly
-forced software decoding. Enable the client statistics overlay and retain its
-decoder identification, incoming/rendered FPS, network dropped frames,
-decode latency, render latency and network latency for each mode. One short
-sample per mode; stop if battery temperature rises. Do not infer latency from
-FFmpeg throughput. The actual Moonlight build, available decode backend, stream
-host, network and overlay evidence are external prerequisites. A VA-API driver
-advertising H.264 does not establish Moonlight's backend selection.
+Qualified on the handset for H.264 pictures, not for 60 FPS or delay: the test host delivered 25 to 36 FPS. [Results](../../docs/handoffs/oneli-iris.md).
+
+| Build | Route to the chip | Needs |
+|---|---|---|
+| packaged moonlight-qt 6.2.0-1 | V4L2, `h264_v4l2m2m` / `hevc_v4l2m2m` | kernel with `DMABUF_DEBUG` off |
+| `moonlight-build`, same version with VA-API, in `~/moonlight-va` | VA-API package, `V4L2VA_*` options work | package oneli6 |
+
+## Prepared: 1080p60 and delay with Lynx
+
+On the docked phone, in a desktop terminal, with Sunshine running on the host:
+
+    tools/oneli-video/qualify-stream PIN ADDRESS [APP]
+
+H.264 and HEVC, each on the chip over V4L2, on the chip over VA-API and on the CPU, 30 s per run at the same bit rate. It reports arrival, loss, host, network, decode, queue and draw times and counts graphics faults. It checks that the stream really used the requested codec. It measures delay inside the phone and Moonlight's network figure, not key press to picture.
+
+## Other tools
+
+- `stream-host`: Sunshine on a stand-in PC with software encoding. `stream-host stop` removes its firewall rule.
+- `cable-link`: direct network cable between that PC and the dock.
+- `moonlight-stream`: one short run, chip against CPU. `stream-verify` compares every decoded picture with software when `V4L2VA_DUMP` was set. `stream-dissect` finds which header change makes a failing stream decode.
+
+Recorded streams show whatever was on the host's screen. Keep them out of Git.
