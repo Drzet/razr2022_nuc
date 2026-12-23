@@ -20,7 +20,7 @@
 
 **Failed status read.** Motorola's data marks reads right after power-on as unsupported. The driver now reads the status only in test images.
 
-**Slanted monitor.** Not a buffer pitch fault in the test: that would shift each line by 10 pixels, the photo shows about 1. Candidate in the kernel: `drm_mode_to_intf_timing_params()` halves each part of the line separately and drops odd halves. For the standard 1366x768 timing it sends 1790 of 1792 pixels per line; 1920x1080 and 2560x1440 lose nothing. The monitor's real timing was not recorded, so this is [INFERRED]. **Owner: the same on oneli with all kernels so far, fine at 1280 and on cat5.** So it is independent of the cover. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
+**Slanted monitor.** Older, separate fault: the same with all kernels so far. 1360x768 is straight. Continued on branch `claude/dp-1366`, `docs/notes/dp-1366x768-2026-12-23.md`.
 
 ## Why the cover screen
 
@@ -83,6 +83,22 @@ sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; cd ~/one
 **F. Go back.** Hold the power button until the phone switches off, then start it normally.
 
 **Stop without a second try** if there is no picture and D gives no answer.
+
+## Second run: what limits the speed
+
+Built on cat5, not on hosted runners (owner's decision, 23 December). The first build copies the existing build folder and compiles only what changed.
+
+```
+cd ~/oneli/razr2022_nuc && git fetch -q origin && { [ -d ~/oneli/cover-src ] || git worktree add -q --detach ~/oneli/cover-src origin/claude/cover-display; } && git -C ~/oneli/cover-src checkout -q --detach origin/claude/cover-display && sudo -v && time ~/oneli/cover-src/tools/native-shell/optional/cover-display/ramboot/build-ramboot ~/oneli/cover-build
+```
+
+Start as in B, with:
+
+```
+I=$(ls -t ~/oneli/cover-build/*/oneli-covertest-*.img | head -1); H=$(sha256sum < "$I" | cut -c1-8); case "$I" in *-$H.img) echo "starting $I"; sudo fastboot boot "$I";; *) echo "STOP: image damaged or missing";; esac
+```
+
+Cat5 only, about 2 minutes, then command D. It measures normal link and fast link, each with live drawing and with finished pictures. 60 only with finished pictures: drawing was the brake, keep Motorola's speed. 60 only on the fast link: use it, if the picture is free of flicker. This image also lights a monitor that is already connected.
 
 ## Limits of this test
 
