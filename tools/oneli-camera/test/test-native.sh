@@ -51,7 +51,7 @@ mkdir -p "$w/seed"; cp -a "$t/linux" "$w/seed/linux-ncm"; echo ok > "$w/seed/com
 try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$("$@" 2>&1); rc=$?
   if [ $rc = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name: $(grep -m1 -- "$text" <<< "$out" | cut -c1-140)"; else bad=1; printf 'WRONG %s (status %s)\n%s\n' "$name" $rc "$(tail -15 <<< "$out")"; fi; }
 is() { [ "$2" = "$3" ] && echo "ok    $1: $2" || { echo "WRONG $1: $2 instead of $3"; bad=1; }; }
-gone() { [ -z "$(pgrep -f compiler-stand-in)" ] && echo "ok    $1" || { echo "WRONG $1: processes left"; bad=1; pkill -f compiler-stand-in; }; }
+gone() { [ -z "$(pgrep -u "$(id -u)" -f ^compiler-stand)" ] && echo "ok    $1" || { echo "WRONG $1: processes left"; bad=1; pkill -u "$(id -u)" -f ^compiler-stand; }; }
 fresh() { rm -rf "$w"/build/*-*/ "$w/state"; git -C "$top" worktree prune; }
 
 try 0 READY "ready" "$NB" check "$w"
@@ -60,7 +60,7 @@ echo 7.3.0-other > "$t/release"; try 1 "not ready" "another kernel is running" "
 echo y >> "$i/dp-art2/kernel.config"; try 1 "inputs changed" "input changed" "$NB" build "$w"; seal
 try 1 "nothing to resume" "resume without a build" "$NB" build "$w" --resume; is state "$(cut -d' ' -f1 "$w/state")" failed; fresh
 # stopped by the supervisor, then resumed
-touch "$t/slow"; "$NB" build "$w" > "$t/out" 2>&1 & p=$!; for n in $(seq 60); do sleep 0.5; pgrep -f compiler-stand-in >/dev/null && break; done
+touch "$t/slow"; "$NB" build "$w" > "$t/out" 2>&1 & p=$!; for n in $(seq 60); do sleep 0.5; pgrep -u "$(id -u)" -f ^compiler-stand >/dev/null && break; done
 is "state while building" "$(cut -d' ' -f1 "$w/state")" running; try 1 "no finished build" "export too early" "$NB" export "$w" "$t/exp"
 kill -TERM $p; wait $p; is "status after SIGTERM" $? 20; is state "$(cut -d' ' -f1 "$w/state")" stopped; gone "no compiler left after the stop"
 rm "$t/slow"; touch "$t/resumed"; try 1 "exists" "fresh build over a stopped one" "$NB" build "$w"
