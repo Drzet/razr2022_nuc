@@ -2,6 +2,8 @@ Subject: [PATCH] oneli: cover display (BOE 2.69", 800x600, DSI1)
 
 Panel data: MotorolaMobilityLLC/kernel-display-devicetree 80b207bf (GPL-2.0).
 SM8475 DSI PHY support: denialwm/linux-perpetua 160e948c14bb by Simayon (GPL-2.0).
+DSI link: PHY reset with running clocks as in Motorola display-drivers, and a
+restart after a picture that never finished.
 Optional. Not in any default build.
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
@@ -77,10 +79,10 @@ index 000000000..5eda0d9a9
 +	};
 +};
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-index df9c0f25d..578a60c17 100644
+index 233b3aa76..5b3fb6ead 100644
 --- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-@@ -622,6 +622,7 @@ led-0 {
+@@ -779,6 +779,7 @@ led-0 {
  /* External scanout profile: transport must precede Display. */
  #include "sm8475-motorola-oneli-dp-transport.dtsi"
  #include "sm8475-motorola-oneli-dp-display.dtsi"
@@ -88,6 +90,97 @@ index df9c0f25d..578a60c17 100644
  
  /*
   * Experimental GPU enable (GPU1 fragment oneli-gpu-enable.dtsi). GPUCC,
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index e28b0d674..5c81c218e 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -2101,6 +2101,12 @@ void dpu_encoder_prepare_for_kickoff(struct drm_encoder *drm_enc)
+ 		for (i = 0; i < dpu_enc->num_phys_encs; i++) {
+ 			dpu_encoder_helper_hw_reset(dpu_enc->phys_encs[i]);
+ 		}
++		if (dpu_enc->disp_info.intf_type == INTF_DSI && dpu_enc->disp_info.is_cmd_mode) {
++			struct msm_drm_private *priv = drm_enc->dev->dev_private;
++
++			for (i = 0; i < dpu_enc->disp_info.num_of_h_tiles; i++)
++				msm_dsi_recover(priv->kms->dsi[dpu_enc->disp_info.h_tile_instance[i]]);
++		}
+ 	}
+ 
+ 	if (dpu_enc->dsc)
+diff --git a/drivers/gpu/drm/msm/dsi/dsi.c b/drivers/gpu/drm/msm/dsi/dsi.c
+index 3c9f01ed6..5c5e738a0 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi.c
++++ b/drivers/gpu/drm/msm/dsi/dsi.c
+@@ -5,6 +5,11 @@
+ 
+ #include "dsi.h"
+ 
++void msm_dsi_recover(struct msm_dsi *msm_dsi)
++{
++	msm_dsi_host_recover(msm_dsi->host);
++}
++
+ bool msm_dsi_is_cmd_mode(struct msm_dsi *msm_dsi)
+ {
+ 	unsigned long host_flags = msm_dsi_host_get_mode_flags(msm_dsi->host);
+diff --git a/drivers/gpu/drm/msm/dsi/dsi.h b/drivers/gpu/drm/msm/dsi/dsi.h
+index 93c028a12..f41cae18b 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi.h
++++ b/drivers/gpu/drm/msm/dsi/dsi.h
+@@ -88,6 +88,7 @@ void msm_dsi_host_set_phy_mode(struct mipi_dsi_host *host,
+ int msm_dsi_host_set_src_pll(struct mipi_dsi_host *host,
+ 			struct msm_dsi_phy *src_phy);
+ void msm_dsi_host_reset_phy(struct mipi_dsi_host *host);
++void msm_dsi_host_recover(struct mipi_dsi_host *host);
+ void msm_dsi_host_get_phy_clk_req(struct mipi_dsi_host *host,
+ 	struct msm_dsi_phy_clk_request *clk_req,
+ 	bool is_bonded_dsi);
+diff --git a/drivers/gpu/drm/msm/dsi/dsi_host.c b/drivers/gpu/drm/msm/dsi/dsi_host.c
+index b292dfd26..f60132432 100644
+--- a/drivers/gpu/drm/msm/dsi/dsi_host.c
++++ b/drivers/gpu/drm/msm/dsi/dsi_host.c
+@@ -2387,12 +2387,40 @@ void msm_dsi_host_reset_phy(struct mipi_dsi_host *host)
+ 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
+ 
+ 	DBG("");
+-	dsi_write(msm_host, REG_DSI_PHY_RESET, DSI_PHY_RESET_RESET);
++
++	/*
++	 * As Motorola's driver: the controller's clocks first, then the reset,
++	 * with bit 24. After a controller reset they are off, and the first PHY
++	 * reset after boot came before anything had turned them on.
++	 */
++	pm_runtime_get_sync(&msm_host->pdev->dev);
++	dsi_write(msm_host, REG_DSI_CLK_CTRL, DSI_CLK_CTRL_ENABLE_CLKS);
++	/* Clocks before the reset */
++	wmb();
++	dsi_write(msm_host, REG_DSI_PHY_RESET, BIT(24) | DSI_PHY_RESET_RESET);
+ 	/* Make sure fully reset */
+ 	wmb();
+ 	udelay(1000);
+ 	dsi_write(msm_host, REG_DSI_PHY_RESET, 0);
+ 	udelay(100);
++	pm_runtime_put(&msm_host->pdev->dev);
++}
++
++/*
++ * A command mode picture that the display controller never finished leaves this
++ * controller waiting for the missing lines. The next picture then supplies
++ * them, and every later one is shifted on the panel.
++ */
++void msm_dsi_host_recover(struct mipi_dsi_host *host)
++{
++	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
++
++	mutex_lock(&msm_host->cmd_mutex);
++	if (msm_host->power_on && msm_host->enabled) {
++		dev_warn_ratelimited(&msm_host->pdev->dev, "link restarted after a lost picture\n");
++		dsi_sw_reset(msm_host);
++	}
++	mutex_unlock(&msm_host->cmd_mutex);
+ }
+ 
+ void msm_dsi_host_get_phy_clk_req(struct mipi_dsi_host *host,
 diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
 index 1fb3899b8..cdc9737d7 100644
 --- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
@@ -175,6 +268,28 @@ index 5d805a797..ef5b8d770 100644
  const struct msm_dsi_phy_cfg dsi_phy_5nm_8775p_cfgs = {
  	.has_phy_lane = true,
  	.regulator_data = dsi_phy_7nm_48000uA_regulators,
+diff --git a/drivers/gpu/drm/msm/msm_drv.h b/drivers/gpu/drm/msm/msm_drv.h
+index eb4bbae85..305c79dd8 100644
+--- a/drivers/gpu/drm/msm/msm_drv.h
++++ b/drivers/gpu/drm/msm/msm_drv.h
+@@ -297,6 +297,7 @@ void __exit msm_dsi_unregister(void);
+ int msm_dsi_modeset_init(struct msm_dsi *msm_dsi, struct drm_device *dev,
+ 			 struct drm_encoder *encoder);
+ void msm_dsi_snapshot(struct msm_disp_state *disp_state, struct msm_dsi *msm_dsi);
++void msm_dsi_recover(struct msm_dsi *msm_dsi);
+ bool msm_dsi_is_cmd_mode(struct msm_dsi *msm_dsi);
+ bool msm_dsi_is_bonded_dsi(struct msm_dsi *msm_dsi);
+ bool msm_dsi_is_master_dsi(struct msm_dsi *msm_dsi);
+@@ -319,6 +320,9 @@ static inline int msm_dsi_modeset_init(struct msm_dsi *msm_dsi,
+ static inline void msm_dsi_snapshot(struct msm_disp_state *disp_state, struct msm_dsi *msm_dsi)
+ {
+ }
++static inline void msm_dsi_recover(struct msm_dsi *msm_dsi)
++{
++}
+ static inline bool msm_dsi_is_cmd_mode(struct msm_dsi *msm_dsi)
+ {
+ 	return false;
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
 index cbdf7b8f7..98b70c535 100644
 --- a/drivers/gpu/drm/panel/Kconfig
