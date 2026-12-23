@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Root, disposable machine: run install-monitoring against a stand-in phone (overlay of this system).
 set -u; X=/tmp/reh; umount $X/phone 2>/dev/null; rm -rf $X; mkdir -p $X/{home/oneli/shell,home/oneli/private/iris/rollback-2ccb7fe8,up,work,phone,bin,tree/tools}
-SRC=$(cd "$(dirname "$0")/../../../.." && pwd)
+SRC=$(cd "$(dirname "$0")/../../../.." && pwd); cp -r "$SRC/tools/native-shell" "$SRC/tools/oneli-video" $X/tree/tools/
 printf '#!/bin/bash\necho "direct: frames 300"; echo "RESULT: pass"\n' > $X/tree/tools/native-shell/iris/run-direct
 mount -t tmpfs none $X/up 2>/dev/null; mkdir -p $X/up/u $X/up/w; mount -t overlay overlay -o lowerdir=/,upperdir=$X/up/u,workdir=$X/up/w $X/phone || { echo "no overlay"; exit 1; }
 P=$X/phone; H=$X/home/oneli; R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3}; B=$H/private/iris/rollback-2ccb7fe8
