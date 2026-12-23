@@ -1,4 +1,6 @@
-# Coordinator handover · 22 December 2026
+# Coordinator handover · 23 December 2026
+
+Start with [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md). Main 58493955 includes #27. The installed desktop reported by the owner is Iris2 2ccb7fe8. Use its matching modules for rollback. Thermal owns the next integrated recipe on relay. P monitoring and T validation precede sustained load. The following 22 December handover preserves earlier recovery checks and assignment history.
 
 Astra owns integration, decisions and acceptance. The owner relays work, operates hardware, merges main, deletes branches and controls releases. Claude reviewed 3b351ed1. See the [review disposition](RECONCILIATION.md#retention-checklist). Start at [AGENTS](../AGENTS.md), [queue](NEXT_TASKS.md), [chronology](STATUS.md), [hardware register](HARDWARE_STATUS.md) and [ledger](RECONCILIATION.md). The [previous handover](https://github.com/Drzet/razr2022_nuc/blob/3c65e0f8fb5c303c55a6620f29454fe39a1ee3eb/docs/COORDINATOR_HANDOVER.md) preserves earlier pins.
 

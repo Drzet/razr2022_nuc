@@ -1,4 +1,8 @@
-# Oneli lab status · 22 December 2026
+# Oneli lab status · 23 December 2026
+
+**Current desktop reported on A: Iris2 2ccb7fe8.** Hardware H.264 and 8-bit HEVC decode accepted. The next build must include flip monitoring before sustained load. [Integration record](INTEGRATION-2026-12-23.md) covers the pins, rollback and measurements.
+
+The separate RAM diagnostic recorded 138 samples over 461 s. The flip pack started at 39.6 °C **after** docked decode and cooled to 36.6 °C. It read 0 mA with and without cat5 power. The charger enable line was asserted but its charge bit was off. No evidence yet of a 40 °C regulator from this run. The desktop percentage covers the main pack alone.
 
 Debian 13 runs from userdata on slot A with an accelerated dock desktop. **The PID 1 guard passed six cold starts provisionally. The separate USB handover reset remains unresolved.** This is a development tree. No release or handset change is approved by this record.
 

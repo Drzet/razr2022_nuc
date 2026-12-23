@@ -1,3 +1,14 @@
+# Oneli · 23 December 2026
+
+**Owner priority: working flip battery monitoring before any further sustained load.** Last installed desktop reported: Iris2 2ccb7fe8. Preserve its modules. PID 1 guard merged in #27. No dedicated cold starts.
+
+1. On owner relay, Thermal leads **one** optional Iris2 + T + P candidate. P supplies bus patch 0001, CONFIG_I2C_CHARDEV=y, oneli-packs, oneli-flip-watch and service. Verify the combined configuration and warning delivery. Keep the default build unchanged.
+2. Validate fresh readings from both packs, board sensors and actual clocks during idle and ordinary use. No sustained playback, streaming matrix or benchmarks until reviewed. No active control changes.
+3. Camera and fingerprint need updated recovery against the installed desktop. Dock and GPU investigation stays passive. See [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md) for acceptance criteria, PR order and remaining assignments. Owner controls relay, merge and hardware.
+
+<details>
+<summary>22 December queue, superseded by the instructions above</summary>
+
 # Oneli · 22 December · after the six cold starts
 
 **No further dedicated cold starts.** Keep image 69a1eefa and the matching modules. The [PID 1 evidence](notes/init-handoff-race-2026-12-22.md) supports the guard at provisional scope. Wi-Fi state was unrecorded. Use Profile B during ordinary use and preserve logs only if a fault recurs. Do not treat a later dock, Wi-Fi or audio failure as the same event without timing evidence. Previous clock and pause controls stay available, inactive.
@@ -22,3 +33,6 @@ Use the full [package requirements](ASSIGNMENTS.md) at the owner-relayed SHA. Ea
 - Camera has no handset acceptance. Do not use the older newest-file instructions. [Camera tools run 51115098980](https://github.com/Drzet/razr2022_nuc/actions/runs/51115098980) failed the ARM64 refusal check. Review the superseding delivery before release.
 - Next proposed owner session is [Iris](handoffs/oneli-iris.md) with the tested init, matched modules and firmware path verified. First check binding and short direct H.264 decode plus reopen using the [playback kit](handoffs/oneli-video-userspace.md). No combined camera, fingerprint or audio build. No sustained playback before T. No trial is authorized by this queue alone.
 - D and A remain available for later relay. S stays deferred. Preserve the [previous queue](https://github.com/Drzet/razr2022_nuc/blob/b4e0fc0531fbc3286e854f7bda5f637333eebe6d/docs/NEXT_TASKS.md).
+
+
+</details>
