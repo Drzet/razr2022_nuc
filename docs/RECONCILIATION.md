@@ -1,4 +1,8 @@
-# Integration ledger · 22 December 2026
+# Integration ledger · 23 December 2026
+
+Current review: [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md). The earlier 20-tip inventory below is historical. Camera, fingerprint, P, T, G, U, R and Iris now have separate records. No archive or deletion decision follows from reachability alone.
+
+## 22 December review
 
 Scope is Drzet/razr2022_nuc. No kernel refs, tags, private images or branches were deleted. Branch names can move. The links below preserve the **observed tips**. Ahead counts use GitHub commit ancestry, not file similarity. Zero means the tip is reachable. Recheck before deleting.
 
