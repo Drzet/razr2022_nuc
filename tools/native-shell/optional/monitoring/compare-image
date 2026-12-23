@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Exact difference between the iris2 image and the monitoring candidate.
+
+  compare-image OLD.img NEW.img            settings, device tree, ramdisk
+  compare-image --facts IMAGE              hashes of the parts of one image
+  compare-image --parts OLD.config NEW.config OLD.dtb NEW.dtb    the first two only
+
+Stops unless every difference is one that this candidate is meant to make.
+Needs lz4 for the ramdisk.
+"""
+import hashlib, re, struct, subprocess, sys, zlib
+from pathlib import Path
+
+ADC = "/soc@0/spmi@c400000/pmic@0/adc@3100"
+I2C = "/soc@0/geniqup@9c0000/i2c@988000"
+PINS = "/soc@0/pinctrl@f100000/qup-i2c2-data-clk-state"
+CHANNELS = 11
+RELEASE = ('"-dpdiag-iris2"', '"-dpdiag-iris3"')
+# Setting: new value. Each may already have it in the old image.
+SETTINGS = {"CONFIG_LOCALVERSION": RELEASE[1], "CONFIG_I2C_CHARDEV": "y", "CONFIG_QCOM_SPMI_ADC5": "m",
+            "CONFIG_ARM64_AMU_EXTN": "y"}
+# Selected by QCOM_SPMI_ADC5 or following from the settings above.
+FOLLOW = {"CONFIG_QCOM_VADC_COMMON", "CONFIG_QCOM_ADM", "CONFIG_ARM64_AMU_EXTN"}
+BUILT = re.compile(r"^(lib/modules/.*|etc/oneli-modules\.md5)$")
+
+
+def stop(text):
+    raise SystemExit("STOP: " + text)
+
+
+def config(text):
+    return dict(re.findall(r"^(CONFIG_\w+)=(.*)$", text, re.M))
+
+
+def fdt(b):
+    """Flattened device tree -> {path: {property: bytes}}."""
+    off, strings = struct.unpack_from(">2I", b, 8)
+    out, path, at = {}, [], off
+    while True:
+        tag, = struct.unpack_from(">I", b, at)
+        at += 4
+        if tag == 1:
+            end = b.index(0, at)
+            path.append(b[at:end].decode())
+            at = (end + 4) & ~3
+            out["/".join(path) or "/"] = {}
+        elif tag == 2:
+            path.pop()
+        elif tag == 3:
+            n, name = struct.unpack_from(">2I", b, at)
+            s = strings + name
+            out["/".join(path) or "/"][b[s:b.index(0, s)].decode()] = b[at + 8:at + 8 + n]
+            at = (at + 8 + n + 3) & ~3
+        elif tag == 9:
+            return out
+        elif tag != 4:
+            stop("device tree not readable")
+
+
+def board_dtb(kernel):
+    """The board tree linked into the kernel for the firmware adapter."""
+    found, at = [], kernel.find(b"\xd0\x0d\xfe\xed")
+    while at >= 0:
+        size, = struct.unpack_from(">I", kernel, at + 4)
+        blob = kernel[at:at + size]
+        if 4096 < size < 1 << 20 and len(blob) == size and b"motorola,oneli\0" in blob:
+            found.append(blob)
+        at = kernel.find(b"\xd0\x0d\xfe\xed", at + 4)
+    if len(found) != 1:
+        stop("%d board device trees in the kernel, expected one" % len(found))
+    return found[0]
+
+
+def ramdisk(blob):
+    raw = subprocess.run(["lz4", "-dc"], input=blob, stdout=subprocess.PIPE, check=True).stdout
+    out, at = {}, 0
+    while raw[at:at + 6] == b"070701":
+        f = [int(raw[at + 6 + 8 * i:at + 14 + 8 * i], 16) for i in range(13)]
+        name, d = raw[at + 110:at + 109 + f[11]].decode(), (at + 110 + f[11] + 3) & ~3
+        if name == "TRAILER!!!":
+            break
+        out[name.lstrip("/")] = (f[1], f[2], f[3], f[9], f[10], raw[d:d + f[6]])
+        at = (d + f[6] + 3) & ~3
+    return out
+
+
+def image(path):
+    b = Path(path).read_bytes()
+    if b[:8] != b"ANDROID!":
+        stop("%s is not a boot image" % path)
+    k, r = struct.unpack_from("<2I", b, 8)
+    kernel, at = b[4096:4096 + k], 4096 + (k + 4095) // 4096 * 4096
+    i = kernel.find(b"IKCFG_ST")
+    if i < 0:
+        stop("no settings inside %s" % path)
+    return {"cmdline": b[44:1580].rstrip(b"\0"), "config": config(zlib.decompressobj(31).decompress(kernel[i + 8:]).decode()),
+            "dtb": board_dtb(kernel), "files": ramdisk(b[at:at + r])}
+
+
+def check_config(a, b):
+    for k in sorted(a.keys() | b.keys()):
+        if a.get(k) != b.get(k):
+            print("  %s: %s -> %s" % (k, a.get(k, "n"), b.get(k, "n")))
+            if b.get(k) != SETTINGS.get(k, None) and k not in FOLLOW:
+                stop("unexpected setting " + k)
+    if (a.get("CONFIG_LOCALVERSION"), b.get("CONFIG_LOCALVERSION")) != RELEASE:
+        stop("the release names are not iris2 and iris3")
+    for k, v in dict(SETTINGS, CONFIG_DEBUG_KERNEL="y", CONFIG_VIDEO_QCOM_IRIS="m", CONFIG_SM_VIDEOCC_8450="m").items():
+        if b.get(k) != v:
+            stop("%s is %s, expected %s" % (k, b.get(k, "n"), v))
+    if "CONFIG_DMABUF_DEBUG" in b or "CONFIG_BOOT_CONFIG" in b:
+        stop("DMABUF_DEBUG or BOOT_CONFIG is on")
+
+
+def check_dtb(x, y):
+    a, b = fdt(x), fdt(y)
+    if set(a) - set(b):
+        stop("nodes removed: %s" % sorted(set(a) - set(b)))
+    new = sorted(set(b) - set(a))
+    if len(new) != CHANNELS or not all(re.fullmatch(re.escape(ADC) + r"/channel@[0-9a-f]+", n) for n in new):
+        stop("new nodes are not the %d sensor channels: %s" % (CHANNELS, new))
+    print("  %d sensor channels added below %s" % (len(new), ADC))
+    allowed = {I2C: {"status": b"okay\0", "clock-frequency": struct.pack(">I", 100000)},
+               PINS: {"drive-strength": struct.pack(">I", 2), "bias-pull-up": b""}}
+    for n in a:
+        for k in sorted(a[n].keys() | b[n].keys()):
+            if a[n].get(k) == b[n].get(k):
+                continue
+            if k not in b[n] or allowed.get(n, {}).get(k) != b[n][k]:
+                stop("unexpected change: %s %s %s -> %s" % (n, k, a[n].get(k), b[n].get(k)))
+            print("  %s %s" % (n, k))
+    if b[I2C].get("status") != b"okay\0" or any(n.startswith(I2C + "/") for n in b):
+        stop("the flip battery bus is off or has a device below it")
+    if len(y) > 200 * 1024:
+        stop("device tree of %d bytes, too close to the adapter's 256 KiB" % len(y))
+    print("  size %d -> %d bytes" % (len(x), len(y)))
+
+
+def check_files(a, b, old_rel, new_rel):
+    norm = lambda d, rel: {k.replace(rel, "REL"): v for k, v in d.items()}
+    a, b = norm(a, old_rel), norm(b, new_rel)
+    names = lambda d: {k for k in d}
+    odd = sorted(k for k in names(a) ^ names(b))
+    if odd:
+        stop("files only in one ramdisk: %s" % odd[:10])
+    diff = [k for k in a if a[k] != b[k]]
+    bad = [k for k in diff if not BUILT.match(k)]
+    if bad:
+        stop("ramdisk files differ that this build does not change: %s" % bad)
+    print("  %d files, %d differ, all kernel modules or their stamp. init, boot scripts, tools and firmware are identical" % (len(a), len(diff)))
+
+
+def release(files):
+    r = {m[1] for k in files if (m := re.match(r"lib/modules/(7\.[^/]+)/", k))}
+    return r.pop() if len(r) == 1 else stop("no single module set in the ramdisk")
+
+
+def main(a):
+    if len(a) == 2 and a[0] == "--facts":
+        x = image(a[1])
+        for k, v in (("dtb", x["dtb"]), ("init", x["files"]["init"][5]), ("oneli-up", x["files"]["bin/oneli-up"][5])):
+            print("%-9s %s" % (k, hashlib.sha256(v).hexdigest()))
+        print("release   %s\nfirmware  %s" % (release(x["files"]), " ".join(sorted(f for f in x["files"] if f.startswith("lib/firmware/") and x["files"][f][5])) or "none"))
+        return
+    if len(a) == 5 and a[0] == "--parts":
+        print("settings"); check_config(config(Path(a[1]).read_text()), config(Path(a[2]).read_text()))
+        print("device tree"); check_dtb(Path(a[3]).read_bytes(), Path(a[4]).read_bytes())
+    elif len(a) == 2:
+        x, y = image(a[0]), image(a[1])
+        print("settings"); check_config(x["config"], y["config"])
+        print("device tree"); check_dtb(x["dtb"], y["dtb"])
+        print("ramdisk"); check_files(x["files"], y["files"], release(x["files"]), release(y["files"]))
+        if x["cmdline"] != y["cmdline"]:
+            stop("the command line differs")
+    else:
+        raise SystemExit(__doc__)
+    print("PASS: only the intended differences")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -37,17 +37,54 @@ class T(unittest.TestCase):
     def test_phone_values(self):
         r = self.s()
         self.assertEqual([r[k] for k in fw.FIELDS[2:]], [39.6, 38.0, 0, 4287, 99, "no", 33.0, -279, 91.2, 84.0, 2, ""])
-        self.assertEqual(fw.alarm(r), ""); self.assertIn("throttled", fw.line(r))
+        self.assertIsNone(fw.alarm(r)); self.assertIn("throttled", fw.line(r))
 
     def test_alarms(self):
-        self.assertIn("45.0 C", fw.alarm(self.s(G | {2: 2731 + 450}))); self.assertEqual(fw.alarm(self.s(G | {2: 2731 + 449})), "")
-        self.assertIn("300 mA", fw.alarm(self.s(G | {0x10: 300})))
-        self.assertIn("lost its setup", self.s(G | {6: 0xa8})["error"])
+        self.assertIn("FLIP BATTERY 45.0 C", fw.alarm(self.s(G | {2: 2731 + 450}))[1]); self.assertIsNone(fw.alarm(self.s(G | {2: 2731 + 449})))
+        self.assertEqual(fw.alarm(self.s(G | {0x10: 300}))[0], "charging")
+        lost = self.s(G | {6: 0xa8}); self.assertIn("lost its setup", lost["error"])
+        self.assertIsNone(fw.alarm(lost, 1)); self.assertEqual(fw.alarm(lost, 2)[0], "blind")
+        t = self.root / "sys/class/power_supply/qcom-battmgr-bat/temp"
+        t.write_text("450"); self.assertIn("MAIN BATTERY 45.0 C", fw.alarm(self.s())[1])
+        t.write_text(str((2 ** 32 - 50) // 10)); self.assertAlmostEqual(self.s()["main_c"], -0.5, delta=0.11)
+
+    def test_alarm_repeat_retry_and_recovery(self):
+        said, now, shown = [], [0], [False]
+        a = fw.Alarms(lambda t, b, u=2: said.append((now[0], b[:4], u)) or shown[0], lambda: now[0])
+        for t in range(0, 130, 10): now[0] = t; a.step([("blind", "No r")])
+        self.assertEqual([x[0] for x in said], [0, 60, 120])          # nobody logged in: again every minute
+        shown[0] = True
+        for t in range(130, 900, 10): now[0] = t; a.step([("blind", "No r")])
+        self.assertEqual([x[0] for x in said], [0, 60, 120, 180, 780])
+        a.step([("hot", "FLIP")]); self.assertEqual([x[1:] for x in said[-2:]], [("Back", 1), ("FLIP", 2)])
+        n = len(said); a.step([]); self.assertEqual(len(said), n + 1); a.step([]); self.assertEqual(len(said), n + 1)
+
+    def test_notify_goes_to_the_logged_in_user_only(self):
+        import os
+        run = self.root / "run"
+        for u in ("104", "1000"): (run / u).mkdir(parents=True); (run / u / "bus").write_text("")
+        got = []
+        class R: returncode = 0
+        with open(os.devnull, "w") as null:
+            old, sys.stderr = sys.stderr, null
+            try: ok = fw.notify("t", "b", 2, run, lambda c, **k: got.append((c, k)) or R)
+            finally: sys.stderr = old
+        self.assertTrue(ok); self.assertEqual([c[0] for c, _ in got], ["busctl", "wall"])
+        self.assertIn("/run/1000/bus", got[0][0][1])
+
+    def test_log_survives_restart_and_missing_data(self):
+        def no(node, addr): raise OSError(121, "x")
+        logs = self.root / "log"; logs.mkdir()
+        for n in range(20): (logs / ("2020-01-%02d.csv" % (n + 1))).write_text("x")
+        for op in (opener(), no, opener()): fw.write(logs, fw.sample(self.root, "x", op))
+        files = sorted(logs.glob("*.csv")); self.assertEqual(len(files), fw.KEEP)
+        rows = list(fw.csv.DictReader(files[-1].read_text().splitlines()))
+        self.assertEqual([r["flip_c"] for r in rows], ["39.6", "", "39.6"]); self.assertTrue(rows[1]["error"])
 
     def test_missing_is_empty_never_zero(self):
         def no(node, addr): raise OSError(121, "x")
         r = fw.sample(Path(self.t.name, "none"), "x", no)
-        self.assertTrue(all(r[k] == "" for k in fw.FIELDS[2:-1]), r); self.assertIn("not readable", fw.alarm(r)); fw.line(r)
+        self.assertTrue(all(r[k] == "" for k in fw.FIELDS[2:-1]), r); self.assertEqual(fw.alarm(r)[0], "blind"); fw.line(r)
 
     def rows(self, temps, step=10):
         return [{k: str(v) for k, v in dict(self.s(), uptime_s=i * step, flip_c=t).items()} for i, t in enumerate(temps)]

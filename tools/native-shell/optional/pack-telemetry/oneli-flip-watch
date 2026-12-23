@@ -5,12 +5,15 @@
   oneli-flip-watch                 one line every 10 s, on screen and in the log
   oneli-flip-watch --every 5       faster (minimum 2)
   oneli-flip-watch --summary [F]   what the newest log, or F, shows
+  oneli-flip-watch --test-alert    one harmless message, to see that it arrives
 
 Needs a kernel with optional patch 0001 and root. Log: /var/log/oneli-flip, one
-CSV per day, the newest 14 are kept. It warns at 45 C and never acts: no
-charger, clock or fan setting is changed. Empty field = value not readable.
+CSV per day, the newest 14 are kept. It warns in the journal, on the desktop
+and on terminals: at 45 C on either pack, when the flip pack charges, and after
+two readings in a row with an error. It never acts: no charger, clock or fan
+setting is changed. Empty field = value not readable.
 """
-import argparse, csv, importlib.machinery, importlib.util, subprocess, sys, time
+import argparse, csv, os, importlib.machinery, importlib.util, subprocess, sys, time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -53,6 +56,8 @@ def sample(root=Path("/"), node=None, opener=packs.Smbus):
         r["charger"] = c["charging"]
     bat = root / "sys/class/power_supply/qcom-battmgr-bat"
     t, i = num(bat / "temp"), num(bat / "current_now")
+    if t is not None and t > 0x7fffffff // 10:  # unsigned division in qcom_battmgr below 0 C
+        t = round((t * 10 - 2 ** 32) / 10)
     r["main_c"], r["main_ma"] = "" if t is None else t / 10, "" if i is None else round(i / 1000)
     hot, throttle = {"cpu": [], "gpu": []}, []
     for z in (root / "sys/class/thermal").glob("thermal_zone*"):
@@ -70,14 +75,62 @@ def sample(root=Path("/"), node=None, opener=packs.Smbus):
     return r
 
 
-def alarm(r):
-    if r["flip_c"] == "":
-        return "flip battery temperature not readable: " + r["error"]
-    if r["flip_c"] >= WARN:
-        return "FLIP BATTERY %.1f C. Stop the load." % r["flip_c"]
-    if r["flip_ma"] > 0 or r["charger"] in ("pre-charge", "fast"):
-        return "flip battery is charging unsupervised, %d mA" % r["flip_ma"]
-    return ""
+def alarm(r, errors=2):
+    """(kind, text) or None. errors = readings with an error in a row."""
+    if r["flip_c"] != "" and r["flip_c"] >= WARN:
+        return "hot", "FLIP BATTERY %.1f C. Stop the load." % r["flip_c"]
+    if r["main_c"] != "" and r["main_c"] >= WARN:
+        return "hot", "MAIN BATTERY %.1f C. Stop the load." % r["main_c"]
+    if r["flip_ma"] != "" and r["flip_ma"] > 0 or r["charger"] in ("pre-charge", "fast"):
+        return "charging", "The flip battery is charging unsupervised (%s mA). Unplug power." % (r["flip_ma"],)
+    if (r["error"] or r["flip_c"] == "") and errors >= 2:
+        return "blind", "No reliable flip battery reading. Stop the load. " + r["error"]
+    return None
+
+
+def desktops(run=Path("/run/user")):
+    """User buses with a graphical login. The login screen (system users) is left out."""
+    return [(int(d.name), str(d / "bus")) for d in sorted(run.glob("[0-9]*"))
+            if int(d.name) >= 1000 and (d / "bus").exists()]
+
+
+def notify(title, body, urgency=2, run=Path("/run/user"), call=subprocess.run):
+    """Desktop message that stays until closed, plus wall for terminals. True if a desktop took it."""
+    print("%s %s: %s" % ("WARNING" if urgency == 2 else "NOTE", title, body), file=sys.stderr, flush=True)
+    seen = False
+    for uid, bus in desktops(run):
+        cmd = ["busctl", "--address=unix:path=" + bus, "--timeout=5", "call", "org.freedesktop.Notifications",
+               "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify", "susssasa{sv}i",
+               "oneli", "0", "dialog-warning", title, body, "0", "1", "urgency", "y", str(urgency), "0"]
+        who = {} if os.geteuid() == uid else {"user": uid, "group": os.stat(bus).st_gid, "extra_groups": []}
+        try:
+            seen |= call(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, **who).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+    try:
+        call(["wall", title + ": " + body], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return seen
+
+
+class Alarms:
+    """Say a new kind of alarm at once and repeat it every 10 minutes while it lasts.
+
+    A message no desktop took is tried again every minute, so a warning from
+    before the login is still shown."""
+
+    def __init__(self, say=notify, clock=time.monotonic):
+        self.say, self.clock, self.last = say, clock, {}
+
+    def step(self, found):
+        now, found = self.clock(), dict(found)
+        for kind in [k for k in self.last if k not in found]:
+            del self.last[kind]
+            self.say("Battery monitor", "Back to normal: " + kind, 1)
+        for kind, text in found.items():
+            if kind not in self.last or now >= self.last[kind]:
+                self.last[kind] = now + (600 if self.say("Battery monitor", text) else 60)
 
 
 def line(r):
@@ -116,11 +169,29 @@ def summary(rows):
     return out
 
 
+def write(logs, r, fields=FIELDS):
+    p = logs / (r["time"][:10] + ".csv")
+    new = not p.exists() or not p.stat().st_size
+    with p.open("a", newline="") as fh:
+        w = csv.DictWriter(fh, fields)
+        if new:
+            w.writeheader()
+        w.writerow(r)
+    if new:
+        for old in sorted(logs.glob("*.csv"))[:-KEEP]:
+            old.unlink()
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("--every", type=int, default=10)
     a.add_argument("--summary", nargs="?", const="", metavar="F")
+    a.add_argument("--test-alert", action="store_true")
     o = a.parse_args()
+    if o.test_alert:
+        ok = notify("Battery monitor test", "Only a test. Real warnings look like this one.", 2)
+        print("a desktop took the message" if ok else "no desktop took the message")
+        sys.exit(0 if ok else 1)
     if o.summary is not None:
         logs = sorted(LOGS.glob("*.csv"))
         if not o.summary and not logs:
@@ -129,27 +200,24 @@ def main():
             print("\n".join(summary(list(csv.DictReader(fh)))))
         return
     LOGS.mkdir(parents=True, exist_ok=True)
-    said, told = "", 0
+    for _ in range(30):
+        if packs.find_bus(Path("/")):
+            break
+        time.sleep(2)
+    else:
+        # The rollback kernel has no flip battery bus. Say it once, then stop.
+        notify("Battery monitor", "This kernel cannot read the flip battery. No sustained load.", 1)
+        return
+    alarms, errors = Alarms(), 0
     while True:
+        started = time.monotonic()
         r = sample()
-        p = LOGS / (r["time"][:10] + ".csv")
-        new = not p.exists()
-        with p.open("a", newline="") as fh:
-            w = csv.DictWriter(fh, FIELDS)
-            if new:
-                w.writeheader()
-            w.writerow(r)
-        if new:
-            for old in sorted(LOGS.glob("*.csv"))[:-KEEP]:
-                old.unlink()
+        write(LOGS, r)
         print(line(r), flush=True)
-        m, now = alarm(r), time.monotonic()
-        if m and (m[:12] != said or now - told > 600):
-            print("WARNING " + m, flush=True)
-            subprocess.run(["wall", "oneli: " + m], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            told = now
-        said = m[:12]
-        time.sleep(max(2, o.every))
+        errors = errors + 1 if r["error"] or r["flip_c"] == "" else 0
+        found = alarm(r, errors)
+        alarms.step([found] if found else [])
+        time.sleep(max(1, max(2, o.every) - (time.monotonic() - started)))
 
 
 if __name__ == "__main__":
