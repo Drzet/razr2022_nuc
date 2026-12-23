@@ -1,7 +1,7 @@
 {
  "released": true,
- "basis": "Astra, relayed by the owner 23 December 22:58: accepts 78f16fee, proceed with the build. Applied to stage 1 only, the telemetry review was not mentioned",
+ "basis": "Owner, 23 December 22:59: full build with 8 workers instead of stages. Astra accepted 78f16fee and said to proceed with the build. The telemetry review was not mentioned",
  "commit": "78f16fee78e22a82f9c0144489db627c664db2af",
- "max_jobs": 2,
- "max_minutes": 10
+ "max_jobs": 8,
+ "max_minutes": 600
 }
