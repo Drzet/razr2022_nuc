@@ -62,6 +62,8 @@ tools/native-shell/optional/cover-touch/try-touch --watch
 
 `--flip` turns y on the first build without a new one, until the next restart. The second build does it in the driver.
 
+**21:24, after the first build:** KDE receives the touches (the owner sees the mouse cursor disappear), but nothing visible follows. Where KDE places them is not known yet: `try-touch --where` shows a circle at each tap and prints KDE's view of the device.
+
 ## Still to check
 
 1. `--flip`: does the desktop react where it is tapped, also with the monitor connected?
