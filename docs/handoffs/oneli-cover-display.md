@@ -1,0 +1,48 @@
+# Internal screens · feasibility · 23 December 2026
+
+**The cover screen is feasible and clearly the easier one.** A draft driver and board description compile on the current Iris2 patch stack. Nothing has run on the phone. Not assigned in the queue: the owner asked for this check. A hardware test waits for Astra and must not delay or join the monitoring build.
+
+## Why the cover screen
+
+| | Cover | Inner |
+|---|---|---|
+| Fitted panel (stock boot data, 15 Dec) | BOE 2.69", 800x600, 60 Hz | CSOT NT37701A v2, 1080x2400, up to 144 Hz |
+| Link | DSI1, two lanes, uncompressed | DSI0, four lanes, DSC compression |
+| Start sequence | 8 register writes, wake, on | about 20 writes, several with unexplained vendor values |
+| Risk specific to it | none found | compression tables must match exactly. Nothing Phone 2, same chip, had a broken picture until its table was corrected |
+| Supplies missing in our board file | L2C 1.8 V, L3C 3.0 V | L12C 1.8 V, L1D 1.2 V, and the 3.0 V feed is not fully clear |
+| Use with the phone closed in the dock | visible | hidden |
+
+Both screens are left on by the bootloader. On 16 December the display registers showed it feeding both: the inner picture from 0xb8000000, the cover picture from 0xb89e3400. So the cover wiring and power path work up to that point. Whether the cover visibly showed a picture was not recorded.
+
+## What is ready
+
+Draft: [0001-oneli-cover-display-draft.patch](../../tools/native-shell/optional/cover-display/0001-oneli-cover-display-draft.patch). It holds the panel driver, the SM8475 display PHY settings from the Nothing Phone 2 port, two supplies and the DSI1 nodes.
+
+- Applies after the 18 default and 5 Iris patches on 6ae444199945. The driver, both PHY files and the DTB compile with clang and a stand-in configuration. One DTB warning, on the unchanged inner-screen node.
+- Pins: reset 123, power enables 127 and 128, tearing signal 87. No use of these pins or of L2C/L3C found in the camera and fingerprint branches.
+- Voltages are the ones Motorola uses.
+
+## Risks
+
+1. **It can take the external monitor down with it.** With DSI1 enabled, the display driver starts only after the cover panel driver has loaded. If that is missing or fails, there is no DisplayPort either. SSH still works.
+2. The PHY settings are proven on another phone with this chip, not on this one.
+3. The secondary tearing signal ("mdp_vsync_s") follows Motorola's setting, untested here. If wrong, the picture updates slowly or not at all.
+4. KDE will see a second monitor. The login screen would no longer lose its last screen on undocking, which may help the known greeter problem [INFERRED].
+5. OLED burn-in and some extra heat near the flip pack, not measured. Use low brightness and a timeout.
+
+## Left before a first test
+
+1. Kconfig entry, and the panel module plus backlight support in the boot module set. `dp-up` must load the panel before `msm`.
+2. Review of the draft, a separate release name, Iris2 as rollback.
+3. One owner build, started once from RAM with `fastboot boot`, not flashed. Pass: picture on the cover, external monitor unchanged, no new display errors.
+
+Later, separate steps: touch (Parade TMA525B at I2C 0x24, interrupt 85, reset 126; the mainline `cyttsp5` driver lists only TT21000, so compatibility is open) and the hinge sensor.
+
+## Alternatives checked
+
+- **Status text without a new driver:** `onelifb` could draw on the cover through the bootloader's picture. It would need a small change (that buffer does not start on a page boundary) and stops when the desktop's display driver loads. Useful for boot messages and charging mode only.
+
+## Sources
+
+Motorola [display device tree 80b207bf](https://github.com/MotorolaMobilityLLC/kernel-display-devicetree/tree/80b207bf35be5da38375e755506f136558ad24b5/display) and [board device tree 90fa7be1](https://github.com/MotorolaMobilityLLC/kernel-devicetree/tree/90fa7be1db5bd47202673d4431408659149a7359/qcom) · Nothing Phone 2 [PHY](https://github.com/denialwm/linux-perpetua/commit/160e948c14bbf786e24262f962433b98697c2f16) and [compression](https://github.com/denialwm/linux-perpetua/commit/cb628a7a71fa6b37abde1d0930215cbd7f065dd7) changes · [Panel names, 15 December](../notes/claude-2026-12-15.md) · [Bootloader state, 16 December](../notes/claude-2026-12-16-h.md).
