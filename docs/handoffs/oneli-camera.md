@@ -5,15 +5,17 @@
 | Pinned for the session | |
 |---|---|
 | Qualified base | `fc0797276f491e9c4a8a7024d95983ebd03048a9` |
-| Camera commit | `57da1a46fe5d271de638f3b30ead4573d4a679ca` (later commits on the branch change documents only) |
-| Installed desktop | Iris2 `oneli-shell-2ccb7fe8.img`, release `7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty` |
+| Camera commit | `e8ccefa444aabcf54bff6a2781077c458d96e2a6` (later commits on the branch change documents only) |
+| Installed desktop | Iris3-cover2 `oneli-shell-c67bb9ad.img`, release `7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty` |
 | Camera release | `7.3.0-rc6-dpdiag-camera2-…`, modules in a directory of its own |
 
 [Owner runbook](../../tools/oneli-camera/README.md). Background on the main camera: [study](https://github.com/Drzet/razr2022_nuc/blob/claude/oneli-ov50a/docs/notes/oneli-ov50a-feasibility.md).
 
-## For Astra: what changed against your release
+## Integration decision · 23 December
 
-You released the ultrawide alone, with the inner camera after it. The owner asked on 23 December for one test of everything, including the main camera, so that there is one build and one boot. **Please release or refuse this wider scope.**
+PR 30 merged at [74a0e8e8](https://github.com/Drzet/razr2022_nuc/commit/74a0e8e8f0848851303a187f4bee09b98ed826fa). Port the three-camera session to this monitored cover desktop offline. Preserve the camera2 RAM recipe as fallback. Its kernel inputs remain those of 57da1a4. The new pin includes the health check correction. The original 57da1a4 evidence does not qualify a combined kernel.
+
+Only a missing DSI-1 on camera2 is exempt from comparison. A present connector remains checked. DP and the return to the installed DSI-1 record remain mandatory. The combined kernel must keep the cover, both logs and decoder available. Verify idle decoding before camera use. Reconcile the board includes and recheck main camera supply requests before hardware review.
 
 | Question | Answer |
 |---|---|
@@ -23,7 +25,7 @@ You released the ultrawide alone, with the inner camera after it. The owner aske
 | Load of the main camera | About 470 mA on BOB, accepted in the [pack review](https://github.com/Drzet/razr2022_nuc/blob/claude/pack-telemetry/docs/handoffs/oneli-pack-telemetry.md) with a re-check once a driver exists. It does now. **680 mA on S12B**, which Wi-Fi and Bluetooth share: the highest camera load on that rail |
 | Stabiliser firmware | Untouched. No driver, no node, supply off. The emulation fails if its address is ever used |
 
-**Second decision, still open:** may step 5 run before flip battery monitoring works? It is now about 2 minutes of processor load with three cameras, on a kernel that cannot read the flip battery. The [integration record](https://github.com/Drzet/razr2022_nuc/blob/main/docs/INTEGRATION-2026-12-23.md) puts monitoring before sustained load. My proposal: release steps 1 to 4, and step 5 only from a cool start or after monitoring.
+**Step 5 remains held.** Camera2 cannot monitor the flip pack during the two-minute load. A cool start alone does not clear the hold. Review the monitoring logs before sustained work.
 
 **Conditions and where they are enforced**
 
@@ -40,11 +42,11 @@ You released the ultrawide alone, with the inner camera after it. The owner aske
 | Point | Result |
 |---|---|
 | Init | `init.c` is the same file (blob c14c1cfd) in the camera base, in the Iris2 build commit bbeecb84 and in main. Both images come from cat5, so the bytes should match. `build-set` proves it before the long build |
-| Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. The full SHA-256 of 2ccb7fe8 is not in the repository, so the runbook takes it from the file and requires the known first eight digits |
-| Modules | Three separate directories: iris1, iris2, camera. `unpush` removes only the camera one |
-| Return | `boot_a`, release, decoder check from main, and the health record made on Iris2 before the trial |
+| Installed image | `camset installed` compares `boot_a` with the image file, before and after. Now also tested with an Iris-type image. Check the full image SHA-256 against `~/oneli/shell/iris3-cover2.sha256` on cat5 |
+| Modules | Keep the installed cover release and rollback module sets separate from camera2. `unpush` removes only the camera one |
+| Return | `boot_a`, release, decoder check from main, and the health record made on Iris3-cover2 before the trial |
 | New from the Iris log | A pushed module set was once lost because it was not on disk before fastboot. The runbook now runs `sync` and restarts cleanly. `camset phone` compares all modules after the start |
-| Monitoring image (iris3) | If it is installed first, two values in the runbook change. The camera kernel lacks the flip battery bus, so the flip logger ends and the heat log warns that it stopped. That is expected |
+| Monitoring image (iris3) | Installed with cover support. The separate camera2 kernel lacks the flip battery bus, so the flip logger ends and the heat log warns that it stopped. That is expected |
 
 ## 1. What the exact stock package says
 

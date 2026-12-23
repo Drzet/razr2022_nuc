@@ -2,9 +2,9 @@
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**One session for all three cameras: ultrawide, inner and main. Waits for Astra's release.** Base `fc07972`, camera `57da1a4`. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session. The main camera's stabiliser stays without power.
+**One session for all three cameras: ultrawide, inner and main. Waits for Astra's release.** Base `fc07972`, camera `e8ccefa4`. BOB stays at 3.320 V. No fingerprint, no regulator change, no other experiment in the same build or session. The main camera's stabiliser stays without power.
 
-The camera kernel is only started from RAM. It has no video decoder and does not read the flip battery. Iris2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone**, not right after video or a long time in the dock.
+The camera kernel is only started from RAM. It has no video decoder and does not read the flip battery. Iris3-cover2 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool phone**, not right after video or a long time in the dock.
 
 Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Leave the cables as they are from step 2 to the end of step 5. **Stop at STOP or REGRESSION, or if the phone restarts by itself.** Do not repeat the step. Save the output and go to step 6. A `NOTED` line is no reason to stop: one camera failed there, and the test goes on with the others.
 
@@ -13,14 +13,14 @@ Commands run on **cat5**, phone on its USB cable, unless a step says "phone". Le
 Use one terminal for everything. Both commits are pinned:
 
 ```bash
-QUAL=fc0797276f491e9c4a8a7024d95983ebd03048a9; CAM=57da1a46fe5d271de638f3b30ead4573d4a679ca
-ID=2ccb7fe8; REL=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty
+QUAL=fc0797276f491e9c4a8a7024d95983ebd03048a9; CAM=e8ccefa444aabcf54bff6a2781077c458d96e2a6
+ID=c67bb9ad; REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty
 IMG=~/oneli/shell/oneli-shell-$ID.img; SUM=$(sha256sum $IMG | cut -c1-64); [ "${SUM:0:8}" = $ID ] && echo "image ok" || echo "STOP: wrong image"
 cd ~/oneli/razr2022_nuc && git fetch -q origin main claude/oneli-camera && git worktree add -q --detach ~/oneli/camera-tools-${CAM:0:7} $CAM; cd ~/oneli/camera-tools-${CAM:0:7}
 tools/oneli-camera/build-set $QUAL $CAM ~/oneli/camera $IMG $SUM
 ```
 
-`ID` and `REL` name the installed desktop. If the monitoring image (iris3) has replaced Iris2 by then, set both to its values. Step 2 checks the phone against them.
+`ID` and `REL` name the installed Iris3-cover2 desktop. Verify the full image digest against `~/oneli/shell/iris3-cover2.sha256` before proceeding. Step 2 checks the installed bytes. This camera2 fallback lacks the cover and flip bus. The planned port keeps both. No hardware session is released by this update.
 
 First it compiles `init.c` and compares it with the init in the installed image. A difference stops it before the long build, for example after a compiler update. The build needs 20 GB, works in its own folder and leaves `~/oneli/shell` and `~/oneli/linux-ncm` alone. It ends with the full comparison against the installed image. Then:
 
@@ -43,7 +43,9 @@ link; ssh $O $P "$H/oneli-camera-setup save && $H/oneli-camera-setup tools && $H
 link; $C push "$SET" $P && ssh $O $P sync && echo "on disk"
 ```
 
-The first line must print the release name, the last `on disk`. `health save` must show Wi-Fi `up` and `supply BOB 3320000`.
+The first line must print the release name, the last `on disk`. `health save` must show `display DSI-1 connected`, Wi-Fi `up` and `supply BOB 3320000`.
+
+The comparison allows only an absent DSI-1 on the temporary camera2 kernel. A changed DSI-1 status where present, or any DP loss, still fails. The original record remains intact for the return.
 
 ## 3. Boot from RAM
 
@@ -90,6 +92,8 @@ Look at `ultrawide-picture.png`, `inner-picture.png` and `main-picture.png`. If 
 
 ## 5. libcamera, time-limited
 
+**Held. Skip to step 6 on camera2.** Main battery temperature cannot substitute for working flip telemetry. Use the monitored port only after review of the thermal logs.
+
 For every camera that gave good pictures. About 2 minutes of processor load with all three. Check the main battery first, in tenths of a degree. Above 350 (35 °C), let the phone cool down. Stop if either half feels hot.
 
 ```bash
@@ -122,7 +126,7 @@ link; $C installed $IMG $SUM $P && ssh $O $P uname -r | grep -x $REL && ssh $O $
 link; git show origin/main:tools/native-shell/iris/check.py | ssh $O $P 'python3 - --live'
 ```
 
-Only then remove the trial:
+Check that the cover lights up again and that both battery and heat logs have fresh samples from this boot. Only then remove the trial:
 
 ```bash
 link; ssh $O $P "$H/oneli-camera-setup rollback && $H/oneli-camera-setup finish && rm -r $H"
@@ -131,7 +135,7 @@ link; $C unpush "$SET" $P; $C installed $IMG $SUM $P
 
 `rollback` compares packages, marks, groups and `/etc` with the record. If you changed something yourself meanwhile, it is kept and listed. Look at the list, then use `finish --accept`.
 
-If the phone does not come up: hold power until it is off, then start it normally. The installed image was never changed, so no flashing is needed. Only if the desktop itself is damaged for another reason: its own way back is image `afd7e99b`, see the [Iris handoff](https://github.com/Drzet/razr2022_nuc/blob/main/docs/handoffs/oneli-iris.md).
+If the phone does not come up: hold power until it is off, then start it normally. The installed image was never changed, so no flashing is needed. Only if the desktop itself is damaged for another reason: see the [cover handoff](https://github.com/Drzet/razr2022_nuc/blob/74a0e8e8f0848851303a187f4bee09b98ed826fa/docs/handoffs/oneli-cover-display.md) for the preserved Iris2 rollback. No flash is part of this trial.
 
 ## Report back
 
