@@ -1,5 +1,28 @@
 # Cameras and cover touch in one image · handoff · 24 December 2026
 
+## Third build and video session, released at e44fb168
+
+`72d27be1` is accepted for touch, raw pictures of both rear cameras and the way back: [note](../notes/oneli-camera-touch2-session-2026-12-24.md). By the owner's decision none of that is repeated. The section after this one describes the second session and is history.
+
+| | |
+|---|---|
+| Added to the build | [ultrawide power-off](../../tools/native-shell/optional/camera-touch/0002-hi1336-power-off-after-stream.patch) as patch 50. `build-both` confirms all three fixes in the compiled source and in the log, and checks that both earlier sets are intact |
+| Release | `7.3.0-rc6-dpdiag-iris3-cover3-camera3-touch3-g6ae444199945-dirty`, own modules, `camera-touch3.set`, results in `~/oneli/private/camera-touch3` |
+| Packages | `build-both` downloads artifact 17563782590 and checks it against `be391b18…`. `prepare` simulates the installation on the phone before any restart. `video` installs, `back` rolls back |
+| Session | `prepare`, `boot`, `video`, `back` |
+| Video | `trial rear`: sensors, ultrawide 720p, main 720p, then the first one that passed at 1080p. Eight content frames, then 600 frames for 20 s, all frames and at least 29 fps |
+| Earlier results | not required and not written as passed in this boot |
+| Batteries | read every 5 s during each capture. Ends at 45 °C, when the flip battery charges, or after two missing readings in a row. Peaks are in the output. No step for the owner |
+| Not run | touch, dock, wake, raw, pattern, quick starts, focus, decoder clip. `back` still checks that the decoder is registered |
+
+**The main camera has no helper in this libcamera**, it was packed before that driver existed. It works with general values: exposure control in rougher terms, black level estimated. Its colours and brightness say nothing about the sensor. libcamera reports this as a warning, which the check now tells apart from an error.
+
+**After each timed run** a short extra capture saves one settled picture. It decides nothing.
+
+**Checked offline:** all 50 patches in order, the ultrawide driver compiles, video test and session against simulated tools. **Not checked:** the build, and libcamera with the real sensors.
+
+---
+
 ## Second build and session, released at 04b44e62
 
 `8074bdac` is done: [touch](../notes/oneli-touch-session-2026-12-24.md), [cameras](../notes/oneli-camera-session-2026-12-24.md). Below the line is its original handoff. This is what replaces it, on `claude/touch-gpi-ring`:

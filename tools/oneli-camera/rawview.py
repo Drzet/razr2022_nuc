@@ -81,4 +81,5 @@ def main():
         f"{o}={('BGGR', 'GBRG', 'GRBG', 'RGGB').index(o) ^ base}" for o in ORDERS))
 
 
-main()
+if __name__ == "__main__":
+    main()

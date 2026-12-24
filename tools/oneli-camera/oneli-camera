@@ -15,6 +15,8 @@
 #                          the next one goes on. A restart, a regression or a hang
 #                          ends it for good. raw: sensors, test bars, pictures,
 #                          repeats, focus. video: libcamera, time-limited
+#   trial rear             video of ultrawide and main without the raw test before it, for
+#                          sensors that an earlier session has qualified
 # ONELI_CAMERAS="main ultrawide" sets which cameras are used and in which order. The
 # driver of a camera that is not named is not loaded.
 # raw and video end with PASS and status 0, or REJECT and status 1. A rejected
@@ -160,7 +162,14 @@ video() {
   [ $rc = 0 ] || { tail -8 "$tmp/log2"; echo "REJECT: cam ended with status $rc$([ $rc != 124 ] || echo " (time limit)")"; return 1; }
   klog "$k0" "$(kerr)" || return 1
   echo "CPU: $cpu% of one core over 8 s"
-  python3 "$HERE/camcheck.py" cam "$tmp/log2" $bytes $n 29
+  python3 "$HERE/camcheck.py" cam "$tmp/log2" $bytes $n 29 || return 1
+  # A picture to look at, with the exposure settled. It does not decide anything.
+  # Only the newest frames are kept, in memory.
+  [ -d "$D/results" ] || return 0
+  ( s=$(mktemp -d /dev/shm/cam.XXXXXX); trap 'rm -rf "$s"' EXIT
+    timeout -k 5 20 cam -c "$id" -s "$req" --strict-formats -C45 --file="$s/f-#.bin" > "$s/log" 2>&1 & p=$!
+    while kill -0 $p 2>/dev/null; do ls "$s"/f-*.bin 2>/dev/null | head -n -2 | xargs -r rm -f; sleep 0.2; done
+    f=$(ls "$s"/f-*.bin | tail -1) && python3 "$HERE/camcheck.py" png "$f" "$w" "$h" "$D/results/${3:-ultrawide}-video-${w}x$h.png" ) || echo "note: no sample picture"
 }
 
 # Pictures at several lens positions. The lens driver parks the lens when its
@@ -263,6 +272,8 @@ if not r or why or not r["flip_c"] or not r["main_c"]:
     sys.exit(f"STOP: no reliable battery reading ({why or 'empty field'})")
 if subprocess.run(["systemctl", "-q", "is-active", "oneli-heat-log"]).returncode:
     sys.exit("STOP: the heat log is not running")
+if r["charger"] in ("pre-charge", "fast"):
+    sys.exit("STOP: the flip battery is being charged")
 print(f"batteries: flip {r['flip_c']} C, main {r['main_c']} C, limit {limit:g} C")
 if max(float(r["flip_c"]), float(r["main_c"])) >= limit:
     sys.exit("STOP: too warm")
@@ -281,11 +292,25 @@ desktop() {
 # One stage, in a process of its own: written to disk before and after, so that
 # a failure is always recorded and a restart is recognised. A failed camera
 # returns 1. Only 'sensors' or 'desktop', a hang, a regression or a warm battery ends the trial.
+# During a stage: both batteries every 5 seconds. Two bad readings in a row, so that
+# one late line in the log does not end the test.
+watch_packs() { # pid file
+  local bad=0 r
+  while kill -0 "$1" 2>/dev/null; do
+    if r=$(gate "$STOP_AT" 2>&1); then bad=0; echo "$r" >> "$D/results/batteries.txt"
+    else bad=$((bad + 1)); [ $bad -lt 2 ] || { echo "$r" > "$2"; kill "$1" 2>/dev/null; pkill -x cam; pkill -x v4l2-ctl; return; }; fi
+    sleep "${WATCH_EVERY:-5}"; done
+}
 stage() {
   local name=$1 rc=0 end=; shift
   echo "== $name"; echo "begin $name $(cat "$BOOT")" >> "$D/trial"; sync
-  timeout -k 10 "${STAGE_LIMIT:-240}" "$0" "$@" > "$D/results/$name.txt" 2>&1 || rc=$?
+  local p w=; rm -f "$D/packs-stop"
+  timeout -k 10 "${STAGE_LIMIT:-240}" "$0" "$@" > "$D/results/$name.txt" 2>&1 & p=$!
+  ! desk || { watch_packs $p "$D/packs-stop" & w=$!; }
+  wait $p || rc=$?
+  [ -z "$w" ] || { kill $w 2>/dev/null || true; wait $w 2>/dev/null || true; }
   cat "$D/results/$name.txt"
+  [ ! -s "$D/packs-stop" ] || { cat "$D/packs-stop"; end="battery too warm, charging or not readable during '$name'"; }
   [ $rc != 124 ] && [ $rc != 137 ] || end="'$name' did not come back"
   health check || end="regression after '$name'"
   [ $rc = 0 ] || [ "$name" != sensors ] || end="no camera could be started"
@@ -322,7 +347,7 @@ trial() {
     begin) [ "$boot" = "$now" ] && die "'$name' was interrupted. Report before going on" || die "the phone RESTARTED during '$name'. Report, then roll back";;
     fail) die "the trial ended at '$name'. Report, then roll back";;
     ok|miss) [ "$boot" = "$now" ] || [ "${2:-}" = --restarted ] || die "the phone restarted since '$name'. If you did that yourself: trial $1 --restarted";; esac
-  [ "${1:-}" != raw ] || { cat "$D/trial" >> "$D/trial.log"; : > "$D/trial"; rm -f "$D/good"; buserr > "$D/buserr"; }
+  [[ "${1:-}" != r* ]] || { cat "$D/trial" >> "$D/trial.log"; : > "$D/trial"; rm -f "$D/good"; buserr > "$D/buserr"; }
   case ${1:-} in
     raw) health check || die "display, network, services or kernel differ from the installed system"
       ! desk || { gate "$START_AT" || die "not started"; stage desktop _desktop; }
@@ -341,13 +366,23 @@ trial() {
         echo "good $c $now" >> "$D/good"; done
       ! desk || stage desktop-after _desktop
       summary; [ -s "$D/good" ] || die "no camera gave a complete set of pictures";;
+    rear) desk || die "this kernel cannot read the flip battery"
+      health check || die "display, network, services or kernel differ from the installed system"
+      gate "$START_AT" || die "not started"; : > "$D/results/batteries.txt"
+      stage sensors up
+      for c in ultrawide main; do grep -qx $c "$D/cameras" || { echo "NOTED: $c does not answer"; continue; }
+        ! stage $c-video720 video 1280x720 20 $c || echo "good $c $now" >> "$D/good"; done
+      [ ! -s "$D/good" ] || { read -r _ c _ < "$D/good"; stage "$c-video1080" video 1920x1080 20 "$c" || true; }
+      summary
+      sed -n 's/.*flip \([0-9.]*\) C, main \([0-9.]*\) C.*/\1 \2/p' "$D/results/batteries.txt" | awk '{if ($1 > f) f = $1; if ($2 > m) m = $2} END {print "battery peaks: flip " f " C, main " m " C, " NR " readings"}'
+      [ -s "$D/good" ] || die "no camera passed at 720p";;
     video) [ -s "$D/good" ] || die "trial raw has to pass for at least one camera first"
       desk || die "held: this kernel cannot read the flip battery"
       gate "$START_AT" || die "not started"
       for c in $(awk '{print $2}' "$D/good"); do stage "$c-video720" video 1280x720 20 "$c" || true; done
       for c in $(awk '{print $2}' "$D/good"); do [ "$c" = inner ] || { stage "$c-video1080" video 1920x1080 20 "$c" || true; break; }; done
       stage desktop-after _desktop; summary;;
-    *) die "trial raw|video";; esac
+    *) die "trial raw|video|rear";; esac
   echo "DONE: trial $1, no restart and no regression. Results: $D/results"
 }
 

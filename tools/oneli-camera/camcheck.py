@@ -8,6 +8,8 @@
         LOG from: cam --strict-formats -C COUNT
   camcheck.py sharp RAW WIDTH HEIGHT STRIDE
         one number for the sharpness of the middle of the last frame
+  camcheck.py png XRGB8888_FILE WIDTH HEIGHT OUT.png
+        a libcamera frame as a picture
 
 Byte counts cannot show a cut-off frame here: the kernel's camss driver marks
 every buffer as full before the hardware writes to it. So the raw check looks
@@ -86,6 +88,9 @@ def cam(a):
     got = re.findall(r"^(\d+\.\d+) \(([\d.]+) fps\) \S+ seq: (\d+) bytesused: (\d+)\s*$", text, re.M)
     if re.search(r"configuration (adjusted|invalid)|disallowed by --strict", text):
         errors.append("libcamera changed or refused the requested format")
+    # Warnings do not count. The main sensor has no helper in this libcamera, which
+    # says "WARN IPASoft ... Failed to create camera sensor helper" and goes on.
+    text = "\n".join(l for l in text.split("\n") if not re.search(r"\] +WARN ", l))
     bad = re.findall(r"^.*(?:\bERROR\b|\bFATAL\b|[Ff]ailed to|timed? ?out).*$", text, re.M)
     if bad:
         errors.append("libcamera reported: " + bad[0].strip()[-160:])
@@ -132,7 +137,13 @@ def sharp(a):
     print(f"{lap.var() / max(g.mean(), 1) ** 2 * 1000:.2f}")
 
 
-if len(sys.argv) == 6 and sys.argv[1] == "sharp":
+if len(sys.argv) == 6 and sys.argv[1] == "png":
+    from rawview import png
+    w, h = int(sys.argv[3]), int(sys.argv[4])
+    b = np.fromfile(sys.argv[2], np.uint8).reshape(h, w, 4)[:, :, 2::-1]
+    png(sys.argv[5], b)
+    print("sample: mean R %.0f G %.0f B %.0f of 255" % tuple(b.reshape(-1, 3).mean(0)))
+elif len(sys.argv) == 6 and sys.argv[1] == "sharp":
     sharp(sys.argv[2:])
 elif len(sys.argv) >= 7 and sys.argv[1] == "raw" and len(sys.argv) in (8, 9):
     raw(sys.argv[2:])

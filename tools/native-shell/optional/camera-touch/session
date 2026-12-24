@@ -1,18 +1,17 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5, phone on cat5 USB. One RAM session for cover touch and cameras. boot_a is
-# never written: a restart returns to iris3-cover3. In this order:
-#   session prepare   installed system: record it, copy tools and modules
+# cat5, phone on cat5 USB. One RAM session for video from the two rear cameras.
+# Touch and raw pictures were accepted with image 72d27be1 and are not repeated.
+# boot_a is never written: a restart returns to iris3-cover3. In this order:
+#   session prepare   installed system: record it, copy tools, modules and packages
 #   session boot      start the image from RAM. The cameras stay off
-#   session touch     logged-in desktop: five taps, recorder on, forty taps
-#   session result    after screen timeout and dock, back on cat5: judge the record
-#   session camera    main and ultrawide, only after a touch PASS in the same boot
+#   session video     ultrawide and main at 720p, then one of them at 1080p, 20 s each
 #   session back      restart to iris3-cover3, compare with the record, clean up
 #   session back accept   the same, but accept differences of the network and of
 #                     /etc. They are printed and kept, not hidden
 set -euo pipefail
-D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); C=$(cd "$T/../oneli-camera" && pwd); CT=$T/optional/cover-touch; W=~/oneli/shell
-R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R5=${R3/iris3-cover3/iris3-cover3-camera3-touch2}
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); C=$(cd "$T/../oneli-camera" && pwd); W=~/oneli/shell
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R5=${R3/iris3-cover3/iris3-cover3-camera3-touch3}
 P=root@172.16.42.1; H=/opt/oneli-camera; O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
@@ -20,21 +19,20 @@ S() { addr || true; ssh "${O[@]}" $P "$@"; }
 link() { local i; for i in $(seq "${1:-20}"); do S true 2>/dev/null </dev/null && return 0; sleep 3; done; halt "phone not reachable on cat5 USB"; }
 runs() { [ "$(S uname -r)" = "$1" ]; }
 installed() { addr || true; "$C/camset" installed "$B/$I" "$SUM" $P >/dev/null || halt "boot_a is not iris3-cover3"; echo "boot_a: iris3-cover3, unchanged"; }
-SET=$(cat "$W/camera-touch2.set" 2>/dev/null) && [ -s "$SET" ] || halt "run build-both first"
+SET=$(cat "$W/camera-touch3.set" 2>/dev/null) && [ -s "$SET" ] || halt "run build-both first"
 I=$(basename "$(cat "$W/iris3-cover3.image")"); SUM=$(sed -n "s/  $I\$//p" "$W/iris3-cover3.sha256"); [ ${#SUM} = 64 ] || halt "no checksum for cover3"
 B=~/oneli/private/iris/rollback-${SUM:0:8}
-OUT=~/oneli/private/camera-touch2; mkdir -p -m 700 "$OUT"
+L=~/oneli/camera/libcam-be391b18; [ -s "$L/ok" ] || halt "run build-both first"
+OUT=~/oneli/private/camera-touch3; mkdir -p -m 700 "$OUT"
 boot_id() { S 'cat /proc/sys/kernel/random/boot_id'; }
 klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" || halt "the kernel log could not be saved"; }
 # Bus and cover faults since the start of this boot, the same list as in oneli-camera
 faults() { grep -E 'not enough space in ring|prep_slave_sg failed|GPI transfer failed|geni_i2c.*(err|timeout)|frame done timeout|link restarted|vblank timeout|wait for commit done' "$OUT/kernel-$1.log" || true; }
-yes() { local a; read -rp "$1 [y/n] " a < "${TTY:-/dev/tty}"; [ "$a" = y ]; }
 case "${1:-}" in
 prepare)
   "$C/camset" check "$SET" --baseline "$B/$I" "$SUM" >/dev/null || halt "the set has changed since the build"
   link; runs $R3 || halt "the phone does not run iris3-cover3. Restart it"; installed
   S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone (/etc/oneli/handoff-delay)"
-  S 'test -s /root/iris-test/clip.mp4 && test -s /root/iris-test/decode.py' || halt "the decoder test is missing on the phone. Run tools/native-shell/iris/run-direct once"
   S "mkdir -p $H"; scp -q "${O[@]}" "$C"/{oneli-camera,oneli-camera-setup,camcheck.py,rawview.py} $P:$H/
   if S 'test -f /var/lib/oneli-camera/health && test -f /var/lib/oneli-camera/used'; then halt "a test already ran on this record. First: session back"
   else S "{ test -f /var/lib/oneli-camera/state || $H/oneli-camera-setup save; } && $H/oneli-camera-setup tools && $H/oneli-camera health save"; fi
@@ -42,6 +40,9 @@ prepare)
   for x in 'display DSI-1 connected' 'supply BOB 3320000'; do grep -qx "$x" <<< "$h" || halt "the record lacks '$x'"; done
   grep -qE '^network wl[^ ]* up$' <<< "$h" || halt "Wi-Fi is not up. Connect it, then run 'session prepare' again"
   ! grep -qx 'display DP-1 connected' <<< "$h" || halt "a monitor is connected. Use only the cat5 cable"
+  # Would the packages for the video test install? Better known now than after the restart
+  link; S "rm -rf $H/debs"; scp -qr "${O[@]}" "$L/debs" $P:$H/ || halt "packages not copied"
+  S "cd $H/debs && sha256sum --quiet -c --ignore-missing SHA256SUMS && apt-get -s -y --no-install-recommends install ./libcamera0.4_*.deb ./libcamera-ipa_*.deb ./libcamera-tools_*.deb ./libcamera-v4l2_*.deb ./gstreamer1.0-libcamera_*.deb libspa-0.2-libcamera > /tmp/libcam.sim 2>&1 && ! grep -qE '^(Remv|Purg)' /tmp/libcam.sim" || { S 'tail -5 /tmp/libcam.sim'; halt "the video packages would not install cleanly"; }
   link; "$C/camset" push "$SET" $P >/dev/null || halt "modules not installed"
   S sync; echo "RESULT: prepared. Next: session boot" ;;
 boot)
@@ -57,7 +58,6 @@ boot)
     sleep 2
   done
   [ -n "$FB" ] || halt "no phone in fastboot, nothing started"
-  rm -f "$OUT/touch.pass"
   $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
   sleep 30; link 80; S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'
   runs $R5 || halt "the phone runs $(S uname -r), not the test image"
@@ -65,45 +65,19 @@ boot)
   "$C/camset" phone "$SET" $P >/dev/null || halt "running kernel or modules are not this set"; installed
   S 'grep -qx connected /sys/class/drm/card*-DSI-1/status && grep -qx cyttsp5 /sys/class/input/event*/device/name' || { S 'dmesg | grep -iE "cyttsp5|a94000|dsi" | tail -15'; halt "cover or touch is missing"; }
   ! S 'grep -E "^(hi1336|ov32c4c|ov50a|qcom_camss) " /proc/modules' || halt "camera drivers loaded by themselves, they should wait"
-  echo "RESULT: running from RAM, touch answers, cameras are off. Log in to the desktop. Next: session touch" ;;
-touch)
-  link; runs $R5 || halt "the phone does not run the test image"
-  rm -f "$OUT/touch.pass"; S 'cat > /run/touch-burst' < "$D/touch-burst"
-  S 'cat > /run/touch-desktop' < "$CT/touch-desktop"; S 'cat > /run/touch-record' < "$CT/touch-record"
-  S 'python3 -u /run/touch-desktop 60'
-  S 'systemctl stop touch-record 2>/dev/null; systemd-run -q --collect --unit=touch-record python3 /run/touch-record run; sleep 3; systemctl -q is-active touch-record && grep -q "^[0-9.]* touch present" /var/log/oneli-touch/record.log' || halt "the recorder did not start"
-  S 'python3 -u /run/touch-burst'
-  klog touch; f=$(faults touch); [ -z "$f" ] || { echo "$f" | tail -12; halt "bus or cover fault. Paste the lines above, then: session back"; }
-  cat <<'X'
-RESULT: taps are right, no fault, the phone is recording. Now, on the phone:
-  1. Let the cover go dark by itself. Wake it with two quick taps, then tap once.
-  2. Close other SSH sessions to the phone. Move it from cat5 to the dock with the monitor.
-     Look at both screens. TAP THE COVER.
-  3. Disconnect the dock, connect it again. Look at both screens. TAP THE COVER AGAIN.
-  4. Back to cat5. Next: session result
-X
-  ;;
-result)
-  link; S 'cat > /run/touch-record' < "$CT/touch-record"
-  S 'cat /var/log/oneli-touch/record.log' > "$OUT/touch.record" || halt "no recording on the phone"
-  klog result; f=$(faults result)
-  S 'python3 /run/touch-record result' | tee "$OUT/touch.txt" || { ! grep -q 'still open' "$OUT/touch.txt" || halt "do the open part, then: session result"; halt "no touch PASS, so no cameras. Paste the output, then: session back"; }
-  [ -z "$f" ] || { echo "$f" | tail -12; halt "bus or cover fault, so no cameras. Paste the lines above, then: session back"; }
-  yes "Did cover and monitor both show a correct picture, both times in the dock?" || halt "no touch PASS, so no cameras. Describe what you saw, then: session back"
-  boot_id > "$OUT/touch.pass"
-  S 'systemctl stop touch-record 2>/dev/null; true'; echo "RESULT: touch PASS. Next: session camera" ;;
-camera)
+  echo "RESULT: running from RAM, touch answers, cameras are off. Log in to the desktop and connect Wi-Fi. Next: session video" ;;
+video)
   link; runs $R5 || halt "the phone does not run the test image. After a restart by itself: session back"
-  [ -s "$OUT/touch.pass" ] && [ "$(cat "$OUT/touch.pass")" = "$(boot_id)" ] || halt "no touch PASS in this boot. First: session touch and session result"
-  S 'systemctl stop touch-record 2>/dev/null; true'; installed
-  echo "Stand the phone up so that both rear cameras see a bright room, then do not move it. About 8 minutes. Starting in 30 seconds."; sleep 30
-  rc=0; S "ONELI_CAMERAS='main ultrawide' $H/oneli-camera trial raw" | tee "$OUT/camera.txt" || rc=1
-  S "$H/oneli-camera report" >/dev/null || true; klog camera
-  # Without the large raw files: copying those broke off last time
-  S "tar -C /var/lib/oneli-camera --exclude='*.raw' --exclude='.*' --exclude='decoder.*/run*' -cf - results" | tar -C "$OUT" -xf - || echo "note: results not copied completely, they are still on the phone"
+  installed
+  echo "Stand the phone up so that both rear cameras see a bright room. About 4 minutes. Do not touch it."
+  S "dpkg-query -W -f='\${Version}' libcamera-tools 2>/dev/null | grep oneli || $H/oneli-camera-setup libcamera $H/debs" || halt "the video packages were not installed. Is Wi-Fi connected on the phone? Then repeat this step"
+  rc=0; S "ONELI_CAMERAS='ultrawide main' $H/oneli-camera trial rear" | tee "$OUT/video.txt" || rc=1
+  S "$H/oneli-camera report" >/dev/null || true; klog video
+  S "tar -C /var/lib/oneli-camera --exclude='*.raw' --exclude='.*' -cf - results" | tar -C "$OUT" -xf - || echo "note: results not copied completely, they are still on the phone"
   S 'cat /tmp/oneli-camera-report.txt' > "$OUT/oneli-camera-report.txt" || true
-  [ $rc = 0 ] || halt "the camera test ended early. Paste the output, then: session back"
-  echo "RESULT: camera test finished, pictures in $OUT/results. Next: session back" ;;
+  f=$(faults video); [ -z "$f" ] || { echo "bus or cover faults since the start of the image:"; echo "$f" | tail -8; }
+  [ $rc = 0 ] || halt "the video test ended early. Paste the output, then: session back"
+  echo "RESULT: video test finished, sample pictures in $OUT/results. Next: session back" ;;
 back)
   EX=; link; if ! runs $R3; then S 'systemctl reboot' || true; echo "restarting to iris3-cover3"; sleep 60; link 80; fi
   runs $R3 || halt "the phone runs $(S uname -r). Restart it without pressing keys"
@@ -129,5 +103,5 @@ back)
   "$C/camset" unpush "$SET" $P >/dev/null || halt "test modules not removed"; installed
   [ -z "$EX" ] || { echo "RESULT: iris3-cover3 is back, test parts removed. ACCEPTED DIFFERENCES:$EX (kept in $OUT/back-*.txt)"; exit 0; }
   echo "RESULT: iris3-cover3 is back as recorded, test parts removed" ;;
-*) sed -n '3,13p' "$0"; exit 2 ;;
+*) sed -n '3,12p' "$0"; exit 2 ;;
 esac
