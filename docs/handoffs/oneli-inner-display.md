@@ -28,7 +28,7 @@ Link: 800 Mbit/s per lane, Motorola's value for 120 Hz on this panel. Refresh 60
 ## Checks done
 
 - Driver, all of `msm` and all panel drivers compile without warnings (clang, W=1) on the cover3 patch stack.
-- Patches apply without fuzz on cover3 and on the RAM image's shorter stack.
+- Patches apply with `git apply`, as in the build script, on cover3 and on the RAM image's shorter stack. The result is the compiled source.
 - Device tree against cover3: 18 differences, all for the inner screen.
 - DSC values: the kernel's helper compiled on the host and compared with register 0x91.
 - Report script tested with a good and a bad log. The RAM image itself was not built.

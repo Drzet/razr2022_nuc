@@ -107,18 +107,6 @@ index 5b3fb6ead..7546b6f32 100644
  
  /*
   * Experimental GPU enable (GPU1 fragment oneli-gpu-enable.dtsi). GPUCC,
-diff --git a/certifi-2026.11.20-py3-none-any.whl b/certifi-2026.11.20-py3-none-any.whl
-new file mode 100644
-index 000000000..58b3b5e9f
-Binary files /dev/null and b/certifi-2026.11.20-py3-none-any.whl differ
-diff --git a/charset_normalizer-3.5.3-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl b/charset_normalizer-3.5.3-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl
-new file mode 100644
-index 000000000..68913d199
-Binary files /dev/null and b/charset_normalizer-3.5.3-cp313-cp313-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl differ
-diff --git a/click-8.5.1-py3-none-any.whl b/click-8.5.1-py3-none-any.whl
-new file mode 100644
-index 000000000..80fcf2379
-Binary files /dev/null and b/click-8.5.1-py3-none-any.whl differ
 diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
 index 98b70c535..48c80e078 100644
 --- a/drivers/gpu/drm/panel/Kconfig
@@ -463,31 +451,3 @@ index 000000000..394a221ca
 +module_mipi_dsi_driver(nt37701a_driver);
 +MODULE_DESCRIPTION("Motorola oneli CSOT NT37701A inner display");
 +MODULE_LICENSE("GPL");
-diff --git a/idna-3.22-py3-none-any.whl b/idna-3.22-py3-none-any.whl
-new file mode 100644
-index 000000000..3bb98d917
-Binary files /dev/null and b/idna-3.22-py3-none-any.whl differ
-diff --git a/jsonpointer-3.13-py3-none-any.whl b/jsonpointer-3.13-py3-none-any.whl
-new file mode 100644
-index 000000000..62e78b30b
-Binary files /dev/null and b/jsonpointer-3.13-py3-none-any.whl differ
-diff --git a/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl b/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
-new file mode 100644
-index 000000000..a34adf097
-Binary files /dev/null and b/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl differ
-diff --git a/requests-2.34.2-py3-none-any.whl b/requests-2.34.2-py3-none-any.whl
-new file mode 100644
-index 000000000..fb4b8a784
-Binary files /dev/null and b/requests-2.34.2-py3-none-any.whl differ
-diff --git a/rfc3987-1.3.8-py2.py3-none-any.whl b/rfc3987-1.3.8-py2.py3-none-any.whl
-new file mode 100644
-index 000000000..136a12de3
-Binary files /dev/null and b/rfc3987-1.3.8-py2.py3-none-any.whl differ
-diff --git a/six-1.17.0-py2.py3-none-any.whl b/six-1.17.0-py2.py3-none-any.whl
-new file mode 100644
-index 000000000..c506fd05b
-Binary files /dev/null and b/six-1.17.0-py2.py3-none-any.whl differ
-diff --git a/urllib3-2.8.1-py3-none-any.whl b/urllib3-2.8.1-py3-none-any.whl
-new file mode 100644
-index 000000000..5981126cd
-Binary files /dev/null and b/urllib3-2.8.1-py3-none-any.whl differ
