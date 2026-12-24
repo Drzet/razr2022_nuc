@@ -18,6 +18,8 @@ grep -v "^$1 " $ROOT/proc/modules > $ROOT/m; cat $ROOT/m > $ROOT/proc/modules; [
     "dmesg": "cat $ROOT/dmesg",
     "uname": "echo 7.3.0-test",
 }
+# As on the phone, 24 December: options that contain the words of real faults.
+CMD = "[    0.000000] Kernel command line: console=null kernel.panic_on_rcu_stall=1 log_buf_len=256K oneli.manual\n[    0.000000] rcu: \tRCU CPU stall warnings timeout set to 60\n"
 PROBE = '''#!/bin/dash
 echo "probe $1 $3" >> $ROOT/calls; L=$ROOT/sys/class/regulator/regulator.1
 if [ "$3" = sensor-info ]; then echo enabled > $L/state; echo 1 > $L/num_users; echo 3304000 > $L/microvolts; sleep 0.3
@@ -37,7 +39,7 @@ class Phone(unittest.TestCase):
         for d in ("run", "dev", "proc", "etc", "bin", "mnt/fw/image", "sys/module/firmware_class/parameters", "sys/class/power_supply/qcom-battmgr-bat"): (r / d).mkdir(parents=True)
         w = lambda p, s: ((r / p).parent.mkdir(parents=True, exist_ok=True), (r / p).write_text(str(s) + "\n"))
         self.w = w
-        w("dmesg", "oneli-up: manual mode"); w("proc/modules", "msm 1"); w("proc/mounts", "/dev/sda1 /mnt/fw ext4 ro,relatime 0 0")
+        w("dmesg", CMD + "oneli-up: manual mode"); w("proc/modules", "msm 1"); w("proc/mounts", "/dev/sda1 /mnt/fw ext4 ro,relatime 0 0")
         w("sys/module/firmware_class/parameters/path", "/mnt/fw/image"); w("sys/class/power_supply/qcom-battmgr-bat/temp", 330); w("sys/class/power_supply/qcom-battmgr-bat/status", "Charging")
         for i, (n, st, u, v) in enumerate((("oneli-bobc-from-variable-bplus", "enabled", 5, 3320000), ("oneli-l9c-fingerprint", "unknown", 0, 3304000))):
             for k, x in (("name", n), ("state", st), ("num_users", u), ("microvolts", v)): w("sys/class/regulator/regulator.%d/%s" % (i, k), x)
@@ -104,7 +106,8 @@ class Phone(unittest.TestCase):
         B, L = "sys/class/regulator/regulator.0/", "sys/class/regulator/regulator.1/"
         for name, p, v, want in (("warm", "sys/class/power_supply/qcom-battmgr-bat/temp", 420, "battery_420"), ("no reading", "sys/class/power_supply/qcom-battmgr-bat/temp", "", "no_battery"),
                                  ("BOB", B + "microvolts", 3416000, "bob_not"), ("L9C used", L + "num_users", 1, "l9c_in_use"), ("camera", "proc/modules", "qcom_camss 1", "module_already"),
-                                 ("fault", "dmesg", "oneli-up: manual mode\nSError Interrupt", "kernel_fault"), ("writable", "proc/mounts", "/dev/sda1 /mnt/fw ext4 rw 0 0", "not_read_only")):
+                                 ("fault", "dmesg", "oneli-up: manual mode\nSError Interrupt", "kernel_fault"), ("stall", "dmesg", "oneli-up: manual mode\nrcu: INFO: rcu_preempt detected stalls on CPUs/tasks:", "fault_line rcu: INFO"),
+                                 ("self stall", "dmesg", "oneli-up: manual mode\nrcu: INFO: rcu_sched self-detected stall on CPU", "kernel_fault"), ("writable", "proc/mounts", "/dev/sda1 /mnt/fw ext4 rw 0 0", "not_read_only")):
             with self.subTest(name): self.setUp(); self.w(p, v); self.assertIn(want, self.go()); self.assertEqual(self.calls, []); self.assertIn("STOPPED at: " + ("firmware" if name == "writable" else "safety"), self.rep)
 
     def test_supply_stays_on_is_no_pass(self):

@@ -15,10 +15,13 @@ l9c_off() { set -- $(state oneli-l9c-fingerprint); [ "$1" = disabled ] && [ "$2"
 safe() { # both limits of the session, before every step
   t=$(cat $BAT/temp 2>/dev/null); case $t in ''|*[!0-9]*) r "safety no_battery_temperature"; return 1;; esac
   [ "$t" -lt 420 ] || { r "safety battery_${t}"; return 1; }
-  if dmesg | grep -qE 'SError|Internal error|Synchronous External Abort|qcom_scm.*(timeout|failed)|rcu.*stall|blocked for more than'; then r "safety kernel_fault"; return 1; fi
+  f=$(klog | grep -E 'SError|Internal error|Synchronous External Abort|qcom_scm.*(timeout|failed)|rcu.*(detected|self-detected).*stall|blocked for more than' | tail -n 1)
+  [ -z "$f" ] || { r "safety kernel_fault"; echo "R fault_line $f" | cut -c1-200; return 1; }
   [ "$(traces)" = "$TRACES" ] || { r "safety new_kernel_warning"; return 1; }
 }
-traces() { dmesg | grep -cE 'WARNING: |Call trace:|Oops|BUG: '; }
+# The start options name faults too, for example kernel.panic_on_rcu_stall=1.
+klog() { dmesg | grep -viE 'kernel command line'; }
+traces() { klog | grep -cE 'WARNING: |Call trace:|Oops|BUG: '; }
 bob_ok() { set -- $(state oneli-bobc-from-variable-bplus); [ "$3" = 3320000 ]; }
 probe() { # LABEL ROUTE MODE [FILE]: a hanging call cannot be killed, but the rest goes on
   o=$S/run/fp-$1.out; /bin/oneli-fp-probe $2 $S/mnt/fw/image $3 $4 > $o 2>&1 & p=$!; i=0
