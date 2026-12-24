@@ -77,17 +77,5 @@ echo "base $base"; echo "camera $cam"; echo "log $dir/build.log"
   sed 's|/build-lynx.sh" "$@"$|/camera-kernel-part.sh" "$@"|' "$N/build-combined.sh" > "$N/camera-combined.sh" &&
   bash "$N/camera-combined.sh" &&
   "$here/tools/oneli-camera/make-image" "$4" "$HOME/oneli/shell" "$K" "$N/pack-v4.py" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; echo "STOP: build failed"; exit 1; }
-grep -q '^config (union)' "$dir/build.log" || { echo "STOP: not the default kernel configuration"; exit 1; }
-n=$(source "$dir/src/tools/native-shell/camera/options-desktop.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$dir/build.log" || { echo "STOP: not applied: $p" >&2; exit 1; }; done; wc -w <<< "$EXTRA_PATCHES")
-[ "$n" = 27 ] || { echo "STOP: $n optional patches, expected 27"; exit 1; }
 cp "$K/out/.config" "$dir/resolved.config"; gcc --version | head -1 > "$dir/host.txt"; dpkg-query -W -f='${Package} ${Version}\n' gcc binutils libc6-dev libssl-dev libelf-dev >> "$dir/host.txt" 2>/dev/null || true
-grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|ramdisk:|DONE)' "$dir/build.log"
-"$dir/src/tools/oneli-camera/camset" record "$dir/home/oneli/shell" "$dir/build.log" "$base" "$cam"
-T=$dir/src/tools; out=$dir/home/oneli/shell
-new=$(sed -n 's/^DONE: //p' "$dir/build.log" | tail -1); rel=$(sed -n 's/^kernel release //p' "$dir/build.log" | tail -1)
-python3 "$T/native-shell/iris/check.py" --archive "$out/modules-$rel.tar"
-"$T/oneli-camera/camset" check "$out"/camera-set-*.json --baseline "$4" "$5"
-"$T/oneli-camera/compare-desktop" "$4" "$new"
-old=$(dirname "$4")/modules-${rel/-camera3/}.tar
-if [ -s "$old" ]; then "$T/oneli-camera/compare-desktop" --modules "$old" "$out/modules-$rel.tar"; else echo "note: $(basename "$old") is not beside the image, module lists not compared"; fi
-echo "RESULT: PASS, built and checked: $out. Nothing installed."
+"$here/tools/oneli-camera/check-set" "$dir" "$base" "$cam" "$4" "$5"

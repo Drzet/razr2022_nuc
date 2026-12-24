@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# All checks of a finished build. Compiles nothing. Used by build-set after the
+# build and by "native-build recheck" with newer checks on the same files.
+#   check-set BUILD_DIR BASE_COMMIT CAMERA_COMMIT INSTALLED.img SHA256
+# INSTALLED.img is the image that the build was made from.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd); T=$here/tools
+[ $# = 5 ] || { sed -n '3,6p' "$0"; exit 2; }
+dir=$1 log=$1/build.log out=$1/home/oneli/shell
+grep -q '^config (union)' "$log" || { echo "STOP: not the default kernel configuration"; exit 1; }
+n=$(source "$dir/src/tools/native-shell/camera/options-desktop.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$log" || { echo "STOP: not applied: $p" >&2; exit 1; }; done; wc -w <<< "$EXTRA_PATCHES")
+[ "$n" = 27 ] || { echo "STOP: $n optional patches, expected 27"; exit 1; }
+grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|ramdisk:|DONE)' "$log" || true
+new=$out/$(basename "$(sed -n 's/^DONE: //p' "$log" | tail -1)"); rel=$(sed -n 's/^kernel release //p' "$log" | tail -1)
+[ -n "$rel" ] && [ -s "$new" ] || { echo "STOP: this build did not get as far as an image"; exit 1; }
+set=$out/camera-set-$(basename "$new" .img | sed 's/oneli-shell-//').json
+[ -s "$set" ] || "$T/oneli-camera/camset" record "$out" "$log" "$2" "$3"
+python3 - "$set" "$2" "$3" <<'P'
+import json, sys
+s = json.load(open(sys.argv[1]))
+if [s["base_commit"], s["camera_commit"]] != sys.argv[2:]:
+    sys.exit("STOP: the set was recorded for other commits")
+P
+python3 "$T/native-shell/iris/check.py" --archive "$out/modules-$rel.tar"
+"$T/oneli-camera/camset" check "$set" --baseline "$4" "$5"
+bad=
+"$T/oneli-camera/compare-desktop" "$4" "$new" || bad=1
+old=$(dirname "$4")/modules-${rel/-camera3/}.tar
+if [ -s "$old" ]; then "$T/oneli-camera/compare-desktop" --modules "$old" "$out/modules-$rel.tar" || bad=1; else echo "note: $(basename "$old") is not beside the image, module lists not compared"; fi
+[ -z "$bad" ] || exit 1
+echo "RESULT: PASS, built and checked: $out. Nothing installed."

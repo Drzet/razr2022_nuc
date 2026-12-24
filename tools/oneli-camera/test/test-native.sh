@@ -69,7 +69,21 @@ try 0 "RESULT: PASS" "resumed and verified" "$NB" build "$w" --resume; is state 
 try 0 "set in" "export" "$NB" export "$w" "$t/exp"; (cd "$t/exp" && sha256sum --quiet -c SHA256SUMS) || bad=1; is "exported files" "$(ls "$t/exp" | wc -l)" 8
 sum=$(awk '/img$/ {print $1}' "$i/installed/iris3-cover2.sha256")
 try 0 "fastboot boot" "exported set is accepted on its own" "$here/camset" boot "$t"/exp/camera-set-*.json --baseline "$i/installed/oneli-shell-$ID.img" "$sum"
-rm "$t/resumed"; fresh; touch "$t/broken"; try 1 "build failed" "compiler error" "$NB" build "$w"; is state "$(cut -d' ' -f1 "$w/state")" failed; rm "$t/broken"
+# the same finished files again, without a build: as on 24 December, no pahole on the building machine
+rm "$t/resumed"; fresh; cp "$parts/camera.config" "$t/cfg"; sed -i '/^CONFIG_PAHOLE_/d; $a CONFIG_PAHOLE_VERSION=0' "$parts/camera.config"
+try 0 "without effect" "other pahole, BTF off" "$NB" build "$w"
+echo "failed 1" > "$w/state"; try 1 "no finished build" "export of a failed state" "$NB" export "$w" "$t/exp2"
+rm "$t"/work/build/*/home/oneli/shell/camera-set-*.json; before=$(find "$w"/build/*/home/oneli/linux-ncm/out -type f -exec stat -c '%n %Y' {} + | md5sum)
+try 0 "RESULT: PASS" "recheck" "$NB" recheck "$w"; is state "$(cut -d' ' -f1 "$w/state")" "done"; is "nothing compiled" "$(find "$w"/build/*/home/oneli/linux-ncm/out -type f -exec stat -c '%n %Y' {} + | md5sum)" "$before"
+try 0 "set in" "export after the recheck" "$NB" export "$w" "$t/exp2"; is "says how it was checked" "$(grep -c "checked again" "$t/exp2/checked.txt")" 1
+f=$(ls "$w"/build/*/home/oneli/shell/oneli-shell-*.img); cp "$f" "$t/k"; printf x >> "$f"; try 1 "does not pass" "recheck of a changed image" "$NB" recheck "$w"; cp "$t/k" "$f"
+echo "# x" >> "$top/tools/native-shell/camera/options-desktop.sh"; try 1 "local changes" "recheck with local changes" "$NB" recheck "$w"
+git -C "$top" commit -qam "other recipe"; try 1 "Build again" "recheck with another recipe" "$NB" recheck "$w"; git -C "$top" reset -q --hard HEAD~1
+echo "# checks only" >> "$top/tools/oneli-camera/README.md"; git -C "$top" commit -qam "newer checks"; try 0 "RESULT: PASS" "recheck from a newer commit" "$NB" recheck "$w"; git -C "$top" reset -q --hard HEAD~1
+# several differences are named in one run
+sed 's/^CONFIG_VIDEO_QCOM_IRIS=m/# x/; s/^CONFIG_I2C_CHARDEV=y/CONFIG_I2C_CHARDEV=m/' "$t/cfg" > "$parts/camera.config"; fresh; out=$("$NB" build "$w" 2>&1); is "both named" "$(grep "^  STOP: unexpected settings" <<< "$out")" "  STOP: unexpected settings: CONFIG_I2C_CHARDEV CONFIG_VIDEO_QCOM_IRIS"; is "went on to the ramdisk" "$(grep -c "^ramdisk$" <<< "$out")" 1
+(sed '/^CONFIG_PAHOLE_/d' "$t/cfg"; echo CONFIG_DEBUG_INFO_BTF=y) > "$parts/camera.config"; fresh; try 1 "CONFIG_PAHOLE_VERSION" "pahole differs with BTF on" "$NB" build "$w"
+cp "$t/cfg" "$parts/camera.config"; fresh; touch "$t/broken"; try 1 "build failed" "compiler error" "$NB" build "$w"; is state "$(cut -d' ' -f1 "$w/state")" failed; rm "$t/broken"
 fresh; export EXTRA_BOOT=qcom-camss; try 1 "STOP" "camera module in the ramdisk" "$NB" build "$w"; unset EXTRA_BOOT
 fresh; export DROP=qcom-camss; try 1 "all camera modules present" "receiver module missing" "$NB" build "$w"; unset DROP
 fresh

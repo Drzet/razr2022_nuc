@@ -9,6 +9,8 @@
 #   fetch WORK              all downloads (needs the network, little heat)
 #   check WORK              may it start? Changes nothing. Names missing packages
 #   build WORK [--resume]   the heavy part. No network, no package changes
+#   recheck WORK            check a finished build again with the checks of this
+#                           checkout. Compiles nothing, a few seconds
 #   export WORK OUT_DIR     the finished set with checksums, to copy to cat5
 # On the phone, as root:
 #   recovery WORK save|check   hash boot_a and the installed modules before and after
@@ -93,11 +95,28 @@ build() {
   [ $rc = 0 ] || { mark failed; exit $rc; }
   mark done
 }
+recheck() {
+  user; local w d b c p; w=$(realpath "$1"); d=$(echo "$w"/build/*/); [ -d "$d" ] || die "expected exactly one build in $w/build"; d=${d%/}
+  [ "$(cut -d' ' -f1 "$w/state" 2>/dev/null)" != running ] || die "a build is running"
+  [ -z "$(git -C "$here" status --porcelain -- tools)" ] || die "local changes under tools/"
+  inputs "$w"
+  b=$(git -C "$here" rev-parse --verify "$(basename "$d" | cut -d- -f1)^{commit}"); c=$(git -C "$here" rev-parse --verify "$(basename "$d" | cut -d- -f2)^{commit}")
+  # Newer checks may judge the build, but only if what went into it is still the same
+  for p in tools/native-shell/patches/camera tools/native-shell/camera tools/oneli-camera/make-image; do
+    git -C "$here" diff --quiet "$c" HEAD -- "$p" || die "$p differs between the build (${c:0:8}) and this checkout. Build again"
+  done
+  [ "$(git -C "$d/src" rev-parse HEAD)" = "$b" ] || die "the build's sources are not at its base"
+  [ -z "$(git -C "$d/src" diff --name-only "$c" -- tools/native-shell/patches/camera tools/native-shell/camera)" ] || die "the build's sources were changed"
+  echo "build ${b:0:8} + ${c:0:8}, checked with $(git -C "$here" rev-parse --short=8 HEAD)"
+  "$here/tools/oneli-camera/check-set" "$d" "$b" "$c" "$IMG" "$SUM" || die "the finished build does not pass"
+  echo "checked again with $(git -C "$here" rev-parse HEAD), $(date -Is)" > "$d/checked.txt"; echo "done $(date +%s)" > "$w/state"
+}
 export_set() {
   user; local w d s out f; w=$(realpath "$1"); out=$(realpath -m "${2:?output directory}"); [ "$(cut -d' ' -f1 "$w/state" 2>/dev/null)" = "done" ] || die "no finished build"
   d=$(echo "$w"/build/*/); [ -d "$d" ] || die "more than one build in $w/build"; s=$(echo "$d"home/oneli/shell/camera-set-*.json); [ -f "$s" ] || die "expected one set file"
   [ ! -e "$out" ] || die "$out exists"; mkdir -p "$out"
   for f in $(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); m=s["modules"]; print(s["image"], m, m[:-4] + ".id")' "$s"); do cp "$d/home/oneli/shell/$f" "$out/"; done
+  [ ! -f "$d/checked.txt" ] || cp "$d/checked.txt" "$out/"
   cp "$s" "$d/build.log" "$d/resolved.config" "$d/host.txt" "$out/"; (cd "$out" && sha256sum -- * > SHA256SUMS); echo "set in $out"
 }
 recovery() { # as root, reads only
@@ -112,6 +131,6 @@ recovery() { # as root, reads only
     *) die "recovery WORK save|check";; esac
 }
 case ${1:-} in
-  bundle) bundle "${2:-}";; unpack|fetch|check|build|recovery) c=$1; shift; [ -n "${1:-}" ] || die "$c WORK"; "$c" "$@";; export) shift; export_set "$@";;
-  *) sed -n '3,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2;;
+  bundle) bundle "${2:-}";; unpack|fetch|check|build|recheck|recovery) c=$1; shift; [ -n "${1:-}" ] || die "$c WORK"; "$c" "$@";; export) shift; export_set "$@";;
+  *) sed -n '3,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2;;
 esac

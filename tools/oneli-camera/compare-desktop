@@ -41,16 +41,28 @@ CHANGED = {(n, "status") for n in ON} | {
 MODULES = {"hi1336", "ov32c4c", "ov50a", "dw9719", "ak7375", "wl2864c-regulator", "v4l2-cci"}
 
 
+# Version of a tool on the building machine. Used only for BTF and Rust.
+TOOL = re.compile(r"CONFIG_PAHOLE_(VERSION|HAS_\w+)$")
+
+
 def check_config(a, b):
     want = {"CONFIG_" + k: v for k, v in NEW.items()}
+    unused = not any(k in x for x in (a, b) for k in ("CONFIG_DEBUG_INFO_BTF", "CONFIG_RUST"))
+    bad = []
     for k in sorted(a.keys() | b.keys()):
         if a.get(k) == b.get(k):
             continue
-        print("  %s: %s -> %s" % (k, a.get(k, "n"), b.get(k, "n")))
-        if k != "CONFIG_LOCALVERSION" and b.get(k) != want.get(k, None):
-            stop("unexpected setting " + k)
-        if k not in want and k != "CONFIG_LOCALVERSION":
-            stop("setting lost: " + k)
+        note = ""
+        if k == "CONFIG_LOCALVERSION" or (k in want and b.get(k) == want[k]):
+            pass
+        elif TOOL.match(k) and unused:
+            note = "   (tool version, without effect: BTF and Rust are off in both)"
+        else:
+            note = "   <-- NOT EXPECTED"
+            bad.append(k)
+        print("  %s: %s -> %s%s" % (k, a.get(k, "n"), b.get(k, "n"), note))
+    if bad:
+        stop("unexpected settings: " + " ".join(bad))
     if (a.get("CONFIG_LOCALVERSION"), b.get("CONFIG_LOCALVERSION")) != RELEASE:
         stop("the release names are not iris3-cover2 and iris3-cover2-camera3")
     for k, v in (want | {"CONFIG_" + k: v for k, v in KEEP.items()}).items():
@@ -170,11 +182,18 @@ def main(a):
         print("modules\n  %d as installed, %d added: %s" % (len(x), len(y - x), " ".join(sorted(y - x))))
     elif len(a) == 2 and not a[0].startswith("-"):
         x, y = ci.image(a[0]), ci.image(a[1])
-        print("settings"); check_config(x["config"], y["config"])
-        print("device tree"); check_dtb(x["dtb"], y["dtb"])
-        print("ramdisk"); check_files(x["files"], y["files"])
+        bad = []
+        for what, f, k in (("settings", check_config, "config"), ("device tree", check_dtb, "dtb"), ("ramdisk", check_files, "files")):
+            print(what)
+            try:
+                f(x[k], y[k])
+            except SystemExit as e:   # go on, one run shall name everything
+                print("  %s" % e)
+                bad.append(what)
         if x["cmdline"] != y["cmdline"]:
-            stop("the command line differs")
+            bad.append("command line")
+        if bad:
+            stop("not as expected: " + ", ".join(bad))
     else:
         raise SystemExit(__doc__)
     print("PASS: only the camera differences")
