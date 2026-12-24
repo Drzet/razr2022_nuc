@@ -37,6 +37,19 @@
 - **A complete new NM50 is simpler** and is option C: nothing to cut, charging stays as designed, peaks are buffered. It does not raise the 7 W from USB, so long heavy load still drains it.
 - Never a cell and the 3.9 V supply on the same pads.
 
+## USB input: dock against the same charger directly, 24 December, 00:58 to 01:04
+
+Same 68 W charger, same boot, battery at 39 to 46 %, average after settling:
+
+| | Through the dock | Charger directly |
+|---|---|---|
+| USB voltage | **4.37 V** | **8.6 to 8.7 V** |
+| Into the battery | about 1.05 A | **about 1.9 A**, at first 2.3 A |
+
+- **Linux and the phone do get a 9 V supply.** The limit is on the way through this dock: the dock, its cable, or what the phone and this dock agree on.
+- The reported USB current is not usable: 397 mA at 8.6 V is 3.4 W, while the battery alone took about 7.6 W. So the 7 W through the dock is only roughly supported, by battery current plus an assumed 2 to 3 W for the phone.
+- Directly, about 7.6 W went into the battery and about 1.5 W into the phone (383 mA between the plugs), so **at least about 9 W**. That is not a measured maximum and not yet the 15 W of the design.
+
 ## Requirements for A, my design values
 
 - 3.9 V at the connector under load. 15 W are 3.8 A, peaks are higher: a converter for **8 A**, short thick wires, voltage sensed at the connector, capacitors close to it. Never above the pack's limit, 4.40 V in Motorola's device tree (`mmi,max-fv-mv`).
