@@ -29,13 +29,33 @@ def inner_only(doc):
     return n
 
 
+def stop():
+    """The old login window needs a moment to let go of the display. A new one that comes
+    too early gets "Device or resource busy", ends, and SDDM does not try again."""
+    subprocess.run(["systemctl", "stop", "sddm"], check=True)
+    for _ in range(20):
+        if subprocess.run(["pgrep", "-x", "kwin_wayland"], stdout=subprocess.DEVNULL).returncode:
+            break
+        time.sleep(1)
+    time.sleep(5)
+
+
+def start():
+    for _ in range(3):
+        subprocess.run(["systemctl", "start", "sddm"], check=True)
+        time.sleep(8)
+        if subprocess.run(["pgrep", "-x", "kwin_wayland"], stdout=subprocess.DEVNULL).returncode == 0:
+            return
+        stop()
+    sys.exit("STOP: the login window does not come back")
+
+
 def main():
     live = len(sys.argv) == 1
     if live and subprocess.run("ps -C kwin_wayland -o user= | grep -qvw sddm", shell=True).returncode == 0:
         sys.exit("STOP: somebody is logged in, nothing changed")
     if live:
-        subprocess.run(["systemctl", "stop", "sddm"], check=True)
-        time.sleep(2)
+        stop()
     try:
         doc = json.load(open(FILE))
         n = inner_only(doc)
@@ -50,7 +70,7 @@ def main():
         print("not readable as expected: %r" % e)
     finally:
         if live:
-            subprocess.run(["systemctl", "start", "sddm"], check=True)
+            start()
     if not n:
         sys.exit("STOP: no layout with both screens, nothing changed")
     print("login window: inner screen only")

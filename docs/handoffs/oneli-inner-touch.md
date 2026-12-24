@@ -12,7 +12,11 @@
 | Screens | inner DSI-1 and cover DSI-2, both 60 per second |
 | Inner touch | chip answers: GT9916P, firmware 0c00021d, configuration version 7, 8640 x 19200, 69 x 154 mm. No bus error |
 | "FAULT" in the output | false alarm, the check took the line that registers the touchscreen for a fault. Corrected |
-| Login window | **typed letter appeared on the cover**, as feared below. After `login-screen` it appeared nowhere. Cause open |
+| Login window | **typed letter appeared on the cover**, as feared below |
+| Screens dark after `login-screen` | **the script's mistake, not the panel or touch.** It restarted SDDM after 2 s, the new KWin got "Failed to open /dev/dri/card0 (Device or resource busy)", and SDDM did not try again. Another restart brought both screens back. The script now waits and checks. The layout itself, inner alone, is still untested |
+| Desktop | logged in, picture on both screens |
+| Plasma | `plasmashell` crashed once after the login and came back. Cause open, log is saved by `taps` |
+| Direction of the picture | **upside down against the phone**: KDE's taskbar is at the end with the front camera hole (owner's photo). A setting in KDE or a `rotation` line in the device tree, KWin turns touch with it [INFERRED] |
 
 Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
 
