@@ -7,11 +7,11 @@
 #   install-monitoring --back    flash iris2 again and check it
 #   install-monitoring --remove  take the monitor off the phone
 # The trial writes no boot partition: a restart returns to what is flashed, iris2
-# or iris3-cover1 if that was flashed. The iris2 and
+# or iris3-cover2 if that was flashed. The iris2 and
 # iris1 modules on the phone stay. No charger, clock or thermal setting changes.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-2ccb7fe8
-R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover2}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
+R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover3}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
 L=/usr/local/lib/oneli-packs; U=/etc/systemd/system; UNITS="oneli-flip-watch.service oneli-heat-log.service"
 halt() { echo "STOP: $1" >&2; exit 1; }
 # NetworkManager takes the address away again after a while, in the middle of a long check.
@@ -57,7 +57,7 @@ put_monitor() {
     [ "$(S "sha256sum $L/$(basename "$f") | cut -c1-64")" = "$(sha256sum "$f" | cut -c1-64)" ] || halt "$(basename "$f") did not arrive intact"; done
   echo "monitor installed in $L, both services start with the next boot"
 }
-image() { N=$(cat "$W/iris3-cover2.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3-cover2.sha256) || halt "the build has changed since its check"; }
+image() { N=$(cat "$W/iris3-cover3.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3-cover3.sha256) || halt "the build has changed since its check"; }
 (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the iris2 rollback set is missing or damaged"
 case "${1:-}" in
 --back)
@@ -73,7 +73,7 @@ case "${1:-}" in
   check_new; echo "RESULT: candidate installed. Sustained load stays on hold until the logs are reviewed." ;;
 "")
   image; need; now=$(S uname -r); base=$OLD; name=iris2
-  if [ "$now" = ${R2/iris2/iris3-cover1} ]; then base=$(cat "$W/iris3-cover.image"); name=iris3-cover1; elif [ "$now" != $R2 ]; then halt "the phone runs $now, start iris2 or iris3-cover1"; fi
+  if [ "$now" = ${R2/iris2/iris3-cover2} ]; then base=$(cat "$W/iris3-cover2.image"); name=iris3-cover2; elif [ "$now" != $R2 ]; then halt "the phone runs $now, start iris2 or iris3-cover2"; fi
   part_is "$base" || halt "boot_a is not the $name image, so a restart would not return to it"
   [ "$(S "df --output=avail -m / | tail -1")" -gt 500 ] || halt "less than 500 MB free on the phone"
   H=$(sha256sum "$TAR" | cut -c1-64); ID=$(cat "$W/modules-$R3.id"); ok=

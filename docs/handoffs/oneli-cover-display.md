@@ -1,5 +1,9 @@
 # Cover screen · handoff · 23 December 2026
 
+**Known fault in the installed `iris3-cover2`, found 23 December 23:35: with cover and monitor connected, both can stay black** once the desktop session starts or the monitor is connected again. The login screen works, and without the monitor the cover comes back. Kernel log: `vblank timeout: 808218c0`, `wait for commit done returned -110`.
+
+Cause, from the log and the code: when the cover output is switched off, Linux leaves it marked active in its control block (`CTL_INTF_ACTIVE`). If the monitor gets that block next, the hardware waits for both. Qualcomm fixed the same in its Android driver (I7f21ef46178ce3943ee85abdf29f7cdef93d7c52), Linux has not. Fix: [0002](../../tools/native-shell/optional/cover-display/0002-dpu-cmd-encoder-ctl-cleanup.patch), release `iris3-cover3`, on `claude/dp-replug`. Compiled and checked off the phone, not yet run.
+
 **The cover screen works as a second desktop screen, together with Iris decode and the battery and heat monitoring, in one image. The owner installed it on A at 20:09.** He asks Astra to review and merge this branch. No further build or phone test is needed for the merge.
 
 | Installed on A | |
