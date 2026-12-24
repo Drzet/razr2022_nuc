@@ -40,7 +40,8 @@ The owner does not buy a second NM50. Three ways to feed DC were compared:
 
 **Diode left out, owner's decision of 24 December, 02:15.** In the NUC the dock never gets a charger and its power port is not brought out, so nothing can charge the cell through the phone. Saves 0.3 to 0.4 V and about 1 W at 3 A.
 
-- The separate 1S protection board is then **the only barrier** against overcharging and must not be left out. It has to cut off for a 4.2 V cell (about 4.25 to 4.30 V). Test its cut-off before use.
+- **Separate 1S protection board, corrected at 02:18 after the owner's question:** not needed for the first test with the cell alone. No charger is connected, and the NM50 board lies between cell and phone; such boards normally cut off at deep discharge and short circuit [general knowledge, not checked on this pack]. The fuse covers the wiring before it.
+- **For permanent use it is needed,** because the external charger sits directly on the cell: if that fails, only a cut-off made for 4.2 V (about 4.25 to 4.30 V) stops it. It may already be on the charger module.
 - **The USB cable to cat5 also brings 5 V.** Flashing and USB SSH therefore can charge the cell. Only attended, with the cell not full, or with the cell path protected by a diode for that time.
 - Owner has: 3200 mAh 18650 (model not known), 1S and 2S charger boards, multimeters. 2S boards must never be used on one cell.
 
