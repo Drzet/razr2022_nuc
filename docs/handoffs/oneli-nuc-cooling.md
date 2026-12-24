@@ -40,3 +40,10 @@ Picture of the upper side, no ruler. Sizes assume a heatpipe 8 to 10 mm wide and
 - End of the pipe: another thin plate. The thin plates may hit the phone board and can be trimmed, the pipe cannot.
 - The four screw arms will not match the phone's two holes. A carrier plate or frame is needed.
 - To measure: copper block, its height below the pipe, distances of the four holes.
+
+**Correction from a picture of the underside, 24 December, 11:12.** There is one copper contact, not two. The other two are thin grey plates, aluminium or plated metal.
+
+- Copper, middle, four screws: a thin plate with side tabs, not a thick block. Roughly 14.5 x 13 mm to 18 x 16 mm for a pipe 8 to 10 mm wide. The laptop's processor, most likely.
+- Grey plate near the bend, two spring arms, T-shaped: probably graphics chip with its memory. Grey plate at the end, one screw: probably chipset or memory. Both inferred from shape.
+- The pipe is only the thickness of the copper plate above the chip. **A copper shim is therefore likely to be needed,** so that the pipe clears the neighbours.
+- The pipe runs away from the chip on both sides. Best direction by the pictures: along the long side of the board, **fins to the left, short end to the right** over the charger chip. The grey plates then start 27 to 34 mm left and 34 to 43 mm right of the chip's middle, the board ends at 32 and 39 mm. They may just clear it. Trim the plates if not.
