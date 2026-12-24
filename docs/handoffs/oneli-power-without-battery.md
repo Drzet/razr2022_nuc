@@ -45,6 +45,13 @@ The owner does not buy a second NM50. Three ways to feed DC were compared:
 - **The USB cable to cat5 also brings 5 V.** Flashing and USB SSH therefore can charge the cell. Only attended, with the cell not full, or with the cell path protected by a diode for that time.
 - Owner has: 3200 mAh 18650 (model not known), 1S and 2S charger boards, multimeters. 2S boards must never be used on one cell.
 
+### Cell that the phone may charge itself · search of 24 December, 02:25
+
+- **4.40 V may not be enough.** A seller lists the NM50 with **4.48 V** ([listing](https://www.amazon.com/ERYNK-Rechargeable-Compatible-Motorola-XT2251-1/dp/B0FHHNNT84)). 4.40 V is the limit in Motorola's Linux driver, which does not run here, the ADSP uses its own. Highest value seen under Linux: 4.316 V at 96 %, still charging. Read `voltage_max` before choosing a cell.
+- Common 18650 end at 4.20 V, a few at 4.35 V (LG E1). None found for 4.40 V.
+- Phone packs fit by voltage, seller's data: Galaxy A50 4000 mAh, nominal 3.85 V, 10.99 GBP; Galaxy S21 Ultra 5000 mAh, 4.45 V, 23.99 GBP. Both need the cell cut off and put on the NM50 board. A complete NM50 is offered at 19 GBP.
+- **Such a cell gives the same arrangement as the present NM50:** charged through the phone, limited by the dock. The present pack does that already for nothing.
+
 ### Fallback: supply without a cell · 24 December, 01:49
 
 The 68 W charger offers fixed voltages only (owner), so it cannot give 4.2 V directly. Proposal, not built:
