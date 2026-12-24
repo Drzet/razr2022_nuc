@@ -1,0 +1,39 @@
+# Oneli as a NUC · running without its batteries
+
+**24 December, desk research. Nothing was measured or opened for this. Do not disconnect a battery on the strength of this note.**
+
+**Answer: very likely possible, by feeding the battery connector with about 3.9 V. Not proven on this phone.** USB alone is not a suitable replacement.
+
+## Evidence
+
+| Point | Source | Strength |
+|---|---|---|
+| Qualcomm's development board for SM8450 with PM8350, PM8350B and PM8350C runs from 12 V without a battery. A step-down converter makes **3.9 V** for the system. The battery is optional | [Lantronix HDK8450 user guide](https://www.lantronix.com/wp-content/uploads/pdf/PMD-00133A_hdk8450_sm8450p_processor_user_guide-3.pdf), 3.4.1 and 3.4.2 | Strong for the PMIC family, not for Motorola's board and firmware |
+| In oneli's schematic `B_PLUS` feeds the PMIC inputs directly | [schematic evidence](../oneli_schematic_evidence_2026-10-15.md), section 2 | Reference design |
+| Qualcomm boards without a battery carry an **ID resistor of about 10 kOhm**. The firmware then assumes a made-up battery with fixed level and state, so that nothing shuts down | [Linux list, May to July 2026](https://patchew.org/linux/20260518-add._5Fdc._5Fin._5Fsupport-v1-0-31fbaa329879@oss.qualcomm.com/) | Qualcomm's firmware. Motorola's may differ |
+| The boot firmware reads the ID as well: `Battery ID: 9843Ohm`, `debug board connected`, on another Qualcomm board | [RUBIK Pi 3 log](https://github.com/qualcomm-linux/meta-qcom-3rdparty/pull/76) | Other chip |
+| The HDK has switches for 7.5 kOhm (ID) and 100 kOhm (temperature sensor) | HDK guide, table 3-5 | A hint for values, not oneli's |
+
+## Options
+
+| | Verdict |
+|---|---|
+| **A. Regulated 3.9 V at the main battery connector**, with ID and temperature resistor | **Target.** The way Qualcomm does it |
+| B. USB-C only, no battery | Not suitable. About 7 W arrived on 24 December, the battery had to help with 8 jobs. Behaviour without a battery is unknown |
+| C. Keep a healthy main battery, away from the heat, with a limited charge level | Fallback. The power path stays as it is. The charge limit is not available under Linux yet as far as known |
+
+## Requirements for A, my design values
+
+- 3.9 V at the connector under load. 15 W are 3.8 A, peaks are higher: a converter for **8 A**, short thick wires, voltage sensed at the connector, capacitors close to it. Never above the pack's limit, 4.40 V in Motorola's device tree (`mmi,max-fv-mv`).
+- **The main danger is the phone's own charger.** The dock brings USB voltage, and PM8350B may then try to charge the "battery", that is push current into the converter. Many converters cannot take that and their output rises. Before dock and supply are used together it must be proven that charging is off, or the supply must be protected against it.
+- **Flip battery:** idle under Linux, 0 mA. It has its own switches to `BATT_PLUS_BASE` (U900, Q902, Q903). Their state without the pack and at first power is not known.
+- Behaviour of ABL, XBL and ADSP with a foreign ID is unknown. Motorola packs may also carry an identification chip. Stock software reads a battery serial number, the source of it is not known.
+
+## Order of work
+
+1. Schematic: main battery connector, pins, ID and temperature lines. **Owner, screenshot. No risk.**
+2. Read the ID that the firmware sees, if Linux shows it.
+3. Choose supply and protection, test it on a dummy load. No phone.
+4. First start from a current-limited laboratory supply, nothing on USB-C, on Astra's and the owner's decision.
+5. Only then the dock, with the battery current watched.
+
