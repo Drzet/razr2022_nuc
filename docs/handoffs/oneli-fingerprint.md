@@ -2,7 +2,9 @@
 
 ## Desktop trial, released by the owner. Astra checks the tested result
 
-**First try on 24 December, `f504e34`: stopped before anything was installed.** The login module `pam_fprintd` is on the phone already (`fprintd` and `libpam-fprintd` 1.94.5-2, no file in `/etc/pam.d` uses it). Corrected. Everything is in `tools/fingerprint/desktop`. One owner session, one start from RAM:
+**First try on 24 December, `f504e34`: stopped before anything was installed.** The login module `pam_fprintd` is on the phone already (`fprintd` and `libpam-fprintd` 1.94.5-2, no file in `/etc/pam.d` uses it). Corrected.
+
+**Second try, `edd0653`: restarted by itself, cause open.** The desktop reached the welcome screen on the cover. The Bluetooth keyboard did not work. Then the phone went into charging mode, and iris3-cover3 started normally afterwards. No repeat before the journal is read (`fp-desktop logs`, reads only). Everything is in `tools/fingerprint/desktop`. One owner session, one start from RAM:
 
 | Command on cat5 | What it does |
 |---|---|
@@ -30,7 +32,7 @@
 | Engine, second image: only after "no match", never a third, not after a lifted finger or a TA error | 110 checks pass |
 | Driver in libfprint 1.94.9, both routes | 30 checks pass |
 | **Real fprintd 1.94.3 with a simulated sensor** | save, list, match, wrong finger refused three times, duplicate noticed, delete. Without the identity: refused, none made |
-| `fp-desktop` and installer against a simulated phone | 49 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
+| `fp-desktop` and installer against a simulated phone | 54 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
 | Service files | accepted by systemd |
 | **Not checked** | Debian's own libfprint source (Ubuntu's variant was used, Debian's server is not reachable here), the build on cat5, fprintd's sandbox with the real devices, KDE itself, everything on the phone |
 

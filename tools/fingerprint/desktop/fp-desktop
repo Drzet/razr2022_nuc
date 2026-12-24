@@ -5,6 +5,7 @@
 #   fp-desktop         builds what is missing, prepares the phone, starts the desktop,
 #                      checks the sensor. Then a finger is saved in KDE
 #   fp-desktop check   ten touches: five with the saved finger, five with others
+#   fp-desktop logs    after a restart by itself: what the test desktop wrote last. Reads only
 #   fp-desktop back    return to iris3-cover3 and take the test parts out
 # The kernel is the one that fp-session built. It is not built again. No login use.
 set -euo pipefail
@@ -22,6 +23,19 @@ save_state() {
 }
 
 case "${1:-}" in
+logs)
+  link 10; set +e; O=$ALL/desktop-$(date +%Y%m%d-%H%M%S); mkdir -m 700 "$O"
+  S 'uname -r; date; uptime; tr -d "\000" < /proc/bootconfig | grep -i reason; timeout 60 journalctl --list-boots --no-pager | tail -8; for b in 0 -1 -2 -3 -4 -5; do k=$(timeout 60 journalctl -k -b $b -o cat --no-pager 2>/dev/null | grep -m1 -o "Linux version [^ ]*"); echo "boot $b: ${k:-none}"; done' </dev/null > "$O/boots.txt" 2>&1 || echo "the list is incomplete"
+  cat "$O/boots.txt"; b=$(sed -n "s/^boot \(-*[0-9]*\): Linux version $RT\$/\1/p" "$O/boots.txt" | head -n 1)
+  S 'for f in /var/log/oneli-ramdisk/kmsg.*; do [ ! -f "$f" ] || { echo "== $f"; ls -l "$f"; cat "$f"; }; done' </dev/null > "$O/ramdisk.txt" 2>/dev/null || true
+  # MAC addresses stay in the private file.
+  show() { cut -c1-210 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<address>/g'; }
+  echo "== start program, last starts"; grep -aE '^== |oneli-up: (blue|hand|charger|modules)|Linux version' "$O/ramdisk.txt" | show | tail -n 40
+  [ -n "$b" ] || halt "the test desktop left no journal. Paste the lines above"
+  S "timeout 120 journalctl -b $b -o short-monotonic --no-pager" </dev/null > "$O/journal.txt" || echo "the journal is incomplete"
+  echo "== journal of the test desktop, $(wc -l < "$O/journal.txt") lines"
+  echo "== fingerprint, storage, Bluetooth, faults"; grep -aiE 'fprintd|oneli-rpmb|qcomtee|qseecom|fpc1|rpmb|ufshcd|Bluetooth|hci0|SError|Internal error|Oops|BUG:|WARNING:|watchdog|stall|panic|reboot|Power key|oneli-(up|packs|flip)|cyttsp5|camss|geni_i2c' "$O/journal.txt" | tail -n 60 | show
+  echo "== last lines"; tail -n 40 "$O/journal.txt" | show; echo "== saved in $O"; exit ;;
 check) link 10; S "$WORK/phone-setup touches" </dev/null; exit ;;
 back)
   link 20
@@ -30,7 +44,7 @@ back)
   S "[ ! -x $WORK/phone-setup ] || $WORK/phone-setup remove; rm -rf /root/oneli-fp /lib/modules/$RT; sync" </dev/null || halt "test parts not removed completely"
   echo "RESULT: iris3-cover3 is back, test parts removed"; exit ;;
 "") ;;
-*) sed -n '3,10p' "$0"; exit 2 ;;
+*) sed -n '3,11p' "$0"; exit 2 ;;
 esac
 
 OWN=$(git -C "$HERE" rev-parse HEAD); [ -z "$(git -C "$HERE" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"

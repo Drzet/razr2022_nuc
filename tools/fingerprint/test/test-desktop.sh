@@ -31,7 +31,7 @@ apt-get) echo "phone-apt $*" >> $X/apt; case "$*" in *-s*) cat $X/sim;; *install
 systemctl) echo "$*" >> $X/sysd; case "$*" in *--failed*) echo old.service;; "restart fprintd") [ ! -e $X/nostart ];; esac ;;
 busctl) case "$*" in *GetDefaultDevice*) [ -e $X/nodev ] || echo 'o "/net/reactivated/Fprint/Device/0"';; *Claim*) [ ! -e $X/noopen ];; esac ;;
 fprintd-verify) echo "Verify started!"; head -n 1 $X/v; sed -i 1d $X/v ;;
-journalctl) echo "log line" ;; ldd) echo "libfprint-2.so.2 => x" ;; depmod|nmcli|ip|sync) ;; esac
+journalctl) case "$*" in *list-boots*) echo " -1 x";; *"-k -b $(cat $X/jb 2>/dev/null || echo none) "*) echo "Linux version $RT (x)";; *"-k -b"*) echo "Linux version $R3 (x)";; *) echo "log line"; echo "hci0 AA:BB:CC:11:22:33 last words";; esac ;; ldd) echo "libfprint-2.so.2 => x" ;; depmod|nmcli|ip|sync) ;; esac
 S
 chmod +x "$X"/bin/*; for c in sudo fastboot gcc dpkg-query apt-get systemctl busctl fprintd-verify journalctl ldd depmod nmcli ip sync; do ln -s tool "$X/bin/$c"; done
 # The storage service's source is not needed here
@@ -79,6 +79,8 @@ echo x >> "$G/desktop/prepare"; t "local changes"; g checkout -q -- tools/finger
 fresh; touch "$X/infb"; echo "# x" >> "$G/desktop/prepare"; g commit -qam s; t "sensor is ready"; is "changed script: used, library not built again" '! grep -q lib "$X/calls" && tail -n 1 "$L/prepare" | grep -q "# x"'
 fresh; touch "$X/infb"; echo "# x" >> "$G/userspace/meson.diff"; g commit -qam l; t "sensor is ready"; is "changed library source: built again" 'grep -q lib "$X/calls"'
 echo x >> "$G/options.sh"; g commit -qam b; t "no finished kernel"
+o=; echo $R3 > "$X/rel"; echo -2 > "$X/jb"; t "boot -2: Linux version $RT" logs; has "last words"; has "<address>"; is "  full log private, addresses only there" '! grep -q "AA:BB" <<< "$o" && grep -rq "AA:BB" "$X/home/oneli/private/fp1/desktop-"*'
+rm "$X/jb"; t "left no journal" logs
 # prepare: waits for the devices, keeps the storage awake only meanwhile
 u=$PH/sys/devices/platform/soc@0/1d84000.ufshc/power; mkdir -p "$u" "$PH/dev"; echo auto > "$u/control"; printf '#!/bin/bash\nshift; echo "$*" > $X/mods; touch $PH/dev/fpc1020 $PH/dev/teepriv1\n' > "$X/bin/modprobe"; chmod +x "$X/bin/modprobe"
 ROOT=$PH "$R/desktop/prepare" on; is "drivers loaded, storage awake" '[ "$(cat "$X/mods")" = "qcomtee qseecomtee fpc1264_tee" ] && [ "$(cat "$u/control")" = on ]'; ROOT=$PH "$R/desktop/prepare" off; is "storage may sleep again" '[ "$(cat "$u/control")" = auto ]'
