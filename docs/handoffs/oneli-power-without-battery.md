@@ -26,7 +26,19 @@ The owner does not buy a second NM50. Three ways to feed DC were compared:
 - **The only NM50 is the working one.** Cutting it cannot be undone without buying a pack. Therefore the supply is built and tested on a dummy load first, the pack is cut last.
 - Not known: overcurrent limit of this pack board, whether it needs waking, how the gauge's level behaves, whether the 68 W charger offers PPS at 4.2 V with enough current.
 
-### Supply without PPS · 24 December, 01:49
+### Preferred supply: 18650 as buffer with its own charger (owner's idea, 24 December, 01:56)
+
+`68 W charger -> charger with power path + 18650 -> fuse -> diode -> pack board -> phone`, dock without a charger
+
+- **The diode is what makes a 4.2 V cell acceptable.** The phone would charge it to 4.40 V. The diode must sit between the cell and the pack board, without a way around it. The earlier "no ordinary 18650" stays true without the diode.
+- **Not any 18650:** a genuine high-drain cell, for example Molicel P28A or Samsung 25R (20 A).
+- **Not a TP4056** (about 1 A, 4 W). An IP2312 module gives 3 A, but the load hides the end of charging and it has a charging time limit, so it may stop while the phone runs.
+- **BQ25895 type module:** feeds the load first, the rest goes to the cell, the cell helps at peaks. Input 3.9 to 14 V, 3.25 A at most, so about 13 W from 5 V. System output 3.5 to 4.5 V, cell path up to 9 A, 4.208 V charge voltage and 2 A by default. [TI](https://www.ti.com/product/BQ25895). To check on the module that is bought: that the system output is brought out, and its input limit without software.
+- Separate protection board for the cell (4.25 to 4.30 V, 8 A or more). The NM50's board does not protect a 4.2 V cell.
+- Cell away from the heatsink, charging allowed only up to 45 C for the 25R. About 10 Wh, roughly an hour at 7 W.
+- Better than the 5 V supply below: no mains wiring, covers peaks, survives a power cut. Worse: a lithium cell stays in the system. Same rule: test on a dummy load, cut the NM50 last.
+
+### Fallback: supply without a cell · 24 December, 01:49
 
 The 68 W charger offers fixed voltages only (owner), so it cannot give 4.2 V directly. Proposal, not built:
 
