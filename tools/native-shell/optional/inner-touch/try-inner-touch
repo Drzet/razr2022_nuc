@@ -5,6 +5,7 @@
 # installed iris3-cover3.
 #   try-inner-touch start    copy the modules, start from RAM, check displays and touch
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
+#   try-inner-touch dark     no picture at the login window: say why, bring it back
 #   try-inner-touch back     judge everything, return to iris3-cover3, clean up
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); K=$D/../inner-display/desktop; . "$D/names.sh"; . "$K/common.sh"; mkdir -p -m 700 "$OUT"
@@ -46,10 +47,12 @@ taps)
   ask "Still right on both? [y/n, or a few words]"
   check circles off
   echo "Last part: move the phone to the dock with the monitor for a minute, tap both screens there. Then back to cat5: try-inner-touch back" ;;
+dark)
+  ready; P 'bash -s' < "$D/login-back" 2>&1 | tee "$OUT/dark-$(date +%H%M%S).txt" ;;
 back)
   S true || halt "phone not reachable on cat5 USB"
   if [ "$(S uname -r)" = "$R4" ]; then ready; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"; fi
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,8p' "$0"; exit 2 ;;
+*) sed -n '6,9p' "$0"; exit 2 ;;
 esac
