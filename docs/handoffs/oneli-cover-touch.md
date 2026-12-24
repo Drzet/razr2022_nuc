@@ -2,7 +2,7 @@
 
 **24 December · current candidate** — iris3-touch2 builds from iris3-cover3 with the DPU cleanup. New image, module and rollback names keep touch1 separate. No touch2 hardware result yet. Check screen timeout and the dock before considering installation.
 
-- The owner asked for the build and the RAM test directly on 24 December, 01:23.
+- Astra requested the build and the RAM test against cover3, with screen timeout and dock reconnection. The owner relayed it on 24 December, 01:23. Her written queue (`97e1a4d`) still says that no touch2 hardware trial is released. The owner has not recorded a decision of his own yet. Neither build nor trial has been reported.
 - Offline check of this candidate: all 29 patches apply, driver and device tree compile.
 - `try-touch --record` notes taps, cover, monitor and display faults on the phone itself, because the dock and cat5 use the same socket. `--result` judges it: screen timeout, two monitor connections with touch used in each, no fault, no restart.
 - **KDE wakes a dark screen on a double tap, not on a single one** (`DpmsInputEventFilter`, KWin 6.3.6, default `DoubleTapWakeup=true`).
