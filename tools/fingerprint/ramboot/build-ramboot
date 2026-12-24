@@ -56,7 +56,9 @@ reuse() {
 # Build tree: the base's tools and our folder, always at the same place.
 own_tree() { rm -rf "${top:?}/src.new"; mkdir "$top/src.new"; git -C "$here" archive "$MAIN" tools | tar -x -C "$top/src.new"; rm -rf "${top:?}/src.new/$P"; git -C "$here" archive "$own" "$P" | tar -x -C "$top/src.new"; rm -rf "${top:?}/src"; mv "$top/src.new" "$top/src"; }
 own_tree; src=$top/src
-[ -d "$top/duo/.git" ] || git clone -q https://github.com/Andy1210/OpenDuo "$top/duo"
+# Only the one commit: 6 MB instead of 308 MB with the whole history.
+[ -d "$top/duo/.git" ] || { git init -q "$top/duo"; git -C "$top/duo" remote add origin https://github.com/Andy1210/OpenDuo; }
+git -C "$top/duo" cat-file -e "$DUO^{commit}" 2>/dev/null || git -C "$top/duo" fetch -q --depth 1 origin "$DUO"
 git -C "$top/duo" checkout -q -f $DUO; git -C "$top/duo" clean -qfd; git -C "$top/duo" apply "$here/$P/userspace/openduo-to-oneli.patch"
 echo "source $own on $MAIN"; echo "log $dir/build.log"; s=$SECONDS; built=$own
 if reuse; then echo "kernel from ${built:0:8} used again, same patches, options and build files"
