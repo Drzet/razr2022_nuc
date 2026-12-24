@@ -171,6 +171,11 @@ R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1
 - Requested and real clocks in the report are averages of single readings, on cores that were partly idle. They do not show how much speed was lost.
 - Main battery: 18 % at 00:31, 43 minutes after the end. The supervisor ends a run below 30 % and did not, so it read at least 30 % until then. The level itself is not in the records, a gap to close.
 
+**24 December, 00:41: the finished set passed.** Camera's `recheck` from `39399949` ended with `RESULT: PASS`, nothing was compiled again. Settings, device tree and ramdisk differ from the installed `c67bb9ad` only by the cameras, 7 modules added. The pahole settings are accepted while BTF and Rust are off in both. `compare-rest` was not needed.
+
+- **The recovery comparison passed at the end of the run,** before Iris3-cover3 was installed at 00:29 (Camera's handoff). From then on it reports that installation as a change.
+- **This set does not contain the cover3 fix.** Camera limits it to the camera session without monitor. The next build starts from cover3. Then `workload.json` needs Camera's new commit and the new release name, the inputs and the recovery record must be made again, and a new release is needed.
+
 ## 6. Open
 
 - 4 jobs worked, with two suspensions. Whether 3 would avoid them is not measured.
