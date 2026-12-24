@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""compare-desktop of the cameras, extended by exactly the cover touch.
+Same arguments. Stops at any other difference from the installed iris3-cover3,
+and if touch and anything else share a pin."""
+import importlib.machinery, importlib.util, re, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+R = Path(__file__).resolve().parents[4]
+l = importlib.machinery.SourceFileLoader("cmpdesktop", str(R / "tools/oneli-camera/compare-desktop"))
+cd = importlib.util.module_from_spec(importlib.util.spec_from_loader("cmpdesktop", l)); l.exec_module(cd)
+QUP = "/soc@0/geniqup@ac0000"
+BUS, DMA = QUP + "/i2c@a94000", "/soc@0/dma-controller@a00000"
+TOUCH = {BUS + "/touchscreen@24", cd.PINS + "/cover-touch-int-state", cd.PINS + "/cover-touch-reset-state"}
+cd.RELEASE = (cd.RELEASE[0], '"-dpdiag-iris3-cover3-camera3-touch"')
+cd.NEW = cd.NEW | {"TOUCHSCREEN_CYTTSP5": "m"}
+cd.CHANGED = cd.CHANGED | {(DMA, "status"), (QUP, "status"), (BUS, "status"), (BUS, "clock-frequency")}
+cd.MODULES = cd.MODULES | {"cyttsp5"}
+cameras, check = cd.ADDED, cd.check_dtb
+
+
+class Added:   # touch nodes are new too, but they are no camera nodes
+    asked = None
+
+    @classmethod
+    def match(cls, n):
+        return cameras.match(n) or (n in TOUCH and cls.new)
+
+
+def check_dtb(x, y):
+    b = cd.ci.fdt(y)
+    if TOUCH - set(b):
+        cd.stop("touch nodes missing: %s" % sorted(TOUCH - set(b)))
+    use = cd.pins(b)
+    for g in ("gpio48", "gpio49", "gpio85", "gpio126"):
+        who = use.get(g, set())
+        if not who or who - {BUS, BUS + "/touchscreen@24"}:
+            cd.stop("%s is not touch's alone: %s" % (g, sorted(who)))
+    print("  touch: 3 nodes, its four pins belong to nothing else")
+    check(x, y)
+
+
+Added.new = True
+cd.ADDED, cd.check_dtb = Added, check_dtb
+if __name__ == "__main__":
+    cd.main(sys.argv[1:])
+    print("PASS: cameras and touch, nothing else (touch is counted with the cameras above)")
