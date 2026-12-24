@@ -37,6 +37,8 @@ Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
 
 **Recognition, third run 20:35, saved finger only: 7 of 10.** The TA gave a clean answer each time (11/4 status 0), no RPMB write, no fault. So the three misses are the TA's own "no match", not an error in our program. All runs with the saved finger together: 17 of 25. The second run (1 of 5) may contain wrong fingers.
 
+**Why, from the saved logs of all 30 touches:** nothing separates hits from misses. Every capture was accepted by the TA (status 0, detail word 0), and the time before the touch does not matter. The enrolment ran to the TA's maximum of 20 touches, while OpenDuo's ended after 12 to 18 because the finger was covered. **[INFERRED]** The template is incomplete, and the narrow sensor often sees a part that was not saved. The TA gives us no quality value, so a noisier image from the 16 mV supply margin is not excluded.
+
 **Not good enough yet:** the later gate asks for 45 of 50. Before it, save the finger again with more varied positions, or save it twice. Neither needs a new RPMB identity. liuqin also reports failed genuine attempts with the same kind of sensor.
 
 **Session closed.** All phone work so far is done without an installation. Next, offline: enrolment through fprintd and the installation into the combined desktop. Then the rejection gate.
