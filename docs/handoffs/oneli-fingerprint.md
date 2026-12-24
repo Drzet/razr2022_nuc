@@ -2,7 +2,7 @@
 
 **Status.** One RAM image and one cat5 session script are prepared on the installed `iris3-cover3`. The session checks the firmware, talks to Motorola's trusted application (TA) and asks it once to recognise the sensor. **The first RAM run stopped at the safety check, so the TA and the sensor have not been contacted yet.**
 
-**Release.** [NEXT_TASKS `93061a8c`](https://github.com/Drzet/razr2022_nuc/blob/93061a8c/docs/NEXT_TASKS.md), item 4: one cat5 build and one session, **after the camera and inner display sessions are back on verified cover3** and with no other build or trial active. The required corrections are in **`39f094c862544600d414b9c15160a3799234cf50`**. Only that commit may be built and started, never `d66ff1e`.
+**Release.** [NEXT_TASKS `93061a8c`](https://github.com/Drzet/razr2022_nuc/blob/93061a8c/docs/NEXT_TASKS.md), item 4: one cat5 build and one session, **after the camera and inner display sessions are back on verified cover3** and with no other build or trial active. The required corrections are in **`89a49edfa47d54b059b7b897200da5a6210c3ae6`**. Only that commit may be built and started, never `d66ff1e`.
 
 **First cat5 build, 24 December, `1492cc1c`:** the kernel was built in 30 minutes, then `check-ramdisk` stopped on a wrong file name in the check itself (`ufs_qcom.ko` instead of `ufs-qcom.ko`). Corrected. The kernel is used again, because its patches, options and shared build files are the same. 
 
@@ -18,45 +18,37 @@
 | Not included | capture, enrolment, RPMB, Gatekeeper, PAM, any BOB change |
 | Replaces | the 22 December runbook ([old text](https://github.com/Drzet/razr2022_nuc/blob/311a396/docs/handoffs/oneli-fingerprint.md)) and its pins, including PR 26 |
 
-## 1. Session, after release
+## 1. Session
 
-cat5, phone on cat5 USB, no dock, no camera in use. Not while another agent's build or phone session runs.
-
-```
-cd ~/oneli/razr2022_nuc && git fetch -q origin claude/oneli-fingerprint && git worktree add --detach ~/oneli/fp-src 39f094c862544600d414b9c15160a3799234cf50 && ~/oneli/fp-src/tools/fingerprint/ramboot/build-ramboot ~/oneli/fp
-```
-
-An optional second argument names a finished kernel folder of another build, which is copied to save time. It stops if another build runs on cat5. It never writes `~/oneli/shell` or `~/oneli/linux-ncm`. Then:
+cat5, phone on cat5 USB, no dock. Not while another build or phone session runs. One command does everything:
 
 ```
-~/oneli/fp-src/tools/fingerprint/ramboot/fp-session check
-~/oneli/fp-src/tools/fingerprint/ramboot/fp-session boot
-~/oneli/fp-src/tools/fingerprint/ramboot/fp-session back
+cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint && git checkout -q --detach 89a49edfa47d54b059b7b897200da5a6210c3ae6 && tools/fingerprint/ramboot/fp-session
 ```
 
-The owner restarts the phone holding Volume Down when `boot` asks, and does not touch the power button while the test runs. Everything else is automatic.
+It packs the image (the finished kernel is used again if its inputs are unchanged), asks once for fastboot, runs the test, shows the report, restarts to cover3 and checks `boot_a` and newly failed services. **If the test stops before the sensor, the phone stays in the test image and a corrected version runs there without a restart.** `fp-session back` only returns to cover3.
 
-| Step in the RAM image | Stops when |
+**Owner's decision, 24 December:** as few checks and restarts as possible, no battery checks. This replaces the thermal limits and the battery readings on return in the release. What still stops the test:
+
+| Stop | Reason |
 |---|---|
-| Safety | battery 42 °C or more, kernel fault, BOB not 3.320 V, L9C already in use |
-| Firmware | one of the nine TA files differs from the known hashes, or the partition is writable |
-| TA, sensor off | mainline `qcomtee` first. The imported QSEECOM driver only under the rule below |
-| Power gate | battery, kernel faults, BOB, L9C off and no camera are checked again right before the sensor gets power |
-| Sensor, once | init, OTP read, sleep. L9C must be off afterwards |
-| Cleanup | drivers removed. The phone restarts by itself after 15 minutes |
+| One of the nine TA files differs | another TA would make the result meaningless |
+| A new kernel fault during the test | the next step would run on a damaged system |
+| Unclear TrustZone answer | release condition, see below |
+| Sensor supply already on | release condition |
 
-**When the second TEE route may be tried.** Only in two cases, and only after the first driver is unloaded and confirmed absent, with no new kernel warning:
+BOB, L9C and QTEE version are recorded. The sensor is tried once per start.
+
+**When the second TEE route may be tried.** Only in two cases, and only after the first driver is confirmed unloaded:
 
 1. The kernel has no `qcomtee` interface, because the firmware refused its test call at boot.
 2. TrustZone answered with result 2, "unsupported request".
 
-Every other answer ends the test and is logged with its number. That includes the loader's own error numbers, because I found no public list of them. A signature refusal would therefore stop the session and not try the second route.
+Every other answer ends the test and is logged with its number, also the loader's own error numbers, because I found no public list of them.
 
-`fp-session` accepts only the image whose source is its own checkout, with no local changes, and checks the image hash again right before the start.
+**Results** are in `~/oneli/private/fp1/last`. `otp.bin` may identify the part and the unit. **Do not share or commit it.**
 
-**Results** are in `~/oneli/private/fp1/last`: `report.txt` ends with PASS, PARTIAL or STOPPED at a named step. `otp.bin` may identify the part and the unit. **Do not share or commit it.**
-
-**Recovery.** The image is started with `fastboot boot` and never flashed. It covers `/debian` with an empty folder, so the installed Debian is not mounted. Any restart returns to cover3. `back` verifies `boot_a`, the cover and both batteries, and names every service that failed since the check before the test. There is nothing to uninstall.
+**Recovery.** The image is started with `fastboot boot` and never flashed. It does not mount the installed Debian. Any restart returns to cover3. There is nothing to uninstall.
 
 ## 2. Reconciliation with main and other work
 
@@ -106,9 +98,9 @@ Every other answer ends the test and is logged with its number. That includes th
 | `check-shared` | passes on six combinations, stops on six deliberate faults |
 | Contact program, static arm64 | compiles. Command order as expected on both routes |
 | Contact program's exit codes | only a delivered "unsupported request" allows another route. 11 other or failed answers do not |
-| RAM sequence against a simulated phone | nine tests: both allowed route changes, ten refused ones, four faults caught by the power gate |
+| RAM sequence against a simulated phone | ten tests: both allowed route changes, ten refused ones, faults, second run without a restart |
 | Packing after the kernel step | run for real on stand-in kernel files: compile, ramdisk, checks, image, manifest |
-| cat5 session against a simulated phone | pass, crash, wrong image, warm or stale battery, camera loaded, changed `boot_a`, wrong source, local changes, newly failed service |
+| cat5 session against a simulated phone | pass, early stop and rerun, crash, wrong image, local changes, changed `boot_a`, newly failed service |
 | Engine | 38 checks with a stand-in TA |
 | Driver inside libfprint 1.94.9 | 24 checks. Source was Ubuntu's 1.94.9 variant, not Debian's package |
 
