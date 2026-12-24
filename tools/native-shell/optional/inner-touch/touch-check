@@ -73,7 +73,7 @@ def state():
         m = re.search(r"\(dd\) ([\d.]+) ([\d.]+)", k or "")
         if k is not None and not (m and (round(float(m[1])), round(float(m[2]))) == size):
             bad.append("KDE would not match the %s touch to its screen" % what)
-    faults = [l for l in log if FAULT.search(l) and not re.search(r"goodix.berlin.*GT", l)]
+    faults = [l for l in log if FAULT.search(l) and not re.search(r"goodix.berlin.*GT|input: .* as /devices/", l)]
     for l in faults[:12]:
         print("FAULT: " + l)
     if faults:

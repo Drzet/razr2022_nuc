@@ -36,6 +36,8 @@ start)
   echo "Running. Log in on the inner screen, then: try-inner-touch taps" ;;
 taps)
   ready
+  # Why the login window had no keyboard, read later
+  S "journalctl -b -o short-monotonic --no-pager | grep -iE 'sddm|kwin|layershell|bluetooth|input:'; cat /var/lib/sddm/.config/kwinoutputconfig.json" > "$OUT/login.txt" || true
   check taps 120 | tee "$OUT/touch-taps.txt" || echo "NOTE: recorded, the test goes on"
   check state | tee "$OUT/touch-state.txt" || echo "NOTE: recorded, the test goes on"
   check circles on; echo "KDE draws a circle where it places a touch. Tap all over the inner screen, then all over the cover."

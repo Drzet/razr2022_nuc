@@ -1,8 +1,18 @@
 # Inner touch · handoff · 24 December 2026
 
-**Built on cat5, 24 December 23:04, from `aff3d0f7`, 27 minutes, 413 modules. Not run on the phone yet.** One image and one start test the inner display and both touchscreens together. The owner tests first, Astra checks the tested result.
+**Built on cat5, 24 December 23:04, from `aff3d0f7`, 27 minutes, 413 modules.** One image and one start test the inner display and both touchscreens together. The owner tests first, Astra checks the tested result.
 
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
+
+**RAM start, 24 December 23:12, in progress:**
+
+| Seen | |
+|---|---|
+| Inner panel | **first start worked at once**, status 0x9c at attempt 1. The 120 ms fix holds in this start |
+| Screens | inner DSI-1 and cover DSI-2, both 60 per second |
+| Inner touch | chip answers: GT9916P, firmware 0c00021d, configuration version 7, 8640 x 19200, 69 x 154 mm. No bus error |
+| "FAULT" in the output | false alarm, the check took the line that registers the touchscreen for a fault. Corrected |
+| Login window | **typed letter appeared on the cover**, as feared below. After `login-screen` it appeared nowhere. Cause open |
 
 Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
 
