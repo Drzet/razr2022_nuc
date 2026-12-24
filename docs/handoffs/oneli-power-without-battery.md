@@ -38,6 +38,12 @@ The owner does not buy a second NM50. Three ways to feed DC were compared:
 - Cell away from the heatsink, charging allowed only up to 45 C for the 25R. About 10 Wh, roughly an hour at 7 W.
 - Better than the 5 V supply below: no mains wiring, covers peaks, survives a power cut. Worse: a lithium cell stays in the system. Same rule: test on a dummy load, cut the NM50 last.
 
+**Diode left out, owner's decision of 24 December, 02:15.** In the NUC the dock never gets a charger and its power port is not brought out, so nothing can charge the cell through the phone. Saves 0.3 to 0.4 V and about 1 W at 3 A.
+
+- The separate 1S protection board is then **the only barrier** against overcharging and must not be left out. It has to cut off for a 4.2 V cell (about 4.25 to 4.30 V). Test its cut-off before use.
+- **The USB cable to cat5 also brings 5 V.** Flashing and USB SSH therefore can charge the cell. Only attended, with the cell not full, or with the cell path protected by a diode for that time.
+- Owner has: 3200 mAh 18650 (model not known), 1S and 2S charger boards, multimeters. 2S boards must never be used on one cell.
+
 ### Fallback: supply without a cell · 24 December, 01:49
 
 The 68 W charger offers fixed voltages only (owner), so it cannot give 4.2 V directly. Proposal, not built:
