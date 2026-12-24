@@ -14,10 +14,35 @@
 
 **What follows**
 
-- **The imported QSEECOM driver is not needed for loading the TA or sensor init** (patches 0001, 0002, 0005). Proposal: drop them. 0003, 0004 and 0006 stay.
+- **The imported QSEECOM driver is not needed for loading the TA or sensor init** (patches 0001, 0002, 0005). Later finding: enrolment needs them for keymaster64.
 - The shared FPC command numbers for build info, init, OTP and sleep are right for Oneli's TA. Capture and matching commands are still unproven.
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
+
+## Next: first enrolment, prepared, not built, not run
+
+Source **`2825d05be51a8d1f60c25d545b29b3810a9f40cf`**. The owner approved the offline preparation on 24 December. **A return to Android is not planned.** The permanent write itself is approved by typing WRITE during the session, not before.
+
+```
+cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint && git checkout -q --detach 2825d05be51a8d1f60c25d545b29b3810a9f40cf && tools/fingerprint/ramboot/fp-session
+```
+
+| Step, all in one start | Writes to RPMB? |
+|---|---|
+| Firmware hashes, drivers | no |
+| Storage: one counter read | no |
+| Check: keymaster64's version, its key handed to the fingerprint TA. The storage service refuses every write | no |
+| **Stop until the owner types WRITE on cat5** | |
+| One Gatekeeper identity, one enrolled finger | **yes, permanent** |
+| Same finger five times, at least four must be recognised | possibly, by keymaster64 itself |
+| Five other fingers, none may be recognised | possibly |
+
+- **What the write is:** one Gatekeeper record for uid `0x4f4e4501`, which Android never uses, with a random secret. It is made once and never repeated by itself. Android's own records are not addressed. Nobody has tested what they do with it afterwards.
+- **What stays:** the identity and the encrypted template are saved in `~/oneli/private/fp1/identity.tar` on cat5 and used again in later starts. **If that file is lost, the record in RPMB stays but is useless, and a new one is needed.** Never commit it.
+- **QSEECOM is needed after all, but only for this.** keymaster64 is an older kind of application that mainline cannot reach. Loading the TA and reading fingers work without it.
+- **Data layout:** the empty-database test showed that Oneli's TA uses OpenDuo's command layout, not liuqin's. The enrolment sequence is therefore OpenDuo's, the storage service liuqin's.
+- **Stops by itself** if keymaster64 is not version 4.1 with application 4.540 or newer, the only one liuqin covers. The version is then in the report.
+- Five other fingers are a first look, not the rejection gate in section 7. No PAM, no KDE login, nothing installed.
 
 ## Second session, 24 December 20:00: sensor PASS, works together with cover touch
 
@@ -29,7 +54,7 @@ Image `dd49a026`, source `cb95c559`, base `ddc4009` plus 0003, 0004, 0006.
 | Five touches, sensor alone | **5 of 5 good images on the first try each**, taken and judged inside TrustZone |
 | Database | an empty encrypted one stored in RAM and loaded again |
 | L9C afterwards | off |
-| QSEECOM patches | not in this build. **Confirmed: not needed** |
+| QSEECOM patches | not in this build. Not needed for reading fingers |
 | Interrupts | exactly 52 at every open, 18 to 38 per touch. Same count twice, so it belongs to the sensor's start |
 | **Four captures while a finger slides on the cover** | **4 of 4 good, 387 cover reports meanwhile, no bus error, no kernel fault** |
 | Cover alone, 6 s before and 6 s after | **0 reports both times.** See below |
