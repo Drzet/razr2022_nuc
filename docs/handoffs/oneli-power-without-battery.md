@@ -30,6 +30,13 @@
 - The board and cable drop some voltage under load. Measure at the phone's side.
 - Needs a second pack, so that the working one stays. The temperature sensor stays at room temperature, away from the heatsink.
 
+**Another cell on the old pack board (owner's question, 00:56):**
+
+- **No ordinary 18650 or LiPo.** They end at 4.20 V. Motorola's device tree allows 4.40 V, and under Linux 4.298 V was read at 97 % while still charging (note of 16 December). The pack's own cut-off is made for the higher voltage and would not protect such a cell.
+- Possible only with a new cell for at least the pack's printed charge voltage, that takes up to 4 A of charge (`mmi,max-fcc-ma`), with the temperature sensor on that cell. The gauge profile stays that of the NM50.
+- **A complete new NM50 is simpler** and is option C: nothing to cut, charging stays as designed, peaks are buffered. It does not raise the 7 W from USB, so long heavy load still drains it.
+- Never a cell and the 3.9 V supply on the same pads.
+
 ## Requirements for A, my design values
 
 - 3.9 V at the connector under load. 15 W are 3.8 A, peaks are higher: a converter for **8 A**, short thick wires, voltage sensed at the connector, capacitors close to it. Never above the pack's limit, 4.40 V in Motorola's device tree (`mmi,max-fv-mv`).
