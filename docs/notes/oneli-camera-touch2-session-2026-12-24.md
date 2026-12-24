@@ -26,7 +26,10 @@ Image `72d27be1` from RAM, source 2e8856b8, modules `2ca80598…` (409, stamp 33
 - **Main test pattern:** eight empty frames again, this time after a real picture. So the pattern setting is wrong for this sensor, not the first start. Pictures are not affected. Low priority.
 - **Focus:** the sharpest position was near the end of the range for both cameras (3276 of 4095, 818 of 1023). The room was dark and had little detail, so this is no calibration.
 - Exposure, white balance, rotation, libcamera and video: not tested.
-- Way back to cover3: not recorded here yet.
+
+## Back on cover3, 16:43
+
+**Clean, no exceptions this time.** `boot_a` unchanged. Displays, network, Bluetooth, supply, services and kernel faults as recorded. Packages and `/etc` as recorded. Decoder registered, test modules and tools removed.
 
 ## For Astra
 
