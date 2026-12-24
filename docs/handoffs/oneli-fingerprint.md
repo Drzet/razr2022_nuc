@@ -1,8 +1,10 @@
 # Fingerprint · 24 December 2026 · first hardware session released with conditions, corrected
 
-**Status.** One RAM image and one cat5 session script are prepared on the installed `iris3-cover3`. The session checks the firmware, talks to Motorola's trusted application (TA) and asks it once to recognise the sensor. **Not built on cat5, nothing run on the phone.**
+**Status.** One RAM image and one cat5 session script are prepared on the installed `iris3-cover3`. The session checks the firmware, talks to Motorola's trusted application (TA) and asks it once to recognise the sensor. **The kernel is built on cat5, the image is not packed yet, nothing has run on the phone.**
 
-**Release.** [NEXT_TASKS `93061a8c`](https://github.com/Drzet/razr2022_nuc/blob/93061a8c/docs/NEXT_TASKS.md), item 4: one cat5 build and one session, **after the camera and inner display sessions are back on verified cover3** and with no other build or trial active. The required corrections are in **`1492cc1c13c749a9ac73bb98b6086ea40744541a`**. Only that commit may be built and started, never `d66ff1e`.
+**Release.** [NEXT_TASKS `93061a8c`](https://github.com/Drzet/razr2022_nuc/blob/93061a8c/docs/NEXT_TASKS.md), item 4: one cat5 build and one session, **after the camera and inner display sessions are back on verified cover3** and with no other build or trial active. The required corrections are in **`aa773bd76ffe2e7af8bd3e89b771da2e3c938eeb`**. Only that commit may be built and started, never `d66ff1e`.
+
+**First cat5 build, 24 December, `1492cc1c`:** the kernel was built in 30 minutes, then `check-ramdisk` stopped on a wrong file name in the check itself (`ufs_qcom.ko` instead of `ufs-qcom.ko`). Corrected. The kernel is used again, because its patches, options and shared build files are the same. The code that runs on the phone and `fp-session` did not change.
 
 **What a pass proves:** Oneli's own TA answers Linux and accepts the sensor at L9C 3.304 V. **What it does not prove:** touch capture, matching, or the exact part number (section 3).
 
@@ -19,7 +21,7 @@
 cat5, phone on cat5 USB, no dock, no camera in use. Not while another agent's build or phone session runs.
 
 ```
-cd ~/oneli/razr2022_nuc && git fetch -q origin claude/oneli-fingerprint && git worktree add --detach ~/oneli/fp-src 1492cc1c13c749a9ac73bb98b6086ea40744541a && ~/oneli/fp-src/tools/fingerprint/ramboot/build-ramboot ~/oneli/fp
+cd ~/oneli/razr2022_nuc && git fetch -q origin claude/oneli-fingerprint && git worktree add --detach ~/oneli/fp-src aa773bd76ffe2e7af8bd3e89b771da2e3c938eeb && ~/oneli/fp-src/tools/fingerprint/ramboot/build-ramboot ~/oneli/fp
 ```
 
 An optional second argument names a finished kernel folder of another build, which is copied to save time. It stops if another build runs on cat5. It never writes `~/oneli/shell` or `~/oneli/linux-ncm`. Then:
@@ -103,11 +105,12 @@ Every other answer ends the test and is logged with its number. That includes th
 | Contact program, static arm64 | compiles. Command order as expected on both routes |
 | Contact program's exit codes | only a delivered "unsupported request" allows another route. 11 other or failed answers do not |
 | RAM sequence against a simulated phone | nine tests: both allowed route changes, ten refused ones, four faults caught by the power gate |
+| Packing after the kernel step | run for real on stand-in kernel files: compile, ramdisk, checks, image, manifest |
 | cat5 session against a simulated phone | pass, crash, wrong image, warm or stale battery, camera loaded, changed `boot_a`, wrong source, local changes, newly failed service |
 | Engine | 38 checks with a stand-in TA |
 | Driver inside libfprint 1.94.9 | 24 checks. Source was Ubuntu's 1.94.9 variant, not Debian's package |
 
-**Not checked:** the full cat5 build and its packing step, Debian's exact source, and anything on real hardware. The stand-in TA follows OpenDuo's description, so it cannot show that Oneli's TA behaves the same.
+**Not checked:** the packing step on cat5 with the real kernel, Debian's exact source, and anything on real hardware. The stand-in TA follows OpenDuo's description, so it cannot show that Oneli's TA behaves the same.
 
 Repeat: `test/test_ramboot.py`, `test/test-session.sh`, `ENGINE=… test/run TEEC_DIR`, `test/run-libfprint SRC TEEC_DIR`.
 
