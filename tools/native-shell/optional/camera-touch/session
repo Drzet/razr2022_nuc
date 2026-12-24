@@ -40,7 +40,7 @@ prepare)
   else S "{ test -f /var/lib/oneli-camera/state || $H/oneli-camera-setup save; } && $H/oneli-camera-setup tools && $H/oneli-camera health save"; fi
   h=$(S 'cat /var/lib/oneli-camera/health'); echo "$h" > "$OUT/health-before.txt"
   for x in 'display DSI-1 connected' 'supply BOB 3320000'; do grep -qx "$x" <<< "$h" || halt "the record lacks '$x'"; done
-  grep -qE '^network wl[^ ]* up$' <<< "$h" || halt "Wi-Fi is not up. Connect it, then 'session back' and prepare again"
+  grep -qE '^network wl[^ ]* up$' <<< "$h" || halt "Wi-Fi is not up. Connect it, then run 'session prepare' again"
   ! grep -qx 'display DP-1 connected' <<< "$h" || halt "a monitor is connected. Use only the cat5 cable"
   link; "$C/camset" push "$SET" $P >/dev/null || halt "modules not installed"
   S sync; echo "RESULT: prepared. Next: session boot" ;;
