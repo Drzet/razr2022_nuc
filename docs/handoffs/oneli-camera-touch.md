@@ -1,5 +1,27 @@
 # Cameras and cover touch in one image · handoff · 24 December 2026
 
+## Second build and session, released at 04b44e62
+
+`8074bdac` is done: [touch](../notes/oneli-touch-session-2026-12-24.md), [cameras](../notes/oneli-camera-session-2026-12-24.md). Below the line is its original handoff. This is what replaces it, on `claude/touch-gpi-ring`:
+
+| | |
+|---|---|
+| Added to the build | [I2C DMA fix](../../tools/native-shell/optional/cover-touch/0002-dma-gpi-retire-read-commands.patch) and [5 ms lens wait](../../tools/native-shell/optional/camera-touch/0001-ak7375-wait-after-waking.patch), after all other patches. `build-both` confirms both in the compiled source and in the log |
+| Release | `7.3.0-rc6-dpdiag-iris3-cover3-camera3-touch2-g6ae444199945-dirty`, own modules, `camera-touch2.set`, results in `~/oneli/private/camera-touch2`. `build-both` checks that the first set is still intact |
+| Inner camera | driver not loaded, not probed, no captures. Compiled, because the configuration stays as it was |
+| Touch gate | five taps, then 40 taps and at least 120 reports (about six rounds of the ring), screen timeout, double tap, two dock connections with a tap each. The kernel log since boot must be free of bus and cover faults. The owner confirms both pictures. Without all of that `session camera` refuses |
+| Main | picture, pattern, repeats, full size, focus. The summary counts the lens errors, 39 before |
+| Ultrawide | pictures, 20 starts with the lens still, 20 with it moving, then focus. A failed start is counted and the test goes on |
+| New stop | any new I2C DMA or cover fault during the pictures |
+| Batteries | the existing automatic limits only, 40 °C at the start and 45 °C. The flip gauge reading and both logs are checked by `session camera` before a camera driver is loaded, not as a step of its own: the owner wants no extra thermal steps |
+| Way back | waits up to 5 minutes for Wi-Fi. Only network and `/etc` differences can be accepted, with `session back accept`, and the result line names them. The printing service's own list is no longer compared |
+
+**Checked offline:** all 49 patches in order on 6ae44419, both changed drivers compile, camera test and whole session against a simulated phone (`tools/oneli-camera/test/test-trial.sh`, `tools/native-shell/optional/camera-touch/test/test-session.sh`). **Not checked:** the build on cat5 and everything on the phone.
+
+**If the cover loses a picture once and recovers**, as on 24 December, this session ends without cameras. That is the release's condition.
+
+---
+
 **One RAM image for the touch2 checks and the first camera session. Prepared and checked offline, not built, nothing run on the phone.** The owner asked for one build on 24 December, 13:12. `NEXT_TASKS` at `e9625969` releases touch2 alone. **The camera part and this combined session need Astra's release.**
 
 | | |

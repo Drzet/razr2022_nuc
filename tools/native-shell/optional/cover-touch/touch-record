@@ -5,7 +5,7 @@ on or off, and display or touch faults, also without a cable. Read-only except
 for its log. result: were screen timeout and dock tested, and did they pass."""
 import glob, os, re, select, struct, subprocess, sys, time
 LOG = os.environ.get("TOUCH_LOG", "/var/log/oneli-touch/record.log")
-FAULT = re.compile(r"vblank timeout|wait for commit done|frame done timeout|link restarted|no output assigned|Could not touch|"
+FAULT = re.compile(r"not enough space in ring|vblank timeout|wait for commit done|frame done timeout|link restarted|no output assigned|Could not touch|"
                    r"(cyttsp5|geni_i2c|a94000|gpi).*(err|fail|timeout|unsupported)", re.I)
 EV = struct.Struct("llHHi")
 OFF = 5     # seconds: shorter breaks are mode changes, not a timeout

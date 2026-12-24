@@ -9,6 +9,7 @@ sed -n '/^mkdir "\$t\/bin"/,/^chmod +x "\$t"\/bin/p' "$here/test/test-capture.sh
 cat > "$t/bin/dmesg" <<P
 #!/bin/bash
 echo "hi1336 20-0020: Hi1336 found"; for i in \$(seq \$(cat $t/faults)); do echo "Internal error: Oops"; done
+[ ! -e $t/ring ] || echo "gpi a00000.dma-controller: not enough space in ring"
 P
 printf '#!/bin/bash\necho "${TEST_RELEASE:-7.3.0-rc6-dpdiag-camera2-gtest}"\n' > "$t/bin/uname"; printf '#!/bin/bash\necho "$*" >> %s/loaded\n' "$t" > "$t/bin/modprobe"; printf '#!/bin/bash\ncat %s/failed\n' "$t" > "$t/bin/systemctl"
 printf '#!/bin/bash\necho x >> %s/cams; exec python3 %s/bin/cam.py "$@"\n' "$t" "$t" > "$t/cam.sh"; mv "$t/bin/cam" "$t/bin/cam.py"; mv "$t/cam.sh" "$t/bin/cam"; chmod +x "$t"/bin/*
@@ -23,17 +24,22 @@ stages() { awk '{print $2}' "$D/trial" | uniq | grep -c "$1" || true; }
 is() { [ "$2" = "$3" ] || { echo "WRONG: $1: $2 instead of $3"; bad=1; }; }
 new; try 1 "trial raw has to pass" "video before raw" trial video
 try 0 "DONE: trial raw" "raw, all cameras" trial raw
-is "stages passed" "$(grep -c '^ok ' "$D/trial")" 22; is mask "$(grep -o 'csiphy_ports=.*' "$t/loaded")" csiphy_ports=22
+is "stages passed" "$(grep -c '^ok ' "$D/trial")" 24; is mask "$(grep -o 'csiphy_ports=.*' "$t/loaded")" csiphy_ports=22
 ls "$D"/results/{ultrawide,inner,main}-repeat{1,2,3}.png "$D"/results/{ultrawide,main}-{full,bars,focus}.png > /dev/null || bad=1
 [ -z "$(find "$D/results" -name '*.raw')" ] || { echo "WRONG: raw files left"; bad=1; }
+is "starts" "$(grep -h 'starts gave' "$D"/results/ultrawide-starts-*.txt | xargs)" "moving lens: 20 of 20 starts gave all frames still lens: 20 of 20 starts gave all frames"
 echo boot-b > "$t/boot"; try 1 "restarted since" "restart between the parts" trial video
+# only the two rear cameras, main first; the inner camera's driver stays out
+new; export ONELI_CAMERAS="main ultrawide"; try 0 "DONE: trial raw" "main and ultrawide only" trial raw; is "inner driver loads" "$(grep -c ov32c4c "$t/loaded")" 0; is mask "$(grep -o 'csiphy_ports=.*' "$t/loaded")" csiphy_ports=18
+is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "sensors main-picture main-bars main-repeat1 main-repeat2 main-repeat3 main-full main-again main-focus ultrawide-bars ultrawide-picture ultrawide-repeat1 ultrawide-repeat2 ultrawide-repeat3 ultrawide-1080 ultrawide-full ultrawide-again ultrawide-starts-still ultrawide-starts-moving ultrawide-focus"
+unset ONELI_CAMERAS
 try 1 "cannot read the flip battery" "video stays held on camera2" trial video --restarted
 new ov50a; try 0 "main: does not answer" "main camera silent, the others go on" trial raw; is mask "$(grep -o 'csiphy_ports=.*' "$t/loaded")" csiphy_ports=20; is "main stages" "$(stages main)" 0; is good "$(awk '{print $2}' "$D/good" | xargs)" "ultrawide inner"
 new "hi1336 ov32c4c ov50a"; try 1 "no camera could be started" "no sensor answers" trial raw; try 1 "ended at 'sensors'" "no going on after that" trial raw
 new; CASE=stale; try 1 "no camera gave a complete set" "every capture stale" trial raw; is "stages after a failed picture" "$(stages repeat)" 0; CASE=good
 # only the main camera gives a bad picture
 new; cp "$t/bin/v4l2-ctl" "$t/keep"; mv "$t/bin/v4l2-ctl" "$t/bin/v.py"; printf '#!/bin/bash\n[ "$(cat "$SIZE_FILE")" != 2048x1152 ] || export CASE=short\nexec python3 %s/bin/v.py "$@"\n' "$t" > "$t/bin/v4l2-ctl"; chmod +x "$t/bin/v4l2-ctl"
-try 0 "main: 0 stages passed; failed: bars picture" "main camera picture broken, the others complete" trial raw; is good "$(awk '{print $2}' "$D/good" | xargs)" "ultrawide inner"
+try 0 "main: 0 stages passed; failed: picture" "main camera picture broken, the others complete" trial raw; is good "$(awk '{print $2}' "$D/good" | xargs)" "ultrawide inner"
 cp "$t/keep" "$t/bin/v4l2-ctl"
 new; export STAGE_LIMIT=4; CASE=hang; try 1 "did not come back" "a stage hangs" trial raw; is "went on" "$(stages .)" 2; unset STAGE_LIMIT; CASE=good
 new; echo "begin main-full boot-a" > "$D/trial"; echo boot-b > "$t/boot"; try 1 "RESTARTED during 'main-full'" "reset during a stage" trial raw
@@ -56,6 +62,16 @@ new; echo 2 > "$t/faults"; try 1 "kernel faults 2" "new kernel fault" trial raw
 new; echo 0 > "$t/faults"; try 0 "as recorded" "fewer kernel faults" health check
 new; printf '#!/bin/bash\n[[ "$*" != *--stream-to* ]] || echo down > %s/class/net/wlp1s0/operstate\nexec python3 %s/keep "$@"\n' "$S" "$t" > "$t/bin/v4l2-ctl"
 try 1 "regression after 'ultrawide-bars'" "Wi-Fi lost during a capture" trial raw; is "stages after the regression" "$(stages .)" 2
+# one capture in the moving run gives nothing: counted, the trial goes on
+new; cat > "$t/bin/v4l2-ctl" <<X
+#!/bin/bash
+if [[ "\$*" == *--stream-count=6\ * ]]; then n=\$((\$(cat $t/n) + 1)); echo \$n > $t/n; [ \$n != 27 ] || export CASE=short; fi
+exec python3 $t/keep "\$@"
+X
+echo 0 > "$t/n"; try 0 "failed: starts-moving" "one of forty starts fails" trial raw; is "failed starts" "$(grep -h 'starts gave' "$D/results/ultrawide-starts-moving.txt")" "moving lens: 19 of 20 starts gave all frames"
+# the I2C fault comes back during the pictures
+new; printf '#!/bin/bash\n[[ "$*" != *--stream-to* ]] || touch %s/ring\nexec python3 %s/keep "$@"\n' "$t" "$t" > "$t/bin/v4l2-ctl"
+try 1 "new bus or display fault after" "I2C ring fault during a capture" trial raw; rm "$t/ring"; cp "$t/keep" "$t/bin/v4l2-ctl"
 # --- the desktop kernel: cover, logs, decoder and battery limits. The gate uses the real monitoring code.
 export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover3-camera3-gtest; O=$here/../native-shell/optional; P=$t/packs; mkdir -p "$P" "$t/flip" "$t/dec"
 cp "$O"/monitoring/oneli-heat-log "$O"/pack-telemetry/oneli-{packs,flip-watch} "$O"/thermal/oneli-thermal "$O"/thermal/stock-policy.json "$P/"; sed -i "s|/var/log/oneli-flip|$t/flip|" "$P/oneli-flip-watch"
@@ -77,7 +93,7 @@ desk() { mkdir -p "$cover"; echo connected > "$cover/status"; new "${1:-}"; echo
 calm() { [ -z "${L:-}" ] || { kill $L; wait $L 2>/dev/null; }; L=; [ $# = 0 ] || { flip "$@"; live "$@" & L=$!; }; }
 grep -q '^qcom_iris ' "$t/modules" || echo "qcom_iris 1 0 - Live 0" >> "$t/modules"; cp "$t/modules" "$t/modules-desk"
 cp "$t/keep" "$t/bin/v4l2-ctl"; calm 31.5 33.0
-desk; cp "$t/modules-desk" "$t/modules"; try 0 "DONE: trial raw" "desktop kernel, decoder loaded" trial raw; is "desktop stages" "$(grep -c '^ok desktop' "$D/trial")" 2; is "camera stages" "$(grep -cE '^ok (ultrawide|inner|main)-' "$D/trial")" 21
+desk; cp "$t/modules-desk" "$t/modules"; try 0 "DONE: trial raw" "desktop kernel, decoder loaded" trial raw; is "desktop stages" "$(grep -c '^ok desktop' "$D/trial")" 2; is "camera stages" "$(grep -cE '^ok (ultrawide|inner|main)-' "$D/trial")" 23
 echo boot-b > "$t/boot"; try 1 "restarted since" "restart between the parts, desktop kernel" trial video
 try 0 "DONE: trial video" "video after a restart by the owner" trial video --restarted; is "video stages" "$(stages video)" 4
 desk; cp "$t/modules-desk" "$t/modules"; echo "good inner boot-a" > "$D/good"; try 0 "DONE: trial video" "video with one good camera" trial video; is "other video" "$(stages 'main\|ultra')" 0

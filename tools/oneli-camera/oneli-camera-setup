@@ -28,8 +28,9 @@ die() { echo "STOP: $*" >&2; exit 1; }
 saved() { [ -f "$S" ] || die "run '$0 save' first"; }
 
 packages() { dpkg-query -W -f='${binary:Package} ${Version} ${db:Status-Abbrev}\n' | sort; }
-# Every file under /etc with type, owner, mode and content
-etc() { find /etc -xdev \( -type f -printf 'f %m %U:%G %p\n' -exec sha256sum {} \; \) -o \( -type l -printf 'l %U:%G %p -> %l\n' \) -o -printf '%y %m %U:%G %p\n' | sort; }
+# Every file under /etc with type, owner, mode and content. Not the list that
+# the printing service rewrites by itself all the time.
+etc() { find /etc -xdev ! -path '/etc/cups/subscriptions.conf*' \( \( -type f -printf 'f %m %U:%G %p\n' -exec sha256sum {} \; \) -o \( -type l -printf 'l %U:%G %p -> %l\n' \) -o -printf '%y %m %U:%G %p\n' \) | sort; }
 snapshot() { # directory
   packages > "$1/packages"; apt-mark showmanual | sort > "$1/manual"; apt-mark showhold | sort > "$1/hold"
   sort /etc/group > "$1/group"; etc > "$1/etc"
