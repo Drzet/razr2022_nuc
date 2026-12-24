@@ -4,7 +4,7 @@
 
 Cause, from the log and the code: when the cover output is switched off, Linux leaves it marked active in its control block (`CTL_INTF_ACTIVE`). If the monitor gets that block next, the hardware waits for both. Qualcomm fixed the same in its Android driver (I7f21ef46178ce3943ee85abdf29f7cdef93d7c52), Linux has not. Fix: [0002](../../tools/native-shell/optional/cover-display/0002-dpu-cmd-encoder-ctl-cleanup.patch), built from `da2db12`.
 
-**The cover screen works as a second desktop screen, together with Iris decode and the battery and heat monitoring, in one image. The owner first installed it on A on 23 December at 20:09.** He asks Astra to review and merge this branch. No further build or phone test is needed for the merge.
+**The cover screen works as a second desktop screen, together with Iris decode and the battery and heat monitoring, in one image. The owner first installed it on A on 23 December at 20:09.**
 
 | Installed on A | |
 |---|---|
@@ -18,7 +18,7 @@ Cause, from the log and the code: when the cover output is switched off, Linux l
 1. **Merged as PR 30; the fix above follows in its own pull request.** PR 30 contains `claude/oneli-monitoring` (`e9e6de7`) and `claude/cover-display` (`3adfaaf`) completely, so neither needs a merge of its own. The default patch list and default settings are unchanged; in shared files, `build-lynx.sh` and `dp-up` handle the cover driver only if it was built.
 2. **The monitoring candidate was installed before your release, on the owner's decision.** No sustained load has run. The hold stays until the logs are reviewed.
 3. **Camera session: one change is needed first on `claude/oneli-camera`.** `oneli-camera health save` records `display DSI-1 connected` on the installed image. The camera kernel has no cover driver, so `health check` would report REGRESSION and end the session although nothing is wrong. Proposal: leave `DSI-*` out in `health_now()`. This comes from reading the script, it has not been run.
-4. **Camera runbook values** for the installed desktop: `ID` is the eight digits in `cat ~/oneli/shell/iris3-cover3.image`, `REL=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty`. The earlier values for cover2 are no longer valid. During the camera trial the cover is not driven and the flip battery is not read.
+4. **Camera runbook values** for the installed desktop: `ID` is the eight digits in `cat ~/oneli/shell/iris3-cover3.image`, `REL=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty`. The earlier values for cover2 are no longer valid. **The camera branch now builds on main `74a0e8e` with the cover included. It needs this fix as well (merge `claude/dp-replug`, tested as conflict-free) and the new installed image as its baseline**, otherwise its kernel can turn both screens black in the dock.
 5. **Camera and cover in one kernel later:** both patches add an include at the same place in `sm8475-motorola-oneli.dts`, so one of them needs a line moved. The camera session does not need this.
 
 ## Results on the phone
