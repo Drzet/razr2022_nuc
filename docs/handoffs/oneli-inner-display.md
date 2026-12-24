@@ -1,6 +1,19 @@
 # Inner screen · handoff · 24 December 2026
 
-**Driver written and compiled, never run on the phone.** Optional: no default build changes. Branch `claude/inner-display`, from main `9216531`. Released for one RAM run, see Session.
+**24 December, 18:15 to 18:30: the inner screen works in a RAM run, clean picture with Motorola's compression ranges.** Image `8fc5780a`, built on cat5 from `62386b8`. Not installed. Judged from the owner's photo and video of the second round in the same boot. Speed, kernel messages and the return to cover3: logs not reviewed yet.
+
+| Picture | Seen |
+|---|---|
+| FIRST, right after start | complete, right place, busy areas garbled (table 0) |
+| SECOND, after off and on | the same, so the first start is not special |
+| TABLE 0 | garbled, plain areas right |
+| **TABLE 1, TABLE 2** | **clean**: bars, grey steps, text, frame |
+| Brightness dim, bright, normal | works |
+| Inner and cover together, both orders | both light up, cover clean (owner), inner garbled only because it was back on table 0 |
+
+**Changed after the run:** `dsc_table=1` is the default in 0004. Compiled, in no image yet. The prediction below, that table 0 is right, was wrong: register 0x91 does not hold the QP ranges, and the panel does not take them from the PPS.
+
+Before the run: Optional: no default build changes. Branch `claude/inner-display`, from main `9216531`. Released for one RAM run, see Session.
 
 Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The name comes from the phone's own boot arguments ([15 December](../notes/claude-2026-12-15.md)).
 
@@ -19,9 +32,9 @@ Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The nam
 | Linux always takes two DSC encoders, this panel has one slice | Code: slice count becomes 0. Fixed for 7.5, tested there on a Xiaomi MIX 4 with the same kind of panel | Patch 0001, same rule |
 | One DSC encoder fails on an odd pingpong block | Code reading | Patch 0002. Matters with cover and inner screen together |
 | Display clock would be 172 MHz: 15.1 ms of 16.7 per picture | Calculated. The cover fell to 44 pictures per second at 14.6 ms | Patch 0003: 325 MHz, 8 ms |
-| **Linux's DSC values match the panel's** | All 16 values in the panel's register 0x91 equal what the kernel computes | Default, `dsc_table=0` |
-| Motorola's public driver computes 4 of the 16 differently, and other QP ranges | `sde_dsc_helper.c`, a 2022 Android 13 branch, not this phone's | Kept as `dsc_table=1` and `2` |
-| Nothing Phone 2 (NT37705) needed the VESA QP value, not 8 | Its port, commit cb628a7a | Same choice as our default |
+| **Linux's DSC values match the panel's** | All 16 values in the panel's register 0x91 equal what the kernel computes | Was the default. **Wrong on the phone**, see above |
+| Motorola's public driver computes 4 of the 16 differently, and other QP ranges | `sde_dsc_helper.c`, a 2022 Android 13 branch, not this phone's | `dsc_table=1` (now default) and `2`, both clean |
+| Nothing Phone 2 (NT37705) needed the VESA QP value, not 8 | Its port, commit cb628a7a | Does not carry over to this panel |
 
 Link: 800 Mbit/s per lane, Motorola's value for 120 Hz on this panel. Refresh 60 Hz. Brightness 0 to 3515, starts at 800.
 

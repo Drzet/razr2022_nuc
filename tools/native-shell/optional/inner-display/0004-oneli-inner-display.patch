@@ -143,7 +143,7 @@ index 72ddf8da1..dafb7a1dc 100644
  obj-$(CONFIG_DRM_PANEL_OSD_OSD101T2587_53TS) += panel-osd-osd101t2587-53ts.o
 diff --git a/drivers/gpu/drm/panel/panel-oneli-inner.c b/drivers/gpu/drm/panel/panel-oneli-inner.c
 new file mode 100644
-index 000000000..394a221ca
+index 000000000..4595bab21
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-oneli-inner.c
 @@ -0,0 +1,304 @@
@@ -176,14 +176,14 @@ index 000000000..394a221ca
 +module_param(answers, bool, 0444);
 +MODULE_PARM_DESC(answers, "Read-only: the panel answered at its last start");
 +/*
-+ * Sets of compression parameters. Encoder and PPS always get the same one, so
-+ * all of them work with a panel that follows the PPS. If the panel keeps its
-+ * own table instead, only the matching one gives a clean picture. Set 0 agrees
++ * Sets of compression parameters. Seen on the phone, 24 December 2026: 0 garbles
++ * everything but plain areas although the PPS says the same, 1 and 2 are clean.
++ * So the panel keeps Motorola's QP ranges whatever the PPS says. 1 also agrees
 + * with everything that the start sequence writes to register 0x91.
 + */
-+static uint dsc_table;
++static uint dsc_table = 1;
 +module_param(dsc_table, uint, 0644);
-+MODULE_PARM_DESC(dsc_table, "0 = VESA (default), 1 = Motorola's ranges, 2 = Motorola's ranges and first line offset. Used from the next start of the panel");
++MODULE_PARM_DESC(dsc_table, "0 = VESA, garbled, 1 = Motorola's ranges (default), 2 = Motorola's ranges and first line offset. Used from the next start of the panel");
 +
 +struct nt37701a {
 +	struct drm_panel panel;
