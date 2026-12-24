@@ -1,0 +1,31 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Builds the installed iris3-cover3 plus the inner display. Touches no phone,
+# and neither ~/oneli/shell nor ~/oneli/linux-ncm: it builds in ~/oneli/inner/home.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../../.." && pwd); . "$D/common.sh"
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+[ "$(git -C "$T" rev-parse HEAD:tools/native-shell/init.c)" = c14c1cfdd154bc03296529b94996ffa033cdae48 ] || halt "init.c is not the qualified version"
+[ -d "$W2" ] && [ -d "$HOME2/oneli/linux-ncm/.git" ] || halt "no build folder in $HOME2, build-ramboot makes it"
+[ "$(df --output=avail -m ~/oneli | tail -1)" -gt 6000 ] || halt "less than 6 GB free"
+# The rollback copy exists since the camera sessions. Made here if it does not.
+i=$(basename "$(cat "$W/iris3-cover3.image")"); b=~/oneli/private/iris/rollback-$(sed -n "s/  $i\$//p" "$W/iris3-cover3.sha256" | cut -c1-8)
+mkdir -p -m 700 "$b"; for f in "$i" "modules-$R3.tar" "modules-$R3.id"; do [ -s "$b/$f" ] || cp "$W/$f" "$b/$f"; done
+baseline; art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
+# The same firmware files as the installed image, the small RAM images have none
+for f in gpufw btfw wififw; do [ ! -e ~/oneli/$f ] || ln -sfn ~/oneli/$f "$HOME2/oneli/$f"; done
+git -C "$HOME2/oneli/linux-ncm" clean -qfd -e /out
+LOG=$W2/build-iris3-inner1.log; echo "building, log $LOG"; s=$SECONDS
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  export HOME="$HOME2" ART="$art" JOBS="${JOBS:-$(nproc)}"
+  source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+echo "built in $(( (SECONDS - s) / 60 )) min"
+N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
+( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done ) || exit 1
+python3 "$D/check-desktop-image" "$B/$I3" "$N" "$T/dp-up"
+python3 "$T/iris/check.py" --archive "$W2/modules-$R4.tar"
+python3 "$D/../../monitoring/module-diff" "$B/modules-$R3.tar" "$W2/modules-$R4.tar"
+baseline; mkdir -p -m 700 "$OUT"
+echo "$N" > "$W2/iris3-inner1.image"; git -C "$T" rev-parse HEAD > "$W2/iris3-inner1.source"
+(cd "$W2" && sha256sum "$(basename "$N")" "modules-$R4.tar" "modules-$R4.id" | tee iris3-inner1.sha256); cp "$LOG" "$W2"/iris3-inner1.* "$OUT/"
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed. Next: desktop-trial start"

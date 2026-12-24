@@ -143,10 +143,10 @@ index 72ddf8da1..dafb7a1dc 100644
  obj-$(CONFIG_DRM_PANEL_OSD_OSD101T2587_53TS) += panel-osd-osd101t2587-53ts.o
 diff --git a/drivers/gpu/drm/panel/panel-oneli-inner.c b/drivers/gpu/drm/panel/panel-oneli-inner.c
 new file mode 100644
-index 000000000..281d8da74
+index 000000000..ed3c96ad4
 --- /dev/null
 +++ b/drivers/gpu/drm/panel/panel-oneli-inner.c
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,328 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * CSOT 6.67" 1080x2400 OLED with Novatek NT37701A, DSI command mode, four
@@ -191,6 +191,7 @@ index 000000000..281d8da74
 +	struct drm_dsc_config dsc;
 +	struct regulator_bulk_data *supplies;
 +	struct gpio_desc *vio_en, *vci_en, *reset;
++	unsigned int starts;
 +	bool awake;	/* running since the bootloader or the last start */
 +};
 +
@@ -348,14 +349,19 @@ index 000000000..281d8da74
 +static int nt37701a_prepare(struct drm_panel *panel)
 +{
 +	struct nt37701a *c = to_nt37701a(panel);
-+	int ret = nt37701a_start(c);
++	int ret, try;
 +
-+	answers = !ret && nt37701a_answers(c);
-+	if (!ret && !answers) {
-+		nt37701a_unprepare(panel);
++	for (try = 1; ; try++) {
 +		ret = nt37701a_start(c);
 +		answers = !ret && nt37701a_answers(c);
++		if (ret || answers || try == 2)
++			break;
++		nt37701a_unprepare(panel);
 +	}
++	/* The first start is the difficult one, and a failure must not go unseen */
++	if (!c->starts++ || try > 1 || !answers)
++		dev_info(&c->dsi->dev, "inner panel start %u: %s at attempt %d\n", c->starts,
++			 answers ? "status 0x9c" : "NO ANSWER", try);
 +	return ret;
 +}
 +

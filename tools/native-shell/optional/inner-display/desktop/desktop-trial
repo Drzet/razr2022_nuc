@@ -1,0 +1,101 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded. The desktop with both internal screens, from RAM.
+# boot_a is never written: a restart returns to iris3-cover3.
+#   desktop-trial start   record, copy modules, start from RAM, check, begin recording
+#   desktop-trial back    judge, put settings back, restart to cover3, compare, clean up
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../../.." && pwd); . "$D/common.sh"; mkdir -p -m 700 "$OUT"
+L=/usr/local/lib/oneli-packs; K=/root/oneli-inner; REC=/var/log/oneli-inner/watch.log
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+P() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+S() { P "$@" </dev/null; }     # P takes input, S does not
+link() { local i; for i in $(seq "${1:-20}"); do S true 2>/dev/null && return 0; sleep "${STEP:-3}"; done; halt "phone not reachable on cat5 USB"; }
+# What still runs of the desktop would write its own settings over the restored ones
+STOPD="systemctl stop sddm; sleep 3; pkill -x plasmashell; pkill -x kwin_wayland; sleep 2"
+runs() { [ "$(S uname -r)" = "$1" ]; }
+boot_a() { [ "$(S "head -c $(stat -c %s "$B/$I3") /dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64")" = "$SUM" ] || halt "boot_a is not iris3-cover3"; echo "boot_a: iris3-cover3, unchanged"; }
+set_is() { # release, folder with the build's files
+  [ "$(S "cat /lib/modules/$1/.oneli-build")" = "$(cat "$2/modules-$1.id")" ] && [ "$(S "find /lib/modules/$1 -name '*.ko*' | wc -l")" = "$(tar -tf "$2/modules-$1.tar" | grep -c '\.ko')" ] || halt "the module set $1 on the phone is not complete"; }
+tools() { P "mkdir -p -m 700 $K && cat > $K/desk-check" < "$D/desk-check"; P "cat > $K/desk-config" < "$D/desk-config"; }
+klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" || halt "the kernel log could not be saved"; }
+faults() { grep -E 'NO ANSWER|does not answer|underrun|vblank timeout|wait for commit done|frame done timeout|link restarted|link reset|no output assigned|GMU.*(error|timeout)|hfi.*timed out' "$OUT/kernel-$1.log" || true; }
+settle() { S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'; }
+monitors() { S "$L/monitor-check" | tee "$OUT/monitoring-$1.txt" | grep -E '^(flip|RESULT|  !)' || true; grep -q '^RESULT: PASS' "$OUT/monitoring-$1.txt"; }
+ask() { local a; read -rp "$1 [y/n, or a few words] " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/seen.txt"; }
+baseline
+case "${1:-}" in
+start)
+  N=$(cat "$W2/iris3-inner1.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-desktop first"
+  (cd "$W2" && sha256sum --quiet -c iris3-inner1.sha256) || halt "the build has changed since its check"
+  link; runs $R3 || halt "the phone does not run iris3-cover3"; boot_a; set_is $R3 "$B"
+  S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"
+  tools; S "test ! -e $K/kde.tar" || halt "an earlier trial was not finished. First: desktop-trial back"
+  S "python3 $K/desk-check state" > "$OUT/before.txt"; cat "$OUT/before.txt"
+  grep -q '^desktop logged in' "$OUT/before.txt" || halt "log in to the desktop first, its screen settings have to be recorded"
+  ! grep -q '^screen DP-1 monitor connected' "$OUT/before.txt" || halt "a monitor is connected. Use only the cat5 cable for now"
+  monitors before || halt "battery monitoring is not complete"
+  S "sh $K/desk-config save"
+  TAR=$W2/modules-$R4.tar; h=$(sha256sum "$TAR" | cut -c1-64); id=$(cat "$W2/modules-$R4.id"); ok=
+  for i in 1 2 3; do P "cat > $K/m.tar" < "$TAR" && [ "$(S "sha256sum $K/m.tar | cut -c1-64")" = "$h" ] && { ok=1; break; }; echo "copy $i incomplete, again"; link; done
+  [ -n "$ok" ] || halt "modules not copied"
+  S "set -e; X=$K/x; rm -rf \$X; mkdir \$X; tar -C \$X -xf $K/m.tar; M=/lib/modules/$R4; rm -rf \$M; cp -a \$X/lib/modules/$R4 /lib/modules/; echo $id > \$M/.oneli-build; rm -rf \$X $K/m.tar; depmod -a $R4; sync"
+  set_is $R4 "$W2"; set_is $R3 "$B"; echo "test modules on the phone, cover3 set untouched"
+  echo; echo "Unfold the phone, no dock. Restart it now and hold Volume Down until fastboot shows. Waiting up to 10 minutes."
+  FB=; for _ in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot; break; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; break; fi
+    sleep 2
+  done
+  [ -n "$FB" ] || halt "no phone in fastboot, nothing started. Then: desktop-trial back"
+  $FB boot "$N" || halt "the image was not started. Restart the phone, then: desktop-trial back"
+  sleep "${FIRST:-30}"; link 80; settle; runs $R4 || halt "the phone runs $(S uname -r). Then: desktop-trial back"
+  klog start; boot_a; set_is $R4 "$W2"
+  # What the panel said to its very first start, before the desktop switched anything
+  grep -E 'inner panel start|released from the bootloader|panel does not answer' "$OUT/kernel-start.log" | sed 's/^/  /' || true
+  grep -q 'inner panel start 1: status 0x9c at attempt 1' "$OUT/kernel-start.log" && echo "FIRST START: worked at once" ||
+    { grep -q 'inner panel start 1: status 0x9c at attempt 2' "$OUT/kernel-start.log" && echo "FIRST START: only the second attempt worked" || halt "the inner panel did not answer. Then: desktop-trial back"; }
+  S "python3 $K/desk-check state" > "$OUT/trial.txt"; grep -E '^(screen|desktop|failed)' "$OUT/trial.txt"
+  for x in 'DSI-1 inner connected' 'DSI-2 cover connected'; do grep -q "^screen $x" "$OUT/trial.txt" || halt "missing: $x. Then: desktop-trial back"; done
+  P 'python3 - --live' < "$T/iris/check.py" || halt "decoder missing. Then: desktop-trial back"
+  monitors trial || halt "battery monitoring is not complete. Then: desktop-trial back"
+  f=$(faults start); [ -z "$f" ] || { echo "$f" | head -12; echo "NOTE: display messages above, they are recorded"; }
+  S "systemctl stop oneli-inner-watch 2>/dev/null; systemd-run -q --collect --unit=oneli-inner-watch python3 $K/desk-check watch $REC; sleep 4; systemctl -q is-active oneli-inner-watch" || halt "the recorder did not start. Then: desktop-trial back"
+  cat <<'X'
+RESULT: runs from RAM, recording on the phone. Now, with the phone unfolded all the time:
+  1. Log in to the desktop. Use both screens for a minute: picture clean and upright?
+     Change the brightness once.
+  2. Close other SSH sessions, move the phone to the dock with the monitor.
+     Give it two minutes: are inner screen, cover and monitor all right?
+  3. Back to cat5, then: desktop-trial back
+X
+  ;;
+back)
+  link; tools; : > "$OUT/seen.txt"; v="not judged, the trial image was not running"
+  if runs $R4; then
+    klog trial; S "python3 $K/desk-check state" > "$OUT/trial-end.txt" || true
+    S "systemctl stop oneli-inner-watch 2>/dev/null; cat $REC" > "$OUT/watch.log" || true
+    S "python3 $K/desk-check judge $REC" | tee "$OUT/judge.txt" && v=PASS || v="CHECK, see above"
+    monitors end || v="CHECK, battery monitoring"
+    f=$(faults trial); [ -z "$f" ] || { echo "display faults:"; echo "$f" | head -20; v="CHECK, display faults"; }
+    ask "Inner screen in the desktop: clean and upright?"; ask "Did its brightness change?"
+    ask "In the dock: inner screen, cover and monitor all right?"; ask "Anything strange?"
+    S "$STOPD; sh $K/desk-config restore" || halt "settings not restored. Paste this, change nothing"
+    S reboot || true; echo "restarting to iris3-cover3"; sleep "${FIRST:-60}"; link 80
+  else
+    runs $R3 || halt "the phone runs $(S uname -r). Restart it without pressing keys"
+    S "cat $REC" > "$OUT/watch.log" 2>/dev/null && S 'journalctl -k -b -1 -o short-monotonic --no-pager' > "$OUT/kernel-trial.log" || true
+    S "[ ! -e $K/kde.tar ] || { $STOPD; sh $K/desk-config restore; systemctl start sddm; }" || halt "settings not restored. Paste this, change nothing"
+  fi
+  settle; runs $R3 || halt "the phone runs $(S uname -r), not iris3-cover3"; boot_a; set_is $R3 "$B"
+  P 'python3 - --live' < "$T/iris/check.py" || halt "decoder check failed on cover3"
+  monitors back || halt "battery monitoring is not complete on cover3"
+  read -rp "Log in to the desktop, wait for Wi-Fi, then press Enter. " _ < "${TTY:-/dev/tty}"
+  S "python3 $K/desk-check state" > "$OUT/after.txt"
+  same=yes; diff <(grep -vE '^battery|^network usb' "$OUT/before.txt" | sed -E 's/( (On|Off))? [0-9]+\/s$//') <(grep -vE '^battery|^network usb' "$OUT/after.txt" | sed -E 's/( (On|Off))? [0-9]+\/s$//') && echo "installed system: same screens, desktop layout, services and network as before" || { same=no; echo "NOTE: < before, > now"; }
+  S "rm -rf /lib/modules/$R4 $K /var/log/oneli-inner; sync; test ! -e /lib/modules/$R4" || halt "test modules not removed"; set_is $R3 "$B"
+  { echo "first start: $(grep -o 'inner panel start 1: .*' "$OUT/kernel-start.log" 2>/dev/null | head -1)"; echo "trial: $v"; cat "$OUT/seen.txt"; echo "cover3 back, as before: $same"; } | tee "$OUT/summary.txt"
+  echo "RESULT: iris3-cover3 is back, test parts removed. Everything is in $OUT" ;;
+*) sed -n '4,7p' "$0"; exit 2 ;;
+esac

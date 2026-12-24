@@ -1,5 +1,18 @@
 # Inner screen · handoff · 24 December 2026
 
+**Now: desktop candidate `iris3-inner1`, released in `3490ebf1`, item 3. Written and simulated, not built, not run.** Kit in [desktop](../../tools/native-shell/optional/inner-display/desktop). iris3-cover3 plus patches 0001 to 0005, nothing else.
+
+| Tool | Does |
+|---|---|
+| `build-desktop` | builds in `~/oneli/inner/home`, neither `~/oneli/shell` nor the camera's kernel tree is touched. Stops unless the image differs from cover3 only by the inner display |
+| `desktop-trial start` | checks cover3, its modules and the rollback copy, records screens, KDE layout, failed services, network and both battery logs, saves the owner's KDE settings, copies the modules, starts from RAM, reports the panel's first answer, starts a recorder |
+| `desktop-trial back` | judges the recording, asks what was seen, restores the KDE settings, restarts to cover3, compares with the record, removes the trial's modules |
+
+- 0004 now logs the first start: `inner panel start 1: status 0x9c at attempt 1` is success at once, `attempt 2` the retry, `NO ANSWER` a failure.
+- Screens are identified by their size, not by name. Refresh is counted from the display's own signal, so a missing TE shows as half the rate.
+- `cover-wake` now looks for the 800 wide screen. It is not in this image, 0005 does its work at driver start.
+- KDE may rearrange itself for a new screen, so its screen and panel settings are put back before cover3 starts. Checked after restoring.
+
 **Second RAM run, 18:45, image `inner2` from `de02d67`:** with 0005 the inner screen and the cover both run at 60 and answer, picture clean (owner), **except the very first start of the inner screen**, which stayed black. One cause left, fixed after the run, compiled, not run:
 
 - The panel reported 0x0c: "display on" arrived, "exit sleep" was ignored. A panel that is reset while awake needs 120 ms before "exit sleep", and the bootloader leaves it awake. Later starts come from a full power-off and work. [INFERRED, fits every start of this run]
@@ -41,7 +54,7 @@ Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The nam
 
 ## For Astra
 
-1. **Two RAM runs are done** (`5c8cf117`, item 3, and one more on the owner's decision). **Asked for:** a desktop candidate started from RAM: cover3 plus 0001 to 0005 and the names from point 4. The first-start fix is checked there, no third small run. The candidate is not written yet.
+1. **Nothing open.** Released: one build and one desktop RAM run, see the top.
 2. The five patches sit on top of `cover-display` 0001 and 0002. Patches 0001 to 0003 and 0005 change display code shared with cover and monitor, 0004 is the panel. 0005 also adds one function to the power domain core.
 3. **Shared files changed on this branch:** `build-lynx.sh` and `dp-up` handle the inner driver only if it was built. The cover's test program got a second build variant, its own pictures are byte-identical to before.
 4. **For a later desktop image: the names move.** The inner screen becomes `DSI-1`, the cover `DSI-2`. `install-monitoring`, `try-touch`, `touch-desktop` and `replug-record` look for `DSI-1`, KDE keeps settings by name. Not changed here.
