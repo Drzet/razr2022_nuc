@@ -37,8 +37,11 @@ serve() { # MODE
 unserve() { kill $srv; wait $srv; sed 's/^/storage: /' $S/run/fp-rpmb.log; r "storage_writes $(grep -c 'command=259 .*reply=0' $S/run/fp-rpmb.log), failed $(grep -c 'command=259 .*reply=-1' $S/run/fp-rpmb.log)"; }
 
 begin storage
-$RPMB --check-read-transport 2>&1 | sed 's/^/storage: /' > $S/run/fp-read; cat $S/run/fp-read
-grep -q 'transport=0 response_type=0x200 device_result=0 nonce_matches=1' $S/run/fp-read && r "storage ok" || { r "storage failed"; exit 1; }
+# Awake for the whole test: a storage that slept may ask for attention in the middle of a write.
+for p in $S/sys/devices/platform/soc@0/1d84000.ufs*/power/control $S/sys/class/scsi_device/*:49476/device/power/control; do [ ! -e $p ] || echo on > $p; done
+read_ok() { $RPMB --check-read-transport 2>&1 | sed 's/^/storage: /' > $S/run/fp-read; cat $S/run/fp-read; grep -q 'transport=0 response_type=0x200 device_result=0 nonce_matches=1' $S/run/fp-read; }
+# Only this read may be repeated, never a write.
+read_ok || read_ok && r "storage ok" || { r "storage failed"; exit 1; }
 
 begin check
 serve --serve-read-only || exit 1

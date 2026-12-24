@@ -1,3 +1,16 @@
+diff --git a/src/liuqin_rpmb_main.c b/src/liuqin_rpmb_main.c
+index c0c94df..58cb2c0 100644
+--- a/src/liuqin_rpmb_main.c
++++ b/src/liuqin_rpmb_main.c
+@@ -56,6 +56,8 @@ int main(int argc, char **argv)
+ 	fflush(stdout);
+ 	if (metadata) { qs_rpmb_ufs_close(&device); return 0; }
+ 	if (read_check) {
++		/* oneli: the first command after a start answers UNIT ATTENTION, 29/00. */
++		qs_rpmb_ufs_prepare(&device);
+ 		int rc = qs_rpmb_ufs_check_read_transport(&device);
+ 		qs_rpmb_ufs_close(&device); return rc;
+ 	}
 diff --git a/src/rpmb_ufs.c b/src/rpmb_ufs.c
 index d2e9cb8..f9bedda 100644
 --- a/src/rpmb_ufs.c

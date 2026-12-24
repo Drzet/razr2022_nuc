@@ -20,7 +20,7 @@ echo "enrol-tool $2" >> $ROOT/calls; [ -e $ROOT/oops-$2 ] && echo "Internal erro
 echo "engine: keymaster version: interface 4.1"; exit 0'''
 RPMB = '''#!/bin/dash
 echo "rpmb $1" >> $ROOT/calls
-case $1 in --check-read-transport) [ -e $ROOT/noread ] && { echo "event=rpmb_metadata_error errno=19"; exit 1; }; echo "event=rpmb_read_transport_check transport=0 response_type=0x200 device_result=0 nonce_matches=1"; exit 0;; esac
+case $1 in --check-read-transport) [ -e $ROOT/attention ] && { rm $ROOT/attention; echo "sense_key=6 asc=0x29"; exit 1; }; [ -e $ROOT/noread ] && { echo "event=rpmb_metadata_error errno=19"; exit 1; }; echo "event=rpmb_read_transport_check transport=0 response_type=0x200 device_result=0 nonce_matches=1"; exit 0;; esac
 [ -e $ROOT/noserve ] && { echo "listener refused"; exit 1; }
 echo event=liuqin_rpmb_listeners_ready; [ $1 = --serve-authenticated ] && echo "event=rpmb_dispatch command=259 count=1 reply=0"; trap "exit 0" TERM; while :; do sleep 0.1; done'''
 
@@ -59,6 +59,9 @@ class Phone(unittest.TestCase):
                                        ("fault", ["oops-check"], {}, "fault_line Internal"), ("storage", ["noread"], {}, "storage failed"), ("service", ["noserve"], {}, "storage_service failed"), ("driver", ["no-qseecomtee"], {}, "drivers failed")):
             with self.subTest(name):
                 self.setUp(); self.go(*flags, **env); self.assertIn(want, self.rep); self.assertIn("RESULT: not passed", self.rep); self.assertNotIn("rpmb --serve-authenticated", self.calls); self.assertNotIn("enrol-tool enrol", self.calls)
+
+    def test_first_read_wants_attention(self):
+        self.go("attention"); self.assertIn("storage ok", self.rep); self.assertIn("RESULT: PASS", self.rep)
 
     def test_enrol_fails(self):
         self.go("fail-enrol"); self.assertIn("not passed: enrol", self.rep)
