@@ -22,6 +22,14 @@
 | B. USB-C only, no battery | Not suitable. About 7 W arrived on 24 December, the battery had to help with 8 jobs. Behaviour without a battery is unknown |
 | C. Keep a healthy main battery, away from the heat, with a limited charge level | Fallback. The power path stays as it is. The charge limit is not available under Linux yet as far as known |
 
+**Owner's proposal, 24 December, 00:53, now the preferred form of A:** take the small protection board with its cable from an old NM50 pack and feed 3.9 V into the pads where the cell was. Connector, ID and temperature sensor are then the original ones. From general knowledge of such packs, not checked on an NM50:
+
+- The phone sees a real pack, **so it will try to charge.** Its overvoltage cut-off acts only above the normal charge voltage and does not replace protection of the converter.
+- The level comes from the phone's gauge, which expects a cell. It may drift to 0 % and make Linux shut down. The fixed level of the 10 kOhm resistor is lost.
+- The protection may stay off after the cell was removed until a charge voltage appears at the connector side once. Its overcurrent limit is unknown.
+- The board and cable drop some voltage under load. Measure at the phone's side.
+- Needs a second pack, so that the working one stays. The temperature sensor stays at room temperature, away from the heatsink.
+
 ## Requirements for A, my design values
 
 - 3.9 V at the connector under load. 15 W are 3.8 A, peaks are higher: a converter for **8 A**, short thick wires, voltage sensed at the connector, capacitors close to it. Never above the pack's limit, 4.40 V in Motorola's device tree (`mmi,max-fv-mv`).
