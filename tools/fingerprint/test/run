@@ -25,4 +25,6 @@ e() { [ -n "${KEEP:-}" ] || rm -rf "$W/state4"; o=$(STATE=$W/state4 timeout 90 "
 e check normal "key accepted" "exit 0, identities made 0, writes while checking none"; e check oldkm "not covered" "exit 1"; e check nokey "open failed"
 e enrol normal "enrol ok, 2 parts" "stored 1 finger" "same_finger 5 of 5" "other_fingers 5 of 5" "enrol_test FAILED" "identities made 1"
 e enrol nomatch "same_finger 0 of 5" "other_fingers 0 of 5" "enrol_test FAILED"; e match normal "no saved finger"; e save normal "was not touched" "identities made 0"; e enrol normal "stored 1 finger"; KEEP=1 e save normal "old finger deleted" "save 1 ok, 3 touches, complete" "after_save_1 5 of 5" "A DIFFERENT finger, touch 5 of 5" "other_fingers 5 of 5" "save_test FAILED" "identities made 0"; KEEP=1 e save nomatch "save 2 ok" "after_save_2 0 of 5" "other_fingers 0 of 5" "save_test FAILED"
+E3=${ENGINE3:-}; if [ -d "$E3" ]; then	# with userspace/kde-enrol.patch as well: what the desktop runs
+  gcc $F -Ienrol -I"$E3" -o "$W/t5" test/test_look.c "$E3/fpc_tee.c" "$E3/gatekeeper.c" enrol/km.c $T; STATE=$W/state5 "$W/t5"; fi
 e match saved "saved_finger 10 of 10" "match_test PASS" "identities made 0"; e enrol gkno "refused, no accepted token" "identities made 1"

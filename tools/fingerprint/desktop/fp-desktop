@@ -1,0 +1,85 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, Wi-Fi connected on the phone. The desktop with cameras, cover
+# touch and fingerprint, from RAM. boot_a is not written: a restart returns to iris3-cover3.
+#   fp-desktop         builds what is missing, prepares the phone, starts the desktop,
+#                      checks the sensor. Then a finger is saved in KDE
+#   fp-desktop check   ten touches: five with the saved finger, five with others
+#   fp-desktop back    return to iris3-cover3 and take the test parts out
+# The kernel is the one that fp-session built. It is not built again. No login use.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); P=$(cd "$HERE/.." && pwd); TOP=${FP:-$HOME/oneli/fp}; K=$TOP/home/oneli/shell; ALL=~/oneli/private/fp1; ID=$ALL/identity.tar
+RT=7.3.0-rc6-dpdiag-iris3-cover3-camera3-fp3-g6ae444199945-dirty; R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; WORK=/root/oneli-fp
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=6 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq "$1"); do S true 2>/dev/null </dev/null && return 0; sleep "${STEP:-3}"; done; halt "phone not reachable on cat5 USB"; }
+fb() { local c; for c in fastboot "sudo -n fastboot"; do $c devices 2>/dev/null | grep -qw fastboot && { FB=$c; return 0; }; done; return 1; }
+# The identity and the finger, private, for later. The same layout as in the RAM tests.
+save_state() {
+  ( umask 077; S 'systemctl stop fprintd oneli-rpmb 2>/dev/null; tar -c -C /var/lib --transform "s,^oneli-fingerprint,fp-state,;s,^oneli-rpmb,qsee," oneli-fingerprint oneli-rpmb' </dev/null > "$ID.new" ) &&
+  tar -tf "$ID.new" 2>/dev/null | grep -qx fp-state/gatekeeper.handle && cp -p "$ID" "$ID.before" && mv "$ID.new" "$ID" || { rm -f "$ID.new"; return 1; }
+}
+
+case "${1:-}" in
+check) link 10; S "$WORK/phone-setup touches" </dev/null; exit ;;
+back)
+  link 20
+  if S 'test -s /var/lib/oneli-fingerprint/gatekeeper.handle' </dev/null; then save_state || halt "the private state was not copied, nothing was changed"; echo "private state saved in $ID"; fi
+  "$P/ramboot/fp-session" back
+  S "[ ! -x $WORK/phone-setup ] || $WORK/phone-setup remove; rm -rf /root/oneli-fp /lib/modules/$RT; sync" </dev/null || halt "test parts not removed completely"
+  echo "RESULT: iris3-cover3 is back, test parts removed"; exit ;;
+"") ;;
+*) sed -n '3,10p' "$0"; exit 2 ;;
+esac
+
+OWN=$(git -C "$HERE" rev-parse HEAD); [ -z "$(git -C "$HERE" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+[ -s "$ID" ] || halt "the private identity $ID is missing"
+# The finished kernel: its log names the image, the image's checksum and the modules.
+log=; for l in $(ls -t "$TOP"/*/build.log 2>/dev/null); do
+  c=$(git -C "$HERE" rev-parse -q --verify "$(basename "$(dirname "$l")")^{commit}") || continue
+  if git -C "$P" diff --quiet "$c" HEAD -- patches options.sh && tail -n 1 "$l" | grep -q "^DONE: $K/oneli-shell-"; then log=$l; break; fi
+done
+[ -n "$log" ] || halt "no finished kernel with the current patches. First: $P/ramboot/build-ramboot $TOP"
+N=$(tail -n 1 "$log" | cut -d' ' -f2); grep -qxF "$(cd "$K" && sha256sum "$(basename "$N")")" "$log" || halt "the desktop image is not the one that was built"
+T=$K/modules-$RT.tar; MID=$(cat "$K/modules-$RT.id") && grep -qxF "modules build id $MID" "$log" || halt "the modules do not belong to this image"
+
+# Library and storage service, once for each commit.
+B=$TOP/desktop-${OWN:0:8}
+if [ ! -s "$B/ok" ]; then
+  need=(); for p in meson ninja-build pkg-config libgusb-dev gcc; do dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null | grep -q ^ii || need+=("$p"); done
+  [ ${#need[@]} = 0 ] || { echo "installing build tools on cat5: ${need[*]}"; sudo apt-get install -y -qq --no-install-recommends "${need[@]}" > /dev/null || halt "build tools missing: ${need[*]}"; }
+  mkdir -p "$B"; [ -s "$B/lib/libfprint-2.so.2" ] || "$P/userspace/build-libfprint" "$B/lib"
+  LQ=24d5ccd89d46240e385611d8b81b07d96e849477; lq=$TOP/liuqin; [ -d "$lq/.git" ] || git init -q "$lq"
+  git -C "$lq" cat-file -e "$LQ^{commit}" 2>/dev/null || git -C "$lq" fetch -q --depth 1 "${LIUQIN:-https://github.com/yzddmr6/xiaomipad-6pro-mainline}" $LQ
+  git -C "$lq" checkout -q -f $LQ; git -C "$lq" clean -qfd; q=device/fingerprint/oem/src/third_party/qsee-supplicant
+  git -C "$lq" apply --directory="$q" "$P/enrol/rpmb-oneli.patch"
+  mkdir -p "$B/phone"
+  gcc -static -D_GNU_SOURCE -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$lq/$q/include" -o "$B/phone/oneli-rpmb" "$lq/$q"/src/{liuqin_rpmb_main,rpmb,rpmb_ufs,transport_qseecom,path,services,handle_db,fs,gpfs,notify}.c
+  cp "$B/lib/libfprint-2.so.2" "$HERE"/{phone-setup,prepare,oneli-rpmb.service,fprintd-oneli.conf} "$P"/{oneli-fp-modprobe.conf,fpctzapp64.sha256} "$B/phone/"; echo "$OWN" > "$B/ok"
+  echo "library and storage service built"
+fi
+
+link 20; r=$(S uname -r </dev/null); [ "$r" = $R3 ] || [ "$r" = $RT ] || halt "the phone runs $r. Restart it, it still has iris3-cover3"
+echo "preparing the phone"
+tar -C "$B/phone" -c . | S "rm -rf /root/oneli-fp; mkdir -m 700 $WORK; tar -C $WORK --no-same-owner -xf -" || halt "files not copied"
+S "umask 077; cat > $WORK/identity.tar" < "$ID" || halt "identity not copied"
+S "$WORK/phone-setup install" </dev/null
+if [ "$r" != $RT ]; then
+  S "set -e; mkdir $WORK/m; tar -C $WORK/m -xf -; rm -rf /lib/modules/$RT; cp -a $WORK/m/lib/modules/$RT /lib/modules/; echo $MID > /lib/modules/$RT/.oneli-build; rm -rf /root/oneli-fp/m; depmod -a $RT; sync" < "$T" || halt "modules not copied"
+  # For fp-session back: which services had failed before.
+  [ ! -d "$ALL/last" ] || S 'systemctl --failed --no-legend --plain | cut -d" " -f1 | LC_ALL=C sort' </dev/null > "$ALL/last/failed.before"
+  echo "Restart the phone now and hold Volume Down until fastboot shows. Waiting up to 10 minutes."
+  for _ in $(seq 300); do ! fb || break; sleep "${STEP:-2}"; done; [ -n "${FB:-}" ] || halt "no phone in fastboot, nothing started"
+  $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
+  sleep "${FIRST:-30}"; link 80; S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true' </dev/null
+  r=$(S uname -r </dev/null); [ "$r" = $RT ] || halt "the phone runs $r, not the test desktop"
+fi
+S "$WORK/phone-setup ready" </dev/null
+cat <<'M'
+RESULT: the desktop runs and the sensor is ready.
+Now on the phone: log in, System Settings, Users, your user, Configure Fingerprint
+Authentication, choose a finger and save it. Move it a little with each touch: centre,
+tip, both edges. Rest it on the power button, do not press.
+Next: fp-desktop check
+M

@@ -1,4 +1,44 @@
-# Fingerprint · 24 December 2026 · sensor, capture and enrolment work, other fingers are refused
+# Fingerprint · 24 December 2026 · desktop trial prepared, saving a finger in KDE
+
+## For Astra: please check before the owner runs this
+
+**Not run on the phone, nothing installed. The owner asked for your check first.** Everything is in `tools/fingerprint/desktop`. One owner session, one start from RAM:
+
+| Command on cat5 | What it does |
+|---|---|
+| `fp-desktop` | builds the library (minutes, **no kernel build**), prepares the phone, starts the desktop image from RAM, opens the sensor once |
+| *in KDE* | the owner saves one finger in System Settings, Users |
+| `fp-desktop check` | ten touches: five with the saved finger, five with others |
+| `fp-desktop back` | cover3 again, test parts removed. Saved finger and identity stay on the phone, private copy on cat5 |
+
+**Kernel:** the finished one from tonight's sessions (`fp3`: rear cameras, cover touch, all six fingerprint patches). `fp-desktop` takes the normal desktop image of that build, not the test image. **That desktop image has never been started.** So this is also the first start of cameras, cover touch and fingerprint together under KDE.
+
+**Please decide or look at:**
+
+1. **It writes to the installed Debian**, which no fingerprint session did before: the package `fprintd` with what it needs, one library, two service files, one module rule, the modules of the test kernel, and two private folders in `/var/lib`. `boot_a` is not written.
+2. **RPMB may be written by keymaster64** when a finger is saved. No new identity is ever made: without the existing one, saving is refused.
+3. **Second image in one touch (new).** After a "no match", if the finger still rests, one more image is taken and judged by the TA. This helps the owner's finger, and **it also gives a wrong finger a second chance per touch.** Later rejection numbers must be measured with it.
+4. **Your release at `1a53158`** covers the camera desktop without fingerprint. This trial does not replace that candidate.
+5. The long rejection gate in section 7 is unchanged. The ten touches here are not that gate.
+
+**No login use.** `libpam-fprintd` is not installed, and the installer stops if that module is already on the phone. No PAM file is changed.
+
+**How it works:** Debian's fprintd stays as it is and is only pointed at our library in `/usr/local/lib/oneli-fingerprint`. Its package libfprint is not replaced. The drivers and the RPMB service start with fprintd on demand and stop with it, so nothing new runs at boot. The TA is read from the phone's modem partition and not copied.
+
+| Checked offline | Result |
+|---|---|
+| Engine, second image: only after "no match", never a third, not after a lifted finger or a TA error | 110 checks pass |
+| Driver in libfprint 1.94.9, both routes | 30 checks pass |
+| **Real fprintd 1.94.3 with a simulated sensor** | save, list, match, wrong finger refused three times, duplicate noticed, delete. Without the identity: refused, none made |
+| `fp-desktop` and installer against a simulated phone | 35 checks pass, among them no Wi-Fi, login module present, wrong image, sensor does not open |
+| Service files | accepted by systemd |
+| **Not checked** | Debian's own libfprint source (Ubuntu's variant was used, Debian's server is not reachable here), the build on cat5, fprintd's sandbox with the real devices, KDE itself, everything on the phone |
+
+**For the inner touch agent:** his kernel needs the fingerprint recipe of `2825d05b`, see "For the kernel that gets installed" below. After a PASS here the owner passes this on to him. The program part does not depend on the kernel name.
+
+---
+
+# Earlier results of 24 December: sensor, capture and enrolment work, other fingers are refused
 
 **Result, 24 December 19:42, image `db7271bd`, source `89a49edf`: PASS.** Motorola's trusted application (TA) `fpctzapp64` answers Linux over the mainline `qcomtee` driver and recognised the sensor on the first attempt. Return to cover3 was started. Its final check was not in the pasted output.
 
@@ -43,7 +83,7 @@ Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
 
 **For the kernel that gets installed:** it needs all six fingerprint patches and `CONFIG_TEE_QSEECOM=m`, as in `tools/fingerprint/options.sh` at `2825d05b`. **The recipe at `49e81e45`, which `claude/inner-touch` uses, has only three and cannot save a finger.** Checked: all six apply with cameras, both displays and both touch panels, the device tree compiles and `check-shared` passes. No further fingerprint test is needed before the freeze. Saving, retries and a second image during one touch are userspace. Only the sensor supply voltage is fixed in the kernel, and it stays.
 
-**Session closed.** All phone work so far is done without an installation. Next, offline: enrolment through fprintd and the installation into the combined desktop. Then the rejection gate.
+**Session closed.** All phone work so far is done without an installation. Next: the desktop trial at the top.
 
 **Five refusals are a first look, not the rejection gate** (190 attempts, section 7). No PAM, no KDE login before that gate.
 
@@ -159,12 +199,12 @@ Image `db7271bd` from `89a49edf`. By the owner's decision of 24 December there a
 | Part | State |
 |---|---|
 | Engine and driver | ported to TA `fpctzapp64`, both TEE routes, state in `/var/lib/oneli-fingerprint` (0700) |
-| Enrolment | **refused before any touch.** No Gatekeeper, Keymaster or RPMB code is included |
+| Enrolment | included since the desktop trial. Uses the existing identity, never makes one |
 | Nothing enrolled | "no match" without asking for a touch, because fprintd checks for duplicates before enrolling |
 | Device visibility | only with `FP_ONELI_FPC` set, the TA present and the sensor driver loaded |
-| Packages | `build-libfprint OUT` on Debian 13 ARM64. Installs nothing. **Not run**, deb.debian.org is not reachable here |
+| Library | `build-libfprint OUT` on Debian 13 ARM64 makes one file and no package. Installs nothing. **Not run** |
 
-**Missing for real use:** the enrolment token (Gatekeeper, writes RPMB), possibly a file service for the TA, and an fprintd service setting. All three wait for the result of this session. The commands beyond init are taken from OpenDuo's TA and are unproven here.
+Token, storage service and fprintd setting are in `desktop/`.
 
 **Licences.** Contact program, engine and driver are GPL-3.0-or-later, so the resulting libfprint is too. QSEECOM transport BSD-2-Clause, `libqcomtee` BSD-3-Clause. No vendor file is in the repository.
 

@@ -9,6 +9,8 @@ extern struct mock {
 	int env_result, open_result, load_result, lookup_ret, load_ret;	/* answers of the qcomtee loader */
 	volatile int finger, level, armed;
 	int capture, fingers, match, refuse_db, sticky;
+	int lift;	/* the finger leaves right after an image */
+	int looks, nomatch;	/* match answers from the Nth look on; the status of a no match (0 or 4) */
 	int km_version, km_refuse, authorised;	/* keymaster: application version (0 = 599), refused command */	/* sticky: an empty database still has its finger */
 } mock;
 void mock_edge(void);

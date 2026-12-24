@@ -1,0 +1,98 @@
+diff --git a/fingerprint/fpc_tee.c b/fingerprint/fpc_tee.c
+index be293a2..d51538b 100644
+--- a/fingerprint/fpc_tee.c
++++ b/fingerprint/fpc_tee.c
+@@ -1201,8 +1201,47 @@ static int identify_close_stale(struct fpc_tee *fp) {
+     return r < 0 ? r : 0;
+ }
+ 
+-int fpc_tee_identify(struct fpc_tee *fp, int seconds, int touches) {
++/* 11/4 on the image just taken: arg[0] (byte 8) = the matched finger id (0 = no match). */
++static int32_t identify_image(struct fpc_tee *fp, uint32_t *fid) {
+     uint8_t buf[8 + 4 + 24];
++    int32_t st;
++
++    memset(buf, 0, sizeof(buf));
++    ((uint32_t *)buf)[0] = TGT_BIO;
++    ((uint32_t *)buf)[1] = 4;
++    st = ta_cmd(fp, buf, sizeof(buf));
++    *fid = st == 0 ? ((uint32_t *)buf)[2] : 0;
++    memset(buf, 0, sizeof(buf));
++    say("identify (11/4): status 0x%08x (%d)\n", (uint32_t)st, fpc_code(st));
++    return st;
++}
++
++/*
++ * After a "no match" (*last): 1 if the finger still rests and a second usable image was
++ * taken. *last becomes 4, the TA's own "no match, session ended", when it is ended here.
++ */
++#define SECOND_LOOK_MS 300
++static int second_look(struct fpc_tee *fp, int32_t *last) {
++    int32_t st = 1;
++    int r;
++
++    if (*last == 0) {
++        *last = 4;
++        fp->identify_open = 1; /* if ending it fails: ended before the next operation */
++        fp->db_loaded = 0;
++        r = identify_finish(fp);
++        if (r) return 0;
++        fp->db_loaded = 1;
++    }
++    if (capture_image(fp, now_ms() + SECOND_LOOK_MS, &st, 0) != 1 || st != 0) {
++        say("no second image\n");
++        return 0;
++    }
++    say("second image of the same touch\n");
++    return 1;
++}
++
++int fpc_tee_identify(struct fpc_tee *fp, int seconds, int touches) {
+     uint32_t fid = 0;
+     int32_t st;
+     int r;
+@@ -1229,14 +1268,13 @@ int fpc_tee_identify(struct fpc_tee *fp, int seconds, int touches) {
+         fp->need_lift = 0; /* stopped while waiting: the next one is a new attempt */
+     if (r == 0) return -ETIMEDOUT;
+     if (r < 0) return r;
+-    /* 11/4: arg[0] (byte 8) = the matched finger id (0 = no match). */
+-    memset(buf, 0, sizeof(buf));
+-    ((uint32_t *)buf)[0] = TGT_BIO;
+-    ((uint32_t *)buf)[1] = 4;
+-    st = ta_cmd(fp, buf, sizeof(buf));
+-    fid = st == 0 ? ((uint32_t *)buf)[2] : 0;
+-    memset(buf, 0, sizeof(buf));
+-    say("identify (11/4): status 0x%08x (%d)\n", (uint32_t)st, fpc_code(st));
++    st = identify_image(fp, &fid);
++    /*
++     * oneli: the narrow sensor often sees a part of the finger that was not saved. While
++     * the same finger still rests on it, one more image is taken and judged by the TA by
++     * the same rule. Never more than one, and never for a TA error.
++     */
++    if (st >= 0 && !fid && second_look(fp, &st)) st = identify_image(fp, &fid);
+     if (st < 0) {
+         emit(fp, FPC_ERROR_HW, 0, 0);
+         return -EIO;
+diff --git a/fingerprint/libfprint/fpc_oneli.c b/fingerprint/libfprint/fpc_oneli.c
+index 387506a..49b4586 100644
+--- a/fingerprint/libfprint/fpc_oneli.c
++++ b/fingerprint/libfprint/fpc_oneli.c
+@@ -2,7 +2,8 @@
+ /*
+  * fpc_oneli: libfprint's driver for the Motorola Razr 2022's side fingerprint
+  * reader. OpenDuo's fpc_duo2.c (github.com/Andy1210/OpenDuo @ 7be4deca4950) with
+- * other names, no file service and no enrolment. Match on sensor: capture,
++ * other names and no file service. Enrolment needs the oneli-rpmb service and
++ * the identity made earlier (gatekeeper.c): this driver never makes one. Match on sensor: capture,
+  * matching and the encrypted template database are FPC's trusted application
+  * "fpctzapp64"; a print here carries only its finger id.
+  *
+@@ -330,7 +331,7 @@ result_error (gint r)
+     return fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_FULL, "No room for another fingerprint.");
+   if (r == 1)
+     return fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
+-                                     "Enrolment is not built in: this driver has no Gatekeeper.");
++                                     "Saving a finger was refused: no accepted token.");
+   /* GENERAL, not PROTO: fprintd says "disconnected" for PROTO, and the
+    * reader is still there; the next operation loads everything again. */
+   return fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL, "Something went wrong. Try again.");

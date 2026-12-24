@@ -83,7 +83,7 @@ rel=$(cat "$K/out/include/config/kernel.release"); MD=modroot/lib/modules/$rel
 [ "$rel" = 7.3.0-rc6-dpdiag-iris3-cover3-camera3-fp3-g6ae444199945-dirty ] || halt "unexpected release $rel"
 ( . "$N/build-host.sh"; "${CROSS_COMPILE}gcc" -static -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -I"$Q/include" -I"$Q/src" -I"$src/$P" -I"$top/duo/fingerprint" \
   -I"$src/$P/enrol" -o oneli-fp-enrol "$src/$P/enrol/oneli-fp-enrol.c" "$src/$P/enrol/km.c" "$top/duo/fingerprint/fpc_tee.c" "$top/duo/fingerprint/gatekeeper.c" "$src/$P"/ta/transport*.c "$Q/src/qcomtee_object.c" "$Q/src/objects/credentials_obj.c" "$Q/src/objects/mem_obj.c"
-  "${CROSS_COMPILE}gcc" -static -D_GNU_SOURCE -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$qs/include" -o oneli-rpmb "$qs"/src/{liuqin_rpmb_main,rpmb,rpmb_ufs,transport_qseecom,path,services,handle_db,fs,gpfs}.c
+  "${CROSS_COMPILE}gcc" -static -D_GNU_SOURCE -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$qs/include" -o oneli-rpmb "$qs"/src/{liuqin_rpmb_main,rpmb,rpmb_ufs,transport_qseecom,path,services,handle_db,fs,gpfs,notify}.c
   "${CROSS_COMPILE}strip" oneli-fp-enrol oneli-rpmb )
 # The drivers of the test and what they need, unless the normal boot set has it already.
 : > fpmods

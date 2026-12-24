@@ -1,8 +1,22 @@
 diff --git a/src/liuqin_rpmb_main.c b/src/liuqin_rpmb_main.c
-index c0c94df..58cb2c0 100644
+index c0c94df..f15b1fb 100644
 --- a/src/liuqin_rpmb_main.c
 +++ b/src/liuqin_rpmb_main.c
-@@ -56,6 +56,8 @@ int main(int argc, char **argv)
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: BSD-2-Clause
++#include "notify.h"
+ #include "qs_rpmb.h"
+ #include "qsee_supplicant.h"
+ #include <errno.h>
+@@ -16,6 +17,7 @@ static void ready(void *data)
+ {
+ 	(void)data;
+ 	fprintf(stderr, "event=liuqin_rpmb_listeners_ready\n");
++	qs_notify("READY=1");	/* oneli: for the systemd service, nothing without one */
+ }
+ static int dispatch(struct qs_store *store, void *buffer, size_t size)
+ {
+@@ -56,6 +58,8 @@ int main(int argc, char **argv)
  	fflush(stdout);
  	if (metadata) { qs_rpmb_ufs_close(&device); return 0; }
  	if (read_check) {

@@ -69,12 +69,12 @@ static int32_t fpc(uint32_t *w)
 	case 10 << 8 | 1: return !mock.finger;
 	case 10 << 8 | 3: mock.level = 0; arm(); return 0;
 	case 10 << 8 | 11: { int l = mock.level; mock.level = 0; return l; }
-	case 10 << 8 | 4: mock.level = 0; return mock.finger ? mock.capture : 1;
+	case 10 << 8 | 4: mock.level = 0; if (!mock.finger) return 1; mock.finger = !mock.lift; return mock.capture;
 	case 11 << 8 | 0: case 11 << 8 | 10: case 11 << 8 | 19: return 0;
 	case 11 << 8 | 7: if (!mock.sticky) mock.fingers = 0; db_len = 89; return 0;
 	case 11 << 8 | 8: w[2] = mock.fingers; for (int i = 0; i < mock.fingers; i++) w[3 + i] = 101 + i; return 0;
 	case 11 << 8 | 9: if ((int)w[2] - 101 >= mock.fingers) return -1; mock.fingers--; return 0;
-	case 11 << 8 | 4: w[2] = mock.match ? 101 : 0; return 0;
+	case 11 << 8 | 4: w[2] = mock.match && ++mock.looks >= mock.match ? 101 : 0; return w[2] ? 0 : mock.nomatch;
 	case 11 << 8 | 5: return 0;
 	case 11 << 8 | 1: enrol_left = 3; return 0;
 	case 11 << 8 | 2: w[2] = --enrol_left; return enrol_left ? 6 : 0;
