@@ -1,6 +1,10 @@
 # Cover touch · handoff · 23 December 2026
 
-**Touch on the cover screen works in KDE: every tap reaches the window at the right place** (`try-touch --desktop`: PASS, 22:01). RAM trial only, **not installed**: a restart returns to iris3-cover2 `c67bb9ad`. Optional patch, the default build is unchanged.
+**24 December · current candidate** — iris3-touch2 builds from iris3-cover3 with the DPU cleanup. New image, module and rollback names keep touch1 separate. No touch2 hardware result yet. Check screen timeout and the dock before considering installation.
+
+## Historical touch1 results
+
+**Touch on the cover screen works in KDE: every tap reaches the window at the right place** (`try-touch --desktop`: PASS, 22:01). RAM trial only, **not installed**: at that time a restart returned to iris3-cover2 `c67bb9ad`. Optional patch, the default build is unchanged.
 
 | Tested on the phone | |
 |---|---|
