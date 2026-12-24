@@ -1,14 +1,31 @@
-# Fingerprint · 24 December 2026 · first hardware session released with conditions, corrected
+# Fingerprint · 24 December 2026 · the sensor works under Linux, first session passed
 
-**Status.** One RAM image and one cat5 session script are prepared on the installed `iris3-cover3`. The session checks the firmware, talks to Motorola's trusted application (TA) and asks it once to recognise the sensor. **The first RAM run stopped at the safety check, so the TA and the sensor have not been contacted yet.**
+**Result, 24 December 19:42, image `db7271bd`, source `89a49edf`: PASS.** Motorola's trusted application (TA) `fpctzapp64` answers Linux over the mainline `qcomtee` driver and recognised the sensor on the first attempt. Return to cover3 was started. Its final check was not in the pasted output.
+
+| Measured | Value |
+|---|---|
+| TA files | 9 of 9 hashes, loaded with result 0/0, reported name `fingerprint` |
+| TA build | FPC release build of 1 November 2022, `buildid_md5` 277bd40c24ffc522d6343fb457c107f9 |
+| Sensor init, OTP, sleep | all status 0 |
+| L9C | 3.304 V while the sensor was on, off afterwards. BOB 3.320 V |
+| Kernel | no fault. QTEE version is reported as 0.0.0, loading works anyway |
+| Interrupts | 52 edges during init, OTP and sleep. **Unexplained**, to be looked at before a capture test |
+| OTP | 53 bytes set, last one at 108. Private, not decoded, so the exact part is still unknown |
+
+**What follows**
+
+- **The imported QSEECOM driver is not needed for loading the TA or sensor init** (patches 0001, 0002, 0005). Proposal: drop them. 0003, 0004 and 0006 stay.
+- The shared FPC command numbers for build info, init, OTP and sleep are right for Oneli's TA. Capture and matching commands are still unproven.
+- 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
+- This is one run on one phone.
+
+**Proposed next step, needs a release:** a touch and capture test in RAM, no enrolment and nothing stored. Then the same with cover touch active, because both use serial block 1.
 
 **Release.** [NEXT_TASKS `93061a8c`](https://github.com/Drzet/razr2022_nuc/blob/93061a8c/docs/NEXT_TASKS.md), item 4: one cat5 build and one session, **after the camera and inner display sessions are back on verified cover3** and with no other build or trial active. The required corrections are in **`89a49edfa47d54b059b7b897200da5a6210c3ae6`**. Only that commit may be built and started, never `d66ff1e`.
 
 **First cat5 build, 24 December, `1492cc1c`:** the kernel was built in 30 minutes, then `check-ramdisk` stopped on a wrong file name in the check itself (`ufs_qcom.ko` instead of `ufs-qcom.ko`). Corrected. The kernel is used again, because its patches, options and shared build files are the same. 
 
 **First RAM run, 24 December, `aa773bd7`:** the image started, battery 30.0 °C, BOB 3.320 V, L9C never used. The safety check then took `kernel.panic_on_rcu_stall=1` in the kernel command line for a fault. **False alarm, no fault was in the log.** Corrected, and a stop now names its line. No TEE driver was loaded and the sensor got no power.
-
-**What a pass proves:** Oneli's own TA answers Linux and accepts the sensor at L9C 3.304 V. **What it does not prove:** touch capture, matching, or the exact part number (section 3).
 
 | | |
 |---|---|
@@ -64,14 +81,14 @@ Every other answer ends the test and is logged with its number, also the loader'
 
 **Package P's decision is applied:** [L9C and BOB](oneli-pack-telemetry.md). BOB stays at 3.320 V, 16 mV above L9C. Conditions: sensor information only, no camera, idle, stop after one failure, no voltage increase.
 
-**New finding: the sensor's secure SPI (GPIO36 to 39, `spi@a88000`) is in the same serial block as the cover touch controller.** TrustZone uses one part, Linux the other. **[INFERRED]** They could disturb each other's clock or power. Touch is not in this image. If sensor init fails here, an unclocked block is one candidate cause, because Linux does not use it either. Test both together before any desktop image has both.
+**New finding: the sensor's secure SPI (GPIO36 to 39, `spi@a88000`) is in the same serial block as the cover touch controller.** TrustZone uses one part, Linux the other. **[INFERRED]** They could disturb each other's clock or power. Touch is not in this image. Sensor init works with the block unused by Linux. Test both together before any desktop image has both.
 
 ## 3. What is still unknown
 
-1. Whether `fpctzapp64` accepts the shared FPC command numbers. Two other phones' TAs do.
+1. Whether capture, matching and database commands work as on the two other phones. Init, OTP and sleep do.
 2. **The exact part.** No known command returns its name. Init status 0 means the TA recognised a sensor it supports. The OTP bytes may help, their format is not public. The DZKJ schematic (`FPS`, `FPC15`, GPIO40, GPIO42) remains the direct way.
 3. L9C and BOB under real capture. To be measured or judged before enrolment.
-4. Whether the desktop kernel's `qcomtee` can load the TA. `fp-session check` also records what the installed system says about it.
+4. Why the sensor line gave 52 interrupts during init.
 
 ## 4. libfprint on Debian 13
 
