@@ -1,5 +1,7 @@
 # Cameras and cover touch in one image · handoff · 24 December 2026
 
+**The video session is done, all results: [note](../notes/oneli-camera-video-session-2026-12-24.md).**
+
 ## Third build and video session, released at e44fb168
 
 `72d27be1` is accepted for touch, raw pictures of both rear cameras and the way back: [note](../notes/oneli-camera-touch2-session-2026-12-24.md). By the owner's decision none of that is repeated. The section after this one describes the second session and is history.
