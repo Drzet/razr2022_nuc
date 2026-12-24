@@ -1,0 +1,16 @@
+[Unit]
+Description=Read-only temperature and clock log
+After=oneli-flip-watch.service
+ConditionPathExists=/usr/local/lib/oneli-packs/oneli-heat-log
+
+[Service]
+ExecStart=/usr/local/lib/oneli-packs/oneli-heat-log
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=15
+Nice=10
+ProtectSystem=strict
+LogsDirectory=oneli-heat
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Builds the installed iris3-cover2 plus cover touch. Touches no phone.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; K=~/oneli/linux-ncm
+R3=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; R4=${R3/iris3-cover2/iris3-touch1}
+OLD=$W/oneli-shell-c67bb9ad.img; B=~/oneli/private/iris/rollback-c67bb9ad; LOG=$W/build-iris3-touch1.log
+halt() { echo "STOP: $1" >&2; exit 1; }
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+[ "$(git -C "$T" rev-parse HEAD:tools/native-shell/init.c)" = c14c1cfdd154bc03296529b94996ffa033cdae48 ] || halt "init.c is not the qualified version"
+[ "$(df --output=avail -m ~/oneli | tail -1)" -gt 6000 ] || halt "less than 6 GB free"
+# The installed set is copied away first: the build writes to the same directory.
+if [ ! -s "$B/SHA256SUMS" ]; then
+  [ "$(sha256sum "$OLD" | cut -c1-8)" = c67bb9ad ] || halt "the installed image is missing or changed"
+  (cd "$W" && sha256sum --quiet -c iris3-cover2.sha256) || halt "the installed set is not intact"
+  mkdir -p -m 700 "$B"; cp "$OLD" "$W/modules-$R3.tar" "$W/modules-$R3.id" "$B/"
+  (cd "$B" && sha256sum -- * > /tmp/touch.sums && mv /tmp/touch.sums SHA256SUMS)
+fi
+(cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the rollback set is damaged"
+echo "building, log $LOG"; s=$SECONDS; export JOBS=${JOBS:-$(nproc)}
+[ ! -d "$K/.git" ] || git -C "$K" clean -fdq -- drivers/gpu/drm/panel arch/arm64/boot/dts/qcom
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+echo "built in $(( (SECONDS - s) / 60 )) min"
+N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
+grep -qxF "applying ../optional/cover-touch/0001-oneli-cover-touch.patch" "$LOG" || halt "touch patch not applied"
+python3 "$D/check-touch-image" "$B/$(basename "$OLD")" "$N"
+python3 "$D/../monitoring/module-diff" "$B/modules-$R3.tar" "$W/modules-$R4.tar"
+(cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the rollback set changed during the build"
+echo "$N" > "$W/iris3-touch1.image"; git -C "$T" rev-parse HEAD > "$W/iris3-touch1.source"
+(cd "$W" && sha256sum "$(basename "$N")" modules-$R4.tar modules-$R4.id | tee iris3-touch1.sha256)
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed."

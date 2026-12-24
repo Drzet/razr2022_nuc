@@ -1,0 +1,57 @@
+From 836c4e76d7fb258726040daf77a21a078a657058 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:19:44 +0000
+Subject: [PATCH] soc: qcom: apr: Publish GPR callback before client probe
+
+[oneli adaptation - NOT the verbatim upstream patch]
+
+apr_device_probe() installs svc.callback only after the client driver's
+probe() has returned. q6apm sends APM_CMD_GET_SPF_STATE from its probe
+and then populates child devices (q6prm, dais, clock controller) that
+send further commands. The DSP's replies arrive while svc.callback is
+still NULL, gpr_do_rx_callback() silently drops them, and each command
+waits out the full 5 s timeout in audioreach_send_cmd_sync().
+
+Install gpr_callback before calling probe() and clear it again if probe
+fails. The q6apm/q6prm callbacks already tolerate a missing drvdata
+(see "ASoC: qcom: q6apm: Guard callbacks until probe data is ready"),
+which must be applied first.
+
+Upstream status: the same change is patch 2/2 of Mohit Sharma's series
+"Fix GPR probe race" (Link below). As of v7.5-rc1 (ce2a5e4, 2026-12-21)
+only the q6apm/q6prm half (ef7062864c) is merged; the apr.c half is not.
+This is an independent implementation of the same approach. Replace it
+with the upstream patch once it can be fetched.
+
+Link: https://lore.kernel.org/r/20261022144130.2443667-3-mohit.sharma@oss.qualcomm.com
+Fixes: ec1471a898cc ("soc: qcom: apr: Add GPR support")
+---
+ drivers/soc/qcom/apr.c | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/soc/qcom/apr.c b/drivers/soc/qcom/apr.c
+index ea7f83916..3954ed32a 100644
+--- a/drivers/soc/qcom/apr.c
++++ b/drivers/soc/qcom/apr.c
+@@ -367,9 +367,19 @@ static int apr_device_probe(struct device *dev)
+ 	struct apr_driver *adrv = to_apr_driver(dev->driver);
+ 	int ret;
+ 
++	/*
++	 * A GPR service driver may send synchronous commands from its probe
++	 * (q6apm sends APM_CMD_GET_SPF_STATE, and the child devices it
++	 * populates send more). Their responses are dispatched through
++	 * svc.callback, so it has to be in place before probe() runs.
++	 * Otherwise the responses are dropped and every such command times
++	 * out. Drivers must tolerate a callback before their drvdata is set.
++	 */
++	adev->svc.callback = adrv->gpr_callback;
++
+ 	ret = adrv->probe(adev);
+-	if (!ret)
+-		adev->svc.callback = adrv->gpr_callback;
++	if (ret)
++		adev->svc.callback = NULL;
+ 
+ 	return ret;
+ }

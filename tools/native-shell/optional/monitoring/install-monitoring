@@ -1,0 +1,92 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB. Owner only, after Astra's release.
+#   install-monitoring           add modules and monitor, start the candidate from RAM, check
+#   install-monitoring --keep    after a good trial: flash it, check again
+#   install-monitoring --check   check the running candidate
+#   install-monitoring --back    flash iris2 again and check it
+#   install-monitoring --remove  take the monitor off the phone
+# The trial writes no boot partition: a restart returns to what is flashed, iris2
+# or iris3-cover2 if that was flashed. The iris2 and
+# iris1 modules on the phone stay. No charger, clock or thermal setting changes.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-2ccb7fe8
+R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover3}; OLD=$B/oneli-shell-2ccb7fe8.img; TAR=$W/modules-$R3.tar
+L=/usr/local/lib/oneli-packs; U=/etc/systemd/system; UNITS="oneli-flip-watch.service oneli-heat-log.service"
+halt() { echo "STOP: $1" >&2; exit 1; }
+# NetworkManager takes the address away again after a while, in the middle of a long check.
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq "${1:-20}"); do S true 2>/dev/null && return 0; sleep 3; done; return 1; }
+need() { link || halt "phone not reachable on cat5 USB"; }
+FB=fastboot
+wait_fastboot() {
+  echo; echo "Put the phone in fastboot now, cable stays on cat5. Waiting up to 10 minutes."
+  for _ in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then return 0; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; return 0; fi
+    sleep 2
+  done
+  halt "no phone in fastboot, nothing done"
+}
+flash() { wait_fastboot; $FB flash boot_a "$1" || halt "flash failed, stay in fastboot and paste this"; $FB reboot; echo "flashed $(basename "$1"), starting"; }
+part_is() { [ "$(S "head -c $(stat -c %s "$1") /dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64")" = "$(sha256sum "$1" | cut -c1-64)" ]; }
+up() { # release
+  sleep 30; link 80 || halt "the phone did not come back on cat5 USB within 5 minutes. Hold power until it is off, start it again: that boots what is flashed"
+  S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'
+  local n; n=$(S uname -r); [ "$n" = "$1" ] || halt "the phone runs $n, not $1"
+}
+check_new() {
+  local n; need; [ "$(S uname -r)" = $R3 ] || halt "the phone does not run the candidate"
+  [ "$(S "cat /lib/modules/$R3/.oneli-build")" = "$(cat "$W/modules-$R3.id")" ] || halt "wrong module set on the phone"
+  n=$(S "find /lib/modules/$R3 -name '*.ko*' | wc -l"); [ "$n" = "$(tar -tf "$TAR" | grep -c '\.ko')" ] || halt "only $n modules on the phone"
+  echo "running $R3 with $n modules"
+  S 'python3 - --live' < "$T/iris/check.py"
+  # The external monitor depends on the cover driver, so this decides about --keep.
+  S 'set -e; c=$(ls -d /sys/class/drm/card*-DSI-1); [ "$(cat $c/status)" = connected ]; [ -e /sys/class/backlight/oneli-cover ]; ls -d /sys/class/drm/card*-DP-1 >/dev/null; echo "cover display $(head -1 $c/modes), $(cat $c/enabled), brightness $(cat /sys/class/backlight/oneli-cover/brightness) of 255; monitor output present"' || halt "cover display or monitor output missing, do not keep this image"
+  S 'dmesg | grep -o "cover-wake: .*"; [ "$(cat /sys/module/panel_oneli_cover/parameters/answers)" = Y ] && echo "cover panel answers" || echo "NOTE: cover panel does not answer, it is probably black"'
+  S "$L/monitor-check" || { [ $? = 255 ] && halt "the USB link to the phone broke during the check"; halt "monitoring is not complete, no sustained load"; }
+  echo "Still to do in the dock: open a terminal on the desktop and run"
+  echo "  sudo $L/oneli-flip-watch --test-alert"
+}
+short_decode() { (cd "$T/../.." && tools/native-shell/iris/run-direct) | grep -E "^(direct|software|RESULT|STOP)" || halt "short decode failed"; }
+put_monitor() {
+  tar -C "$D" -cf - oneli-heat-log monitor-check oneli-heat-log.service -C "$D/../pack-telemetry" oneli-packs oneli-flip-watch oneli-flip-watch.service -C "$D/../thermal" oneli-thermal |
+  S "set -e; X=\$(mktemp -d); tar -C \$X -xf -; install -d -m 755 $L; install -m 755 \$X/oneli-packs \$X/oneli-flip-watch \$X/oneli-thermal \$X/oneli-heat-log \$X/monitor-check $L/; install -m 644 \$X/*.service $U/; rm -rf \$X; systemctl daemon-reload; systemctl enable -q $UNITS; sync"
+  for f in "$D/oneli-heat-log" "$D/monitor-check" "$D/../pack-telemetry/oneli-packs" "$D/../pack-telemetry/oneli-flip-watch" "$D/../thermal/oneli-thermal"; do
+    [ "$(S "sha256sum $L/$(basename "$f") | cut -c1-64")" = "$(sha256sum "$f" | cut -c1-64)" ] || halt "$(basename "$f") did not arrive intact"; done
+  echo "monitor installed in $L, both services start with the next boot"
+}
+image() { N=$(cat "$W/iris3-cover3.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-monitoring first"; (cd "$W" && sha256sum --quiet -c iris3-cover3.sha256) || halt "the build has changed since its check"; }
+(cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the iris2 rollback set is missing or damaged"
+case "${1:-}" in
+--back)
+  flash "$OLD"; up $R2; part_is "$OLD" || halt "boot_a is not iris2"
+  S 'python3 - --live' < "$T/iris/check.py"
+  echo "RESULT: back on iris2. The flip battery is not monitored there: no sustained load. The logs stay on the phone." ;;
+--remove)
+  need; S "systemctl disable -q --now $UNITS; rm -rf $L; cd $U && rm -f $UNITS; systemctl daemon-reload"
+  echo "RESULT: monitor removed. Logs stay in /var/log/oneli-flip and /var/log/oneli-heat. No sustained load without it." ;;
+--check) image; check_new; echo "RESULT: checks passed" ;;
+--keep)
+  image; check_new; short_decode; flash "$N"; up $R3; part_is "$N" || halt "boot_a is not the candidate"
+  check_new; echo "RESULT: candidate installed. Sustained load stays on hold until the logs are reviewed." ;;
+"")
+  image; need; now=$(S uname -r); base=$OLD; name=iris2
+  if [ "$now" = ${R2/iris2/iris3-cover2} ]; then base=$(cat "$W/iris3-cover2.image"); name=iris3-cover2; elif [ "$now" != $R2 ]; then halt "the phone runs $now, start iris2 or iris3-cover2"; fi
+  part_is "$base" || halt "boot_a is not the $name image, so a restart would not return to it"
+  [ "$(S "df --output=avail -m / | tail -1")" -gt 500 ] || halt "less than 500 MB free on the phone"
+  H=$(sha256sum "$TAR" | cut -c1-64); ID=$(cat "$W/modules-$R3.id"); ok=
+  for i in 1 2 3; do link || true; S 'cat > /root/iris3.tar' < "$TAR" && [ "$(S 'sha256sum /root/iris3.tar | cut -c1-64')" = "$H" ] && { ok=1; break; }; echo "copy $i incomplete, again"; done
+  [ -n "$ok" ] || halt "modules not copied"
+  # Unpack beside, then move: tar must never replace Debian's /lib link.
+  S "set -e; X=/root/iris3.x; rm -rf \$X; mkdir \$X; tar -C \$X -xf /root/iris3.tar; D=/lib/modules/$R3; rm -rf \$D; cp -a \$X/lib/modules/$R3 /lib/modules/; echo $ID > \$D/.oneli-build; rm -rf \$X /root/iris3.tar; depmod -a $R3; sync"
+  [ "$(S "cat /lib/modules/$R3/.oneli-build; ls -d /lib/modules/$now | wc -l" | tr '\n' ' ')" = "$ID 1 " ] || halt "module set incomplete on the phone"
+  echo "candidate modules on the phone, $name set untouched"
+  put_monitor
+  wait_fastboot; $FB boot "$N" || halt "the image was not started. Restart the phone: it still has $name"
+  up $R3; part_is "$base" || halt "boot_a changed, that must not happen"
+  check_new; short_decode
+  echo "RESULT: trial passed. Still $name in the phone, a restart returns to it. Next: install-monitoring --keep" ;;
+*) sed -n '4,12p' "$0"; exit 2 ;;
+esac

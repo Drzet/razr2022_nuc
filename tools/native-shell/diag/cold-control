@@ -1,0 +1,206 @@
+#!/bin/sh
+# One reversible cold-start control at a time, for the owner, on the phone's Debian.
+#   status        read only: baseline drift, active control, proof, clock and power state
+#   clocks-off    keep camcc-sm8450 and videocc-sm8450 from ever loading
+#   camcc-off     only camcc-sm8450        videocc-off   only videocc-sm8450
+#   pause N       hold N seconds before the systemd handoff (needs the c9dbaf6 ramdisk)
+#   pcie-off      keep pci-pwrctrl-pwrseq from loading: PCIe0 stays deferred, no Wi-Fi
+#   bt-late       skip Bluetooth in the ramdisk; oneli-bt-late.timer loads it later
+#   restore       remove what this script added; keeps its record if that fails
+# Nothing takes effect before the next start. It never reboots, loads, unloads
+# or restarts anything, and refuses a second control while one is active.
+# status ends with one RESULT line. Exit code: 0 APPLIED or BASELINE,
+# 1 NOT APPLIED, 3 INCONCLUSIVE. Only APPLIED makes a start count.
+# Run without installing it:  ssh root@PHONE sh -s status < cold-control
+set -u
+R=${ROOT:-}
+O=$R/etc/oneli; MP=$R/etc/modprobe.d
+RULE=$MP/oneli-cold-control.conf; STATE=$O/cold-control
+BOOTID=$R/proc/sys/kernel/random/boot_id
+klog() { ${DMESG:-dmesg} 2>/dev/null; }
+die() { echo "cold-control: $*" >&2; exit 1; }
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+val() { cat "$1" 2>/dev/null || echo "$2"; }
+active() { sed -n 1p "$STATE" 2>/dev/null; }
+setboot() { sed -n 's/^set-in-boot //p' "$STATE" 2>/dev/null; }
+
+# --- setting -------------------------------------------------------------
+begin() {
+  there "$STATE" && die "'$(active)' is active; run restore first"
+  there "$RULE" && die "$RULE exists but no control is recorded; inspect it"
+  [ -d "$MP" ] && [ -d "$O" ] || die "$MP or $O is missing; is this the phone's Debian?"
+  L=$(ls "$MP" | grep -E '^oneli-(test|bisect|exp|no-adsp|nobt)' | tr '\n' ' ')
+  [ -z "$L" ] || die "older test rules are still installed: $L- the baseline is not clean"
+  for f in handoff-delay bt-late no-systemd usb3-cycle ucsi-debug; do
+    there "$O/$f" && die "$O/$f already exists; remove it or record why the baseline has it"
+  done
+  B=$(val "$BOOTID" ""); [ -n "$B" ] || die "cannot read the boot ID; nothing was set"
+  # The record comes first: if a later step fails, restore still knows what to undo.
+  printf '%s\nset-in-boot %s\n' "$C" "$B" > "$STATE" && [ "$(setboot)" = "$B" ] || die "cannot write $STATE; nothing else was set"
+}
+rule() { # modules...
+  { echo "# cold-control: $C, remove with: cold-control restore"
+    for m in "$@"; do echo "install $m /bin/false"; done; } > "$RULE" || die "cannot write $RULE; run restore"
+  for m in "$@"; do grep -qx "install $m /bin/false" "$RULE" || die "$RULE is incomplete; run restore"; done
+}
+finish() { sync; echo "set: $C, in boot $B. It applies from the next start. Check with: status"; }
+
+# --- restoring -----------------------------------------------------------
+gone() { # file: remove it and check that it is gone
+  there "$1" || return 0
+  rm -f "$1"; r=$?
+  ! there "$1" && [ $r = 0 ]
+}
+restore() {
+  there "$STATE" || die "nothing to restore; no control is recorded"
+  A=$(active)
+  case $A in
+    pause\ *) T=$O/handoff-delay;;
+    bt-late) T=$O/bt-late;;
+    clocks-off|camcc-off|videocc-off|pcie-off) T=$RULE;;
+    *) die "RESTORE FAILED: the record '$A' is not known; $STATE is kept";;
+  esac
+  gone "$T" || die "RESTORE FAILED: $T is still there. '$A' stays recorded and still applies at the next start"
+  gone "$STATE" || die "RESTORE FAILED: $T was removed, but the record $STATE could not be"
+  sync; echo "restored: $A removed and checked. The baseline applies from the next start"
+}
+
+# --- proof ---------------------------------------------------------------
+F=0; U=0
+ok() { echo "  ok: $*"; }
+bad() { echo "  FAIL: $*"; F=1; }
+unk() { echo "  INCONCLUSIVE: $*"; U=1; }
+modstate() { [ -d "$R/sys/module" ] || { echo unknown; return; }; [ -d "$R/sys/module/$1" ] && echo loaded || echo "not loaded"; }
+bound() { # device -> missing | not bound | bound to DRIVER
+  d=$R/sys/bus/platform/devices/$1
+  [ -d "$d" ] || { echo missing; return; }
+  there "$d/driver" || { echo "not bound"; return; }
+  l=$(readlink "$d/driver" 2>/dev/null); echo "bound to ${l##*/}"
+}
+nomod() {
+  case $(modstate "$1") in
+    loaded) bad "module $1 is loaded in this boot";;
+    "not loaded") ok "module $1 is not loaded in this boot";;
+    *) unk "module list not readable, cannot check $1";;
+  esac
+}
+nobind() { # device, name
+  case $(bound "$1") in
+    missing) unk "$2 device $1 does not exist here, so it cannot show the driver stayed away";;
+    "not bound") ok "$2 device $1 exists and has no driver";;
+    *) bad "$2 device $1 is $(bound "$1")";;
+  esac
+}
+# Kernel log checks. awk prints "ok|bad|unk text"; line order is kernel order.
+judge() {
+  while read -r k m; do case $k in ok) ok "$m";; bad) bad "$m";; unk) unk "$m";; esac; done <<J
+$1
+J
+}
+AWK_COMMON='
+  function t(l) { return match(l, /^[^\[]*\[ *[0-9]+\.[0-9]+\]/) ? substr(l, index(l, "[") + 1) + 0 : -1 }
+  /oneli-shell: init started/ { init = NR }
+  /oneli-shell: handing over to Debian systemd/ && !hand { hand = NR; ht = t($0) }'
+prove_pause() {
+  judge "$(klog | awk -v n="$1" "$AWK_COMMON"'
+  /oneli-up: handoff delay: [0-9]+s, start/ && !st { st = NR; s = t($0); v = $0; sub(/.*delay: /, "", v); v += 0 }
+  /oneli-up: handoff delay: done/ && !dn { dn = NR; d = t($0) }
+  END {
+    if (!init) { print "unk the kernel log does not reach back to the start of init"; exit }
+    if (!st && !dn) { print "bad neither pause marker is present; this ramdisk has no pause"; exit }
+    if (!st) { print "bad the pause start marker is missing"; exit }
+    if (!dn) { print "bad the pause done marker is missing"; exit }
+    if (dn < st) { print "bad the done marker comes before the start marker"; exit }
+    if (v != n) { print "bad the ramdisk paused for " v " s, " n " s was set"; exit }
+    if (s < 0 || d < 0) { print "unk the markers carry no time"; exit }
+    if (d - s < n - 0.5) { printf "bad the pause lasted only %.1f s\n", d - s; exit }
+    printf "ok start and done markers present, %.1f s apart\n", d - s
+    if (!hand) print "unk no handoff line in the kernel log"
+    else if (hand < dn) print "bad the handoff came before the end of the pause"
+    else print "ok the handoff came after the pause"
+  }')"
+}
+prove_btlate() {
+  up=$(cut -d. -f1 "$R/proc/uptime" 2>/dev/null)
+  judge "$(klog | awk -v up="${up:-0}" "$AWK_COMMON"'
+  /oneli-up: bluetooth(:| ready)|Bluetooth: (hci[0-9]|HCI UART)|QCA setup on UART/ { if (!first) { first = NR; ft = t($0) } }
+  /QCA setup on UART is completed/ && !done { done = NR; dt = t($0) }
+  END {
+    if (!init) { print "unk the kernel log does not reach back to the start of init"; exit }
+    if (!hand) { print "unk no handoff line in the kernel log"; exit }
+    if (first && first < hand) { printf "bad Bluetooth activity at %.3f s, before the handoff at %.3f s\n", ft, ht; exit }
+    printf "ok no Bluetooth activity before the handoff at %.3f s\n", ht
+    if (done) printf "ok Bluetooth setup completed at %.3f s, after the handoff\n", dt
+    else if (up < 120) print "unk no completed Bluetooth setup yet; run status again after 2 minutes"
+    else print "bad Bluetooth setup did not complete within " up " s"
+  }')"
+}
+verdict() { # -> prints RESULT, returns the exit code
+  if ! there "$STATE"; then
+    for f in "$RULE" "$O/handoff-delay" "$O/bt-late"; do there "$f" && bad "$f is present without a record"; done
+    [ $F = 0 ] && { echo "RESULT: BASELINE, no control is set"; return 0; }
+    echo "RESULT: NOT APPLIED, leftovers found; this is not a clean baseline"; return 1
+  fi
+  A=$(active); S=$(setboot); N=$(val "$BOOTID" "")
+  if [ -z "$S" ] || [ -z "$N" ]; then unk "boot ID missing in the record or not readable now"
+  elif [ "$S" = "$N" ]; then bad "still the boot in which '$A' was set; it applies from the next start"
+  else
+    ok "different boot: set in $S, now $N"
+    case $A in
+      clocks-off) nomod camcc_sm8450; nobind ade0000.clock-controller CAMCC; nomod videocc_sm8450; nobind aaf0000.clock-controller VIDEOCC;;
+      camcc-off) nomod camcc_sm8450; nobind ade0000.clock-controller CAMCC;;
+      videocc-off) nomod videocc_sm8450; nobind aaf0000.clock-controller VIDEOCC;;
+      pcie-off) nomod pci_pwrctrl_pwrseq; nobind 1c00000.pcie PCIe0;;
+      pause\ *) prove_pause "${A#pause }";;
+      bt-late) prove_btlate;;
+      *) unk "the record '$A' is not known";;
+    esac
+    [ $F$U = 00 ] && { case $A in
+      pause\ *) there "$O/handoff-delay" || bad "the switch for '$A' is gone";;
+      bt-late) there "$O/bt-late" || bad "the switch for '$A' is gone";;
+      *) there "$RULE" || bad "the rule for '$A' is gone";; esac; }
+  fi
+  [ $F = 1 ] && { echo "RESULT: NOT APPLIED, $A"; return 1; }
+  [ $U = 1 ] && { echo "RESULT: INCONCLUSIVE, $A"; return 3; }
+  echo "RESULT: APPLIED, $A"; return 0
+}
+status() {
+  echo "control: $(active | grep . || echo none)"
+  echo "kernel: $(uname -r)  module stamp: $(val "$R/lib/modules/$(uname -r)/.oneli-build" none)"
+  echo "uptime: $(cut -d' ' -f1 "$R/proc/uptime" 2>/dev/null) s  boot id: $(val "$BOOTID" unknown)"
+  echo "panic: $(val "$R/proc/sys/kernel/panic" unknown)  panic_on_oops: $(val "$R/proc/sys/kernel/panic_on_oops" unknown)"
+  echo "oneli rules: $(ls "$MP" 2>/dev/null | grep oneli | tr '\n' ' ')"
+  echo "oneli switches: $(ls "$O" 2>/dev/null | tr '\n' ' ')"
+  for m in camcc_sm8450 videocc_sm8450 pci_pwrctrl_pwrseq phy_qcom_qmp_pcie ath11k_pci hci_uart btqca apr snd_q6apm fastrpc qcom_iris qcom_camss gunyah_wdt qcom_wdt; do
+    echo "module $m: $(modstate $m)"; done
+  echo "camcc ade0000: $(bound ade0000.clock-controller)"
+  echo "videocc aaf0000: $(bound aaf0000.clock-controller)"
+  echo "pcie0 1c00000: $(bound 1c00000.pcie)"
+  for f in "$R"/sys/bus/platform/drivers/qcom-rpmhpd/*/state_synced; do
+    [ -r "$f" ] && echo "rpmhpd state_synced: $(cat "$f")  (${f#"$R"})" || echo "rpmhpd state_synced: not readable, inconclusive"; done
+  echo "gunyah watchdog device: $(ls "$R/sys/bus/platform/devices" 2>/dev/null | grep -i gunyah | tr '\n' ' ' | grep . || echo "none registered")"
+  echo "sync_state pending lines: $(klog | grep -c 'sync_state() pending')"
+  echo "pci devices: $(ls "$R/sys/bus/pci/devices" 2>/dev/null | tr '\n' ' ')"
+  echo "proof:"; verdict
+}
+
+C=${1:-status}
+case $C in
+  status) status; exit $?;;
+  clocks-off) begin; rule camcc_sm8450 videocc_sm8450; finish;;
+  camcc-off) begin; rule camcc_sm8450; finish;;
+  videocc-off) begin; rule videocc_sm8450; finish;;
+  pcie-off) begin; rule pci_pwrctrl_pwrseq; finish;;
+  pause) N=${2:-}; case $N in ''|*[!0-9]*|0*) die "usage: pause SECONDS";; esac
+    [ "$N" -le 120 ] || die "at most 120 s"
+    C="pause $N"; begin
+    echo "$N" > "$O/handoff-delay" && [ "$(cat "$O/handoff-delay")" = "$N" ] || die "cannot write $O/handoff-delay; run restore"
+    finish;;
+  bt-late)
+    [ -e "$R/etc/systemd/system/timers.target.wants/oneli-bt-late.timer" ] || die "oneli-bt-late.timer is not enabled; Bluetooth would never start"
+    grep -qs '^blacklist hci_uart' "$MP/oneli-bt-late.conf" || die "no hci_uart blacklist; udev would start Bluetooth during the parallel boot"
+    begin; : > "$O/bt-late" && [ -e "$O/bt-late" ] || die "cannot write $O/bt-late; run restore"
+    finish;;
+  restore) restore;;
+  *) echo "usage: status | clocks-off | camcc-off | videocc-off | pause N | pcie-off | bt-late | restore" >&2; exit 2;;
+esac

@@ -1,0 +1,57 @@
+name: Oneli monitoring candidate, services and tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/oneli-monitoring]
+    paths:
+      - '.github/workflows/oneli-monitoring.yml'
+      - 'tools/native-shell/**'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-monitoring-${{ github.ref }}
+  cancel-in-progress: true
+defaults: {run: {shell: bash}}
+env:
+  M: tools/native-shell/optional/monitoring
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Tools and emulated chips
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -y -q i2c-tools lz4 dbus-daemon python3-dbus python3-gi "linux-headers-$(uname -r)" >/dev/null
+          sudo modprobe i2c-dev || test -e /sys/class/i2c-dev
+          if ! sudo modprobe i2c-stub chip_addr=0x55,0x6b; then
+            mkdir stub; curl -sfL https://raw.githubusercontent.com/Drzet/linux/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/drivers/i2c/i2c-stub.c -o stub/i2c-stub.c
+            echo 'obj-m := i2c-stub.o' > stub/Makefile; make -s -C "/lib/modules/$(uname -r)/build" M="$PWD/stub" modules; sudo insmod stub/i2c-stub.ko chip_addr=0x55,0x6b
+          fi
+          N=$(grep -l 'SMBus stub' /sys/bus/i2c/devices/i2c-*/name | grep -o 'i2c-[0-9]*' | head -1); echo "NODE=$N" >> "$GITHUB_ENV"
+          # The phone's own register values of 22 December: idle, full, not charging.
+          python3 - > seed.sh <<'P'
+          import sys; sys.dont_write_bytecode = True; sys.path.insert(0, "tools/native-shell/optional/pack-telemetry")
+          import test_flip_watch as t
+          for a, v in t.G.items(): print("i2cset -y $B 0x55 0x%02x 0x%04x w" % (a, v))
+          for a, v in t.C.items(): print("i2cset -y $B 0x6b 0x%02x 0x%02x b" % (a, v))
+          P
+          sudo B=${N#i2c-} bash -e seed.sh
+      - name: Host tests
+        run: |
+          set -euo pipefail
+          python3 $M/test_monitoring.py -v; python3 $M/../pack-telemetry/test_packs.py; python3 $M/../thermal/test_thermal.py
+          sudo python3 $M/../pack-telemetry/test_flip_watch.py --stub "/dev/$NODE" -v 2>&1 | tee w.txt; grep -q '^test_stub .* ok$' w.txt
+          python3 -m unittest tests.test_oneli_iris
+      - name: Installer against a stand-in phone
+        run: |
+          set -euo pipefail
+          sudo $M/test-install.sh 2>&1 | tee i.txt
+          test "$(grep -c '^RESULT: trial passed' i.txt)" = 1; test "$(grep -c '^RESULT: candidate installed' i.txt)" = 1
+          test "$(grep -c '^RESULT: back on iris2' i.txt)" = 1; test "$(grep -c '^boot_a still iris2' i.txt)" = 2
+          grep -q '^STOP: monitoring is not complete' i.txt; test "$(grep -c '^STOP' i.txt)" = 6
+      - name: Services under systemd, warnings on a stand-in desktop
+        run: sudo $M/test-services.sh "$NODE"

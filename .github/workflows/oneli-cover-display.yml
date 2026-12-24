@@ -1,0 +1,120 @@
+# By hand only. The owner builds on cat5 (build-ramboot).
+name: Oneli cover display RAM image
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-cover-display-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  D: tools/native-shell/optional/cover-display
+jobs:
+  quick:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Test program on a virtual display
+        run: |
+          set -euo pipefail
+          curl -sfLo font.c https://raw.githubusercontent.com/Drzet/linux/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1/lib/fonts/font_8x16.c
+          python3 -I $D/ramboot/make-font font.c > font.h
+          gcc -static -O2 -Wall -Wextra -Wno-format-truncation -I. -o covertest $D/ramboot/covertest.c
+          sudo modprobe vkms || { find /lib/modules/$(uname -r) -name "*vkms*"; ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm | head -40; exit 1; }; sleep 1; ls -l /dev/dri
+          sudo timeout 120 ./covertest --virtual --short | tee cover.log || true
+          grep -qx 'R sequence done' cover.log
+  build:
+    needs: quick
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie # like cat5
+    timeout-minutes: 240
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip python3 kmod lz4 gcc libc6-dev device-tree-compiler >/dev/null
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Producer configuration
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'
+          mkdir -p ~/oneli/dp-art2
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o /ref.zip https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip
+          echo "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc  /ref.zip" | sha256sum -c
+          unzip -q /ref.zip -d ~/oneli/dp-art2
+      - name: Build
+        run: JOBS=$(nproc) MIN_FREE_GB=8 $D/ramboot/build-ramboot /work
+      - name: Device tree and settings differ only by the cover display
+        run: |
+          set -euo pipefail
+          K=$(echo /work/*/home/oneli/linux-ncm); T=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp "$K/out/$T" new.dtb; cp "$K/out/.config" new.config
+          git -C "$K" apply -R "$GITHUB_WORKSPACE/$D/0001-oneli-cover-display.patch"
+          make -s -C "$K" O=out ARCH=arm64 olddefconfig </dev/null
+          make -s -C "$K" O=out ARCH=arm64 qcom/sm8475-motorola-oneli.dtb </dev/null
+          python3 -I $D/ramboot/compare-dtb "$K/out/$T" new.dtb | tee dtb.diff
+          { diff "$K/out/.config" new.config || true; } | grep '^[<>]' | tee config.diff
+          ! grep -v ONELI_COVER config.diff
+      - name: Collect
+        run: |
+          set -euo pipefail; mkdir -p out
+          cp /work/*/oneli-covertest-*.img /work/*/cover-set.json /work/*/build.log dtb.diff out/
+          cp new.config out/resolved.config; (cd out && sha256sum * | tee SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: oneli-cover-ramboot, path: out/, retention-days: 90}
+  ramdisk:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: {name: oneli-cover-ramboot, path: img}
+      - name: Unpack the image as the phone would
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q; sudo apt-get install -y -q lz4 cpio kmod >/dev/null
+          (cd img && sha256sum -c SHA256SUMS)
+          python3 - img/oneli-covertest-*.img > rd.lz4 <<'P'
+          import struct, sys
+          b = open(sys.argv[1], "rb").read(); k, r = struct.unpack_from("<2I", b, 8); o = 4096 + (k + 4095) // 4096 * 4096
+          assert b[44:56] == b"oneli.manual"; sys.stdout.buffer.write(b[o:o + r])
+          P
+          mkdir rd; lz4 -dc rd.lz4 | (cd rd && sudo cpio -idm --quiet)
+          rel=$(ls rd/lib/modules | grep dpdiag-cover2); echo "release $rel"
+          for m in panel-oneli-cover msm; do f=$(find rd/lib/modules/$rel -name $m.ko); modinfo "$f" | grep -E '^(vermagic|depends)'; done
+          modinfo "$(find rd/lib/modules/$rel -name panel-oneli-cover.ko)" | grep "vermagic: *$rel "
+      - name: Load order in the start script
+        run: |
+          set -euo pipefail
+          # Stand-ins for the hardware steps; the real cover-run and shell from the image.
+          sudo cp -a rd rt; sudo tee rt/bin/fake >/dev/null <<'S'
+          #!/bin/busybox sh
+          n=${0##*/}; echo "$n $*" >> /calls
+          [ "$n" != dmesg ] || echo "oneli-up: manual mode"
+          [ "$n" != dp-up ] || { mkdir -p /dev/dri; : > /dev/dri/card0; }
+          S
+          sudo chmod 755 rt/bin/fake
+          for x in $(rd/bin/busybox --list); do case $x in busybox|dmesg|modprobe|rmmod) ;; *) sudo ln -sf busybox rt/bin/$x;; esac; done
+          for x in dmesg modprobe rmmod dp-up covertest; do sudo rm -f rt/bin/$x; sudo cp rt/bin/fake rt/bin/$x; done
+          sudo mkdir -p rt/run rt/tmp; sudo chroot rt /bin/busybox sh -c 'export PATH=/bin; sh /bin/cover-run' | tee run.txt
+          grep -vE '^dmesg' rt/calls | tee calls.txt
+          printf 'rmmod onelifb\nmodprobe panel-oneli-cover test=1\ndp-up \ncovertest \n' | diff - calls.txt
+      - name: Real test program on a virtual display
+        run: |
+          set -euo pipefail
+          sudo modprobe vkms || { find /lib/modules/$(uname -r) -name "*vkms*"; ls /lib/modules/$(uname -r)/kernel/drivers/gpu/drm | head -40; exit 1; }; sleep 1; ls -l /dev/dri
+          sudo timeout 120 rd/bin/covertest --virtual --short | tee cover.log || true
+          for x in 'display_driver ok' 'cover_found yes' 'cover_on ok' 'cover_off ok' 'cover_on_again ok' 'sequence done'; do grep -qx "R $x" cover.log || { echo "missing: $x"; exit 1; }; done
+          awk '$2 == "normal_drawn" && $3 > 50 && $3 < 70 {f=1} END {exit !f}' cover.log
+          printf '[ 1.0] cover-test: START\n[ 2.0] panel status 0x9c\n' > m
+          sed 's/ failed$/ ok/; s/^R fast_on not offered/R fast_on ok\nR back_to_normal ok/; $ a R cover_module ok' cover.log > l; sudo cp l m rd/; sudo mount -t proc none rd/proc
+          sudo chroot rd /bin/busybox sh -c '/bin/busybox --install -s /bin; export PATH=/bin; sh /bin/cover-report /l /m' | tee report.txt
+          grep -q '^RESULT: PASS' report.txt

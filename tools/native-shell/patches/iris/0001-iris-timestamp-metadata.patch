@@ -1,0 +1,29 @@
+From e01dd78bccf5e8f57d7132bb703416988cdd3351 Mon Sep 17 00:00:00 2001
+From: royka1 <397414+royka1@users.noreply.github.com>
+Subject: [PATCH] media: iris: Fix out-of-bounds timestamp metadata read
+
+Retain Diting's correction for spurious end-of-stream on unmatched
+timestamps. Imported from royka1/linux-diting commit
+e01dd78bccf5e8f57d7132bb703416988cdd3351.
+
+Signed-off-by: royka1 <397414+royka1@users.noreply.github.com>
+---
+diff --git a/drivers/media/platform/qcom/iris/iris_buffer.c b/drivers/media/platform/qcom/iris/iris_buffer.c
+--- a/drivers/media/platform/qcom/iris/iris_buffer.c
++++ b/drivers/media/platform/qcom/iris/iris_buffer.c
+@@ -928,9 +928,13 @@ static void iris_get_ts_metadata(struct iris_inst *inst, u64 timestamp_ns,
+ 		return;
+ 	}
+ 
++	/*
++	 * No input buffer carried this timestamp (for example an empty buffer
++	 * returned for a frame that is not shown). metadata_idx is the next
++	 * slot to write and can be one past the end of tss[], so there is no
++	 * metadata to copy.
++	 */
+ 	vbuf->flags &= ~mask;
+-	vbuf->flags |= inst->tss[inst->metadata_idx].flags;
+-	vbuf->timecode = inst->tss[inst->metadata_idx].tc;
+ }
+ 
+ int iris_vb2_buffer_done(struct iris_inst *inst, struct iris_buffer *buf)

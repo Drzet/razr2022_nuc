@@ -1,38 +1,38 @@
-# Oneli · 20 December 2026 · dock reliability
+# Oneli · 23 December 2026
 
-Astra coordinates. The [Wi-Fi investigation](WIFI_REVIEW_2026-12-20.md) is closed at lab scope. Both Sol agents stand down. Preserve the [previous assignments](https://github.com/Drzet/razr2022_nuc/blob/25b321c2c73e066d77dcf9222ac21f4c0d56de97/docs/NEXT_TASKS.md). The priorities below grant no device access or deployment authority. The owner runs hardware tests.
+**Owner priority: working flip battery monitoring before any further sustained load.** Last installed desktop reported: Iris2 2ccb7fe8. Preserve its modules. PID 1 guard merged in #27. No dedicated cold starts.
 
-## 1. Resolve the PC-to-dock reset before alpha1
+1. On owner relay, Thermal leads **one** optional Iris2 + T + P candidate. P supplies bus patch 0001, CONFIG_I2C_CHARDEV=y, oneli-packs, oneli-flip-watch and service. Verify the combined configuration and warning delivery. Keep the default build unchanged.
+2. Validate fresh readings from both packs, board sensors and actual clocks during idle and ordinary use. No sustained playback, streaming matrix or benchmarks until reviewed. No active control changes.
+3. Camera and fingerprint need updated recovery against the installed desktop. Dock and GPU investigation stays passive. See [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md) for acceptance criteria, PR order and remaining assignments. Owner controls relay, merge and hardware.
 
-[Engineering record](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md) reports three resets in three transitions with queued USB gadget traffic and none in four clean controls. In the isolation run the handset survived 30 seconds unplugged and reset on dock insertion. A reboot loop followed one incident. Empty pstore and missing journal entries leave the failing code path unknown.
+<details>
+<summary>22 December queue, superseded by the instructions above</summary>
 
-**Interim practice.** End USB network sessions before unplugging. A closed client can leave the phone retransmitting queued data. Prefer dock Ethernet or internal Wi-Fi for diagnostics. Avoid repeated known-failing transitions without working evidence capture.
+# Oneli · 22 December · after the six cold starts
 
-- Review ongoing USB teardown work before starting another patch. Trace the order of NCM disconnect, request completion, UDC shutdown, the 0026 role-switch hook and DWC3 host startup. [INFERRED] Outstanding gadget work may overlap the switch. Check upstream fixes, including b2fdb6d0, against the exact tree. A mutex lifetime fix alone does not establish the cause.
-- First verify the running configuration, lockup detector availability and whether ramoops has usable reserved memory and survives reboot. Record monotonic role, UDC, network queue and controller events independently of the disappearing USB connection. Prefer one diagnostic build with separately identifiable changes. Keep a bootable fallback.
-- Use existing failed runs as the baseline. If evidence still requires another observation, limit it to one supervised transition after capture and recovery are ready. Stop on reset or unstable boot. Compare a targeted fix with clean transitions and normal USB network use, then check return to gadget mode. Require repeated successful handovers, responsive display, both dock hubs, Ethernet and no new teardown errors before closing.
+**No further dedicated cold starts.** The working desktop is now image 2ccb7fe8 (Iris, PID 1 guard included) with its matching modules. The [PID 1 evidence](notes/init-handoff-race-2026-12-22.md) supports the guard at provisional scope. Wi-Fi state was unrecorded. Use Profile B during ordinary use and preserve logs only if a fault recurs. Do not treat a later dock, Wi-Fi or audio failure as the same event without timing evidence. Previous clock and pause controls stay available, inactive.
 
-## 2. Track partial enumeration separately
+## Current assignments
 
-The USB 3 hub appeared without its Ethernet child and USB 2 companion even with Wi-Fi disabled. Capture role, USB tree, port events and driver binding before replug. Distinguish a missing child, a missing driver and a missing network lease. Compare docked boot, in-place charger start and hotplug. The successful boot already had both devices when checked, so the ten-second wait remains unproven.
+Use the full [package requirements](ASSIGNMENTS.md) at the owner-relayed SHA. Each assignment starts on relay. No automatic dispatch, extra hardware sessions or changes to the default build. Create the listed branch from that pin. One complete handoff per package.
 
-## 3. Preserve Profile B and check Bluetooth
+| Agent | Package and branch | First priority |
+|---|---|---|
+| Fingerprint Opus → P | claude/pack-telemetry | Give a written L9C/BOB decision for fingerprint step 3 and assess shared camera loads. Complete dual-pack telemetry. No voltage changes. |
+| Thermal Opus → T | claude/thermal | Map sensors and deliver the read-only monitor before sustained load. |
+| GPU Opus → G | claude/gmu | Isolate GMU/HFI fixes and identify the hardware renderer. No stress testing. |
+| USB Opus → U | claude/dock-reliability | Prioritize gadget teardown, then separate hub and direct DP failures. |
+| Release Opus → R | claude/release-audit | Verify the producer fallback, tag coverage and recovery. Reuse the archived ZIP and [PR 25](https://github.com/Drzet/razr2022_nuc/pull/25). No duplicate trigger work. |
+| Camera Opus | Existing claude/oneli-camera | Finish CI, matched build and rollback runbook. The older init already checks getpid in main. Check the actual handler guard or the qualified init blob c14c1cfdd154bc03296529b94996ffa033cdae48. Require a negative test against b4e0fc0531. |
+| Tester Opus | Stand down from dedicated reboot tests | Preserve Wi-Fi uncertainty in the record. No additional reboot series. |
 
-Stop the ramdisk sync from reinstating the conflicting board bundle for this profile. Preserve unrelated firmware and the rollback copy. Validate a clean install and upgrade with owner-local board data. Check both bands, actual association without Ethernet, keyboard input and wired access across docked and undocked boots. Investigate duplicate module loads separately if Bluetooth fails again.
+## Review and next hardware milestone
 
-## 4. Release and subsequent work
-
-Keep the working lab image. Check the release build without lab access services, charging-mode boot, dock reconnect at login and in Plasma, USB storage, optional USB Wi-Fi, recovery and sustained operation. Review firmware licences and privacy, reconcile release notes and select the project licence before the owner tags alpha1.
-
-After dock stability, prioritise Iris hardware video decoding. Establish direct H.264 decode first, then browser acceleration and latency. Keep GPU rendering and video decode results distinct.
-
-## Deferred
+- [Fingerprint runbook PR 26](https://github.com/Drzet/razr2022_nuc/pull/26) covers the pinned five-patch rebuild. Hosted checks passed. No sensor power before P. Preserve the full lab build requirement.
+- Camera has no handset acceptance. Do not use the older newest-file instructions. [Camera tools run 51115098980](https://github.com/Drzet/razr2022_nuc/actions/runs/51115098980) failed the ARM64 refusal check. Review the superseding delivery before release.
+- [Iris](handoffs/oneli-iris.md) H.264 and HEVC 8-bit decode are accepted on the handset. Next owner session: the prepared 1080p60 streaming run with Lynx, `tools/oneli-video/qualify-stream`. Three short optional checks are in the [follow-up note](notes/iris-followups-2026-12-22.md). No combined camera, fingerprint or audio build. No sustained playback before T. No trial is authorized by this queue alone.
+- D and A remain available for later relay. S stays deferred. Preserve the [previous queue](https://github.com/Drzet/razr2022_nuc/blob/b4e0fc0531fbc3286e854f7bda5f637333eebe6d/docs/NEXT_TASKS.md).
 
 
-- **Why Bluetooth start-up during the parallel Debian boot reset the phone** (avoided by starting BT in the ramdisk). See [timing evidence](https://github.com/Drzet/razr2022_nuc/blob/8d6882976a8f5101d7744a95c1e2a2e6c944f98a/docs/native-status.md).
-- **Rare USB-C stall** after a reboot with the dock attached (avoided by starting Linux in place from charging mode).
-- **4-lane DisplayPort** (1440p@144 on a DP input).
-- **USB-C → DP adapter** (black picture, AUX dies).
-- **Audio** (DP audio needs ADSP AudioReach; USB audio via the dock works).
-- **Internal panel, touch, cameras, sensors, volume-up, modem, mDNS, suspend.**
-- **Bluetooth address:** a real address only via a local overlay, never committed.
+</details>

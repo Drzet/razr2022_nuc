@@ -1,0 +1,73 @@
+name: Oneli monitoring candidate, full build
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/oneli-monitoring]
+    paths:
+      - '.github/workflows/oneli-monitoring-build.yml'
+      - 'tools/native-shell/optional/monitoring/options.sh'
+      - 'tools/native-shell/optional/monitoring/compare-image'
+      - 'tools/native-shell/optional/monitoring/module-diff'
+      - 'tools/native-shell/optional/*/patches/**'
+      - 'tools/native-shell/patches/**'
+      - 'tools/native-shell/iris/options.sh'
+      - 'tools/native-shell/build-*.sh'
+      - 'tools/native-shell/init.c'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-monitoring-build-${{ github.ref }}
+  cancel-in-progress: true
+defaults: {run: {shell: bash}}
+env:
+  M: tools/native-shell/optional/monitoring
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie # like cat5
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git curl unzip python3 kmod lz4 gcc libc6-dev device-tree-compiler locales >/dev/null
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: {persist-credentials: false}
+      - name: Producer configuration
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory '*'; mkdir -p ~/oneli/dp-art2
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o /ref.zip https://api.github.com/repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip
+          echo "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc  /ref.zip" | sha256sum -c
+          unzip -q /ref.zip -d ~/oneli/dp-art2
+      - name: Full build of the candidate with the real recipe
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:tools/native-shell/init.c)" = c14c1cfdd154bc03296529b94996ffa033cdae48
+          (. $M/options.sh; JOBS=$(nproc) bash tools/native-shell/build-combined.sh) > build.log 2>&1 || { tail -40 build.log; exit 1; }
+          grep -E '^(applying|config |kernel release|modules build id|init:|DONE)' build.log
+      - name: Settings and device tree against iris2
+        run: |
+          set -euo pipefail
+          S=$PWD/tools/native-shell; W=~/oneli/shell; K=~/oneli/linux-ncm; T=arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+          cp $K/out/.config new.config; cp $K/out/$T new.dtb
+          # Control: the same recipe section with the accepted iris2 options.
+          export HERE=$S W2=$PWD; source "$S/build-host.sh"; CFG=$(find ~/oneli/dp-art2 -name kernel.config | head -1)
+          (. $S/iris/options.sh; source <(sed -n '/^export /p' "$S/build-combined.sh"); git -C $K checkout -q -f $KCOMMIT; git -C $K reset -q --hard
+           W=$W2; sed -n '/^for p in \$PATCHES;/,/^make .* Image modules$/p' "$S/build-lynx.sh" | sed '$d' > recipe; test -s recipe; source recipe) > control.log
+          make -s -C $K O=out qcom/sm8475-motorola-oneli.dtb; cp $K/out/.config old.config; cp $K/out/$T old.dtb
+          python3 $M/compare-image --parts old.config new.config old.dtb new.dtb | tee compare.txt
+      - name: Image and module archive
+        run: |
+          set -euo pipefail
+          W=~/oneli/shell; N=$(sed -n 's/^DONE: //p' build.log); R=$(sed -n 's/^kernel release //p' build.log)
+          test "$R" = 7.3.0-rc6-dpdiag-iris3-g6ae444199945-dirty
+          python3 $M/compare-image --facts "$N" | tee facts.txt
+          grep -q "^dtb  *$(sha256sum new.dtb | cut -c1-64)$" facts.txt; grep -q "^init  *$(sha256sum $W/init | cut -c1-64)$" facts.txt
+          python3 tools/native-shell/iris/check.py --archive $W/modules-$R.tar | tee archive.txt
+          python3 $M/module-diff $W/modules-$R.tar | tee -a archive.txt
+          tar -tf $W/modules-$R.tar | sed -n 's/.*\/\(.*\.ko\)$/\1/p' | sort > modules.txt
+          mkdir ev; cp build.log control.log new.config old.config new.dtb old.dtb compare.txt facts.txt archive.txt modules.txt ev/
+          (cd $W; sha256sum "$(basename "$N")" modules-$R.tar modules-$R.id) | tee ev/built.sha256; (cd ev; sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: {name: oneli-monitoring-evidence, path: ev/, retention-days: 90}

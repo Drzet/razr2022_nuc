@@ -100,11 +100,28 @@ if grep -q " /debian " /proc/mounts && [ -x /debian/lib/systemd/systemd ] && \
     log "modules: new build (build ${B:-?}, Debian ${S:-none}), boot subset only - run push-modules on Lynx"
   fi
   mkdir -p /debian/lib/firmware; cp -a /lib/firmware/. /debian/lib/firmware/ 2>/dev/null
+  # Lab experiment, opt-in: hold the finished ramdisk for N seconds right before
+  # the handoff (reset-loop timing, 22 Dec). Nothing else changes; without the
+  # file the boot is as before. Enable: echo 30 > /etc/oneli/handoff-delay
+  W=$(cat /debian/etc/oneli/handoff-delay 2>/dev/null | tr -cd 0-9)
+  if [ "${W:-0}" -gt 0 ] && [ ! -e /etc/oneli-release ]; then
+    log "handoff delay: ${W}s, start"; t=0
+    while [ $t -lt $W ]; do sleep 1; t=$((t+1)); [ $((t%5)) = 0 ] && log "handoff delay: ${t}/${W}s"; done
+    log "handoff delay: done"
+  fi
   # rc.local pointed kernel module autoload at BusyBox (/bin/modprobe); Debian's
   # is /sbin/modprobe. Without this every on-demand load (fs-exfat on mount,
   # crypto, net protocols) fails silently after the handoff.
   echo /sbin/modprobe > /proc/sys/kernel/modprobe
-  sync; log "handing over to Debian systemd"; kill -HUP 1; exit 0
+  log "handing over to Debian systemd"; sync; kill -HUP 1 && exit 0
+  log "handoff signal failed, staying in ramdisk"; exit 1
+fi
+if ! grep -qw oneli.shell /proc/cmdline && [ ! -e /debian/etc/oneli/no-systemd ]; then
+  if ! grep -q " /debian " /proc/mounts; then
+    log "Debian root not mounted, staying in ramdisk"
+  else
+    log "Debian systemd missing or not executable, staying in ramdisk"
+  fi
 fi
 # BT only when staying in the RAM shell. With the BD address in DT (0020) the
 # controller powers up and downloads firmware as soon as hci_uart loads; if

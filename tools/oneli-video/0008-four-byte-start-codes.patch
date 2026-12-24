@@ -1,0 +1,31 @@
+Write four-byte start codes. The H.264 and HEVC standards require the extra
+zero byte before parameter sets and before the first slice of every picture,
+and Iris on oneli relies on it: a recorded Moonlight stream decoded 2 of 60
+pictures right with three bytes and 60 of 60 with four (22 Dec 2026).
+
+diff --git a/src/h264.c b/src/h264.c
+index 1570ac6..e5b9bda 100644
+--- a/src/h264.c
++++ b/src/h264.c
+@@ -11,7 +11,7 @@
+ #include <string.h>
+ #include <stdbool.h>
+ 
+-static const uint8_t NAL_START_CODE[] = { 0x00, 0x00, 0x01 };
++static const uint8_t NAL_START_CODE[] = { 0x00, 0x00, 0x00, 0x01 };
+ 
+ /*
+  * Simple bit writer for generating NAL units
+diff --git a/src/hevc.c b/src/hevc.c
+index a5192db..414ad18 100644
+--- a/src/hevc.c
++++ b/src/hevc.c
+@@ -12,7 +12,7 @@
+ #include <string.h>
+ #include <stdbool.h>
+ 
+-static const uint8_t NAL_START_CODE[] = { 0x00, 0x00, 0x01 };
++static const uint8_t NAL_START_CODE[] = { 0x00, 0x00, 0x00, 0x01 };
+ 
+ /* HEVC NAL unit types */
+ #define HEVC_NAL_IDR_W_RADL     19

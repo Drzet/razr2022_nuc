@@ -1,0 +1,16 @@
+[Unit]
+Description=Read-only flip battery log
+ConditionPathExists=/usr/local/lib/oneli-packs/oneli-flip-watch
+
+[Service]
+ExecStart=/usr/local/lib/oneli-packs/oneli-flip-watch
+StandardOutput=null
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=15
+Nice=10
+ProtectSystem=strict
+LogsDirectory=oneli-flip
+
+[Install]
+WantedBy=multi-user.target

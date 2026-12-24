@@ -1,0 +1,30 @@
+name: Oneli native and cross build checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/native-shell/check-build-host.sh', 'tools/native-shell/*build*.sh', 'tools/native-shell/iris/qualify.sh']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ram-tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04-arm
+            image: debian:trixie
+          - runner: ubuntu-24.04
+            image: ubuntu:24.04
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    timeout-minutes: 20
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq ca-certificates git
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash tools/native-shell/check-build-host.sh

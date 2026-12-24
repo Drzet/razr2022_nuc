@@ -1,0 +1,48 @@
+name: Oneli optional Iris ARM64 check
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/native-shell/build-host.sh', 'tools/native-shell/patches/iris/**', 'tools/native-shell/iris/options.sh', 'tools/native-shell/iris/qualify.sh']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-iris-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  decoder:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: Drzet/linux
+          ref: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+          path: kernel
+          persist-credentials: false
+      - name: Recover reference configuration and symbols
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir work
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip > work/ref.zip
+          unzip -q work/ref.zip kernel.config Module.symvers -d work
+      - name: Compile and check optional decoder and board
+        run: |
+          sudo apt-get update -qq
+          source tools/native-shell/build-host.sh
+          sudo apt-get install -y --no-install-recommends "${TOOL_DEPS[@]}" gcc make bc bison flex libssl-dev libelf-dev kmod device-tree-compiler dwarves
+          bash tools/native-shell/iris/qualify.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: iris-compile-evidence-${{ matrix.runner }}
+          path: evidence/
+          if-no-files-found: error

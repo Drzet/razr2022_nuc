@@ -1,0 +1,30 @@
+#!/bin/bash
+# Phone, desktop user. HEVC 8-bit 1080p60 on the video chip: two 5 s clips,
+# every picture compared with a software decode, directly over V4L2 (twice) and
+# through VA-API. No network or streaming PC needed.
+set -eu
+[ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || { echo "STOP: run as the desktop user"; exit 1; }
+K=$(cd "$(dirname "$0")" && pwd); W=~/video-test; cd "$W"; cp "$K/decode.py" .; echo "kernel $(uname -r), driver $(dpkg-query -W -f '${Version}' libva-v4l2-stateful)"
+S="-f lavfi -i testsrc2=size=1920x1080:rate=60 -t 5 -c:v libx265 -pix_fmt yuv420p -tag:v hvc1"
+# film: B frames and several references. game: no B frames, one reference, as a
+# game streaming encoder sends.
+[ -s hevc-film.mp4 ] || { echo "making the film clip"; ffmpeg -nostdin -v error -y $S -preset veryfast -x265-params log-level=error:bframes=3:ref=3:keyint=60 hevc-film.mp4; }
+[ -s hevc-game.mp4 ] || { echo "making the game clip"; ffmpeg -nostdin -v error -y $S -preset ultrafast -tune zerolatency -x265-params log-level=error:bframes=0:ref=1:keyint=300:slices=1 hevc-game.mp4; }
+bad=0
+for c in film game; do
+  echo "== hevc-$c.mp4"; R=hevc-$c-$(date +%H%M%S); python3 decode.py "hevc-$c.mp4" "$R" || true
+  python3 - "$R" <<'P' || bad=1
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1]); r = json.loads((d / "report.json").read_text())
+for k, m in r["modes"].items(): print(f"{k}: frames {m['frames']}, {m['framehash_fps_including_readback']:.0f} fps, cpu {m['cpu_seconds']:.1f} s, bit exact {m.get('bit_exact', '-')}")
+v = d / "vaapi/vaapi.log"
+if v.exists(): print("pictures the decoder returned empty:", v.read_text(errors="replace").count("has no picture"))
+ok = r["hardware_results"] == "pass"; print("result:", "pass" if ok else f"{r['hardware_results']}, {r.get('blocker')}")
+if not ok:
+    logs = sorted((f for f in d.rglob("*.log") if f.name != "vainfo.log"), key=lambda f: f.stat().st_mtime)
+    if logs: print(*["   " + l[:150] for l in logs[-1].read_text(errors="replace").splitlines()[-12:]], sep="\n")
+sys.exit(not ok)
+P
+done
+echo "== kernel log since the restart"; "$K/kernel-warnings"
+[ $bad = 0 ] && echo "RESULT: PASS, HEVC bit exact on the chip" || echo "RESULT: CHECK, see above"

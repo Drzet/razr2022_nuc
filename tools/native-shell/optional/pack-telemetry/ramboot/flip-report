@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Decode a flipdiag log on the lab computer.  flip-report LOG"""
+import importlib.machinery, importlib.util, re, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+src = Path(__file__).resolve().parent.parent / "oneli-packs"
+loader = importlib.machinery.SourceFileLoader("packs", str(src))
+packs = importlib.util.module_from_spec(importlib.util.spec_from_loader("packs", loader))
+loader.exec_module(packs)
+
+SETUP = (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x0b, 0x0d, 0x0f)
+CHG = ("none", "input fault", "thermal shutdown", "safety timer expired")
+NTC = {0: "normal", 2: "warm", 3: "cool", 5: "cold", 6: "hot"}
+
+
+class Regs:
+    def __init__(self, r): self.r = r
+    def word(self, a): return self.r[a]
+    def byte(self, a): return self.r.get(a, 0)
+
+
+def fault(v):
+    """Bits 7-3 follow the BQ25601 family layout [INFERRED for the SGM41516D]."""
+    out = [t for bit, t in ((7, "WATCHDOG EXPIRED"), (6, "boost fault"), (3, "battery overvoltage")) if v >> bit & 1]
+    if v >> 4 & 3:
+        out.append(CHG[v >> 4 & 3])
+    if v & 7:
+        out.append("temperature input: " + NTC.get(v & 7, "code %d" % (v & 7)))
+    return "0x%02x " % v + (", ".join(out) or "none")
+
+
+def regs(text):
+    ok, bad = {}, {}
+    for item in text.split(","):
+        a, v = item.split(":")
+        (bad if v[0] == "!" else ok)[int(a, 16)] = int(v[1:]) if v[0] == "!" else int(v, 16)
+    return ok, bad
+
+
+def parse(text):
+    s, main, pins, errors = [], [], [], []
+    for line in text.splitlines():
+        if m := re.match(r"S n=(\d+) t=(\d+) adsp=(\S+) g=(\S+) c=(\S+)(?: f1=(..))?(?: f2=(..))?$", line):
+            g, gb = regs(m[4]); c, cb = regs(m[5])
+            s.append({"n": int(m[1]), "t": int(m[2]) / 1000, "adsp": m[3], "g": g, "gb": gb, "c": c, "cb": cb,
+                      "f1": m[6] and int(m[6], 16), "f2": m[7] and int(m[7], 16)})
+        elif line[:2] == "M ":
+            main.append(dict(kv.split("=", 1) for kv in line[2:].split("|")))
+        elif line[:2] == "P ":
+            pins.append(line[2:])
+        elif line[:2] == "E ":
+            errors.append(line[2:])
+    return s, main, pins, errors
+
+
+def report(text):
+    s, main, pins, errors = parse(text)
+    out = ["ERROR " + e for e in errors]
+    if not s:
+        return out + ["No sample in this log. The flip pack's bus did not answer."]
+    good = [x for x in s if not x["gb"]]
+    chg = [x for x in s if not x["cb"]]
+    out.append("%d samples over %.0f s. Gauge readable in %d, charger in %d." %
+               (len(s), s[-1]["t"] - s[0]["t"], len(good), len(chg)))
+    for name, bad in (("gauge", next((x["gb"] for x in s if x["gb"]), None)),
+                      ("charger", next((x["cb"] for x in s if x["cb"]), None))):
+        if bad:
+            out.append("  %s errors: errno %s" % (name, sorted(set(bad.values()))))
+    warn = []
+    if good:
+        v = [packs.gauge(Regs(x["g"])) for x in good]
+        if "error" in v[-1]:
+            out.append("GAUGE: " + v[-1]["error"])
+        else:
+            lo = lambda k, d: "%g to %g" % (min(i[k] for i in v) / d, max(i[k] for i in v) / d)
+            z = v[-1]
+            out += ["FLIP PACK", "  voltage      %s V" % lo("voltage_uv", 1e6),
+                    "  current      %s mA (above 0 = charging)" % lo("current_ua", 1e3),
+                    "  temperature  %s C" % lo("temp_dc", 10),
+                    "  charge       %d %%, %d of %d mAh, health %d %%" %
+                    (z["capacity"], z["remaining_uah"] // 1000, z["full_uah"] // 1000, z["health_pct"]),
+                    "  gauge flags  %s %s" % (z["flags"], ", ".join(z["state"] + z.get("invalid", [])))]
+            warn += [t for t in z.get("invalid", [])]
+            if max(i["current_ua"] for i in v) > packs.FLIP_MAX_MA * 1000: warn.append("current above Motorola's 1214 mA")
+            if max(i["voltage_uv"] for i in v) > packs.FLIP_MAX_MV * 1000: warn.append("voltage above Motorola's 4.48 V")
+            if any(i["current_ua"] > 0 and not 100 <= i["temp_dc"] < 450 for i in v): warn.append("charged outside 10 to 45 C")
+    if chg:
+        c = packs.charger(Regs(chg[-1]["c"]))
+        if "error" in c:
+            out.append("CHARGER: " + c["error"])
+        else:
+            states = []
+            for x in chg:
+                st = packs.charger(Regs(x["c"]))["charging"]
+                if not states or states[-1] != st: states.append(st)
+            out += ["CHARGER", "  part bits    %s" % c["part_bits"], "  state        %s" % " -> ".join(states),
+                    "  input        %s" % ("present" if c["input_present"] else "absent"),
+                    "  enabled      charge bit %s, input suspended %s" % (c["charge_bit"], c["suspended"]),
+                    "  limits       %d mA, %s mV, input %d mA" %
+                    (c["limit_charge_ma"], c["limit_charge_mv"], c["limit_input_ma"]),
+                    "  watchdog     %s" % ("off" if not c["watchdog_s"] else "%d s" % c["watchdog_s"])]
+            if c["limit_charge_ma"] > packs.FLIP_MAX_MA: warn.append("charge limit above Motorola's 1214 mA")
+            if c["part_bits"] != "expected": warn.append("unexpected part bits, do not trust the charger decoding")
+            fine = {0: "", 1: " +8 mV", 2: " -8 mV", 3: " -16 mV"}[chg[-1]["c"].get(0x0f, 0) >> 6]
+            if fine: out.append("  fine tuning  %s" % fine)
+            who = []
+            if (c["limit_charge_ma"], c["limit_charge_mv"], c["watchdog_s"]) == (2040, 4208, 40):
+                who.append("The settings are the chip's own defaults: no software has set it up.")
+            elif not c["watchdog_s"]:
+                who.append("The watchdog is off, which only software does. The chip keeps its settings across restarts, "
+                           "so this may date from Android or from the bootloader.")
+            else:
+                who.append("The settings are neither the defaults nor a complete Motorola setup.")
+            out.append("  " + who[0])
+        spans = []
+        for x in (x for x in s if not x["cb"] and not x["gb"]):
+            on = bool(x["c"].get(8, 0) >> 2 & 1)
+            if not spans or spans[-1][0] != on: spans.append((on, []))
+            spans[-1][1].append(x)
+        out.append("CABLE (input present at the flip charger)")
+        for on, xs in spans:
+            i = [packs.gauge(Regs(x["g"])) for x in xs]
+            if any("error" in g for g in i): continue
+            out.append("  %4.0f to %4.0f s  %-9s %g to %g mA, %.3f to %.3f V, %g -> %g C, status %s" % (
+                xs[0]["t"], xs[-1]["t"], "in" if on else "out",
+                min(g["current_ua"] for g in i) / 1e3, max(g["current_ua"] for g in i) / 1e3,
+                min(g["voltage_uv"] for g in i) / 1e6, max(g["voltage_uv"] for g in i) / 1e6,
+                i[0]["temp_dc"] / 10, i[-1]["temp_dc"] / 10, "/".join(sorted({"%02x" % x["c"][8] for x in xs}))))
+        if len(spans) == 1: out.append("  no change of the cable was recorded")
+        out.append("  raw setup    " + " ".join("%02x:%02x" % (r, chg[-1]["c"][r]) for r in SETUP if r in chg[-1]["c"]))
+        first = next((x for x in chg if x["f1"] is not None), None)
+        if first:
+            out += ["FAULTS", "  history before this run (first read, now cleared): " + fault(first["f1"])]
+            if first["f2"] is not None: out.append("  present at the start (second read): " + fault(first["f2"]))
+            for x in chg:
+                if x is not first and x["f1"]: out.append("  %.0f s: %s" % (x["t"], fault(x["f1"])))
+        before = [x for x in chg if x["adsp"] != "running"]
+        after = [x for x in chg if x["adsp"] == "running"]
+        out.append("ADSP")
+        if not before or not after:
+            out.append("  no comparison: %d samples before it ran, %d after" % (len(before), len(after)))
+        else:
+            out.append("  started between %.1f and %.1f s" % (before[-1]["t"], after[0]["t"]))
+            changes = []
+            for a, b in zip(chg, chg[1:]):
+                for r in SETUP:
+                    if a["c"].get(r) != b["c"].get(r):
+                        changes.append("  %.1f s: register 0x%02x %02x -> %02x (ADSP %s)" %
+                                       (b["t"], r, a["c"][r], b["c"][r], b["adsp"]))
+            out += changes[:20] or ["  no charger setting changed, before or after: no sign that it manages this charger"]
+            if changes: warn.append("something changed the charger's settings during the run")
+    if main:
+        m = main[-1]
+        out += ["MAIN PACK (ADSP)", "  " + ", ".join("%s %s" % (k, m[k]) for k in m if k != "t")]
+        for m in main:
+            out.append("  %4d s usb %s %s, %s uV, %s uA, %s d°C" % (int(m["t"]) // 1000, m.get("usb_online", "?"),
+                       m.get("status", "?"), m.get("voltage_now", "?"), m.get("current_now", "?"), m.get("temp", "?")))
+    out += ["PINS"] + ["  " + re.sub(r"\(gpio\d\):.*\b(gpio\d\s*:.*)", r"\1", p)[:110] for p in pins[-3:]]
+    return out + ["WARNINGS"] + (["  ! " + w for w in dict.fromkeys(warn)] or ["  none"])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    print("\n".join(report(Path(sys.argv[1]).read_text(errors="replace"))))

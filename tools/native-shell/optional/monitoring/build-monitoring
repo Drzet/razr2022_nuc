@@ -1,0 +1,51 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Builds iris3 (Iris2 + thermal + flip battery) plus the cover display. Touches no phone.
+#   build-monitoring           save the rollback sets, build, check
+#   build-monitoring --check   repeat the checks on the last build
+# Uses the same kernel tree and output directory as the iris2 build. Every image
+# and module set there has its own name, and the iris2 set is copied away first.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); W=~/oneli/shell; K=~/oneli/linux-ncm
+R2=7.3.0-rc6-dpdiag-iris2-g6ae444199945-dirty; R3=${R2/iris2/iris3-cover3}
+OLD=$W/oneli-shell-2ccb7fe8.img; B=~/oneli/private/iris/rollback-2ccb7fe8; B1=~/oneli/private/iris/rollback-afd7e99b
+INIT=c14c1cfdd154bc03296529b94996ffa033cdae48
+halt() { echo "STOP: $1" >&2; exit 1; }
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+[ "$(git -C "$T" rev-parse HEAD:tools/native-shell/init.c)" = $INIT ] || halt "init.c is not the qualified PID 1 version"
+[ -s "$OLD" ] || OLD=$B/$(basename "$OLD"); [ -s "$OLD" ] || halt "the iris2 image is missing"
+[ "$(sha256sum "$OLD" | cut -c1-8)" = 2ccb7fe8 ] || halt "the iris2 image has changed"
+for f in oneli-shell-afd7e99b.img qcom-iris.ko modules-${R2/iris2/iris1}.tar modules-${R2/iris2/iris1}.id; do [ -s "$B1/$f" ] || halt "older rollback set incomplete: $f"; done
+[ "$(sha256sum "$B1/oneli-shell-afd7e99b.img" | cut -c1-8)" = afd7e99b ] || halt "the older rollback image has changed"
+if [ ! -s "$B/SHA256SUMS" ]; then
+  mkdir -p -m 700 "$B"
+  [ "$(cat "$W/modules-$R2.id")" = "$(cat "$W/oneli-modules.md5")" ] || echo "note: another build ran after iris2, its own stamp file is used"
+  cp "$OLD" "$W/modules-$R2.tar" "$W/modules-$R2.id" "$B/"; cp "$W/modules-$R2.id" "$B/oneli-modules.md5"
+  python3 "$T/iris/check.py" --archive "$B/modules-$R2.tar" || { rm -rf "$B"; halt "the iris2 module set is not intact"; }
+  (cd "$B" && sha256sum oneli-shell-2ccb7fe8.img modules-$R2.tar modules-$R2.id oneli-modules.md5 > SHA256SUMS)
+fi
+sets() { (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the iris2 rollback set is damaged"; (cd "$B1" && sha256sum *); }
+before=$(sets); echo "rollback sets intact: iris2 in $B, iris1 in $B1"
+LOG=$W/build-iris3-cover3.log
+if [ "${1:-}" != --check ]; then
+  [ "$(df --output=avail -m ~/oneli | tail -1)" -gt 6000 ] || halt "less than 6 GB free"
+  echo "building, log $LOG"; s=$SECONDS; export JOBS=${JOBS:-$(nproc)}
+  # A git reset keeps files that an earlier run of the cover patch added.
+  [ ! -d "$K/.git" ] || git -C "$K" clean -fdq -- drivers/gpu/drm/panel arch/arm64/boot/dts/qcom
+  ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+    source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+  git -C "$T" rev-parse HEAD > "$W/iris3-cover3.source"
+  echo "built in $(( (SECONDS - s) / 60 )) min"
+fi
+[ "$(cat "$W/iris3-cover3.source" 2>/dev/null)" = "$(git -C "$T" rev-parse HEAD)" ] || halt "the last build came from another commit"
+N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
+grep -q '^init: LAB build' "$LOG" || halt "not the lab build"
+n=$(. "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w); [ "$n" = 10 ] || halt "patch list"
+python3 "$D/compare-image" "$OLD" "$N" "$T/dp-up"
+python3 "$T/iris/check.py" --archive "$W/modules-$R3.tar"
+python3 "$D/module-diff" "$B/modules-$R2.tar" "$W/modules-$R3.tar"
+[ "$before" = "$(sets)" ] || halt "a rollback set changed during the build"
+echo "$N" > "$W/iris3-cover3.image"
+(cd "$W" && sha256sum "$(basename "$N")" modules-$R3.tar modules-$R3.id | tee iris3-cover3.sha256)
+echo "source $(cat "$W/iris3-cover3.source")"
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed."

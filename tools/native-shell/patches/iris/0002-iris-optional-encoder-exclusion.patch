@@ -1,0 +1,41 @@
+From e840b8d6c073ffd2d703cf6586dc8d97972cf421 Mon Sep 17 00:00:00 2001
+Subject: [PATCH] media: iris: add optional encoder registration exclusion
+
+Import the generic decoder-only registration policy from
+royka1/linux-diting e840b8d6c073ffd2d703cf6586dc8d97972cf421.
+The platform-specific selection is intentionally separate. Existing
+platform initializers retain their previous behavior.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+---
+diff --git a/drivers/media/platform/qcom/iris/iris_platform_common.h b/drivers/media/platform/qcom/iris/iris_platform_common.h
+--- a/drivers/media/platform/qcom/iris/iris_platform_common.h
++++ b/drivers/media/platform/qcom/iris/iris_platform_common.h
+@@ -323,6 +323,8 @@ struct iris_platform_data {
+ 	u32 tz_cp_config_data_size;
+ 	u32 num_vpp_pipe;
+ 	bool no_aon;
++	/* Do not register the encoder (encoding not working on this SoC) */
++	bool no_encoder;
+ 	u32 max_session_count;
+ 	/* max number of macroblocks per frame supported */
+ 	u32 max_core_mbpf;
+diff --git a/drivers/media/platform/qcom/iris/iris_probe.c b/drivers/media/platform/qcom/iris/iris_probe.c
+--- a/drivers/media/platform/qcom/iris/iris_probe.c
++++ b/drivers/media/platform/qcom/iris/iris_probe.c
+@@ -281,9 +281,11 @@ static int iris_probe(struct platform_device *pdev)
+ 	if (ret)
+ 		goto err_v4l2_unreg;
+ 
+-	ret = iris_register_video_device(core, ENCODER);
+-	if (ret)
+-		goto err_vdev_unreg_dec;
++	if (!core->iris_platform_data->no_encoder) {
++		ret = iris_register_video_device(core, ENCODER);
++		if (ret)
++			goto err_vdev_unreg_dec;
++	}
+ 
+ 	platform_set_drvdata(pdev, core);
+ 

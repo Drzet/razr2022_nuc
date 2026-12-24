@@ -1,0 +1,27 @@
+#!/bin/bash
+# Docked phone, desktop user: build Moonlight 6.2.0 with VA-API into
+# ~/moonlight-va. The packaged Moonlight stays as it is. Asks for the password.
+set -eu
+[ "$(id -u)" != 0 ] || [ -n "${ALLOW_ROOT:-}" ] || { echo "STOP: run as the desktop user"; exit 1; }
+O=~/moonlight-va; S=$O/src; B=$O/build; L=$O/build.log; C=de2467e433821664cdd2224aad8c89a625be1ad9; mkdir -p "$O"
+t=$(cat /sys/class/power_supply/*/temp 2>/dev/null | sort -n | tail -1); [ "${t:-0}" -lt 400 ] || { echo "STOP: battery at $((t / 10)) C, let it cool below 40"; exit 1; }
+svg=qt6-svg-dev; apt-cache show $svg >/dev/null 2>&1 || svg=libqt6svg6-dev
+P=(build-essential git pkgconf qt6-base-dev qt6-declarative-dev $svg libsdl2-dev libsdl2-ttf-dev libegl-dev libgl-dev libgles-dev libopus-dev libssl-dev libwayland-dev libx11-dev)
+# These must match the installed libraries exactly.
+for x in libavcodec-dev:'libavcodec[0-9]*' libavutil-dev:'libavutil[0-9]*' libswscale-dev:'libswscale[0-9]*' libva-dev:libva2 libdrm-dev:libdrm2; do
+  v=$(dpkg-query -W -f '${db:Status-Abbrev} ${Version}\n' "${x#*:}" 2>/dev/null | awk '$1=="ii"{print $2; exit}'); P+=("${x%%:*}${v:+=$v}")
+done
+sim=$(apt-get -s install --no-install-recommends --no-upgrade "${P[@]}" 2>&1) || { echo "$sim" | tail -10; echo "STOP: packages cannot be installed, nothing changed"; exit 1; }
+if echo "$sim" | grep -E '^(Remv |Inst [^ ]+ \[)'; then echo "STOP: this would change the installed packages above, nothing changed"; exit 1; fi
+n=$(echo "$sim" | grep -c '^Inst ' || true)
+if [ "$n" -gt 0 ]; then echo "installing $n build packages"; sudo apt-get install -y -q --no-install-recommends --no-upgrade "${P[@]}" < /dev/null > "$O/apt.log" 2>&1 || { tail -8 "$O/apt.log"; echo "STOP: install failed"; exit 1; }; fi
+if [ "$(git -C "$S" rev-parse HEAD 2>/dev/null)" != $C ]; then
+  echo "downloading Moonlight 6.2.0"; rm -rf "$O/src"
+  git -c advice.detachedHead=false clone -q --depth 1 -b v6.2.0 --recurse-submodules --shallow-submodules https://github.com/moonlight-stream/moonlight-qt "$S"
+  [ "$(git -C "$S" rev-parse HEAD)" = $C ] || { echo "STOP: unexpected source version"; exit 1; }
+fi
+mkdir -p "$B"; cd "$B"; s=$SECONDS; echo "building, a few minutes"
+{ qmake6 "$S/moonlight-qt.pro" CONFIG+=release CONFIG+=disable-libplacebo CONFIG+=disable-libvdpau && nice make -j"$(( ($(nproc) + 1) / 2 ))"; } > "$L" 2>&1 || { grep -E "error|Error" "$L" | head -8; tail -3 "$L"; echo "STOP: build failed, log $L"; exit 1; }
+M=$B/app/moonlight; grep -q "Using VAAPI accelerated renderer" "$M" || { echo "STOP: built without VA-API"; exit 1; }
+ldd "$M" | grep "not found" && exit 1
+echo "built in $((SECONDS - s)) s, VA-API included: $M"

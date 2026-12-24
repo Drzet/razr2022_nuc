@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the oneli native RAM shell boot image on Lynx (WSL Ubuntu).
+# Build the oneli native RAM shell boot image on Lynx (amd64) or cat5 (arm64).
 # Inputs: the TLMM producer artifact (exact kernel + modules that blinked),
 # pinned BusyBox source.
 # The kernel is rebuilt from Drzet/linux@c16cf8c8 with the producer's exact
@@ -24,9 +24,9 @@ BB=busybox-1.36.1
 BB_SHA=b8cc24c9574d809e7279c3be349795c5d5ceb6fdf19ca709f80cde50e47de314
 HERE=$(cd "$(dirname "$0")" && pwd)
 W=~/oneli/shell; mkdir -p "$W"; cd "$W"
-export ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-
-sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross make gcc lz4 bzip2 zstd kmod python3 curl git \
-  bc bison flex libssl-dev libelf-dev cpio >/dev/null
+source "$HERE/build-host.sh"
+install_build_tools
+check_build_tools
 
 echo "== kernel artifact (only kernel.config is used)"
 CFG=$(find "$ART" -name kernel.config | head -1)
@@ -67,7 +67,10 @@ printf 'CONFIG_USB_CONFIGFS_NCM=y\nCONFIG_USB_U_ETHER=m\nCONFIG_USB_F_NCM=m\nCON
 for x in $EXTRA_CONFIG; do echo "$x" >> $K/out/.config; done
 make -s -C $K O=out olddefconfig
 for x in CONFIG_USB_CONFIGFS_NCM=y CONFIG_USB_U_ETHER=m CONFIG_USB_F_NCM=m CONFIG_ARM64_ONELI_FDT_TEST=y CONFIG_USB_F_ACM=m $EXTRA_CONFIG; do
-  grep -qx "$x" $K/out/.config || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
+  case "$x" in
+    *=n) ! grep -q "^${x%=n}=" $K/out/.config ;;   # kconfig writes "is not set", never =n
+    *) grep -qx "$x" $K/out/.config ;;
+  esac || { echo "CONFIG CHECK FAILED: $x"; exit 1; }; done
 grep -q '^CONFIG_BOOT_CONFIG=y' $K/out/.config && { echo "CONFIG CHECK FAILED: BOOT_CONFIG must stay off (FDT adapter)"; exit 1; }
 diff <(grep '^CONFIG' "$CFG" | sort) <(grep '^CONFIG' $K/out/.config | sort) > $W/config-delta.txt || true
 echo "config ($BASE): $(grep -c '^CONFIG_.*=[ym]$' $K/out/.config) enabled options, $(grep -c '^>' $W/config-delta.txt) lines added / $(grep -c '^<' $W/config-delta.txt) removed vs producer (full diff: $W/config-delta.txt)"
@@ -75,7 +78,7 @@ if [ "$BASE" = union ]; then
   grep -E '^CONFIG_' "$HERE/configs/oneli-desktop.config" | while read l; do
     grep -qx "$l" $K/out/.config || echo "  desktop option not applied: $l -> $(grep -E "^${l%%=*}=" $K/out/.config || echo 'not set')"; done
 fi
-make -s -C $K O=out -j$(nproc) Image modules
+make -s -C $K O=out -j"$JOBS" Image modules
 cp $K/out/arch/arm64/boot/Image Image
 REL=$(make -s -C $K O=out kernelrelease); echo "kernel release $REL"
 
@@ -84,14 +87,14 @@ rm -rf modroot; make -s -C $K O=out INSTALL_MOD_PATH=$W/modroot INSTALL_MOD_STRI
 tar -C modroot -cf modules-$REL.tar lib; ls -l modules-$REL.tar
 # Build id: over every module file, so a rebuilt module changes it even when
 # the module list (modules.dep) stays the same. push-modules writes this value.
-(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
+(cd modroot/lib/modules/$REL && find . -type f -name '*.ko*' | LC_ALL=C sort | xargs md5sum) | md5sum | cut -d" " -f1 > oneli-modules.md5
 cp oneli-modules.md5 modules-$REL.id; echo "modules build id $(cat oneli-modules.md5)"
 
 echo "== boot module set (UFS, DSPs, battery) with dependencies"
 MD=modroot/lib/modules/$REL
 WANT="phy-qcom-qmp-ufs ufs_qcom qrtr qrtr-smd qcom_pd_mapper qcom_q6v5_pas pmic_glink qcom_battmgr"
 # Optional (not auto-loaded): USB-C role + common USB Ethernet dongle drivers.
-OPT="gpucc-sm8450 pm8941-pwrkey qcom-pon phy-qcom-qmp-pcie qrtr-mhi uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config msm hci_uart btqca"
+OPT="gpucc-sm8450 pm8941-pwrkey qcom-pon phy-qcom-qmp-pcie qrtr-mhi uhid hidp pci-pwrctrl-pwrseq ath11k_pci ucsi_glink pmic_glink_altmode r8152 ax88179_178a cdc_ether cdc_ncm asix phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 dispcc-sm8450 ubwc_config panel-oneli-cover msm hci_uart btqca"
 : > bootmods
 for m in $WANT $OPT; do
   re=$(echo "$m" | sed 's/[-_]/[-_]/g')
@@ -120,7 +123,7 @@ cp $HERE/onelifb/onelifb.ko onelifb.ko
 echo "== gadget modules"
 for m in libcomposite u_serial usb_f_acm u_ether usb_f_ncm; do
   f=$(find $K/out/drivers/usb/gadget -name "$m.ko" | head -1); [ -n "$f" ] || { echo "missing $m"; exit 1; }
-  aarch64-linux-gnu-strip --strip-debug -o "$m.ko" "$f"
+  "${CROSS_COMPILE}strip" --strip-debug -o "$m.ko" "$f"
   v=$(modinfo -F vermagic "./$m.ko" | cut -d' ' -f1); echo "$m vermagic $v"
   [ "$v" = "$REL" ] || { echo "RELEASE MISMATCH $v != $REL"; exit 1; }
 done
@@ -128,7 +131,7 @@ done
 echo "== dropbear $DB_TAG"
 if [ ! -d dropbear ]; then git -c advice.detachedHead=false clone -q --depth 1 --branch $DB_TAG https://github.com/mkj/dropbear; fi
 [ "$(git -C dropbear rev-parse HEAD)" = $DB_COMMIT ] || { echo "dropbear commit mismatch"; exit 1; }
-aarch64-linux-gnu-gcc -O2 -c "$HERE/nocrypt.c" -o nocrypt.o
+"${CROSS_COMPILE}gcc" -O2 -c "$HERE/nocrypt.c" -o nocrypt.o
 cat > dropbear/localoptions.h <<'O'
 #define DSS_PRIV_FILENAME "/etc/dropbear/dropbear_dss_host_key"
 #define RSA_PRIV_FILENAME "/etc/dropbear/dropbear_rsa_host_key"
@@ -136,12 +139,12 @@ cat > dropbear/localoptions.h <<'O'
 #define ED25519_PRIV_FILENAME "/etc/dropbear/dropbear_ed25519_host_key"
 #define DROPBEAR_SFTPSERVER 0
 O
-( cd dropbear && [ -f Makefile ] || LIBS=$W/nocrypt.o ./configure -q --host=aarch64-linux-gnu --disable-zlib \
+( cd dropbear && [ -f Makefile ] || CC="${CROSS_COMPILE}gcc" LIBS=$W/nocrypt.o ./configure -q "${DB_HOST[@]}" --disable-zlib \
     --disable-lastlog --disable-utmp --disable-utmpx --disable-wtmp --disable-wtmpx \
     --disable-pututline --disable-pututxline --disable-syslog )
-make -s -C dropbear -j$(nproc) PROGRAMS="dropbear dropbearkey scp" MULTI=1
-aarch64-linux-gnu-strip -o dropbearmulti dropbear/dropbearmulti
-SYS=/usr/aarch64-linux-gnu/lib
+make -s -C dropbear -j"$JOBS" PROGRAMS="dropbear dropbearkey scp" MULTI=1
+"${CROSS_COMPILE}strip" -o dropbearmulti dropbear/dropbearmulti
+
 
 echo "== busybox"
 [ -f $BB.tar.bz2 ] || curl -fsSLO https://busybox.net/downloads/$BB.tar.bz2
@@ -149,15 +152,17 @@ echo "$BB_SHA  $BB.tar.bz2" | sha256sum -c -
 [ -d $BB ] || tar xjf $BB.tar.bz2
 make -s -C $BB defconfig
 sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' $BB/.config
-make -s -C $BB -j$(nproc) busybox CROSS_COMPILE=aarch64-linux-gnu-
+make -s -C $BB -j"$JOBS" busybox CROSS_COMPILE="$CROSS_COMPILE"
 
 echo "== init"
 # RELEASE=1: no root shell on the USB serial gadget, no ramdisk SSH, root locked
 # (the lab build has both, without a password, for bring-up and recovery).
 RELEASE=${RELEASE:-0}
-aarch64-linux-gnu-gcc -static -O2 -Wall -Wno-format-truncation $([ "$RELEASE" = 1 ] && echo -DONELI_RELEASE) -o init "$HERE/init.c"
+"${CROSS_COMPILE}gcc" -static -O2 -Wall -Wno-format-truncation $([ "$RELEASE" = 1 ] && echo -DONELI_RELEASE) -o init "$HERE/init.c"
 echo "init: $([ "$RELEASE" = 1 ] && echo RELEASE build, no ramdisk shell/ssh || echo LAB build, root shell on USB serial + ssh without password)"
 : > oneli-release
+
+check_ram_tools
 
 echo "== ramdisk"
 cat > list <<L
@@ -200,6 +205,10 @@ file /bin/sway-up $HERE/sway-up 0755 0 0
 file /bin/wifi-up $HERE/wifi-up 0755 0 0
 file /lib/modules/onelifb.ko $W/onelifb.ko 0644 0 0
 L
+if grep -q '/panel-oneli-cover\.ko$' bootmods; then
+  "${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -o cover-wake "$HERE/optional/cover-display/cover-wake.c"
+  echo "file /bin/cover-wake $W/cover-wake 0755 0 0" >> list
+fi
 cat bootmods.list >> list
 # Redistributable linux-firmware blobs staged on the build host (optional):
 #   ~/oneli/gpufw/gmu_gen70000.bin   -> /lib/firmware/qcom/   (A730 GMU)
