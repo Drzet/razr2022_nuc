@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Main battery current during the builds of 23 December. Reads the records and logs only.
+
+  power-from-records /var/lib/oneli-build/records /var/log/oneli-heat
+
+It is the whole power of the phone only while no cable supplies it."""
+import csv,glob,sys
+R,H=sys.argv[1:3]
+def show(n,v):
+    if v: print("%-34s %4d values  average %6d mA  range %d to %d"%(n,len(v),sum(v)/len(v),min(v),max(v)))
+def rows(p): return [r for r in csv.DictReader(open(p)) if r.get("main_ma")]
+for p in sorted(glob.glob(R+"/run-*.csv")):
+    a=rows(p); print(p[-19:-4],"jobs",a[0]["jobs"] if a else "?")
+    for s in sorted({r["state"] for r in a}): show("  "+s,[float(r["main_ma"]) for r in a if r["state"]==s])
+b=[r for p in sorted(glob.glob(H+"/*.csv")) for r in rows(p) if "2026-12-23T22:00"<=r["time"]<"2026-12-24T01:00"]
+print("every 10 minutes")
+for t in sorted({r["time"][:15] for r in b}): show("  "+t[11:]+"0",[float(r["main_ma"]) for r in b if r["time"][:15]==t])
+for f in sorted(glob.glob("/sys/class/power_supply/qcom-battmgr-*/*")):
+    if f.rsplit("/",1)[1] in ("online","status","capacity","voltage_now","current_now","charge_full"):
+        try: print(f[24:],open(f).read().strip())
+        except OSError: pass
