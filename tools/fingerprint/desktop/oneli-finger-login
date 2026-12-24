@@ -1,9 +1,10 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# Finger for unlocking the screen and for sudo. The password always works as well.
+# Finger for unlocking the screen, for sudo and for the windows that ask for the admin
+# password (also KeePassXC's quick unlock from 2.8 on). The password always works as well.
 #   oneli-finger-login            show what is on
-#   oneli-finger-login on [screen|sudo]    both, or only one
-#   oneli-finger-login off [screen|sudo]
+#   oneli-finger-login on [screen|sudo|admin]    all, or only one
+#   oneli-finger-login off [screen|sudo|admin]
 # The login after a start is never changed, it keeps asking for the password. Over SSH the
 # login module does not ask for a finger. Fingers are saved and deleted in KDE.
 set -euo pipefail
@@ -35,22 +36,38 @@ sudo_on() {
   done
 }
 sudo_off() { local f; for f in $(sudo_files); do ! grep -q "$M" "$f" || grep -v "$M" "$f" | put "$f"; done; }
+# Debian ships this service in /usr/lib. A copy in /etc with our line takes its place.
+AE=$S/etc/pam.d/polkit-1; AV=$S/usr/lib/pam.d/polkit-1
+admin_on() {
+  ! grep -qs "$M" "$AE" || return 0
+  if [ -e "$AE" ]; then
+    ! grep -q '^[^#]*pam_fprintd' "$AE" || halt "$AE uses the finger already, not from us"
+    awk -v l="$LINE" '!d && /^[[:space:]]*[^#[:space:]]/ { print l; d = 1 } { print }' "$AE" | put "$AE"
+  elif [ -s "$AV" ]; then
+    awk -v l="$LINE" -v h="# $M: copy of $AV" 'BEGIN { print h } !d && /^[[:space:]]*[^#[:space:]]/ { print l; d = 1 } { print }' "$AV" | put "$AE"
+  else halt "polkit has no settings file here"; fi
+}
+admin_off() {
+  if grep -qs "^# $M: copy of" "$AE"; then rm -f "$AE"
+  elif grep -qs "$M" "$AE"; then grep -v "$M" "$AE" | put "$AE"; fi
+}
 state() {
-  local s=off u=off f
+  local s=off u=off a=off f
   if [ -e "$K" ]; then ! grep -q '^[^#]*pam_fprintd' "$K" || s=on; elif [ -s "$V" ]; then s=on; fi
   for f in $(sudo_files); do ! grep -q '^[^#]*pam_fprintd' "$f" || u=on; done
-  echo "unlock the screen by finger: $s"; echo "sudo by finger: $u"; echo "The password always works."
+  echo "unlock the screen by finger: $s"; ! grep -qs '^[^#]*pam_fprintd' "$AE" || a=on
+  echo "sudo by finger: $u"; echo "admin windows by finger: $a"; echo "The password always works."
 }
 case "${1:-}" in
 ""|status) state; exit ;;
 on|off) ;;
-*) sed -n '3,9p' "$0"; exit 2 ;;
+*) sed -n '3,10p' "$0"; exit 2 ;;
 esac
 [ -n "$S" ] || [ "$(id -u)" = 0 ] || halt "run it with sudo"
 [ "$1" = off ] || [ -n "$(find "$S/usr/lib" -name pam_fprintd.so 2>/dev/null)" ] || halt "the package libpam-fprintd is missing"
-case "${2:-both}" in
-both) "screen_$1"; "sudo_$1" ;;
-screen|sudo) "$2_$1" ;;
-*) halt "only screen or sudo" ;;
+case "${2:-all}" in
+all) "screen_$1"; "sudo_$1"; "admin_$1" ;;
+screen|sudo|admin) "$2_$1" ;;
+*) halt "only screen, sudo or admin" ;;
 esac
 state

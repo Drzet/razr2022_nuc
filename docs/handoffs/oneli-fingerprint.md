@@ -61,7 +61,7 @@ Everything is in `tools/fingerprint/desktop`. One owner session, one start from 
 | Engine, second image: only after "no match", never a third, not after a lifted finger or a TA error | 113 checks pass |
 | Driver in libfprint 1.94.9, both routes | 30 checks pass |
 | **Real fprintd 1.94.3 with a simulated sensor** | save, list, match, wrong finger refused three times, duplicate noticed, delete. Without the identity: refused, none made |
-| `fp-desktop` and installer against a simulated phone | 75 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
+| `fp-desktop` and installer against a simulated phone | 77 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
 | Service files | accepted by systemd |
 | **Not checked** | Debian's own libfprint source (Ubuntu's variant was used, Debian's server is not reachable here), the build on cat5, fprintd's sandbox with the real devices, KDE itself, everything on the phone |
 
@@ -273,7 +273,7 @@ Prior art: [liuqin](https://github.com/yzddmr6/linux-sm8450-liuqin/pull/8) (same
 
 **Owner's decision, 24 December 22:18: the long rejection test below is no longer a condition for unlocking the screen by finger.** Basis: 15 touches with fingers that were not saved, none accepted, the last five on two pictures each. That does not measure how rare a wrong acceptance is, and the owner was told so. The password always stays available. Screen unlock is prepared for the final kernel, it is not switched on yet. If a finger that is not saved ever unlocks the screen, switch it off.
 
-**Owner's decision, 24 December 22:21: `sudo` by finger as well.** Both are switched by `sudo oneli-finger-login on|off [screen|sudo]`, which the installer puts on the phone. It is off until the owner switches it on, and a repeated installation keeps his choice. KDE has no setting for this, it only saves and deletes fingers. The login after a start is not changed and asks for the password.
+**Owner's decision, 24 December 22:21: `sudo` by finger as well.** **Admin password windows (polkit) are included since 22:58**, so one command switches everything. KeePassXC 2.8 uses the same service for its quick unlock [not tested]. Switched by `sudo oneli-finger-login on|off [screen|sudo|admin]`, which the installer puts on the phone. It is off until the owner switches it on, and a repeated installation keeps his choice. KDE has no setting for this, it only saves and deletes fingers. The login after a start is not changed and asks for the password.
 
 | Tested with the real `sudo`, `pam_fprintd` and fprintd, sensor simulated | Result |
 |---|---|
@@ -281,7 +281,8 @@ Prior art: [liuqin](https://github.com/yzddmr6/linux-sm8450-liuqin/pull/8) (same
 | Wrong finger, twice | goes on to the password. The right one works, none is refused |
 | No sensor, or login module missing | password as always, no delay |
 | Lock screen service, ours and KDE's own | right finger accepted, wrong refused, off means "no reader" |
-| Switched off | `sudo` file identical to before |
+| Admin window service `polkit-1` | right finger accepted, wrong one goes on to the password |
+| Switched off | `sudo` file identical to before, our copy of `polkit-1` removed |
 
 Not tested: on the phone, KDE's real lock screen, SSH (the module's source skips remote sessions).
 
