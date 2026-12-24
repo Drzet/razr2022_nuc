@@ -1,12 +1,14 @@
 # Oneli cameras · 23 December 2026 · consolidated handoff
 
-**All three cameras are integrated into the installed Iris3-cover2 desktop. Build-ready and offline checked. The kernel has not been compiled in full, nothing has run on the phone, and no image has been captured yet.**
+**24 December: the kernel with all three cameras has been compiled in full on the phone. Its final check is to be repeated with a corrected rule, see [second look](oneli-camera-native-build.md#24-december-finished-build-second-look-without-compiling). It has not been started yet, and no image has been captured.**
 
 | Pinned | |
 |---|---|
-| Camera commit | `78f16fee78e22a82f9c0144489db627c664db2af` (later commits on the branch change documents only) |
+| Camera commit, built | `78f16fee78e22a82f9c0144489db627c664db2af` |
+| Tools for check and session | `393999491183f5adf433727da1352803fd8581f2` (later commits change documents only) |
 | Base | main `74a0e8e8f0848851303a187f4bee09b98ed826fa` |
-| Installed desktop, recovery | Iris3-cover2 `oneli-shell-c67bb9ad.img`, release `7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty` |
+| Installed desktop, recovery | Iris3-cover3 since 24 December, 00:29 |
+| Desktop this kernel was made from | Iris3-cover2 `oneli-shell-c67bb9ad.img`, release `7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty` |
 | New release | `7.3.0-rc6-dpdiag-iris3-cover2-camera3-…`, modules in a directory of its own |
 | Fallback | camera2 on `fc079727`, tools `e8ccefa4`, runbook at [cc7cc18](https://github.com/Drzet/razr2022_nuc/blob/cc7cc18/tools/oneli-camera/README.md) |
 

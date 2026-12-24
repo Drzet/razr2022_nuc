@@ -9,6 +9,24 @@
 | Kernel | Drzet/linux `6ae444199945`, 18 default + 27 optional patches |
 | Result | release `7.3.0-rc6-dpdiag-iris3-cover2-camera3-g6ae444199945-dirty` |
 
+## 24 December: finished build, second look without compiling
+
+T's [report](https://github.com/Drzet/razr2022_nuc/blob/0cea1c28/docs/handoffs/oneli-native-build.md): the build at `78f16fee` compiled completely (image `eded5664`, 408 modules). `compare-desktop` stopped at `CONFIG_PAHOLE_HAS_LANG_EXCLUDE`.
+
+| Point | |
+|---|---|
+| Rule | `CONFIG_PAHOLE_*` may differ **only while BTF and Rust are off in both images**. It records the version of a tool that is then not used. Every other setting stays exact |
+| New | `native-build recheck WORK`, from tools `393999491183f5adf433727da1352803fd8581f2`. It runs all checks on the finished files, compiles nothing, and refuses if patches, options or `make-image` differ from those of the build. After a pass `export` works and adds `checked.txt` |
+| Also new | One run names **all** differences instead of only the first |
+
+On the phone, as the desktop user:
+
+```bash
+C=~/camera-clone; git -C $C fetch -q https://github.com/Drzet/razr2022_nuc claude/oneli-camera && git -C $C -c advice.detachedHead=false checkout -q 393999491183f5adf433727da1352803fd8581f2 && $C/tools/oneli-camera/native-build recheck ~/camera-build
+```
+
+**This set is for the camera session only, without monitor.** Since 24 December, 00:29, Iris3-cover3 is installed. Its [fix](oneli-cover-display.md) for two black screens is not in this kernel. The fault needs cover and monitor together, and the session runs on the cat5 cable. **The next camera build must start from cover3.** I have not moved the recipe yet, because then this finished set could no longer be rechecked. `recovery check` compares with cover2 and will report a change since the owner's installation. That is expected.
+
 ## Change of 23 December, 23:00: init and C library
 
 Answer to section 5 of [T's report](https://github.com/Drzet/razr2022_nuc/blob/0fd3f7e7/docs/handoffs/oneli-native-build.md). T's cause is right. **The phone now compiles only the kernel and its modules. Every other file of the ramdisk, init included, is copied from the installed image `c67bb9ad`, whose SHA-256 is checked first.**
