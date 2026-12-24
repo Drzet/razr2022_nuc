@@ -16,7 +16,9 @@
 | Screens dark after `login-screen` | **the script's mistake, not the panel or touch.** It restarted SDDM after 2 s, the new KWin got "Failed to open /dev/dri/card0 (Device or resource busy)", and SDDM did not try again. Another restart brought both screens back. The script now waits and checks. The layout itself, inner alone, is still untested |
 | Desktop | logged in, picture on both screens |
 | Plasma | `plasmashell` crashed once after the login and came back. Cause open, log is saved by `taps` |
-| Direction of the picture | **upside down against the phone**: KDE's taskbar is at the end with the front camera hole (owner's photo). A setting in KDE or a `rotation` line in the device tree, KWin turns touch with it [INFERRED] |
+| Direction of the picture | upside down against the phone: KDE's taskbar is at the end with the front camera hole (owner's photo) |
+| **Touch in KDE, both screens** | **PASS**, circle under the finger, again after both screens went dark. KDE has the right sizes, 69 x 154 and 57 x 41 mm. Two fingers and release right, no bus fault |
+| Raw numbers of the inner touch | turned by 180 degrees against the picture. **No touch inversion needed**, since KDE's circles are right. Likely reason: KDE knows a screen without its own identity only by its connector name, so the inner screen (now DSI-1) took over the cover's settings, scale 1.65 for certain, perhaps a rotation too [INFERRED]. `back` records it |
 
 Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
 

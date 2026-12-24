@@ -51,7 +51,12 @@ dark)
   ready; P 'bash -s' < "$D/login-back" 2>&1 | tee "$OUT/dark-$(date +%H%M%S).txt" ;;
 back)
   S true || halt "phone not reachable on cat5 USB"
-  if [ "$(S uname -r)" = "$R4" ]; then ready; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"; fi
+  if [ "$(S uname -r)" = "$R4" ]; then ready; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"
+    S 'cat /home/*/.config/kwinoutputconfig.json' > "$OUT/kde-layout.json" || true
+    python3 -c 'import json,sys
+for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="outputs"): print("KDE", o.get("connectorName"), "rotation", o.get("transform"), "scale", o.get("scale"))' "$OUT/kde-layout.json" 2>/dev/null | tee "$OUT/kde-rotation.txt" || echo "KDE's rotation was not readable, the file is saved"
+    echo "Plasma's crash:"; grep -aE 'Signal:|^ *#[0-9]+ ' "$OUT/login.txt" 2>/dev/null | cut -c1-150 | head -n 16 || echo "  no report"
+  fi
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
 *) sed -n '6,9p' "$0"; exit 2 ;;

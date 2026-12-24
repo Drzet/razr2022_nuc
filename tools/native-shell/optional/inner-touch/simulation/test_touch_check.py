@@ -36,7 +36,7 @@ def run(turn, stuck=False, two=True, seconds="2"):
 for name, want, got in [
         ("right way", (0, "PASS"), run(lambda x, y: (x, y))),
         ("turned by 180", (1, "touchscreen-inverted-x, touchscreen-inverted-y"), run(lambda x, y: (1 - x, 1 - y))),
-        ("mirrored", (1, "needs: touchscreen-inverted-x"), run(lambda x, y: (1 - x, y))),
+        ("mirrored", (1, "wrong: touchscreen-inverted-x"), run(lambda x, y: (1 - x, y))),
         ("axes swapped", (1, "touchscreen-swapped-x-y"), run(lambda x, y: (y, x))),
         ("always the middle", (1, "do not fit"), run(lambda x, y: (.5, .5))),
         ("one finger only", (1, "two fingers not seen"), run(lambda x, y: (x, y), two=False)),

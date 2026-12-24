@@ -154,7 +154,7 @@ def taps(left, path=None):
     if t is None:
         sys.exit("RESULT: the taps do not fit together, please repeat")
     if t:
-        sys.exit("RESULT: works, but the direction is wrong. The device tree needs: " + ", ".join("touchscreen-" + a for a in t))
+        sys.exit("RESULT: works. The raw numbers are turned against the picture. Right if KDE rotates this screen, the circles decide. If they are wrong: " + ", ".join("touchscreen-" + a for a in t))
     print("RESULT: PASS, direction, range, two fingers and release")
 
 
