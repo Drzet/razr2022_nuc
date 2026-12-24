@@ -116,13 +116,13 @@ class Ramdisk(unittest.TestCase):
         import importlib.machinery, importlib.util
         l = importlib.machinery.SourceFileLoader("cr", str(R / "check-ramdisk")); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("cr", l)); l.exec_module(m)
         K, f = "kernel/drivers/", lambda d=b"": (1, 0, 0, d)
-        mods = [K + "tee/qcomtee/qcomtee.ko", K + "tee/qseecom/qseecomtee.ko", K + "misc/fpc1264_tee.ko"]; boot = [K + "power/qcom_battmgr.ko", K + "ufs/ufs_qcom.ko"]
+        mods = [K + "tee/qcomtee/qcomtee.ko", K + "tee/qseecom/qseecomtee.ko", K + "misc/fpc1264_tee.ko"]; boot = [K + "power/qcom_battmgr.ko", K + "ufs/host/ufs-qcom.ko"]
         root = "lib/modules/r/"; dirs = lambda ms: {x.rsplit("/", i)[0]: f() for x in (root + k for k in ms) for i in range(1, x.count("/") - 2)}
         a = {"init": f(b"i"), "etc/rc.local": f(b"rc")} | {root + b: f() for b in boot} | dirs(boot)
         b = a | {"etc/rc.local": f(b"fp"), "etc/rc.local.base": f(b"rc"), "bin/fp-run": f(), "bin/fp-report": f(), "bin/oneli-fp-probe": f(), "etc/fpctzapp64.sha256": f()} | {root + x: f() for x in mods} | dirs(mods)
         dep = {x: "" for x in mods + boot}
         m.check(a, b, mods, "r", dep)
-        for n, x, d in (("firmware", b | {"lib/firmware/x": f()}, dep), ("init", b | {"init": f(b"z")}, dep), ("dependency", b, dep | {mods[0]: " kernel/lib/x.ko"})):
+        for n, x, d in (("firmware", b | {"lib/firmware/x": f()}, dep), ("init", b | {"init": f(b"z")}, dep), ("dependency", b, dep | {mods[0]: " kernel/lib/x.ko"}), ("no UFS", b, {k: v for k, v in dep.items() if "ufs" not in k})):
             with self.subTest(n), self.assertRaises(SystemExit): m.check(a, x, mods, "r", d)
 
 

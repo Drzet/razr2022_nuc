@@ -35,17 +35,33 @@ if [ $# = 2 ] && [ ! -e "$K" ]; then
   ! busy || halt "a build started in $seed during the copy. The unfinished copy is $part"
   mv "$part" "$K"
 fi
-# Files that earlier patches added are not removed by a git reset. Only in our copy.
-[ ! -d "$K/.git" ] || git -C "$K" clean -qfd -e /out
 [ -d "$top/quic-teec/.git" ] || git clone -q https://github.com/quic/quic-teec "$top/quic-teec"
 git -C "$top/quic-teec" checkout -q -f $TEEC; git -C "$top/quic-teec" clean -qfd
 git -C "$top/quic-teec" apply "$here/$P/ta/libqcomtee-minimal-cbor.patch"; Q=$top/quic-teec/libqcomtee
-echo "source $own"; echo "log $dir/build.log"; s=$SECONDS
+# A finished kernel of an earlier commit is used again only if everything that goes into
+# it is the same: this folder, all shared build files, our patches and options.
+reuse() {
+  local log was; log=$(ls -t "$top"/*/build.log 2>/dev/null | head -1); [ -n "$log" ] || return 1
+  was=$(git -C "$here" rev-parse -q --verify "$(basename "$(dirname "$log")")^{commit}") || return 1
+  tail -n 1 "$log" | grep -q "^DONE: $W/oneli-shell-" || return 1
+  git -C "$here" diff --quiet "$was" HEAD -- tools ":!$P" && git -C "$here" diff --quiet "$was" HEAD -- "$P/patches" "$P/options.sh" || return 1
+  grep -qF "file /bin/oneli-up $here/tools/native-shell/oneli-up " "$W/list" || return 1
+  # An earlier run may have added our files to the list. Its untouched copy goes back.
+  if [ "$W/base.list" -nt "$log" ] && [ "$W/base.cpio" -nt "$log" ]; then cp "$W/base.list" "$W/list"; cp "$W/base.cpio" "$W/ramdisk.cpio"; fi
+  ! grep -q oneli-fp-probe "$W/list" || return 1
+  [ "$log" -ef "$dir/build.log" ] || cp -p "$log" "$dir/build.log"; built=$was
+}
+echo "source $own"; echo "log $dir/build.log"; s=$SECONDS; built=$own
+if reuse; then echo "kernel from ${built:0:8} used again, same patches, options and build files"
+else
+# Files that earlier patches added are not removed by a git reset. Only in our copy.
+[ ! -d "$K/.git" ] || git -C "$K" clean -qfd -e /out
 ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
   export HOME="$home" ART="$art" JOBS="${JOBS:-$(nproc)}"
   source "$here/$P/options.sh"
   bash "$here/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; halt "build failed"; }
 echo "kernel built in $(( (SECONDS - s) / 60 )) min"
+fi
 n=$(. "$here/$P/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$dir/build.log" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w); [ "$n" = 16 ] || halt "patch list"
 S=$here/$P/ramboot; N=$here/tools/native-shell; cd "$W"
 rel=$(cat "$K/out/include/config/kernel.release"); MD=modroot/lib/modules/$rel
@@ -78,7 +94,7 @@ h=$(sha256sum fp.img | cut -c1-64); out=$dir/oneli-fptest-${h:0:8}.img; cp "$D" 
 python3 - "$dir/fp-set.json" <<PY
 import hashlib, json, sys
 s = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
-json.dump({"image": "$(basename "$out")", "sha256": "$h", "source": "$own", "main": "$MAIN", "release": "$rel", "teec": "$TEEC",
+json.dump({"image": "$(basename "$out")", "sha256": "$h", "source": "$own", "kernel_built_from": "$built", "main": "$MAIN", "release": "$rel", "teec": "$TEEC",
   "init_source_blob": "$INIT", "init_sha256": s("init.packed"), "kernel_sha256": s("Image"), "probe_sha256": s("oneli-fp-probe"),
   "dtb_sha256": s("$D"), "cmdline": "oneli.manual", "use": "fastboot boot only, never flash"}, open(sys.argv[1], "w"), indent=1)
 PY

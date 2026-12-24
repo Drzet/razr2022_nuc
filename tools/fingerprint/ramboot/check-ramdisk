@@ -30,7 +30,8 @@ def check(a, b, mods, rel, dep):
     if a["etc/rc.local"][3] != b["etc/rc.local.base"][3]:
         sys.exit("STOP: the normal start script was not kept")
     for n in ("qcomtee", "qseecomtee", "fpc1264_tee", "qcom_battmgr", "ufs_qcom"):
-        m = [x for x in dep if x.endswith("/" + n + ".ko")]
+        # The file may be called ufs-qcom.ko, the loaded module is always ufs_qcom.
+        m = [x for x in dep if os.path.basename(x).replace("-", "_") == n + ".ko"]
         if len(m) != 1 or [x for x in m + dep[m[0]].split() if root + x not in b]:
             sys.exit("STOP: %s or a driver it needs is missing" % n)
     bad = [k for k in b if k.startswith("lib/firmware/") or k.endswith(".mdt") or "/fpctzapp64.b" in k]
