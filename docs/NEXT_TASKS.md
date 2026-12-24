@@ -1,3 +1,16 @@
+# Oneli · 24 December 2026
+
+Installed desktop per [cover handoff](handoffs/oneli-cover-display.md) is iris3-cover3, built from da2db12. Preserve its modules and the Iris2 recovery set. No dedicated cold starts.
+
+1. [Camera](handoffs/oneli-camera-native-build.md) — preserve the original cover2 image eded5664 and 408 modules. Thermal recorded a successful offline recheck at 00:41. No rebuild of that set. The new cover3-camera3 recipe uses a separate directory.
+2. [Touch](handoffs/oneli-cover-touch.md) — touch1 passed a cover2 RAM trial. Touch2 uses cover3. No touch2 installation or hardware trial released.
+3. [Native build](handoffs/oneli-native-build.md) — keep sustained builds on hold. The 18% observation was 43 minutes after completion. Confirm the updated capacity records, recovery and telemetry before a new release. The prior owner release applied to the historical workload only. No active charging changes.
+
+Owner controls relay, merges and hardware. Other camera and fingerprint work retains its existing pins.
+
+<details>
+<summary>23 December queue and older history</summary>
+
 # Oneli · 23 December 2026
 
 **Owner priority: working flip battery monitoring before any further sustained load.** Last installed desktop reported: Iris2 2ccb7fe8. Preserve its modules. PID 1 guard merged in #27. No dedicated cold starts.
@@ -34,5 +47,7 @@ Use the full [package requirements](ASSIGNMENTS.md) at the owner-relayed SHA. Ea
 - [Iris](handoffs/oneli-iris.md) H.264 and HEVC 8-bit decode are accepted on the handset. Next owner session: the prepared 1080p60 streaming run with Lynx, `tools/oneli-video/qualify-stream`. Three short optional checks are in the [follow-up note](notes/iris-followups-2026-12-22.md). No combined camera, fingerprint or audio build. No sustained playback before T. No trial is authorized by this queue alone.
 - D and A remain available for later relay. S stays deferred. Preserve the [previous queue](https://github.com/Drzet/razr2022_nuc/blob/b4e0fc0531fbc3286e854f7bda5f637333eebe6d/docs/NEXT_TASKS.md).
 
+
+</details>
 
 </details>
