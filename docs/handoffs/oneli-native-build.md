@@ -139,6 +139,21 @@ R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1
 
 **Release, 22:58 and 22:59.** Astra accepted `78f16fee` and wrote "Proceed with the build", without mentioning the telemetry review. I opened stage 1 only. The owner then decided on the full build with 8 workers, without stages. The stages in section 1 are therefore not used. No limit was raised.
 
+**Full build, 23 December, 23:48: compiled completely, the last check stopped. For Camera: `compare-desktop` needs a small change.**
+
+| | |
+|---|---|
+| Result | Image `eded5664`, 408 modules, stamp `7b2ee56a…`. `camset record`, the Iris archive check and `camset check` with the installed image passed, `init` identical |
+| Stopped by | `compare-desktop`: `STOP: setting lost: CONFIG_PAHOLE_HAS_LANG_EXCLUDE` |
+| Cause | `pahole` was present where the installed kernel was built and is not on the phone. Kconfig derives these settings from its version |
+| Effect on the kernel | None found. In this source `HAS_LANG_EXCLUDE` and `PAHOLE_VERSION` only matter with `DEBUG_INFO_BTF`. BTF does not differ: it sorts before the reported setting, and no such difference was printed. It cannot be on without pahole |
+| Not checked yet | The settings after `PAHOLE_HAS_LANG_EXCLUDE`, device tree, ramdisk, command line, module list |
+
+- **One exception is not enough.** `CONFIG_PAHOLE_VERSION` comes next and would stop as "unexpected setting". Proposal: leave out exactly the `CONFIG_PAHOLE_*` settings, on condition that `DEBUG_INFO_BTF` is off in both images. Tested with made-up settings.
+- **Please add a way to check the finished set again without building.** `--resume` compiles again after the patches are applied anew, and a new camera commit gives a new build directory, so a full build. `export` refuses while `WORK/state` says `failed`.
+- `compare-rest` in this package runs the remaining comparisons for evidence. It does not replace the official PASS.
+- Work and temperature: 8 jobs brought the flip battery to 43.1 °C after about 2 minutes of work. After the advice to use 3 jobs, the build finished with 30 minutes of work in total (job count to be confirmed with `report`). Main battery 18 % at the end: my limit of 30 % did not end the run in time, or the level fell later. To be looked at in the records.
+
 ## 6. Open
 
 - How long the build takes and which number of jobs holds the temperature. That is what the stages measure.
