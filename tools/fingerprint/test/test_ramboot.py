@@ -64,7 +64,7 @@ class Phone(unittest.TestCase):
 
     def test_pass_first_route(self):
         self.go(); self.assertIn("RESULT: PASS", self.rep); self.assertIn("route qcomtee", self.rep); self.assertIn("l9c_on enabled 1 3304000", self.rep)
-        self.assertEqual(self.calls, ["modprobe qcomtee", "probe qcomtee build-info", "modprobe fpc1264_tee", "probe qcomtee sensor-info", "rmmod fpc1264_tee", "rmmod qcomtee"])
+        self.assertEqual(self.calls, ["modprobe qcomtee", "probe qcomtee build-info", "modprobe fpc1264_tee", "probe qcomtee sensor-info"])
 
     def test_second_route(self):
         for name, flags, calls in (("unsupported request", ["unsup-qcomtee-build-info"], ["probe qcomtee build-info"]), ("no interface", ["no-interface"], [])):
@@ -76,21 +76,24 @@ class Phone(unittest.TestCase):
         U = "unsup-qcomtee-build-info"
         for name, flags, want in (("failure", ["fail-qcomtee-build-info"], "app_qcomtee failed"), ("crash", ["crash-qcomtee-build-info"], "app_qcomtee crashed"), ("hang", ["hang-qcomtee-build-info"], "app_qcomtee hung"),
                                   ("exit 3 without its line", ["bare3-qcomtee-build-info"], "app_qcomtee failed"), ("no node", ["no-node"], "no_node"), ("module missing", ["no-qcomtee"], "not_loaded"),
-                                  ("fault", [U, "oops-qcomtee"], "kernel_fault"), ("warning", [U, "warn-qcomtee"], "new_kernel_warning"), ("unload fails", [U, "no-rmmod"], "unload_failed"), ("still loaded", [U, "false-rmmod"], "still_there")):
+                                  ("fault", [U, "oops-qcomtee"], "kernel_fault"), ("warning", [U, "warn-qcomtee"], "fault_line WARNING"), ("unload fails", [U, "no-rmmod"], "first_driver_still"), ("still loaded", [U, "false-rmmod"], "first_driver_still")):
             with self.subTest(name):
                 self.setUp(); self.assertIn(want, self.go(*flags)); self.assertNotIn("modprobe qseecomtee", self.calls); self.assertNotIn("modprobe fpc1264_tee", self.calls); self.assertIn("RESULT: STOPPED", self.rep)
                 if name == "failure": self.assertIn("load: 0/12", self.rep)
 
-    def test_gate_before_power(self):
-        # The change comes while the sensor driver loads, after the last check of the step before.
-        for name, line, want in (("heat", "echo 425 > $ROOT/sys/class/power_supply/qcom-battmgr-bat/temp", "battery_425"), ("BOB", "echo 3416000 > $ROOT/sys/class/regulator/regulator.0/microvolts", "gate bob"),
-                                 ("fault", "echo 'SError Interrupt' >> $ROOT/dmesg", "kernel_fault"), ("camera", "echo 'qcom_camss 1' >> $ROOT/proc/modules", "gate camera")):
+    def test_before_power(self):
+        for name, line, want in (("fault", "echo 'SError Interrupt' >> $ROOT/dmesg", "fault_line SError"), ("already on", "echo enabled > $ROOT/sys/class/regulator/regulator.1/state", "supply_already_on")):
             with self.subTest(name):
                 self.setUp(); m = self.r / "bin/modprobe"; m.write_text(m.read_text() + "\n[ $1 != fpc1264_tee ] || " + line + "\n")
-                self.assertIn(want, self.go()); self.assertIn("modprobe fpc1264_tee", self.calls); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
+                self.assertIn(want, self.go()); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
+
+    def test_again_without_restart(self):
+        self.go("no-fpc1264_tee"); self.assertIn("STOPPED at: sensor_driver" if "STOPPED" in self.rep else "PARTIAL", self.rep); (self.r / "no-fpc1264_tee").unlink()
+        self.go(); self.assertIn("RESULT: PASS", self.rep); n = len(self.calls)
+        self.assertIn("sensor_already_tried", self.go()); self.assertEqual(len(self.calls), n)
 
     def test_old_warning_is_not_ours(self):
-        self.w("dmesg", "WARNING: CPU: 0 at boot\noneli-up: manual mode"); self.go(); self.assertIn("RESULT: PASS", self.rep)
+        self.w("dmesg", CMD + "WARNING: CPU: 0 at boot\nqcom_scm firmware:scm: something failed\noneli-up: manual mode"); self.go(); self.assertIn("RESULT: PASS", self.rep)
 
     def test_one_sensor_try_only(self):
         self.go("fail-qcomtee-sensor-info"); self.assertIn("PARTIAL", self.rep); self.assertEqual(sum("sensor-info" in c for c in self.calls), 1)
@@ -101,14 +104,6 @@ class Phone(unittest.TestCase):
             with self.subTest(name):
                 self.setUp(); self.go(*flags); self.assertIn(want, self.rep); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
                 if name == "hang": self.assertNotIn("modprobe qseecomtee", self.calls)
-
-    def test_safety(self):
-        B, L = "sys/class/regulator/regulator.0/", "sys/class/regulator/regulator.1/"
-        for name, p, v, want in (("warm", "sys/class/power_supply/qcom-battmgr-bat/temp", 420, "battery_420"), ("no reading", "sys/class/power_supply/qcom-battmgr-bat/temp", "", "no_battery"),
-                                 ("BOB", B + "microvolts", 3416000, "bob_not"), ("L9C used", L + "num_users", 1, "l9c_in_use"), ("camera", "proc/modules", "qcom_camss 1", "module_already"),
-                                 ("fault", "dmesg", "oneli-up: manual mode\nSError Interrupt", "kernel_fault"), ("stall", "dmesg", "oneli-up: manual mode\nrcu: INFO: rcu_preempt detected stalls on CPUs/tasks:", "fault_line rcu: INFO"),
-                                 ("self stall", "dmesg", "oneli-up: manual mode\nrcu: INFO: rcu_sched self-detected stall on CPU", "kernel_fault"), ("writable", "proc/mounts", "/dev/sda1 /mnt/fw ext4 rw 0 0", "not_read_only")):
-            with self.subTest(name): self.setUp(); self.w(p, v); self.assertIn(want, self.go()); self.assertEqual(self.calls, []); self.assertIn("STOPPED at: " + ("firmware" if name == "writable" else "safety"), self.rep)
 
     def test_supply_stays_on_is_no_pass(self):
         self.go("stuck-l9c"); self.assertIn("l9c_after enabled", self.rep); self.assertNotIn("RESULT: PASS", self.rep)

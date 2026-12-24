@@ -22,7 +22,6 @@ here=$(cd "$(dirname "$0")/../../.." && pwd); P=tools/fingerprint
 own=$(git -C "$here" rev-parse HEAD); top=$(realpath -m "$1"); dir=$top/${own:0:8}; home=$top/home; K=$home/oneli/linux-ncm; W=$home/oneli/shell
 case "$top/" in "$HOME/oneli/shell/"*|"$HOME/oneli/linux-ncm/"*|"$here/"*) halt "WORKDIR must be a folder of its own" ;; esac
 if ls "$dir"/*.img >/dev/null 2>&1; then echo "Already built: $(ls "$dir"/*.img)"; exit 0; fi
-! pgrep -x "make|cc1|ninja" > /dev/null || halt "another build is running on this machine"
 art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
 mkdir -p "$dir" "$home/oneli"
 [ "$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}')" -ge "${MIN_FREE_GB:-20}" ] || halt "less than ${MIN_FREE_GB:-20} GB free"
@@ -90,7 +89,7 @@ lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 > /dev/null
 # oneli.manual: the normal start script stops after UFS firmware, DSPs and battery.
 python3 "$N/pack-v4.py" Image ramdisk.lz4 fp.img oneli.manual
 [ "$(stat -c %s fp.img)" -le 100663296 ] || halt "image too large"
-h=$(sha256sum fp.img | cut -c1-64); out=$dir/oneli-fptest-${h:0:8}.img; cp "$D" "$dir/board.dtb"; cp "$K/out/.config" "$dir/kernel.config"; mv fp.img "$out"
+h=$(sha256sum fp.img | cut -c1-64); out=$dir/oneli-fptest-${h:0:8}.img; cp "$D" "$dir/board.dtb"; cp "$K/out/.config" "$dir/kernel.config"; cp oneli-fp-probe "$dir/"; mv fp.img "$out"
 python3 - "$dir/fp-set.json" <<PY
 import hashlib, json, sys
 s = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
@@ -98,4 +97,4 @@ json.dump({"image": "$(basename "$out")", "sha256": "$h", "source": "$own", "ker
   "init_source_blob": "$INIT", "init_sha256": s("init.packed"), "kernel_sha256": s("Image"), "probe_sha256": s("oneli-fp-probe"),
   "dtb_sha256": s("$D"), "cmdline": "oneli.manual", "use": "fastboot boot only, never flash"}, open(sys.argv[1], "w"), indent=1)
 PY
-cat "$dir/fp-set.json"; echo; echo "RESULT: PASS, built. Nothing on the phone has changed. Next: fp-session check"
+cat "$dir/fp-set.json"; echo; echo "RESULT: PASS, built. Nothing on the phone has changed. Next: fp-session"

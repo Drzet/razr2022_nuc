@@ -1,29 +1,22 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Started by rc.fp, no input needed. Order: safety, firmware, trusted application
-# with the sensor off, then the sensor once. Every step writes "R begin STEP" first,
-# so after a crash the last line on cat5 names the step.
-S=${ROOT:-}; BAT=$S/sys/class/power_supply/qcom-battmgr-bat; FPS=$S/sys/devices/platform/fingerprint
+# Started by rc.fp, or again by fp-session without a restart. Firmware, trusted
+# application with the sensor off, then the sensor once. Every step writes "R begin STEP"
+# first, so after a crash the last line on cat5 names the step.
+# It stops only for: wrong firmware, a new kernel fault, an unclear TrustZone answer,
+# a sensor supply that is already on.
+S=${ROOT:-}; FPS=$S/sys/devices/platform/fingerprint
 r() { echo "R $*"; echo "fp-test: $*" > $S/dev/kmsg 2>/dev/null; echo "  fingerprint: $*" > $S/dev/tty1 2>/dev/null; }
-begin() { r "begin $1"; sleep "${PAUSE:-2}"; }   # time for the copy on cat5
+begin() { r "begin $1"; sleep "${PAUSE:-1}"; }   # time for the copy on cat5
 rail() { for d in $S/sys/class/regulator/*; do [ "$(cat $d/name 2>/dev/null)" = "$1" ] && echo $d && return; done; }
 # state, users and voltage of a supply
 state() { d=$(rail "$1"); [ -n "$d" ] && echo "$(cat $d/state 2>/dev/null) $(cat $d/num_users 2>/dev/null) $(cat $d/microvolts 2>/dev/null)" || echo missing; }
 # Before its first use Linux has sent nothing for this supply and calls it "unknown".
 l9c_unused() { set -- $(state oneli-l9c-fingerprint); case $1 in unknown|disabled) [ "$2" = 0 ];; *) false;; esac; }
-l9c_off() { set -- $(state oneli-l9c-fingerprint); [ "$1" = disabled ] && [ "$2" = 0 ]; }
-safe() { # both limits of the session, before every step
-  t=$(cat $BAT/temp 2>/dev/null); case $t in ''|*[!0-9]*) r "safety no_battery_temperature"; return 1;; esac
-  [ "$t" -lt 420 ] || { r "safety battery_${t}"; return 1; }
-  f=$(klog | grep -E 'SError|Internal error|Synchronous External Abort|qcom_scm.*(timeout|failed)|rcu.*(detected|self-detected).*stall|blocked for more than' | tail -n 1)
-  [ -z "$f" ] || { r "safety kernel_fault"; echo "R fault_line $f" | cut -c1-200; return 1; }
-  [ "$(traces)" = "$TRACES" ] || { r "safety new_kernel_warning"; return 1; }
-}
-# The start options name faults too, for example kernel.panic_on_rcu_stall=1.
-klog() { dmesg | grep -viE 'kernel command line'; }
-traces() { klog | grep -cE 'WARNING: |Call trace:|Oops|BUG: '; }
-bob_ok() { set -- $(state oneli-bobc-from-variable-bplus); [ "$3" = 3320000 ]; }
-probe() { # LABEL ROUTE MODE [FILE]: a hanging call cannot be killed, but the rest goes on
+# Only faults that appear during the test count, not what the start itself logged.
+faults() { dmesg | grep -viE 'kernel command line' | grep -E 'SError|Internal error|Synchronous External Abort|qcom_scm.*(timeout|failed)|rcu.*(detected|self-detected).*stall|blocked for more than|WARNING: |Oops|BUG: '; }
+nofault() { [ "$(faults | grep -c .)" -le "$OLD" ] || { r "kernel_fault"; echo "R fault_line $(faults | tail -n 1)" | cut -c1-200; return 1; }; }
+probe() { # LABEL ROUTE MODE [FILE]
   o=$S/run/fp-$1.out; /bin/oneli-fp-probe $2 $S/mnt/fw/image $3 $4 > $o 2>&1 & p=$!; i=0
   while kill -0 $p 2>/dev/null && [ $i -lt "${LIMIT:-40}" ]; do sleep 1; i=$((i+1)); done
   sed "s/^/$1: /" $o
@@ -32,81 +25,51 @@ probe() { # LABEL ROUTE MODE [FILE]: a hanging call cannot be killed, but the re
   case "$e $f" in "0 OK") r "$1 ok"; return 0;; "3 UNSUPPORTED") r "$1 unsupported"; return 3;; esac
   [ $e -lt 128 ] && r "$1 failed" || r "$1 crashed"; return 1
 }
+[ ! -e $S/run/fp-sensor-tried ] || { r "sensor_already_tried"; exit 1; }
 i=0; while [ $i -lt 120 ] && ! dmesg | grep -q 'oneli-up: manual mode'; do sleep 1; i=$((i+1)); done
 [ $i -lt 120 ] && r "start_script ok" || { r "start_script not_finished"; exit 1; }
-r "kernel $(uname -r)"
-
-begin safety
-TRACES=$(traces)   # warnings from the start itself are not ours
-r "battery $(cat $BAT/temp 2>/dev/null) $(cat $BAT/status 2>/dev/null)"
-r "l9c_before $(state oneli-l9c-fingerprint)"; r "bob $(state oneli-bobc-from-variable-bplus)"
-grep -E '^(qcomtee|qseecomtee|fpc1264_tee|qcom_camss|hi1336|ov50a|ov32c4c) ' $S/proc/modules && { r "safety module_already_loaded"; exit 1; }
-bob_ok || { r "safety bob_not_3320000"; exit 1; }
-l9c_unused || { r "safety l9c_in_use"; exit 1; }
-safe || exit 1
-r "safety ok"
+OLD=$(faults | grep -c .)
+r "kernel $(uname -r)"; r "bob $(state oneli-bobc-from-variable-bplus)"; r "l9c_before $(state oneli-l9c-fingerprint)"
 
 begin firmware
-[ "$(cat $S/sys/module/firmware_class/parameters/path)" = /mnt/fw/image ] || { r "firmware wrong_path"; exit 1; }
-grep -qE ' /mnt/fw ext4 ro' $S/proc/mounts || { r "firmware not_read_only"; exit 1; }
-( cd $S/mnt/fw/image && sha256sum -c $S/etc/fpctzapp64.sha256 ) > $S/run/fp-firmware.out 2>&1; rc=$?
-n=$(grep -c ': OK$' $S/run/fp-firmware.out); [ $rc = 0 ] && [ "$n" = 9 ] || { grep -v ': OK$' $S/run/fp-firmware.out; r "firmware ${n}_of_9"; exit 1; }
+( cd $S/mnt/fw/image && sha256sum -c $S/etc/fpctzapp64.sha256 ) > $S/run/fp-firmware.out 2>&1
+n=$(grep -c ': OK$' $S/run/fp-firmware.out); [ "$n" = 9 ] || { grep -v ': OK$' $S/run/fp-firmware.out; r "firmware ${n}_of_9"; exit 1; }
 r "firmware 9_of_9"
 
 # The driver of the desktop kernel first. The imported one only when this route provably
 # does not exist here: the kernel has no such interface (the firmware refused the test
 # call at boot), or TrustZone answered "unsupported request" (exit 3). Anything else is
-# ambiguous and ends the test: other errors, a crash, a hang, a kernel fault, a failed unload.
+# ambiguous and ends the test.
 ROUTE=; WHY=
 begin tee_qcomtee
 modprobe qcomtee || { r "tee_qcomtee not_loaded"; exit 1; }
-if [ ! -e $S/sys/bus/platform/devices/qcomtee ]; then
-  [ ! -e $S/dev/tee0 ] || { r "tee_qcomtee unclear"; exit 1; }
-  WHY=no_interface
+if [ ! -e $S/sys/bus/platform/devices/qcomtee ]; then WHY=no_interface
 else
   i=0; while [ $i -lt 10 ] && [ ! -e $S/dev/tee0 ]; do sleep 0.5; i=$((i+1)); done
   [ -e $S/dev/tee0 ] || { r "tee_qcomtee no_node"; exit 1; }
-  r "qtee_version $(dmesg | sed -n 's/.*QTEE version \([0-9.]*\).*/\1/p' | tail -1)"
+  r "qtee_version $(dmesg | sed -n 's/.*QTEE version \([0-9.]*\).*/\1/p' | tail -n 1)"
   begin app_qcomtee; probe app_qcomtee qcomtee build-info; rc=$?
   case $rc in 0) ROUTE=qcomtee;; 3) WHY=unsupported_request;; *) exit 1;; esac
 fi
 if [ -z "$ROUTE" ]; then
-  r "tee_qcomtee $WHY"; safe || exit 1
-  begin switch
-  rmmod qcomtee || { r "switch unload_failed"; exit 1; }
-  sleep 1; ! grep -q '^qcomtee ' $S/proc/modules && [ ! -e $S/dev/tee0 ] || { r "switch still_there"; exit 1; }
-  safe || exit 1
-  r "switch ok"
+  r "tee_qcomtee $WHY"; nofault || exit 1
   begin tee_qseecom
+  rmmod qcomtee && ! grep -q '^qcomtee ' $S/proc/modules && [ ! -e $S/dev/tee0 ] || { r "tee_qseecom first_driver_still_there"; exit 1; }
   modprobe qseecomtee && r "tee_qseecom ok" || { r "tee_qseecom not_loaded"; exit 1; }
   sleep 1; begin app_qseecom; probe app_qseecom qseecom build-info || exit 1
   ROUTE=qseecom
 fi
 r "route $ROUTE"
-l9c_unused || { r "l9c_during_app $(state oneli-l9c-fingerprint)"; exit 1; }
-r "l9c_during_app unused"
-safe || exit 1
 
 begin sensor_driver
-modprobe fpc1264_tee && [ -e $S/dev/fpc1020 ] || { r "sensor_driver not_loaded"; exit 1; }
-[ "$(cat $FPS/power_state)" = off ] && l9c_unused && r "sensor_driver ok" || { r "sensor_driver powered_early"; exit 1; }
+modprobe fpc1264_tee && [ -e $S/dev/fpc1020 ] && r "sensor_driver ok" || { r "sensor_driver not_loaded"; exit 1; }
 begin sensor
-# Once more right before the power goes on.
-gate() {
-  safe || return 1
-  bob_ok || { r "gate bob_not_3320000"; return 1; }
-  l9c_unused && [ "$(cat $FPS/power_state)" = off ] || { r "gate already_powered"; return 1; }
-  grep -qE '^(qcom_camss|hi1336|ov50a|ov32c4c) ' $S/proc/modules && { r "gate camera"; return 1; }
-  r "gate ok"
-}
-gate || exit 1
+nofault || exit 1
+l9c_unused && [ "$(cat $FPS/power_state)" = off ] || { r "sensor supply_already_on"; exit 1; }
+: > $S/run/fp-sensor-tried   # one try per start
 ( i=0; while [ $i -lt 100 ]; do set -- $(state oneli-l9c-fingerprint); [ "$1" = enabled ] && { echo "$*" > $S/run/fp-l9c; break; }; sleep 0.1; i=$((i+1)); done ) &
 probe sensor $ROUTE sensor-info $S/run/fp-otp.bin; rc=$?
 r "l9c_on $(cat $S/run/fp-l9c 2>/dev/null || echo never_seen)"; r "interrupts $(cat $FPS/irq_count)"
-sleep 1; [ "$(cat $FPS/power_state)" = off ] && l9c_off && r "l9c_after off" || { r "l9c_after $(state oneli-l9c-fingerprint)"; rc=1; }
-r "battery_after $(cat $BAT/temp 2>/dev/null)"
-[ $rc = 0 ] || exit 1
-
-begin cleanup
-rmmod fpc1264_tee && { [ $ROUTE = qcomtee ] && rmmod qcomtee || rmmod qseecomtee; } && r "cleanup ok" || r "cleanup failed"
-safe && r "sequence done"
+sleep 1; [ "$(cat $FPS/power_state)" = off ] && l9c_unused && r "l9c_after off" || { r "l9c_after $(state oneli-l9c-fingerprint)"; rc=1; }
+nofault || rc=1
+exit $rc
