@@ -1,4 +1,4 @@
-# Fingerprint · 24 December 2026 · desktop trial prepared, saving a finger in KDE
+# Fingerprint · 24 December 2026 · desktop trial: saving in KDE works, recognition 3 of 5
 
 ## Desktop trial, released by the owner. Astra checks the tested result
 
@@ -7,6 +7,8 @@
 **Second try, `edd0653`: no crash.** The desktop started from RAM up to the login screen, cover touch works there. The sensor and storage services started and stopped without an error in the log. The owner tapped "Shut Down" by accident while trying touch without a keyboard (`sddm: PowerOff` at 113 s, orderly shutdown). No finger was saved.
 
 **Why the Bluetooth keyboard failed:** `build-ramboot` builds in a folder of its own and did not link `btfw`, `gpufw` and `wififw`, so the ramdisk had no Bluetooth firmware (`qca/hpbtfw21.tlv`, -2). Corrected there, and `fp-desktop` adds the files to the finished image, same kernel. The inner display and inner touch builds link them already.
+
+**Third try, `8156669`, 24 December 21:54: the kernel and KDE part works.** Started from RAM, the owner logged in with an external monitor and saved one finger in KDE's System Settings. Ten touches with `phone-setup touches`: **saved finger 3 of 5, other fingers 0 of 5.** The two misses are open. 3 of 5 is no better than the RAM tests (17 of 25), so more touches in KDE and the second image have shown no gain yet. fprintd's normal log does not say whether the second image was taken. Tuning is userspace only and does not hold up the kernel. No login use.
 
 **For the kernel with two built-in screens:** check that the login window has the keyboard input on the screen in use. Owner's remark. Here the login used the cover only.
 
