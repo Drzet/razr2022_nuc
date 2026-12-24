@@ -6,7 +6,7 @@ Image `8074bdac` (`claude/camera-touch` 58ef1189) from RAM. **Taps, double-tap w
 |---|---|
 | Five taps | PASS, all in the right place |
 | Cover dark for 7 s, woken by touch | works |
-| Monitor connected twice, touch recorded in one of the two | the second tap in the dock is open. The owner reports both screens correct |
+| Monitor connected twice, touch recorded in one of the two | the owner tapped only once in the dock, so no tap was lost here. Touch after the second connection is untested. He reports both screens correct |
 | `geni_i2c a94000: prep_slave_sg failed`, 4 times | known kernel bug, fix below |
 | `enc35 frame done timeout`, then `link restarted after a lost picture`, once at 709 s | fault 2 of the [cover handoff](../handoffs/oneli-cover-display.md). **First time its repair is seen working on the phone.** What stops the picture is still open |
 
