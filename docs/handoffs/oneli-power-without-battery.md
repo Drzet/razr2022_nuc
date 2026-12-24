@@ -20,6 +20,7 @@ The owner does not buy a second NM50. Three ways to feed DC were compared:
 
 - The ideal diode removes the charging danger in hardware. It is required, software alone is not enough: the ADSP charges without Linux.
 - **Simplest use: charger on the battery feed, dock without a charger.** Then there is no USB supply and nothing to charge. The phone has to supply the dock.
+- **Owner, 24 December, 01:47: the dock works fully from the phone, without a charger.** So the simplest form is open. The power that the dock takes from the phone is not measured and adds to the feed.
 - What the phone does when it tries to charge and the diode is open is not known for Oneli. Test it last.
 - As a second barrier Motorola's own driver can stop charging: message owner 32782, opcode 0x10001, property 13 `CHG_DISABLE` or 12 `CHG_SUSPEND` (`qti_glink_charger.c` and `.h`, e9dd9c32). Linux has nothing for it. Not tried, needs a small driver and Astra's release.
 - **The only NM50 is the working one.** Cutting it cannot be undone without buying a pack. Therefore the supply is built and tested on a dummy load first, the pack is cut last.
