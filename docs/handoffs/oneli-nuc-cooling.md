@@ -29,3 +29,14 @@ Scale from the memory package, 14.0 x 12.4 mm for this Samsung 496-ball type ([T
 - Power chip, probably PM8350BH (label hard to read), 13 mm right of the chip's middle: thermal pad. PM8350C, PM8450 and the flash memory are on the other side and need airflow or pads.
 - The memory is rated for 85 C ([part data](https://www.fusionww.com/shop/product/4266964/K3LK7K70BM-BGCP)). That supports the goal of 80 C.
 - The owner's cooler has two platforms, so it was most likely made for both laptop chips.
+
+## The assembly itself, from a seller's picture (13N0-HAA0101), 24 December
+
+Picture of the upper side, no ruler. Sizes assume a heatpipe 8 to 10 mm wide and are rough.
+
+- One flat heatpipe, one bend of about 90 degrees, fins at the end. The fan is a separate part.
+- **Middle position: small copper block, roughly 14 to 17 mm by 13 to 15 mm, with a frame of four screw arms.** Best candidate for the Snapdragon: about the size of the memory, pressure from four sides.
+- Position near the bend: clamp with two arms on a large thin plate, about 30 to 40 mm from the middle one. Too far away for the power chip, which is 13 mm from the Snapdragon.
+- End of the pipe: another thin plate. The thin plates may hit the phone board and can be trimmed, the pipe cannot.
+- The four screw arms will not match the phone's two holes. A carrier plate or frame is needed.
+- To measure: copper block, its height below the pipe, distances of the four holes.
