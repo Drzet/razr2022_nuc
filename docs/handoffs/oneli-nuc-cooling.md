@@ -17,3 +17,15 @@
 - Fan supply from the charger side, not from the phone.
 
 **Test:** same 4-job build as on 23 December. Then: chip up to 95.5 C, 3644 and 6642 slowdown events on CPU4 and CPU7. Goal: chip below 80 C and no events. The goal is my choice.
+
+## Measured on the owner's two board pictures, 24 December
+
+Scale from the memory package, 14.0 x 12.4 mm for this Samsung 496-ball type ([TechInsights, sister part](https://www.techinsights.com/ja/node/52200)). The pictures then give 12.6 x 14.0 mm. Accuracy about 0.3 mm in the plane. **Heights cannot be read from the pictures.**
+
+- Contact area: the memory, 12.6 x 14.0 mm. The processor below is about 15 x 14 mm.
+- Free space around it before the next part: about 1.3 mm left, 1.4 mm right, 1.5 mm to the solder line of the shield above. Taller coils from 2.3 mm on the right. A larger laptop platform therefore needs a raised copper piece of about 12 x 13 mm.
+- Two screw holes beside the chip, 21 mm apart, both on its right side (6 to 7 mm from its middle). Alone they press unevenly.
+- Behind the chip, on the other side, sits a field of capacitors. No hard support there.
+- Power chip, probably PM8350BH (label hard to read), 13 mm right of the chip's middle: thermal pad. PM8350C, PM8450 and the flash memory are on the other side and need airflow or pads.
+- The memory is rated for 85 C ([part data](https://www.fusionww.com/shop/product/4266964/K3LK7K70BM-BGCP)). That supports the goal of 80 C.
+- The owner's cooler has two platforms, so it was most likely made for both laptop chips.
