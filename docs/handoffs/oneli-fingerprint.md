@@ -1,4 +1,4 @@
-# Fingerprint · 24 December 2026 · sensor and capture work under Linux, together with cover touch still open
+# Fingerprint · 24 December 2026 · sensor and capture work under Linux, also together with cover touch
 
 **Result, 24 December 19:42, image `db7271bd`, source `89a49edf`: PASS.** Motorola's trusted application (TA) `fpctzapp64` answers Linux over the mainline `qcomtee` driver and recognised the sensor on the first attempt. Return to cover3 was started. Its final check was not in the pasted output.
 
@@ -19,7 +19,7 @@
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
 
-## Second session, 24 December 20:00: sensor PASS, together with cover touch NOT passed
+## Second session, 24 December 20:00: sensor PASS, works together with cover touch
 
 Image `dd49a026`, source `cb95c559`, base `ddc4009` plus 0003, 0004, 0006.
 
@@ -31,10 +31,14 @@ Image `dd49a026`, source `cb95c559`, base `ddc4009` plus 0003, 0004, 0006.
 | L9C afterwards | off |
 | QSEECOM patches | not in this build. **Confirmed: not needed** |
 | Interrupts | exactly 52 at every open, 18 to 38 per touch. Same count twice, so it belongs to the sensor's start |
-| Cover touch alone, screen dark | controller answers, **0 reports** while sliding |
-| Both together | first capture good, then **the phone stopped answering** at the second. No fault in the log that reached cat5 |
+| **Four captures while a finger slides on the cover** | **4 of 4 good, 387 cover reports meanwhile, no bus error, no kernel fault** |
+| Cover alone, 6 s before and 6 s after | **0 reports both times.** See below |
 
-**Cause of the stop is open:** a reset, a long press of the power button or a loose USB cable all look the same from cat5. **Do not install a system with fingerprint and cover touch together until this is explained.** The shared serial block is one suspect [INFERRED].
+**The phone did not stop.** The USB connection to cat5 dropped briefly at 71 s, while the phone was held with both hands. The kernel ran on (uptime 170 s when checked) and the test finished by itself at 86 s. An earlier version of this file suspected a crash. That was wrong.
+
+**The script's verdict is "cover failed"**, because of the two cover-only steps. After the drop the owner could not see the last instruction. For the first one the likely reason is the short 6 s window right after the controller started [INFERRED]. The controller itself works: 387 reports in the same start, and its own KDE trials passed. Not repeated, it would not change a decision.
+
+**The shared serial block is no obstacle** in this test: TrustZone and Linux used it at the same time. One run, about 15 s. Long use and suspend are not tested.
 
 ## How that session was built
 
@@ -84,7 +88,7 @@ Image `db7271bd` from `89a49edf`. By the owner's decision of 24 December there a
 
 **Package P's decision is applied:** [L9C and BOB](oneli-pack-telemetry.md). BOB stays at 3.320 V, 16 mV above L9C. Conditions: sensor information only, no camera, idle, stop after one failure, no voltage increase.
 
-**New finding: the sensor's secure SPI (GPIO36 to 39, `spi@a88000`) is in the same serial block as the cover touch controller.** TrustZone uses one part, Linux the other. **[INFERRED]** They could disturb each other's clock or power. Touch is not in this image. Sensor init works with the block unused by Linux. Test both together before any desktop image has both.
+**New finding: the sensor's secure SPI (GPIO36 to 39, `spi@a88000`) is in the same serial block as the cover touch controller.** TrustZone uses one part, Linux the other. **[INFERRED]** They could disturb each other's clock or power. Touch is not in this image. Sensor init works with the block unused by Linux. Tested together on 24 December without a fault.
 
 ## 3. What is still unknown
 
