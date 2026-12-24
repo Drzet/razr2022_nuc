@@ -26,6 +26,18 @@ The owner does not buy a second NM50. Three ways to feed DC were compared:
 - **The only NM50 is the working one.** Cutting it cannot be undone without buying a pack. Therefore the supply is built and tested on a dummy load first, the pack is cut last.
 - Not known: overcurrent limit of this pack board, whether it needs waking, how the gauge's level behaves, whether the 68 W charger offers PPS at 4.2 V with enough current.
 
+### Supply without PPS · 24 December, 01:49
+
+The 68 W charger offers fixed voltages only (owner), so it cannot give 4.2 V directly. Proposal, not built:
+
+`5 V / 10 A supply, adjusted to 4.5 V -> Schottky diode -> large capacitor -> pack board -> phone`
+
+- **Mean Well LRS-50-5:** adjustable from 4.5 to 5.5 V, 10 A, overvoltage cut-off 5.9 to 7.3 V, about 14 to 17 GBP in UK shops.
+- **Schottky diode, 30 A class, on a small heatsink.** It lowers the voltage and blocks charging current. Expected 0.25 V at small and 0.4 V at 4 A, so about 4.25 to 4.1 V at the pack board. **Estimated, must be measured.** 100 Ohm across the output keeps a small load, otherwise the voltage creeps up towards 4.5 V. Fuse in the output line.
+- Why not the 68 W charger with a trigger board and a step-down module, about 10 GBP: when such a module fails, 9 to 20 V can reach the phone. The 5 V supply can at worst rise to its own cut-off. That is lower but not harmless either.
+- LRS-50-5 has open mains terminals. Earth, cover, fused plug.
+- Pass on the dummy load: never above 4.35 V without load, not below 3.9 V at 5 A, 30 minutes without excessive heat.
+
 ## Evidence
 
 | Point | Source | Strength |
