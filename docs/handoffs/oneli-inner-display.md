@@ -1,5 +1,11 @@
 # Inner screen · handoff · 24 December 2026
 
+**Second RAM run, 18:45, image `inner2` from `de02d67`:** with 0005 the inner screen and the cover both run at 60 and answer, picture clean (owner), **except the very first start of the inner screen**, which stayed black. One cause left, fixed after the run, compiled, not run:
+
+- The panel reported 0x0c: "display on" arrived, "exit sleep" was ignored. A panel that is reset while awake needs 120 ms before "exit sleep", and the bootloader leaves it awake. Later starts come from a full power-off and work. [INFERRED, fits every start of this run]
+- Fix in 0004: wait 120 ms at that first start, and if the panel still does not answer, one full off and on.
+- **Correction to the clock explanation below:** exactly 30 pictures per second is what the display controller does when the panel's TE signal is missing, it then waits two refresh periods. A sleeping panel sends none. That also explains the cover's 30, which the clock did not. 0005 is still needed: without it neither panel answered.
+
 **24 December, 18:15 to 18:30: the inner screen works in a RAM run, clean picture with Motorola's compression ranges.** Image `8fc5780a`, built on cat5 from `62386b8`. Not installed. Judged from the owner's photo and video of the second round in the same boot. Back on cover3: boot_a unchanged, cover answers, one failed service, `smartmontools`. Its state before the run was not recorded.
 
 | Picture | Seen |
@@ -35,7 +41,7 @@ Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The nam
 
 ## For Astra
 
-1. **The released run is done** (`5c8cf117`, item 3), the phone is back on verified cover3. **Asked for:** one build and one RAM run with 0005 and table 1. Either this small image again (`inner2`, everything ready), or, our suggestion, directly a desktop candidate started from RAM: cover3 plus 0001 to 0005 and the names from point 4. That saves one build. The candidate is not written yet.
+1. **Two RAM runs are done** (`5c8cf117`, item 3, and one more on the owner's decision). **Asked for:** a desktop candidate started from RAM: cover3 plus 0001 to 0005 and the names from point 4. The first-start fix is checked there, no third small run. The candidate is not written yet.
 2. The five patches sit on top of `cover-display` 0001 and 0002. Patches 0001 to 0003 and 0005 change display code shared with cover and monitor, 0004 is the panel. 0005 also adds one function to the power domain core.
 3. **Shared files changed on this branch:** `build-lynx.sh` and `dp-up` handle the inner driver only if it was built. The cover's test program got a second build variant, its own pictures are byte-identical to before.
 4. **For a later desktop image: the names move.** The inner screen becomes `DSI-1`, the cover `DSI-2`. `install-monitoring`, `try-touch`, `touch-desktop` and `replug-record` look for `DSI-1`, KDE keeps settings by name. Not changed here.
@@ -68,9 +74,9 @@ Link: 800 Mbit/s per lane, Motorola's value for 120 Hz on this panel. Refresh 60
 - Input rails of L12C and L1D are not traced, so the device tree names none.
 - The first pictures after the bootloader may be garbled until an off and on (seen on the Nothing Phone 2). The test switches off and on, so it would show.
 
-## Next RAM run, if released in the small form
+## Small RAM image
 
-Release name `inner2`, results in `~/oneli/private/inner2`. Same steps as before: `build-ramboot`, then `inner-session check`, `boot`, `back`. The report now fails on any unanswered panel check, on less than 55 pictures per second on either screen, and if 0005 did not run. The table comparison is gone.
+`inner2`, results in `~/oneli/private/inner2`: `build-ramboot`, then `inner-session check`, `boot`, `back`. The report fails on any unanswered panel check, on less than 55 pictures per second on either screen, and if 0005 did not run.
 
 | Result | Next |
 |---|---|
