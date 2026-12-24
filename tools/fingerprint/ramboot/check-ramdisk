@@ -22,14 +22,14 @@ def files(p):
 def check(a, b, mods, rel, dep, builtin=()):
     root = "lib/modules/" + rel + "/"
     mods = [root + m for m in mods]
-    want = {"etc/rc.local", "etc/rc.local.base", "bin/fp-run", "bin/fp-report", "bin/oneli-fp-touch", "etc/fpctzapp64.sha256", *mods}
+    want = {"etc/rc.local", "etc/rc.local.base", "bin/fp-run", "bin/fp-report", "bin/oneli-fp-enrol", "bin/oneli-rpmb", "etc/fpctzapp64.sha256", *mods}
     want |= {d for m in mods for d in [m.rsplit("/", i)[0] for i in range(1, m.count("/") - 2)] if d not in a}
     diff = {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
     if diff != want:
         sys.exit("STOP: ramdisk differs in other files: %s" % sorted(diff ^ want))
     if a["etc/rc.local"][3] != b["etc/rc.local.base"][3]:
         sys.exit("STOP: the normal start script was not kept")
-    for n in ("qcomtee", "fpc1264_tee", "gpi", "i2c_qcom_geni", "cyttsp5", "ufs_qcom"):
+    for n in ("qcomtee", "qseecomtee", "fpc1264_tee", "ufs_qcom"):
         # The file may be called ufs-qcom.ko, the loaded module is always ufs_qcom.
         m = [x for x in dep if os.path.basename(x).replace("-", "_") == n + ".ko"]
         if not m and n + ".ko" in {os.path.basename(x).replace("-", "_") for x in builtin}:

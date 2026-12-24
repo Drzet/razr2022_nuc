@@ -16,3 +16,12 @@ gcc $F -I"$ENGINE" -Dmain=touch_main -c -o "$W/touch.o" oneli-fp-touch.c
 gcc $F -I"$ENGINE" -o "$W/t3" test/test_touch.c "$W/touch.o" "$ENGINE/fpc_tee.c" $T
 t() { rm -rf "$W/state3"; o=$(STATE=$W/state3 timeout 60 "$W/t3" "$1" "$2") || true; if grep -qF "$3" <<< "$o" && ! grep -q "ENROL OR" <<< "$o"; then echo "ok   $1 $2: $3"; else echo "FAIL $1 $2, want $3"; echo "$o" | grep -v ^engine; exit 1; fi; }
 t sensor normal "sensor_test PASS"; t cover normal "cover_test PASS"; t cover deadcover "cover_alone 0"; t sensor ghost "touch_without_finger"; t sensor weak "0 good, 8 refused"
+# The enrolment build: ENGINE2 = OpenDuo's fingerprint folder with both patches
+[ -d "${ENGINE2:-}" ] || exit 0
+E2="$ENGINE2/fpc_tee.c $ENGINE2/gatekeeper.c enrol/km.c"
+gcc $F -Ienrol -I"$ENGINE2" -Dmain=enrol_main -c -o "$W/enrol.o" enrol/oneli-fp-enrol.c
+gcc $F -Ienrol -I"$ENGINE2" -o "$W/t4" test/test_enrol.c "$W/enrol.o" $E2 $T
+e() { rm -rf "$W/state4"; o=$(STATE=$W/state4 timeout 90 "$W/t4" "$1" "$2") || true; for w in "${@:3}"; do if grep -qF "$w" <<< "$o"; then echo "ok   $1 $2: $w"; else echo "FAIL $1 $2, want $w"; echo "$o"; exit 1; fi; done; }
+e check normal "key accepted" "exit 0, identities made 0, writes while checking none"; e check oldkm "not covered" "exit 1"; e check nokey "open failed"
+e enrol normal "enrol ok, 2 parts" "stored 1 finger" "same_finger 5 of 5" "other_fingers 5 of 5" "enrol_test FAILED" "identities made 1"
+e enrol nomatch "same_finger 0 of 5" "other_fingers 0 of 5" "enrol_test FAILED"; e enrol gkno "refused, no accepted token" "identities made 1"

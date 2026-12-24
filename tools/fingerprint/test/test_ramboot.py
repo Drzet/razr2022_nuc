@@ -10,14 +10,19 @@ H = Path(__file__).resolve().parents[1]; R = H / "ramboot"; BB, SH = shutil.whic
 CMD = "[    0.000000] Kernel command line: console=null kernel.panic_on_rcu_stall=1 oneli.manual\nrcu: \tRCU CPU stall warnings timeout set to 60\nWARNING: at start\n"
 TOOLS = {
     "modprobe": '''echo "modprobe $1" >> $ROOT/calls; [ -e $ROOT/no-$1 ] && exit 1
-case $1 in qcomtee) touch $ROOT/dev/tee0;; fpc1264_tee) touch $ROOT/dev/fpc1020;;
-cyttsp5) mkdir -p $ROOT/sys/class/input/event3/device; echo cyttsp5 > $ROOT/sys/class/input/event3/device/name; echo "cyttsp5 0-0024: protocol 1.7, firmware 1.0" >> $ROOT/dmesg;; esac; exit 0''',
+case $1 in qcomtee) touch $ROOT/dev/tee0;; qseecomtee) touch $ROOT/dev/tee1 $ROOT/dev/teepriv0;; fpc1264_tee) touch $ROOT/dev/fpc1020;; esac; exit 0''',
     "dmesg": "cat $ROOT/dmesg", "uname": "echo 7.3.0-test",
 }
-TOUCH = '''#!/bin/dash
-echo "test $2" >> $ROOT/calls; [ -e $ROOT/oops-$2 ] && echo "Internal error: Oops" >> $ROOT/dmesg; [ -e $ROOT/bus-$2 ] && echo "geni_i2c a94000.i2c: transfer failed" >> $ROOT/dmesg
+ENROL = '''#!/bin/dash
+echo "enrol-tool $2" >> $ROOT/calls; [ -e $ROOT/oops-$2 ] && echo "Internal error: Oops" >> $ROOT/dmesg
 [ -e $ROOT/crash-$2 ] && kill -SEGV $$; [ -e $ROOT/fail-$2 ] && { echo "S $2 FAILED"; exit 1; }
-echo "S captures 5 good, 0 refused, 0 missed"; exit 0'''
+[ $2 = check ] && [ ! -e $ROOT/noanswer ] && (sleep 1; echo ${ANSWER:-WRITE} > $ROOT/run/fp-answer) &
+echo "engine: keymaster version: interface 4.1"; exit 0'''
+RPMB = '''#!/bin/dash
+echo "rpmb $1" >> $ROOT/calls
+case $1 in --check-read-transport) [ -e $ROOT/noread ] && { echo "event=rpmb_metadata_error errno=19"; exit 1; }; echo "event=rpmb_read_transport_check transport=0 response_type=0x200 device_result=0 nonce_matches=1"; exit 0;; esac
+[ -e $ROOT/noserve ] && { echo "listener refused"; exit 1; }
+echo event=liuqin_rpmb_listeners_ready; [ $1 = --serve-authenticated ] && echo "event=rpmb_dispatch command=259 count=1 reply=0"; trap "exit 0" TERM; while :; do sleep 0.1; done'''
 
 
 @unittest.skipUnless(BB and SH, "needs busybox and dash")
@@ -32,28 +37,31 @@ class Phone(unittest.TestCase):
             b = b"ta%d" % i; f = "f%d" % i; (r / "mnt/fw/image" / f).write_bytes(b); sums.append("%s  %s" % (hashlib.sha256(b).hexdigest(), f))
         self.w("etc/fpctzapp64.sha256", "\n".join(sums))
         for n, s in TOOLS.items(): p = r / "bin" / n; p.write_text("#!%s\n" % SH + s); p.chmod(0o755)
-        (r / "bin/touch-test").write_text(TOUCH); (r / "bin/touch-test").chmod(0o755)
-        for a in ("sed", "grep", "cat", "sleep", "sha256sum", "tail", "touch", "mkdir", "awk", "sort", "uniq", "head", "cut", "rm"): (r / "bin" / a).symlink_to(BB)
+        (r / "bin/enrol").write_text(ENROL); (r / "bin/enrol").chmod(0o755); (r / "bin/rpmb").write_text(RPMB); (r / "bin/rpmb").chmod(0o755)
+        for a in ("sed", "grep", "cat", "sleep", "sha256sum", "tail", "touch", "awk", "sort", "uniq", "head", "cut", "rm", "ls", "mkdir"): (r / "bin" / a).symlink_to(BB)
 
-    def go(self, *flags):
+    def go(self, *flags, **env):
         for f in flags: self.w(f, "on")
-        e = {"ROOT": str(self.r), "PATH": str(self.r / "bin"), "PAUSE": "0", "TOUCH": str(self.r / "bin/touch-test")}
+        e = {"ROOT": str(self.r), "PATH": str(self.r / "bin"), "PAUSE": "0", "ENROL": str(self.r / "bin/enrol"), "RPMB": str(self.r / "bin/rpmb"), "WAIT": "3"} | env
         p = subprocess.run([SH, str(R / "fp-run")], cwd=self.r, env=e, capture_output=True, text=True, timeout=60)
         self.log = p.stdout + "R ended %d\n" % p.returncode; (self.r / "log").write_text(self.log)
         self.rep = subprocess.run([SH, str(R / "fp-report"), "log", "dmesg"], cwd=self.r, env=e, capture_output=True, text=True).stdout
         self.calls = (self.r / "calls").read_text().split("\n")[:-1] if (self.r / "calls").exists() else []
-        self.assertEqual(p.stderr.replace("Segmentation fault", "").strip(), "", p.stderr)
+        self.assertEqual(p.stderr.replace("Segmentation fault", "").replace("Terminated", "").strip(), "", p.stderr)
 
     def test_pass_twice_without_restart(self):
         for _ in range(2):
-            self.go(); self.assertIn("RESULT: PASS", self.rep, self.log); self.assertIn("cover_controller protocol 1.7", self.rep)
-        self.assertEqual(self.calls[:7], ["modprobe qcomtee", "modprobe fpc1264_tee", "test sensor", "modprobe gpi", "modprobe i2c-qcom-geni", "modprobe cyttsp5", "test cover"])
+            self.go(); self.assertIn("RESULT: PASS", self.rep, self.log); self.assertIn("storage_writes 1, failed 0", self.rep)
+        self.assertEqual(self.calls[3:8], ["rpmb --check-read-transport", "rpmb --serve-read-only", "enrol-tool check", "rpmb --serve-authenticated", "enrol-tool enrol"])
 
-    def test_not_passed(self):
-        for name, flag, want, cover in (("hash", "mnt/fw/image/f3", "not passed: firmware", 0), ("driver", "no-fpc1264_tee", "drivers failed", 0), ("sensor", "fail-sensor", "not passed: sensor", 1), ("crash", "crash-sensor", "sensor failed 139", 1),
-                                        ("fault", "oops-sensor", "fault_line Internal", 0), ("cover", "fail-cover", "not passed: cover", 1), ("bus", "bus-cover", "bus_errors 1", 1)):
+    def test_no_write_without_yes(self):
+        for name, flags, env, want in (("no", [], {"ANSWER": "no"}, "write not_allowed"), ("silence", ["noanswer"], {}, "write not_allowed"), ("check", ["fail-check"], {}, "check failed 1"), ("crash", ["crash-check"], {}, "check failed 139"),
+                                       ("fault", ["oops-check"], {}, "fault_line Internal"), ("storage", ["noread"], {}, "storage failed"), ("service", ["noserve"], {}, "storage_service failed"), ("driver", ["no-qseecomtee"], {}, "drivers failed")):
             with self.subTest(name):
-                self.setUp(); self.go(flag); self.assertIn("RESULT: not passed", self.rep); self.assertIn(want, self.rep); self.assertEqual("test cover" in self.calls, bool(cover))
+                self.setUp(); self.go(*flags, **env); self.assertIn(want, self.rep); self.assertIn("RESULT: not passed", self.rep); self.assertNotIn("rpmb --serve-authenticated", self.calls); self.assertNotIn("enrol-tool enrol", self.calls)
+
+    def test_enrol_fails(self):
+        self.go("fail-enrol"); self.assertIn("not passed: enrol", self.rep)
 
 
 class Ramdisk(unittest.TestCase):
@@ -61,10 +69,10 @@ class Ramdisk(unittest.TestCase):
         import importlib.machinery, importlib.util
         l = importlib.machinery.SourceFileLoader("cr", str(R / "check-ramdisk")); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("cr", l)); l.exec_module(m)
         K, f = "kernel/drivers/", lambda d=b"": (1, 0, 0, d)
-        mods = [K + "tee/qcomtee/qcomtee.ko", K + "misc/fpc1264_tee.ko", K + "dma/qcom/gpi.ko", K + "i2c/busses/i2c-qcom-geni.ko", K + "input/touchscreen/cyttsp5.ko"]; boot = [K + "power/qcom_battmgr.ko", K + "ufs/host/ufs-qcom.ko"]
+        mods = [K + "tee/qcomtee/qcomtee.ko", K + "misc/fpc1264_tee.ko", K + "tee/qseecom/qseecomtee.ko"]; boot = [K + "power/qcom_battmgr.ko", K + "ufs/host/ufs-qcom.ko"]
         root = "lib/modules/r/"; dirs = lambda ms: {x.rsplit("/", i)[0]: f() for x in (root + k for k in ms) for i in range(1, x.count("/") - 2)}
         a = {"init": f(b"i"), "etc/rc.local": f(b"rc")} | {root + b: f() for b in boot} | dirs(boot)
-        b = a | {"etc/rc.local": f(b"fp"), "etc/rc.local.base": f(b"rc"), "bin/fp-run": f(), "bin/fp-report": f(), "bin/oneli-fp-touch": f(), "etc/fpctzapp64.sha256": f()} | {root + x: f() for x in mods} | dirs(mods)
+        b = a | {"etc/rc.local": f(b"fp"), "etc/rc.local.base": f(b"rc"), "bin/fp-run": f(), "bin/fp-report": f(), "bin/oneli-fp-enrol": f(), "bin/oneli-rpmb": f(), "etc/fpctzapp64.sha256": f()} | {root + x: f() for x in mods} | dirs(mods)
         dep = {x: "" for x in mods + boot}
         m.check(a, b, mods, "r", dep)
         for n, x, d in (("firmware", b | {"lib/firmware/x": f()}, dep), ("init", b | {"init": f(b"z")}, dep), ("dependency", b, dep | {mods[0]: " kernel/lib/x.ko"}), ("no UFS", b, {k: v for k, v in dep.items() if "ufs" not in k})):

@@ -1,0 +1,127 @@
+diff --git a/src/rpmb_ufs.c b/src/rpmb_ufs.c
+index d2e9cb8..f9bedda 100644
+--- a/src/rpmb_ufs.c
++++ b/src/rpmb_ufs.c
+@@ -6,6 +6,7 @@
+ #include <ctype.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <glob.h>
+ #include <linux/bsg.h>
+ #include <scsi/sg.h>
+ #include <stdio.h>
+@@ -17,9 +18,36 @@
+ #include <sys/sysmacros.h>
+ #include <unistd.h>
+ 
+-#define UFS_ROOT "/sys/bus/platform/devices/1d84000.ufshc"
+-#define RPMB_ROOT "/sys/class/scsi_device/0:0:0:49476/device"
+-#define RPMB_BSG "/dev/bsg/0:0:0:49476"
++/*
++ * oneli: the paths are looked up instead of fixed. The RPMB unit is the only SCSI
++ * device with this number, its UFS controller is the parent that has descriptors.
++ */
++#define RPMB_LUN 49476
++static char name[32], unit_dir[512], ufs_dir[512];
++
++static int find_unit(void)
++{
++	glob_t g;
++	unsigned int h, c, t;
++	char *cut, real[4096];
++	int bad = 1;
++
++	if (glob("/sys/class/scsi_device/*:49476", 0, NULL, &g))
++		return -1;
++	if (g.gl_pathc == 1 && sscanf(strrchr(g.gl_pathv[0], '/') + 1, "%u:%u:%u:", &h, &c, &t) == 3) {
++		snprintf(name, sizeof name, "%u:%u:%u:%u", h, c, t, RPMB_LUN);
++		snprintf(unit_dir, sizeof unit_dir, "%s/device", g.gl_pathv[0]);
++		if (realpath(unit_dir, real) && (cut = strstr(real, "/host")) && cut - real < (long)sizeof ufs_dir) {
++			*cut = 0;
++			snprintf(ufs_dir, sizeof ufs_dir, "%.500s", real);
++			bad = 0;
++		}
++	}
++	globfree(&g);
++	if (bad)
++		errno = ENODEV;
++	return bad ? -1 : 0;
++}
+ 
+ static int attribute(const char *path, uint64_t *value)
+ {
+@@ -41,6 +69,17 @@ static int attribute(const char *path, uint64_t *value)
+ 	return 0;
+ }
+ 
++static int value(const char *dir, const char *leaf, uint64_t *v)
++{
++	char path[700];
++
++	snprintf(path, sizeof path, "%s/%s", dir, leaf);
++	if (!attribute(path, v))
++		return 0;
++	fprintf(stderr, "event=rpmb_attribute_missing name=%s errno=%d\n", leaf, errno);
++	return -1;
++}
++
+ int qs_rpmb_ufs_open(struct qs_rpmb_ufs *d)
+ {
+ 	uint64_t version, security, enabled, exponent, blocks, reliable, type, regions;
+@@ -48,36 +87,40 @@ int qs_rpmb_ufs_open(struct qs_rpmb_ufs *d)
+ 	char syspath[4096], expected[4096], devtext[64];
+ 	unsigned int dev_major, dev_minor;
+ 	d->fd = -1;
+-	if (attribute(UFS_ROOT "/device_descriptor/specification_version", &version) ||
+-	    attribute(UFS_ROOT "/device_descriptor/support_security_lun", &security) ||
+-	    attribute(UFS_ROOT "/geometry_descriptor/rpmb_rw_size", &reliable) ||
+-	    attribute(RPMB_ROOT "/unit_descriptor/lu_enable", &enabled) ||
+-	    attribute(RPMB_ROOT "/unit_descriptor/logical_block_size", &exponent) ||
+-	    attribute(RPMB_ROOT "/unit_descriptor/logical_block_count", &blocks) ||
+-	    attribute(RPMB_ROOT "/unit_descriptor/erase_block_size", &regions) ||
+-	    attribute(RPMB_ROOT "/type", &type)) return -1;
++	if (find_unit() ||
++	    value(ufs_dir, "device_descriptor/specification_version", &version) ||
++	    value(ufs_dir, "device_descriptor/support_security_lun", &security) ||
++	    value(ufs_dir, "geometry_descriptor/rpmb_rw_size", &reliable) ||
++	    value(unit_dir, "unit_descriptor/lu_enable", &enabled) ||
++	    value(unit_dir, "unit_descriptor/logical_block_size", &exponent) ||
++	    value(unit_dir, "unit_descriptor/logical_block_count", &blocks) ||
++	    value(unit_dir, "unit_descriptor/erase_block_size", &regions) ||
++	    value(unit_dir, "type", &type)) return -1;
+ 	/* On UFS >=3.0 descriptor bytes 0x13..0x16 are region sizes. The stable
+ 	 * sysfs field is named erase_block_size after the older unit descriptor.
+ 	 * Qualcomm's current listener uses byte 0x13 for region 0 capacity.
+ 	 */
+ 	uint32_t region0 = (uint32_t)(regions >> 24);
+-	/* This entry point is for the measured liuqin topology, not autodetection. */
+-	if (version != 0x0310 || security != 1 || enabled != 1 || type != 30 ||
++	printf("event=rpmb_unit version=0x%x security=%u enabled=%u type=%u blocks=%u reliable=%u region0=%u\n", (unsigned int)version,
++	       (unsigned int)security, (unsigned int)enabled, (unsigned int)type, (unsigned int)blocks, (unsigned int)reliable, region0);
++	/* UFS 3.0 and 3.1 have the same region fields. */
++	if ((version != 0x0300 && version != 0x0310) || security != 1 || enabled != 1 || type != 30 ||
+ 	    exponent != 8 || !blocks || blocks > 65536 || (blocks & 1) ||
+ 	    !reliable || reliable > 255 || !region0 || region0 > 128 ||
+ 	    region0 * 512u > blocks) { errno = ENODEV; return -1; }
+-	if (!realpath("/sys/class/bsg/0:0:0:49476", syspath) ||
+-	    !realpath(UFS_ROOT "/host0/target0:0:0/0:0:0:49476/bsg/0:0:0:49476", expected))
+-		return -1;
+-	if (strcmp(syspath, expected)) { errno = ENODEV; return -1; }
+-	FILE *file = fopen("/sys/class/bsg/0:0:0:49476/dev", "re");
++	snprintf(syspath, sizeof syspath, "/sys/class/bsg/%s", name);
++	if (!realpath(syspath, expected)) return -1;
++	if (strncmp(expected, ufs_dir, strlen(ufs_dir))) { errno = ENODEV; return -1; }
++	snprintf(syspath, sizeof syspath, "/sys/class/bsg/%s/dev", name);
++	FILE *file = fopen(syspath, "re");
+ 	if (!file) return -1;
+ 	int ok = fgets(devtext, sizeof devtext, file) != NULL;
+ 	fclose(file);
+ 	if (!ok || sscanf(devtext, "%u:%u", &dev_major, &dev_minor) != 2) {
+ 		errno = EINVAL; return -1;
+ 	}
+-	d->fd = open(RPMB_BSG, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
++	snprintf(syspath, sizeof syspath, "/dev/bsg/%s", name);
++	d->fd = open(syspath, O_RDWR | O_CLOEXEC | O_NOFOLLOW);
+ 	if (d->fd < 0) return -1;
+ 	if (fstat(d->fd, &node) || !S_ISCHR(node.st_mode) ||
+ 	    node.st_rdev != makedev(dev_major, dev_minor) || node.st_uid != 0 ||
