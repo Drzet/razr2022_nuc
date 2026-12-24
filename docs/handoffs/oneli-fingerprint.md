@@ -1,4 +1,4 @@
-# Fingerprint · 24 December 2026 · the sensor works under Linux, first session passed
+# Fingerprint · 24 December 2026 · sensor and capture work under Linux, together with cover touch still open
 
 **Result, 24 December 19:42, image `db7271bd`, source `89a49edf`: PASS.** Motorola's trusted application (TA) `fpctzapp64` answers Linux over the mainline `qcomtee` driver and recognised the sensor on the first attempt. Return to cover3 was started. Its final check was not in the pasted output.
 
@@ -19,7 +19,24 @@
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
 
-## Next: all tests in one start
+## Second session, 24 December 20:00: sensor PASS, together with cover touch NOT passed
+
+Image `dd49a026`, source `cb95c559`, base `ddc4009` plus 0003, 0004, 0006.
+
+| Test | Result |
+|---|---|
+| Nobody touches, 5 s | quiet |
+| Five touches, sensor alone | **5 of 5 good images on the first try each**, taken and judged inside TrustZone |
+| Database | an empty encrypted one stored in RAM and loaded again |
+| L9C afterwards | off |
+| QSEECOM patches | not in this build. **Confirmed: not needed** |
+| Interrupts | exactly 52 at every open, 18 to 38 per touch. Same count twice, so it belongs to the sensor's start |
+| Cover touch alone, screen dark | controller answers, **0 reports** while sliding |
+| Both together | first capture good, then **the phone stopped answering** at the second. No fault in the log that reached cat5 |
+
+**Cause of the stop is open:** a reset, a long press of the power button or a loose USB cable all look the same from cat5. **Do not install a system with fingerprint and cover touch together until this is explained.** The shared serial block is one suspect [INFERRED].
+
+## How that session was built
 
 **Released by the owner on 24 December** ("carry on with next tests", all in one, no restarts unless necessary). Source **`cb95c5597bc2c5942adc833b98ee1d2fd69014ef`**. The kernel is built on cat5 and is used again.
 
