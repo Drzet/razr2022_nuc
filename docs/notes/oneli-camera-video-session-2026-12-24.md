@@ -36,4 +36,4 @@ Open, in this order:
 2. Main sensor data for libcamera, for exposure and colours.
 3. Not tested: camera apps, browser, long recordings, rotation, autofocus.
 
-The camera work no longer holds cat5 or the phone. The inner display session of your item 3 can start.
+The installation is prepared: [handoff](../handoffs/oneli-camera-desktop.md). The camera work no longer holds cat5 or the phone. The inner display session of your item 3 can start.

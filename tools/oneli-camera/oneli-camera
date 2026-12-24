@@ -17,6 +17,9 @@
 #                          repeats, focus. video: libcamera, time-limited
 #   trial rear             video of ultrawide and main without the raw test before it, for
 #                          sensors that an earlier session has qualified
+#   trial desktop          a system that starts the cameras by itself: are they there,
+#                          for the desktop user, without a pause between two starts,
+#                          and off when nobody uses them
 # ONELI_CAMERAS="main ultrawide" sets which cameras are used and in which order. The
 # driver of a camera that is not named is not loaded.
 # raw and video end with PASS and status 0, or REJECT and status 1. A rejected
@@ -218,6 +221,65 @@ starts() { # still|moving [COUNT], ultrawide
   echo "$1 lens: $ok of $((ok + miss)) starts gave all frames"; [ $miss = 0 ]
 }
 
+# --- a system that starts the cameras by itself
+person() { # the logged-in desktop user
+  local u; u=$(ps -o user:32= -C kwin_wayland | grep -vx 'sddm *' | head -1 | tr -d ' ') || true
+  [ -n "$u" ] || die "nobody is logged in to the desktop"; echo "$u"; }
+as() { local u=$1; shift; runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" LIBCAMERA_LOG_NO_COLOR=1 "$@"; }
+rail() { # camera supplies that are switched on
+  local r n; for r in "$SYS"/class/regulator/*/name; do n=$(cat "$r" 2>/dev/null) || continue
+    [[ $n == oneli-cam-* ]] && [ "$(cat "$(dirname "$r")/state" 2>/dev/null)" != disabled ] && echo "$n"; done; true; }
+power() { # driver: runtime state of its device
+  cat "$SYS"/bus/i2c/drivers/"$1"/*-00*/power/runtime_status; }
+idle() { # seconds: is everything of the cameras off, at the latest then?
+  local i r; for i in $(seq "$1"); do r=$(rail)
+    [ -n "$r" ] || [ "$(power hi1336; power ov50a; power ak7375; power dw9719)" != "$(printf 'suspended\n%.0s' 1 2 3 4)" ] || { echo "off after at most $i s: both sensors, both lenses, all camera supplies"; return 0; }; sleep 1; done
+  echo "REJECT: still on after $1 s: $(xargs <<< "$r") hi1336 $(power hi1336), ov50a $(power ov50a), ak7375 $(power ak7375), dw9719 $(power dw9719)"; return 1; }
+present() {
+  root; local d i u n bad=0
+  for i in $(seq 20); do d=$(media 2>/dev/null) && break; d=; sleep 1; done; [ -n "$d" ] || die "the cameras did not start by themselves"
+  for n in hi1336 ov50a; do [ -n "$(entity "$d" $n)" ] || die "$n is missing"; done
+  ! grep -q '^ov32c4c ' "$MODULES" || die "the inner camera's driver is loaded"
+  grep -qi decoder "$SYS/class/video4linux/video0/name" || die "/dev/video0 is not the video decoder but $(cat "$SYS/class/video4linux/video0/name")"
+  echo "both rear cameras there by themselves, inner one not, decoder is /dev/video0"
+  u=$(person); as "$u" cam -l > "$D/results/list.txt" 2>&1 || { tail -5 "$D/results/list.txt"; die "the desktop user cannot use the cameras"; }
+  for n in ultrawide main; do read -r _ _ i < <(facts $n); grep -q "$i)" "$D/results/list.txt" || { echo "REJECT: the desktop user does not see $n"; bad=1; }; done
+  [ $bad = 0 ] || return 1
+  echo "the desktop user sees both cameras"
+  pgrep -u "$u" -x wireplumber > /dev/null && echo "the desktop's media service is running" || echo "note: wireplumber is not running, so its effect on power is not tested"
+}
+reopen() { # starts without a pause, with a change of the picture size each time
+  root; local u t i w h size id place k0 n=0 rc=0 files s gap=() e; u=$(person); k0=$(kerr)
+  t=$(mktemp -d /dev/shm/cam.XXXXXX); TMP=$t; chown "$u" "$t"
+  read -r _ _ place < <(facts main); id=$(sed -n "s|^[0-9]*: .*(\(/.*$place\))\$|\1|p" "$D/results/list.txt"); [ -n "$id" ] || die "no main camera in the list"
+  e=$(date +%s%N)
+  for size in 1280x720 1920x1080 1280x720 1920x1080 1280x720 1920x1080; do n=$((n + 1)); w=${size%x*} h=${size#*x}
+    gap+=("$(( ($(date +%s%N) - e) / 1000000 )) ms, sensor $(power ov50a)")
+    as "$u" timeout -k 5 20 cam -c "$id" -s "width=$w,height=$h,pixelformat=XRGB8888" --strict-formats -C12 --file="$t/$n-#.bin" > "$t/$n.log" 2>&1 || { rc=1; echo "REJECT: start $n ended with an error"; tail -3 "$t/$n.log"; }
+    e=$(date +%s%N); done
+  n=0; for size in 1280x720 1920x1080 1280x720 1920x1080 1280x720 1920x1080; do n=$((n + 1)); w=${size%x*} h=${size#*x}
+    echo "start $n, $size, ${gap[n-1]} before it"; files=("$t/$n"-*.bin)
+    [ ${#files[@]} -ge 8 ] || { echo "REJECT: ${#files[@]} picture files"; rc=1; continue; }
+    python3 "$HERE/camcheck.py" cam "$t/$n.log" $((w * h * 4)) 12 0 "${files[@]: -8}" | sed 's/, going on with the timed run//' || rc=1; done
+  s=$(printf '%s\n' "${gap[@]:1}" | grep -c 'sensor active' || true)
+  [ "$s" -ge 3 ] || { echo "REJECT: the sensor was still powered before only $s of 5 restarts, so this shows nothing"; rc=1; }
+  read -r _ _ place < <(facts ultrawide); id=$(sed -n "s|^[0-9]*: .*(\(/.*$place\))\$|\1|p" "$D/results/list.txt")
+  rm -f "$t"/*.bin; as "$u" timeout -k 5 20 cam -c "$id" -s width=1280,height=720,pixelformat=XRGB8888 --strict-formats -C12 --file="$t/u-#.bin" > "$t/u.log" 2>&1 || rc=1
+  files=("$t"/u-*.bin); echo "ultrawide once, 1280x720"; [ ${#files[@]} -ge 8 ] && python3 "$HERE/camcheck.py" cam "$t/u.log" 3686400 12 0 "${files[@]: -8}" | sed 's/, going on with the timed run//' || rc=1
+  klog "$k0" "$(kerr)" || rc=1
+  return $rc
+}
+lens() { # power only while a position is set
+  root; local d l dev n v fd rc=0; d=$(media)
+  for n in ak7375:2000 dw9719:500; do v=${n#*:} n=${n%:*}; l=$(entity "$d" "$n"); [ -n "$l" ] || l=$(entity "$d" 'dw9[0-9a-z]*'); [ -n "$l" ] || die "no $n"
+    dev=$(media-ctl -d "$d" -e "$l"); exec {fd}<>"$dev"; sleep 1.5
+    [ "$(power $n)" = suspended ] || { echo "REJECT: $n is powered although only open"; rc=1; }
+    v4l2-ctl -d "$dev" -c focus_absolute=$v || rc=1; sleep 0.3; [ "$(power $n)" = active ] || { echo "REJECT: $n is not powered at position $v"; rc=1; }
+    v4l2-ctl -d "$dev" -c focus_absolute=0 || rc=1; exec {fd}>&-; done
+  [ $rc != 0 ] || echo "both lenses: off while only open, on at a position"
+  idle 6 || rc=1; return $rc
+}
+
 report() {
   root
   local out=${1:-/tmp/oneli-camera-report.txt} d
@@ -322,6 +384,7 @@ stage() {
   [ $rc != 124 ] && [ $rc != 137 ] || end="'$name' did not come back"
   health check || end="regression after '$name'"
   [ $rc = 0 ] || [ "$name" != sensors ] || end="no camera could be started"
+  [ $rc = 0 ] || [ "$name" != present ] || end="the cameras are not there as they should be"
   [ $rc = 0 ] || [[ $name != desktop* ]] || end="cover, logs or decoder do not work"
   [ "$(buserr)" -le "$(cat "$D/buserr" 2>/dev/null || echo 0)" ] || { end="new bus or display fault after '$name'"; dmesg | tail -15; }
   ! desk || gate "$STOP_AT" || end="battery too warm or not readable after '$name'"
@@ -386,18 +449,24 @@ trial() {
       summary
       sed -n 's/.*flip \([0-9.]*\) C, main \([0-9.]*\) C.*/\1 \2/p' "$D/results/batteries.txt" | awk '{if ($1 > f) f = $1; if ($2 > m) m = $2} END {print "battery peaks: flip " f " C, main " m " C, " NR " readings"}'
       [ -s "$D/good" ] || die "no camera passed at 720p";;
+    desktop) desk || die "this kernel cannot read the flip battery"
+      health check || die "display, network, services or kernel differ from the installed system"
+      gate "$START_AT" || die "not started"; : > "$D/results/batteries.txt"; buserr > "$D/buserr"; : > "$D/trial"
+      local fail=0; for c in present:_present idle:_idle reopen:_reopen idle-after:_idle lens:_lens; do stage "${c%:*}" "${c#*:}" || fail=1; done
+      dmesg | grep -iE "($LOGS).*(error|fail)" | tail -5 || true
+      [ $fail = 0 ] || die "failed: $(sed -n 's/^miss \([^ ]*\) .*/\1/p' "$D/trial" | xargs)";;
     video) [ -s "$D/good" ] || die "trial raw has to pass for at least one camera first"
       desk || die "held: this kernel cannot read the flip battery"
       gate "$START_AT" || die "not started"
       for c in $(awk '{print $2}' "$D/good"); do stage "$c-video720" video 1280x720 20 "$c" || true; done
       for c in $(awk '{print $2}' "$D/good"); do [ "$c" = inner ] || { stage "$c-video1080" video 1920x1080 20 "$c" || true; break; }; done
       stage desktop-after _desktop; summary;;
-    *) die "trial raw|video|rear";; esac
+    *) die "trial raw|video|rear|desktop";; esac
   echo "DONE: trial $1, no restart and no regression. Results: $D/results"
 }
 
 case ${1:-} in
-  up) up;; health) health "${2:-}";; _picture) picture "$2" "$3" "$4";; _sweep) sweep "$2" "$3";; _starts) starts "$2" "${3:-}";; _desktop) desktop;; trial) trial "${2:-}" "${3:-}";; report) report "${2:-}";;
+  up) up;; health) health "${2:-}";; _picture) picture "$2" "$3" "$4";; _sweep) sweep "$2" "$3";; _starts) starts "$2" "${3:-}";; _desktop) desktop;; _present) present;; _reopen) reopen;; _idle) idle 10;; _lens) lens;; trial) trial "${2:-}" "${3:-}";; report) report "${2:-}";;
   raw) shift; raw "$@";; video) shift; video "$@";;
   *) sed -n '2,/^set -e/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 1;;
 esac

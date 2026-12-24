@@ -109,6 +109,37 @@ desk; ( sleep 12; calm2() { kill $L; }; calm2; for i in 1 2 3 4 5 6 7 8 9 10 11 
 t0=$SECONDS; try 1 "STOP: too warm" "flip battery reaches 45 during a video" trial rear; [ $((SECONDS - t0)) -lt 28 ] || { echo "WRONG: the video was not cut short: $((SECONDS - t0)) s"; bad=1; }; kill $H 2>/dev/null; wait $H 2>/dev/null; is "stages after the stop" "$(awk '/^begin/' "$D/trial" | wc -l)" 2; L=; calm 31.5 33.0
 desk; calm; flip 31.0 33.0; sed -i 's/,no,\|,,33.0/,fast,33.0/' "$t/flip/2026-12-23.csv"; try 1 "being charged" "flip battery is charged" trial rear; calm 31.5 33.0
 unset ONELI_CAMERAS
+# --- a system that starts the cameras by itself
+printf '#!/bin/bash\necho "zet   "; [ ! -e %s/nologin ] || echo "sddm  " >&2\n' "$t" > "$t/bin/ps"; printf '#!/bin/bash\n[ "$3" = -- ] && shift 3\nexec "$@"\n' > "$t/bin/runuser"
+printf '#!/bin/bash\n[ "$1" = -u ] && [ -n "${2:-}" ] && { echo 1000; exit; }; exec /usr/bin/id "$@"\n' > "$t/bin/id"; printf '#!/bin/bash\n:\n' | tee "$t/bin/chown" "$t/bin/pgrep" > /dev/null; mv "$t/bin/cam" "$t/bin/cam.sh"
+cat > "$t/bin/cam" <<X
+#!/bin/bash
+# the sensor stays powered for a second after a stream
+x=$S/bus/i2c/drivers/ov50a/19-0010/power/runtime_status
+"$t/bin/cam.sh" "\$@"; r=\$?; [[ "\$*" != *-C* ]] || { echo active > \$x; ( sleep \${OVSLEEP:-1}; [ -e $t/stuck ] || echo suspended > \$x ) > /dev/null 2>&1 & }
+exit \$r
+X
+cat > "$t/bin/v4l2-ctl" <<X
+#!/bin/bash
+case "\$*" in *focus_absolute=0) s=suspended;; *focus_absolute=*) s=active;; *) exec python3 $t/keep "\$@";; esac
+v="\$*"; n=ak7375/19-000c; [ "\${v##*=}" != 500 ] && [ -z "\$(cat $t/last 2>/dev/null)" ] || n=dw9719/20-000c; [ "\${v##*=}" != 500 ] || echo x > $t/last
+[ -e $t/lensdead ] || echo \$s > $S/bus/i2c/drivers/\$n/power/runtime_status
+X
+chmod +x "$t"/bin/*
+own() { desk "$@"; cp "$t/modules-desk" "$t/modules"; rm -f "$t"/{stuck,lensdead,last}; local x; for x in hi1336/20-0020 ov50a/19-0010 ak7375/19-000c dw9719/20-000c; do mkdir -p "$S/bus/i2c/drivers/$x/power"; echo suspended > "$S/bus/i2c/drivers/$x/power/runtime_status"; done
+  mkdir -p "$S/class/video4linux/video0" "$S/class/regulator/regulator.20"; echo qcom-iris-decoder > "$S/class/video4linux/video0/name"; echo oneli-cam-vio > "$S/class/regulator/regulator.20/name"; echo disabled > "$S/class/regulator/regulator.20/state"; }
+own; try 0 "DONE: trial desktop" "cameras by themselves" trial desktop; is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "present idle reopen idle-after lens"; is "drivers loaded by hand" "$(wc -l < "$t/loaded")" 0
+grep -E "^start|sees|off after|both lenses" "$D"/results/{present,reopen,idle-after,lens}.txt | sed 's/.*results.//'; [ -z "$(ls -d /dev/shm/cam.* 2>/dev/null)" ] || { echo "WRONG: pictures left in memory"; bad=1; }
+own; echo enabled > "$S/class/regulator/regulator.20/state"; try 1 "failed: idle idle-after lens" "a supply stays on" trial desktop
+own; touch "$t/stuck"; try 1 "failed: idle-after lens" "the sensor stays on after use" trial desktop
+own; echo active > "$S/bus/i2c/drivers/ak7375/19-000c/power/runtime_status"; try 1 "powered although only open" "lens powered by opening alone" trial desktop
+own; touch "$t/lensdead"; try 1 "failed: lens" "lens gets no power" trial desktop
+own; OVSLEEP=0 try 1 "so this shows nothing" "sensor off too early to prove a restart" trial desktop
+own; export CASE=err; try 1 "failed: reopen" "libcamera reports an error at a start" trial desktop; CASE=good
+own; echo camss_video > "$S/class/video4linux/video0/name"; try 1 "not the video decoder" "a camera took /dev/video0" trial desktop; is "stages after it" "$(stages .)" 1
+own; echo "ov32c4c 1 0 - Live 0" >> "$t/modules"; try 1 "inner camera's driver is loaded" "inner camera's driver loaded" trial desktop
+own; export CASE=nocam; try 1 "desktop user does not see" "user has no access" trial desktop; CASE=good
+mv "$t/bin/cam.sh" "$t/bin/cam"; cp "$t/keep" "$t/bin/v4l2-ctl"; rm "$t"/bin/{ps,runuser,id,chown,pgrep}
 desk; cp "$t/modules-desk" "$t/modules"
 rm "$cover/status"; try 1 "REGRESSION" "cover missing on the desktop kernel" trial raw
 desk; echo "RESULT: FAIL" > "$t/logs"; try 1 "do not work" "a log is not live" trial raw; is "stages without logs" "$(stages .)" 1

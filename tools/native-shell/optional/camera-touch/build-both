@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5. Builds iris3-cover3 plus cameras plus cover touch in the usual tree, checks
 # it and writes one set file for the session. Touches no phone.
+# RECIPE and TAG: another recipe with the same steps, see camera-desktop/build-desktop.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); C=$(cd "$T/../oneli-camera" && pwd); W=~/oneli/shell; K=~/oneli/linux-ncm
-R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R5=${R3/iris3-cover3/iris3-cover3-camera3-touch3}; LOG=$W/build-camera-touch3.log
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R=${RECIPE:-$D} TAG=${TAG:-touch3}
+R5=${R3/iris3-cover3/iris3-cover3-camera3-$TAG}; LOG=$W/build-camera-$TAG.log; CMP=$D/compare-both; [ ! -e "$R/compare-image" ] || CMP=$R/compare-image
 halt() { echo "STOP: $1" >&2; exit 1; }
 [ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
 [ "$(git -C "$T" rev-parse HEAD:tools/native-shell/init.c)" = c14c1cfdd154bc03296529b94996ffa033cdae48 ] || halt "init.c is not the qualified version"
@@ -18,7 +20,7 @@ B=~/oneli/private/iris/rollback-${SUM:0:8}
 if [ ! -s "$B/SHA256SUMS" ]; then mkdir -p -m 700 "$B"; cp "$W/$I" "$W/modules-$R3.tar" "$W/modules-$R3.id" "$B/"; (cd "$B" && sha256sum "$I" "modules-$R3.tar" "modules-$R3.id" > SHA256SUMS); fi
 (cd "$B" && sha256sum --quiet -c SHA256SUMS && sha256sum --quiet -c "$W/iris3-cover3.sha256") || halt "the copy of cover3 is damaged"
 # The earlier combined builds stay as they are
-OLD=$(cat "$W/camera-touch.set" "$W/camera-touch2.set" 2>/dev/null) || true
+OLD=$(cat "$W"/camera-touch*.set 2>/dev/null | grep -vxF "$(cat "$W/camera-$TAG.set" 2>/dev/null)") || true
 # libcamera packages for the video test: Debian's version plus one patch, built on 22 December
 Z=be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad; L=~/oneli/camera/libcam-${Z:0:8}
 if [ ! -s "$L/ok" ]; then
@@ -31,22 +33,23 @@ echo "building, log $LOG"; s=$SECONDS; export JOBS=${JOBS:-$(nproc)}
 # A git reset keeps files that patches added. Compiled objects in out/ stay.
 [ ! -d "$K/.git" ] || git -C "$K" clean -fdq -e /out
 ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
-  source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+  source "$R/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
 echo "built in $(( (SECONDS - s) / 60 )) min"
 N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
-(. "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done)
+(. "$R/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done)
 # Both fixes in the source that was compiled
 grep -q 'compl_event->code == MSM_GPI_TCE_EOB &&' "$K/drivers/dma/qcom/gpi.c" && [ "$(grep -c 'u32_encode_bits(1, TRE_FLAGS_IEOB);' "$K/drivers/dma/qcom/gpi.c")" = 2 ] || halt "the I2C DMA fix is not in the source"
 grep -q 'usleep_range(cdef->active_delay_us' "$K/drivers/media/i2c/ak7375.c" && grep -q 'active_delay_us = 5000' "$K/drivers/media/i2c/ak7375.c" || halt "the lens wait is not in the source"
 grep -q 'pm_runtime_put_sync(hi1336->dev);' "$K/drivers/media/i2c/hi1336.c" && ! grep -q 'autosuspend(' "$K/drivers/media/i2c/hi1336.c" || halt "the ultrawide power-off is not in the source"
 echo "confirmed in the source: GPI I2C descriptor retirement, AK7377 wake delay, Hi1336 power-off after every stream" | tee -a "$LOG"
-python3 "$D/compare-both" "$B/$I" "$N"
-python3 "$D/compare-both" --modules "$B/modules-$R3.tar" "$W/modules-$R5.tar"
+[ ! -e "$R/source-check" ] || bash "$R/source-check" "$K" | tee -a "$LOG"
+python3 "$CMP" "$B/$I" "$N"
+python3 "$CMP" --modules "$B/modules-$R3.tar" "$W/modules-$R5.tar"
 python3 "$T/iris/check.py" --archive "$W/modules-$R5.tar"
-"$C/camset" record "$W" "$LOG" "$(git -C "$T" rev-parse HEAD)" "$(git -C "$T" rev-parse HEAD)" > "$W/camera-touch3.check" || { tail -3 "$W/camera-touch3.check"; halt "the set is not consistent"; }
-SET=$(sed -n 's/^SET //p' "$W/camera-touch3.check"); "$C/camset" check "$SET" --baseline "$B/$I" "$SUM" >> "$W/camera-touch3.check" || { tail -3 "$W/camera-touch3.check"; halt "the set does not match the installed system"; }
+"$C/camset" record "$W" "$LOG" "$(git -C "$T" rev-parse HEAD)" "$(git -C "$T" rev-parse HEAD)" > "$W/camera-$TAG.check" || { tail -3 "$W/camera-$TAG.check"; halt "the set is not consistent"; }
+SET=$(sed -n 's/^SET //p' "$W/camera-$TAG.check"); "$C/camset" check "$SET" --baseline "$B/$I" "$SUM" >> "$W/camera-$TAG.check" || { tail -3 "$W/camera-$TAG.check"; halt "the set does not match the installed system"; }
 (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the copy of cover3 changed during the build"
 for o in $OLD; do "$C/camset" check "$o" >/dev/null || halt "an earlier set was damaged by this build: $o"; done
-echo "$SET" > "$W/camera-touch3.set"
+echo "$SET" > "$W/camera-$TAG.set"
 echo "source $(git -C "$T" rev-parse HEAD)"; (cd "$W" && sha256sum "$(basename "$N")" "modules-$R5.tar")
 echo "RESULT: PASS, cameras and touch in one image. Nothing on the phone has changed."

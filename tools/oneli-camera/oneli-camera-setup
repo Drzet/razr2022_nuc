@@ -7,6 +7,8 @@
 #                        camera drivers back and allow the desktop user access
 #   tools                install v4l-utils and python3-numpy
 #   libcamera DIR        install libcamera with the camera patch (DIR: the .debs)
+#   desktop              for an installed system: the cameras load by themselves, the
+#                        video decoder first, so that it stays /dev/video0
 #   status               what has changed since 'save'
 #   rollback             undo everything and compare with the record
 #   finish [--accept]    after the rollback: delete the record (--accept: although
@@ -45,6 +47,13 @@ rule() { echo 'SUBSYSTEM=="media", KERNEL=="media[0-9]*", TAG+="uaccess"'
   echo 'SUBSYSTEM=="video4linux", KERNEL=="v4l-subdev[0-9]*", TAG+="uaccess"'
   echo 'SUBSYSTEM=="misc", KERNEL=="udmabuf", TAG+="uaccess"'; }
 
+# iris3-cover3 has no camera in its device tree, so nothing has to be held back there
+desktop() {
+  saved; sha256sum -c --quiet "$D/ours" || die "$CONF or $RULE was edited"
+  { echo "# oneli-camera: the video decoder first, so that it stays /dev/video0"
+    echo "softdep qcom_camss pre: videocc_sm8450 qcom_iris"; } > "$CONF"
+  sha256sum "$CONF" "$RULE" > "$D/ours"; echo "cameras load by themselves on a kernel that has them"
+}
 save() {
   [ ! -e "$D" ] || die "$D exists: roll back and finish the earlier trial first"
   for f in $CONF $RULE; do [ ! -e "$f" ] || die "$f exists already and was not made by this tool"; done
@@ -123,5 +132,5 @@ rollback() {
 }
 finish() { saved; case "$(cat "$S") ${1:-}" in "rolled-back "*|"rolled-back-differs --accept") ;; rolled-back-differs*) die "differences remain, see 'status'. To accept them: finish --accept";; *) die "roll back first";; esac; rm -rf "$D"; echo "record deleted"; }
 
-case ${1:-} in save|tools|status|rollback) "$1";; finish) finish "${2:-}";; libcamera) libcamera "${2:-}";;
-  *) sed -n '3,22p' "$0"; exit 2;; esac
+case ${1:-} in save|tools|desktop|status|rollback) "$1";; finish) finish "${2:-}";; libcamera) libcamera "${2:-}";;
+  *) sed -n '3,24p' "$0"; exit 2;; esac
