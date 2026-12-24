@@ -5,6 +5,7 @@
 # the installed system and of other work are only read.
 #   build-image [SEED]   SEED: a finished kernel folder, copied once to save time.
 #                        Without it the fingerprint build's is taken if there is one.
+# Run again after a STOP in the checks: the finished build is only checked again.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"
 K=$HOME2/oneli/linux-ncm
@@ -15,6 +16,19 @@ mkdir -p "$W2"; [ "$(df --output=avail -m ~/oneli | tail -1)" -gt "${MIN_FREE_MB
 baseline; art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
 for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s ~/oneli/$f ] || halt "~/oneli/$f is missing, the desktop needs it"; done
 for f in gpufw btfw wififw; do [ ! -e ~/oneli/$f ] || ln -sfn ~/oneli/$f "$HOME2/oneli/$f"; done
+LOG=$W2/build-$NAME.log
+# A finished build is used again if only check and test scripts have changed since.
+# The first build of 24 December left no record of its commit, it was aff3d0f7.
+finished() {
+  local was img other; img=$(sed -n 's/^DONE: //p' "$LOG" 2>/dev/null | tail -1); [ -s "${img:-/none}" ] || return 1
+  [ "$(sha256sum "$img" | cut -c1-8)" = "$(basename "$img" .img | sed 's/.*-//')" ] || return 1
+  was=$(cat "$W2/$NAME.built" 2>/dev/null || echo aff3d0f726af3dc1b618bbe6e6679a0a05d2b4ad)
+  other=$(git -C "$T" diff --name-only "$was" HEAD -- . ../fingerprint) || return 1
+  other=$(grep -vE '/optional/(inner-touch/(build-image|check-dtb|touch-check|try-inner-touch|login-screen|simulation/.*)|monitoring/(module-diff|test_monitoring.py)|inner-display/desktop/[^/]*)$' <<< "$other") || true; [ -z "$other" ] || return 1
+  echo "finished build of ${was:0:8} used again, nothing is compiled"
+}
+if ! finished; then
+rm -f "$W2/$NAME.built"
 busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0;; esac; done; return 1; }
 seed=${1:-}; [ -n "$seed" ] || { seed=~/oneli/fp/home/oneli/linux-ncm; [ -s "$seed/out/.config" ] || seed=; }
 if [ -n "$seed" ] && [ ! -e "$K" ]; then
@@ -25,11 +39,13 @@ fi
 # A git reset keeps files that patches added. Only in our copy.
 [ ! -d "$K/.git" ] || git -C "$K" clean -qfd -e /out
 [ -e "$K" ] || echo "no earlier kernel to start from: full build"
-LOG=$W2/build-$NAME.log; echo "building, log $LOG"; s=$SECONDS
+echo "building, log $LOG"; s=$SECONDS
 ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
   export HOME="$HOME2" ART="$art" JOBS="${JOBS:-$(nproc)}"; unset NAME HOME2
   source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
 echo "built in $(( (SECONDS - s) / 60 )) min"
+git -C "$T" rev-parse HEAD > "$W2/$NAME.built"
+fi
 N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
 n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w ); [ "$n" = 48 ] || halt "patch list"
 [ "$(cat "$K/out/include/config/kernel.release")" = "$R4" ] || halt "unexpected kernel name"

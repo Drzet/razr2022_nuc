@@ -1,6 +1,8 @@
 # Inner touch · handoff · 24 December 2026
 
-**Prepared and checked offline. Not built, nothing run on the phone.** One image and one start test the inner display and both touchscreens together. The fingerprint desktop trial passed at 22:12, so this build is next. The owner tests first, Astra checks the tested result.
+**Built on cat5, 24 December 23:04, from `aff3d0f7`, 27 minutes, 413 modules. Not run on the phone yet.** One image and one start test the inner display and both touchscreens together. The owner tests first, Astra checks the tested result.
+
+**The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 
 Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
 
