@@ -47,3 +47,9 @@ Picture of the upper side, no ruler. Sizes assume a heatpipe 8 to 10 mm wide and
 - Grey plate near the bend, two spring arms, T-shaped: probably graphics chip with its memory. Grey plate at the end, one screw: probably chipset or memory. Both inferred from shape.
 - The pipe is only the thickness of the copper plate above the chip. **A copper shim is therefore likely to be needed,** so that the pipe clears the neighbours.
 - The pipe runs away from the chip on both sides. Best direction by the pictures: along the long side of the board, **fins to the left, short end to the right** over the charger chip. The grey plates then start 27 to 34 mm left and 34 to 43 mm right of the chip's middle, the board ends at 32 and 39 mm. They may just clear it. Trim the plates if not.
+
+**Scale from the laptop's processor (owner's idea, 24 December, 11:22).** SU7300: BGA956, die 107 mm² ([Notebookcheck](https://www.notebookcheck.net/Intel-Core-2-Duo-SU7300-Notebook-Processor.33844.0.html)). Package 22 x 22 mm by Intel's data for sister types with the same socket and die ([SL9400](https://ark.intel.com/products/36689)).
+
+- A plate of exactly 22 mm would give a pipe 12 mm wide. The nearest usual size is an 8 mm pipe pressed flat, about 11 mm wide. **Then the copper is about 20 x 18 mm.** A 6 mm pipe (8 mm wide, copper 14.6 x 13 mm) is not excluded, the plate only has to cover the die.
+- With 20 x 18 mm the copper stands out 2 to 4 mm around the memory. The shim is then needed.
+- Grey plates then start about 37 mm left and 47 mm right of the chip's middle and clear the board (32 and 39 mm).
