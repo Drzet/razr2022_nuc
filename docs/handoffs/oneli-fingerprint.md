@@ -19,13 +19,15 @@
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
 
-## Next: first enrolment, prepared, not built, not run
+## Next: first enrolment, started, nothing written yet
 
-Source **`2825d05be51a8d1f60c25d545b29b3810a9f40cf`**. The owner approved the offline preparation on 24 December. **A return to Android is not planned.** The permanent write itself is approved by typing WRITE during the session, not before.
+Source **`23ce67049e1c9028b781e055c5e8695db6f34a71`**. The owner approved the offline preparation on 24 December. **A return to Android is not planned.** The permanent write itself is approved by typing WRITE during the session, not before.
 
 ```
-cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint && git checkout -q --detach 2825d05be51a8d1f60c25d545b29b3810a9f40cf && tools/fingerprint/ramboot/fp-session
+cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint && git checkout -q --detach 23ce67049e1c9028b781e055c5e8695db6f34a71 && tools/fingerprint/ramboot/fp-session
 ```
+
+**First try, 24 December 20:20, image `285f3d5d`:** stopped at the storage read. UFS 3.1, RPMB region 0 with 16 MiB, reliable writes of 64 frames. The first command after a start answered "unit attention, 29/00". Corrected, the check now clears it first. keymaster64 was not contacted, **nothing was written.**
 
 | Step, all in one start | Writes to RPMB? |
 |---|---|
