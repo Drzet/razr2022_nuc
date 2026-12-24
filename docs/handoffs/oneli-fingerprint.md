@@ -21,13 +21,13 @@
 
 ## Next: all tests in one start
 
-**Released by the owner on 24 December** ("carry on with next tests", all in one, no restarts unless necessary). Source **`49e81e453c412b33b20c7644d4c79ba475825d33`**. Not built on cat5 yet.
+**Released by the owner on 24 December** ("carry on with next tests", all in one, no restarts unless necessary). Source **`cb95c5597bc2c5942adc833b98ee1d2fd69014ef`**. The kernel is built on cat5 and is used again.
 
 - **Base:** the prepared desktop with rear cameras and cover touch, `claude/touch-gpi-ring` `ddc4009`, plus patches 0003, 0004 and 0006. 56 patches in all. This is close to one final desktop. Cameras are in the kernel but their drivers are not loaded in this test.
 - **It is not that branch's release candidate.** Its own image must still be built without fingerprint, as Astra decided at `1a53158`.
 
 ```
-cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint claude/touch-gpi-ring && git checkout -q --detach 49e81e453c412b33b20c7644d4c79ba475825d33 && tools/fingerprint/ramboot/fp-session
+cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint claude/touch-gpi-ring && git checkout -q --detach cb95c5597bc2c5942adc833b98ee1d2fd69014ef && tools/fingerprint/ramboot/fp-session
 ```
 
 | Test | Pass |
