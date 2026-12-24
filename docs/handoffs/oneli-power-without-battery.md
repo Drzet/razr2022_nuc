@@ -53,6 +53,18 @@ Same 68 W charger, same boot, battery at 39 to 46 %, average after settling:
 - 01:09, charger on the dock first, then the phone: 4.42 V and 984 mA into the battery, no change. The plug order is not the reason. Linux does not show what the dock offers (`ucsi-source-psy`: 0).
 - **Choice of dock depends on the power route.** With a battery (option C) it should pass 9 V on. With the 3.9 V supply (option A) its power is not needed and is the charging risk.
 
+## Flip battery as a third route? (owner, 24 December, 01:10)
+
+**Possible with new software, but it does not solve the power problem.** It stores little and brings no power in.
+
+- Gain: 418 mAh by its gauge on 22 December (712 mAh by design), against roughly 1500 mAh usable in the main pack. About a quarter more time on battery, some 14 minutes at 7 W.
+- Motorola's rule (`sgm4154x_charger_lite.c`, e9dd9c32), delta = flip minus main open-circuit voltage: switches **off** if the flip pack is lower than the main pack, or while the charger supplies current, or above 800 mV difference. Small switch only from 400 to 800 mV, both below that. Overcurrent and overvoltage act on the switches too. It depends on a driver that keeps running.
+- Linux has nothing for this: the lines are not claimed, the charger is idle, the pack rests at 4.29 V. A fixed "on" without that supervision lets the packs charge each other without control.
+- The flip pack paused the build at 43 °C while it was idle. Current through it adds heat there.
+- For a NUC it stays unused. For use as a phone it is a project for the pack package, with Astra's release.
+
+**Correction on the main gauge:** by the pack package it is a BQ27426 run by the ADSP. Whether that chip sits on the phone or on the pack's own board is not known. The note above says "the phone's gauge", that is not proven.
+
 ## Requirements for A, my design values
 
 - 3.9 V at the connector under load. 15 W are 3.8 A, peaks are higher: a converter for **8 A**, short thick wires, voltage sensed at the connector, capacitors close to it. Never above the pack's limit, 4.40 V in Motorola's device tree (`mmi,max-fv-mv`).
