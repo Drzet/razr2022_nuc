@@ -3,7 +3,8 @@
 # cat5, phone on cat5 USB, unfolded. Inner display and both touchscreens in the desktop,
 # from RAM: all tests in one start. boot_a is never written, a restart returns to the
 # installed iris3-cover3.
-#   try-inner-touch start    copy the modules, start from RAM, check displays and touch
+#   try-inner-touch start    screen layouts, modules, start from RAM, login window
+#   try-inner-touch screens  logged in: inner screen alone, upright, touch right
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
 #   try-inner-touch dark     no picture at the login window: say why, bring it back
 #   try-inner-touch back     judge everything, return to iris3-cover3, clean up
@@ -24,17 +25,24 @@ case "${1:-}" in
 start)
   [ -s "$W2/$NAME.image" ] || halt "run build-image first"
   S true || halt "phone not reachable on cat5 USB"
+  # The results of an earlier start stay as they are
+  [ ! -e "$OUT/summary.txt" ] || { old=$OUT-$(date -r "$OUT/summary.txt" +%d%b-%H%M); mv "$OUT" "$old"; mkdir -p -m 700 "$OUT"; echo "earlier results kept in $old"; }
+  P "umask 077; cat > /run/oneli-screens" < "$D/oneli-screens"; S "[ -e /var/lib/oneli-screens ] || python3 /run/oneli-screens install" || halt "screen layouts not prepared, nothing started"
   # Only for the trial: the decoder stays /dev/video0, the fingerprint drivers wait to be asked for, as in their trial
   S "printf '%s\n' 'softdep qcom_camss pre: videocc_sm8450 qcom_iris' 'blacklist fpc1264_tee' 'blacklist qseecomtee' > $CONF"
   bash "$K/desktop-trial" start; ready; echo; echo "Touch:"
   check state | tee "$OUT/touch-start.txt" || echo "NOTE: touch is not right, recorded. The displays are tested all the same"
-  : > "$OUT/touch-seen.txt"; echo; echo "Login window: connect the keyboard, do NOT touch the screens, type one letter."
-  ask "On which screen does it appear? (inner, cover, none)"
-  if ! tail -n 1 "$OUT/touch-seen.txt" | grep -qi ') *inner'; then
-    if P 'python3 -' < "$D/login-screen"; then ask "The login window has restarted, inner screen only. Type a letter again. Where is it now?"
-    else echo "NOTE: tap the password field on the inner screen"; fi
-  fi
-  echo "Running. Log in on the inner screen, then: try-inner-touch taps" ;;
+  : > "$OUT/touch-seen.txt"; echo; echo "Login window: connect the keyboard, do NOT touch the screens, type one letter, delete it again."
+  ask "On which screen did it appear? (inner, cover, none)"
+  ask "Is the picture on the inner screen upright, camera hole at the top? [y/n, or a few words]"
+  echo "Running. Log in, then: try-inner-touch screens" ;;
+screens)
+  ready
+  S "journalctl -b -o short-monotonic --no-pager | grep -iE 'sddm|kwin|oneli-screens|plasmashell|kscreen|coredump'; coredumpctl --no-pager info plasmashell 2>/dev/null | tail -n 60" > "$OUT/login.txt" || true
+  S "python3 /root/oneli-inner/desk-check state; journalctl -b -u oneli-screens -o cat --no-pager; echo Plasma crashes in this start: \$(journalctl -b -o cat --no-pager | grep -cE 'Process [0-9]+ \(plasmashell\).*dumped core')" | grep -E '^(kde|desktop|layout|Plasma)' | tee "$OUT/screens.txt"
+  check state | tee "$OUT/touch-state.txt" || true
+  ask "Tap a few things on the inner screen: does it react where you tap? [y/n, or a few words]"
+  echo "Next: try-inner-touch back" ;;
 taps)
   ready
   # The login window and Plasma's crash, read later
@@ -57,7 +65,9 @@ back)
 for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="outputs"): print("KDE", o.get("connectorName"), "rotation", o.get("transform"), "scale", o.get("scale"))' "$OUT/kde-layout.json" 2>/dev/null | tee "$OUT/kde-rotation.txt" || echo "KDE's rotation was not readable, the file is saved"
     echo "Plasma's crash:"; grep -aE 'Signal:|^ *#[0-9]+ ' "$OUT/login.txt" 2>/dev/null | cut -c1-150 | head -n 16 || echo "  no report"
   fi
+  S "[ ! -x /usr/local/sbin/oneli-screens ] || /usr/local/sbin/oneli-screens remove" || halt "screen layouts not removed"
+  [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,9p' "$0"; exit 2 ;;
+*) sed -n '6,10p' "$0"; exit 2 ;;
 esac

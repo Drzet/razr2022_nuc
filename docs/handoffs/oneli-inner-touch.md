@@ -2,6 +2,13 @@
 
 **Result, 24 December 23:37, image built from `aff3d0f7`: inner display and both touchscreens work in the desktop, also in the dock with the monitor. One fault is open: the inner touch did not answer for about two seconds, once.** Not installed. The phone is back on iris3-cover3, `boot_a` unchanged, test parts removed.
 
+**Prepared after Astra's review (`d6d916c7`), not run: separate screen layouts.** Same image, nothing compiled.
+
+- **`oneli-screens`** keeps one KDE layout per kernel, for desktop and login window. It is needed because KDE knows these screens only by connector name, and DSI-1 is the cover in cover3 but the inner screen here. It runs before the login window and picks by the size of DSI-1. The first inner layout: **inner screen upright, cover off** (the owner wants the cover off). cover3 gets its own layout back, a later change in KDE stays with its kernel. `remove` leaves no trace. Touch is not turned in the driver.
+- **Why cover off should also settle the login keyboard:** SDDM then opens one window only. With a monitor connected there are two again, and the same question. Not covered: a monitor KDE has not seen before, for which it makes its own layout with every screen on.
+- **To be confirmed by the owner, one start, no dock:** `start` (where does the typed letter appear, is the picture upright), `screens` (KDE's state, number of Plasma crashes, touch still right), `back`. Results of the first trial are kept in a folder of their own, with Plasma's crash report.
+- **`build-image` would have compiled again** after `login-back` was added. Astra's finding, right. The image takes only `options.sh`, `names.sh` and the patches from this folder (`build-lynx.sh` reads nothing else here), so only those count now. The hashes of the tested image and modules are checked before it is used again.
+
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 
 **RAM start, 24 December 23:12 to 23:33:**
@@ -99,8 +106,8 @@ Read in the sources of SDDM 0.21 and KWin 6.3.6, not seen on the phone:
 
 - SDDM opens one login window **per screen**. KWin gives the keyboard to each new window, so the last one can end up with it. That may be the cover. SDDM then asks for its main screen, and KWin can refuse. The result is not fixed, so the test looks.
 - **Touching a login window gives it the keyboard.** The way out if it is ever wrong.
-- The test asks where a typed letter appears, before any touch. If it is not the inner screen, `login-screen` switches the cover off for the login window only, restarts that window (not the phone) and asks once more. `back` restores the old setting.
-- **For daily use** the owner wants the cover off in KDE. Then System Settings, Login Screen, "Apply Plasma Settings" copies the same layout to the login window. No code needed.
+- **Seen on 24 December: the letter appeared on the cover.** `oneli-screens` replaces the earlier `login-screen`.
+- **For daily use** the owner wants the cover off in KDE. `oneli-screens` does that for both. By hand: System Settings, Login Screen, "Apply Plasma Settings" copies KDE's layout to the login window.
 
 ## Checked offline
 
@@ -112,7 +119,7 @@ Read in the sources of SDDM 0.21 and KWin 6.3.6, not seen on the phone:
 | Device tree against the base | 10 nodes added, 15 properties changed, all expected. Fingerprint's `check-shared` passes |
 | Drivers in a simulated kernel | inner: corners, 1 to 10 fingers, release, 200 fast reports. With 1 or 3 refused transfers the patched driver starts, mainline does not. Damaged chip data is refused. Cover: 57.07 x 40.86 mm, taps as before |
 | Tap test | right way, turned, mirrored, swapped, stuck and missing fingers told apart |
-| `login-screen` | invented KWin files: cover off, inner first, monitor kept. Files that do not fit stay as they are |
+| `oneli-screens` | invented phone and KWin files: both layouts, changes kept per kernel, leftovers of a trial, damaged file, removed without a trace |
 | Build and session scripts | run through with a stand-in build and phone, `desktop-trial` itself was replaced there |
 | **Not checked** | the full build and link, KWin, everything on the phone. The simulated chip follows my reading of Motorola's code |
 

@@ -24,7 +24,10 @@ finished() {
   [ "$(sha256sum "$img" | cut -c1-8)" = "$(basename "$img" .img | sed 's/.*-//')" ] || return 1
   was=$(cat "$W2/$NAME.built" 2>/dev/null || echo aff3d0f726af3dc1b618bbe6e6679a0a05d2b4ad)
   other=$(git -C "$T" diff --name-only "$was" HEAD -- . ../fingerprint) || return 1
-  other=$(grep -vE '/optional/(inner-touch/(build-image|check-dtb|touch-check|try-inner-touch|login-screen|simulation/.*)|monitoring/(module-diff|test_monitoring.py)|inner-display/desktop/[^/]*)$' <<< "$other") || true; [ -z "$other" ] || return 1
+  # The build takes only options.sh, names.sh and the patches from this folder. Everything
+  # else here runs on cat5 or is copied to the phone later, none of it is in the image.
+  other=$(grep -vE '/optional/(monitoring/(module-diff|test_monitoring.py)|inner-display/desktop/[^/]*)$' <<< "$other" | grep -vE '/optional/inner-touch/' ; grep -E '/optional/inner-touch/(options\.sh|names\.sh|.*\.patch)$' <<< "$other") || true; [ -z "$other" ] || { echo "changed since the build: $other"; return 1; }
+  [ ! -s "$W2/$NAME.sha256" ] || (cd "$W2" && sha256sum --quiet -c "$NAME.sha256") || halt "the finished build is not the one that was tested. Nothing was changed"
   echo "finished build of ${was:0:8} used again, nothing is compiled"
 }
 if ! finished; then

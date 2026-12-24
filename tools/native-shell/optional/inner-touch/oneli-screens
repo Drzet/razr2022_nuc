@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""One screen layout for kernels with the inner screen, one for iris3-cover3.
+KDE keeps a screen without an identity by its connector name. DSI-1 is the cover in
+iris3-cover3 and the inner screen here, so each would spoil the other's settings.
+  oneli-screens install   keep the present layout as the cover's, run at every start
+  oneli-screens boot      before the login window: put the layout of this kernel in place
+  oneli-screens remove    the cover's layout back, everything of this tool gone
+The first inner layout: inner screen upright, cover off, for login window and desktop.
+What is changed in KDE later is kept, separately for each kernel."""
+import glob, json, os, shutil, subprocess, sys
+R = os.environ.get("ROOT", "")
+KEEP, UNIT, SELF = R + "/var/lib/oneli-screens", R + "/etc/systemd/system/oneli-screens.service", R + "/usr/local/sbin/oneli-screens"
+TEXT = """[Unit]
+Description=Screen layout of this kernel
+After=local-fs.target
+Before=sddm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/oneli-screens boot
+
+[Install]
+WantedBy=graphical.target
+"""
+
+
+def files():
+    return [f for f in [R + "/var/lib/sddm/.config/kwinoutputconfig.json"] + sorted(glob.glob(R + "/home/*/.config/kwinoutputconfig.json")) if os.path.exists(f)]
+
+
+def copy(a, b):
+    """With owner and mode, complete or not at all."""
+    os.makedirs(os.path.dirname(b), mode=0o700, exist_ok=True)
+    s = os.stat(a)
+    shutil.copyfile(a, b + ".new")
+    os.chown(b + ".new", s.st_uid, s.st_gid)
+    os.chmod(b + ".new", s.st_mode & 0o777)
+    with open(b + ".new") as f:
+        os.fsync(f.fileno())
+    os.replace(b + ".new", b)
+
+
+def place(which, f):
+    return KEEP + "/" + which + f[len(R):]
+
+
+def present():
+    """Which kernel this is, from the size of the first internal screen."""
+    m = glob.glob(R + "/sys/class/drm/card*-DSI-1/modes")
+    size = open(m[0]).readline().strip() if m else ""
+    return {"1080x2400": "inner", "800x573": "cover"}.get(size)
+
+
+def inner_layout(doc):
+    """From the cover's layout, where DSI-1 is the cover. Monitors stay as they are."""
+    part = {p["name"]: p["data"] for p in doc}
+    outs = part["outputs"]
+    mine = [i for i, o in enumerate(outs) if o.get("connectorName") == "DSI-1" and not o.get("edidHash")]
+    if len(mine) != 1:
+        raise ValueError("no single entry for DSI-1")
+    one = mine[0]
+    cover = dict(outs[one], connectorName="DSI-2")
+    old = [i for i, o in enumerate(outs) if o.get("connectorName") == "DSI-2" and not o.get("edidHash")]
+    two = old[0] if old else len(outs)
+    outs[two:two + 1] = [cover]
+    outs[one]["transform"] = "Normal"       # upright against the phone, seen on 24 December
+    outs[one].pop("mode", None)             # the cover's size, KDE takes the panel's own
+    off = lambda n: {"enabled": False, "outputIndex": two, "position": {"x": 0, "y": 0}, "priority": n}
+    keep = []
+    for s in part["setups"]:
+        has = [o["outputIndex"] for o in s["outputs"]]
+        if two in has:
+            continue                        # from an earlier trial, made anew below
+        if one in has:
+            s["outputs"].append(off(len(has)))
+        keep.append(s)
+    if not any({o["outputIndex"] for o in s["outputs"]} == {one, two} for s in keep):
+        keep.append({"lidClosed": False, "outputs": [{"enabled": True, "outputIndex": one, "position": {"x": 0, "y": 0}, "priority": 0}, off(1)]})
+    part["setups"][:] = keep
+    return doc
+
+
+def boot():
+    want = present()
+    try:
+        last = open(KEEP + "/current").read().strip()
+    except OSError:
+        sys.exit("not installed")
+    if not want or want == last:
+        print("layout: %s, unchanged" % last)
+        return
+    now = files()
+    for f in now:
+        copy(f, place(last, f))
+    for f in now:
+        if os.path.exists(place(want, f)):
+            copy(place(want, f), f)
+        elif want == "inner":
+            try:
+                doc = inner_layout(json.load(open(f)))
+            except (ValueError, KeyError, IndexError, TypeError) as e:
+                print("%s left as it is: %s" % (f, e))
+                continue
+            new = place(want, f)
+            copy(f, new)
+            with open(new, "w") as o:
+                json.dump(doc, o, indent=4)
+            copy(new, f)
+    mark(want)
+    print("layout: %s, was %s" % (want, last))
+
+
+def mark(which):
+    with open(KEEP + "/current.new", "w") as f:
+        f.write(which + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(KEEP + "/current.new", KEEP + "/current")
+
+
+def install():
+    if os.path.exists(KEEP):
+        sys.exit("STOP: %s exists. First: oneli-screens remove" % KEEP)
+    if present() != "cover":
+        sys.exit("STOP: install this while iris3-cover3 runs")
+    os.makedirs(KEEP, mode=0o700)
+    for f in files():
+        copy(f, place("cover", f))
+        copy(f, place("original", f))
+    mark("cover")
+    os.makedirs(os.path.dirname(SELF), exist_ok=True)
+    if os.path.realpath(__file__) != os.path.realpath(SELF):
+        shutil.copyfile(__file__, SELF)
+    os.chmod(SELF, 0o755)
+    with open(UNIT, "w") as f:
+        f.write(TEXT)
+    if not R:
+        subprocess.run("systemctl daemon-reload && systemctl enable -q oneli-screens", shell=True, check=True)
+    print("two screen layouts prepared")
+
+
+def remove():
+    if not R:
+        subprocess.run("systemctl disable -q oneli-screens 2>/dev/null; true", shell=True)
+    if os.path.exists(KEEP + "/current") and open(KEEP + "/current").read().strip() == "inner":
+        for f in files():
+            if os.path.exists(place("cover", f)):
+                copy(place("cover", f), f)
+    for f in (UNIT, SELF):
+        if os.path.exists(f):
+            os.remove(f)
+    shutil.rmtree(KEEP, ignore_errors=True)
+    if not R:
+        subprocess.run(["systemctl", "daemon-reload"])
+    print("screen layouts: the cover's own again, tool removed")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if len(a) != 1 or a[0] not in ("install", "boot", "remove"):
+        sys.exit(__doc__)
+    globals()[a[0]]()
