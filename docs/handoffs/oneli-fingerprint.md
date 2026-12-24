@@ -41,6 +41,8 @@ Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
 
 **Not good enough yet:** the later gate asks for 45 of 50. Before it, save the finger again with more varied positions, or save it twice. Neither needs a new RPMB identity. liuqin also reports failed genuine attempts with the same kind of sensor.
 
+**For the kernel that gets installed:** it needs all six fingerprint patches and `CONFIG_TEE_QSEECOM=m`, as in `tools/fingerprint/options.sh` at `2825d05b`. **The recipe at `49e81e45`, which `claude/inner-touch` uses, has only three and cannot save a finger.** Checked: all six apply with cameras, both displays and both touch panels, the device tree compiles and `check-shared` passes. No further fingerprint test is needed before the freeze. Saving, retries and a second image during one touch are userspace. Only the sensor supply voltage is fixed in the kernel, and it stays.
+
 **Session closed.** All phone work so far is done without an installation. Next, offline: enrolment through fprintd and the installation into the combined desktop. Then the rejection gate.
 
 **Five refusals are a first look, not the rejection gate** (190 attempts, section 7). No PAM, no KDE login before that gate.
