@@ -32,6 +32,7 @@ struct tp_ops {
 struct tp {
 	const struct tp_ops *ops;
 	void *priv;
+	int unsupported;	/* open failed because TrustZone answered "unsupported request" */
 };
 
 extern const struct tp_ops tp_qcomtee, tp_qseecom;

@@ -9,4 +9,5 @@ T="ta/transport.c ta/transport_qseecom.c ta/transport_qcomtee.c test/mock.c"
 gcc $F -Dmain=probe_main -c -o "$W/probe.o" oneli-fp-probe.c
 gcc $F -o "$W/t1" test/test_probe.c "$W/probe.o" $T
 export ASAN_OPTIONS=detect_leaks=0 TA_DIR=$W; "$W/t1"
+for r in 2 1 12 -96; do STEP=env RES=$r "$W/t1"; STEP=open RES=$r "$W/t1"; done
 if [ -d "${ENGINE:-}" ]; then gcc $F -I"$ENGINE" -o "$W/t2" test/test_engine.c "$ENGINE/fpc_tee.c" $T; STATE=$W/state "$W/t2"; fi

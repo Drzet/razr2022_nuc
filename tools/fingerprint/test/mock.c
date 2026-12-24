@@ -202,13 +202,13 @@ void qcomtee_memory_object_release(struct qcomtee_object *o) { free(((struct mem
 int qcomtee_object_invoke(struct qcomtee_object *o, qcomtee_op_t op, struct qcomtee_param *p, int n, qcomtee_result_t *res)
 {
 	*res = 0;
-	if (o == &root && op == 2 && n == 2) { p[1].object = &env; return 0; }
-	if (o == &env && op == 0 && *(uint32_t *)p[0].ubuf.addr == 122) { p[1].object = &loader; return 0; }
-	if (o == &loader && op == 2) { *res = 1; return 0; }
+	if (o == &root && op == 2 && n == 2) { if ((*res = mock.env_result)) return 0; p[1].object = &env; return 0; }
+	if (o == &env && op == 0 && *(uint32_t *)p[0].ubuf.addr == 122) { if ((*res = mock.open_result)) return 0; p[1].object = &loader; return 0; }
+	if (o == &loader && op == 2) { *res = 1; return mock.lookup_ret; }
 	if (o == &loader && op == 1) {
 		char s[64];
 		snprintf(s, sizeof(s), "load-qcomtee:%zu;", p[0].ubuf.size); see(s);
-		*res = mock.no_ta; p[3].object = &app; return 0;
+		*res = mock.no_ta ? 12 : mock.load_result; p[3].object = &app; return mock.load_ret;
 	}
 	if (o == &app && op == 0 && n == 10) {
 		struct mem *m = (struct mem *)p[6].object;

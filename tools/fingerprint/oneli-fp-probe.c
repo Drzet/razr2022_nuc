@@ -8,6 +8,9 @@
  *       also power the sensor and run the TA's own init, OTP read and sleep.
  * ROUTE is qcomtee or qseecom.
  *
+ * Exit: 0 all steps passed, 1 failed, 2 wrong use, 3 build-info only: TrustZone
+ * answered "unsupported request" and nothing was loaded. Only 3 allows another route.
+ *
  * No finger is read. There is no capture, enrol, match, database, Keymaster,
  * Gatekeeper or RPMB command, and send() refuses everything outside the table.
  * The OTP answer can identify this very part: it is never printed, only
@@ -152,6 +155,10 @@ int main(int argc, char **argv)
 	}
 	if (power >= 0)
 		close(power);
+	if (failed && !sensor && ta.unsupported) {
+		printf("result=UNSUPPORTED\n");
+		return 3;
+	}
 	printf("result=%s\n", failed ? "FAIL" : "OK");
 	return failed ? 1 : 0;
 }

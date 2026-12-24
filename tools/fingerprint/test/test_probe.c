@@ -22,6 +22,8 @@ static void run(const char *what, const char *want, int code, const char *route,
 }
 int main(void)
 {
+	if (getenv("STEP")) { int env = *getenv("STEP") == 'e', r = atoi(getenv("RES")), want = r == 2 ? 3 : 1; if (env) mock.env_result = r; else mock.open_result = r;
+		run(env ? "client environment, first contact" : "loader service, first contact", "", want, "qcomtee", "build-info", 0); return bad != 0; }
 	char otp[] = "/tmp/otpXXXXXX"; struct stat st;
 	close(mkstemp(otp)); unlink(otp);
 	mock.no_qcomtee = 1; run("no device node", "", 1, "qcomtee", "build-info", 0); mock.no_qcomtee = 0;
@@ -33,7 +35,14 @@ int main(void)
 	run("qseecom, sensor", "power;load-qseecom;12/1;10/0;10/6;10/5;", 0, "qseecom", "sensor-info", 0);
 	mock.fail_target = 10; run("sleep also after a failed init", "power;load-qcomtee:192;12/1;10/0;10/5;unload;", 1, "qcomtee", "sensor-info", 0);
 	mock.fail_target = 12; mock.fail_code = 1; run("no sensor command if the application fails", "power;load-qcomtee:192;12/1;unload;", 1, "qcomtee", "sensor-info", 0);
-	mock.fail_target = 0; mock.no_ta = 1; run("application refused", "load-qcomtee:192;", 1, "qcomtee", "build-info", 0); mock.no_ta = 0;
+	mock.fail_target = 0;
+	mock.load_result = 2; run("unsupported request: exit 3", "load-qcomtee:192;", 3, "qcomtee", "build-info", 0);
+	run("never exit 3 with the sensor on", "power;load-qcomtee:192;", 1, "qcomtee", "sensor-info", 0);
+	mock.load_ret = -1; run("not delivered: exit 1 whatever the result says", "load-qcomtee:192;", 1, "qcomtee", "build-info", 0); mock.load_ret = 0;
+	mock.load_result = 1; run("non-specific error: exit 1", "load-qcomtee:192;", 1, "qcomtee", "build-info", 0);
+	mock.load_result = -96; run("transport error: exit 1", "load-qcomtee:192;", 1, "qcomtee", "build-info", 0); mock.load_result = 0;
+	mock.lookup_ret = -1; run("lookup not delivered: nothing loaded, exit 1", "", 1, "qcomtee", "build-info", 0); mock.lookup_ret = 0;
+	mock.no_ta = 1; run("application refused", "load-qcomtee:192;", 1, "qcomtee", "build-info", 0); mock.no_ta = 0;
 	mock.no_sensor = 1; run("no sensor node: nothing loaded", "", 1, "qcomtee", "sensor-info", 0);
 	run("unknown mode refused", "", 2, "qcomtee", "enrol", 0); run("unknown route refused", "", 2, "auto", "build-info", 0);
 	return bad != 0;

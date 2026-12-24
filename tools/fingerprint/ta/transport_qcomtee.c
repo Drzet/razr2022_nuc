@@ -73,12 +73,20 @@ static void supplicant_release(void *arg) {
     free(sup);
 }
 
-static int session_open(void) {
+/*
+ * QTEE's generic result 2 is "unsupported/unrecognized request" (qcomtee_msg.h).
+ * Only that, in a delivered answer, says that this route does not exist here. Result 1
+ * is non-specific, 10 and up are the loader's own and not published, below 0 is transport.
+ */
+static int not_supported(int ret, int32_t result) { return !ret && result == 2; }
+
+static int session_open(struct tp *t) {
     char node[32];
     struct supplicant *sup;
     struct qcomtee_object *root, *creds;
     struct qcomtee_param p[2];
     qcomtee_result_t result = 0;
+    int ret;
     uint32_t uid = 122; /* IQSEEComCompatAppLoader */
 
     if (qtee.loader) return 0;
@@ -110,8 +118,10 @@ static int session_open(void) {
         p[0].object = creds;
         p[1].attr = QCOMTEE_OBJREF_OUTPUT;
         /* 2 is IClientEnv_OP_registerAsClient. */
-        if (qcomtee_object_invoke(qtee.root, 2, p, 2, &result) || result) {
-            say("client env: result %d", result);
+        ret = qcomtee_object_invoke(qtee.root, 2, p, 2, &result);
+        if (ret || result) {
+            t->unsupported = not_supported(ret, result);
+            say("client env: %d/%d", ret, result);
             return -1;
         }
         qtee.env = p[1].object;
@@ -122,8 +132,10 @@ static int session_open(void) {
     p[1].attr = QCOMTEE_OBJREF_OUTPUT;
     result = 0;
     /* 0 is IClientEnv_OP_open. */
-    if (qcomtee_object_invoke(qtee.env, 0, p, 2, &result) || result) {
-        say("app loader: result %d", result);
+    ret = qcomtee_object_invoke(qtee.env, 0, p, 2, &result);
+    if (ret || result) {
+        t->unsupported = not_supported(ret, result);
+        say("app loader: %d/%d", ret, result);
         return -1;
     }
     qtee.loader = p[1].object;
@@ -192,7 +204,7 @@ fail:
     return NULL;
 }
 
-static struct qcomtee_object *ta_load(const char *dir, const char *ta) {
+static struct qcomtee_object *ta_load(struct tp *t, const char *dir, const char *ta) {
     struct qcomtee_param p[4];
     qcomtee_result_t result = 0;
     char dist[64] = { 0 };
@@ -205,7 +217,12 @@ static struct qcomtee_object *ta_load(const char *dir, const char *ta) {
     p[0].ubuf.size = strlen(ta);
     p[1].attr = QCOMTEE_OBJREF_OUTPUT;
     /* 2 is lookupTA: someone else's copy is never touched. */
-    if (!qcomtee_object_invoke(qtee.loader, 2, p, 2, &result) && !result) {
+    ret = qcomtee_object_invoke(qtee.loader, 2, p, 2, &result);
+    if (ret) {
+        say("lookup of %s was not delivered", ta);
+        return NULL;
+    }
+    if (!result) {
         qcomtee_object_refs_dec(p[1].object);
         say("%s is loaded by someone else", ta);
         return NULL;
@@ -227,7 +244,10 @@ static struct qcomtee_object *ta_load(const char *dir, const char *ta) {
     ret = qcomtee_object_invoke(qtee.loader, 1, p, 4, &result);
     free(elf);
     say("TA %s: %zu bytes, load: %d/%d, name \"%s\"", ta, size, ret, result, dist);
-    if (ret || result) return NULL;
+    if (ret || result) {
+        t->unsupported = not_supported(ret, result);
+        return NULL;
+    }
     return p[3].object;
 }
 
@@ -235,10 +255,10 @@ static int qt_open(struct tp *t, const char *dir, const char *ta) {
     int r;
 
     pthread_mutex_lock(&qtee.lock);
-    r = session_open();
+    r = session_open(t);
     pthread_mutex_unlock(&qtee.lock);
     if (r) return -1;
-    t->priv = ta_load(dir, ta);
+    t->priv = ta_load(t, dir, ta);
     return t->priv ? 0 : -1;
 }
 

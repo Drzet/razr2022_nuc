@@ -9,10 +9,12 @@ sys.dont_write_bytecode = True
 H = Path(__file__).resolve().parents[1]; R = H / "ramboot"; BB, SH = shutil.which("busybox"), shutil.which("dash")
 TOOLS = {
     "modprobe": '''echo "modprobe $1" >> $ROOT/calls; [ -e $ROOT/no-$1 ] && exit 1
-case $1 in qcomtee) touch $ROOT/dev/tee0; echo "QTEE version 5.2.1" >> $ROOT/dmesg;; qseecomtee) touch $ROOT/dev/teepriv1;;
+echo "$1 1" >> $ROOT/proc/modules
+case $1 in qcomtee) [ -e $ROOT/no-interface ] && exit 0; mkdir -p $ROOT/sys/bus/platform/devices/qcomtee; [ -e $ROOT/no-node ] && exit 0; touch $ROOT/dev/tee0; echo "QTEE version 5.2.1" >> $ROOT/dmesg;; qseecomtee) touch $ROOT/dev/teepriv1;;
 fpc1264_tee) mkdir -p $ROOT/sys/devices/platform/fingerprint; touch $ROOT/dev/fpc1020; echo 1 > $ROOT/sys/devices/platform/fingerprint/irq_count
   cat $ROOT/early 2>/dev/null > $ROOT/sys/devices/platform/fingerprint/power_state || echo off > $ROOT/sys/devices/platform/fingerprint/power_state;; esac''',
-    "rmmod": 'echo "rmmod $1" >> $ROOT/calls; [ ! -e $ROOT/no-rmmod ]',
+    "rmmod": '''echo "rmmod $1" >> $ROOT/calls; [ -e $ROOT/no-rmmod ] && exit 1; [ -e $ROOT/false-rmmod ] && exit 0
+grep -v "^$1 " $ROOT/proc/modules > $ROOT/m; cat $ROOT/m > $ROOT/proc/modules; [ $1 != qcomtee ] || rm -f $ROOT/dev/tee0''',
     "dmesg": "cat $ROOT/dmesg",
     "uname": "echo 7.3.0-test",
 }
@@ -20,8 +22,11 @@ PROBE = '''#!/bin/dash
 echo "probe $1 $3" >> $ROOT/calls; L=$ROOT/sys/class/regulator/regulator.1
 if [ "$3" = sensor-info ]; then echo enabled > $L/state; echo 1 > $L/num_users; echo 3304000 > $L/microvolts; sleep 0.3
   [ -e $ROOT/stuck-l9c ] || { echo disabled > $L/state; echo 0 > $L/num_users; }; fi
+[ -e $ROOT/oops-$1 ] && echo "Internal error: Oops" >> $ROOT/dmesg; [ -e $ROOT/warn-$1 ] && echo "WARNING: CPU: 1" >> $ROOT/dmesg
+[ -e $ROOT/unsup-$1-$3 ] && { echo "ta_loaded=no route=$1"; echo result=UNSUPPORTED; exit 3; }
+[ -e $ROOT/bare3-$1-$3 ] && exit 3; [ -e $ROOT/crash-$1-$3 ] && kill -SEGV $$
 [ -e $ROOT/hang-$1-$3 ] && exec sleep 60
-[ -e $ROOT/fail-$1-$3 ] && { echo "ta_loaded=no route=$1"; echo result=FAIL; exit 1; }
+[ -e $ROOT/fail-$1-$3 ] && { echo 'TA fpctzapp64: 192 bytes, load: 0/12, name ""'; echo "ta_loaded=no route=$1"; echo result=FAIL; exit 1; }
 echo "ta_loaded=fpctzapp64 route=$1"; echo 'build_info={"mock"}'; [ "$3" = sensor-info ] && echo "sensor-init=0 hex=00000000"; echo result=OK'''
 
 
@@ -59,15 +64,37 @@ class Phone(unittest.TestCase):
         self.go(); self.assertIn("RESULT: PASS", self.rep); self.assertIn("route qcomtee", self.rep); self.assertIn("l9c_on enabled 1 3304000", self.rep)
         self.assertEqual(self.calls, ["modprobe qcomtee", "probe qcomtee build-info", "modprobe fpc1264_tee", "probe qcomtee sensor-info", "rmmod fpc1264_tee", "rmmod qcomtee"])
 
-    def test_second_route_after_refusal(self):
-        self.go("fail-qcomtee-build-info"); self.assertIn("route qseecom", self.rep); self.assertIn("PASS", self.rep)
-        self.assertEqual(self.calls[2:5], ["rmmod qcomtee", "modprobe qseecomtee", "probe qseecom build-info"])
+    def test_second_route(self):
+        for name, flags, calls in (("unsupported request", ["unsup-qcomtee-build-info"], ["probe qcomtee build-info"]), ("no interface", ["no-interface"], [])):
+            with self.subTest(name):
+                self.setUp(); self.go(*flags); self.assertIn("route qseecom", self.rep); self.assertIn("RESULT: PASS", self.rep)
+                self.assertEqual(self.calls[:4 + len(calls)], ["modprobe qcomtee"] + calls + ["rmmod qcomtee", "modprobe qseecomtee", "probe qseecom build-info"])
+
+    def test_no_second_route(self):
+        U = "unsup-qcomtee-build-info"
+        for name, flags, want in (("failure", ["fail-qcomtee-build-info"], "app_qcomtee failed"), ("crash", ["crash-qcomtee-build-info"], "app_qcomtee crashed"), ("hang", ["hang-qcomtee-build-info"], "app_qcomtee hung"),
+                                  ("exit 3 without its line", ["bare3-qcomtee-build-info"], "app_qcomtee failed"), ("no node", ["no-node"], "no_node"), ("module missing", ["no-qcomtee"], "not_loaded"),
+                                  ("fault", [U, "oops-qcomtee"], "kernel_fault"), ("warning", [U, "warn-qcomtee"], "new_kernel_warning"), ("unload fails", [U, "no-rmmod"], "unload_failed"), ("still loaded", [U, "false-rmmod"], "still_there")):
+            with self.subTest(name):
+                self.setUp(); self.assertIn(want, self.go(*flags)); self.assertNotIn("modprobe qseecomtee", self.calls); self.assertNotIn("modprobe fpc1264_tee", self.calls); self.assertIn("RESULT: STOPPED", self.rep)
+                if name == "failure": self.assertIn("load: 0/12", self.rep)
+
+    def test_gate_before_power(self):
+        # The change comes while the sensor driver loads, after the last check of the step before.
+        for name, line, want in (("heat", "echo 425 > $ROOT/sys/class/power_supply/qcom-battmgr-bat/temp", "battery_425"), ("BOB", "echo 3416000 > $ROOT/sys/class/regulator/regulator.0/microvolts", "gate bob"),
+                                 ("fault", "echo 'SError Interrupt' >> $ROOT/dmesg", "kernel_fault"), ("camera", "echo 'qcom_camss 1' >> $ROOT/proc/modules", "gate camera")):
+            with self.subTest(name):
+                self.setUp(); m = self.r / "bin/modprobe"; m.write_text(m.read_text() + "\n[ $1 != fpc1264_tee ] || " + line + "\n")
+                self.assertIn(want, self.go()); self.assertIn("modprobe fpc1264_tee", self.calls); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
+
+    def test_old_warning_is_not_ours(self):
+        self.w("dmesg", "WARNING: CPU: 0 at boot\noneli-up: manual mode"); self.go(); self.assertIn("RESULT: PASS", self.rep)
 
     def test_one_sensor_try_only(self):
         self.go("fail-qcomtee-sensor-info"); self.assertIn("PARTIAL", self.rep); self.assertEqual(sum("sensor-info" in c for c in self.calls), 1)
 
     def test_never_powered(self):
-        for name, flags, want in (("hash", ["mnt/fw/image/f3"], "STOPPED at: firmware"), ("both routes refused", ["fail-qcomtee-build-info", "fail-qseecom-build-info"], "STOPPED at: app_qseecom"),
+        for name, flags, want in (("hash", ["mnt/fw/image/f3"], "STOPPED at: firmware"), ("both routes refused", ["unsup-qcomtee-build-info", "fail-qseecom-build-info"], "STOPPED at: app_qseecom"),
                                   ("hang", ["hang-qcomtee-build-info"], "STOPPED at: app_qcomtee"), ("early", ["early"], "PARTIAL"), ("no driver", ["no-fpc1264_tee"], "PARTIAL")):
             with self.subTest(name):
                 self.setUp(); self.go(*flags); self.assertIn(want, self.rep); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
