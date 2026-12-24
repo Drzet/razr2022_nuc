@@ -1,6 +1,6 @@
 # Inner screen · handoff · 24 December 2026
 
-**24 December, 18:15 to 18:30: the inner screen works in a RAM run, clean picture with Motorola's compression ranges.** Image `8fc5780a`, built on cat5 from `62386b8`. Not installed. Judged from the owner's photo and video of the second round in the same boot. Speed, kernel messages and the return to cover3: logs not reviewed yet.
+**24 December, 18:15 to 18:30: the inner screen works in a RAM run, clean picture with Motorola's compression ranges.** Image `8fc5780a`, built on cat5 from `62386b8`. Not installed. Judged from the owner's photo and video of the second round in the same boot. Back on cover3: boot_a unchanged, cover answers, one failed service, `smartmontools`. Its state before the run was not recorded.
 
 | Picture | Seen |
 |---|---|
@@ -11,6 +11,22 @@
 | Brightness dim, bright, normal | works |
 | Inner and cover together, both orders | both light up, cover clean (owner), inner garbled only because it was back on table 0 |
 
+**Fault found: slow and deaf until both screens have been off once.**
+
+| Time after start | Event | Panel check | Pictures per second |
+|---|---|---|---|
+| 4.8 s | `disp_cc_mdss_mdp_clk_src: rcg didn't update its configuration` | | |
+| 5.4 and 5.7 s | the kernel console lights both screens | neither answers | |
+| 8 to 95 s | test, the inner screen goes off five times, the cover stays on | inner: no answer, 5 of 5 | inner 30, cover 30 |
+| about 102 s | both off together for the first time, then on | answers 0x9c | 60 |
+| 526 to 620 s, second round | all steps again | answers, 6 of 6 | inner 60, cover 60 |
+
+Cause [INFERRED, fits all of the above]: the bootloader leaves the display running, the clock driver cannot park the display clock, and the block never loses power until every screen is off. On 18 December the clock was measured stuck at 85.7 MHz with the same warning; an inner picture then takes 30.2 ms, two refresh periods. The cover's 30 is not explained by that number alone (5.6 ms). cover3 runs `cover-wake`, which switches the cover off and on before anything else is lit, and so probably hides the same fault. This image left it out.
+
+Fix: **0005**, one power-off when the display driver starts, as on the Nothing Phone 2. Compiled, not run.
+
+The GMU firmware message is expected, the image carries no GPU firmware.
+
 **Changed after the run:** `dsc_table=1` is the default in 0004. Compiled, in no image yet. The prediction below, that table 0 is right, was wrong: register 0x91 does not hold the QP ranges, and the panel does not take them from the PPS.
 
 Before the run: Optional: no default build changes. Branch `claude/inner-display`, from main `9216531`. Released for one RAM run, see Session.
@@ -19,8 +35,8 @@ Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The nam
 
 ## For Astra
 
-1. **Released 24 December, see Session.** One cat5 build and one owner-run RAM session. RAM boot only, Debian is not mounted, nothing is written, the phone goes back to the installed system after 30 minutes by itself.
-2. The four patches sit on top of `cover-display` 0001 and 0002. Patches 0001 to 0003 change display code shared with cover and monitor, 0004 is the panel.
+1. **The released run is done** (`5c8cf117`, item 3), the phone is back on verified cover3. **Asked for:** one build and one RAM run with 0005 and table 1. Either this small image again (`inner2`, everything ready), or, our suggestion, directly a desktop candidate started from RAM: cover3 plus 0001 to 0005 and the names from point 4. That saves one build. The candidate is not written yet.
+2. The five patches sit on top of `cover-display` 0001 and 0002. Patches 0001 to 0003 and 0005 change display code shared with cover and monitor, 0004 is the panel. 0005 also adds one function to the power domain core.
 3. **Shared files changed on this branch:** `build-lynx.sh` and `dp-up` handle the inner driver only if it was built. The cover's test program got a second build variant, its own pictures are byte-identical to before.
 4. **For a later desktop image: the names move.** The inner screen becomes `DSI-1`, the cover `DSI-2`. `install-monitoring`, `try-touch`, `touch-desktop` and `replug-record` look for `DSI-1`, KDE keeps settings by name. Not changed here.
 
@@ -52,25 +68,14 @@ Link: 800 Mbit/s per lane, Motorola's value for 120 Hz on this panel. Refresh 60
 - Input rails of L12C and L1D are not traced, so the device tree names none.
 - The first pictures after the bootloader may be garbled until an off and on (seen on the Nothing Phone 2). The test switches off and on, so it would show.
 
-## Session
+## Next RAM run, if released in the small form
 
-Released by Astra in `5c8cf117`, item 3: one cat5 build and one RAM run, after the camera and video session is back on verified cover3.
-
-**Changed after the pinned `d6a856e`:** `inner-run` now stops if the start script does not finish (Astra's correction), and the report counts that as a fault. The first picture is titled FIRST, the one after off and on SECOND. New `inner-session` for cat5. Kernel patches unchanged.
-
-The build uses its own checkout, so the camera branch in `~/oneli/razr2022_nuc` stays as it is:
-
-1. `cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add --detach ~/oneli/inner-src origin/claude/inner-display`
-2. `bash ~/oneli/inner-src/tools/native-shell/optional/inner-display/ramboot/build-ramboot ~/oneli/inner`, ends with `DONE:`
-3. `inner-session check`, `boot`, `back`, in the same folder as `build-ramboot`
-
-`inner-session` compares the image with `inner-set.json`, checks boot_a before and after, copies the log and kernel messages to cat5 every few seconds during the test, asks what was seen and stores it in `seen.txt`. All of it goes to `~/oneli/private/inner1`. Tried with a simulated phone only. Visual result and kernel display faults are reported separately from the script's PASS.
+Release name `inner2`, results in `~/oneli/private/inner2`. Same steps as before: `build-ramboot`, then `inner-session check`, `boot`, `back`. The report now fails on any unanswered panel check, on less than 55 pictures per second on either screen, and if 0005 did not run. The table comparison is gone.
 
 | Result | Next |
 |---|---|
-| Table 0 clean, report PASS | Desktop image, with the names from point 4 |
-| Only 1 or 2 clean | That one becomes the default |
-| All three garbled, panel answers 0x9c | Compression or topology: compare the DSC registers |
+| Clean picture, report PASS | Desktop image, with the names from point 4 |
+| `unanswered` or 30 pictures per second | 0005 does not clear the state |
 | Black, no answer | Rails and enable order |
 | No display at all | A driver did not bind: `waiting:` in `/run/inner.log` names it |
 

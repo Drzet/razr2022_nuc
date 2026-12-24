@@ -29,7 +29,6 @@
 #define NAME "INNER"
 #define TOP 3515
 #define MINE(m) ((m)->hdisplay == 1080)
-#define TABLE "/sys/module/panel_oneli_inner/parameters/dsc_table"
 #else
 #define BL "/sys/class/backlight/oneli-cover/"
 #define NAME "COVER"
@@ -297,18 +296,6 @@ static int ppm(const char *dir)
 }
 
 #ifdef INNER
-/* The same picture with each set of compression parameters: only the eye can judge. */
-static void tables(struct out *o)
-{
-	static const char *const n[] = { "TABLE 0", "TABLE 1", "TABLE 2" };
-	for (int t = 0; t < 4; t++) {	/* ends on 0 again */
-		FILE *f = fopen(TABLE, "w"); int ok = f && fprintf(f, "%d", t % 3) > 0; if (f) ok &= !fclose(f);
-		int e = crtc(o, 0); title = t < 3 ? n[t] : NAME; show(o); if (!e) e = crtc(o, 1);
-		if (t < 3) say("R", "table_%d %s", t, !ok ? "not set" : e ? strerror(-e) : "ok");
-		run(brief ? 1 : 10, 0, "clean picture? any stripes?");
-	}
-}
-
 /* Cover first, then the inner one: it gets another path through the display hardware. */
 static void other_order(void)
 {
@@ -354,6 +341,9 @@ int main(int argc, char **argv)
 #endif
 	show(c); e = crtc(c, 1); say("R", "cover_on_again %s", e ? strerror(-e) : "ok");
 	run(brief ? 1 : 4, 0, "on again");
+#ifdef INNER
+	title = NAME;
+#endif
 	if (c->has_fast) {
 		struct drm_mode_modeinfo normal = c->mode;
 		say("T", "6 fast link"); crtc(c, 0); c->mode = c->fast; show(c); e = crtc(c, 1);
@@ -361,9 +351,6 @@ int main(int argc, char **argv)
 		if (!e) speed(c, "fast", "fast link: look for flicker");
 		crtc(c, 0); c->mode = normal; show(c); e = crtc(c, 1); say("R", "back_to_normal %s", e ? strerror(-e) : "ok");
 	} else say("R", "fast_on not offered");
-#ifdef INNER
-	tables(c);
-#endif
 	say("R", "sequence done"); say("T", "7 waiting for the monitor");
 
 	/* Cover keeps moving slowly; a connected monitor gets its own picture. */

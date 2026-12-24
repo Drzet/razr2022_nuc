@@ -6,7 +6,7 @@
 #   inner-session boot    start from RAM, copy the logs to cat5 during the test
 #   inner-session back    restart, verify iris3-cover3
 set -euo pipefail
-W=~/oneli/shell; TOP=${INNER:-$HOME/oneli/inner}; OUT=~/oneli/private/inner1; mkdir -p -m 700 "$OUT"
+W=~/oneli/shell; TOP=${INNER:-$HOME/oneli/inner}; OUT=~/oneli/private/inner2; mkdir -p -m 700 "$OUT"
 R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
@@ -36,7 +36,7 @@ boot)
   cat <<'X'
 The inner screen will show, each with its name on it:
   FIRST (about 45 seconds, with three brightness steps), dark, SECOND,
-  TABLE 0, TABLE 1, TABLE 2 (10 seconds each), then inner screen and cover together.
+  then inner screen and cover together.
 Look for: picture complete, colours right, stripes, blocks or flicker.
 Unfold the phone, no dock. Restart it now and hold Volume Down until fastboot shows. Waiting up to 10 minutes.
 X
@@ -61,7 +61,6 @@ X
   if [ "$end" != early ]; then
     ask "FIRST: complete and clean?"; ask "SECOND, after off and on: complete and clean?"
     ask "Did the brightness change in steps?"
-    for t in 0 1 2; do ask "TABLE $t: clean?"; done
     ask "Inner screen and cover together: both right, also after they changed order?"
   fi
   echo "RESULT: test $([ -n "$end" ] && echo "ended ($end)" || echo "did not finish in time"), everything is in $OUT. Next: inner-session back" ;;
