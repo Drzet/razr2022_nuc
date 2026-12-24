@@ -30,7 +30,7 @@ Minutes count work, not suspension. Each stage goes on with the objects of the o
 | Main battery level | | | under 30 % |
 
 - It goes on only after **2 minutes** without any complaint. More than 10 suspensions in an hour end the run. 45 °C is the project's stop value, the flip battery's 43 °C is the owner's, the rest is my choice.
-- **Owner's decision, 23 December 23:07, for Astra to know:** the surface estimate no longer stops anything, because it is a formula and not a measurement. This departs from the project's 45 °C surface stop. The chip suspension at 90 °C went with it: the hardware slows the chip at about 95 °C, Linux shuts down at 110 °C. Reason: with 8 jobs the estimate reached 43 °C after about 1 minute of work while the flip battery read 35.9 °C.
+- **Owner's decision, 23 December 23:07, for Astra to know:** the surface estimate no longer stops anything, because it is a formula and not a measurement. This departs from the project's 45 °C surface stop. The chip suspension at 90 °C went with it: the hardware slows the chip at about 95 °C, Linux shuts down at 110 °C. **Correction, 24 December:** I had told the owner that the surface estimate suspended the first run. The records say it was the chip, at 94.3 °C. The estimate reached 42.3 °C at most and only delayed the continuation.
 - "Ends" is a clean stop. `start` goes on later. After a restart of the phone Camera's rule is a fresh build.
 - Battery and surface values come from the two installed logs, so the gauge keeps one reader. They are up to 10 s old. The chip is read every 2 s.
 - **If the supervisor dies or hangs, systemd ends the build,** within 2 s and about 30 s.
@@ -152,11 +152,28 @@ R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1
 - **One exception is not enough.** `CONFIG_PAHOLE_VERSION` comes next and would stop as "unexpected setting". Proposal: leave out exactly the `CONFIG_PAHOLE_*` settings, on condition that `DEBUG_INFO_BTF` is off in both images. Tested with made-up settings.
 - **Please add a way to check the finished set again without building.** `--resume` compiles again after the patches are applied anew, and a new camera commit gives a new build directory, so a full build. `export` refuses while `WORK/state` says `failed`.
 - `compare-rest` in this package runs the remaining comparisons for evidence. It does not replace the official PASS.
-- Work and temperature: 8 jobs brought the flip battery to 43.1 °C after about 2 minutes of work. After the advice to use 3 jobs, the build finished with 30 minutes of work in total (job count to be confirmed with `report`). Main battery 18 % at the end: my limit of 30 % did not end the run in time, or the level fell later. To be looked at in the records.
+- **Work and temperature,** from `report`, 10 s records. Outside temperature and position of the phone were not recorded:
+
+| | 23:02, old limits | 23:09 | **23:14, finished** |
+|---|---|---|---|
+| Jobs | 8 | 8 | **4** |
+| Work / total time | 1.4 / 6.5 min | 2.5 / 5.0 min | **27.0 / 33.7 min** |
+| Objects | first ones | 151 to 865 | 1081 to 5146 |
+| Suspended by | chip 94.3 to 94.7 °C, 3 times | flip battery 43.1 °C | flip battery 43.0 and 43.2 °C, 2 times |
+| Highest flip / main battery | 36.3 / 32.0 °C | 43.6 / 32.0 °C | **43.2 / 39.0 °C** |
+| Highest chip / surface estimate | 94.3 / 42.3 °C | 94.7 / 51.9 °C | 95.5 / 50.7 °C |
+| Cores busy | 1.1 | 6.6 | 3.9 |
+| Slowdown events by the hardware, CPU0 / CPU4 / CPU7 | 0 / 0 / 55 | 0 / 111 / 252 | 0 / 3644 / 6642 |
+| Least memory available | 3527 MB | 3698 MB | 3792 MB |
+
+- From the first start to the end: 46 minutes, 31 of them work. With 4 jobs the last 18.5 minutes ran without a suspension.
+- The chip reached its hardware limit with 8 and with 4 jobs. The large CPU4 and CPU7 cores were slowed, the small ones never. Memory was no limit.
+- Requested and real clocks in the report are averages of single readings, on cores that were partly idle. They do not show how much speed was lost.
+- Main battery: 18 % at 00:31, 43 minutes after the end. The supervisor ends a run below 30 % and did not, so it read at least 30 % until then. The level itself is not in the records, a gap to close.
 
 ## 6. Open
 
-- How long the build takes and which number of jobs holds the temperature. That is what the stages measure.
+- 4 jobs worked, with two suspensions. Whether 3 would avoid them is not measured.
 - The estimate lacks two modem sensors and was never compared with a thermometer. Measure both halves outside once per stage.
 - Camera's check needs 4 GB of free memory at every start. Close the browser first.
 - The phone has 4 GB of zram swap (owner). It softens memory peaks but takes its space from the same memory, and Camera's 4 GB check does not count it. The build may use 4532 MB and 1 GB of swap. At 23:00 the start with 8 jobs was refused because I had assumed 600 MB per compiler, now 500 MB. That is a guess for the start check only. The memory limit and the pressure limits are unchanged. If memory ends a run, use fewer jobs.
