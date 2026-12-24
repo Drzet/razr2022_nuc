@@ -18,27 +18,32 @@ ready() {
   P 'cat > /run/touch-check' < "$D/touch-check"
 }
 check() { S "python3 -u /run/touch-check $*"; }
-ask() { local a; read -rp "$1 [y/n, or a few words] " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/touch-seen.txt"; }
+ask() { local a; read -rp "$1 " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/touch-seen.txt"; }
 case "${1:-}" in
 start)
   [ -s "$W2/$NAME.image" ] || halt "run build-image first"
   S true || halt "phone not reachable on cat5 USB"
-  # Only for the trial: the decoder stays /dev/video0, the fingerprint driver waits to be asked for
-  S "printf '%s\n' 'softdep qcom_camss pre: videocc_sm8450 qcom_iris' 'blacklist fpc1264_tee' > $CONF"
+  # Only for the trial: the decoder stays /dev/video0, the fingerprint drivers wait to be asked for, as in their trial
+  S "printf '%s\n' 'softdep qcom_camss pre: videocc_sm8450 qcom_iris' 'blacklist fpc1264_tee' 'blacklist qseecomtee' > $CONF"
   bash "$K/desktop-trial" start; ready; echo; echo "Touch:"
   check state | tee "$OUT/touch-start.txt" || echo "NOTE: touch is not right, recorded. The displays are tested all the same"
-  echo "Running. Log in to the desktop, then: try-inner-touch taps" ;;
+  : > "$OUT/touch-seen.txt"; echo; echo "Login window: connect the keyboard, do NOT touch the screens, type one letter."
+  ask "On which screen does it appear? (inner, cover, none)"
+  if ! tail -n 1 "$OUT/touch-seen.txt" | grep -qi ') *inner'; then
+    if P 'python3 -' < "$D/login-screen"; then ask "The login window has restarted, inner screen only. Type a letter again. Where is it now?"
+    else echo "NOTE: tap the password field on the inner screen"; fi
+  fi
+  echo "Running. Log in on the inner screen, then: try-inner-touch taps" ;;
 taps)
-  ready; : > "$OUT/touch-seen.txt"
+  ready
   check taps 120 | tee "$OUT/touch-taps.txt" || echo "NOTE: recorded, the test goes on"
   check state | tee "$OUT/touch-state.txt" || echo "NOTE: recorded, the test goes on"
   check circles on; echo "KDE draws a circle where it places a touch. Tap all over the inner screen, then all over the cover."
-  ask "Inner screen: circle on the inner screen, right under the finger?"
-  ask "Cover: circle on the cover, right under the finger?"
+  ask "Is the circle on the screen you tap, right under the finger, on both? [y/n, or a few words]"
   echo "Now let both screens go dark, wake the phone and tap both again."
-  ask "Still right on both?"
+  ask "Still right on both? [y/n, or a few words]"
   check circles off
-  echo "Last part: move the phone to the dock with the monitor for two minutes, tap both screens there. Then back to cat5: try-inner-touch back" ;;
+  echo "Last part: move the phone to the dock with the monitor for a minute, tap both screens there. Then back to cat5: try-inner-touch back" ;;
 back)
   S true || halt "phone not reachable on cat5 USB"
   if [ "$(S uname -r)" = "$R4" ]; then ready; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"; fi

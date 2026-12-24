@@ -31,7 +31,7 @@ LOG=$W2/build-$NAME.log; echo "building, log $LOG"; s=$SECONDS
   source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
 echo "built in $(( (SECONDS - s) / 60 )) min"
 N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w ); [ "$n" = 45 ] || halt "patch list"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w ); [ "$n" = 48 ] || halt "patch list"
 [ "$(cat "$K/out/include/config/kernel.release")" = "$R4" ] || halt "unexpected kernel name"
 dtb=$K/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
 "$D/check-dtb" "$dtb"; "$T/../fingerprint/check-shared" "$dtb"

@@ -80,7 +80,7 @@ back)
     S "python3 $K/desk-check judge $REC" | tee "$OUT/judge.txt" && v=PASS || v="CHECK, see above"
     monitors end || v="CHECK, battery monitoring"
     f=$(faults trial); [ -z "$f" ] || { echo "display faults:"; echo "$f" | head -20; v="CHECK, display faults"; }
-    ask "Inner screen in the desktop: clean and upright?"; ask "Did its brightness change?"
+    if [ "$NAME" = iris3-inner1 ]; then ask "Inner screen in the desktop: clean and upright?"; ask "Did its brightness change?"; fi
     ask "In the dock: inner screen, cover and monitor all right?"; ask "Anything strange?"
     S "$STOPD; sh $K/desk-config restore" || halt "settings not restored. Paste this, change nothing"
     S reboot || true; echo "restarting to iris3-cover3"; sleep "${FIRST:-60}"; link 80

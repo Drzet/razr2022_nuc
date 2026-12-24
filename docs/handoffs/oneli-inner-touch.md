@@ -1,14 +1,14 @@
 # Inner touch · handoff · 24 December 2026
 
-**Prepared and checked offline. Not built, nothing run on the phone.** One image and one start test the inner display and both touchscreens together. **Wait: the fingerprint session is using cat5 and the phone. Build only when the owner says it has finished.**
+**Prepared and checked offline. Not built, nothing run on the phone.** One image and one start test the inner display and both touchscreens together. The fingerprint desktop trial passed at 22:12, so this build is next. The owner tests first, Astra checks the tested result.
 
 Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
 
 ## What the image contains
 
-Order of the patches, recipe in `options.sh`, 45 optional ones in all:
+Order of the patches, recipe in `options.sh`, 48 optional ones in all:
 
-1. Desktop with rear cameras and cover touch (`ddc4009`) plus fingerprint 0003, 0004, 0006 (`49e81e45`). Both trees are merged into this branch, so one checkout has everything.
+1. Desktop with rear cameras and cover touch (`ddc4009`) plus all six fingerprint patches (`e569d239`), so a finger can be saved. Both trees are merged into this branch, so one checkout has everything.
 2. Inner display 0001 to 0005 (`d176891`).
 3. **0001 inner touch**, **0002 size of the cover touch**.
 
@@ -16,11 +16,11 @@ Release `7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1-g6ae444199945-dirty`, 61 char
 
 ## For Astra
 
-1. **A release is needed** for one cat5 build and one RAM start. It replaces the separate `iris3-inner1` run: same display checks, same script, wider base.
+1. This replaces the separate `iris3-inner1` run: same display checks, same script, wider base.
 2. **Rail: L11C, not L13C.** `cape-oneli-pvt-overlay.dts` lists this board (0xC000) and moves the touch supply to L11C. L11C and L12C are both in inner-display 0004, so no new rail.
 3. **Cover taps would land on the inner screen without 0002**, in any image that has the inner display. [Read in KWin 6.3.6, not seen on the phone]
 4. `common.sh` and `desktop-trial` of the inner display take a name and folder from outside. Without them they do what they did.
-5. Cover touch and the fingerprint sensor's secure bus share serial block 1. `check-shared` says so. The sensor stays off here, its driver does not load by itself during the trial.
+5. Cover touch and the fingerprint sensor's secure bus share serial block 1. `check-shared` says so. The sensor stays off here, its two drivers do not load by themselves during the trial, as in the fingerprint trial. Fingers are not tested again.
 
 ## Hardware, from Motorola's sources
 
@@ -50,13 +50,13 @@ Power-on order, waiting times, register addresses, report format and checksums a
 
 ## Session
 
-After the fingerprint session, in a checkout of this branch at the commit given by the owner:
+On cat5, with the phone back on iris3-cover3, in a checkout of this branch at the commit given by the owner:
 
 | Step | Does |
 |---|---|
 | `build-image` | copies the fingerprint build's kernel folder once, if it is there, and builds the rest on top. Checks rails, pins, sizes, patches, modules |
-| `try-inner-touch start` | the display trial's own checks and record, modules, start from RAM, first answer of the panel, both touchscreens |
-| `try-inner-touch taps` | logged in: five taps and two fingers on the inner screen, then KDE's circles on both screens, once more after they were dark, then the dock |
+| `try-inner-touch start` | the display trial's own checks and record, modules, start from RAM, first answer of the panel, both touchscreens, then the login window |
+| `try-inner-touch taps` | logged in, cover still on in KDE: five taps and two fingers on the inner screen, then KDE's circles on both screens, once more after they were dark, then the dock |
 | `try-inner-touch back` | judges, restores KDE's settings, restarts to the installed iris3-cover3, removes modules and the one file in `/etc/modprobe.d` |
 
 One start and one return. A touch fault does not end the test, the displays are tested all the same. `boot_a` is never written. If something other than iris3-cover3 is installed by then, the script stops and has to be adapted.
@@ -69,16 +69,26 @@ One start and one return. A touch fault does not end the test, the displays are 
 | "device confirm failed: -22" | something answers, but not this chip's way |
 | Taps right, circle on the wrong screen | KDE's assignment, not the driver |
 
+## Login window with two built-in screens
+
+Read in the sources of SDDM 0.21 and KWin 6.3.6, not seen on the phone:
+
+- SDDM opens one login window **per screen**. KWin gives the keyboard to each new window, so the last one can end up with it. That may be the cover. SDDM then asks for its main screen, and KWin can refuse. The result is not fixed, so the test looks.
+- **Touching a login window gives it the keyboard.** The way out if it is ever wrong.
+- The test asks where a typed letter appears, before any touch. If it is not the inner screen, `login-screen` switches the cover off for the login window only, restarts that window (not the phone) and asks once more. `back` restores the old setting.
+- **For daily use** the owner wants the cover off in KDE. Then System Settings, Login Screen, "Apply Plasma Settings" copies the same layout to the login window. No code needed.
+
 ## Checked offline
 
 | Check | Result |
 |---|---|
-| All 63 patches in order on 6ae44419 | apply |
-| Every C file they change, 56, arm64, W=1 | compiles without warnings |
+| All 66 patches in order on 6ae44419 | apply |
+| Every C file they change, 59, arm64, W=1 | compiles without warnings |
 | Settings | all requested ones hold after `olddefconfig` |
 | Device tree against the base | 10 nodes added, 15 properties changed, all expected. Fingerprint's `check-shared` passes |
 | Drivers in a simulated kernel | inner: corners, 1 to 10 fingers, release, 200 fast reports. With 1 or 3 refused transfers the patched driver starts, mainline does not. Damaged chip data is refused. Cover: 57.07 x 40.86 mm, taps as before |
 | Tap test | right way, turned, mirrored, swapped, stuck and missing fingers told apart |
+| `login-screen` | invented KWin files: cover off, inner first, monitor kept. Files that do not fit stay as they are |
 | Build and session scripts | run through with a stand-in build and phone, `desktop-trial` itself was replaced there |
 | **Not checked** | the full build and link, KWin, everything on the phone. The simulated chip follows my reading of Motorola's code |
 
