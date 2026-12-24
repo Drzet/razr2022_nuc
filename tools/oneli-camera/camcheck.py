@@ -84,7 +84,7 @@ def cam(a):
     log, size, count, minfps, frames = a[0], int(a[1]), int(a[2]), float(a[3]), a[4:]
     errors = []
     with open(log, errors="replace") as f:
-        text = f.read()
+        text = re.sub(r"\x1b\[[0-9;]*m", "", f.read())     # libcamera colours its log, in files too
     got = re.findall(r"^(\d+\.\d+) \(([\d.]+) fps\) \S+ seq: (\d+) bytesused: (\d+)\s*$", text, re.M)
     if re.search(r"configuration (adjusted|invalid)|disallowed by --strict", text):
         errors.append("libcamera changed or refused the requested format")

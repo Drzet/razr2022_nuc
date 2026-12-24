@@ -17,6 +17,8 @@
 
 **The main camera has no helper in this libcamera**, it was packed before that driver existed. It works with general values: exposure control in rougher terms, black level estimated. Its colours and brightness say nothing about the sensor. libcamera reports this as a warning, which the check now tells apart from an error.
 
+**First run on the phone, 17:40, was stopped by the checker, not by the cameras.** Image `08702ebd`. Two mistakes in the check, both seen in libcamera's source: it colours its log also in files, so the warning above was not recognised, and without a helper it starts with the black level at its maximum, so the main camera's first frames are black. Now colours are removed, and the eight content frames are the last of twelve. No timed run had started. The image is unchanged, `session video` copies the corrected tools and is repeated in the same boot.
+
 **After each timed run** a short extra capture saves one settled picture. It decides nothing.
 
 **Checked offline:** all 50 patches in order, the ultrawide driver compiles, video test and session against simulated tools. **Not checked:** the build, and libcamera with the real sensors.

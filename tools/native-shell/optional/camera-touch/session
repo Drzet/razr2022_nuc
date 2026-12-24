@@ -71,6 +71,8 @@ video)
   installed
   echo "Stand the phone up so that both rear cameras see a bright room. About 4 minutes. Do not touch it."
   S "dpkg-query -W -f='\${Version}' libcamera-tools 2>/dev/null | grep oneli || $H/oneli-camera-setup libcamera $H/debs" || halt "the video packages were not installed. Is Wi-Fi connected on the phone? Then repeat this step"
+  # The checks may be newer than what prepare copied. They are no part of the image
+  link; scp -q "${O[@]}" "$C"/{oneli-camera,camcheck.py,rawview.py} $P:$H/ || halt "the test tools were not copied"
   rc=0; S "ONELI_CAMERAS='ultrawide main' $H/oneli-camera trial rear" | tee "$OUT/video.txt" || rc=1
   S "$H/oneli-camera report" >/dev/null || true; klog video
   S "tar -C /var/lib/oneli-camera --exclude='*.raw' --exclude='.*' -cf - results" | tar -C "$OUT" -xf - || echo "note: results not copied completely, they are still on the phone"
