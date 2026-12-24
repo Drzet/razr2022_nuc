@@ -209,7 +209,11 @@ static void scan(void)
 	}
 }
 
+#ifdef INNER
+static const char *title = "FIRST";	/* the first picture is judged separately */
+#else
 static const char *title = NAME;
+#endif
 static void show(struct out *o)
 {
 	for (int b = 0; b < 2; b++) { struct pic p = view(o, b); test_picture(&p, o->cover ? title : o->type == DRM_MODE_CONNECTOR_DSI ? "COVER" : "MONITOR"); marker(&p, 0, "test picture"); }
@@ -344,7 +348,11 @@ int main(int argc, char **argv)
 	say("T", "3 brightness"); static const int lv[] = { 10, 80, 160, 80 };
 	for (int i = 0; i < 4; i++) { bright(lv[i]); run(brief ? 0.3 : 3, 100, lv[i] == 10 ? "dim" : lv[i] == 160 ? "bright" : "normal"); }
 	say("T", "4 screen off"); e = crtc(c, 0); say("R", "cover_off %s", e ? strerror(-e) : "ok"); sleep(brief ? 1 : 6);
-	say("T", "5 screen on again"); show(c); e = crtc(c, 1); say("R", "cover_on_again %s", e ? strerror(-e) : "ok");
+	say("T", "5 screen on again");
+#ifdef INNER
+	title = "SECOND";
+#endif
+	show(c); e = crtc(c, 1); say("R", "cover_on_again %s", e ? strerror(-e) : "ok");
 	run(brief ? 1 : 4, 0, "on again");
 	if (c->has_fast) {
 		struct drm_mode_modeinfo normal = c->mode;

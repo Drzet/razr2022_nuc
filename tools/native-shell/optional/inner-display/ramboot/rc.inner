@@ -4,7 +4,8 @@
 # nothing on userdata is read or written and the handoff to it cannot happen.
 mkdir -p /debian; mount -t tmpfs -o size=1m,mode=0755 none /debian
 grep -q '^none /debian tmpfs' /proc/mounts || { echo "inner-test: STOP, no tmpfs on /debian" > /dev/kmsg; exec /bin/sh -c 'sleep 10; reboot'; }
-/bin/inner-run > /run/inner.log 2>&1 &
+# The test keeps going after its last step, so "ended" means that it stopped early.
+{ /bin/inner-run; echo "R ended $?"; } > /run/inner.log 2>&1 &
 # Back to the installed system by itself after 30 minutes. "touch /run/stay" cancels.
 ( sleep 1800; [ -e /run/stay ] || reboot ) > /dev/null 2>&1 &
 exec /bin/sh /etc/rc.local.base "$@"

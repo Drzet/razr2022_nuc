@@ -1,12 +1,12 @@
 # Inner screen · handoff · 24 December 2026
 
-**Driver written and compiled, never run on the phone.** Optional: no default build changes. Branch `claude/inner-display`, from main `9216531`. No hardware step without Astra's release.
+**Driver written and compiled, never run on the phone.** Optional: no default build changes. Branch `claude/inner-display`, from main `9216531`. Released for one RAM run, see Session.
 
 Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The name comes from the phone's own boot arguments ([15 December](../notes/claude-2026-12-15.md)).
 
 ## For Astra
 
-1. **Asked for: release of one cat5 build and one owner-run RAM session**, after the Camera + Touch session. RAM boot only, Debian is not mounted, nothing is written, the phone goes back to the installed system after 30 minutes by itself.
+1. **Released 24 December, see Session.** One cat5 build and one owner-run RAM session. RAM boot only, Debian is not mounted, nothing is written, the phone goes back to the installed system after 30 minutes by itself.
 2. The four patches sit on top of `cover-display` 0001 and 0002. Patches 0001 to 0003 change display code shared with cover and monitor, 0004 is the panel.
 3. **Shared files changed on this branch:** `build-lynx.sh` and `dp-up` handle the inner driver only if it was built. The cover's test program got a second build variant, its own pictures are byte-identical to before.
 4. **For a later desktop image: the names move.** The inner screen becomes `DSI-1`, the cover `DSI-2`. `install-monitoring`, `try-touch`, `touch-desktop` and `replug-record` look for `DSI-1`, KDE keeps settings by name. Not changed here.
@@ -39,15 +39,19 @@ Link: 800 Mbit/s per lane, Motorola's value for 120 Hz on this panel. Refresh 60
 - Input rails of L12C and L1D are not traced, so the device tree names none.
 - The first pictures after the bootloader may be garbled until an off and on (seen on the Nothing Phone 2). The test switches off and on, so it would show.
 
-## Session, after release
+## Session
 
-On cat5, `~/oneli/razr2022_nuc` on this branch:
+Released by Astra in `5c8cf117`, item 3: one cat5 build and one RAM run, after the camera and video session is back on verified cover3.
 
-`bash tools/native-shell/optional/inner-display/ramboot/build-ramboot ~/oneli/inner`
+**Changed after the pinned `d6a856e`:** `inner-run` now stops if the start script does not finish (Astra's correction), and the report counts that as a fault. The first picture is titled FIRST, the one after off and on SECOND. New `inner-session` for cat5. Kernel patches unchanged.
 
-It ends with `DONE:` and the image name. Boot that image with `fastboot boot`, **never flash it**, phone unfolded, no dock. About two minutes of pictures follow by themselves: test picture, speed, three brightness steps, off and on, **TABLE 0, 1 and 2 for ten seconds each**, then both screens. Then `inner-report` in the phone's RAM shell.
+The build uses its own checkout, so the camera branch in `~/oneli/razr2022_nuc` stays as it is:
 
-The owner judges by eye: is the picture complete, and which of the three tables are clean?
+1. `cd ~/oneli/razr2022_nuc && git fetch -q origin && git worktree add --detach ~/oneli/inner-src origin/claude/inner-display`
+2. `bash ~/oneli/inner-src/tools/native-shell/optional/inner-display/ramboot/build-ramboot ~/oneli/inner`, ends with `DONE:`
+3. `inner-session check`, `boot`, `back`, in the same folder as `build-ramboot`
+
+`inner-session` compares the image with `inner-set.json`, checks boot_a before and after, copies the log and kernel messages to cat5 every few seconds during the test, asks what was seen and stores it in `seen.txt`. All of it goes to `~/oneli/private/inner1`. Tried with a simulated phone only. Visual result and kernel display faults are reported separately from the script's PASS.
 
 | Result | Next |
 |---|---|

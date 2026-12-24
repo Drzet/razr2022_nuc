@@ -1,0 +1,74 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded, no dock. One RAM run of the inner display.
+# Nothing is flashed: a restart returns to iris3-cover3.
+#   inner-session check   installed system and image are what they should be
+#   inner-session boot    start from RAM, copy the logs to cat5 during the test
+#   inner-session back    restart, verify iris3-cover3
+set -euo pipefail
+W=~/oneli/shell; TOP=${INNER:-$HOME/oneli/inner}; OUT=~/oneli/private/inner1; mkdir -p -m 700 "$OUT"
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq "${1:-20}"); do S true 2>/dev/null </dev/null && return 0; sleep "${STEP:-3}"; done; halt "phone not reachable on cat5 USB"; }
+set_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
+I=$(basename "$(cat "$W/iris3-cover3.image")"); SUM=$(sed -n "s/  $I\$//p" "$W/iris3-cover3.sha256"); [ ${#SUM} = 64 ] || halt "no checksum for cover3"
+OLD=~/oneli/private/iris/rollback-${SUM:0:8}/$I
+installed() {
+  [ "$(S uname -r)" = $R3 ] || halt "the phone does not run iris3-cover3"
+  [ "$(sha256sum "$OLD" | cut -c1-64)" = "$SUM" ] || halt "the cover3 image on cat5 is damaged"
+  [ "$(S "head -c $(stat -c %s "$OLD") /dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64")" = "$SUM" ] || halt "boot_a is not iris3-cover3"
+  S 'grep -qx connected /sys/class/drm/card*-DSI-1/status && grep -qx Y /sys/module/panel_oneli_cover/parameters/answers' || halt "the cover display does not answer"
+  echo "iris3-cover3 runs, boot_a unchanged, cover answers"
+}
+image() {
+  SET=$(ls -t "$TOP"/*/inner-set.json 2>/dev/null | head -1); [ -n "$SET" ] || halt "run build-ramboot first"
+  N=$(dirname "$SET")/$(set_of image); [ "$(sha256sum "$N" | cut -c1-64)" = "$(set_of sha256)" ] || halt "the image does not match inner-set.json"
+  echo "image $(basename "$N"), built from $(set_of inner_test)"
+}
+save() { S 'cat /run/inner.log' > "$OUT/x" 2>/dev/null </dev/null && mv "$OUT/x" "$OUT/inner.log"; S dmesg > "$OUT/x" 2>/dev/null </dev/null && mv "$OUT/x" "$OUT/kernel.log"; }
+ask() { local a; read -rp "$1 [y/n, or a few words] " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/seen.txt"; }
+case "${1:-}" in
+check) image; link; installed; echo "RESULT: ready. Next: inner-session boot" ;;
+boot)
+  image; link; installed; cp "$SET" "$(dirname "$SET")/build.log" "$OUT/"; rm -f "$OUT"/{inner.log,kernel.log,report.txt,seen.txt}
+  cat <<'X'
+The inner screen will show, each with its name on it:
+  FIRST (about 45 seconds, with three brightness steps), dark, SECOND,
+  TABLE 0, TABLE 1, TABLE 2 (10 seconds each), then inner screen and cover together.
+Look for: picture complete, colours right, stripes, blocks or flicker.
+Unfold the phone, no dock. Restart it now and hold Volume Down until fastboot shows. Waiting up to 10 minutes.
+X
+  FB=; for _ in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot; break; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; break; fi
+    sleep 2
+  done
+  [ -n "$FB" ] || halt "no phone in fastboot, nothing started"
+  $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
+  sleep "${FIRST:-15}"; link 60; [ "$(S uname -r)" = "$(set_of release)" ] || halt "the phone does not run the test image"
+  echo "Test image runs. Watch the inner screen."
+  # Copied all the time: after a crash the last state is on cat5
+  end=; for _ in $(seq 100); do
+    save || true
+    grep -q '^R second_part done' "$OUT/inner.log" 2>/dev/null && { end=done; break; }
+    grep -q '^R ended' "$OUT/inner.log" 2>/dev/null && { end=early; break; }
+    sleep "${STEP:-3}"
+  done
+  save || echo "note: the phone no longer answers, the last copied logs are kept"
+  S inner-report </dev/null > "$OUT/report.txt" 2>&1 || true; cat "$OUT/report.txt"
+  if [ "$end" != early ]; then
+    ask "FIRST: complete and clean?"; ask "SECOND, after off and on: complete and clean?"
+    ask "Did the brightness change in steps?"
+    for t in 0 1 2; do ask "TABLE $t: clean?"; done
+    ask "Inner screen and cover together: both right, also after they changed order?"
+  fi
+  echo "RESULT: test $([ -n "$end" ] && echo "ended ($end)" || echo "did not finish in time"), everything is in $OUT. Next: inner-session back" ;;
+back)
+  link; [ "$(S uname -r)" = $R3 ] || { save || true; S reboot </dev/null || true; echo "restarting to iris3-cover3"; sleep "${FIRST:-60}"; link 80; }
+  S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true' </dev/null
+  installed | tee "$OUT/back.txt"; S 'systemctl --failed --no-legend --plain' </dev/null | tee -a "$OUT/back.txt"
+  echo "RESULT: iris3-cover3 is back. Lines above this one, if any, are services that failed. Paste $OUT/report.txt and $OUT/seen.txt" ;;
+*) sed -n '3,8p' "$0"; exit 2 ;;
+esac
