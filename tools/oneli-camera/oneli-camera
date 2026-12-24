@@ -146,6 +146,9 @@ video() {
   read -r _ _ place < <(facts "${3:-ultrawide}")
   local req="width=$w,height=$h,pixelformat=XRGB8888"
   export LIBCAMERA_LOG_NO_COLOR=1
+  # The main sensor stays powered for a second after a stream, and in this build it
+  # refuses another format until it is off. So every start waits (cam -l as well)
+  sleep 2
   cam -l > "$tmp/list" 2>&1 || { cat "$tmp/list"; die "cam -l failed"; }
   id=$(sed -n "s|^[0-9]*: .*(\(/.*$place\))\$|\1|p" "$tmp/list")
   [ -n "$id" ] || { cat "$tmp/list"; die "libcamera does not list the ${3:-ultrawide} camera"; }
@@ -154,6 +157,7 @@ video() {
   # disturb the CPU figure. The last eight of twelve: for a sensor without a helper
   # libcamera starts with the black level at its maximum, so the first frames are black
   timeout -k 5 30 cam -c "$id" -s "$req" --strict-formats -C12 --file="$tmp/f-#.bin" > "$tmp/log1" 2>&1 || rc=$?
+  sleep 2
   [ $rc = 0 ] || { tail -8 "$tmp/log1"; echo "REJECT: cam ended with status $rc"; return 1; }
   local files=("$tmp"/f-*.bin); [ ${#files[@]} -ge 8 ] || { echo "REJECT: only ${#files[@]} picture files"; return 1; }
   python3 "$HERE/camcheck.py" cam "$tmp/log1" $bytes 12 0 "${files[@]: -8}" || return 1
@@ -166,6 +170,7 @@ video() {
   klog "$k0" "$(kerr)" || return 1
   echo "CPU: $cpu% of one core over 8 s"
   python3 "$HERE/camcheck.py" cam "$tmp/log2" $bytes $n 29 || return 1
+  sleep 2
   # A picture to look at, with the exposure settled. It does not decide anything.
   # Only the newest frames are kept, in memory.
   [ -d "$D/results" ] || return 0
@@ -373,9 +378,11 @@ trial() {
       health check || die "display, network, services or kernel differ from the installed system"
       gate "$START_AT" || die "not started"; : > "$D/results/batteries.txt"
       stage sensors up
-      for c in ultrawide main; do grep -qx $c "$D/cameras" || { echo "NOTED: $c does not answer"; continue; }
+      for c in $CAMS; do grep -qx $c "$D/cameras" || { echo "NOTED: $c does not answer"; continue; }
         ! stage $c-video720 video 1280x720 20 $c || echo "good $c $now" >> "$D/good"; done
-      [ ! -s "$D/good" ] || { read -r _ c _ < "$D/good"; stage "$c-video1080" video 1920x1080 20 "$c" || true; }
+      [ ! -s "$D/good" ] || { read -r _ c _ < "$D/good"
+        # the ultrawide's own 1080p mode has no margin for libcamera's processing
+        ! grep -q '^good main ' "$D/good" || c=main; stage "$c-video1080" video 1920x1080 20 "$c" || true; }
       summary
       sed -n 's/.*flip \([0-9.]*\) C, main \([0-9.]*\) C.*/\1 \2/p' "$D/results/batteries.txt" | awk '{if ($1 > f) f = $1; if ($2 > m) m = $2} END {print "battery peaks: flip " f " C, main " m " C, " NR " readings"}'
       [ -s "$D/good" ] || die "no camera passed at 720p";;

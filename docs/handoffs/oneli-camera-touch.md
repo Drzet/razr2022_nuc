@@ -19,6 +19,13 @@
 
 **First run on the phone, 17:40, was stopped by the checker, not by the cameras.** Image `08702ebd`. Two mistakes in the check, both seen in libcamera's source: it colours its log also in files, so the warning above was not recognised, and without a helper it starts with the black level at its maximum, so the main camera's first frames are black. Now colours are removed, and the eight content frames are the last of twelve. No timed run had started. The image is unchanged, `session video` copies the corrected tools and is repeated in the same boot.
 
+**Second run, 17:55, same boot.** Ultrawide 720p PASS: 600 frames, 30.01 fps, CPU 61 % of one core. Main 720p delivered 600 frames at 30.00 fps with 51 %, but was rejected for an error at libcamera's start. Ultrawide 1080p refused before any frame. Batteries at most 33.9 °C. Causes, read in the code:
+
+- **Main:** the driver refuses a mode change during the second in which the sensor stays powered after a stream. Fix for a later build: [0003](../../tools/native-shell/optional/camera-touch/0003-ov50a-mode-change-while-powered.patch), compiles, not in `options.sh`. For this session the test waits two seconds between captures. No power setting is overridden.
+- **Ultrawide 1080p:** libcamera takes the smallest sensor mode that is large enough and needs 4 pixels of margin on each side. The 1920x1080 mode has none, so at most 1912x1080 comes out. The main camera's 2048x1152 mode is large enough, so 1080p is now done with it. For the ultrawide a later driver would have to leave out this mode.
+
+`session video main` repeats only the main camera, 720p and then 1080p. Output in `video-main.txt`.
+
 **After each timed run** a short extra capture saves one settled picture. It decides nothing.
 
 **Checked offline:** all 50 patches in order, the ultrawide driver compiles, video test and session against simulated tools. **Not checked:** the build, and libcamera with the real sensors.

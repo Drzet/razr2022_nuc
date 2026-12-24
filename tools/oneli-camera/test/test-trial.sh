@@ -99,10 +99,11 @@ try 0 "DONE: trial video" "video after a restart by the owner" trial video --res
 desk; cp "$t/modules-desk" "$t/modules"; echo "good inner boot-a" > "$D/good"; try 0 "DONE: trial video" "video with one good camera" trial video; is "other video" "$(stages 'main\|ultra')" 0
 # --- video of the two rear cameras without a raw test before it
 desk; cp "$t/modules-desk" "$t/modules"; export ONELI_CAMERAS="ultrawide main"; try 0 "DONE: trial rear" "rear video" trial rear
-is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "sensors ultrawide-video720 main-video720 ultrawide-video1080"; is "inner driver loads" "$(grep -c ov32c4c "$t/loaded")" 0
-for x in ultrawide-video-1280x720 main-video-1280x720 ultrawide-video-1920x1080; do [ -s "$D/results/$x.png" ] || { echo "WRONG: no sample $x"; bad=1; }; done
+is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "sensors ultrawide-video720 main-video720 main-video1080"; is "inner driver loads" "$(grep -c ov32c4c "$t/loaded")" 0
+for x in ultrawide-video-1280x720 main-video-1280x720 main-video-1920x1080; do [ -s "$D/results/$x.png" ] || { echo "WRONG: no sample $x"; bad=1; }; done
 [ "$(wc -l < "$D/results/batteries.txt")" -gt 30 ] || { echo "WRONG: batteries not watched"; bad=1; }; [ -z "$(ls -d /dev/shm/cam.* 2>/dev/null)" ] || { echo "WRONG: samples left in memory"; bad=1; }
-desk hi1336; CAMW=$CASE; try 0 "ultrawide: does not answer" "only main answers" trial rear; is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "sensors main-video720 main-video1080"
+desk; ONELI_CAMERAS=main; try 0 "main: 2 stages passed; failed: none" "only main asked for" trial rear; is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "sensors main-video720 main-video1080"; ONELI_CAMERAS="ultrawide main"
+desk hi1336; try 0 "ultrawide: does not answer" "only main answers" trial rear; is order "$(awk '/^begin/ {print $2}' "$D/trial" | xargs)" "sensors main-video720 main-video1080"
 desk; CASE=slow; try 1 "no camera passed at 720p" "both too slow" trial rear; is "no 1080p then" "$(stages video1080)" 0; CASE=good
 desk; ( sleep 12; calm2() { kill $L; }; calm2; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do flip 45.2 33.0; sleep 0.5; done ) & H=$!
 t0=$SECONDS; try 1 "STOP: too warm" "flip battery reaches 45 during a video" trial rear; [ $((SECONDS - t0)) -lt 28 ] || { echo "WRONG: the video was not cut short: $((SECONDS - t0)) s"; bad=1; }; kill $H 2>/dev/null; wait $H 2>/dev/null; is "stages after the stop" "$(awk '/^begin/' "$D/trial" | wc -l)" 2; L=; calm 31.5 33.0
