@@ -19,13 +19,27 @@
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
 
-**Proposed next step, needs a release:** a touch and capture test in RAM, no enrolment and nothing stored. Then the same with cover touch active, because both use serial block 1.
+## Next: all tests in one start
 
-**Release.** [NEXT_TASKS `93061a8c`](https://github.com/Drzet/razr2022_nuc/blob/93061a8c/docs/NEXT_TASKS.md), item 4: one cat5 build and one session, **after the camera and inner display sessions are back on verified cover3** and with no other build or trial active. The required corrections are in **`89a49edfa47d54b059b7b897200da5a6210c3ae6`**. Only that commit may be built and started, never `d66ff1e`.
+**Released by the owner on 24 December** ("carry on with next tests", all in one, no restarts unless necessary). Source **`49e81e453c412b33b20c7644d4c79ba475825d33`**. Not built on cat5 yet.
 
-**First cat5 build, 24 December, `1492cc1c`:** the kernel was built in 30 minutes, then `check-ramdisk` stopped on a wrong file name in the check itself (`ufs_qcom.ko` instead of `ufs-qcom.ko`). Corrected. The kernel is used again, because its patches, options and shared build files are the same. 
+- **Base:** the prepared desktop with rear cameras and cover touch, `claude/touch-gpi-ring` `ddc4009`, plus patches 0003, 0004 and 0006. 56 patches in all. This is close to one final desktop. Cameras are in the kernel but their drivers are not loaded in this test.
+- **It is not that branch's release candidate.** Its own image must still be built without fingerprint, as Astra decided at `1a53158`.
 
-**First RAM run, 24 December, `aa773bd7`:** the image started, battery 30.0 °C, BOB 3.320 V, L9C never used. The safety check then took `kernel.panic_on_rcu_stall=1` in the kernel command line for a fault. **False alarm, no fault was in the log.** Corrected, and a stop now names its line. No TEE driver was loaded and the sensor got no power.
+```
+cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint claude/touch-gpi-ring && git checkout -q --detach 49e81e453c412b33b20c7644d4c79ba475825d33 && tools/fingerprint/ramboot/fp-session
+```
+
+| Test | Pass |
+|---|---|
+| Quiet for 5 s, nobody touches | no false finger |
+| Five touches | five good images, taken and judged inside TrustZone. At most eight tries |
+| Database | an empty encrypted one is stored in RAM and loaded again |
+| Cover touch alone | reports arrive |
+| Four captures while a finger slides on the cover | both work together, no bus error |
+| Cover touch afterwards | still reports |
+
+Interrupts are counted per step, to explain the 52 of the first run. **No enrolment, no matching, no RPMB, nothing stored on the phone.** The phone stays in the test image until `fp-session back`, and the same command repeats the tests there, also with corrected scripts.
 
 | | |
 |---|---|
@@ -35,37 +49,9 @@
 | Not included | capture, enrolment, RPMB, Gatekeeper, PAM, any BOB change |
 | Replaces | the 22 December runbook ([old text](https://github.com/Drzet/razr2022_nuc/blob/311a396/docs/handoffs/oneli-fingerprint.md)) and its pins, including PR 26 |
 
-## 1. Session
+## 1. First session, done
 
-cat5, phone on cat5 USB, no dock. Not while another build or phone session runs. One command does everything:
-
-```
-cd ~/oneli/fp-src && git fetch -q origin claude/oneli-fingerprint && git checkout -q --detach 89a49edfa47d54b059b7b897200da5a6210c3ae6 && tools/fingerprint/ramboot/fp-session
-```
-
-It packs the image (the finished kernel is used again if its inputs are unchanged), asks once for fastboot, runs the test, shows the report, restarts to cover3 and checks `boot_a` and newly failed services. **If the test stops before the sensor, the phone stays in the test image and a corrected version runs there without a restart.** `fp-session back` only returns to cover3.
-
-**Owner's decision, 24 December:** as few checks and restarts as possible, no battery checks. This replaces the thermal limits and the battery readings on return in the release. What still stops the test:
-
-| Stop | Reason |
-|---|---|
-| One of the nine TA files differs | another TA would make the result meaningless |
-| A new kernel fault during the test | the next step would run on a damaged system |
-| Unclear TrustZone answer | release condition, see below |
-| Sensor supply already on | release condition |
-
-BOB, L9C and QTEE version are recorded. The sensor is tried once per start.
-
-**When the second TEE route may be tried.** Only in two cases, and only after the first driver is confirmed unloaded:
-
-1. The kernel has no `qcomtee` interface, because the firmware refused its test call at boot.
-2. TrustZone answered with result 2, "unsupported request".
-
-Every other answer ends the test and is logged with its number, also the loader's own error numbers, because I found no public list of them.
-
-**Results** are in `~/oneli/private/fp1/last`. `otp.bin` may identify the part and the unit. **Do not share or commit it.**
-
-**Recovery.** The image is started with `fastboot boot` and never flashed. It does not mount the installed Debian. Any restart returns to cover3. There is nothing to uninstall.
+Image `db7271bd` from `89a49edf`. By the owner's decision of 24 December there are as few checks and restarts as possible and no battery checks. Results are in `~/oneli/private/fp1` on cat5. `otp.bin` there may identify the part and the unit. **Do not share or commit it.** Every image is started with `fastboot boot` and never flashed. Any restart returns to cover3.
 
 ## 2. Reconciliation with main and other work
 
