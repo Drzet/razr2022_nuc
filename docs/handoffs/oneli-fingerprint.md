@@ -35,7 +35,11 @@ Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
 
 **The stop recorded at `f62a400` is lifted.** The second run used the template of the first one, made no new identity and wrote nothing to RPMB.
 
-**Open: recognition.** 9 of 10 touches of the saved finger in the first run, 1 of 5 in the second. Position or a mixed-up finger are possible, not proven. Next: ten touches of the saved finger only, source **`09f58a8bb1cf34178792ff0e0cb52222fd0f9ea8`**, same start, no write possible.
+**Recognition, third run 20:35, saved finger only: 7 of 10.** The TA gave a clean answer each time (11/4 status 0), no RPMB write, no fault. So the three misses are the TA's own "no match", not an error in our program. All runs with the saved finger together: 17 of 25. The second run (1 of 5) may contain wrong fingers.
+
+**Not good enough yet:** the later gate asks for 45 of 50. Before it, save the finger again with more varied positions, or save it twice. Neither needs a new RPMB identity. liuqin also reports failed genuine attempts with the same kind of sensor.
+
+**Session closed.** All phone work so far is done without an installation. Next, offline: enrolment through fprintd and the installation into the combined desktop. Then the rejection gate.
 
 **Five refusals are a first look, not the rejection gate** (190 attempts, section 7). No PAM, no KDE login before that gate.
 
