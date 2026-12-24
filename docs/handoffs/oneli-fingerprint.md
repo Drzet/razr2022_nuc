@@ -1,4 +1,4 @@
-# Fingerprint · 24 December 2026 · sensor and capture work under Linux, also together with cover touch
+# Fingerprint · 24 December 2026 · sensor, capture and enrolment work, but other fingers were accepted: STOP
 
 **Result, 24 December 19:42, image `db7271bd`, source `89a49edf`: PASS.** Motorola's trusted application (TA) `fpctzapp64` answers Linux over the mainline `qcomtee` driver and recognised the sensor on the first attempt. Return to cover3 was started. Its final check was not in the pasted output.
 
@@ -19,7 +19,23 @@
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
 
-## Next: first enrolment, started, nothing written yet
+## Enrolment, 24 December 20:25: works, but OTHER fingers were accepted. STOPPED
+
+Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
+
+| Step | Result |
+|---|---|
+| keymaster64 | interface 4.1, application 4.1012. Its key and the enrolment token were accepted |
+| RPMB | 3 writes, none failed, all after WRITE. One identity made, uid `0x4f4e4501` |
+| Enrolment | saved after 20 accepted touches, stored, loaded again |
+| Same finger | 4 of 5 recognised |
+| **Other fingers** | **5 of 5 recognised. Required: 0** |
+
+**Rule: one wrong acceptance ends the work.** No fingerprint login, no PAM, no installation until this is explained. The password stays the only login.
+
+**Cause open.** To be separated first: whether really other fingers were used, what status the TA gave for each touch, and whether our reading of its answer is right for Oneli's TA. The TA also updates its template after a match, so this template may now contain other fingers. **It must not be used for a later test or installation.** The Gatekeeper identity itself is fine and can be used again, no new RPMB identity is needed.
+
+## How the enrolment session was built
 
 Source **`23ce67049e1c9028b781e055c5e8695db6f34a71`**. The owner approved the offline preparation on 24 December. **A return to Android is not planned.** The permanent write itself is approved by typing WRITE during the session, not before.
 
