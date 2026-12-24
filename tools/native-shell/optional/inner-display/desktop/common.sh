@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Shared by build-desktop and desktop-trial. Sourced.
-R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R4=${R3/iris3-cover3/iris3-inner1}
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; NAME=${NAME:-iris3-inner1}; R4=${R3/iris3-cover3/$NAME}
 W=~/oneli/shell                      # the installed set, only read
-HOME2=~/oneli/inner/home             # own build home, as for the small RAM images
+HOME2=${HOME2:-$HOME/oneli/inner/home}   # own build home, as for the small RAM images
 W2=$HOME2/oneli/shell
-OUT=~/oneli/private/inner-desktop
+OUT=~/oneli/private/inner-desktop; [ "$NAME" = iris3-inner1 ] || OUT=~/oneli/private/$NAME
 halt() { echo "STOP: $1" >&2; exit 1; }
 # Image, modules and stamp of iris3-cover3, and their copy for the way back
 baseline() {

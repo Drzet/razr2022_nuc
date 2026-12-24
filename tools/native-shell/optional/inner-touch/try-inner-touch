@@ -1,0 +1,48 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded. Inner display and both touchscreens in the desktop,
+# from RAM: all tests in one start. boot_a is never written, a restart returns to the
+# installed iris3-cover3.
+#   try-inner-touch start    copy the modules, start from RAM, check displays and touch
+#   try-inner-touch taps     logged-in desktop: guided taps, then the dock
+#   try-inner-touch back     judge everything, return to iris3-cover3, clean up
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); K=$D/../inner-display/desktop; . "$D/names.sh"; . "$K/common.sh"; mkdir -p -m 700 "$OUT"
+CONF=/etc/modprobe.d/oneli-intouch.conf
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+P() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+S() { P "$@" </dev/null; }
+ready() {
+  S true || halt "phone not reachable on cat5 USB"
+  [ "$(S uname -r)" = "$R4" ] || halt "the phone does not run $NAME"
+  P 'cat > /run/touch-check' < "$D/touch-check"
+}
+check() { S "python3 -u /run/touch-check $*"; }
+ask() { local a; read -rp "$1 [y/n, or a few words] " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/touch-seen.txt"; }
+case "${1:-}" in
+start)
+  [ -s "$W2/$NAME.image" ] || halt "run build-image first"
+  S true || halt "phone not reachable on cat5 USB"
+  # Only for the trial: the decoder stays /dev/video0, the fingerprint driver waits to be asked for
+  S "printf '%s\n' 'softdep qcom_camss pre: videocc_sm8450 qcom_iris' 'blacklist fpc1264_tee' > $CONF"
+  bash "$K/desktop-trial" start; ready; echo; echo "Touch:"
+  check state | tee "$OUT/touch-start.txt" || echo "NOTE: touch is not right, recorded. The displays are tested all the same"
+  echo "Running. Log in to the desktop, then: try-inner-touch taps" ;;
+taps)
+  ready; : > "$OUT/touch-seen.txt"
+  check taps 120 | tee "$OUT/touch-taps.txt" || echo "NOTE: recorded, the test goes on"
+  check state | tee "$OUT/touch-state.txt" || echo "NOTE: recorded, the test goes on"
+  check circles on; echo "KDE draws a circle where it places a touch. Tap all over the inner screen, then all over the cover."
+  ask "Inner screen: circle on the inner screen, right under the finger?"
+  ask "Cover: circle on the cover, right under the finger?"
+  echo "Now let both screens go dark, wake the phone and tap both again."
+  ask "Still right on both?"
+  check circles off
+  echo "Last part: move the phone to the dock with the monitor for two minutes, tap both screens there. Then back to cat5: try-inner-touch back" ;;
+back)
+  S true || halt "phone not reachable on cat5 USB"
+  if [ "$(S uname -r)" = "$R4" ]; then ready; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"; fi
+  bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
+  cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
+*) sed -n '6,8p' "$0"; exit 2 ;;
+esac

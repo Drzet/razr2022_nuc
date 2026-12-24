@@ -26,8 +26,8 @@ ask() { local a; read -rp "$1 [y/n, or a few words] " a < "${TTY:-/dev/tty}"; ec
 baseline
 case "${1:-}" in
 start)
-  N=$(cat "$W2/iris3-inner1.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-desktop first"
-  (cd "$W2" && sha256sum --quiet -c iris3-inner1.sha256) || halt "the build has changed since its check"
+  N=$(cat "$W2/$NAME.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-desktop first"
+  (cd "$W2" && sha256sum --quiet -c "$NAME.sha256") || halt "the build has changed since its check"
   link; runs $R3 || halt "the phone does not run iris3-cover3"; boot_a; set_is $R3 "$B"
   S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone"
   [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"
@@ -62,6 +62,7 @@ start)
   monitors trial || halt "battery monitoring is not complete. Then: desktop-trial back"
   f=$(faults start); [ -z "$f" ] || { echo "$f" | head -12; echo "NOTE: display messages above, they are recorded"; }
   S "systemctl stop oneli-inner-watch 2>/dev/null; systemd-run -q --collect --unit=oneli-inner-watch python3 $K/desk-check watch $REC; sleep 4; systemctl -q is-active oneli-inner-watch" || halt "the recorder did not start. Then: desktop-trial back"
+  [ "$NAME" = iris3-inner1 ] || { echo "RESULT: runs from RAM, recording on the phone"; exit 0; }
   cat <<'X'
 RESULT: runs from RAM, recording on the phone. Now, with the phone unfolded all the time:
   1. Log in to the desktop. Use both screens for a minute: picture clean and upright?

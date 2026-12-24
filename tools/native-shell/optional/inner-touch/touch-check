@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root. Read-only, except that `circles` switches a KDE effect.
+  touch-check state          both touchscreens: range, size, size as KDE sees it, faults
+  touch-check taps [SEC]     inner screen, five taps and two fingers: direction, range, release
+  touch-check circles on|off KDE draws a circle where it places each touch"""
+import fcntl, glob, os, pwd, re, select, struct, subprocess, sys, time
+NAME, PANEL = "Goodix Berlin Capacitive TouchScreen", (8640, 19200)
+# name, points, mm as the panel driver reports them
+BOTH = [("inner", NAME, PANEL, (69, 154)), ("cover", "cyttsp5", (800, 573), (57, 41))]
+EV = struct.Struct("llHHi")
+SLOT, X, Y, ID = 0x2F, 0x35, 0x36, 0x39
+FAULT = re.compile(r"goodix.berlin.*(err|fail|invalid|unsupported)|\d-005d|(cyttsp5|(990000|a94000)\.i2c|(900000|a00000)\.dma|geni_i2c|gpi ).*(err|fail|timeout|not enough)", re.I)
+SPOTS = [("top left", 0, 0), ("top right", 1, 0), ("bottom right", 1, 1), ("bottom left", 0, 1), ("middle", .5, .5)]
+
+
+def sh(*cmd):
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def device(name=NAME):
+    for n in glob.glob("/sys/class/input/event*/device/name"):
+        if open(n).read().strip() == name:
+            return n.split("/")[4]
+
+
+def absinfo(fd, axis):
+    """minimum, maximum, points per mm"""
+    b = bytearray(24)
+    fcntl.ioctl(fd, 0x80184540 + axis, b)
+    v = struct.unpack("6i", b)
+    return v[1], v[2], v[5]
+
+
+def kwin(*cmd):
+    """busctl --user as the logged-in user, None if nobody is logged in."""
+    for c in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(c).read().strip() != "kwin_wayland":
+                continue
+            u = pwd.getpwuid(os.stat(os.path.dirname(c)).st_uid)
+        except (OSError, KeyError):
+            continue
+        if u.pw_name != "sddm":
+            run = "/run/user/%d" % u.pw_uid
+            return sh("runuser", "-u", u.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run,
+                      "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run, "busctl", "--user", *cmd)
+    return None
+
+
+def state():
+    bad = []
+    log = [l for l in sh("journalctl", "-k", "-b", "-o", "short-monotonic", "--no-pager").split("\n")]
+    for l in log:
+        if re.search(r"goodix.berlin.*GT", l):
+            print("chip: " + l.split("goodix", 1)[1].split(": ", 1)[-1])
+    for what, name, points, size in BOTH:
+        ev = device(name)
+        if not ev:
+            bad.append("no %s touch device" % what)
+            continue
+        fd = os.open("/dev/input/" + ev, os.O_RDONLY)
+        (_, mx, rx), (_, my, ry) = absinfo(fd, X), absinfo(fd, Y)
+        os.close(fd)
+        mm = (round(mx / rx), round(my / ry)) if rx and ry else (0, 0)
+        k = kwin("get-property", "org.kde.KWin", "/org/kde/KWin/InputDevice/" + ev, "org.kde.KWin.InputDevice", "size")
+        print("%s %s: x 0..%d y 0..%d, %dx%d mm, KDE: %s" % (what, ev, mx, my, *mm, "nobody logged in" if k is None else k or "does not list it"))
+        if (mx + 1, my + 1) != points or mm != size:
+            bad.append("%s: range or size is not the panel's" % what)
+        m = re.search(r"\(dd\) ([\d.]+) ([\d.]+)", k or "")
+        if k is not None and not (m and (round(float(m[1])), round(float(m[2]))) == size):
+            bad.append("KDE would not match the %s touch to its screen" % what)
+    faults = [l for l in log if FAULT.search(l) and not re.search(r"goodix.berlin.*GT", l)]
+    for l in faults[:12]:
+        print("FAULT: " + l)
+    if faults:
+        bad.append("%d messages in the kernel log" % len(faults))
+    print("RESULT: " + ("; ".join(bad) if bad else "PASS, both touchscreens are there with the size of their screen"))
+    return bool(bad)
+
+
+class Fingers:
+    def __init__(self, path):
+        self.fd, self.slot, self.now = os.open(path, os.O_RDONLY | os.O_NONBLOCK), 0, {}
+
+    def read(self, end):
+        """The fingers after the next report, or None at the end of the time."""
+        while time.time() < end:
+            if not select.select([self.fd], [], [], max(0, end - time.time()))[0]:
+                return None
+            done = False
+            for _, _, t, c, v in EV.iter_unpack(os.read(self.fd, EV.size)):
+                if t == 3 and c == SLOT:
+                    self.slot = v
+                elif t == 3 and c == ID:
+                    self.now.pop(self.slot, None)
+                    if v >= 0:
+                        self.now[self.slot] = [0, 0]
+                elif t == 3 and c in (X, Y) and self.slot in self.now:
+                    self.now[self.slot][c - X] = v
+                done = t == 0 and c == 0
+            if done:
+                return self.now
+        return None
+
+
+def turned(taps):
+    """What the driver would have to turn, from (seen, wanted) pairs in 0..1. None if unclear."""
+    fits = []
+    for swap in (False, True):
+        for ix in (False, True):
+            for iy in (False, True):
+                def turn(p):
+                    x, y = 1 - p[0] if ix else p[0], 1 - p[1] if iy else p[1]
+                    return (y, x) if swap else (x, y)
+                if all(abs(turn(s)[i] - w[i]) < .3 for s, w in taps for i in (0, 1)):
+                    fits.append([n for n, v in (("inverted-x", ix), ("inverted-y", iy), ("swapped-x-y", swap)) if v])
+    return fits[0] if len(fits) == 1 else None
+
+
+def taps(left, path=None):
+    if not path:
+        ev = device()
+        if not ev:
+            sys.exit("STOP: no inner touch device")
+        path = "/dev/input/" + ev
+    f, end, got, most = Fingers(path), time.time() + left, [], 0
+    print("Hold the phone unfolded so that the picture on the inner screen is upright.")
+    for name, wx, wy in SPOTS:
+        print("Tap: " + name, flush=True)
+        n = f.read(end)
+        while n is not None and not n:
+            n = f.read(end)
+        if n is None:
+            sys.exit("RESULT: no touch within the time, %d of 5 taps seen" % len(got))
+        x, y = next(iter(n.values()))
+        got.append(((x / PANEL[0], y / PANEL[1]), (wx, wy)))
+        print("  x %d y %d" % (x, y))
+        while n:
+            n = f.read(end)
+        if n is None:
+            sys.exit("RESULT: finger not released")
+    print("Now put two fingers down and lift them.", flush=True)
+    n = f.read(end)
+    while n is not None and (n or most < 2):
+        most = max(most, len(n))
+        n = f.read(end)
+    if n is None:
+        sys.exit("RESULT: two fingers not seen or not released, at most %d at once" % most)
+    t = turned(got)
+    if t is None:
+        sys.exit("RESULT: the taps do not fit together, please repeat")
+    if t:
+        sys.exit("RESULT: works, but the direction is wrong. The device tree needs: " + ", ".join("touchscreen-" + a for a in t))
+    print("RESULT: PASS, direction, range, two fingers and release")
+
+
+def circles(on):
+    r = kwin("call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "loadEffect" if on else "unloadEffect", "s", "touchpoints")
+    if r is None:
+        sys.exit("STOP: log in to the desktop first")
+    print("circles " + ("on" if r == "b true" else "NOT available") if on else "circles off")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a == ["state"]:
+        sys.exit(state())
+    elif a[:1] == ["taps"] and len(a) < 4:
+        taps(float(a[1]) if len(a) > 1 else 90, *a[2:])
+    elif a in (["circles", "on"], ["circles", "off"]):
+        circles(a[1] == "on")
+    else:
+        sys.exit(__doc__)

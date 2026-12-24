@@ -1,0 +1,93 @@
+# Inner touch · handoff · 24 December 2026
+
+**Prepared and checked offline. Not built, nothing run on the phone.** One image and one start test the inner display and both touchscreens together. **Wait: the fingerprint session is using cat5 and the phone. Build only when the owner says it has finished.**
+
+Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
+
+## What the image contains
+
+Order of the patches, recipe in `options.sh`, 45 optional ones in all:
+
+1. Desktop with rear cameras and cover touch (`ddc4009`) plus fingerprint 0003, 0004, 0006 (`49e81e45`). Both trees are merged into this branch, so one checkout has everything.
+2. Inner display 0001 to 0005 (`d176891`).
+3. **0001 inner touch**, **0002 size of the cover touch**.
+
+Release `7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1-g6ae444199945-dirty`, 61 characters. Work folder `~/oneli/intouch`, results `~/oneli/private/iris3-cover3-camera3-in1`.
+
+## For Astra
+
+1. **A release is needed** for one cat5 build and one RAM start. It replaces the separate `iris3-inner1` run: same display checks, same script, wider base.
+2. **Rail: L11C, not L13C.** `cape-oneli-pvt-overlay.dts` lists this board (0xC000) and moves the touch supply to L11C. L11C and L12C are both in inner-display 0004, so no new rail.
+3. **Cover taps would land on the inner screen without 0002**, in any image that has the inner display. [Read in KWin 6.3.6, not seen on the phone]
+4. `common.sh` and `desktop-trial` of the inner display take a name and folder from outside. Without them they do what they did.
+5. Cover touch and the fingerprint sensor's secure bus share serial block 1. `check-shared` says so. The sensor stays off here, its driver does not load by itself during the trial.
+
+## Hardware, from Motorola's sources
+
+| | |
+|---|---|
+| Chip | Goodix GT9916, "Berlin D". Mainline `goodix-berlin` supports exactly this name |
+| Bus | I2C, SE4 (`i2c@990000`), GPIO 16 and 17, address 0x5d |
+| Interrupt, reset | GPIO 21 falling edge, GPIO 20 active low |
+| Supplies | L11C 3.0 V, L12C 1.8 V, both shared with the inner panel |
+| Range | 8640 x 19200, 8 points per pixel |
+| Firmware | in the chip's own flash. Motorola only updates it, nothing has to be loaded [INFERRED: Android ran on this phone, so it is programmed] |
+
+## Mainline driver against Motorola's
+
+Power-on order, waiting times, register addresses, report format and checksums are the same.
+
+| Difference | Patch |
+|---|---|
+| Mainline gives up at the first refused transfer after reset, Motorola repeats up to 20 times | repeats 5 times, 20 ms apart |
+| Mainline always reports 10 points per mm, so the screen would be 864 x 1920 mm | takes the size from the device tree: 69 x 154 mm, as the panel driver |
+| Mainline does not say which chip and firmware it found | one line in the log |
+| Motorola has a stall watchdog, gestures, firmware update | not added |
+
+**The I2C DMA fix (`cover-touch/0002`) is required** and already in the base. A read of this chip has the same form as the cover's, which failed after about 20.
+
+**Why the size matters.** KWin gives a touchscreen to the output with the same size in whole mm, otherwise to the first internal one. That becomes `DSI-1`, the inner screen. The cover touch reported no size. The driver can only report whole points per mm, so cover touch and cover panel now both say 57 x 41 mm instead of 55 x 39. Only the reported size changes, not the picture.
+
+## Session
+
+After the fingerprint session, in a checkout of this branch at the commit given by the owner:
+
+| Step | Does |
+|---|---|
+| `build-image` | copies the fingerprint build's kernel folder once, if it is there, and builds the rest on top. Checks rails, pins, sizes, patches, modules |
+| `try-inner-touch start` | the display trial's own checks and record, modules, start from RAM, first answer of the panel, both touchscreens |
+| `try-inner-touch taps` | logged in: five taps and two fingers on the inner screen, then KDE's circles on both screens, once more after they were dark, then the dock |
+| `try-inner-touch back` | judges, restores KDE's settings, restarts to the installed iris3-cover3, removes modules and the one file in `/etc/modprobe.d` |
+
+One start and one return. A touch fault does not end the test, the displays are tested all the same. `boot_a` is never written. If something other than iris3-cover3 is installed by then, the script stops and has to be adapted.
+
+| Seen | Next |
+|---|---|
+| All PASS | candidate for the installed desktop |
+| "direction is wrong" | the script names the device tree lines, no guessing |
+| "device confirm failed: -6" or -107 | chip does not answer: rail or reset |
+| "device confirm failed: -22" | something answers, but not this chip's way |
+| Taps right, circle on the wrong screen | KDE's assignment, not the driver |
+
+## Checked offline
+
+| Check | Result |
+|---|---|
+| All 63 patches in order on 6ae44419 | apply |
+| Every C file they change, 56, arm64, W=1 | compiles without warnings |
+| Settings | all requested ones hold after `olddefconfig` |
+| Device tree against the base | 10 nodes added, 15 properties changed, all expected. Fingerprint's `check-shared` passes |
+| Drivers in a simulated kernel | inner: corners, 1 to 10 fingers, release, 200 fast reports. With 1 or 3 refused transfers the patched driver starts, mainline does not. Damaged chip data is refused. Cover: 57.07 x 40.86 mm, taps as before |
+| Tap test | right way, turned, mirrored, swapped, stuck and missing fingers told apart |
+| Build and session scripts | run through with a stand-in build and phone, `desktop-trial` itself was replaced there |
+| **Not checked** | the full build and link, KWin, everything on the phone. The simulated chip follows my reading of Motorola's code |
+
+## Open
+
+- **Touch now holds L11C and L12C while the inner screen is off.** The panel's "power off" then only cuts L1D and its two enable lines. The panel's first start is not affected, touch loads later. If the panel fails to come back after going dark, look here first. [INFERRED]
+- Folded phone: the inner touch stays on, and the closed halves face each other. Needs the hinge sensor before daily use. Keep it unfolded in this test.
+- Direction is assumed to be the picture's, Motorola sets no flip. The tap test shows it.
+
+## Sources
+
+Motorola [touch device tree](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-touchscreen-overlay.dtsi), [PVT overlay](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-pvt-overlay.dts), [driver e9dd9c32](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/input/touchscreen/goodix_berlin_mmi), GPL-2.0. [Resolution patch in mainline](https://ratatoskr.run/linux-input/2026/03/3472539/t). KWin v6.3.6 `connection.cpp`, `applyScreenToDevice`. A OnePlus SM8450 port also [had to work around DMA on this same bus](https://github.com/Xlie-Electronic-Customs/linux/pull/9) for touch (search extract only, page not readable).

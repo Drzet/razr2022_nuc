@@ -1,0 +1,72 @@
+Subject: [PATCH] oneli: cover touch and cover panel report the same size
+
+Needed as soon as the inner screen is on beside the cover. KWin 6.3 gives a
+touchscreen to the output of the same size, otherwise to the first internal
+one. That was the cover as long as it was alone. With the inner screen it is
+DSI-1, the inner one, and cover taps would land there.
+Needs ../cover-display/0001 and ../cover-touch/0001. Optional.
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
+index 92e5e0dcd..94d469228 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cover.dtsi
+@@ -92,6 +92,9 @@ touchscreen@24 {
+ 		 */
+ 		touchscreen-inverted-x;
+ 		touchscreen-inverted-y;
++		/* The size that the panel driver reports: KWin pairs them by it. */
++		touchscreen-x-mm = <57>;
++		touchscreen-y-mm = <41>;
+ 		vdd-supply = <&oneli_l3c>;
+ 		vddio-supply = <&oneli_l2c>;
+ 		pinctrl-names = "default";
+diff --git a/drivers/gpu/drm/panel/panel-oneli-cover.c b/drivers/gpu/drm/panel/panel-oneli-cover.c
+index b952c9f62..f2def720a 100644
+--- a/drivers/gpu/drm/panel/panel-oneli-cover.c
++++ b/drivers/gpu/drm/panel/panel-oneli-cover.c
+@@ -141,12 +141,16 @@ static int boe269_unprepare(struct drm_panel *panel)
+  * Motorola's horizontal front porch of 44 gives 394 Mbit/s per lane and 14.6 ms
+  * per picture, which leaves little time in 16.7 ms (44 per second measured).
+  * 238 gives 480 Mbit/s, 12.0 ms for all 600 lines and 60 per second.
++ *
++ * The panel is 55 x 39 mm. The touch controller reports whole points per mm, 14
++ * is the nearest and makes it 57 x 41. KWin pairs a touchscreen with the screen
++ * of the same size, so both say 57 x 41.
+  */
+ static const struct drm_display_mode boe269_mode = {
+ 	.clock = (800 + 238 + 12 + 32) * (600 + 8 + 4 + 4) * 60 / 1000,
+ 	.hdisplay = 800, .hsync_start = 1038, .hsync_end = 1050, .htotal = 1082,
+ 	.vdisplay = 573, .vsync_start = 608, .vsync_end = 612, .vtotal = 616,
+-	.width_mm = 55, .height_mm = 39, .type = DRM_MODE_TYPE_DRIVER,
++	.width_mm = 57, .height_mm = 41, .type = DRM_MODE_TYPE_DRIVER,
+ };
+ 
+ static int boe269_get_modes(struct drm_panel *p, struct drm_connector *conn)
+diff --git a/drivers/input/touchscreen/cyttsp5.c b/drivers/input/touchscreen/cyttsp5.c
+index 5df97bf33..ea59b66b5 100644
+--- a/drivers/input/touchscreen/cyttsp5.c
++++ b/drivers/input/touchscreen/cyttsp5.c
+@@ -411,6 +411,7 @@ static int cyttsp5_setup_input_device(struct device *dev)
+ 	struct cyttsp5_sysinfo *si = &ts->sysinfo;
+ 	int max_x, max_y, max_p;
+ 	int max_x_tmp, max_y_tmp;
++	u32 x_mm, y_mm;
+ 	int error;
+ 
+ 	max_x_tmp = si->sensing_conf_data.res_x;
+@@ -429,6 +430,15 @@ static int cyttsp5_setup_input_device(struct device *dev)
+ 	/* Needs the ranges set above, an inverted axis is calculated from them */
+ 	touchscreen_parse_properties(ts->input, true, &ts->prop);
+ 
++	/* With several screens the size tells userspace which one this is */
++	if (!device_property_read_u32(dev, "touchscreen-x-mm", &x_mm) && x_mm &&
++	    !device_property_read_u32(dev, "touchscreen-y-mm", &y_mm) && y_mm) {
++		input_abs_set_res(ts->input, ABS_MT_POSITION_X,
++				  DIV_ROUND_CLOSEST(max_x_tmp, x_mm));
++		input_abs_set_res(ts->input, ABS_MT_POSITION_Y,
++				  DIV_ROUND_CLOSEST(max_y_tmp, y_mm));
++	}
++
+ 	error = input_mt_init_slots(ts->input, si->tch_abs[CY_TCH_T].max,
+ 				    INPUT_MT_DROP_UNUSED | INPUT_MT_DIRECT);
+ 	if (error)
