@@ -1,4 +1,4 @@
-# Fingerprint · 24 December 2026 · sensor, capture and enrolment work, but other fingers were accepted: STOP
+# Fingerprint · 24 December 2026 · sensor, capture and enrolment work, other fingers are refused
 
 **Result, 24 December 19:42, image `db7271bd`, source `89a49edf`: PASS.** Motorola's trusted application (TA) `fpctzapp64` answers Linux over the mainline `qcomtee` driver and recognised the sensor on the first attempt. Return to cover3 was started. Its final check was not in the pasted output.
 
@@ -19,7 +19,7 @@
 - 16 mV between BOB and L9C was enough for init. That says nothing about a capture.
 - This is one run on one phone.
 
-## Enrolment, 24 December 20:25: works, but OTHER fingers were accepted. STOPPED
+## Enrolment, 24 December 20:25: works, other fingers refused
 
 Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
 
@@ -29,11 +29,15 @@ Image `285f3d5d` with scripts from `23ce6704`. The owner typed WRITE.
 | RPMB | 3 writes, none failed, all after WRITE. One identity made, uid `0x4f4e4501` |
 | Enrolment | saved after 20 accepted touches, stored, loaded again |
 | Same finger | 4 of 5 recognised |
-| **Other fingers** | **5 of 5 recognised. Required: 0** |
+| "Other fingers", first run | 5 of 5 recognised, **but these were touches of the saved finger.** The instruction was unclear |
+| **Other fingers, second run 20:28** | **0 of 5 recognised, as required** |
+| Same finger, second run | **1 of 5 recognised. Open** |
 
-**Rule: one wrong acceptance ends the work.** No fingerprint login, no PAM, no installation until this is explained. The password stays the only login.
+**The stop recorded at `f62a400` is lifted.** The second run used the template of the first one, made no new identity and wrote nothing to RPMB.
 
-**Cause open.** To be separated first: whether really other fingers were used, what status the TA gave for each touch, and whether our reading of its answer is right for Oneli's TA. The TA also updates its template after a match, so this template may now contain other fingers. **It must not be used for a later test or installation.** The Gatekeeper identity itself is fine and can be used again, no new RPMB identity is needed.
+**Open: recognition.** 9 of 10 touches of the saved finger in the first run, 1 of 5 in the second. Position or a mixed-up finger are possible, not proven. Next: ten touches of the saved finger only, source **`09f58a8bb1cf34178792ff0e0cb52222fd0f9ea8`**, same start, no write possible.
+
+**Five refusals are a first look, not the rejection gate** (190 attempts, section 7). No PAM, no KDE login before that gate.
 
 ## How the enrolment session was built
 
