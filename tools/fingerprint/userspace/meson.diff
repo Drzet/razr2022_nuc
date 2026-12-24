@@ -1,11 +1,12 @@
 --- a/libfprint/meson.build
 +++ b/libfprint/meson.build
-@@ -153,6 +153,14 @@
+@@ -153,6 +153,15 @@
          [ 'drivers/realtek/realtek.c' ],
      'focaltech_moc' :
          [ 'drivers/focaltech_moc/focaltech_moc.c' ],
 +    'fpc_oneli' :
 +        [ 'drivers/fpc_oneli/fpc_oneli.c', 'drivers/fpc_oneli/fpc_tee.c',
++          'drivers/fpc_oneli/gatekeeper.c', 'drivers/fpc_oneli/enrol/km.c',
 +          'drivers/fpc_oneli/ta/transport.c',
 +          'drivers/fpc_oneli/ta/transport_qcomtee.c',
 +          'drivers/fpc_oneli/ta/transport_qseecom.c',
@@ -15,13 +16,14 @@
  }
  
  helper_sources = {
-@@ -178,6 +186,13 @@
+@@ -178,6 +187,14 @@
  foreach helper : driver_helpers
      drivers_sources += helper_sources[helper]
  endforeach
 +if 'fpc_oneli' in drivers
 +    drivers_cflags += [
 +        '-I' + meson.current_source_dir() / 'drivers/fpc_oneli',
++        '-I' + meson.current_source_dir() / 'drivers/fpc_oneli/enrol',
 +        '-I' + meson.current_source_dir() / 'drivers/fpc_oneli/libqcomtee/include',
 +        '-I' + meson.current_source_dir() / 'drivers/fpc_oneli/libqcomtee/src',
 +    ]

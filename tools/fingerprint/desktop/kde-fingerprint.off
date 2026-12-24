@@ -1,0 +1,8 @@
+# oneli-fingerprint-trial: put here by fp-desktop, removed by "fp-desktop back".
+# It hides KDE's own /usr/lib/pam.d/kde-fingerprint. The module named here does not exist on
+# purpose: KDE's lock screen takes that as "no fingerprint reader" and asks only for the
+# password. Fingers can still be saved in KDE.
+auth required pam_oneli_fingerprint_is_off.so
+account required pam_deny.so
+password required pam_deny.so
+session required pam_deny.so

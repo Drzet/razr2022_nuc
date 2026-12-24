@@ -69,18 +69,20 @@ static int32_t fpc(uint32_t *w)
 	case 10 << 8 | 1: return !mock.finger;
 	case 10 << 8 | 3: mock.level = 0; arm(); return 0;
 	case 10 << 8 | 11: { int l = mock.level; mock.level = 0; return l; }
-	case 10 << 8 | 4: mock.level = 0; return mock.finger ? mock.capture : 1;
+	case 10 << 8 | 4: mock.level = 0; if (!mock.finger) return 1; mock.finger = !mock.lift; return mock.capture;
 	case 11 << 8 | 0: case 11 << 8 | 10: case 11 << 8 | 19: return 0;
 	case 11 << 8 | 7: if (!mock.sticky) mock.fingers = 0; db_len = 89; return 0;
 	case 11 << 8 | 8: w[2] = mock.fingers; for (int i = 0; i < mock.fingers; i++) w[3 + i] = 101 + i; return 0;
 	case 11 << 8 | 9: if ((int)w[2] - 101 >= mock.fingers) return -1; mock.fingers--; return 0;
-	case 11 << 8 | 4: w[2] = mock.match ? 101 : 0; return 0;
-	case 11 << 8 | 5: return 0;
+	case 11 << 8 | 4: w[2] = mock.match && ++mock.looks >= mock.match ? 101 : 0; return w[2] ? 0 : mock.nomatch;
+	case 11 << 8 | 5: w[2] = mock.updated; return 0;
 	case 11 << 8 | 1: enrol_left = 3; return 0;
 	case 11 << 8 | 2: w[2] = --enrol_left; return enrol_left ? 6 : 0;
-	case 11 << 8 | 3: return -1;
+	case 11 << 8 | 3: if (!mock.authorised) return -1; mock.authorised = 0; mock.fingers++; return 0;
+	case 3 << 8 | 5: return w[2] == 32 && b[12] == 0x5a ? 0 : (int32_t)0xe9134045;
+	case 3 << 8 | 3: mock.authorised = w[2] == 69 && !b[12] && b[13] == 1 && b[17] == 2 && b[49] == 0x77; return mock.authorised ? 0 : (int32_t)0xe8a3405a;
 	case 3 << 8 | 2: w[2] = 1; w[3] = 2; return 0;
-	case 4 << 8 | 6: w[2] = db_len; return 0;
+	case 4 << 8 | 6: mock.stores++; w[2] = db_len; return 0;
 	case 4 << 8 | 14: xfer = w[3]; left = w[4]; return 0;
 	case 4 << 8 | 15: return 0;
 	case 4 << 8 | 16: memcpy(b + 12, db + db_len - left, w[2]); return left -= w[2];
@@ -90,6 +92,29 @@ static int32_t fpc(uint32_t *w)
 		return left -= w[2];
 	}
 	return (int32_t)0xe8a28366;
+}
+
+/* ---- keymaster64: just enough of its answers ---- */
+static void km(uint32_t *q, uint32_t *a)
+{
+	uint8_t *o = (uint8_t *)(a + 2), *i = (uint8_t *)(q + 1);
+	char s[32];
+
+	snprintf(s, sizeof(s), "km%x;", q[0]);
+	see(s);
+	a[0] = mock.km_refuse == (int)q[0] ? (uint32_t)-30 : 0;
+	if (a[0])
+		return;
+	switch (q[0]) {
+	case 0x200: a[1] = 4; a[2] = 1; a[3] = 4; a[4] = mock.km_version ? mock.km_version : 599; break;
+	case 0x205: a[1] = 12; a[2] = 32; memset((uint8_t *)a + 12, 0x5a, 32); break;
+	case 0x21001: a[1] = 4 + 58; memcpy(o, "\xa1\x06\x58\x3a", 4); memset(o + 4, 0x11, 58); break;
+	case 0x21002:	/* {4: challenge, 11: 0, 12: 7, 13: 0, 14: 1, 15: 9, 16: mac} */
+		if (i[0] != 0xa4) see("BAD-VERIFY;");
+		a[1] = 2 + 8 + 10 + 3 + 32;
+		memcpy(o, "\xa7\x04\x1b\0\0\0\2\0\0\0\1\x0b\0\x0c\7\x0d\0\x0e\1\x0f\x09\x10\x58\x20", 24);
+		memset(o + 24, 0x77, 32); a[1] = 56; break;
+	}
 }
 
 /* ---- device nodes ---- */
@@ -173,6 +198,10 @@ int __wrap_ioctl(int fd, unsigned long r, ...)
 		struct tee_ioctl_buf_data *d = a;
 		struct tee_ioctl_invoke_arg *i = (void *)(uintptr_t)d->buf_ptr;
 		struct tee_ioctl_param *p = i->params;
+		if (i->num_params == 2) {
+			uint32_t *q = mmap(NULL, 4096, PROT_READ, MAP_SHARED, shm_fd[p[0].c % 256], 0), *a = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd[p[1].c % 256], 0);
+			km(q, a); munmap(q, 4096); munmap(a, 4096); return 0;
+		}
 		uint32_t *w = mmap(NULL, p[3].b, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd[p[3].c % 256], 0);
 		uint32_t *q = mmap(NULL, 64, PROT_READ, MAP_SHARED, shm_fd[p[0].c % 256], 0);
 		int32_t *o = mmap(NULL, 64, PROT_READ | PROT_WRITE, MAP_SHARED, shm_fd[p[1].c % 256], 0);

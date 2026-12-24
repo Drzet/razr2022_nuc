@@ -3,8 +3,11 @@
 # fp-report LOG DMESG   short result; everything else is in the full log
 L=$1; M=$2; v() { sed -n "s/^R $1 //p" $L | tail -n 1; }
 sed -n 's/^R /  /p; s/^S /  /p' $L | grep -vE '^  begin '
-grep -E '^touch=' $L | sed 's/^/    /'
+grep -E '^engine: (keymaster|auth-token|authorize|pre-enrol)|^(\[.*\] )?gatekeeper|event=rpmb_(unit|read_transport|scsi|metadata_error|attribute)' $L | sed 's/^/    /' | cut -c1-190 | sort | uniq -c | head -30
 echo "kernel messages since the start of the test:"
-awk '/fp-test: begin firmware/ {f=1} f' $M | grep -iE 'qcomtee|qtee|fpc|scm|a94000|geni|gpi|cyttsp5|l9c|SError|WARNING|stall' | grep -v 'fp-test:' | sed 's/^[^;]*;//; s/^\[[^]]*\] *//' | sort | uniq -c | sort -rn | head -12 | cut -c1-170
-bad=; for k in "firmware 9_of_9" "drivers ok" "sensor ok" "cover ok" "bus_errors 0" "faults none" "ended 0"; do grep -qxF "R $k" $L || bad="$bad ${k% *},"; done
-[ -z "$bad" ] && echo "RESULT: PASS, all fingerprint tests" || echo "RESULT: not passed:${bad%,}. Last step: $(v begin)"
+awk '/fp-test: begin firmware/ {f=1} f' $M | grep -iE 'qcomtee|qtee|fpc|scm|qsee|rpmb|ufs|l9c|SError|WARNING|stall' | grep -v 'fp-test:' | sed 's/^[^;]*;//; s/^\[[^]]*\] *//' | sort | uniq -c | sort -rn | head -12 | cut -c1-170
+grep -oE "identify \(11/4\): status [^ ]+ \([-0-9]+\)" $L | sort | uniq -c | sed "s/^/    /"
+w="enrol ok"; t="one finger enrolled, recognised, others refused"; ! grep -q "^R begin match" $L || { w="match ok"; t="the saved finger is recognised"; }
+! grep -q "^R begin save" $L || { w="save ok"; t="finger saved again, recognised, others refused"; }
+bad=; for k in "firmware 9_of_9" "drivers ok" "storage ok" "check ok" "$w" "faults none" "ended 0"; do grep -qxF "R $k" $L || bad="$bad ${k% *},"; done
+[ -z "$bad" ] && echo "RESULT: PASS, $t" || echo "RESULT: not passed:${bad%,}. Last step: $(v begin)"
