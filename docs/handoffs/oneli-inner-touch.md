@@ -1,10 +1,10 @@
 # Inner touch · handoff · 24 December 2026
 
-**Built on cat5, 24 December 23:04, from `aff3d0f7`, 27 minutes, 413 modules.** One image and one start test the inner display and both touchscreens together. The owner tests first, Astra checks the tested result.
+**Result, 24 December 23:37, image built from `aff3d0f7`: inner display and both touchscreens work in the desktop, also in the dock with the monitor. One fault is open: the inner touch did not answer for about two seconds, once.** Not installed. The phone is back on iris3-cover3, `boot_a` unchanged, test parts removed.
 
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 
-**RAM start, 24 December 23:12, in progress:**
+**RAM start, 24 December 23:12 to 23:33:**
 
 | Seen | |
 |---|---|
@@ -18,7 +18,11 @@
 | Plasma | `plasmashell` crashed once after the login and came back. Cause open, log is saved by `taps` |
 | Direction of the picture | upside down against the phone: KDE's taskbar is at the end with the front camera hole (owner's photo) |
 | **Touch in KDE, both screens** | **PASS**, circle under the finger, again after both screens went dark. KDE has the right sizes, 69 x 154 and 57 x 41 mm. Two fingers and release right, no bus fault |
-| Raw numbers of the inner touch | turned by 180 degrees against the picture. **No touch inversion needed**, since KDE's circles are right. Likely reason: KDE knows a screen without its own identity only by its connector name, so the inner screen (now DSI-1) took over the cover's settings, scale 1.65 for certain, perhaps a rotation too [INFERRED]. `back` records it |
+| Raw numbers of the inner touch | turned by 180 degrees against the picture. **No touch inversion needed:** KDE rotates this screen by 180 degrees (`Rotated180`, scale 1.65, read from its settings) and turns touch with it |
+| Why the picture was upside down | the same setting. KDE knows a screen without its own identity only by its connector name, and DSI-1 was the cover until now. So the inner screen took over the cover's rotation and scale [INFERRED]. To be set once in KDE |
+| Dock | inner, cover and monitor right together in 12 samples, at full rate, owner confirms. In the whole start 161 samples with both internal screens right, none slow |
+| **Open fault** | at 1204 and 1205 s two I2C timeouts of the inner touch (-110), then the DMA controller `900000` did not confirm a stop command. **Touch recovered by itself**, the owner tapped it afterwards. The time fits plugging into the dock [INFERRED]. The missing answer to the stop command points to a held-up interrupt rather than to the touch chip [INFERRED]. Next: the kernel log around it, private on cat5 |
+| Plasma's crash | SIGSEGV, no function names, so the cause cannot be read from it. Once, after the login with two new screens |
 
 Branch `claude/inner-touch`. Directory [inner-touch](../../tools/native-shell/optional/inner-touch). Default builds are unchanged.
 
