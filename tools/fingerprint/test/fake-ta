@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+# A split 64-bit ELF with two segments, 192 bytes when joined. No vendor data.
+import struct, sys
+ph = lambda off, n: struct.pack("<2I6Q", 1, 4, off, 0, 0, n, n, 4096)
+h = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack("<2HI3QI6H", 2, 183, 1, 0, 64, 0, 0, 64, 56, 2, 64, 0, 0) + ph(0, 176) + ph(176, 16)
+d = sys.argv[1] + "/fpctzapp64."
+open(d + "mdt", "wb").write(h + bytes(16)); open(d + "b00", "wb").write(h); open(d + "b01", "wb").write(b"x" * 16)

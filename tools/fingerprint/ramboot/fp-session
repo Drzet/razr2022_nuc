@@ -1,0 +1,87 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, no dock, no camera in use. One RAM run of the fingerprint
+# sensor. Nothing is flashed or installed: a restart returns to iris3-cover3.
+#   fp-session check   installed system, batteries and image are what they should be
+#   fp-session boot    start from RAM. The test runs by itself, logs are copied to cat5
+#   fp-session back    restart, verify iris3-cover3
+# Every run has a folder of its own in ~/oneli/private/fp1.
+set -euo pipefail
+W=~/oneli/shell; TOP=${FP:-$HOME/oneli/fp}; ALL=~/oneli/private/fp1; mkdir -p -m 700 "$ALL"
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq "${1:-20}"); do S true 2>/dev/null </dev/null && return 0; sleep "${STEP:-3}"; done; halt "phone not reachable on cat5 USB"; }
+set_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
+I=$(basename "$(cat "$W/iris3-cover3.image")"); SUM=$(sed -n "s/  $I\$//p" "$W/iris3-cover3.sha256"); [ ${#SUM} = 64 ] || halt "no checksum for cover3"
+OLD=~/oneli/private/iris/rollback-${SUM:0:8}/$I; [ -s "$OLD" ] || OLD=$W/$I
+installed() {
+  [ "$(S uname -r </dev/null)" = $R3 ] || halt "the phone does not run iris3-cover3"
+  [ "$(sha256sum "$OLD" | cut -c1-64)" = "$SUM" ] || halt "the cover3 image on cat5 is damaged"
+  [ "$(S "head -c $(stat -c %s "$OLD") /dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64" </dev/null)" = "$SUM" ] || halt "boot_a is not iris3-cover3"
+  S 'grep -qx connected /sys/class/drm/card*-DSI-1/status' </dev/null || halt "the cover display is not there"
+  echo "iris3-cover3 runs, boot_a unchanged, cover is there"
+}
+image() {
+  SET=$(ls -t "$TOP"/*/fp-set.json 2>/dev/null | head -1); [ -n "$SET" ] || halt "run build-ramboot first"
+  N=$(dirname "$SET")/$(set_of image); [ "$(sha256sum "$N" | cut -c1-64)" = "$(set_of sha256)" ] || halt "the image does not match fp-set.json"
+  echo "image $(basename "$N"), built from $(set_of source)"
+}
+# Both batteries from the monitor's newest line, not older than a minute.
+batteries() {
+  local l; l=$(S 'f=$(ls /var/log/oneli-flip/*.csv | tail -1); cut -d. -f1 /proc/uptime; head -1 $f; tail -n 1 $f' </dev/null) || halt "the battery log is missing"
+  python3 -c '
+import csv, sys
+up, *rows = sys.stdin.read().splitlines()
+r = next(csv.DictReader(rows), None) or sys.exit("STOP: the battery log is empty")
+age, bad = int(up) - int(r["uptime_s"]), []
+if not -2 <= age <= 60 or not r["flip_c"] or not r["main_c"] or r["error"]: sys.exit("STOP: no fresh battery reading")
+print("batteries: flip %s C, main %s C, flip charging %s" % (r["flip_c"], r["main_c"], r["charger"]))
+if max(float(r["flip_c"]), float(r["main_c"])) >= 40 or min(float(r["flip_c"]), float(r["main_c"])) < 10: sys.exit("STOP: both batteries must be between 10 and 40 C")
+if int(r["flip_ma"]) > 0 or r["charger"] in ("pre-charge", "fast"): sys.exit("STOP: the flip battery is charging")
+' <<< "$l"
+}
+save() { S 'cat /run/fp.log' > "$OUT/part" 2>/dev/null </dev/null && mv "$OUT/part" "$OUT/fp.log"; S dmesg > "$OUT/part" 2>/dev/null </dev/null && mv "$OUT/part" "$OUT/kernel.log"; }
+case "${1:-}" in
+check)
+  image; link; installed; batteries
+  ! S 'grep -E "^(qcom_camss|hi1336|ov32c4c|ov50a|fpc1264_tee|qseecomtee) " /proc/modules' </dev/null || halt "a camera or fingerprint driver is loaded"
+  # Free information from the installed system: is mainline's TEE driver already there?
+  S 'ls /dev/tee* 2>/dev/null; grep "^qcomtee " /proc/modules; journalctl -k -b --no-pager -o cat | grep -iE "qtee version|qseecom"; true' </dev/null | tee "$ALL/installed-tee.txt"
+  echo "RESULT: ready. Next: fp-session boot" ;;
+boot)
+  image; link; installed; batteries
+  OUT=$ALL/$(date +%Y%m%d-%H%M%S); mkdir -m 700 "$OUT"; ln -sfn "$OUT" "$ALL/last"; cp "$SET" "$(dirname "$SET")/build.log" "$OUT/"
+  echo "Do not touch the power button once the test runs: the sensor is in it."
+  echo "Restart the phone now and hold Volume Down until fastboot shows. Waiting up to 10 minutes."
+  FB=; for _ in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot; break; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; break; fi
+    sleep 2
+  done
+  [ -n "$FB" ] || halt "no phone in fastboot, nothing started"
+  $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
+  sleep "${FIRST:-12}"; link 60; r=$(S uname -r </dev/null); [ "$r" = "$(set_of release)" ] || halt "the phone runs $r, not the test image"
+  echo "Test image runs."
+  end=; lost=0; for _ in $(seq 120); do
+    if save; then lost=0; else lost=$((lost + 1)); [ $lost -lt 8 ] || { end=lost; break; }; fi
+    if grep -q '^R ended' "$OUT/fp.log" 2>/dev/null; then end=done; break; fi
+    sleep "${STEP:-1}"
+  done
+  if [ "$end" = done ]; then
+    S fp-report </dev/null > "$OUT/report.txt" 2>&1 || true
+    ( umask 077; S 'cat /run/fp-otp.bin 2>/dev/null' > "$OUT/otp.bin" </dev/null ) || true
+  else touch "$OUT/fp.log" "$OUT/kernel.log"; sh "$(dirname "$0")/fp-report" "$OUT/fp.log" "$OUT/kernel.log" > "$OUT/report.txt" 2>&1 || true; fi
+  cat "$OUT/report.txt"
+  [ ! -s "$OUT/otp.bin" ] || echo "The sensor's private data is in $OUT/otp.bin. Do not share or upload that file."
+  [ "$end" = done ] || echo "The phone stopped answering or did not finish. The last step above is where it happened."
+  echo "RESULT: test ended (${end:-timeout}). Paste everything after \"Test image runs\". Next: fp-session back" ;;
+back)
+  OUT=$ALL/last; [ -d "$OUT" ] || halt "no run yet"
+  link 80; [ "$(S uname -r </dev/null)" = $R3 ] || { save || true; S reboot </dev/null || true; echo "restarting to iris3-cover3"; sleep "${FIRST:-60}"; link 80; }
+  S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true' </dev/null
+  { installed; batteries; S 'systemctl --failed --no-legend --plain' </dev/null; } | tee "$OUT/back.txt"
+  echo "RESULT: iris3-cover3 is back. Nothing was installed, so there is nothing to remove." ;;
+*) sed -n '3,9p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,12 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# test/run TEEC_DIR   host tests; TEEC_DIR = quic-teec at the pinned commit with ta/libqcomtee-minimal-cbor.patch
+set -euo pipefail
+cd "$(dirname "$0")/.."; Q=$(realpath "$1")/libqcomtee; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+python3 test/fake-ta "$W"
+F="-D_GNU_SOURCE -U_FORTIFY_SOURCE -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -Wl,--wrap=open,--wrap=ioctl,--wrap=read,--wrap=close -pthread -I. -Itest -I$Q/include -I$Q/src"
+T="ta/transport.c ta/transport_qseecom.c ta/transport_qcomtee.c test/mock.c"
+gcc $F -Dmain=probe_main -c -o "$W/probe.o" oneli-fp-probe.c
+gcc $F -o "$W/t1" test/test_probe.c "$W/probe.o" $T
+export ASAN_OPTIONS=detect_leaks=0 TA_DIR=$W; "$W/t1"
+if [ -d "${ENGINE:-}" ]; then gcc $F -I"$ENGINE" -o "$W/t2" test/test_engine.c "$ENGINE/fpc_tee.c" $T; STATE=$W/state "$W/t2"; fi

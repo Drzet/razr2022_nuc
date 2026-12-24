@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-ramdisk BASE.cpio NEW.cpio MODULES RELEASE modules.dep INIT_OUT
+
+The test ramdisk differs from the normal one only by the test's own files, the
+drivers have all they need, and no firmware or trusted application is inside."""
+import os, sys
+
+
+def files(p):
+    b, at, out = open(p, "rb").read(), 0, {}
+    while True:
+        f = [int(b[at + 6 + 8 * i:at + 14 + 8 * i], 16) for i in range(13)]
+        n = b[at + 110:at + 109 + f[11]].decode()
+        d = (at + 110 + f[11] + 3) & ~3
+        if n == "TRAILER!!!":
+            return out
+        out[n.lstrip("/")] = (f[1], f[9], f[10], b[d:d + f[6]])
+        at = (d + f[6] + 3) & ~3
+
+
+def check(a, b, mods, rel, dep):
+    root = "lib/modules/" + rel + "/"
+    mods = [root + m for m in mods]
+    want = {"etc/rc.local", "etc/rc.local.base", "bin/fp-run", "bin/fp-report", "bin/oneli-fp-probe", "etc/fpctzapp64.sha256", *mods}
+    want |= {d for m in mods for d in [m.rsplit("/", i)[0] for i in range(1, m.count("/") - 2)] if d not in a}
+    diff = {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+    if diff != want:
+        sys.exit("STOP: ramdisk differs in other files: %s" % sorted(diff ^ want))
+    if a["etc/rc.local"][3] != b["etc/rc.local.base"][3]:
+        sys.exit("STOP: the normal start script was not kept")
+    for n in ("qcomtee", "qseecomtee", "fpc1264_tee", "qcom_battmgr", "ufs_qcom"):
+        m = [x for x in dep if x.endswith("/" + n + ".ko")]
+        if len(m) != 1 or [x for x in m + dep[m[0]].split() if root + x not in b]:
+            sys.exit("STOP: %s or a driver it needs is missing" % n)
+    bad = [k for k in b if k.startswith("lib/firmware/") or k.endswith(".mdt") or "/fpctzapp64.b" in k]
+    if bad:
+        sys.exit("STOP: firmware inside: %s" % bad)
+    return diff
+
+
+if __name__ == "__main__":
+    base, new, mods, rel, dep, init = sys.argv[1:]
+    a, b = files(base), files(new)
+    d = check(a, b, open(mods).read().split(), rel, dict(l.strip().split(":", 1) for l in open(dep)))
+    open(init, "wb").write(b["init"][3])
+    print("ramdisk differs only in:", ", ".join(sorted(os.path.basename(x) for x in d)))

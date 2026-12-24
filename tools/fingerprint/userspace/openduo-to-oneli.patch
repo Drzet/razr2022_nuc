@@ -1,0 +1,1341 @@
+diff --git a/fingerprint/fpc_tee.c b/fingerprint/fpc_tee.c
+index 4f125e1..9a54e4e 100644
+--- a/fingerprint/fpc_tee.c
++++ b/fingerprint/fpc_tee.c
+@@ -1,38 +1,21 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ /*
+- * fpc_tee: the Surface Duo 2's fingerprint reader through FPC's trusted
+- * application (TA) "fpcrel" in QTEE, Qualcomm's TrustZone OS, over mainline's
+- * qcomtee (/dev/tee0) with libqcomtee of github.com/quic/quic-teec
+- * (BSD-3-Clause).
+- *
+- * This is the reusable engine: QTEE set-up, the sensor, capture, enrol (with
+- * the gatekeeper token that authorises its save: gatekeeper.c),
+- * identify, list, delete, the template database and the file service. It
+- * reports what the finger must do through an event callback (fpc_tee.h), which
+- * duo2-fingerprintd turns into CLI lines and the planned libfprint driver
+- * turns into FpDeviceRetry / FpDeviceError and fprintd's EnrollStatus. The
+- * command layout is the stock HAL's as read from its code (fingerprint/README.md).
+- *
+- * TA_DIR holds the TA as the phone's modem partition has it (fpcrel.mdt and
+- * fpcrel.b00 ...; read-only with mcopy, see README.md): it is joined here,
+- * never shipped. /dev/fpc1020 is the kernel's fpc1020_tee driver (power,
+- * reset, interrupt, keymaster64's auth-token key and gatekeeper, with
+- * TrustZone's RPMB listener). fs_dir, root's alone,
+- * is the state directory: the template database, gatekeeper's secret and
+- * handle, and (with --fs) in its subdirectory ta-files the file service
+- * (listener 0xa), O_NOFOLLOW, never Android's secure-file-system paths;
+- * requests are logged by name and size, never by content. Fingerprint data (images, templates) and the gatekeeper
+- * secret, handle and token never leave the phone and are never logged.
++ * fpc_tee for the Motorola Razr 2022 (oneli): OpenDuo's engine for FPC's
++ * trusted application (TA), here "fpctzapp64". Changed against
++ * github.com/Andy1210/OpenDuo @ 7be4deca4950, fingerprint/fpc_tee.c:
++ *   - the channel to the TA is ta/transport.h (qcomtee or QSEECOM)
++ *   - no Gatekeeper, no Keymaster, no RPMB: enrolment stops before the first
++ *     touch with FPC_ERROR_AUTH_REQUIRED
++ *   - no file service for the TA
++ * fs_dir, root's alone, holds the encrypted template database. Fingerprint data
++ * never leaves the phone and is never logged.
+  */
+ #include "fpc_tee.h"
+ 
+-#include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <linux/ioctl.h>
+-#include <linux/tee.h>
+ #include <poll.h>
+-#include <pthread.h>
+ #include <stdarg.h>
+ #include <stdint.h>
+ #include <stdio.h>
+@@ -44,15 +27,11 @@
+ #include <time.h>
+ #include <unistd.h>
+ 
+-#include <qcomtee_object.h>
+-#include <qcomtee_object_types.h>
+-
+-#include "gatekeeper.h"
++#include "ta/transport.h"
+ 
+-#define DEV_TEE "/dev/tee0"
+ #define DEV_SENSOR "/dev/fpc1020"
+-#define FS_DIR "/var/lib/duo2-fingerprint"
+-#define TA_NAME "fpcrel"
++#define FS_DIR "/var/lib/oneli-fingerprint"
++#define TA_NAME "fpctzapp64"
+ 
+ /* FS_DIR is the default; the enrol/identify/list/delete commands take it as an
+  * argument (never a symlinked or non-root path: fs_register checks it). */
+@@ -62,14 +41,6 @@ static const char *fs_dir = FS_DIR;
+ #define FPC1020_IOC_MAGIC 0xB9
+ #define FPC1020_IOC_RESET _IOR(FPC1020_IOC_MAGIC, 0x01, uint32_t)
+ #define FPC1020_IOC_IRQ_LEVEL _IOR(FPC1020_IOC_MAGIC, 0x02, uint32_t)
+-#define FPC1020_AUTH_KEY_MAX 1024
+-struct fpc1020_auth_key {
+-    int32_t status;
+-    uint32_t len;
+-    uint8_t data[FPC1020_AUTH_KEY_MAX];
+-};
+-#define FPC1020_IOC_AUTH_KEY _IOR(FPC1020_IOC_MAGIC, 0x03, struct fpc1020_auth_key)
+-
+ /* Command targets of the TA and the commands used here. */
+ enum {
+     TGT_HW_AUTH = 3, /* 2 pre-enrol challenge, 3 authorize-enrol (a gatekeeper
+@@ -92,36 +63,6 @@ enum {
+ #define DB_GID 0
+ #define DB_MAX_TEMPLATES 25
+ 
+-/* The file-service listener (fs_register): its callback object first, its
+- * request buffer, and the files it serves, in FS_SUBDIR of the state
+- * directory (apart from the database and gatekeeper's files). */
+-#define FS_MAX_FDS 16
+-#define FS_SUBDIR "ta-files"
+-struct fs_listener {
+-    struct qcomtee_object object;
+-    struct qcomtee_object *mem; /* our reference to the request buffer */
+-    uint8_t *buf;
+-    int dirfd, last_errno;
+-    int fds[FS_MAX_FDS];
+-};
+-
+-/*
+- * The QTEE session: one per process, opened by the first fpc_tee_open() and
+- * kept until the process ends: the root object (/dev/tee0 and its
+- * supplicant thread), the client environment, the app loader and, once
+- * asked for, the file-service listener. Each open loads and unloads only
+- * the TA. A callback object handed to QTEE (the credentials, the file
+- * service) holds a reference on the root that QTEE gives back only when
+- * the process's tee context ends, so a root opened per open was never
+- * released: every Claim / Release in fprintd left a /dev/tee0 descriptor
+- * and a blocked supplicant thread behind (fixed 2026-12-17).
+- */
+-static struct {
+-    pthread_mutex_t lock;
+-    struct qcomtee_object *root, *env, *loader;
+-    struct fs_listener *fs; /* registered for good, never freed */
+-} qtee = { .lock = PTHREAD_MUTEX_INITIALIZER };
+-
+ /* fpc_tee_set_log(): where the log lines go; stdout when unset. */
+ static void (*log_fn)(const char *line);
+ 
+@@ -146,53 +87,10 @@ __attribute__((format(printf, 1, 2))) static void say(const char *fmt, ...) {
+     printf("[%5ld.%03ld] %s\n", (long)ts.tv_sec % 100000, ts.tv_nsec / 1000000, line);
+ }
+ 
+-/* ---- QTEE ---------------------------------------------------------------- */
+-
+-static int tee_call(int fd, unsigned long op, ...) {
+-    va_list ap;
+-    void *arg;
+-    int ret;
+-
+-    va_start(ap, op);
+-    arg = va_arg(ap, void *);
+-    va_end(ap);
+-    pthread_setcanceltype(PTHREAD_CANCEL_ASYNCHRONOUS, NULL);
+-    ret = ioctl(fd, op, arg);
+-    pthread_setcanceltype(PTHREAD_CANCEL_DEFERRED, NULL);
+-    return ret;
+-}
+-
+-/* Callbacks from QTEE (credentials, the file service) run on this thread. */
+-struct supplicant {
+-    pthread_t thread;
+-    struct qcomtee_object *root;
+-};
+-
+-static void *supplicant_worker(void *arg) {
+-    struct supplicant *sup = arg;
+-
+-    for (;;) {
+-        pthread_testcancel();
+-        if (qcomtee_object_process_one(sup->root)) break;
+-    }
+-    return NULL;
+-}
+-
+-static void supplicant_release(void *arg) {
+-    struct supplicant *sup = arg;
+-
+-    if (sup->thread) {
+-        pthread_cancel(sup->thread);
+-        pthread_join(sup->thread, NULL);
+-    }
+-    free(sup);
+-}
+-
+ struct fpc_tee {
+-    struct qcomtee_object *root, *env, *loader; /* the session's (qtee) */
+-    struct qcomtee_object *app;
+-    struct qcomtee_object *shared; /* the HAL's one shared buffer */
+-    struct qcomtee_object *dbmem;  /* the database transfer's own, as the HAL's */
++    struct tp tp;         /* the channel to the TA */
++    struct tp_buf shared; /* the HAL's one shared buffer */
++    struct tp_buf dbmem;  /* the database transfer's own, as the HAL's */
+     int sensor;                    /* /dev/fpc1020 */
+     int dirfd;                     /* the state directory, or -1 */
+     int ta_failed;                 /* the last ta_send() got no answer from the TA */
+@@ -257,178 +155,6 @@ void fpc_tee_cancel_clear(struct fpc_tee *fp) {
+     while (fp->cancel_fd >= 0 && read(fp->cancel_fd, &v, sizeof(v)) > 0);
+ }
+ 
+-/* The session (qtee), opened once; the caller holds qtee.lock. */
+-static int session_open(void) {
+-    struct supplicant *sup;
+-    struct qcomtee_object *root, *creds;
+-    struct qcomtee_param p[2];
+-    qcomtee_result_t result = 0;
+-    uint32_t uid = 122; /* IQSEEComCompatAppLoader */
+-
+-    if (qtee.loader) return 0;
+-    if (!qtee.root) {
+-        sup = calloc(1, sizeof(*sup));
+-        if (!sup) return -1;
+-        root = qcomtee_object_root_init(DEV_TEE, tee_call, supplicant_release, sup);
+-        if (root == QCOMTEE_OBJECT_NULL) {
+-            say("%s: %s\n", DEV_TEE, strerror(errno));
+-            free(sup);
+-            return -1;
+-        }
+-        sup->root = root;
+-        if (pthread_create(&sup->thread, NULL, supplicant_worker, sup)) {
+-            sup->thread = 0;
+-            qcomtee_object_refs_dec(root);
+-            return -1;
+-        }
+-        qtee.root = root;
+-    }
+-    /* A step that fails is tried again at the next open; the root stays. */
+-    if (!qtee.env) {
+-        if (qcomtee_object_credentials_init(qtee.root, &creds)) return -1;
+-        p[0].attr = QCOMTEE_OBJREF_INPUT;
+-        p[0].object = creds;
+-        p[1].attr = QCOMTEE_OBJREF_OUTPUT;
+-        /* 2 is IClientEnv_OP_registerAsClient. */
+-        if (qcomtee_object_invoke(qtee.root, 2, p, 2, &result) || result) {
+-            say("client env: result %d\n", result);
+-            return -1;
+-        }
+-        qtee.env = p[1].object;
+-    }
+-    p[0].attr = QCOMTEE_UBUF_INPUT;
+-    p[0].ubuf.addr = &uid;
+-    p[0].ubuf.size = sizeof(uid);
+-    p[1].attr = QCOMTEE_OBJREF_OUTPUT;
+-    result = 0;
+-    /* 0 is IClientEnv_OP_open. */
+-    if (qcomtee_object_invoke(qtee.env, 0, p, 2, &result) || result) {
+-        say("app loader: result %d\n", result);
+-        return -1;
+-    }
+-    qtee.loader = p[1].object;
+-    say("QTEE session opened (kept for this process)\n");
+-    return 0;
+-}
+-
+-static int tee_open(struct fpc_tee *fp) {
+-    int r;
+-
+-    pthread_mutex_lock(&qtee.lock);
+-    r = session_open();
+-    fp->root = qtee.root;
+-    fp->env = qtee.env;
+-    fp->loader = qtee.loader;
+-    pthread_mutex_unlock(&qtee.lock);
+-    if (r) return -1;
+-    if (qcomtee_memory_object_alloc(4096, fp->root, &fp->shared)) {
+-        fp->shared = NULL;
+-        return -1;
+-    }
+-    return 0;
+-}
+-
+-/*
+- * Join the TA's split image (NAME.mdt: the ELF header and program headers;
+- * NAME.bNN: segment NN) into the one ELF the loader takes: every segment at
+- * its file offset, as linux-msm's pil-squasher does.
+- */
+-static void *ta_join(const char *dir, size_t *size) {
+-    char path[512];
+-    uint8_t hdr[4096], *img = NULL;
+-    size_t n, end = 0;
+-    uint64_t phoff;
+-    uint16_t phentsize, phnum, i;
+-    FILE *f;
+-
+-    snprintf(path, sizeof(path), "%s/%s.mdt", dir, TA_NAME);
+-    f = fopen(path, "rb");
+-    if (!f) goto fail;
+-    n = fread(hdr, 1, sizeof(hdr), f);
+-    fclose(f);
+-    if (n < 64 || memcmp(hdr, "\177ELF\2", 5)) goto fail;
+-    memcpy(&phoff, hdr + 0x20, 8);
+-    memcpy(&phentsize, hdr + 0x36, 2);
+-    memcpy(&phnum, hdr + 0x38, 2);
+-    if (phentsize < 56 || phoff + (uint64_t)phnum * phentsize > n) goto fail;
+-    for (i = 0; i < phnum; i++) {
+-        const uint8_t *ph = hdr + phoff + (size_t)i * phentsize;
+-        uint64_t off, filesz;
+-        uint8_t *grown;
+-        struct stat st;
+-
+-        memcpy(&off, ph + 8, 8);
+-        memcpy(&filesz, ph + 32, 8);
+-        if (!filesz) continue;
+-        if (off + filesz > (64u << 20)) goto fail;
+-        snprintf(path, sizeof(path), "%s/%s.b%02u", dir, TA_NAME, i);
+-        f = fopen(path, "rb");
+-        if (!f || fstat(fileno(f), &st) || (uint64_t)st.st_size != filesz) {
+-            if (f) fclose(f);
+-            goto fail;
+-        }
+-        if (off + filesz > end) {
+-            grown = realloc(img, off + filesz);
+-            if (!grown) {
+-                fclose(f);
+-                goto fail;
+-            }
+-            memset(grown + end, 0, off + filesz - end);
+-            img = grown;
+-            end = off + filesz;
+-        }
+-        n = fread(img + off, 1, filesz, f);
+-        fclose(f);
+-        if (n != filesz) goto fail;
+-    }
+-    *size = end;
+-    return img;
+-fail:
+-    say("%s: cannot join the TA (%s)\n", path, errno ? strerror(errno) : "bad image");
+-    free(img);
+-    return NULL;
+-}
+-
+-static int ta_load(struct fpc_tee *fp, const char *dir) {
+-    struct qcomtee_param p[4];
+-    qcomtee_result_t result = 0;
+-    char dist[64] = { 0 };
+-    size_t size;
+-    void *elf;
+-    int ret;
+-
+-    p[0].attr = QCOMTEE_UBUF_INPUT;
+-    p[0].ubuf.addr = (void *)TA_NAME;
+-    p[0].ubuf.size = strlen(TA_NAME);
+-    p[1].attr = QCOMTEE_OBJREF_OUTPUT;
+-    /* 2 is lookupTA: someone else's copy is never touched. */
+-    if (!qcomtee_object_invoke(fp->loader, 2, p, 2, &result) && !result) {
+-        qcomtee_object_refs_dec(p[1].object);
+-        say("%s is loaded by someone else\n", TA_NAME);
+-        return -1;
+-    }
+-    elf = ta_join(dir, &size);
+-    if (!elf) return -1;
+-    result = 0;
+-    p[0].attr = QCOMTEE_UBUF_INPUT;
+-    p[0].ubuf.addr = elf;
+-    p[0].ubuf.size = size;
+-    p[1].attr = QCOMTEE_UBUF_INPUT;
+-    p[1].ubuf.addr = (void *)TA_NAME;
+-    p[1].ubuf.size = strlen(TA_NAME);
+-    p[2].attr = QCOMTEE_UBUF_OUTPUT;
+-    p[2].ubuf.addr = dist;
+-    p[2].ubuf.size = sizeof(dist) - 1;
+-    p[3].attr = QCOMTEE_OBJREF_OUTPUT;
+-    /* 1 is loadFromBuffer. */
+-    ret = qcomtee_object_invoke(fp->loader, 1, p, 4, &result);
+-    free(elf);
+-    say("TA %s: %zu bytes, load: %d/%d, name \"%s\"\n", TA_NAME, size, ret, result, dist);
+-    if (ret || result) return -1;
+-    fp->app = p[3].object;
+-    return 0;
+-}
+-
+ /*
+  * One command, as the HAL's fpc_tac_transfer() sends it: the command in a
+  * shared buffer, a 64-byte QSEECom request { u32 size of the shared buffer,
+@@ -437,58 +163,22 @@ static int ta_load(struct fpc_tee *fp, const char *dir) {
+  * database transfer builds its chunk there); ta_cmd() copies CMD into the
+  * small shared buffer and the answer back into CMD.
+  */
+-static int32_t ta_send(struct fpc_tee *fp, struct qcomtee_object *mem) {
+-    uint8_t req[64] = { 0 }, rsp[64] = { 0 };
+-    uint32_t emb = 4, is64 = 1;
+-    struct qcomtee_param p[10];
+-    qcomtee_result_t result = 0;
+-    size_t i;
+-    int ret;
+-
+-    *(uint32_t *)req = qcomtee_memory_object_size(mem);
+-    p[0].attr = QCOMTEE_UBUF_INPUT;
+-    p[0].ubuf.addr = req;
+-    p[0].ubuf.size = sizeof(req);
+-    p[1].attr = QCOMTEE_UBUF_INPUT;
+-    p[1].ubuf.addr = rsp;
+-    p[1].ubuf.size = sizeof(rsp);
+-    p[2].attr = QCOMTEE_UBUF_INPUT;
+-    p[2].ubuf.addr = &emb;
+-    p[2].ubuf.size = sizeof(emb);
+-    p[3].attr = QCOMTEE_UBUF_INPUT;
+-    p[3].ubuf.addr = &is64;
+-    p[3].ubuf.size = sizeof(is64);
+-    p[4].attr = QCOMTEE_UBUF_OUTPUT;
+-    p[4].ubuf.addr = req;
+-    p[4].ubuf.size = sizeof(req);
+-    p[5].attr = QCOMTEE_UBUF_OUTPUT;
+-    p[5].ubuf.addr = rsp;
+-    p[5].ubuf.size = sizeof(rsp);
+-    p[6].attr = QCOMTEE_OBJREF_INPUT;
+-    p[6].object = mem;
+-    for (i = 7; i < 10; i++) {
+-        p[i].attr = QCOMTEE_OBJREF_INPUT;
+-        p[i].object = QCOMTEE_OBJECT_NULL;
+-    }
+-    /* IQSEEComCompat.sendRequest (op 0). */
+-    ret = qcomtee_object_invoke(fp->app, 0, p, 10, &result);
+-    fp->ta_failed = ret || result;
+-    if (fp->ta_failed) {
+-        say("sendRequest: ioctl %d, result %d\n", ret, result);
+-        return -EIO;
+-    }
+-    return *(int32_t *)rsp;
++static int32_t ta_send(struct fpc_tee *fp, struct tp_buf *mem) {
++    int32_t status = -EIO;
++
++    fp->ta_failed = fp->tp.ops->send(&fp->tp, mem, &status) != 0;
++    return fp->ta_failed ? -EIO : status;
+ }
+ 
+ static int32_t ta_cmd(struct fpc_tee *fp, void *cmd, size_t len) {
+-    uint8_t *shared = qcomtee_memory_object_addr(fp->shared);
+-    size_t cap = qcomtee_memory_object_size(fp->shared);
++    uint8_t *shared = fp->shared.addr;
++    size_t cap = fp->shared.size;
+     int32_t st;
+ 
+     if (len > cap) return -EINVAL;
+     memset(shared, 0, cap);
+     memcpy(shared, cmd, len);
+-    st = ta_send(fp, fp->shared);
++    st = ta_send(fp, &fp->shared);
+     memcpy(cmd, shared, len);
+     memset(shared, 0, cap);
+     return st;
+@@ -578,30 +268,6 @@ static int32_t build_info(struct fpc_tee *fp) {
+     return st;
+ }
+ 
+-/* keymaster64's encapsulated auth-token key (from the kernel) to the TA. */
+-static int32_t hw_auth_init(struct fpc_tee *fp) {
+-    static struct fpc1020_auth_key key;
+-    static uint8_t cmd[12 + FPC1020_AUTH_KEY_MAX];
+-    int32_t st;
+-
+-    memset(&key, 0, sizeof(key));
+-    if (ioctl(fp->sensor, FPC1020_IOC_AUTH_KEY, &key)) {
+-        say("auth-token key: %s\n", strerror(errno));
+-        return -EIO;
+-    }
+-    say("auth-token key: keymaster status %d, %u bytes\n", key.status, key.len);
+-    if (key.status || !key.len || key.len > FPC1020_AUTH_KEY_MAX) return -EIO;
+-    ((uint32_t *)cmd)[0] = TGT_HW_AUTH;
+-    ((uint32_t *)cmd)[1] = 5;
+-    ((uint32_t *)cmd)[2] = key.len;
+-    memcpy(cmd + 12, key.data, key.len);
+-    st = ta_cmd(fp, cmd, 12 + key.len);
+-    memset(&key, 0, sizeof(key));
+-    memset(cmd, 0, sizeof(cmd));
+-    say("auth-token key to the TA (3/5): status 0x%08x (%d)\n", (uint32_t)st, fpc_code(st));
+-    return st;
+-}
+-
+ /* The sensor's OTP information (read by the TA): only its status is shown. */
+ static int32_t otp_info(struct fpc_tee *fp) {
+     uint8_t info[104] = { 0 };
+@@ -1018,24 +684,20 @@ static uint8_t *db_buffer(struct fpc_tee *fp, uint32_t size, uint32_t *chunk) {
+     size_t want = ((size_t)size + DB_SLACK + 4095) & ~(size_t)4095;
+ 
+     if (want > DB_XFER_MAX) want = DB_XFER_MAX;
+-    if (fp->dbmem && qcomtee_memory_object_size(fp->dbmem) < want) {
+-        qcomtee_memory_object_release(fp->dbmem);
+-        fp->dbmem = NULL;
+-    }
+-    if (!fp->dbmem && qcomtee_memory_object_alloc(want, fp->root, &fp->dbmem)) {
+-        fp->dbmem = NULL;
++    if (fp->dbmem.addr && fp->dbmem.size < want) fp->tp.ops->release(&fp->tp, &fp->dbmem);
++    if (!fp->dbmem.addr && fp->tp.ops->alloc(&fp->tp, want, &fp->dbmem)) {
+         say("db transfer buffer of %zu bytes: cannot allocate\n", want);
+         return NULL;
+     }
+-    *chunk = qcomtee_memory_object_size(fp->dbmem) - DB_SLACK;
+-    return qcomtee_memory_object_addr(fp->dbmem);
++    *chunk = fp->dbmem.size - DB_SLACK;
++    return fp->dbmem.addr;
+ }
+ 
+ /* One target-4 command in the transfer buffer: { 4, cmd, u32 at 8, ... }. */
+ static int32_t db_xfer(struct fpc_tee *fp, uint8_t *buf, uint32_t cmd) {
+     ((uint32_t *)buf)[0] = TGT_DB;
+     ((uint32_t *)buf)[1] = cmd;
+-    return ta_send(fp, fp->dbmem);
++    return ta_send(fp, &fp->dbmem);
+ }
+ 
+ /* Push a host database file to the TA (4/14 mode 1, 4/17 chunks, 4/15). */
+@@ -1522,24 +1184,23 @@ int fpc_tee_identify(struct fpc_tee *fp, int seconds, int touches) {
+         return -EIO;
+     }
+     if (db_load(fp)) return -EIO;
+-    r = capture_rounds(fp, seconds, touches, fp->need_lift); /* acquired / timeout events */
+-    if (r == 1 || r == -EAGAIN)
+-        fp->need_lift = 1; /* a finger was on it */
+-    else if (r == -ECANCELED)
+-        fp->need_lift = 0; /* stopped while waiting: the next one is a new attempt */
+-    if (r == 0) return -ETIMEDOUT;
+-    if (r < 0) return r;
+     /*
+-     * An empty database: the TA refuses 11/4 (an error status, not "no
+-     * match"). fprintd identifies before every enrolment to refuse a finger
+-     * enrolled twice, so with nothing enrolled the touch is taken and the
+-     * answer is no match.
++     * With nothing enrolled the answer is no match, and no touch is asked for:
++     * fprintd identifies before every enrolment, and no image may be taken
++     * while enrolment is not built in.
+      */
+     if (fp->db_count == 0) {
+         say("identify: the database is empty: no match\n");
+         emit(fp, FPC_NO_MATCH, 0, 0);
+         return 0;
+     }
++    r = capture_rounds(fp, seconds, touches, fp->need_lift); /* acquired / timeout events */
++    if (r == 1 || r == -EAGAIN)
++        fp->need_lift = 1; /* a finger was on it */
++    else if (r == -ECANCELED)
++        fp->need_lift = 0; /* stopped while waiting: the next one is a new attempt */
++    if (r == 0) return -ETIMEDOUT;
++    if (r < 0) return r;
+     /* 11/4: arg[0] (byte 8) = the matched finger id (0 = no match). */
+     memset(buf, 0, sizeof(buf));
+     ((uint32_t *)buf)[0] = TGT_BIO;
+@@ -1579,58 +1240,24 @@ int fpc_tee_identify(struct fpc_tee *fp, int seconds, int touches) {
+     return 0;
+ }
+ 
+-/* What fpcrel's token check (3/3, and again at 11/3) answers, by status. */
+-static const char *hat_status_text(int32_t st) {
+-    switch ((uint32_t)st) {
+-        case 0: return "accepted";
+-        case 0xe8a34040: return "refused: token version";
+-        case 0xe8a3405a: return "refused: HMAC mismatch";
+-        case 0xe9134045:
+-        case 0xe9134075: return "refused: no auth-token key (3/5)";
+-        case 0xe913407a: return "refused: no pre-enrol challenge";
+-        case 0xe8a3407f: return "refused: challenge mismatch";
+-        case 0xe8c34089: return "refused: the challenge expired (10 min)";
+-    }
+-    return "refused";
+-}
+-
+ /*
+- * authorize: what Android's Settings and HAL do before an enrolment. fpcrel's
+- * pre-enrol challenge (3/2), gatekeeper's token for it (gatekeeper.c; the
+- * kernel serves TrustZone's RPMB listener for gatekeeper), the token to fpcrel
+- * (3/3). fpcrel checks the token at once and again at end-enrol (11/3), which
+- * must come within 10 minutes of the challenge. Needs the state directory.
+- * 0 = accepted.
++ * The enrolment token comes from Gatekeeper, which writes to RPMB. That needs
++ * its own approval and is not built in: every enrolment is refused here, before
++ * a touch and before any command that prepares one.
+  */
+ int fpc_tee_authorize(struct fpc_tee *fp) {
+-    uint8_t cmd[12 + GK_HAT_LEN];
+-    uint32_t chal[4] = { TGT_HW_AUTH, 2, 0, 0 };
+-    uint64_t challenge = 0;
+-    int32_t st;
+-
+-    if (fp->dirfd < 0) return -1;
+-    st = ta_cmd(fp, chal, sizeof(chal));
+-    memcpy(&challenge, chal + 2, sizeof(challenge));
+-    say("pre-enrol challenge (3/2): status 0x%08x (%d)%s\n", (uint32_t)st, fpc_code(st),
+-        challenge ? "" : ", no challenge");
+-    if (st || !challenge) return -1;
+-    memset(cmd, 0, sizeof(cmd));
+-    if (gk_hat(fp->sensor, fp->dirfd, challenge, cmd + 12)) return -1;
+-    ((uint32_t *)cmd)[0] = TGT_HW_AUTH;
+-    ((uint32_t *)cmd)[1] = 3;
+-    ((uint32_t *)cmd)[2] = GK_HAT_LEN;
+-    st = ta_cmd(fp, cmd, sizeof(cmd));
+-    memset(cmd, 0, sizeof(cmd));
+-    say("authorize enrol (3/3): status 0x%08x: %s\n", (uint32_t)st, hat_status_text(st));
+-    return st ? -1 : 0;
++    (void)fp;
++    say("enrolment is not built in: no Gatekeeper, no RPMB\n");
++    return -1;
+ }
+ 
+-/* Forget OpenDuo's gatekeeper uid (delete_user) and its secret and handle. */
+ int fpc_tee_gatekeeper_forget(struct fpc_tee *fp) {
+-    if (fp->dirfd < 0) return -1;
+-    return gk_forget(fp->sensor, fp->dirfd);
++    (void)fp;
++    return -1;
+ }
+ 
++static const char *hat_status_text(int32_t st) { return st ? "refused" : "accepted"; }
++
+ /*
+  * enrol: the HAL's enrolment order (authorize as above, begin 11/1, a capture
+  * + step 11/2 per touch until the TA says done, end 11/3), then store the
+@@ -1740,205 +1367,6 @@ int fpc_tee_enrol(struct fpc_tee *fp, uint32_t *new_id, int seconds) {
+     return 0;
+ }
+ 
+-/* ---- QTEE's file service (listener 0xa), in FS_DIR ------------------------ */
+-
+-#define FS_LISTENER_ID 0xa
+-#define FS_BUF_LEN (20 * 1024)
+-#define FS_NAME_LEN 256
+-#define FS_DATA_LEN 20000
+-
+-enum {
+-    FS_OPEN = 0x202,
+-    FS_OPENAT,
+-    FS_CREAT = 0x206,
+-    FS_READ,
+-    FS_WRITE,
+-    FS_CLOSE,
+-    FS_LSEEK,
+-    FS_UNLINK = 0x20c,
+-    FS_MKDIR = 0x210,
+-    FS_TESTDIR,
+-    FS_REMOVE = 0x213,
+-    FS_SYNC = 0x216,
+-    FS_RENAME,
+-    FS_GET_ERRNO = 0x21c,
+-};
+-
+-/*
+- * Android's secure file system lives under these roots (qseecomd serves them
+- * from the persist partition and /data). Serving them here would start a
+- * second, divergent copy of TrustZone's state, so they are refused: OpenDuo
+- * serves the TA's own scratch files only.
+- */
+-static int fs_android_path(const char *path) {
+-    static const char *const roots[] = { "/persist", "/data", "/mnt", "/vendor", "/efs" };
+-    size_t i, n;
+-
+-    while (*path == '/' && path[1] == '/') path++;
+-    for (i = 0; i < sizeof(roots) / sizeof(roots[0]); i++) {
+-        n = strlen(roots[i]);
+-        if (!strncmp(path, roots[i], n) && (path[n] == '/' || !path[n])) return 1;
+-    }
+-    return 0;
+-}
+-
+-/* QTEE's path -> one file name in FS_DIR ("/a/b.dat" -> "a_b.dat"). */
+-static int fs_name(const char *path, char *name) {
+-    size_t i, n = 0;
+-
+-    if (strnlen(path, FS_NAME_LEN) == FS_NAME_LEN || fs_android_path(path)) {
+-        say("fs: %s refused (Android's secure file system is not served)\n",
+-            strnlen(path, FS_NAME_LEN) == FS_NAME_LEN ? "a long path" : "a path");
+-        errno = EACCES;
+-        return -1;
+-    }
+-
+-    for (i = 0; i < FS_NAME_LEN && path[i]; i++) {
+-        if (path[i] == '/' && n == 0) continue;
+-        name[n++] = path[i] == '/' ? '_' : path[i];
+-    }
+-    name[n] = 0;
+-    if (i == FS_NAME_LEN || !n || !strcmp(name, ".") || !strcmp(name, "..")) {
+-        errno = EINVAL;
+-        return -1;
+-    }
+-    return 0;
+-}
+-
+-static int fs_fd_ok(struct fs_listener *fs, int fd) {
+-    int i;
+-
+-    for (i = 0; i < FS_MAX_FDS; i++)
+-        if (fs->fds[i] == fd && fd >= 0) return i;
+-    errno = EBADF;
+-    return -1;
+-}
+-
+-static int fs_open(struct fs_listener *fs, const char *path, int flags) {
+-    char name[FS_NAME_LEN + 1];
+-    int fd, i;
+-
+-    flags &= O_ACCMODE | O_CREAT | O_TRUNC | O_APPEND | O_EXCL;
+-    if (fs_name(path, name)) return -1;
+-    for (i = 0; i < FS_MAX_FDS && fs->fds[i] >= 0; i++);
+-    if (i == FS_MAX_FDS) {
+-        errno = EMFILE;
+-        return -1;
+-    }
+-    fd = openat(fs->dirfd, name, flags | O_NOFOLLOW | O_CLOEXEC, 0600);
+-    if (fd >= 0) fs->fds[i] = fd;
+-    say("fs: open %s flags 0x%x -> %d\n", name, flags, fd);
+-    return fd;
+-}
+-
+-static int32_t fs_request(struct fs_listener *fs, uint8_t *b) {
+-    uint32_t cmd = *(uint32_t *)b;
+-    char name[FS_NAME_LEN + 1] = "", name2[FS_NAME_LEN + 1] = "";
+-    int32_t ret = -1;
+-    int fd, i;
+-
+-    errno = 0;
+-    switch (cmd) {
+-        case FS_OPEN: /* { cmd, path[256], flags } -> { cmd, ret } */
+-            ret = fs_open(fs, (char *)b + 4, *(int32_t *)(b + 4 + FS_NAME_LEN));
+-            break;
+-        case FS_OPENAT: /* { cmd, dirfd, path[256], flags }: dirfd is ignored */
+-            ret = fs_open(fs, (char *)b + 8, *(int32_t *)(b + 8 + FS_NAME_LEN));
+-            break;
+-        case FS_CREAT: /* { cmd, path[256], mode } */
+-            ret = fs_open(fs, (char *)b + 4, O_CREAT | O_WRONLY | O_TRUNC);
+-            break;
+-        case FS_READ: { /* { cmd, fd, count } -> { cmd, data[20000], ret } */
+-            uint32_t count = *(uint32_t *)(b + 8);
+-
+-            fd = *(int32_t *)(b + 4);
+-            if (fs_fd_ok(fs, fd) >= 0 && count <= FS_DATA_LEN) ret = read(fd, b + 4, count);
+-            *(int32_t *)(b + 4 + FS_DATA_LEN) = ret;
+-            say("fs: read %d: %u -> %d\n", fd, count, ret);
+-            fs->last_errno = errno;
+-            return 0;
+-        }
+-        case FS_WRITE: { /* { cmd, fd, data[20000], count } -> { cmd, ret } */
+-            uint32_t count = *(uint32_t *)(b + 8 + FS_DATA_LEN);
+-
+-            fd = *(int32_t *)(b + 4);
+-            if (fs_fd_ok(fs, fd) >= 0 && count <= FS_DATA_LEN) ret = write(fd, b + 8, count);
+-            say("fs: write %d: %u -> %d\n", fd, count, ret);
+-            break;
+-        }
+-        case FS_CLOSE: /* { cmd, fd } */
+-            fd = *(int32_t *)(b + 4);
+-            i = fs_fd_ok(fs, fd);
+-            if (i >= 0) {
+-                ret = close(fd);
+-                fs->fds[i] = -1;
+-            }
+-            say("fs: close %d -> %d\n", fd, ret);
+-            break;
+-        case FS_LSEEK: /* { cmd, fd, s32 offset, whence } */
+-            fd = *(int32_t *)(b + 4);
+-            if (fs_fd_ok(fs, fd) >= 0) ret = lseek(fd, *(int32_t *)(b + 8), *(int32_t *)(b + 12));
+-            break;
+-        case FS_SYNC: /* { cmd, fd } */
+-            fd = *(int32_t *)(b + 4);
+-            if (fs_fd_ok(fs, fd) >= 0) ret = fsync(fd);
+-            break;
+-        case FS_UNLINK: /* { cmd, path[256] } */
+-        case FS_REMOVE:
+-            if (!fs_name((char *)b + 4, name)) ret = unlinkat(fs->dirfd, name, 0);
+-            say("fs: remove %s -> %d\n", name, ret);
+-            break;
+-        case FS_MKDIR: /* directories are flattened: they always exist */
+-        case FS_TESTDIR: ret = 0; break;
+-        case FS_RENAME: /* { cmd, old[256], new[256] } */
+-            if (!fs_name((char *)b + 4, name) && !fs_name((char *)b + 4 + FS_NAME_LEN, name2))
+-                ret = renameat(fs->dirfd, name, fs->dirfd, name2);
+-            say("fs: rename -> %d\n", ret);
+-            break;
+-        case FS_GET_ERRNO:
+-            ret = fs->last_errno;
+-            *(int32_t *)(b + 4) = ret;
+-            return 0;
+-        default:
+-            say("fs: request 0x%x not served\n", cmd);
+-            errno = ENOSYS;
+-            break;
+-    }
+-    fs->last_errno = ret < 0 ? errno : 0;
+-    *(int32_t *)(b + 4) = ret;
+-    return 0;
+-}
+-
+-/* IListenerCBO: op 0 request (the message is in our buffer), op 1 wait. */
+-static qcomtee_result_t fs_dispatch(struct qcomtee_object *object, qcomtee_op_t op,
+-                                    struct qcomtee_param *params, int num) {
+-    static uint32_t is64;
+-    int i;
+-
+-    struct fs_listener *fs = (struct fs_listener *)object; /* its first member */
+-
+-    if (op == 1) return QCOMTEE_OK;
+-    if (op != 0) return QCOMTEE_ERROR_INVALID;
+-    fs_request(fs, fs->buf);
+-    for (i = 0; i < num; i++) {
+-        if (params[i].attr == QCOMTEE_OBJREF_OUTPUT)
+-            params[i].object = QCOMTEE_OBJECT_NULL;
+-        else if (params[i].attr == QCOMTEE_UBUF_OUTPUT && i == 1 && params[i].ubuf.size >= 4) {
+-            memcpy(params[i].ubuf.addr, &is64, sizeof(is64));
+-            params[i].ubuf.size = sizeof(is64);
+-        } else if (params[i].attr == QCOMTEE_UBUF_OUTPUT)
+-            params[i].ubuf.size = 0;
+-    }
+-    return QCOMTEE_OK;
+-}
+-
+-static void fs_release(struct qcomtee_object *object) { (void)object; }
+-
+-static struct qcomtee_object_ops fs_ops = {
+-    .release = fs_release,
+-    .dispatch = fs_dispatch,
+-};
+-
+ /* A directory at DIRFD/NAME (NAME absolute when DIRFD is AT_FDCWD): made
+  * when missing; root's, 0700, never a symlink. Its fd, or -1. */
+ static int private_dir_open(int dirfd, const char *name, const char *what) {
+@@ -1955,65 +1383,6 @@ static int private_dir_open(int dirfd, const char *name, const char *what) {
+     return fd;
+ }
+ 
+-/*
+- * The file service, registered once per process (qtee.fs) and served until
+- * it ends: QTEE keeps the listener, and the callback object with it, as long
+- * as the process's tee context lives. On the heap, never freed. Its files
+- * are in FS_SUBDIR, apart from the database and gatekeeper's files. The
+- * caller holds qtee.lock.
+- */
+-static int fs_register(struct fpc_tee *fp) {
+-    struct fs_listener *fs;
+-    struct qcomtee_object *reg;
+-    struct qcomtee_param p[3];
+-    qcomtee_result_t result = 0;
+-    uint32_t uid = 87, id = FS_LISTENER_ID; /* CRegisterListenerCBO */
+-    int i;
+-
+-    if (qtee.fs) return 0;
+-    fs = calloc(1, sizeof(*fs));
+-    if (!fs) return -1;
+-    for (i = 0; i < FS_MAX_FDS; i++) fs->fds[i] = -1;
+-    fs->dirfd = private_dir_open(fp->dirfd, FS_SUBDIR, FS_SUBDIR);
+-    if (fs->dirfd < 0) {
+-        free(fs);
+-        return -1;
+-    }
+-    if (qcomtee_memory_object_alloc(FS_BUF_LEN, qtee.root, &fs->mem)) {
+-        close(fs->dirfd);
+-        free(fs);
+-        return -1;
+-    }
+-    fs->buf = qcomtee_memory_object_addr(fs->mem);
+-    /* From here QTEE may hold the object: a failure leaves it as it is. */
+-    if (qcomtee_object_cb_init(&fs->object, &fs_ops, qtee.root)) return -1;
+-    p[0].attr = QCOMTEE_UBUF_INPUT;
+-    p[0].ubuf.addr = &uid;
+-    p[0].ubuf.size = sizeof(uid);
+-    p[1].attr = QCOMTEE_OBJREF_OUTPUT;
+-    if (qcomtee_object_invoke(qtee.env, 0, p, 2, &result) || result) {
+-        say("listener registry: result %d\n", result);
+-        return -1;
+-    }
+-    reg = p[1].object;
+-    p[0].attr = QCOMTEE_UBUF_INPUT;
+-    p[0].ubuf.addr = &id;
+-    p[0].ubuf.size = sizeof(id);
+-    p[1].attr = QCOMTEE_OBJREF_INPUT;
+-    p[1].object = &fs->object;
+-    p[2].attr = QCOMTEE_OBJREF_INPUT;
+-    p[2].object = fs->mem;
+-    result = 0;
+-    /* 0 is IRegisterListenerCBO_register. */
+-    i = qcomtee_object_invoke(reg, 0, p, 3, &result);
+-    qcomtee_object_refs_dec(reg);
+-    say("file service listener 0x%x in %s/%s: ioctl %d, result %d\n", id, fs_dir, FS_SUBDIR, i,
+-        result);
+-    if (i || result) return -1;
+-    qtee.fs = fs;
+-    return 0;
+-}
+-
+ /* ---- The public API (fpc_tee.h) ------------------------------------------ */
+ 
+ void fpc_tee_set_callback(struct fpc_tee *fp, fpc_event_cb cb, void *user) {
+@@ -2029,7 +1398,6 @@ void fpc_tee_set_callback(struct fpc_tee *fp, fpc_event_cb cb, void *user) {
+  */
+ int fpc_tee_open(struct fpc_tee **out, const char *ta_dir, const char *dir, int with_fs) {
+     struct fpc_tee *fp = calloc(1, sizeof(*fp));
+-    int i;
+ 
+     *out = NULL;
+     if (!fp) return -1;
+@@ -2047,23 +1415,20 @@ int fpc_tee_open(struct fpc_tee **out, const char *ta_dir, const char *dir, int
+         goto fail;
+     }
+     say("sensor powered, interrupt line %d\n", irq_level(fp));
+-    if (tee_open(fp)) goto fail;
+-    if (dir || with_fs) {
++    if (irq_level(fp) < 0) goto fail; /* the driver must report the line's level (patch 0006) */
++    if (with_fs) goto fail;           /* no file service here */
++    if (dir) {
+         fp->dirfd = private_dir_open(AT_FDCWD, fs_dir, fs_dir);
+         if (fp->dirfd < 0) goto fail;
+     }
+-    if (with_fs) {
+-        pthread_mutex_lock(&qtee.lock);
+-        i = fs_register(fp);
+-        pthread_mutex_unlock(&qtee.lock);
+-        if (i) goto fail;
+-    }
+-    if (ta_load(fp, ta_dir)) goto fail;
++    tp_log = log_fn;
++    if (tp_open(&fp->tp, getenv("ONELI_TEE_ROUTE"), ta_dir, TA_NAME)) goto fail;
++    say("TA %s over %s\n", TA_NAME, fp->tp.ops->name);
++    if (fp->tp.ops->alloc(&fp->tp, 4096, &fp->shared)) goto fail;
+     if (build_info(fp)) goto fail;
+     if (sensor_cmd(fp, 0, NULL, 0)) goto fail; /* the sensor's init */
+     if (sensor_cmd(fp, 5, NULL, 0)) goto fail; /* to sleep, as the HAL does */
+     if (simple_cmd(fp, TGT_BIO, 0, "bio init") < 0) goto fail;
+-    if (hw_auth_init(fp)) goto fail;
+     otp_info(fp);
+     *out = fp;
+     return 0;
+@@ -2072,15 +1437,15 @@ fail:
+     return -1;
+ }
+ 
+-/* Unload the TA and power the sensor down; the session (qtee) stays. */
++/* Unload the TA and power the sensor down; the channel closes with it. */
+ void fpc_tee_close(struct fpc_tee *fp) {
+     if (!fp) return;
+-    if (fp->app) {
+-        sensor_cmd(fp, 5, NULL, 0); /* to sleep */
+-        qcomtee_object_refs_dec(fp->app);
++    if (fp->tp.ops) {
++        if (fp->shared.addr) sensor_cmd(fp, 5, NULL, 0); /* to sleep */
++        fp->tp.ops->release(&fp->tp, &fp->shared);
++        fp->tp.ops->release(&fp->tp, &fp->dbmem);
++        tp_close(&fp->tp);
+     }
+-    if (fp->shared) qcomtee_memory_object_release(fp->shared);
+-    if (fp->dbmem) qcomtee_memory_object_release(fp->dbmem);
+     if (fp->dirfd >= 0) close(fp->dirfd);
+     if (fp->sensor >= 0) close(fp->sensor);
+     if (fp->cancel_fd >= 0) close(fp->cancel_fd);
+diff --git a/fingerprint/libfprint/fpc_duo2.c b/fingerprint/libfprint/fpc_oneli.c
+similarity index 77%
+rename from fingerprint/libfprint/fpc_duo2.c
+rename to fingerprint/libfprint/fpc_oneli.c
+index 1422773..387506a 100644
+--- a/fingerprint/libfprint/fpc_duo2.c
++++ b/fingerprint/libfprint/fpc_oneli.c
+@@ -1,28 +1,19 @@
+ /* SPDX-License-Identifier: GPL-3.0-or-later */
+ /*
+- * fpc_duo2: libfprint's driver for the Surface Duo 2's fingerprint reader, an
+- * FPC1020-family sensor whose SPI bus belongs to TrustZone. Match on sensor:
+- * capture, matching and the encrypted template database are FPC's trusted
+- * application "fpcrel" in QTEE, driven by OpenDuo's fpc_tee engine (vendored
+- * next to this file from the repository's fingerprint/, the same C unit as
+- * the duo2-fingerprintd CLI). No template, image or score ever reaches this
+- * driver: a print carries only the TA's finger id.
++ * fpc_oneli: libfprint's driver for the Motorola Razr 2022's side fingerprint
++ * reader. OpenDuo's fpc_duo2.c (github.com/Andy1210/OpenDuo @ 7be4deca4950) with
++ * other names, no file service and no enrolment. Match on sensor: capture,
++ * matching and the encrypted template database are FPC's trusted application
++ * "fpctzapp64"; a print here carries only its finger id.
+  *
+- * The engine blocks, so every operation runs on a worker thread; its events
+- * (what the finger must do) come back to fprintd's main context in order and
+- * become libfprint's enroll progress, retries and results, as the table in
+- * fingerprint/README.md says. The TA is loaded when fprintd opens the device
+- * (Claim) and unloaded when it closes it (Release).
++ * The engine (fpc_tee.c) blocks, so every operation runs on a worker thread; its
++ * events come back to fprintd's main context in order.
+  *
+- * The device is found through the environment (FP_DEVICE_TYPE_VIRTUAL):
+- * FP_DUO2_FPC names the directory with the TA's pieces (fpcrel.mdt and
+- * .b00-.b07, imported read-only from the phone's modem partition); the
+- * libfprint package's drop-in for fprintd.service sets it, lets fprintd reach
+- * /dev/fpc1020 and /dev/tee0 and gives it the state directory
+- * /var/lib/duo2-fingerprint.
++ * The device appears only when FP_ONELI_FPC names the directory with the TA's
++ * pieces (the phone's own, from its modem partition) and /dev/fpc1020 exists.
+  */
+ 
+-#define FP_COMPONENT "fpc_duo2"
++#define FP_COMPONENT "fpc_oneli"
+ 
+ #include <errno.h>
+ 
+@@ -30,7 +21,7 @@
+ #include "fpc_tee.h"
+ 
+ #define SENSOR_DEV "/dev/fpc1020"
+-#define STATE_DIR "/var/lib/duo2-fingerprint"
++#define STATE_DIR "/var/lib/oneli-fingerprint"
+ #define ENROL_TOUCH_SECONDS 120 /* the wait for each touch while enrolling */
+ #define IDENTIFY_SECONDS 3600   /* verify / identify: until fprintd stops it */
+ /* The most touches the TA takes (24: its count after the first is 23); it
+@@ -48,11 +39,11 @@ typedef enum {
+   JOB_LIST,
+   JOB_DELETE,
+   JOB_CLEAR,
+-} FpcDuo2Job;
++} FpcOneliJob;
+ 
+-G_DECLARE_FINAL_TYPE (FpiDeviceFpcDuo2, fpi_device_fpc_duo2, FPI, DEVICE_FPC_DUO2, FpDevice);
++G_DECLARE_FINAL_TYPE (FpiDeviceFpcOneli, fpi_device_fpc_oneli, FPI, DEVICE_FPC_ONELI, FpDevice);
+ 
+-struct _FpiDeviceFpcDuo2
++struct _FpiDeviceFpcOneli
+ {
+   FpDevice      parent;
+ 
+@@ -63,7 +54,7 @@ struct _FpiDeviceFpcDuo2
+ 
+   /* The job: set on the main context before the thread starts, read by the
+    * thread; the results the other way round, read after the join. */
+-  FpcDuo2Job job;
++  FpcOneliJob job;
+   guint32    arg_id;
+   gint       result;
+   guint32    result_id;   /* enrol: the new finger id; identify: the match (0: none) */
+@@ -76,10 +67,10 @@ struct _FpiDeviceFpcDuo2
+   gboolean   reported;    /* the identify's match is out already */
+ };
+ 
+-G_DEFINE_TYPE (FpiDeviceFpcDuo2, fpi_device_fpc_duo2, FP_TYPE_DEVICE);
++G_DEFINE_TYPE (FpiDeviceFpcOneli, fpi_device_fpc_oneli, FP_TYPE_DEVICE);
+ 
+ static const FpIdEntry id_table[] = {
+-  { .virtual_envvar = "FP_DUO2_FPC", .driver_data = 0 },
++  { .virtual_envvar = "FP_ONELI_FPC", .driver_data = 0 },
+   { .virtual_envvar = NULL }
+ };
+ 
+@@ -87,7 +78,7 @@ static const FpIdEntry id_table[] = {
+ 
+ typedef struct
+ {
+-  FpiDeviceFpcDuo2 *self;
++  FpiDeviceFpcOneli *self;
+   gboolean          done; /* the job finished, else an engine event */
+   fpc_event         ev;
+   gint              remaining;
+@@ -108,7 +99,7 @@ static gboolean deliver (gpointer data);
+ /* From the worker thread to the device's main context, in order (idle
+  * sources of one priority run in the order they were attached). */
+ static void
+-post (FpiDeviceFpcDuo2 *self, gboolean done, fpc_event ev, gint remaining, guint32 finger_id)
++post (FpiDeviceFpcOneli *self, gboolean done, fpc_event ev, gint remaining, guint32 finger_id)
+ {
+   Message *m = g_new0 (Message, 1);
+   GSource *source = g_idle_source_new ();
+@@ -128,7 +119,7 @@ post (FpiDeviceFpcDuo2 *self, gboolean done, fpc_event ev, gint remaining, guint
+ static void
+ on_engine_event (void *user, fpc_event ev, int remaining, uint32_t finger_id)
+ {
+-  FpiDeviceFpcDuo2 *self = user;
++  FpiDeviceFpcOneli *self = user;
+ 
+   if (ev == FPC_MATCH && self->job == JOB_IDENTIFY)
+     self->result_id = finger_id;
+@@ -144,17 +135,13 @@ on_engine_log (const char *line)
+ static gpointer
+ worker (gpointer data)
+ {
+-  FpiDeviceFpcDuo2 *self = data;
++  FpiDeviceFpcOneli *self = data;
+   gint r = 0;
+ 
+   switch (self->job)
+     {
+     case JOB_OPEN:
+-      /* The file service is served too: the TA may keep files of its own
+-       * during enrolment (only in the state directory's ta-files, never
+-       * Android's). The engine opens the QTEE session under it once for
+-       * fprintd's lifetime; open and close load and unload the TA. */
+-      r = fpc_tee_open (&self->tee, self->ta_dir, STATE_DIR, 1);
++      r = fpc_tee_open (&self->tee, self->ta_dir, STATE_DIR, 0);
+       if (r == 0)
+         fpc_tee_set_callback (self->tee, on_engine_event, self);
+       break;
+@@ -194,7 +181,7 @@ worker (gpointer data)
+ }
+ 
+ static void
+-start_job (FpiDeviceFpcDuo2 *self, FpcDuo2Job job)
++start_job (FpiDeviceFpcOneli *self, FpcOneliJob job)
+ {
+   g_assert (self->thread == NULL);
+   g_clear_pointer (&self->ctx, g_main_context_unref);
+@@ -207,7 +194,7 @@ start_job (FpiDeviceFpcDuo2 *self, FpcDuo2Job job)
+   self->reported = FALSE;
+   if (self->tee)
+     fpc_tee_cancel_clear (self->tee);
+-  self->thread = g_thread_new ("fpc_duo2", worker, self);
++  self->thread = g_thread_new ("fpc_oneli", worker, self);
+ }
+ 
+ /* ---- prints: only the TA's finger id ------------------------------------- */
+@@ -221,7 +208,7 @@ print_set_id (FpPrint *print, guint32 id)
+ }
+ 
+ static FpPrint *
+-print_new (FpiDeviceFpcDuo2 *self, guint32 id)
++print_new (FpiDeviceFpcOneli *self, guint32 id)
+ {
+   FpPrint *print = fp_print_new (FP_DEVICE (self));
+ 
+@@ -243,7 +230,7 @@ print_get_id (FpPrint *print)
+ 
+ /* ---- events and results -------------------------------------------------- */
+ 
+-/* The engine's retry events as libfprint retries (fingerprint/README.md). */
++/* The engine's retry events as libfprint retries (OpenDuo's fingerprint/README.md). */
+ static gint
+ retry_code (fpc_event ev)
+ {
+@@ -279,10 +266,10 @@ retry_code (fpc_event ev)
+     }
+ }
+ 
+-static void report_match (FpiDeviceFpcDuo2 *self, guint32 id);
++static void report_match (FpiDeviceFpcOneli *self, guint32 id);
+ 
+ static void
+-handle_event (FpiDeviceFpcDuo2 *self, fpc_event ev, gint remaining, guint32 finger_id)
++handle_event (FpiDeviceFpcOneli *self, fpc_event ev, gint remaining, guint32 finger_id)
+ {
+   FpDevice *dev = FP_DEVICE (self);
+   gint code = retry_code (ev);
+@@ -343,15 +330,14 @@ result_error (gint r)
+     return fpi_device_error_new_msg (FP_DEVICE_ERROR_DATA_FULL, "No room for another fingerprint.");
+   if (r == 1)
+     return fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL,
+-                                     "Fingerprint not saved: the enrolment was not authorised "
+-                                     "(no accepted gatekeeper token).");
++                                     "Enrolment is not built in: this driver has no Gatekeeper.");
+   /* GENERAL, not PROTO: fprintd says "disconnected" for PROTO, and the
+    * reader is still there; the next operation loads everything again. */
+   return fpi_device_error_new_msg (FP_DEVICE_ERROR_GENERAL, "Something went wrong. Try again.");
+ }
+ 
+ static void
+-finish_enrol (FpiDeviceFpcDuo2 *self)
++finish_enrol (FpiDeviceFpcOneli *self)
+ {
+   FpDevice *dev = FP_DEVICE (self);
+   FpPrint *print = NULL;
+@@ -376,7 +362,7 @@ finish_enrol (FpiDeviceFpcDuo2 *self)
+ 
+ /* A match (ID) or no match (0), reported once per action. */
+ static void
+-report_match (FpiDeviceFpcDuo2 *self, guint32 id)
++report_match (FpiDeviceFpcOneli *self, guint32 id)
+ {
+   FpDevice *dev = FP_DEVICE (self);
+ 
+@@ -411,7 +397,7 @@ report_match (FpiDeviceFpcDuo2 *self, guint32 id)
+ }
+ 
+ static void
+-finish_identify (FpiDeviceFpcDuo2 *self)
++finish_identify (FpiDeviceFpcOneli *self)
+ {
+   FpDevice *dev = FP_DEVICE (self);
+   gboolean verify = fpi_device_get_current_action (dev) == FPI_DEVICE_ACTION_VERIFY;
+@@ -449,7 +435,7 @@ finish_identify (FpiDeviceFpcDuo2 *self)
+ }
+ 
+ static void
+-finish_list (FpiDeviceFpcDuo2 *self)
++finish_list (FpiDeviceFpcOneli *self)
+ {
+   GPtrArray *prints;
+   gint i;
+@@ -466,7 +452,7 @@ finish_list (FpiDeviceFpcDuo2 *self)
+ }
+ 
+ static void
+-finish_job (FpiDeviceFpcDuo2 *self)
++finish_job (FpiDeviceFpcOneli *self)
+ {
+   FpDevice *dev = FP_DEVICE (self);
+   GError *error = NULL;
+@@ -524,9 +510,9 @@ deliver (gpointer data)
+ /* ---- the device class ----------------------------------------------------- */
+ 
+ static void
+-fpc_duo2_probe (FpDevice *dev)
++fpc_oneli_probe (FpDevice *dev)
+ {
+-  FpiDeviceFpcDuo2 *self = FPI_DEVICE_FPC_DUO2 (dev);
++  FpiDeviceFpcOneli *self = FPI_DEVICE_FPC_ONELI (dev);
+   const gchar *env = fpi_device_get_virtual_env (dev);
+ 
+   g_autofree gchar *mdt = NULL;
+@@ -537,13 +523,13 @@ fpc_duo2_probe (FpDevice *dev)
+     {
+       fpi_device_probe_complete (dev, NULL, NULL,
+                                  fpi_device_error_new_msg (FP_DEVICE_ERROR_NOT_SUPPORTED,
+-                                                           "No %s: the kernel has no fpc1020_tee",
++                                                           "No %s: fpc1264_tee is not loaded",
+                                                            SENSOR_DEV));
+       return;
+     }
+   /* The TA is the phone's own, imported from its modem partition: none, no
+    * reader (fprintd then offers no device, and Settings no page). */
+-  mdt = g_build_filename (self->ta_dir, "fpcrel.mdt", NULL);
++  mdt = g_build_filename (self->ta_dir, "fpctzapp64.mdt", NULL);
+   if (!g_file_test (mdt, G_FILE_TEST_IS_REGULAR))
+     {
+       fpi_device_probe_complete (dev, NULL, NULL,
+@@ -556,9 +542,9 @@ fpc_duo2_probe (FpDevice *dev)
+ }
+ 
+ static void
+-fpc_duo2_open (FpDevice *dev)
++fpc_oneli_open (FpDevice *dev)
+ {
+-  FpiDeviceFpcDuo2 *self = FPI_DEVICE_FPC_DUO2 (dev);
++  FpiDeviceFpcOneli *self = FPI_DEVICE_FPC_ONELI (dev);
+ 
+   self->stages_done = 0;
+   fpi_device_set_nr_enroll_stages (dev, NR_ENROLL_STAGES);
+@@ -566,36 +552,36 @@ fpc_duo2_open (FpDevice *dev)
+ }
+ 
+ static void
+-fpc_duo2_close (FpDevice *dev)
++fpc_oneli_close (FpDevice *dev)
+ {
+-  start_job (FPI_DEVICE_FPC_DUO2 (dev), JOB_CLOSE);
++  start_job (FPI_DEVICE_FPC_ONELI (dev), JOB_CLOSE);
+ }
+ 
+ static void
+-fpc_duo2_enroll (FpDevice *dev)
++fpc_oneli_enroll (FpDevice *dev)
+ {
+-  FpiDeviceFpcDuo2 *self = FPI_DEVICE_FPC_DUO2 (dev);
++  FpiDeviceFpcOneli *self = FPI_DEVICE_FPC_ONELI (dev);
+ 
+   self->stages_done = 0;
+   start_job (self, JOB_ENROL);
+ }
+ 
+ static void
+-fpc_duo2_identify (FpDevice *dev)
++fpc_oneli_identify (FpDevice *dev)
+ {
+-  start_job (FPI_DEVICE_FPC_DUO2 (dev), JOB_IDENTIFY);
++  start_job (FPI_DEVICE_FPC_ONELI (dev), JOB_IDENTIFY);
+ }
+ 
+ static void
+-fpc_duo2_list (FpDevice *dev)
++fpc_oneli_list (FpDevice *dev)
+ {
+-  start_job (FPI_DEVICE_FPC_DUO2 (dev), JOB_LIST);
++  start_job (FPI_DEVICE_FPC_ONELI (dev), JOB_LIST);
+ }
+ 
+ static void
+-fpc_duo2_delete (FpDevice *dev)
++fpc_oneli_delete (FpDevice *dev)
+ {
+-  FpiDeviceFpcDuo2 *self = FPI_DEVICE_FPC_DUO2 (dev);
++  FpiDeviceFpcOneli *self = FPI_DEVICE_FPC_ONELI (dev);
+   FpPrint *print = NULL;
+ 
+   fpi_device_get_delete_data (dev, &print);
+@@ -609,30 +595,30 @@ fpc_duo2_delete (FpDevice *dev)
+ }
+ 
+ static void
+-fpc_duo2_clear_storage (FpDevice *dev)
++fpc_oneli_clear_storage (FpDevice *dev)
+ {
+-  start_job (FPI_DEVICE_FPC_DUO2 (dev), JOB_CLEAR);
++  start_job (FPI_DEVICE_FPC_ONELI (dev), JOB_CLEAR);
+ }
+ 
+ static void
+-fpc_duo2_cancel (FpDevice *dev)
++fpc_oneli_cancel (FpDevice *dev)
+ {
+-  FpiDeviceFpcDuo2 *self = FPI_DEVICE_FPC_DUO2 (dev);
++  FpiDeviceFpcOneli *self = FPI_DEVICE_FPC_ONELI (dev);
+ 
+   if (self->thread && self->tee)
+     fpc_tee_cancel (self->tee);
+ }
+ 
+ static void
+-fpi_device_fpc_duo2_init (FpiDeviceFpcDuo2 *self)
++fpi_device_fpc_oneli_init (FpiDeviceFpcOneli *self)
+ {
+   self->last_retry = -1;
+ }
+ 
+ static void
+-fpi_device_fpc_duo2_finalize (GObject *object)
++fpi_device_fpc_oneli_finalize (GObject *object)
+ {
+-  FpiDeviceFpcDuo2 *self = FPI_DEVICE_FPC_DUO2 (object);
++  FpiDeviceFpcOneli *self = FPI_DEVICE_FPC_ONELI (object);
+ 
+   if (self->thread)
+     {
+@@ -644,35 +630,35 @@ fpi_device_fpc_duo2_finalize (GObject *object)
+     fpc_tee_close (self->tee);
+   g_clear_pointer (&self->ctx, g_main_context_unref);
+   g_free (self->ta_dir);
+-  G_OBJECT_CLASS (fpi_device_fpc_duo2_parent_class)->finalize (object);
++  G_OBJECT_CLASS (fpi_device_fpc_oneli_parent_class)->finalize (object);
+ }
+ 
+ static void
+-fpi_device_fpc_duo2_class_init (FpiDeviceFpcDuo2Class *klass)
++fpi_device_fpc_oneli_class_init (FpiDeviceFpcOneliClass *klass)
+ {
+   FpDeviceClass *dev_class = FP_DEVICE_CLASS (klass);
+   GObjectClass *object_class = G_OBJECT_CLASS (klass);
+ 
+-  object_class->finalize = fpi_device_fpc_duo2_finalize;
++  object_class->finalize = fpi_device_fpc_oneli_finalize;
+ 
+   dev_class->id = FP_COMPONENT;
+-  dev_class->full_name = "Surface Duo 2 fingerprint reader (FPC1020, match in TrustZone)";
++  dev_class->full_name = "Motorola Razr 2022 fingerprint reader (FPC, match in TrustZone)";
+   dev_class->type = FP_DEVICE_TYPE_VIRTUAL;
+   dev_class->id_table = id_table;
+   dev_class->scan_type = FP_SCAN_TYPE_PRESS;
+   dev_class->nr_enroll_stages = NR_ENROLL_STAGES;
+   dev_class->temp_hot_seconds = -1; /* a waiting sensor does not heat up */
+ 
+-  dev_class->probe = fpc_duo2_probe;
+-  dev_class->open = fpc_duo2_open;
+-  dev_class->close = fpc_duo2_close;
+-  dev_class->enroll = fpc_duo2_enroll;
+-  dev_class->verify = fpc_duo2_identify;
+-  dev_class->identify = fpc_duo2_identify;
+-  dev_class->list = fpc_duo2_list;
+-  dev_class->delete = fpc_duo2_delete;
+-  dev_class->clear_storage = fpc_duo2_clear_storage;
+-  dev_class->cancel = fpc_duo2_cancel;
++  dev_class->probe = fpc_oneli_probe;
++  dev_class->open = fpc_oneli_open;
++  dev_class->close = fpc_oneli_close;
++  dev_class->enroll = fpc_oneli_enroll;
++  dev_class->verify = fpc_oneli_identify;
++  dev_class->identify = fpc_oneli_identify;
++  dev_class->list = fpc_oneli_list;
++  dev_class->delete = fpc_oneli_delete;
++  dev_class->clear_storage = fpc_oneli_clear_storage;
++  dev_class->cancel = fpc_oneli_cancel;
+ 
+   fpi_device_class_auto_initialize_features (dev_class);
+   fpc_tee_set_log (on_engine_log);

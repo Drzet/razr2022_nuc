@@ -1,0 +1,49 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# build-libfprint OUT           Debian 13's libfprint 1.94.9 with the fpc_oneli driver, as packages in OUT
+# build-libfprint OUT --source  only prepare the source tree OUT/libfprint-1.94.9 (any machine)
+# Installs nothing. Packages need a Debian 13 ARM64 system with the build
+# dependencies there. ORIG_DIR may hold Debian's two source files already.
+# The resulting library is GPL-3.0-or-later as a whole.
+set -euo pipefail
+halt() { echo "STOP: $*" >&2; exit 1; }
+H=$(cd "$(dirname "$0")" && pwd); [ $# -ge 1 ] || halt "usage: build-libfprint OUT [--source]"
+OUT=$(realpath -m "$1"); [ ! -e "$OUT" ] || halt "$OUT exists"
+if [ "${2:-}" != --source ]; then
+  [ "$(dpkg --print-architecture)" = arm64 ] || halt "packages need an ARM64 system"
+  . /etc/os-release; [ "$ID:$VERSION_CODENAME" = debian:trixie ] || halt "packages need Debian 13"
+fi
+W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
+at() { git clone -q --no-checkout "$1" "$W/$3"; git -C "$W/$3" checkout -q --detach "$2"; }
+at https://github.com/Andy1210/OpenDuo 7be4deca49501fa3f4c28968179b621db0d207c6 duo
+at https://github.com/quic/quic-teec 736419e25a2036aac3292a10a93e394a90750ca3 teec
+git -C "$W/duo" apply "$H/openduo-to-oneli.patch"
+git -C "$W/teec" apply "$H/../ta/libqcomtee-minimal-cbor.patch"
+get() { # NAME SHA256
+  if [ -n "${ORIG_DIR:-}" ]; then cp "$ORIG_DIR/$1" "$W/$1"; else curl -sfL -o "$W/$1" "https://deb.debian.org/debian/pool/main/libf/libfprint/$1" || halt "cannot download $1"; fi
+  echo "$2  $W/$1" | sha256sum -c --quiet || halt "$1 is not Debian's file"
+}
+get libfprint_1.94.9.orig.tar.xz 0af811e8b70e8e27d711d0b50d4e628c4092332a1a7e25927ab1b1726b0b515f
+get libfprint_1.94.9-1.debian.tar.xz 7844cc72add6be4c32e3a359cd63c73ec6ea6fa5de1856c6c1c2dbf0c7930bab
+mkdir -p "$OUT"; tar -C "$OUT" -xJf "$W/libfprint_1.94.9.orig.tar.xz"; S=$OUT/libfprint-1.94.9
+[ -d "$S" ] || mv "$OUT"/libfprint-v1.94.9 "$S"
+tar -C "$S" -xJf "$W/libfprint_1.94.9-1.debian.tar.xz"
+mkdir -p "$S/debian/patches"
+"$H/add-driver" "$S" "$W/duo" "$W/teec" "$S/debian/patches/oneli-fpc_oneli-driver.patch"
+echo oneli-fpc_oneli-driver.patch >> "$S/debian/patches/series"
+cat - "$S/debian/changelog" > "$W/cl" <<'C'
+libfprint (1:1.94.9-1+oneli1) trixie; urgency=medium
+
+  * Add fpc_oneli, the Motorola Razr 2022's fingerprint reader. No enrolment.
+
+ -- Oneli project <oneli@localhost>  Thu, 24 Dec 2026 00:00:00 +0000
+
+C
+cp "$W/cl" "$S/debian/changelog"
+{ printf '\nFiles: libfprint/drivers/fpc_oneli/fpc_*\nCopyright: 2026 the OpenDuo authors (duo2-os), Oneli project\nLicense: GPL-3.0-or-later\n The full text is in /usr/share/common-licenses/GPL-3.\n'
+  printf '\nFiles: libfprint/drivers/fpc_oneli/ta/transport*\nCopyright: 2026 liuqin port authors, the OpenDuo authors, Oneli project\nLicense: BSD-2-Clause and GPL-3.0-or-later\n Each file names its own.\n'
+  printf '\nFiles: libfprint/drivers/fpc_oneli/libqcomtee/*\nCopyright: Qualcomm Technologies, Inc.\nLicense: BSD-3-Clause\n'; sed 's/^$/./; s/^/ /' "$W/teec/LICENSE.txt"; } >> "$S/debian/copyright"
+if [ "${2:-}" = --source ]; then echo "RESULT: source ready in $S"; exit 0; fi
+cd "$S"; dpkg-checkbuilddeps
+DEB_BUILD_OPTIONS="nodoc nocheck" dpkg-buildpackage -B -Pnodoc,nocheck -uc -us
+cd "$OUT"; sha256sum ./*.deb | tee SHA256SUMS; echo "RESULT: packages ready in $OUT, nothing installed"
