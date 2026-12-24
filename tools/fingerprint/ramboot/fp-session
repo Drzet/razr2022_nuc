@@ -74,7 +74,7 @@ end=timeout; seen=0; for _ in $(seq "${TICKS:-1800}"); do
   sleep "${TICK:-0.5}"
 done
 # The identity and the encrypted template, for later starts and the installed system.
-if grep -q '^R begin enrol' "$OUT/fp.log"; then
+if grep -q '^R begin \(enrol\|match\)' "$OUT/fp.log"; then
   ( umask 077; S '[ -e /run/fp-state/gatekeeper.handle ] && tar -c -C /run fp-state qsee' < /dev/null > "$ID.new" 2>/dev/null && [ -s "$ID.new" ] && mv "$ID.new" "$ID" && echo "private identity saved in $ID. Do not share or delete it" ) || true
 fi
 sh "$HERE/fp-report" "$OUT/fp.log" "$OUT/kernel.log" > "$OUT/report.txt" 2>&1 || true

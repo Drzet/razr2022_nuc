@@ -54,6 +54,10 @@ class Phone(unittest.TestCase):
             self.go(); self.assertIn("RESULT: PASS", self.rep, self.log); self.assertIn("storage_writes 1, failed 0", self.rep)
         self.assertEqual(self.calls[3:8], ["rpmb --check-read-transport", "rpmb --serve-read-only", "enrol-tool check", "rpmb --serve-authenticated", "enrol-tool enrol"])
 
+    def test_saved_finger_needs_no_write(self):
+        self.w("run/fp-state/templates.db", "x"); self.w("run/fp-state/gatekeeper.handle", "x"); self.go(); self.assertIn("RESULT: PASS, the saved finger", self.rep, self.log)
+        self.assertEqual(self.calls[-2:], ["rpmb --serve-read-only", "enrol-tool match"]); self.assertNotIn("rpmb --serve-authenticated", self.calls); self.assertNotIn("waiting_for_write", self.log)
+
     def test_no_write_without_yes(self):
         for name, flags, env, want in (("no", [], {"ANSWER": "no"}, "write not_allowed"), ("silence", ["noanswer"], {}, "write not_allowed"), ("check", ["fail-check"], {}, "check failed 1"), ("crash", ["crash-check"], {}, "check failed 139"),
                                        ("fault", ["oops-check"], {}, "fault_line Internal"), ("storage", ["noread"], {}, "storage failed"), ("service", ["noserve"], {}, "storage_service failed"), ("driver", ["no-qseecomtee"], {}, "drivers failed")):

@@ -21,7 +21,7 @@ t sensor normal "sensor_test PASS"; t cover normal "cover_test PASS"; t cover de
 E2="$ENGINE2/fpc_tee.c $ENGINE2/gatekeeper.c enrol/km.c"
 gcc $F -Ienrol -I"$ENGINE2" -Dmain=enrol_main -c -o "$W/enrol.o" enrol/oneli-fp-enrol.c
 gcc $F -Ienrol -I"$ENGINE2" -o "$W/t4" test/test_enrol.c "$W/enrol.o" $E2 $T
-e() { rm -rf "$W/state4"; o=$(STATE=$W/state4 timeout 90 "$W/t4" "$1" "$2") || true; for w in "${@:3}"; do if grep -qF "$w" <<< "$o"; then echo "ok   $1 $2: $w"; else echo "FAIL $1 $2, want $w"; echo "$o"; exit 1; fi; done; }
+e() { [ -n "${KEEP:-}" ] || rm -rf "$W/state4"; o=$(STATE=$W/state4 timeout 90 "$W/t4" "$1" "$2") || true; for w in "${@:3}"; do if grep -qF "$w" <<< "$o"; then echo "ok   $1 $2: $w"; else echo "FAIL $1 $2, want $w"; echo "$o"; exit 1; fi; done; }
 e check normal "key accepted" "exit 0, identities made 0, writes while checking none"; e check oldkm "not covered" "exit 1"; e check nokey "open failed"
 e enrol normal "enrol ok, 2 parts" "stored 1 finger" "same_finger 5 of 5" "other_fingers 5 of 5" "enrol_test FAILED" "identities made 1"
-e enrol nomatch "same_finger 0 of 5" "other_fingers 0 of 5" "enrol_test FAILED"; e enrol gkno "refused, no accepted token" "identities made 1"
+e enrol nomatch "same_finger 0 of 5" "other_fingers 0 of 5" "enrol_test FAILED"; e match normal "no saved finger"; e match saved "saved_finger 10 of 10" "match_test PASS" "identities made 0"; e enrol gkno "refused, no accepted token" "identities made 1"

@@ -49,6 +49,14 @@ rc=0; $E $S/mnt/fw/image check || rc=$?; unserve
 [ $rc = 0 ] && r "check ok" || { r "check failed $rc"; exit 1; }
 nofault || exit 1
 
+# A finger is saved already: only see how well it is recognised. No write is possible.
+if [ -s $S/run/fp-state/templates.db ] && [ -s $S/run/fp-state/gatekeeper.handle ]; then
+  begin match; serve --serve-read-only || exit 1
+  rc=0; $E $S/mnt/fw/image match $S/run/fp-state || rc=$?; unserve
+  r "match $([ $rc = 0 ] && echo ok || echo "failed $rc")"; nofault || exit 1
+  r "faults none"; exit $rc
+fi
+
 rm -f $S/run/fp-answer; r "waiting_for_write"
 i=0; while [ $i -lt "${WAIT:-900}" ] && [ ! -e $S/run/fp-answer ]; do sleep 1; i=$((i+1)); done
 [ "$(cat $S/run/fp-answer 2>/dev/null)" = WRITE ] || { r "write not_allowed"; exit 1; }

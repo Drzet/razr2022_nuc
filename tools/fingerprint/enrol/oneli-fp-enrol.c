@@ -5,6 +5,7 @@
  *   oneli-fp-enrol TA_DIR check        keymaster, its key to the fingerprint TA. Nothing is written
  *   oneli-fp-enrol TA_DIR enrol STATE  make the identity, enrol ONE finger, then test that finger
  *                                      and other fingers. WRITES to RPMB, cannot be undone
+ *   oneli-fp-enrol TA_DIR match STATE  ten touches of the saved finger. Makes nothing new
  *
  * "T" lines are for the owner, "S" lines are the result. No image, template, token or
  * secret is printed.
@@ -78,19 +79,20 @@ static int touches(fpc_tee *t, int n, const char *which)
 int main(int argc, char **argv)
 {
 	int enrol = argc == 4 && !strcmp(argv[2], "enrol"), check = argc == 3 && !strcmp(argv[2], "check");
+	int match = argc == 4 && !strcmp(argv[2], "match");
 	uint32_t ids[25], id = 0;
 	int r, own, other, bad;
 	fpc_tee *t;
 
-	if (!enrol && !check) {
-		fprintf(stderr, "usage: oneli-fp-enrol TA_DIR check | enrol STATE_DIR\n");
+	if (!enrol && !check && !match) {
+		fprintf(stderr, "usage: oneli-fp-enrol TA_DIR check | enrol STATE_DIR | match STATE_DIR\n");
 		return 2;
 	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	setenv("ONELI_TEE_ROUTE", "qcomtee", 1);
 	setenv("ONELI_GK_CREATE", enrol ? "1" : "0", 1);
 	fpc_tee_set_log(log_line);
-	if (fpc_tee_open(&t, argv[1], enrol ? argv[3] : NULL, 0)) {
+	if (fpc_tee_open(&t, argv[1], check ? NULL : argv[3], 0)) {
 		out('S', "open failed");
 		return 1;
 	}
@@ -104,6 +106,18 @@ int main(int argc, char **argv)
 	if (r < 0) {
 		out('S', "database failed");
 		goto fail;
+	}
+	if (match) {
+		if (r != 1) {
+			out('S', "no saved finger");
+			goto fail;
+		}
+		out('T', "Ten touches, ALL with the finger you saved. Lay it flat and centred, as when saving.");
+		own = touches(t, 10, "SAVED finger");
+		fpc_tee_close(t);
+		out('S', "saved_finger %d of 10 recognised", own);
+		out('S', "match_test %s", own < 9 ? "FAILED" : "PASS");
+		return own < 9;
 	}
 	if (!r) {
 		out('T', "Now one finger is saved. Always the SAME finger, move it a little each time.");
