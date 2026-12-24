@@ -1,0 +1,7 @@
+{
+ "released": false,
+ "reason": "Cover3 requires fresh recovery, capacity logging and review before sustained load",
+ "commit": "16b2474072e6678c1051f133b728f3746e65ff37",
+ "max_jobs": 2,
+ "max_minutes": 10
+}

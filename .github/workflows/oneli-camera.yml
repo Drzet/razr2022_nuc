@@ -1,0 +1,98 @@
+name: Oneli camera candidate
+on:
+  workflow_dispatch:      # by hand only: cat5 does the building
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: oneli-camera-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  KCOMMIT: 6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+defaults:
+  run:
+    shell: bash
+jobs:
+  kernel:
+    name: Full combined build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Producer configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/oneli/dp-art2
+          gh api repos/Drzet/razr2022_nuc/actions/artifacts/17211909316/zip > ref.zip
+          echo "86dbcdd3b1e024eed86277475fd37ae1b27924c9cd4112575fc51a669033f4bc  ref.zip" | sha256sum -c
+          unzip -q ref.zip -d ~/oneli/dp-art2
+          sudo apt-get update -qq
+      - name: Build exactly as the owner does
+        run: |
+          set -euo pipefail
+          source tools/native-shell/camera/options.sh
+          bash tools/native-shell/build-combined.sh 2>&1 | tee build.log
+      - name: Check the module set
+        run: |
+          set -euo pipefail
+          out=$GITHUB_WORKSPACE/out; mkdir -p "$out"
+          cd ~/oneli/shell
+          T=$(ls modules-*-camera2-*.tar); tar tf "$T" > all.txt; echo "$(grep -c '\.ko' all.txt) modules"
+          for m in qcom-camss i2c-qcom-cci camcc-sm8450 hi1336 ov32c4c ov50a dw9719 ak7375 wl2864c-regulator; do grep "/$m\.ko" all.txt; done
+          for a in hynix,hi1336 ovti,ov32c4c ovti,ov50a asahi-kasei,ak7377 willsemi,wl2864c dongwoon,dw9800k qcom,sm8450-camss; do
+            grep -h "C$a " modroot/lib/modules/*/modules.alias | sed -n 1p | grep .
+          done
+          # No camera module may be in the ramdisk's boot subset
+          ! grep -E 'camss|hi1336|ov32c4c|ov50a|ak7375|wl2864c|qcom-cci|dw9719' bootmods
+          cp "$T" modules-*.id Image "$out/"
+          cp ~/oneli/linux-ncm/out/.config "$out/resolved.config"
+          cp "$GITHUB_WORKSPACE/build.log" "$out/"
+          (cd "$GITHUB_WORKSPACE/tools/native-shell/patches" && sha256sum camera/*.patch) > "$out/patches.sha256"
+          cd "$out" && sha256sum * | tee SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-camera-kernel-evidence
+          path: out/
+          if-no-files-found: error
+          retention-days: 90
+  libcamera:
+    name: Debian 13 libcamera packages
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    container: debian:trixie
+    steps:
+      - name: Build dependencies
+        run: |
+          set -euo pipefail
+          sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.sources
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates git dpkg-dev build-essential patch
+          apt-get build-dep -y -qq libcamera
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build
+        run: bash tools/oneli-camera/build-deb.sh "$GITHUB_WORKSPACE/debs"
+      - name: Install next to PipeWire and check
+        run: |
+          set -euo pipefail
+          apt-get install -y -qq --no-install-recommends libspa-0.2-libcamera pipewire wireplumber
+          cd debs; ls -l
+          apt-get install -y -qq --no-install-recommends ./libcamera0*.deb ./libcamera-ipa_*.deb ./libcamera-tools_*.deb ./libcamera-v4l2_*.deb ./gstreamer1.0-libcamera_*.deb
+          dpkg -l | grep -E 'libcamera|libspa'
+          P=$(dpkg -L libspa-0.2-libcamera | grep '\.so$'); ldd "$P" > /tmp/ldd.txt; grep camera /tmp/ldd.txt
+          ! grep 'not found' /tmp/ldd.txt
+          for s in hi1336 ov32c4c; do
+            for f in $(dpkg -L libcamera-ipa libcamera0.4 | grep -E 'ipa_soft_simple\.so$|libcamera\.so\.0\.4\.0$'); do
+              echo "$s in $f: $(grep -c "$s" "$f")"; grep -q "$s" "$f"; done; done
+          cam -l
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: oneli-camera-libcamera-arm64
+          path: debs/
+          if-no-files-found: error
+          retention-days: 90

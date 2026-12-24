@@ -1,0 +1,986 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Supervises Camera's native kernel build on the Oneli phone. Run with sudo.
+
+  oneli-build setup WORK CLONE    once: WORK of "native-build", and the clone at the camera commit
+  oneli-build check [--jobs N]    may a build start right now? Changes nothing
+  oneli-build rehearse            prove suspension with false readings and an idle job, about 4 minutes
+  oneli-build start --jobs N [--minutes M]   start, or go on where the last run stopped
+  oneli-build pause | continue    suspend by hand, and lift that again
+  oneli-build stop                stop cleanly, "start" goes on later
+  oneli-build status | report     now, and all runs so far
+  oneli-build remove              delete the records and settings of this tool, not WORK
+
+"start" needs release.json with "released": true for this exact camera commit.
+It never flashes, installs or restarts anything. The compiler runs as the
+desktop user without network, devices or privileges and can write only to WORK
+and to the clone. It is suspended on heat, missing readings, memory pressure or
+a charging flip battery, and stopped if this supervisor dies or hangs. The
+temperatures come from the two monitoring logs.
+"""
+import argparse, csv, json, os, re, shutil, signal, socket, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+STATE = Path("/var/lib/oneli-build")
+UNITS = Path("/run/systemd/system")          # gone after a restart, nothing is enabled
+SUP, JOB, SLICE = "oneli-build.service", "oneli-build-job.service", "onelibuild.slice"  # a dash would nest it
+FLIP_LOG, HEAT_LOG = Path("/var/log/oneli-flip"), Path("/var/log/oneli-heat")
+MB = 1 << 20
+
+WORKLOAD = json.loads((HERE / "workload.json").read_text()) if (HERE / "workload.json").exists() else {}
+
+# reading: (suspend at, may go on at or below, stop for the owner at)
+# Owner's decision, 23 December 23:07: the flip battery leads. The surface estimate and
+# the chip are recorded, not judged. The hardware limits the chip by itself at about 95 C.
+LIMITS = {"flip_c": (43.0, 41.0, 45.0), "main_c": (42.0, 40.0, 45.0)}
+NAMES = {"flip_c": "flip battery", "main_c": "main battery", "surface_c": "surface estimate", "chip_c": "chip"}
+FRESH = 25                 # s, both logs write every 10 s
+COOL_FOR = 120             # s without any complaint before it goes on
+LONGEST_PAUSE = 1800       # s, then a clean stop frees the memory
+MAX_PAUSES = 10            # per hour
+MAX_MEM_PAUSES = 3         # per hour. A suspended job looks relaxed but keeps its memory
+MARGIN = 120               # s before an unclean end, results from then on are made again
+MEM_LOW, MEM_OK = 700, 1200     # MB available
+PSI_HIGH, PSI_OK = 20.0, 5.0    # % of time all tasks waited for memory, 10 s average
+PER_JOB_MB = 500           # a guess for the start only. MemoryMax and the pressure limits do the guarding
+MAIN_LOW = 30              # % main battery
+FREE_GB = 20               # for a new build, 5 to go on
+
+CSV_FIELDS = ("time", "boot", "uptime_s", "run_s", "active_s", "state", "reason", "phase", "jobs", "objects", "cores_used",
+              "job_mem_mb", "mem_available_mb", "swap_used_mb", "psi_mem_some", "psi_mem_full", "psi_cpu_some", "psi_io_some",
+              "read_mb", "written_mb", "chip_c", "flip_c", "main_c", "surface_c", "flip_ma", "main_ma", "charger") + tuple(
+              c + k for c in ("cpu0", "cpu4", "cpu7") for k in ("_req", "_real", "_cap", "_events")) + ("gpu_real", "main_pct", "main_pct_age_s")
+
+
+# ---- readings --------------------------------------------------------------
+def rd(p, default=None):
+    try:
+        return Path(p).read_text().strip()
+    except (OSError, UnicodeDecodeError):
+        return default
+
+
+def last_row(logs):
+    """Newest complete line over the last two daily files."""
+    for p in sorted(Path(logs).glob("*.csv"))[-2:][::-1]:
+        try:
+            with open(p, "rb") as f:
+                head = f.readline().decode()
+                start = f.tell()
+                size = f.seek(0, 2)
+                f.seek(max(start, size - 8192))
+                tail = f.read().decode(errors="replace")
+        except OSError:
+            continue
+        tail = tail[:tail.rfind("\n") + 1].splitlines()
+        if tail:
+            keys, row = next(csv.reader([head])), next(csv.reader([tail[-1]]))
+            if len(keys) == len(row):
+                return dict(zip(keys, row))
+    return None
+
+
+def number(row, key):
+    try:
+        return float(row[key])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def aged(row, up, wall):
+    try:
+        a = up - float(row["uptime_s"])
+        b = wall - time.mktime(time.strptime(row["time"], "%Y-%m-%dT%H:%M:%S"))
+    except (KeyError, ValueError):
+        return True
+    return not -3 <= a <= FRESH or abs(b) > FRESH + 5
+
+
+def chip_now(root=Path("/")):
+    """Highest chip zone in C, or None. The logs are up to 10 s old, this is not."""
+    hot = []
+    for z in (root / "sys/class/thermal").glob("thermal_zone*"):
+        if (rd(z / "type") or "").startswith(("cpu", "gpu")):
+            try:
+                hot.append(int(rd(z / "temp")) / 1000)
+            except (TypeError, ValueError):
+                pass
+    hot = [t for t in hot if -40 < t < 150]
+    return max(hot) if hot else None
+
+
+def psi(name, root=Path("/")):
+    out = {}
+    for line in (rd(root / "proc/pressure" / name) or "").splitlines():
+        k, rest = line.split(" ", 1)
+        out[k] = float(re.search(r"avg10=([\d.]+)", rest)[1])
+    return out
+
+
+def meminfo(root=Path("/")):
+    return {k: int(v.split()[0]) // 1024 for k, v in (l.split(":", 1) for l in (rd(root / "proc/meminfo") or "").splitlines())}
+
+
+class Readings:
+    def __init__(self, flip=FLIP_LOG, heat=HEAT_LOG, root=Path("/")):
+        self.logs, self.root = (Path(flip), Path(heat)), root
+        self.level, self.level_at, self.boot = None, None, (rd("/proc/sys/kernel/random/boot_id") or "")[:8]
+
+    def take(self, final=False):
+        up, wall = time.clock_gettime(time.CLOCK_BOOTTIME), time.time()
+        f, h = (last_row(p) for p in self.logs)
+        gaps = []
+        if not f or aged(f, up, wall):
+            gaps.append("flip battery log is missing or old")
+            f = {}
+        elif f.get("error"):
+            gaps.append("flip battery: " + f["error"])
+        if not h or aged(h, up, wall) or h.get("boot") != self.boot:
+            gaps.append("heat log is missing, old or from another boot")
+            h = {}
+        r = {"flip_c": number(f, "flip_c"), "main_c": number(f, "main_c"), "surface_c": number(h, "surface_c"),
+             "flip_ma": number(f, "flip_ma"), "main_ma": number(f, "main_ma"), "charger": f.get("charger") or None,
+             "chip_c": chip_now(self.root), "heat": h}
+        if f:
+            gaps += ["no value: " + k for k in ("flip_c", "main_c", "flip_ma", "main_ma", "charger") if r[k] is None]
+        if h:
+            gaps += ["no value: " + c for c in ("cpu0_req", "cpu4_req", "cpu7_req") if number(h, c) is None]
+        if r["chip_c"] is None:
+            gaps.append("no chip temperature")
+        if final or self.level_at is None or up - self.level_at >= 10:  # each reading asks the ADSP
+            v = rd(self.root / "sys/class/power_supply/qcom-battmgr-bat/capacity")
+            self.level, self.level_at = int(v) if v and v.isascii() and v.isdigit() and len(v) <= 3 and int(v) <= 100 else None, up
+        if self.level is None:
+            gaps.append("no main battery level")
+        m = meminfo(self.root)
+        r.update(level=self.level, level_age=round(up - self.level_at, 2), gaps=gaps, mem=m.get("MemAvailable"), mem_total=m.get("MemTotal"),
+                 swap=m.get("SwapTotal", 0) - m.get("SwapFree", 0), psi_mem=psi("memory", self.root),
+                 psi_cpu=psi("cpu", self.root), psi_io=psi("io", self.root))
+        if r["mem"] is None or "full" not in r["psi_mem"]:
+            gaps.append("no memory readings")
+        return r
+
+
+def judge(r, waiting=False):
+    """(verdict, reason). verdict: go, pause or stop. waiting = already suspended, lower limits apply."""
+    stop, pause = [], []
+    if (r["flip_ma"] or 0) > 0 or r["charger"] in ("pre-charge", "fast"):
+        stop.append("flip battery is charging")
+    if r["level"] is not None and r["level"] < MAIN_LOW:
+        stop.append("main battery at %d %%" % r["level"])
+    for k, (hold, on, end) in LIMITS.items():
+        v = r[k]
+        if v is None:
+            continue
+        if end is not None and v >= end:
+            stop.append("%s %.1f C" % (NAMES[k], v))
+        elif v >= hold or waiting and v > on:
+            pause.append("%s %.1f C" % (NAMES[k], v))
+    if r["mem"] is not None and "full" in r["psi_mem"]:
+        if r["mem"] < (MEM_OK if waiting else MEM_LOW) or r["psi_mem"]["full"] >= (PSI_OK if waiting else PSI_HIGH):
+            pause.append("memory pressure: %d MB available, %.0f %% stalled" % (r["mem"], r["psi_mem"]["full"]))
+    pause += r["gaps"]
+    return ("stop", "; ".join(stop)) if stop else ("pause", "; ".join(pause)) if pause else ("go", "")
+
+
+# ---- the job's control group ----------------------------------------------
+class Group:
+    def __init__(self, path):
+        self.p = Path(path)
+
+    def events(self):
+        return dict(l.split() for l in (rd(self.p / "cgroup.events") or "").splitlines())
+
+    def alive(self):
+        return self.events().get("populated") == "1"
+
+    def freeze(self, on, wait=5):
+        try:
+            (self.p / "cgroup.freeze").write_text("1" if on else "0")
+        except OSError:
+            return False
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            if self.events().get("frozen", "0") == ("1" if on else "0"):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def pids(self):
+        out = []
+        for f in [self.p / "cgroup.procs", *self.p.glob("**/cgroup.procs")]:
+            out += [int(x) for x in (rd(f) or "").split()]
+        return set(out)
+
+    def end(self, wait=20):
+        """End signal while frozen, then release: the compiler does no more work. True = it ended by itself."""
+        self.freeze(True)
+        for pid in self.pids():
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        self.freeze(False)
+        end = time.monotonic() + wait
+        while time.monotonic() < end:
+            if not self.alive():
+                return True
+            time.sleep(0.1)
+        try:
+            (self.p / "cgroup.kill").write_text("1")
+        except OSError:
+            pass
+        return False
+
+    def usage(self):
+        kv = lambda f: dict(l.split()[:2] for l in (rd(self.p / f) or "").splitlines() if len(l.split()) >= 2)
+        r = w = 0
+        for l in (rd(self.p / "io.stat") or "").splitlines():
+            m = dict(x.split("=") for x in l.split()[1:] if "=" in x)
+            r, w = r + int(m.get("rbytes", 0)), w + int(m.get("wbytes", 0))
+        return {"cpu_us": int(kv("cpu.stat").get("usage_usec", 0)), "mem": int(rd(self.p / "memory.current") or 0) // MB,
+                "read": r // MB, "written": w // MB, "oom": int(kv("memory.events").get("oom_kill", 0))}
+
+
+# ---- files -----------------------------------------------------------------
+def load(name, default=None):
+    try:
+        return json.loads((STATE / name).read_text())
+    except FileNotFoundError:
+        if default is None:
+            sys.exit("STOP: %s is missing, run: oneli-build setup WORK CLONE" % (STATE / name))
+        return dict(default)
+
+
+def save(name, data):
+    t = STATE / (name + ".new")
+    t.write_text(json.dumps(data, indent=1))
+    os.replace(t, STATE / name)
+
+
+def builds():
+    """Directories that build-set made in WORK/build. Normally one or none."""
+    return [p.parent for p in sorted((Path(load("setup.json")["work"]) / "build").glob("*-*/started"))]
+
+
+def out_dirs():
+    return [b / "home/oneli/linux-ncm/out" for b in builds()]
+
+
+def scrub(since, outs=None):
+    """Remove results that may be cut off: everything newer than the last safe moment.
+
+    Only needed after an end without the end signal. make trusts an object that
+    is newer than its source, even a cut-off one. All these files have rules, so
+    the next run makes them again."""
+    n = 0
+    for o in out_dirs() if outs is None else outs:
+        for d, _, files in os.walk(o):
+            for f in files:
+                p = os.path.join(d, f)
+                if f in (".config", ".config.old"):
+                    continue
+                try:
+                    s = os.lstat(p)
+                except OSError:
+                    continue
+                if s.st_mtime >= since or (s.st_size == 0 and f.endswith((".o", ".ko", ".a"))):
+                    os.unlink(p)
+                    n += 1
+    return n
+
+
+def objects():
+    return sum(f.endswith(".o") for o in out_dirs() for _, _, files in os.walk(o) for f in files)
+
+
+def phase():
+    for b in builds():
+        try:
+            with open(b / "build.log", "rb") as f:
+                f.seek(max(0, f.seek(0, 2) - 65536))
+                found = re.findall(r"^== (.+)$", f.read().decode(errors="replace"), re.M)
+            if found:
+                return found[-1]
+        except OSError:
+            pass
+    return ""
+
+
+def native(*a):
+    c = load("setup.json")
+    return subprocess.run([c["clone"] + "/tools/oneli-camera/native-build", a[0], c["work"], *a[1:]], capture_output=True, text=True)
+
+
+# ---- supervisor ------------------------------------------------------------
+def ctl(*a, check=False):
+    return subprocess.run(["systemctl", *a], capture_output=True, text=True, check=check, timeout=60).stdout.strip()
+
+
+NOTIFY = os.environ.pop("NOTIFY_SOCKET", None)
+
+
+def notify(msg):
+    a = NOTIFY
+    if a:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.sendto(msg.encode(), "\0" + a[1:] if a[0] == "@" else a)
+
+
+class Supervisor:
+    STEP, ROW = 2, 10
+
+    def __init__(self, run, state, readings, group, out=None):
+        self.run, self.state, self.readings, self.group = run, state, readings, group
+        self.active = self.waited = 0.0
+        self.paused_at = self.good_since = None
+        self.reason, self.pauses, self.mem_pauses, self.mem_since = "", [], [], None
+        self.objects = 0
+        self.objects_at, self.row_at, self.cpu = None, None, None
+        self.dir = STATE / "records"
+        self.dir.mkdir(exist_ok=True)
+        self.csv = open(self.dir / (run["id"] + ".csv"), "a", newline="", buffering=1)
+        self.log = open(self.dir / (run["id"] + ".events"), "a", buffering=1)
+        self.w = csv.DictWriter(self.csv, CSV_FIELDS)
+        self.w.writeheader()
+        self.t0 = self.last = time.monotonic()
+        self.frozen_wall = None
+        self.peak = {}
+
+    def event(self, what, reason="", **more):
+        self.log.write(json.dumps(dict(time=time.strftime("%Y-%m-%dT%H:%M:%S%z"), run_s=round(time.monotonic() - self.t0, 1),
+                                       active_s=round(self.active, 1), event=what, reason=reason, **more)) + "\n")
+        print(what, reason, flush=True)
+
+    def pause(self, reason):
+        t = time.monotonic()
+        done = self.group.freeze(True)
+        self.frozen_wall = self.frozen_wall or time.time()
+        self.paused_at, self.good_since, self.reason = t, None, reason
+        self.pauses = [p for p in self.pauses if t - p < 3600] + [t]
+        self.event("suspended", reason, took_ms=round((time.monotonic() - t) * 1000))
+        if not done and self.group.alive():
+            return "the job could not be suspended"
+        return None
+
+    def safe(self):
+        """Files older than this are complete. Work in flight dates from before a suspension."""
+        return (self.frozen_wall or time.time()) - MARGIN
+
+    def record(self, r, now, state):
+        if self.run["mode"] == "build":
+            self.state["safe"] = self.safe()
+            save("state.json", self.state)
+        u, h = self.group.usage(), r["heat"]
+        cores = ""
+        if self.cpu:
+            cores = round((u["cpu_us"] - self.cpu[0]) / 1e6 / max(now - self.cpu[1], 0.1), 2)
+        self.cpu = (u["cpu_us"], now)
+        if self.run["mode"] == "build" and state == "running" and (self.objects_at is None or now - self.objects_at >= 60):
+            self.objects, self.objects_at = objects(), now
+        row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "boot": self.readings.boot, "uptime_s": round(time.clock_gettime(time.CLOCK_BOOTTIME)),
+               "run_s": round(now - self.t0), "active_s": round(self.active), "state": state, "reason": self.reason if state != "running" else "",
+               "phase": phase(), "jobs": self.run["jobs"], "objects": self.objects or "", "cores_used": cores, "job_mem_mb": u["mem"],
+               "mem_available_mb": r["mem"], "swap_used_mb": r["swap"], "psi_mem_some": r["psi_mem"].get("some"), "psi_mem_full": r["psi_mem"].get("full"),
+               "psi_cpu_some": r["psi_cpu"].get("some"), "psi_io_some": r["psi_io"].get("some"), "read_mb": u["read"], "written_mb": u["written"]}
+        row.update({k: r[k] for k in ("chip_c", "flip_c", "main_c", "surface_c", "flip_ma", "main_ma", "charger")})
+        row.update(main_pct=r["level"], main_pct_age_s=r.get("level_age"))
+        row.update({k: h.get(k, "") for k in CSV_FIELDS if k not in row})
+        self.w.writerow(row)
+
+    def step(self, r, order, now):
+        """One round. Returns None, or why the run has to end now."""
+        dt, self.last = now - self.last, now
+        frozen = self.paused_at is not None
+        if frozen:
+            self.waited += dt
+        else:
+            self.active += dt
+        for k in NAMES:
+            if r[k] is not None:
+                self.peak[k] = max(r[k], self.peak.get(k, -99))
+        verdict, why = judge(r, frozen)
+        if order == "stop":
+            return "stopped by the owner"
+        if verdict == "stop":
+            self.pause(why)
+            return why
+        if order == "pause" and verdict == "go":
+            verdict, why = "pause", "by the owner"
+        if verdict == "pause":
+            self.good_since = None
+            if not frozen:
+                bad = self.pause(why)
+                if bad:
+                    return bad
+                if "memory pressure" in why:
+                    self.mem_pauses = [t for t in self.mem_pauses if now - t < 3600] + [now]
+                    if len(self.mem_pauses) >= MAX_MEM_PAUSES:
+                        return "memory pressure came back %d times, use fewer jobs" % MAX_MEM_PAUSES
+                if len(self.pauses) > MAX_PAUSES:
+                    return "suspended more than %d times in an hour, use fewer jobs" % MAX_PAUSES
+            elif why != self.reason:
+                self.reason = why
+            self.mem_since = (self.mem_since or now) if "memory pressure" in why else None
+            if self.mem_since and now - self.mem_since > 60:   # suspended tasks keep their memory
+                return "memory pressure did not ease, use fewer jobs"
+            if now - self.paused_at > LONGEST_PAUSE:
+                return "suspended for %d minutes: %s" % (LONGEST_PAUSE // 60, why)
+        else:
+            self.mem_since = None
+            if frozen:
+                self.good_since = self.good_since or now
+                if now - self.good_since >= self.run["cool_for"]:
+                    self.event("resumed", waited_s=round(now - self.paused_at))
+                    self.paused_at = self.frozen_wall = None
+                    if not self.group.freeze(False) and self.group.alive():
+                        return "the job could not be resumed"
+        if self.active >= self.run["minutes"] * 60:
+            return "time budget of %g minutes used" % self.run["minutes"]
+        return None
+
+    def loop(self):
+        """Runs until the job ends or has to end. Returns (job ended by itself, reason)."""
+        self.event("started", "", jobs=self.run["jobs"], minutes=self.run["minutes"], mode=self.run["mode"])
+        while True:
+            began = time.monotonic()
+            alive = self.group.alive()
+            r = self.readings.take(final=not alive)
+            if not alive:
+                self.record(r, began, "ended")
+                return True, ""
+            end = self.step(r, rd(STATE / "order", ""), began)
+            if end or self.row_at is None or began - self.row_at >= self.ROW:
+                self.row_at = began
+                self.record(r, began, "suspended" if self.paused_at is not None else "running")
+            notify("WATCHDOG=1\nSTATUS=%s, %d of %g minutes" % (
+                "suspended: " + self.reason if self.paused_at is not None else "running", self.active / 60, self.run["minutes"]))
+            if end:
+                return False, end
+            time.sleep(max(0.1, self.STEP - (time.monotonic() - began)))
+
+
+def supervise():
+    run, state, stop = load("run.json"), load("state.json"), []
+    signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+    (STATE / "order").write_text("run")
+    readings = Readings(*run["logs"])
+    keep = subprocess.Popen(["systemd-inhibit", "--what=sleep:idle", "--who=oneli-build", "--why=kernel build", "sleep", "infinity"],
+                            stderr=subprocess.DEVNULL)
+    build = run["mode"] == "build"
+    before = state.get("active_s", 0) if build else 0
+    if build:
+        if state["status"] == "running":         # killed or hung supervisor, same boot
+            print("the last run had no clean end, removed %d results that may be cut off" % scrub(state["safe"]))
+        state.update(status="running", safe=time.time() - MARGIN, run=run["id"], reason="")
+        save("state.json", state)
+    # Everything slow is done. The job cannot outlive this process: BindsTo.
+    notify("READY=1")                            # the job waits for this (After=)
+    ctl("start", "--no-block", JOB)
+    group = None
+    for _ in range(100):
+        cg, st = ctl("show", "-P", "ControlGroup", JOB), ctl("show", "-P", "ActiveState", JOB)
+        if cg and Group("/sys/fs/cgroup" + cg).alive():
+            group = Group("/sys/fs/cgroup" + cg)
+            break
+        if st == "failed":
+            break
+        time.sleep(0.1)
+    s = Supervisor(run, state, readings, group or Group("/nonexistent"))
+    old = s.step
+    s.step = lambda r, order, now: old(r, "stop" if stop else order, now)
+    try:
+        itself, why = s.loop() if group else (True, "")
+        safe = s.safe()
+        clean = True if itself else group.end()
+    except BaseException as e:
+        s.event("supervisor failed", repr(e))
+        if group:
+            group.freeze(True)
+        raise                                    # systemd now ends the job, state stays "running"
+    if itself:
+        for _ in range(50):
+            if ctl("show", "-P", "ActiveState", JOB) in ("inactive", "failed"):
+                break
+            time.sleep(0.1)
+        result = ctl("show", "-P", "Result", JOB)
+        # native-build also ends without error after a stop from elsewhere. Only its own word counts.
+        done = not build or (rd(Path(load("setup.json")["work"]) / "state") or "").startswith("done")
+        status = "built" if result == "success" and done else "stopped" if result == "success" else "failed"
+        why = {"success": "", "oom-kill": "the kernel ended a compiler for lack of memory, use fewer jobs"}.get(
+            result, "the build ended with an error, see job.log and build.log")
+        clean = result != "oom-kill"
+    else:
+        status = "stopped"
+    if build:
+        state["active_s"] = round(before + s.active)
+        if not clean:
+            s.event("cut off", "removed %d results" % scrub(safe))
+        c = native("recovery", "check")
+        state["recovery"] = (c.stdout + c.stderr).strip().splitlines()[-1:] or ["no answer"]
+        state.update(status=status, reason=why)
+        save("state.json", state)
+    s.event(status, why, clean=clean, waited_s=round(s.waited), peak=s.peak)
+    keep.terminate()
+
+
+# ---- units -----------------------------------------------------------------
+def room_mb(total):
+    return max(1024, total - max(2560, total * 3 // 10))
+
+
+def units(run, total_mb):
+    room, c = room_mb(total_mb), load("setup.json")
+    job = [c["clone"] + "/tools/oneli-camera/native-build", "build", c["work"]] + (["--resume"] if run.get("resume") else [])
+    if run["mode"] == "rehearse":
+        job = ["/bin/bash", "-c", "'while :; do echo beat >> %s/beat; sleep 0.5; done'" % c["work"]]
+    return {
+        SLICE: "[Unit]\nDescription=Oneli kernel build workload\n[Slice]\nCPUWeight=20\nIOWeight=20\n",
+        SUP: """[Unit]
+Description=Oneli build supervisor
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 -I %s supervise
+WatchdogSec=30
+WatchdogSignal=SIGKILL
+TimeoutStartSec=300
+TimeoutStopSec=90
+Restart=no
+Nice=-5
+OOMScoreAdjust=-900
+KillMode=mixed
+ProtectSystem=strict
+ReadWritePaths=%s %s /sys/fs/cgroup
+""" % (STATE / "oneli-build", STATE, c["work"]),
+        JOB: """[Unit]
+Description=Oneli build job
+BindsTo=%s
+After=%s
+[Service]
+Type=exec
+Slice=%s
+User=%d
+Group=%d
+ExecStart=%s
+SuccessExitStatus=20
+Environment=JOBS=%d MIN_FREE_GB=%d LANG=C.UTF-8
+StandardOutput=append:%s/job.log
+StandardError=inherit
+Restart=no
+Nice=10
+OOMScoreAdjust=1000
+OOMPolicy=stop
+MemoryHigh=%dM
+MemoryMax=%dM
+MemorySwapMax=1G
+TasksMax=2000
+LimitCORE=0
+TimeoutStopSec=20
+KillMode=control-group
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateNetwork=yes
+PrivateDevices=yes
+PrivateIPC=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=%s
+ReadWritePaths=%s
+InaccessiblePaths=-/run/user -/run/dbus -/run/systemd/private
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+""" % (SUP, SUP, SLICE, c["uid"], c["gid"], " ".join(job), run["jobs"], 5 if run.get("resume") else FREE_GB, STATE,
+       room * 9 // 10, room, " ".join(c["paths"]), " ".join(c["paths"]))}
+
+
+def launch(run):
+    save("run.json", run)
+    for name, text in units(run, meminfo()["MemTotal"]).items():
+        (UNITS / name).write_text(text)
+    ctl("daemon-reload", check=True)
+    ctl("reset-failed", SUP, JOB)
+    if HERE != STATE:
+        shutil.copy(HERE / "oneli-build", STATE / "oneli-build")
+    p = subprocess.run(["systemctl", "start", SUP], capture_output=True, text=True)
+    if p.returncode:
+        sys.exit("STOP: the supervisor did not start\n" + p.stderr + subprocess.run(
+            ["journalctl", "-u", SUP, "-n", "15", "--no-pager"], capture_output=True, text=True).stdout)
+
+
+def clear_units():
+    for u in (JOB, SUP, SLICE):
+        (UNITS / u).unlink(missing_ok=True)
+    ctl("daemon-reload")
+
+
+# ---- before the start ------------------------------------------------------
+def busy():
+    return ctl("is-active", SUP) in ("active", "activating", "deactivating")
+
+
+def preflight(jobs, rehearsal=False):
+    """List of reasons against a start."""
+    bad = []
+    want = WORKLOAD["monitored_kernel"]
+    if os.uname().release != want:
+        bad.append("the running kernel is %s, not the monitored %s" % (os.uname().release, want))
+    for u in ("oneli-flip-watch", "oneli-heat-log"):
+        if ctl("is-active", u) != "active":
+            bad.append(u + " is not running")
+    r = Readings().take()
+    verdict, why = judge(r, True)
+    if verdict != "go":
+        bad.append(why)
+    if not Path("/sys/fs/cgroup/cgroup.controllers").exists():
+        bad.append("no unified control groups")
+    if not rehearsal:
+        room = room_mb(r["mem_total"]) if r["mem_total"] else 0
+        if jobs * PER_JOB_MB > room:
+            bad.append("%d jobs need about %d MB, the build may use %d MB" % (jobs, jobs * PER_JOB_MB, room))
+        c = load("setup.json")
+        bad += [x for x in [place(c)] if x]
+        have = builds()
+        if set(d for d in (Path(c["work"]) / "build").glob("*-*") if d.is_dir()) - set(have):
+            bad.append("unrecognised build directory, preserve %s/build and use a separate work directory" % c["work"])
+        if len(have) > 1:
+            bad.append("more than one build in %s/build" % c["work"])
+        if have and rd(have[0] / "started") != rd("/proc/sys/kernel/random/boot_id"):
+            bad.append("the phone restarted, preserve %s/build and start in a separate work directory" % c["work"])
+        need = 5 if have else FREE_GB
+        if shutil.disk_usage(c["work"]).free < need << 30:
+            bad.append("less than %d GB free" % need)
+        if subprocess.run(["timedatectl", "show", "-P", "NTPSynchronized"], capture_output=True, text=True).stdout.strip() != "yes":
+            bad.append("the clock is not synchronised, the build relies on file times")
+    return bad, r
+
+
+def released(jobs, minutes):
+    rel = json.loads((HERE / "release.json").read_text())
+    if rel.get("released") is not True:
+        return "no release yet: " + rel.get("reason", "the telemetry review is open")
+    if rel.get("commit") != WORKLOAD["commit"]:
+        return "the release is for another camera commit"
+    if jobs > rel["max_jobs"] or minutes > rel["max_minutes"]:
+        return "released for at most %d jobs and %g minutes" % (rel["max_jobs"], rel["max_minutes"])
+    return None
+
+
+def git(clone, uid, gid, *a):
+    p = subprocess.run(["git", "-C", clone, *a], capture_output=True, text=True, user=uid, group=gid, extra_groups=[], env={"PATH": os.environ["PATH"], "HOME": "/nonexistent"})
+    return p.stdout.strip() if p.returncode == 0 else None
+
+
+def place(c):
+    """Is everything still where setup found it? Returns the first problem."""
+    w = Path(c["work"])
+    if (w / "build/74a0e8e-78f16fe").exists():
+        return "historical cover2 work: preserve it offline and use a new work directory"
+    head = git(c["clone"], c["uid"], c["gid"], "rev-parse", "HEAD")
+    if head != WORKLOAD["commit"]:
+        return "the clone is at %s, not at camera commit %s" % ((head or "?")[:8], WORKLOAD["commit"][:8])
+    if git(c["clone"], c["uid"], c["gid"], "status", "--porcelain", "--", "tools") != "":
+        return "the clone has local changes under tools/"
+    if not (w / "inputs/oneli").is_dir() or not (w / "seed/complete").exists():
+        return "WORK is not prepared, run native-build unpack and fetch first"
+    if not (w / "recovery").exists():
+        return "no recovery record, run as root: native-build recovery %s save" % w
+    return None
+
+
+def describe(r):
+    v = lambda x, f="%.1f": "?" if x is None else f % x
+    return "chip %s C, surface estimate %s C, main %s C at %s %%, flip %s C %s mA (%s), memory %s MB available" % (
+        v(r["chip_c"]), v(r["surface_c"]), v(r["main_c"]), v(r["level"], "%d"), v(r["flip_c"]), v(r["flip_ma"], "%d"), r["charger"] or "?", v(r["mem"], "%d"))
+
+
+# ---- commands --------------------------------------------------------------
+def cmd_setup(a):
+    w, clone = Path(a.work).resolve(), Path(a.clone).resolve()
+    if busy():
+        sys.exit("STOP: a run is active")
+    if not w.is_dir() or not (clone / "tools/oneli-camera/native-build").exists():
+        sys.exit("STOP: WORK or tools/oneli-camera/native-build in CLONE is missing")
+    if re.search(r"[^\w./+-]", "%s%s" % (w, clone)):
+        sys.exit("STOP: the paths may hold only letters, digits and . _ + -")
+    s = w.stat()
+    if s.st_uid < 1000:
+        sys.exit("STOP: WORK belongs to a system user, it must belong to the desktop user")
+    common = git(str(clone), s.st_uid, s.st_gid, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if not common:
+        sys.exit("STOP: CLONE is not a git checkout of the desktop user")
+    paths = [str(w), str(clone)] + ([] if Path(common).is_relative_to(clone) else [common])
+    c = {"work": str(w), "clone": str(clone), "uid": s.st_uid, "gid": s.st_gid, "paths": paths}
+    bad = place(c)
+    if bad:
+        sys.exit("STOP: " + bad)
+    STATE.mkdir(mode=0o755, exist_ok=True)
+    old = load("setup.json", {})
+    save("setup.json", c)
+    if old.get("work") != c["work"] or not (STATE / "state.json").exists():
+        save("state.json", {"status": "new", "safe": 0, "active_s": 0})
+    print("RESULT: set up. Build %s runs as user %d, writes only to %s" % (WORKLOAD["commit"][:8], s.st_uid, ", ".join(paths)))
+
+
+def cmd_check(a):
+    bad, r = preflight(a.jobs)
+    gate = released(a.jobs, 1)
+    print(describe(r))
+    for b in bad + ([gate] if gate else []):
+        print("  ! " + b)
+    print("RESULT: " + ("a build may start" if not bad and not gate else "phone is ready, waiting for the release" if not bad else "not ready"))
+    return bool(bad)
+
+
+def cmd_start(a):
+    gate = released(a.jobs, a.minutes)
+    if gate:
+        sys.exit("STOP: " + gate)
+    if busy():
+        sys.exit("STOP: a run is active, see: oneli-build status")
+    state = load("state.json", {"status": "?"})
+    if state["status"] == "built":
+        sys.exit("STOP: already built. Next: native-build export, see the runbook")
+    bad, r = preflight(a.jobs)
+    print(describe(r))
+    if bad:
+        sys.exit("\n".join(["STOP: not now"] + ["  ! " + b for b in bad]))
+    launch({"id": time.strftime("run-%Y%m%d-%H%M%S"), "mode": "build", "resume": bool(builds()), "jobs": a.jobs, "minutes": a.minutes, "cool_for": COOL_FOR,
+            "logs": [str(FLIP_LOG), str(HEAT_LOG)]})
+    print("started with %d jobs for at most %g minutes of work. Watch it with: %s status" % (a.jobs, a.minutes, "sudo " + str(HERE / "oneli-build")))
+
+
+def order(word):
+    if not busy():
+        sys.exit("no run is active")
+    (STATE / "order").write_text(word)
+
+
+def cmd_pause(a):
+    order("pause")
+    print("suspending within 2 s")
+
+
+def cmd_continue(a):
+    order("run")
+    print("goes on once all readings are good for %d s" % COOL_FOR)
+
+
+def cmd_stop(a):
+    order("stop")
+    for _ in range(120):
+        if not busy():
+            break
+        time.sleep(0.5)
+    else:
+        ctl("stop", SUP)
+    print("stopped: " + load("state.json").get("reason", ""))
+
+
+def cmd_status(a):
+    print(ctl("show", "-P", "StatusText", SUP) if busy() else "no run is active")
+    s = load("state.json", {"status": "not set up"})
+    print("workload: %s %s, %d minutes of work so far" % (s["status"], s.get("reason", ""), s.get("active_s", 0) / 60))
+    print(describe(Readings().take()))
+    rows = sorted((STATE / "records").glob("run-*.csv"))
+    r = last_row_file(rows[-1]) if rows else None
+    if r:
+        print("last record %s: %s, %s, %s objects, %s cores busy, job memory %s MB" % (
+            r["time"], r["state"], r["phase"], r["objects"] or "?", r["cores_used"] or "?", r["job_mem_mb"]))
+
+
+def last_row_file(p):
+    with open(p, newline="") as f:
+        r = None
+        for r in csv.DictReader(f):
+            pass
+    return r
+
+
+def summary(rows, events):
+    n = lambda k, some=rows: [float(r[k]) for r in some if r.get(k) not in ("", None)]
+    work = [r for r in rows if r["state"] == "running"]
+    L = []
+    if rows:
+        act, wall = int(rows[-1]["active_s"]), int(rows[-1]["run_s"])
+        L.append("  %s jobs, %.1f min of work in %.1f min, objects %s to %s" % (rows[0]["jobs"], act / 60, wall / 60,
+                 *(lambda o: (int(min(o)), int(max(o))) if o else ("?", "?"))(n("objects"))))
+        for k in ("chip_c", "surface_c", "flip_c", "main_c"):
+            v = n(k)
+            if v:
+                L.append("  %-9s start %.1f, highest %.1f C" % (k[:-2], v[0], max(v)))
+        pct = n("main_pct")
+        if pct:
+            L.append("  main capacity: first %s%%, minimum %d%%, last %s%%, missing %d/%d" %
+                     (rows[0].get("main_pct") or "?", min(pct), rows[-1].get("main_pct") or "?", len(rows)-len(pct), len(rows)))
+        else:
+            L.append("  main capacity: not recorded")
+        c = n("cores_used", work)
+        if c:
+            L.append("  %.1f cores busy on average, job memory up to %d MB, least available %d MB" % (
+                sum(c) / len(c), max(n("job_mem_mb")), min(n("mem_available_mb") or [0])))
+        for c in ("cpu0", "cpu4", "cpu7"):
+            p = [(float(r[c + "_real"]), float(r[c + "_req"])) for r in work if r.get(c + "_real") and r.get(c + "_req")]
+            if p:
+                L.append("  %s real %d of %d MHz requested, %d hardware throttle events" % (
+                    c, sum(x for x, _ in p) / len(p), sum(y for _, y in p) / len(p), sum(n(c + "_events", work))))
+        for ph in dict.fromkeys(r["phase"] for r in work):
+            L.append("  %5.1f min  %s" % (sum(r["phase"] == ph for r in work) / 6, ph or "start"))
+    for e in events:
+        if e["event"] != "started":
+            L.append("  %s %s %s" % (e["time"][11:19], e["event"], e["reason"]))
+    return L
+
+
+def cmd_report(a):
+    for p in sorted((STATE / "records").glob("*.csv")):
+        with open(p, newline="") as f:
+            rows = list(csv.DictReader(f))
+        ev = [json.loads(l) for l in (rd(p.with_suffix(".events")) or "").splitlines()]
+        print("\n".join([p.stem] + summary(rows, ev)))
+    s = load("state.json", {"status": "not set up"})
+    print("workload: %s %s" % (s["status"], s.get("reason", "")))
+    if "recovery" in s:
+        print("boot_a and installed modules: " + s["recovery"][0])
+
+
+def cmd_remove(a):
+    if busy():
+        sys.exit("STOP: a run is active")
+    if input("Delete the records in %s? WORK stays. Type yes: " % STATE) != "yes":
+        sys.exit("kept")
+    clear_units()
+    shutil.rmtree(STATE)
+    print("deleted")
+
+
+# ---- rehearsal -------------------------------------------------------------
+class Pretend:
+    """Copies of the newest real lines with chosen values, in a directory of their own."""
+
+    def __init__(self, real=(FLIP_LOG, HEAT_LOG)):
+        self.dirs = [STATE / "rehearsal/flip", STATE / "rehearsal/heat"]
+        shutil.rmtree(STATE / "rehearsal", ignore_errors=True)
+        for d in self.dirs:
+            d.mkdir(parents=True)
+        self.real = [last_row(p) for p in real]
+        self.set()
+
+    def set(self, silent=False, **change):
+        self.change, self.silent = dict({"flip_c": 35.0, "main_c": 35.0, "surface_c": 36.0, "flip_ma": 0, "charger": "no"}, **change), silent
+
+    def write(self):
+        if self.silent:
+            return
+        for d, row in zip(self.dirs, self.real):
+            r = dict(row, **{k: v for k, v in self.change.items() if k in row})
+            r["time"], r["uptime_s"] = time.strftime("%Y-%m-%dT%H:%M:%S"), round(time.clock_gettime(time.CLOCK_BOOTTIME))
+            p = d / (r["time"][:10] + ".csv")
+            new = not p.exists()
+            with open(p, "a", newline="") as f:
+                w = csv.DictWriter(f, list(r))
+                if new:
+                    w.writeheader()
+                w.writerow(r)
+
+
+def cmd_rehearse(a):
+    if busy():
+        sys.exit("STOP: a run is active")
+    bad, r = preflight(1, True)
+    print(describe(r))
+    if bad:
+        sys.exit("\n".join(["STOP: not now"] + ["  ! " + b for b in bad]))
+    beat = Path(load("setup.json")["work"]) / "beat"
+    ok = []
+
+    def begin():
+        p = Pretend()
+        p.write()
+        beat.unlink(missing_ok=True)
+        launch({"id": time.strftime("rehearsal-%Y%m%d-%H%M%S"), "mode": "rehearse", "jobs": 1, "minutes": 10, "cool_for": 6,
+                "logs": [str(d) for d in p.dirs]})
+        return p
+
+    def beating():
+        """The job writes a line every half second. Is it running?"""
+        b = beat.stat().st_size if beat.exists() else 0
+        time.sleep(2)
+        return (beat.stat().st_size if beat.exists() else 0) > b
+
+    def until(p, want, limit):
+        t = time.monotonic()
+        while time.monotonic() - t < limit:
+            p.write()
+            if beating() == want:
+                return time.monotonic() - t
+        return None
+
+    def expect(p, text, want, limit):
+        t = until(p, want, limit)
+        ok.append(t is not None)
+        print("  %-4s %s%s" % ("ok" if t is not None else "FAIL", text, "" if t is None else ", within %.0f s" % t), flush=True)
+
+    try:
+        p = begin()
+        expect(p, "job runs", True, 20)
+        for text, change in (("flip battery 43.5 C", {"flip_c": 43.5}), ("main battery 42.5 C", {"main_c": 42.5}),
+                             ("flip temperature empty", {"flip_c": ""}), ("readings stop", {"silent": True})):
+            p.set(**change)
+            expect(p, text + ": suspended", False, FRESH + 15)
+            p.set()
+            expect(p, "good again: goes on", True, 40)
+        p.set(flip_ma=120, charger="fast")
+        until(p, False, 15)
+        time.sleep(3)
+        ok.append(not busy())
+        print("  %-4s flip battery charges: run ended, waits for the owner" % ("ok" if ok[-1] else "FAIL"), flush=True)
+        p = begin()
+        expect(p, "second start", True, 20)
+        subprocess.run(["systemctl", "kill", "-s", "KILL", "--kill-whom=main", SUP])
+        expect(p, "supervisor killed: job ends", False, 30)
+        time.sleep(1)
+        gone = ctl("is-active", JOB) != "active"
+        p = begin()
+        expect(p, "third start", True, 20)
+        subprocess.run(["systemctl", "kill", "-s", "STOP", "--kill-whom=main", SUP])
+        expect(p, "supervisor hangs: job ends", False, 75)
+        ok.append(gone)
+    finally:
+        ctl("kill", "-s", "CONT", "--kill-whom=main", SUP)
+        ctl("stop", SUP, JOB)
+        ctl("reset-failed", SUP, JOB)
+        clear_units()
+        shutil.rmtree(STATE / "rehearsal", ignore_errors=True)
+        beat.unlink(missing_ok=True)
+    print("RESULT: " + ("PASS, suspension works on this phone" if all(ok) else "FAIL, do not start a build"))
+    return not all(ok)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for n in ("setup", "check", "rehearse", "start", "pause", "continue", "stop", "status", "report", "remove", "supervise"):
+        p = sub.add_parser(n)
+        if n == "setup":
+            p.add_argument("work"), p.add_argument("clone")
+        if n in ("check", "start"):
+            p.add_argument("--jobs", type=int, default=2, choices=range(1, 9))
+        if n == "start":
+            p.add_argument("--minutes", type=float, default=10)
+    a = ap.parse_args()
+    if os.geteuid():
+        sys.exit("run it with sudo")
+    if a.cmd == "supervise":
+        return supervise()
+    return globals()["cmd_" + a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

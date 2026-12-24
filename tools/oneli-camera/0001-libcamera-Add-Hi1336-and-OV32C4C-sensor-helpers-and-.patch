@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 14:50:24 +0000
+Subject: [PATCH] libcamera: Add Hi1336 and OV32C4C sensor helpers and
+ properties
+
+Black level and gain model from Motorola's GPL drivers and stock camera data
+for the same sensors; pixel pitch from the published phone specifications.
+Delays are the usual two frames and not measured.
+---
+ src/ipa/libipa/camera_sensor_helper.cpp       | 24 +++++++++++++++++++
+ .../sensor/camera_sensor_properties.cpp       | 23 ++++++++++++++++++
+ 2 files changed, 47 insertions(+)
+
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 7c66cd5..b7b976f 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -497,6 +497,18 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("gc08a3", CameraSensorHelperGc08a3)
+ 
++class CameraSensorHelperHi1336 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperHi1336()
++	{
++		/* 0x40 at 10 bits; analogue gain = 1 + code / 16 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 16, 0, 16 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("hi1336", CameraSensorHelperHi1336)
++
+ class CameraSensorHelperImx214 : public CameraSensorHelper
+ {
+ public:
+@@ -633,6 +645,18 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov2740", CameraSensorHelperOv2740)
+ 
++class CameraSensorHelperOv32c4c : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv32c4c()
++	{
++		/* 0x40 at 10 bits; analogue gain in units of 1/256 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 256 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov32c4c", CameraSensorHelperOv32c4c)
++
+ class CameraSensorHelperOv4689 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index bd1fc86..dffe858 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -132,6 +132,19 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "hi1336", {
++			.unitCellSize = { 1120, 1120 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeColorBars, 1 },
++			},
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "hi846", {
+ 			.unitCellSize = { 1120, 1120 },
+ 			.testPatternModes = {
+@@ -306,6 +319,16 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = { },
+ 		} },
++		{ "ov32c4c", {
++			.unitCellSize = { 700, 700 },
++			.testPatternModes = { },
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "ov4689", {
+ 			.unitCellSize = { 2000, 2000 },
+ 			.testPatternModes = {

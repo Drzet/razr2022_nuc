@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Copy the historical private results first, then verify the snapshot offline.
+set -euo pipefail
+umask 077
+[[ $# == 2 && $EUID != 0 ]] || { echo "usage as desktop user: preserve-cover2 ORIGINAL_WORK NEW_PRIVATE_DIRECTORY" >&2; exit 2; }
+top=$(cd "$(dirname "$0")/../.." && pwd)
+w=$(realpath "$1"); out=$(realpath -m "$2")
+b=74a0e8e8f0848851303a187f4bee09b98ed826fa
+c=78f16fee78e22a82f9c0144489db627c664db2af
+v=393999491183f5adf433727da1352803fd8581f2
+d=$w/build/74a0e8e-78f16fe
+s=$d/home/oneli/shell
+rel=7.3.0-rc6-dpdiag-iris3-cover2-camera3-g6ae444199945-dirty
+[[ $out != "$w"/* && -f $w/state && $(cut -d' ' -f1 "$w/state") =~ ^(failed|done)$ ]] || { echo "STOP: expected a finished build and separate destination"; exit 1; }
+mkdir -m700 "$out"
+cd "$out"
+mkdir -p result/home/oneli/shell
+cp "$w/state" "$w/recovery" .
+cp "$d"/{host.txt,resolved.config,build.log} result/
+for f in checked.txt build-earlier.log; do if [[ -f $d/$f ]]; then cp "$d/$f" result/; fi; done
+cp "$s"/{oneli-shell-eded5664.img,camera-set-eded5664.json,modules-$rel.tar,modules-$rel.id} result/home/oneli/shell/
+cp -rL "$w/inputs/oneli/installed" .
+printf '%s\n' "$b" "$c" "$v" > revisions
+find installed result state recovery revisions -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+sha256sum --quiet -c SHA256SUMS
+echo "Private snapshot saved at $out. Verification follows."
+[[ $(git -C "$d/src" rev-parse HEAD) == "$b" ]]
+GIT_OPTIONAL_LOCKS=0 git -C "$d/src" diff --quiet "$c" -- tools/native-shell/patches/camera tools/native-shell/camera
+git -C "$top" diff --quiet "$c" "$v" -- tools/native-shell/patches/camera tools/native-shell/camera tools/oneli-camera/make-image
+mkdir result/src checker
+git -C "$top" archive "$b" tools/native-shell/optional/monitoring/options.sh | tar -xC result/src
+git -C "$top" archive "$c" tools/native-shell/camera tools/native-shell/patches/camera | tar -xC result/src
+git -C "$top" archive "$v" tools/oneli-camera tools/native-shell/optional/monitoring tools/native-shell/iris | tar -xC checker
+cat > verify <<'EOF'
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+sha256sum --quiet -c SHA256SUMS
+mapfile -t refs < revisions
+(cd installed && sha256sum --quiet -c iris3-cover2.sha256)
+img=oneli-shell-c67bb9ad.img
+sum=$(awk -v f="$img" '$2==f {print $1}' installed/iris3-cover2.sha256)
+[[ $sum == c67bb9ad* && -s installed/modules-7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty.tar ]]
+PYTHONDONTWRITEBYTECODE=1 checker/tools/oneli-camera/check-set "$PWD/result" "${refs[0]}" "${refs[1]}" "$PWD/installed/$img" "$sum"
+sha256sum --quiet -c SHA256SUMS
+EOF
+chmod 700 verify
+find checker result/src verify -type f -print0 | sort -z | xargs -0 sha256sum >> SHA256SUMS
+./verify 2>&1 | tee verification.log

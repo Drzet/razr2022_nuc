@@ -1,0 +1,9 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# source-check KERNEL: are the corrections of the desktop build in the compiled source?
+set -euo pipefail
+cd "$1"; no() { echo "STOP: $1 is not in the source" >&2; exit 1; }
+sed -n '/^static int ov50a_set_ctrl/,/^}/p' drivers/media/i2c/ov50a.c | grep -q 'case V4L2_CID_HBLANK:' || no "the main camera's mode change"
+for f in ak7375 dw9719; do grep -q 'in_use = true;' drivers/media/i2c/$f.c && ! grep -q "\.open = ${f}_open" drivers/media/i2c/$f.c || no "lens power ($f)"; done
+! grep -q '^#include "sm8475-motorola-oneli-camera-front' arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts || no "leaving out the inner camera"
+echo "confirmed in the source: OV50A mode change while powered, lens power only in use, no inner camera"

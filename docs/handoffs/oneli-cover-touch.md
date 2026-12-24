@@ -1,6 +1,15 @@
 # Cover touch · handoff · 23 December 2026
 
-**Touch on the cover screen works in KDE: every tap reaches the window at the right place** (`try-touch --desktop`: PASS, 22:01). RAM trial only, **not installed**: a restart returns to iris3-cover2 `c67bb9ad`. Optional patch, the default build is unchanged.
+**24 December · current candidate** — iris3-touch2 builds from iris3-cover3 with the DPU cleanup. New image, module and rollback names keep touch1 separate. No touch2 hardware result yet. Check screen timeout and the dock before considering installation.
+
+- Astra requested the build and the RAM test against cover3, with screen timeout and dock reconnection. The owner relayed it on 24 December, 01:23. Her written queue (`97e1a4d`) still says that no touch2 hardware trial is released. The owner has not recorded a decision of his own yet. Neither build nor trial has been reported.
+- Offline check of this candidate: all 29 patches apply, driver and device tree compile.
+- `try-touch --record` notes taps, cover, monitor and display faults on the phone itself, because the dock and cat5 use the same socket. `--result` judges it: screen timeout, two monitor connections with touch used in each, no fault, no restart.
+- **KDE wakes a dark screen on a double tap, not on a single one** (`DpmsInputEventFilter`, KWin 6.3.6, default `DoubleTapWakeup=true`).
+
+## Historical touch1 results
+
+**Touch on the cover screen works in KDE: every tap reaches the window at the right place** (`try-touch --desktop`: PASS, 22:01). RAM trial only, **not installed**: at that time a restart returned to iris3-cover2 `c67bb9ad`. Optional patch, the default build is unchanged.
 
 | Tested on the phone | |
 |---|---|
@@ -79,7 +88,7 @@ tools/native-shell/optional/cover-touch/try-touch --desktop
 ## Open
 
 - **Screen timeout.** Touch keeps L2C and L3C on. The panel has switches of its own (GPIO 127, 128), so it should still go dark [INFERRED].
-- Touch stays powered with the cover off, so a tap should wake the desktop [INFERRED]. Motorola cuts its power then.
+- Touch stays powered with the cover off, so a double tap should wake the desktop [INFERRED]. Motorola cuts its power then.
 - Pull-up on GPIO 85 is [INFERRED], Motorola sets none.
 - Motorola restarts the chip if it stops answering. Mainline does not, and neither does the patch.
 - Inner touch (Goodix GT9916) is separate and unchanged.

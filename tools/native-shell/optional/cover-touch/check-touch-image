@@ -10,7 +10,7 @@ QUP, PINS = "/soc@0/geniqup@ac0000", "/soc@0/pinctrl@f100000/"
 NEW = {QUP + "/i2c@a94000/touchscreen@24", PINS + "cover-touch-int-state", PINS + "cover-touch-reset-state"}
 SET = {("/soc@0/dma-controller@a00000", "status"), (QUP, "status"),
        (QUP + "/i2c@a94000", "status"), (QUP + "/i2c@a94000", "clock-frequency")}
-CONFIG = {"CONFIG_LOCALVERSION": '"-dpdiag-iris3-touch1"', "CONFIG_TOUCHSCREEN_CYTTSP5": "m"}
+CONFIG = {"CONFIG_LOCALVERSION": '"-dpdiag-iris3-touch2"', "CONFIG_TOUCHSCREEN_CYTTSP5": "m"}
 FOLLOW = {"CONFIG_REGMAP_I2C", "CONFIG_CRC_ITU_T"}
 
 
@@ -43,6 +43,8 @@ def main(a):
         raise SystemExit(__doc__)
     x, y = M["image"](a[0]), M["image"](a[1])
     p, q = x["config"], y["config"]
+    if p.get("CONFIG_LOCALVERSION") != '"-dpdiag-iris3-cover3"':
+        stop("expected the installed iris3-cover3 image")
     for k in sorted(p.keys() | q.keys()):
         if p.get(k) != q.get(k):
             print("setting %s: %s -> %s" % (k, p.get(k, "n"), q.get(k, "n")))
