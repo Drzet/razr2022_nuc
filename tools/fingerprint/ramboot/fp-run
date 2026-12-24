@@ -50,19 +50,23 @@ rc=0; $E $S/mnt/fw/image check || rc=$?; unserve
 nofault || exit 1
 
 # A finger is saved already: only see how well it is recognised. No write is possible.
-if [ -s $S/run/fp-state/templates.db ] && [ -s $S/run/fp-state/gatekeeper.handle ]; then
+MODE=$(cat $S/run/fp-mode 2>/dev/null)
+if [ "$MODE" != save ] && [ -s $S/run/fp-state/templates.db ] && [ -s $S/run/fp-state/gatekeeper.handle ]; then
   begin match; serve --serve-read-only || exit 1
   rc=0; $E $S/mnt/fw/image match $S/run/fp-state || rc=$?; unserve
   r "match $([ $rc = 0 ] && echo ok || echo "failed $rc")"; nofault || exit 1
   r "faults none"; exit $rc
 fi
 
-rm -f $S/run/fp-answer; r "waiting_for_write"
+rm -f $S/run/fp-answer; [ -s $S/run/fp-state/gatekeeper.handle ] && r "identity exists" || r "identity none"
+r "waiting_for_write"
 i=0; while [ $i -lt "${WAIT:-900}" ] && [ ! -e $S/run/fp-answer ]; do sleep 1; i=$((i+1)); done
 [ "$(cat $S/run/fp-answer 2>/dev/null)" = WRITE ] || { r "write not_allowed"; exit 1; }
-begin enrol
+# "save" uses the identity that exists. Only without one a new record is made.
+DO=enrol; [ "$MODE" = save ] && [ -s $S/run/fp-state/gatekeeper.handle ] && DO=save
+begin $DO
 serve --serve-authenticated || exit 1
-rc=0; $E $S/mnt/fw/image enrol $S/run/fp-state || rc=$?; unserve
-r "enrol $([ $rc = 0 ] && echo ok || echo "failed $rc")"; r "l9c_after $(state oneli-l9c-fingerprint)"
+rc=0; $E $S/mnt/fw/image $DO $S/run/fp-state || rc=$?; unserve
+r "$DO $([ $rc = 0 ] && echo ok || echo "failed $rc")"; r "l9c_after $(state oneli-l9c-fingerprint)"
 nofault || exit 1
 r "faults none"

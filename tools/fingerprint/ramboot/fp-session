@@ -4,6 +4,7 @@
 #   fp-session         packs the image if needed, starts it from RAM, runs all tests with
 #                      instructions, shows the report. The phone stays in the test image:
 #                      the same command runs the tests again, also corrected ones.
+#   fp-session save    the same, but deletes the saved finger and saves it again
 #   fp-session back    return to iris3-cover3
 # Every run has a folder of its own in ~/oneli/private/fp1.
 set -euo pipefail
@@ -27,7 +28,7 @@ back() {
   else echo "failed services, no earlier list to compare: ${now:-none}"; fi
   echo "RESULT: iris3-cover3 is back, boot_a unchanged. Nothing was installed."
 }
-case "${1:-}" in back) back; exit ;; "") ;; *) sed -n '3,9p' "$0"; exit 2 ;; esac
+MODE=test; case "${1:-}" in back) back; exit ;; save) MODE=save ;; "") ;; *) sed -n '3,10p' "$0"; exit 2 ;; esac
 
 # The image and scripts of exactly this checkout.
 OWN=$(git -C "$HERE" rev-parse HEAD); [ -z "$(git -C "$HERE" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
@@ -41,7 +42,7 @@ ln -sfn "$OUT" "$ALL/last"
 if ! fb && [ "$(running)" = $RT ]; then
   echo "The test image still runs. New scripts, no restart."
   for f in "$HERE/fp-run" "$HERE/fp-report" "$D/oneli-fp-enrol" "$D/oneli-rpmb"; do b=/bin/$(basename "$f"); S "cat > $b.new && chmod 755 $b.new && mv $b.new $b" < "$f"; done
-  S 'touch /run/stay; killall fp-run oneli-fp-enrol oneli-rpmb 2>/dev/null; rm -f /run/fp.log; (fp-run; echo "R ended $?") > /run/fp.log 2>&1 < /dev/null &' </dev/null
+  S 'touch /run/stay; killall fp-run oneli-fp-enrol oneli-rpmb 2>/dev/null; rm -f /run/fp.log /run/fp-go; (fp-run; echo "R ended $?") > /run/fp.log 2>&1 < /dev/null &' </dev/null
 else
   if ! fb; then
     [ "$(running)" != $R3 ] || failed > "$OUT/failed.before"
@@ -60,12 +61,13 @@ echo "Test runs. Follow the lines with >>."
 S 'while [ ! -e /run/fp.log ]; do sleep 1; done; tail -n +1 -f /run/fp.log' < /dev/null > "$OUT/fp.log" 2>/dev/null & a=$!
 S 'cat /dev/kmsg' < /dev/null > "$OUT/kernel.log" 2>/dev/null & b=$!
 trap 'pkill -P $a; pkill -P $b; kill $a $b 2>/dev/null; true' EXIT
-S 'touch /run/stay /run/fp-go' </dev/null || true
+S "echo $MODE > /run/fp-mode; touch /run/stay /run/fp-go" </dev/null || true
 end=timeout; seen=0; for _ in $(seq "${TICKS:-1800}"); do
   n=$(wc -l < "$OUT/fp.log"); [ "$n" = $seen ] || { sed -n "$((seen + 1)),${n}p" "$OUT/fp.log" | sed -n 's/^T //p; s/^S /      = /p; s/^R /      . /p'; seen=$n; }
   if [ -z "${asked:-}" ] && grep -q '^R waiting_for_write' "$OUT/fp.log"; then
     asked=1; echo; echo "The check passed and has written nothing."
-    echo "The next step writes to the phone's secure storage (RPMB). It cannot be backed up or undone."
+    if grep -q '^R identity exists' "$OUT/fp.log"; then echo "The next step uses the permanent record that exists and may update it. It makes no new one."
+    else echo "The next step writes to the phone's secure storage (RPMB). It cannot be backed up or undone."; fi
     read -r -p "Type WRITE to go on, anything else stops: " a_w < "${TTY:-/dev/tty}" || a_w=
     [ "$a_w" = WRITE ] || a_w=no; S "echo $a_w > /run/fp-answer" < /dev/null
   fi
@@ -74,8 +76,8 @@ end=timeout; seen=0; for _ in $(seq "${TICKS:-1800}"); do
   sleep "${TICK:-0.5}"
 done
 # The identity and the encrypted template, for later starts and the installed system.
-if grep -q '^R begin \(enrol\|match\)' "$OUT/fp.log"; then
-  ( umask 077; S '[ -e /run/fp-state/gatekeeper.handle ] && tar -c -C /run fp-state qsee' < /dev/null > "$ID.new" 2>/dev/null && [ -s "$ID.new" ] && mv "$ID.new" "$ID" && echo "private identity saved in $ID. Do not share or delete it" ) || true
+if grep -q '^R begin \(enrol\|match\|save\)' "$OUT/fp.log"; then
+  ( umask 077; S '[ -e /run/fp-state/gatekeeper.handle ] && tar -c -C /run fp-state qsee' < /dev/null > "$ID.new" 2>/dev/null && [ -s "$ID.new" ] && { [ ! -e "$ID" ] || cp -p "$ID" "$ID.before"; } && mv "$ID.new" "$ID" && echo "private identity saved in $ID. Do not share or delete it" ) || true
 fi
 sh "$HERE/fp-report" "$OUT/fp.log" "$OUT/kernel.log" > "$OUT/report.txt" 2>&1 || true
 echo "---- paste from here"; cat "$OUT/report.txt"; echo "---- to here"

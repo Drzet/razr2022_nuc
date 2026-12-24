@@ -18,7 +18,7 @@ cat > "$X/bin/ssh" <<'E2'
 while [ "$1" != root@172.16.42.1 ]; do shift; done; shift; [ -e $X/down ] && exit 255; r=$(cat $X/rel)
 case "$*" in
 true) ;; "uname -r") echo "$r";; head*boot_a*) sha256sum < $X/boot_a | cut -c1-64;; *is-system-running*) ;; *--failed*) cat $X/failed;;
-"cat > /bin/"*) cat > /dev/null; echo push >> $X/calls;; *"(fp-run;"*) echo rerun >> $X/calls; cp $X/log2 $X/log;; "touch /run/stay /run/fp-go") ;;
+"cat > /bin/"*) cat > /dev/null; echo push >> $X/calls;; *"(fp-run;"*) echo rerun >> $X/calls; cp $X/log2 $X/log;; "echo "*"> /run/fp-mode; touch /run/stay /run/fp-go") echo "$*" | cut -d" " -f2 > $X/mode;;
 *"tail -n +1 -f"*) while read -r l; do echo "$l"; [ "$l" != WAIT ] || while [ ! -e $X/answer ]; do sleep 0.1; done; [ "$l" != CRASH ] || { cp $X/flashed $X/rel; exit 255; }; done < $X/log; exec sleep 5;; "echo "*"> /run/fp-answer") echo "$*" | cut -d" " -f2 > $X/answer;; *"tar -x"*) cat > /dev/null; echo restore >> $X/calls;; *"tar -c"*) echo TAR;; "cat /dev/kmsg") echo "6,1,2,-;fp-test: begin firmware"; exec sleep 5;; reboot) echo reboot >> $X/calls; cp $X/flashed $X/rel;; *) echo "UNEXPECTED $*" >&2; exit 9;;
 esac
 E2
@@ -40,6 +40,7 @@ sleep 1.1; cp "$X/log" "$X/log2"; t "New scripts, no restart"; has "RESULT: PASS
 t "newly failed services: none" back; has "RESULT: iris3-cover3 is back"
 fresh; touch "$X/infb"; printf 'R begin firmware\nR firmware 8_of_9\nR ended 1\n' > "$X/log"; t "not passed"; has "Last step: firmware"
 fresh; touch "$X/infb"; printf 'R firmware 9_of_9\nR begin sensor\nCRASH\n' > "$X/log"; t "stopped answering"; has "Last step: sensor"; t "iris3-cover3 is back" back
+fresh; touch "$X/infb"; printf "R firmware 9_of_9\nR drivers ok\nR storage ok\nR check ok\nR identity exists\nR waiting_for_write\nWAIT\nR begin save\nR save ok\nR faults none\nR ended 0\n" > "$X/log"; t "makes no new one" save; has "RESULT: PASS, finger saved again"; [ "$(cat "$X/mode")" = save ] && [ -s "$H/private/fp1/identity.tar.before" ] && echo "ok   mode passed on, earlier identity file kept" || { echo "FAIL mode"; bad=1; }
 fresh; touch "$X/infb"; echo no > "$X/tty"; t "cannot be backed up"; [ "$(cat "$X/answer")" = no ] && echo "ok   anything else is no" || { echo "FAIL answer"; bad=1; }
 fresh; touch "$X/infb" "$X/nofb"; t "was not started"
 fresh; touch "$X/breaks"; later; t "RESULT: PASS"; t "newly failed services: a-new.service" back; rm "$X/breaks"
