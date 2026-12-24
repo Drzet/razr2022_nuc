@@ -34,10 +34,11 @@ dpkg-query) case "$*" in *Package*) cat $X/pkgs;; *fprintd*) grep -q ' fprintd$'
 apt-get) echo "phone-apt $*" >> $X/apt; case "$*" in *-s*) cat $X/sim;; *install*) [ ! -e $X/nonet ] || { echo "no network"; exit 100; }; echo "ii  fprintd" >> $X/pkgs;; *remove*) [ -t 0 ]; sed -i '/fprintd/d' $X/pkgs;; esac ;;
 systemctl) echo "$*" >> $X/sysd; case "$*" in *--failed*) echo old.service;; "restart fprintd") [ ! -e $X/nostart ];; esac ;;
 busctl) case "$*" in *GetDefaultDevice*) [ -e $X/nodev ] || echo 'o "/net/reactivated/Fprint/Device/0"';; *Claim*) [ ! -e $X/noopen ];; esac ;;
-fprintd-verify) echo "Verify started!"; head -n 1 $X/v; sed -i 1d $X/v ;;
+fprintd-list) printf " - #0: right-index-finger\n - #1: left-thumb\n";;
+fprintd-verify) [ "$1 $2" = "-f any" ] || exit 1; echo "Verify started!"; head -n 1 $X/v; sed -i 1d $X/v ;;
 journalctl) case "$*" in *list-boots*) echo " -1 x";; *"-k -b $(cat $X/jb 2>/dev/null || echo none) "*) echo "Linux version $RT (x)";; *"-k -b"*) echo "Linux version $R3 (x)";; *fprintd*--since*) printf 'x second image of the same touch\nno second image\nsecond image of the same touch\n';; *) echo "log line"; echo "hci0 AA:BB:CC:11:22:33 last words";; esac ;; ldd) echo "libfprint-2.so.2 => x" ;; depmod|nmcli|ip|sync) ;; esac
 S
-chmod +x "$X"/bin/*; for c in sudo fastboot gcc dpkg-query apt-get systemctl busctl fprintd-verify journalctl ldd depmod nmcli ip sync; do ln -s tool "$X/bin/$c"; done
+chmod +x "$X"/bin/*; for c in sudo fastboot gcc dpkg-query apt-get systemctl busctl fprintd-list fprintd-verify journalctl ldd depmod nmcli ip sync; do ln -s tool "$X/bin/$c"; done
 # The storage service's source is not needed here
 mkdir -p "$FP/liuqin"; printf '#!/bin/bash\nif [ "$1" = -C ] && [ "$2" = "$FP/liuqin" ]; then exit 0; fi\nexec %s "$@"\n' "$(command -v git)" > "$X/bin/git"; chmod +x "$X/bin/git"; mkdir "$FP/liuqin/.git"
 export HOME=$X/home PATH=$X/bin:$PATH STEP=0.01 FIRST=0; bad=0
@@ -66,7 +67,7 @@ t "no finger was saved" check
 mkdir -p "$PH/var/lib/fprint/hans/fpc_oneli/0"; m="Verify result: verify-match (done)"; n="Verify result: verify-no-match (done)"; y="Verify result: verify-retry-scan (not done)"
 echo new > "$D/templates.db"; echo new > "$D/gatekeeper.handle"
 v() { printf '%s\n' "$@" > "$X/v"; }
-v "$m" "$y" "$m" "$m" "$m" "$n" "$n" "$n" "$n" "$n" "$n"; t "saved finger 4 of 5, other fingers 0 of 5" check; has "RESULT: PASS"; has "second pictures 2, finger gone too early 1, learned 0"
+v "$m" "$y" "$m" "$m" "$m" "$n" "$n" "$n" "$n" "$n" "$n"; t "saved finger 4 of 5, other fingers 0 of 5" check; has "RESULT: PASS"; has "Saved in KDE: right-index-finger, left-thumb"; has "second pictures 2, finger gone too early 1, learned 0"
 v "$m" "$n" "$n" "$m" "$m" "$n" "$n" "$n" "$n" "$n"; t "not reliable enough" check
 v "$m" "$m" "$m" "$m" "$m" "$n" "$n" "$m" "$n" "$n"; t "was accepted. No login use" check
 v "device error"; t "no answer from the sensor" check

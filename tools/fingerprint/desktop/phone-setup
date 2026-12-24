@@ -58,7 +58,8 @@ touches)
   one() { # WHAT N  -> sets hit
     local o; for _ in 1 2 3 4 5 6; do
       echo ">> $1, touch $2 of 5. Rest it on the power button, do not press"
-      o=$(timeout 60 fprintd-verify "$u" 2>&1) || true
+      # Without "any" only the first finger in the list is compared.
+      o=$(timeout 60 fprintd-verify -f any "$u" 2>&1) || true
       case "$o" in
       *verify-match*) hit=1; echo "   RECOGNISED, lift it"; return ;;
       *verify-no-match*) hit=0; echo "   not recognised, lift it"; return ;;
@@ -68,9 +69,11 @@ touches)
   # The library's own log until the next restart, for the numbers at the end.
   mkdir -p "$S/run/systemd/system/fprintd.service.d"; printf '[Service]\nEnvironment=G_MESSAGES_DEBUG=all\n' > "$S/run/systemd/system/fprintd.service.d/debug.conf"
   systemctl daemon-reload; systemctl stop fprintd; from=$(date '+%F %T')
-  own=0; other=0; for n in 1 2 3 4 5; do one "The finger you SAVED" $n; own=$((own+hit)); sleep "${PAUSE:-2}"; done
+  saved=$(fprintd-list "$u" 2>/dev/null | sed -n 's/^ - #[0-9]*: //p' | paste -sd, | sed 's/,/, /g')
+  echo "Saved in KDE: ${saved:-unknown}"
+  own=0; other=0; for n in 1 2 3 4 5; do one "A finger you SAVED, any of them" $n; own=$((own+hit)); sleep "${PAUSE:-2}"; done
   # A finger that still rests would be read at once and count as another one.
-  echo; echo "Take the finger off now. In five seconds: fingers you did NOT save, a different one each time."; sleep "${LIFT:-5}"
+  echo; echo "Take the finger off now. In five seconds: fingers that are NOT in the list above, a different one each time."; sleep "${LIFT:-5}"
   for n in 1 2 3 4 5; do one "ANOTHER finger" $n; other=$((other+hit)); sleep "${PAUSE:-2}"; done
   echo "saved finger $own of 5, other fingers $other of 5"
   log=$(journalctl -u fprintd --since "$from" -o cat --no-pager 2>/dev/null) || true; n() { grep -c "$1" <<< "$log" || true; }

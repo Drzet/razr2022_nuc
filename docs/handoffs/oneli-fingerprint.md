@@ -10,6 +10,8 @@
 
 **Third try, `8156669`, 24 December 21:54: the kernel and KDE part works.** Started from RAM, the owner logged in with an external monitor and saved one finger in KDE's System Settings. Ten touches with `phone-setup touches`: **saved finger 3 of 5, other fingers 0 of 5.** The two misses are open. 3 of 5 is no better than the RAM tests (17 of 25),  **Five more touches at 21:58:** at least three recognised, one refused, the first result is missing in the paste. The log shows one image for every touch, so **the second image was never taken after a miss. My mistake:** Oneli's TA reports a changed template even after "no match", and the code gave up there. Fixed with tests, not yet on the phone. Tuning is userspace only and does not hold up the kernel. No login use.
 
+**The check itself had a mistake (found through the owner's question):** `fprintd-verify` without a finger compares only the first saved one. If several were saved in KDE, touches with the others counted as misses. So **the numbers of the third try may be too low and are not to be used.** The check now accepts any saved finger and lists them. How many the owner saved is not known yet.
+
 **Stored templates:** the desktop version never stored a change after "no match", only after a match. The earlier RAM program (`oneli-fp-enrol`) did store it, so its template may contain touches of unknown fingers. That template is not used on the desktop and must not be used later. The fixed version loads the stored database again after every "no match".
 
 **For the kernel with two built-in screens:** check that the login window has the keyboard input on the screen in use. Owner's remark. Here the login used the cover only.
@@ -42,7 +44,7 @@ Everything is in `tools/fingerprint/desktop`. One owner session, one start from 
 | Engine, second image: only after "no match", never a third, not after a lifted finger or a TA error | 113 checks pass |
 | Driver in libfprint 1.94.9, both routes | 30 checks pass |
 | **Real fprintd 1.94.3 with a simulated sensor** | save, list, match, wrong finger refused three times, duplicate noticed, delete. Without the identity: refused, none made |
-| `fp-desktop` and installer against a simulated phone | 59 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
+| `fp-desktop` and installer against a simulated phone | 60 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
 | Service files | accepted by systemd |
 | **Not checked** | Debian's own libfprint source (Ubuntu's variant was used, Debian's server is not reachable here), the build on cat5, fprintd's sandbox with the real devices, KDE itself, everything on the phone |
 
