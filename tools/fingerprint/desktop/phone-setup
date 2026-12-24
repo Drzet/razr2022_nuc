@@ -65,11 +65,16 @@ touches)
       *verify-retry*|*verify-swipe*|*verify-finger*|*verify-remove*) echo "   not enough of the finger, again" ;;
       *) echo "$o" | tail -n 3; halt "no answer from the sensor" ;; esac; sleep "${PAUSE:-1}"
     done; halt "six unusable touches"; }
+  # The library's own log until the next restart, for the numbers at the end.
+  mkdir -p "$S/run/systemd/system/fprintd.service.d"; printf '[Service]\nEnvironment=G_MESSAGES_DEBUG=all\n' > "$S/run/systemd/system/fprintd.service.d/debug.conf"
+  systemctl daemon-reload; systemctl stop fprintd; from=$(date '+%F %T')
   own=0; other=0; for n in 1 2 3 4 5; do one "The finger you SAVED" $n; own=$((own+hit)); sleep "${PAUSE:-2}"; done
   # A finger that still rests would be read at once and count as another one.
   echo; echo "Take the finger off now. In five seconds: fingers you did NOT save, a different one each time."; sleep "${LIFT:-5}"
   for n in 1 2 3 4 5; do one "ANOTHER finger" $n; other=$((other+hit)); sleep "${PAUSE:-2}"; done
   echo "saved finger $own of 5, other fingers $other of 5"
+  log=$(journalctl -u fprintd --since "$from" -o cat --no-pager 2>/dev/null) || true; n() { grep -c "$1" <<< "$log" || true; }
+  echo "second pictures $(n 'second image of the same'), finger gone too early $(n 'no second image'), learned $(n 'database stored'), unknown touches thrown away $(n 'is not stored')"
   [ $other = 0 ] || halt "a finger that was not saved was accepted. No login use. Tell the fingerprint agent"
   [ $own -ge 4 ] || { echo "RESULT: other fingers are refused, but the saved one is not reliable enough yet"; exit 0; }
   echo "RESULT: PASS" ;;

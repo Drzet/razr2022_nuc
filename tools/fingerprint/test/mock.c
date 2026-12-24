@@ -75,14 +75,14 @@ static int32_t fpc(uint32_t *w)
 	case 11 << 8 | 8: w[2] = mock.fingers; for (int i = 0; i < mock.fingers; i++) w[3 + i] = 101 + i; return 0;
 	case 11 << 8 | 9: if ((int)w[2] - 101 >= mock.fingers) return -1; mock.fingers--; return 0;
 	case 11 << 8 | 4: w[2] = mock.match && ++mock.looks >= mock.match ? 101 : 0; return w[2] ? 0 : mock.nomatch;
-	case 11 << 8 | 5: return 0;
+	case 11 << 8 | 5: w[2] = mock.updated; return 0;
 	case 11 << 8 | 1: enrol_left = 3; return 0;
 	case 11 << 8 | 2: w[2] = --enrol_left; return enrol_left ? 6 : 0;
 	case 11 << 8 | 3: if (!mock.authorised) return -1; mock.authorised = 0; mock.fingers++; return 0;
 	case 3 << 8 | 5: return w[2] == 32 && b[12] == 0x5a ? 0 : (int32_t)0xe9134045;
 	case 3 << 8 | 3: mock.authorised = w[2] == 69 && !b[12] && b[13] == 1 && b[17] == 2 && b[49] == 0x77; return mock.authorised ? 0 : (int32_t)0xe8a3405a;
 	case 3 << 8 | 2: w[2] = 1; w[3] = 2; return 0;
-	case 4 << 8 | 6: w[2] = db_len; return 0;
+	case 4 << 8 | 6: mock.stores++; w[2] = db_len; return 0;
 	case 4 << 8 | 14: xfer = w[3]; left = w[4]; return 0;
 	case 4 << 8 | 15: return 0;
 	case 4 << 8 | 16: memcpy(b + 12, db + db_len - left, w[2]); return left -= w[2];

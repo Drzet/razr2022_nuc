@@ -35,7 +35,7 @@ apt-get) echo "phone-apt $*" >> $X/apt; case "$*" in *-s*) cat $X/sim;; *install
 systemctl) echo "$*" >> $X/sysd; case "$*" in *--failed*) echo old.service;; "restart fprintd") [ ! -e $X/nostart ];; esac ;;
 busctl) case "$*" in *GetDefaultDevice*) [ -e $X/nodev ] || echo 'o "/net/reactivated/Fprint/Device/0"';; *Claim*) [ ! -e $X/noopen ];; esac ;;
 fprintd-verify) echo "Verify started!"; head -n 1 $X/v; sed -i 1d $X/v ;;
-journalctl) case "$*" in *list-boots*) echo " -1 x";; *"-k -b $(cat $X/jb 2>/dev/null || echo none) "*) echo "Linux version $RT (x)";; *"-k -b"*) echo "Linux version $R3 (x)";; *) echo "log line"; echo "hci0 AA:BB:CC:11:22:33 last words";; esac ;; ldd) echo "libfprint-2.so.2 => x" ;; depmod|nmcli|ip|sync) ;; esac
+journalctl) case "$*" in *list-boots*) echo " -1 x";; *"-k -b $(cat $X/jb 2>/dev/null || echo none) "*) echo "Linux version $RT (x)";; *"-k -b"*) echo "Linux version $R3 (x)";; *fprintd*--since*) printf 'x second image of the same touch\nno second image\nsecond image of the same touch\n';; *) echo "log line"; echo "hci0 AA:BB:CC:11:22:33 last words";; esac ;; ldd) echo "libfprint-2.so.2 => x" ;; depmod|nmcli|ip|sync) ;; esac
 S
 chmod +x "$X"/bin/*; for c in sudo fastboot gcc dpkg-query apt-get systemctl busctl fprintd-verify journalctl ldd depmod nmcli ip sync; do ln -s tool "$X/bin/$c"; done
 # The storage service's source is not needed here
@@ -66,7 +66,7 @@ t "no finger was saved" check
 mkdir -p "$PH/var/lib/fprint/hans/fpc_oneli/0"; m="Verify result: verify-match (done)"; n="Verify result: verify-no-match (done)"; y="Verify result: verify-retry-scan (not done)"
 echo new > "$D/templates.db"; echo new > "$D/gatekeeper.handle"
 v() { printf '%s\n' "$@" > "$X/v"; }
-v "$m" "$y" "$m" "$m" "$m" "$n" "$n" "$n" "$n" "$n" "$n"; t "saved finger 4 of 5, other fingers 0 of 5" check; has "RESULT: PASS"
+v "$m" "$y" "$m" "$m" "$m" "$n" "$n" "$n" "$n" "$n" "$n"; t "saved finger 4 of 5, other fingers 0 of 5" check; has "RESULT: PASS"; has "second pictures 2, finger gone too early 1, learned 0"
 v "$m" "$n" "$n" "$m" "$m" "$n" "$n" "$n" "$n" "$n"; t "not reliable enough" check
 v "$m" "$m" "$m" "$m" "$m" "$n" "$n" "$m" "$n" "$n"; t "was accepted. No login use" check
 v "device error"; t "no answer from the sensor" check
