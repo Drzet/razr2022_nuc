@@ -4,6 +4,27 @@
 
 **Answer: very likely possible, by feeding the battery connector with about 3.9 V. Not proven on this phone.** USB alone is not a suitable replacement.
 
+## Current plan · 24 December, 01:40. It replaces the recommendations further down where they differ
+
+The owner does not buy a second NM50. Three ways to feed DC were compared:
+
+| Feed | Verdict |
+|---|---|
+| **Through the pack's own board (BMS)** | **Chosen.** Connector, ID, temperature sensor and possibly the main gauge stay. An open-hardware project does exactly this, tested among others with a **Motorola Edge 30**: [phone harness](https://docs.nura.eco/phone-harness/main/connecting-devices.html) of postmarketOS, now Nura |
+| Directly to the battery connector or `B_PLUS` | Possible in principle, no gain. Connector, ID, sensor and perhaps the gauge would have to be replaced |
+| Into the charger input (USB side) | No. Start without a battery is unproven, a higher voltage there must be negotiated, and on the shared line it would also reach the dock |
+
+**How the harness does it** ([firmware notes](https://docs.nura.eco/phone-harness/main/firmware_notes.html)): a USB-C **PPS** supply is asked for the battery voltage itself, 4.2 V for one cell, up to 5 A. No converter. Two LM73100 follow as switch and **ideal diode**: they open at once when the phone side is higher, so the phone cannot charge into the supply. A large capacitor steadies the rail. Up to 35 W tested.
+
+**Consequences**
+
+- The ideal diode removes the charging danger in hardware. It is required, software alone is not enough: the ADSP charges without Linux.
+- **Simplest use: charger on the battery feed, dock without a charger.** Then there is no USB supply and nothing to charge. The phone has to supply the dock.
+- What the phone does when it tries to charge and the diode is open is not known for Oneli. Test it last.
+- As a second barrier Motorola's own driver can stop charging: message owner 32782, opcode 0x10001, property 13 `CHG_DISABLE` or 12 `CHG_SUSPEND` (`qti_glink_charger.c` and `.h`, e9dd9c32). Linux has nothing for it. Not tried, needs a small driver and Astra's release.
+- **The only NM50 is the working one.** Cutting it cannot be undone without buying a pack. Therefore the supply is built and tested on a dummy load first, the pack is cut last.
+- Not known: overcurrent limit of this pack board, whether it needs waking, how the gauge's level behaves, whether the 68 W charger offers PPS at 4.2 V with enough current.
+
 ## Evidence
 
 | Point | Source | Strength |
