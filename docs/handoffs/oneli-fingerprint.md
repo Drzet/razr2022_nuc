@@ -4,7 +4,13 @@
 
 **First try on 24 December, `f504e34`: stopped before anything was installed.** The login module `pam_fprintd` is on the phone already (`fprintd` and `libpam-fprintd` 1.94.5-2, no file in `/etc/pam.d` uses it). Corrected.
 
-**Second try, `edd0653`: restarted by itself, cause open.** The desktop reached the welcome screen on the cover. The Bluetooth keyboard did not work. Then the phone went into charging mode, and iris3-cover3 started normally afterwards. No repeat before the journal is read (`fp-desktop logs`, reads only). Everything is in `tools/fingerprint/desktop`. One owner session, one start from RAM:
+**Second try, `edd0653`: no crash.** The desktop started from RAM up to the login screen, cover touch works there. The sensor and storage services started and stopped without an error in the log. The owner tapped "Shut Down" by accident while trying touch without a keyboard (`sddm: PowerOff` at 113 s, orderly shutdown). No finger was saved.
+
+**Why the Bluetooth keyboard failed:** `build-ramboot` builds in a folder of its own and did not link `btfw`, `gpufw` and `wififw`, so the ramdisk had no Bluetooth firmware (`qca/hpbtfw21.tlv`, -2). Corrected there, and `fp-desktop` adds the files to the finished image, same kernel. The inner display and inner touch builds link them already.
+
+**For the kernel with two built-in screens:** check that the login window has the keyboard input on the screen in use. Owner's remark. Here the login used the cover only.
+
+Everything is in `tools/fingerprint/desktop`. One owner session, one start from RAM:
 
 | Command on cat5 | What it does |
 |---|---|
@@ -32,7 +38,7 @@
 | Engine, second image: only after "no match", never a third, not after a lifted finger or a TA error | 110 checks pass |
 | Driver in libfprint 1.94.9, both routes | 30 checks pass |
 | **Real fprintd 1.94.3 with a simulated sensor** | save, list, match, wrong finger refused three times, duplicate noticed, delete. Without the identity: refused, none made |
-| `fp-desktop` and installer against a simulated phone | 54 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
+| `fp-desktop` and installer against a simulated phone | 58 checks pass, among them no Wi-Fi, a service that uses the login module, wrong image, sensor does not open |
 | Service files | accepted by systemd |
 | **Not checked** | Debian's own libfprint source (Ubuntu's variant was used, Debian's server is not reachable here), the build on cat5, fprintd's sandbox with the real devices, KDE itself, everything on the phone |
 

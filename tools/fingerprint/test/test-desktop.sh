@@ -11,7 +11,11 @@ printf '#!/bin/bash\necho lib >> $X/calls; mkdir -p "$1"; echo so > "$1/libfprin
 printf '#!/bin/bash\n[ "$1" = back ] && echo $R3 > $X/rel; echo "fp-session $*" >> $X/calls\n' > "$G/ramboot/fp-session"
 g() { git -C "$X/repo" -c user.name=t -c user.email=t@t "$@"; }; g init -q; g add -A; g commit -qm a
 export FP=$X/fp; K=$FP/home/oneli/shell; b=$FP/$(g rev-parse --short=8 HEAD); mkdir -p "$K" "$b"
-head -c 3000 /dev/urandom > "$K/oneli-shell-aaaaaaaa.img"; mkdir -p "$X/m/lib/modules/$RT"; echo ko > "$X/m/lib/modules/$RT/a.ko"; tar -C "$X/m" -cf "$K/modules-$RT.tar" lib; echo abc > "$K/modules-$RT.id"
+# A real, small image: our packer, a ramdisk made with cpio.
+mkdir -p "$X/rd/bin" "$X/home/oneli"/{gpufw,btfw,wififw}; echo i > "$X/rd/init"; (cd "$X/rd" && find . | cpio -o -H newc --quiet) > "$X/rd.cpio"; lz4 -q -l -9 -f "$X/rd.cpio" "$X/rd.lz4"
+python3 -c 'import sys; b=bytearray(9000); b[56:60]=b"ARMd"; open(sys.argv[1],"wb").write(b)' "$X/Image"; git -C "$R" show ddc4009:tools/native-shell/pack-v4.py > "$X/pack.py"
+echo gmu > "$X/home/oneli/gpufw/gmu_gen70000.bin"; echo bt > "$X/home/oneli/btfw/hpbtfw21.tlv"; echo nv > "$X/home/oneli/btfw/hpnv21g.bin"; echo wifi > "$X/home/oneli/wififw/amss.bin"
+image() { python3 "$X/pack.py" "$X/Image" "$X/rd.lz4" "$K/oneli-shell-aaaaaaaa.img" "$1" > /dev/null; }; image ""; mkdir -p "$X/m/lib/modules/$RT"; echo ko > "$X/m/lib/modules/$RT/a.ko"; tar -C "$X/m" -cf "$K/modules-$RT.tar" lib; echo abc > "$K/modules-$RT.id"
 { echo "modules build id abc"; (cd "$K" && sha256sum oneli-shell-aaaaaaaa.img); echo "DONE: $K/oneli-shell-aaaaaaaa.img"; } > "$b/build.log"
 mkdir -p "$X/i/fp-state" "$X/i/qsee/km"; echo s > "$X/i/fp-state/gatekeeper.secret"; echo h > "$X/i/fp-state/gatekeeper.handle"; echo old > "$X/i/fp-state/templates.db"; echo c > "$X/i/qsee/km/file"
 cat > "$X/bin/ssh" <<'S'
@@ -42,7 +46,17 @@ t() { local w=$1; shift; o=$("$G/desktop/fp-desktop" "$@" 2>&1); has "$w"; }
 has() { if grep -qF -- "$1" <<< "$o"; then echo "ok   $1"; else echo "FAIL want '$1'"; echo "$o"; bad=1; fi; }
 is() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; bad=1; fi; }
 D=$PH/var/lib/oneli-fingerprint; L=$PH/usr/local/lib/oneli-fingerprint
-fresh; touch "$X/infb"; t "sensor is ready"; is "one start from RAM, nothing flashed" '[ "$(paste -sd" " "$X/calls")" = "lib boot oneli-shell-aaaaaaaa.img" ]'
+fresh; touch "$X/infb"; t "sensor is ready"; is "one start from RAM, nothing flashed" '[ "$(paste -sd" " "$X/calls")" = "lib boot desktop-fw.img" ]'
+python3 - "$K/oneli-shell-aaaaaaaa.img" "$FP/desktop-fw.img" "$X" <<'P' || bad=1
+import pathlib, subprocess, sys, struct
+a, b = (pathlib.Path(p).read_bytes() for p in sys.argv[1:3]); x = sys.argv[3]
+def parts(i):
+    k, r = struct.unpack_from("<2I", i, 8); o = 4096 + -(-k // 4096) * 4096
+    return i[4096:4096+k], subprocess.run(["lz4", "-dqc"], input=i[o:o+r], capture_output=True, check=True).stdout, i[44:1580]
+A, B = parts(a), parts(b); assert A[0] == B[0] and B[1].startswith(A[1]) and A[2] == B[2]; print("ok   kernel, command line and old ramdisk unchanged")
+e = B[1][len(A[1]):].lstrip(b"\0"); d = pathlib.Path(x, "un"); d.mkdir(); subprocess.run(["cpio", "-idm", "--quiet"], input=e, cwd=d, check=True)
+f = d / "lib/firmware"; assert (f / "qca/hpbtfw21.tlv").read_text() == "bt\n" and (f / "gmu_gen70000.bin").read_text() == "gmu\n" and (f / "ath11k/WCN6855/hw2.1/amss.bin").read_text() == "wifi\n"; print("ok   firmware added at the right places")
+P
 is "identity private, old finger left out" '[ "$(stat -c %a%a "$D" "$D/gatekeeper.secret" | paste -sd" ")" = "700700 600600" ] && [ -s "$PH/var/lib/oneli-rpmb/km/file" ] && [ ! -e "$D/templates.db" ]'
 is "no copy of the identity stays in the working folder" '! find "$PH/root" -name "identity*" | grep -q .'
 is "modules belong to the image" '[ "$(cat "$PH/lib/modules/$RT/.oneli-build")" = abc ] && [ -s "$PH/lib/modules/$RT/a.ko" ]'
@@ -75,12 +89,14 @@ fresh; touch "$X/infb" "$X/noboot"; t "not the test desktop"
 fresh; touch "$X/infb" "$X/noopen"; t "does not open"; has "log line"
 fresh; echo x >> "$K/oneli-shell-aaaaaaaa.img"; t "not the one that was built"
 echo x >> "$G/desktop/prepare"; t "local changes"; g checkout -q -- tools/fingerprint/desktop/prepare
-(cd "$K" && head -c 3000 /dev/urandom > oneli-shell-aaaaaaaa.img; { echo "modules build id abc"; sha256sum oneli-shell-aaaaaaaa.img; echo "DONE: $K/oneli-shell-aaaaaaaa.img"; } > "$b/build.log")
+image x; (cd "$K" && { echo "modules build id abc"; sha256sum oneli-shell-aaaaaaaa.img; echo "DONE: $K/oneli-shell-aaaaaaaa.img"; } > "$b/build.log")
 fresh; touch "$X/infb"; echo "# x" >> "$G/desktop/prepare"; g commit -qam s; t "sensor is ready"; is "changed script: used, library not built again" '! grep -q lib "$X/calls" && tail -n 1 "$L/prepare" | grep -q "# x"'
 fresh; touch "$X/infb"; echo "# x" >> "$G/userspace/meson.diff"; g commit -qam l; t "sensor is ready"; is "changed library source: built again" 'grep -q lib "$X/calls"'
 echo x >> "$G/options.sh"; g commit -qam b; t "no finished kernel"
 o=; echo $R3 > "$X/rel"; echo -2 > "$X/jb"; t "boot -2: Linux version $RT" logs; has "last words"; has "<address>"; is "  full log private, addresses only there" '! grep -q "AA:BB" <<< "$o" && grep -rq "AA:BB" "$X/home/oneli/private/fp1/desktop-"*'
 rm "$X/jb"; t "left no journal" logs
+"$G/desktop/add-firmware" "$FP/desktop-fw.img" "$X/twice" "$X/home/oneli" > "$X/o" && grep -q already "$X/o" && cmp -s "$FP/desktop-fw.img" "$X/twice" && echo "ok   not added twice" || { echo FAIL twice; bad=1; }
+mv "$X/home/oneli/btfw" "$X/away"; ! "$G/desktop/add-firmware" "$K/oneli-shell-aaaaaaaa.img" "$X/no" "$X/home/oneli" 2> "$X/o" && grep -q "hpbtfw21.tlv is missing" "$X/o" && echo "ok   missing Bluetooth firmware stops" || { echo FAIL missing; bad=1; }
 # prepare: waits for the devices, keeps the storage awake only meanwhile
 u=$PH/sys/devices/platform/soc@0/1d84000.ufshc/power; mkdir -p "$u" "$PH/dev"; echo auto > "$u/control"; printf '#!/bin/bash\nshift; echo "$*" > $X/mods; touch $PH/dev/fpc1020 $PH/dev/teepriv1\n' > "$X/bin/modprobe"; chmod +x "$X/bin/modprobe"
 ROOT=$PH "$R/desktop/prepare" on; is "drivers loaded, storage awake" '[ "$(cat "$X/mods")" = "qcomtee qseecomtee fpc1264_tee" ] && [ "$(cat "$u/control")" = on ]'; ROOT=$PH "$R/desktop/prepare" off; is "storage may sleep again" '[ "$(cat "$u/control")" = auto ]'

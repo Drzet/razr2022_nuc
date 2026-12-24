@@ -75,6 +75,8 @@ if [ -z "$B" ]; then B=$TOP/desktop-${OWN:0:8}
   cp "$B/lib/libfprint-2.so.2" "$B/phone/"; echo "$OWN" > "$B/ok"
   echo "library and storage service built"
 fi
+# This build had no Bluetooth, graphics and Wi-Fi firmware in reach. Added here, same kernel.
+"$HERE/add-firmware" "$N" "$TOP/desktop-fw.img" ~/oneli; N=$TOP/desktop-fw.img
 cp "$HERE"/{phone-setup,prepare,oneli-rpmb.service,fprintd-oneli.conf,kde-fingerprint.off} "$P"/{oneli-fp-modprobe.conf,fpctzapp64.sha256} "$B/phone/"
 
 link 20; r=$(S uname -r </dev/null); [ "$r" = $R3 ] || [ "$r" = $RT ] || halt "the phone runs $r. Restart it, it still has iris3-cover3"
@@ -95,6 +97,8 @@ if [ "$r" != $RT ]; then
   r=$(S uname -r </dev/null); [ "$r" = $RT ] || halt "the phone runs $r, not the test desktop"
 fi
 S "$WORK/phone-setup ready" </dev/null
+for _ in $(seq 20); do bt=$(S 'dmesg | grep -c "QCA setup on UART is completed"' </dev/null) || true; [ "${bt:-0}" = 0 ] || break; sleep "${STEP:-3}"; done
+[ "${bt:-0}" != 0 ] && echo "Bluetooth is ready" || echo "Bluetooth is NOT ready, a Bluetooth keyboard will not work"
 cat <<'M'
 RESULT: the desktop runs and the sensor is ready.
 Now on the phone: log in, System Settings, Users, your user, Configure Fingerprint

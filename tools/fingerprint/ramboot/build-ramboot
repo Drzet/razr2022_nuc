@@ -26,6 +26,8 @@ case "$top/" in "$HOME/oneli/shell/"*|"$HOME/oneli/linux-ncm/"*|"$here/"*) halt 
 if ls "$dir"/*.img >/dev/null 2>&1; then echo "Already built: $(ls "$dir"/*.img)"; exit 0; fi
 art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
 mkdir -p "$dir" "$home/oneli"
+# Bluetooth, graphics and Wi-Fi firmware for the normal desktop image, as in the other builds.
+for f in gpufw btfw wififw; do [ ! -e ~/oneli/$f ] || ln -sfn ~/oneli/$f "$home/oneli/$f"; done
 [ "$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}')" -ge "${MIN_FREE_GB:-20}" ] || halt "less than ${MIN_FREE_GB:-20} GB free"
 if [ $# = 2 ] && [ ! -e "$K" ]; then
   seed=$(realpath -e "$2"); [ -s "$seed/out/.config" ] || halt "no finished kernel in $seed"
