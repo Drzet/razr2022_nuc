@@ -10,8 +10,10 @@ g() { git -C "$X/src" -c user.name=t -c user.email=t@t "$@"; }; g add -A; g comm
 REL=7.3.0-rc6-dpdiag-iris3-cover3-camera3-fp2-g6ae444199945-dirty; M=$W/modroot/lib/modules/$REL; K=kernel/drivers
 mkdir -p "$W" "$O/include/config" "$O/arch/arm64/boot/dts/qcom" "$T/${was:0:8}"; git clone -q "$TEEC" "$T/quic-teec"; [ -z "${DUO_GIT:-}" ] || git clone -q "$DUO_GIT" "$T/duo"
 echo $REL > "$O/include/config/kernel.release"; echo CONFIG_X=y > "$O/.config"; cp "$DTB" "$O/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb"
-for f in ufs/host/ufs-qcom soc/qcom/ice soc/qcom/pmic_glink power/supply/qcom_battmgr tee/qcomtee/qcomtee misc/fpc1264_tee dma/qcom/gpi i2c/busses/i2c-qcom-geni input/touchscreen/cyttsp5; do mkdir -p "$M/$K/$(dirname $f)"; echo $f > "$M/$K/$f.ko"; done
-printf '%s\n' "$K/ufs/host/ufs-qcom.ko: $K/soc/qcom/ice.ko" "$K/soc/qcom/ice.ko:" "$K/soc/qcom/pmic_glink.ko:" "$K/power/supply/qcom_battmgr.ko: $K/soc/qcom/pmic_glink.ko" "$K/tee/qcomtee/qcomtee.ko:" "$K/dma/qcom/gpi.ko:" "$K/i2c/busses/i2c-qcom-geni.ko:" "$K/input/touchscreen/cyttsp5.ko:" "$K/misc/fpc1264_tee.ko:" > "$M/modules.dep"
+for f in ufs/host/ufs-qcom soc/qcom/ice soc/qcom/pmic_glink power/supply/qcom_battmgr tee/qcomtee/qcomtee misc/fpc1264_tee input/touchscreen/cyttsp5; do mkdir -p "$M/$K/$(dirname $f)"; echo $f > "$M/$K/$f.ko"; done
+printf '%s\n' "$K/ufs/host/ufs-qcom.ko: $K/soc/qcom/ice.ko" "$K/soc/qcom/ice.ko:" "$K/soc/qcom/pmic_glink.ko:" "$K/power/supply/qcom_battmgr.ko: $K/soc/qcom/pmic_glink.ko" "$K/tee/qcomtee/qcomtee.ko:" "$K/input/touchscreen/cyttsp5.ko:" "$K/misc/fpc1264_tee.ko:" > "$M/modules.dep"
+# As on cat5: both I2C parts are inside the kernel.
+printf '%s\n' $K/dma/qcom/gpi.ko $K/i2c/busses/i2c-qcom-geni.ko > "$M/modules.builtin"
 printf '%s\n' $K/{ufs/host/ufs-qcom,soc/qcom/ice,soc/qcom/pmic_glink,power/supply/qcom_battmgr}.ko | sort > "$W/bootmods"
 echo init > "$W/init"; python3 -c 'import sys; b=bytearray(8192); b[56:60]=b"ARMd"; open(sys.argv[1],"wb").write(b)' "$W/Image"
 mkdir -p "$T/src"; git -C "$X/src" archive ddc4009 tools | tar -x -C "$T/src"

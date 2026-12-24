@@ -80,6 +80,7 @@ rel=$(cat "$K/out/include/config/kernel.release"); MD=modroot/lib/modules/$rel
 # The drivers of the test and what they need, unless the normal boot set has it already.
 : > fpmods
 for m in qcomtee fpc1264_tee gpi i2c-qcom-geni cyttsp5; do
+  ! grep -qE "(^|/)$m\.ko$" "$MD/modules.builtin" || { echo "$m is part of the kernel"; continue; }
   line=$(grep -E "(^|/)$m\.ko:" "$MD/modules.dep") || halt "$m was not built"
   echo "$line" | tr -d ':' | tr ' ' '\n' | grep . >> fpmods; done
 sort -u fpmods | grep -vxFf bootmods > fpmods.new || true; mv fpmods.new fpmods
