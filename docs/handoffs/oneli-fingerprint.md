@@ -13,7 +13,7 @@
 | Stored data | changed only by the 4 recognised touches |
 | Restart, crash | none in this start |
 
-Ten touches show that it works. They do not show how rarely a wrong finger is accepted. The gate in section 7 is unchanged and login stays off until the owner decides.
+Ten touches show that it works. They do not show how rarely a wrong finger is accepted. The owner has since dropped the long test as a condition for screen unlock, see section 7. It stays off until the final kernel.
 
 **For the kernel to be installed:** `tools/fingerprint/options.sh` and `patches`, unchanged since `2825d05b`. The program part in `tools/fingerprint/desktop` works with any kernel that has them, but `fp-desktop` accepts only this trial's kernel name.
 
@@ -50,7 +50,7 @@ Everything is in `tools/fingerprint/desktop`. One owner session, one start from 
 2. **RPMB may be written by keymaster64** when a finger is saved. No new identity is ever made: without the existing one, saving is refused.
 3. **Second image in one touch (new).** After a "no match", if the finger still rests, one more image is taken and judged by the TA. This helps the owner's finger, and **it also gives a wrong finger a second chance per touch.** Later rejection numbers must be measured with it.
 4. **Your release at `1a53158`** covers the camera desktop without fingerprint. This trial does not replace that candidate.
-5. The long rejection gate in section 7 is unchanged. The ten touches here are not that gate.
+5. The owner dropped the long rejection test as a condition for screen unlock (section 7).
 
 **No login use.** KDE's lock screen has its own fingerprint service, in newer packages under `/usr/lib/pam.d`. For the trial **one file is added, `/etc/pam.d/kde-fingerprint`, which switches that service off.** `fp-desktop back` removes it. No existing PAM file is changed, and the installer stops if any other service uses `pam_fprintd`. Checked with the real `pam_fprintd` and a simulated sensor: unlocks without that file, "no reader" with it, and saving in KDE is not affected.
 
@@ -269,9 +269,11 @@ Repeat: `test/test_ramboot.py`, `test/test-session.sh`, `ENGINE=… test/run TEE
 
 Prior art: [liuqin](https://github.com/yzddmr6/linux-sm8450-liuqin/pull/8) (same SoC, FPC1264, QSEECOM) and [OpenDuo](https://github.com/Andy1210/OpenDuo/tree/7be4deca49501fa3f4c28968179b621db0d207c6/fingerprint) (SM8350, `qcomtee`, Debian 13). Details in the [old text](https://github.com/Drzet/razr2022_nuc/blob/311a396/docs/handoffs/oneli-fingerprint.md).
 
-## 7. Later gates, unchanged, each needs its own release
+## 7. Later steps
 
-### Rejection gate, with `fprintd-verify` only
+**Owner's decision, 24 December 22:18: the long rejection test below is no longer a condition for unlocking the screen by finger.** Basis: 15 touches with fingers that were not saved, none accepted, the last five on two pictures each. That does not measure how rare a wrong acceptance is, and the owner was told so. The password always stays available. Screen unlock is prepared for the final kernel, it is not switched on yet. If a finger that is not saved ever unlocks the screen, switch it off.
+
+### Rejection test, optional, with `fprintd-verify` only
 
 | Test | Attempts | Required |
 |---|---|---|
@@ -299,6 +301,7 @@ Do not enable `pam-auth-update --enable fprintd`, because it changes every servi
 Separate from fingerprint login. A fingerprint only confirms the user. A passkey also needs a provider to hold the private key.
 
 - **Linux browsers still have no standard interface for a built-in passkey provider.** [credentialsd](https://github.com/linux-credentials) is the cross-desktop effort. Its TPM-backed provider is planned, not available.
+- Newer small projects (checked 24 December, not tried): [linux-id](https://github.com/matejsmycka/linux-id) confirms with fprintd but needs a TPM, [passless](https://lib.rs/crates/passless-rs) acts as a virtual security key with its keys in files or `pass`.
 - [kpasskey](https://github.com/Tojori/kpasskey) is the closest KDE fit: a virtual security key that confirms the user through polkit and PAM, so `pam_fprintd` would work. It calls itself a prototype and stores keys in KWallet, not in hardware.
 - No supported way to keep passkeys in Oneli's TrustZone was found. The FPC TA's own FIDO commands are undocumented and must not be used.
 
