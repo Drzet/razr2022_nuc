@@ -176,9 +176,22 @@ R=https://github.com/Drzet/razr2022_nuc; C=~/camera-clone; T=dbb804b6d963096e1a1
 - **The recovery comparison passed at the end of the run,** before Iris3-cover3 was installed at 00:29 (Camera's handoff). From then on it reports that installation as a change.
 - **This set does not contain the cover3 fix.** Camera limits it to the camera session without monitor. The next build starts from cover3. Then `workload.json` needs Camera's new commit and the new release name, the inputs and the recovery record must be made again, and a new release is needed.
 
+**Power, from the battery current in the logs** (`power-from-records`, 24 December, 00:47). The battery voltage was not logged, 3.85 V is assumed. The flip battery supplies nothing under Linux.
+
+| When | Main battery | Power |
+|---|---|---|
+| 23:30 to 23:40, 4 jobs without a break, charger off by the owner's word and by the readings | 1783 mA on average, 2708 mA at most | **about 7 W, short peaks about 10 W** |
+| 23:50 to 00:10, build over, use of the phone not recorded | 1169 to 1308 mA | about 4.5 to 5 W |
+| 8 jobs, 23:09, charger on | 1515 mA at most, on top of the charger | about 12 W, if the charger gave the 7 W read at 00:47 |
+
+- **7 W is the whole phone while the hardware slowed the chip at about 95 °C.** A cooled chip will use more. My design value for a heatsink is 15 W, a choice with reserve and not a measurement.
+- **The supply is too weak for a NUC as it is:** 1647 mA at 4.37 V, about 7 W, read at 00:47. With 8 jobs the battery had to help although the charger was on.
+- **Both suspensions with 4 jobs came while the charger was at least partly connected, none after it was off** (readings: from about 23:30). Charging heat may be the reason. One run, not separated from other causes. So 4 jobs are proven only without the charger.
+- **The 18 % is explained:** about 1200 mAh flowed out between 23:20 and 00:31. At 23:48 it was about 550 mAh, so the level was near 60 % and the 30 % limit had no reason to act. 82 % for 1200 mAh means about 1500 mAh usable, against 2788 mAh by name.
+
 ## 6. Open
 
-- 4 jobs worked, with two suspensions. Whether 3 would avoid them is not measured.
+- 4 jobs worked, with two suspensions, both before the charger was off. Whether 3 would avoid them is not measured.
 - The estimate lacks two modem sensors and was never compared with a thermometer. Measure both halves outside once per stage.
 - Camera's check needs 4 GB of free memory at every start. Close the browser first.
 - The phone has 4 GB of zram swap (owner). It softens memory peaks but takes its space from the same memory, and Camera's 4 GB check does not count it. The build may use 4532 MB and 1 GB of swap. At 23:00 the start with 8 jobs was refused because I had assumed 600 MB per compiler, now 500 MB. That is a guess for the start check only. The memory limit and the pressure limits are unchanged. If memory ends a run, use fewer jobs.
