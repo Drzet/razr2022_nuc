@@ -9,6 +9,11 @@
 - **To be confirmed by the owner, one start, no dock:** `start` (where does the typed letter appear, is the picture upright), `screens` (KDE's state, number of Plasma crashes, touch still right), `back`. Results of the first trial are kept in a folder of their own, with Plasma's crash report.
 - **`build-image` would have compiled again** after `login-back` was added. Astra's finding, right. The image takes only `options.sh`, `names.sh` and the patches from this folder (`build-lynx.sh` reads nothing else here), so only those count now. The hashes of the tested image and modules are checked before it is used again.
 
+**Second RAM start, 24 December 23:52, same image, in progress:** the typed letter appears on the **inner** screen, the login picture is **upright**, the cover is off. New in this start:
+
+- **The inner panel answered only at the second attempt** (status 0x0c, then 0x9c). The built-in retry worked. So the 120 ms wait alone is not a complete fix for the very first start, first attempts are now 1 of 2.
+- `systemd-backlight` failed for both screens. It did not in the first start. Cause open.
+
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 
 **RAM start, 24 December 23:12 to 23:33:**
