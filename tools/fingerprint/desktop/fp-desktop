@@ -44,9 +44,11 @@ done
 N=$(tail -n 1 "$log" | cut -d' ' -f2); grep -qxF "$(cd "$K" && sha256sum "$(basename "$N")")" "$log" || halt "the desktop image is not the one that was built"
 T=$K/modules-$RT.tar; MID=$(cat "$K/modules-$RT.id") && grep -qxF "modules build id $MID" "$log" || halt "the modules do not belong to this image"
 
-# Library and storage service, once for each commit.
-B=$TOP/desktop-${OWN:0:8}
-if [ ! -s "$B/ok" ]; then
+# Library and storage service. Built again only when their source has changed.
+B=; for d in "$TOP"/desktop-*; do
+  c=$(cat "$d/ok" 2>/dev/null) && git -C "$P" diff --quiet "$c" HEAD -- userspace enrol ta 2>/dev/null && [ -s "$d/phone/libfprint-2.so.2" ] && [ -s "$d/phone/oneli-rpmb" ] && { B=$d; break; }
+done
+if [ -z "$B" ]; then B=$TOP/desktop-${OWN:0:8}
   need=(); for p in meson ninja-build pkg-config libgusb-dev gcc; do dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null | grep -q ^ii || need+=("$p"); done
   [ ${#need[@]} = 0 ] || { echo "installing build tools on cat5: ${need[*]}"; sudo apt-get install -y -qq --no-install-recommends "${need[@]}" > /dev/null || halt "build tools missing: ${need[*]}"; }
   mkdir -p "$B"; [ -s "$B/lib/libfprint-2.so.2" ] || "$P/userspace/build-libfprint" "$B/lib"
@@ -56,17 +58,20 @@ if [ ! -s "$B/ok" ]; then
   git -C "$lq" apply --directory="$q" "$P/enrol/rpmb-oneli.patch"
   mkdir -p "$B/phone"
   gcc -static -D_GNU_SOURCE -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$lq/$q/include" -o "$B/phone/oneli-rpmb" "$lq/$q"/src/{liuqin_rpmb_main,rpmb,rpmb_ufs,transport_qseecom,path,services,handle_db,fs,gpfs,notify}.c
-  cp "$B/lib/libfprint-2.so.2" "$HERE"/{phone-setup,prepare,oneli-rpmb.service,fprintd-oneli.conf} "$P"/{oneli-fp-modprobe.conf,fpctzapp64.sha256} "$B/phone/"; echo "$OWN" > "$B/ok"
+  cp "$B/lib/libfprint-2.so.2" "$B/phone/"; echo "$OWN" > "$B/ok"
   echo "library and storage service built"
 fi
+cp "$HERE"/{phone-setup,prepare,oneli-rpmb.service,fprintd-oneli.conf,kde-fingerprint.off} "$P"/{oneli-fp-modprobe.conf,fpctzapp64.sha256} "$B/phone/"
 
 link 20; r=$(S uname -r </dev/null); [ "$r" = $R3 ] || [ "$r" = $RT ] || halt "the phone runs $r. Restart it, it still has iris3-cover3"
+# The small test image has the same kernel name, but no Debian.
+S 'test -d /run/systemd/system' </dev/null || halt "the phone runs the earlier test image, not the desktop. First: $P/ramboot/fp-session back"
 echo "preparing the phone"
-tar -C "$B/phone" -c . | S "rm -rf /root/oneli-fp; mkdir -m 700 $WORK; tar -C $WORK --no-same-owner -xf -" || halt "files not copied"
+tar -C "$B/phone" -c . | S "rm -rf /root/oneli-fp; mkdir -m 700 $WORK; tar -C $WORK --no-same-owner -m -xf -" || halt "files not copied"
 S "umask 077; cat > $WORK/identity.tar" < "$ID" || halt "identity not copied"
 S "$WORK/phone-setup install" </dev/null
 if [ "$r" != $RT ]; then
-  S "set -e; mkdir $WORK/m; tar -C $WORK/m -xf -; rm -rf /lib/modules/$RT; cp -a $WORK/m/lib/modules/$RT /lib/modules/; echo $MID > /lib/modules/$RT/.oneli-build; rm -rf /root/oneli-fp/m; depmod -a $RT; sync" < "$T" || halt "modules not copied"
+  S "set -e; mkdir $WORK/m; tar -C $WORK/m -m -xf -; rm -rf /lib/modules/$RT; cp -a $WORK/m/lib/modules/$RT /lib/modules/; echo $MID > /lib/modules/$RT/.oneli-build; rm -rf /root/oneli-fp/m; depmod -a $RT; sync" < "$T" || halt "modules not copied"
   # For fp-session back: which services had failed before.
   [ ! -d "$ALL/last" ] || S 'systemctl --failed --no-legend --plain | cut -d" " -f1 | LC_ALL=C sort' </dev/null > "$ALL/last/failed.before"
   echo "Restart the phone now and hold Volume Down until fastboot shows. Waiting up to 10 minutes."

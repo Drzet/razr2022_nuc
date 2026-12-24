@@ -8,14 +8,17 @@
 #   phone-setup remove    takes everything out again. The saved finger and the identity stay
 set -euo pipefail
 S=${ROOT:-}; HERE=$(cd "$(dirname "$0")" && pwd); L=$S/usr/local/lib/oneli-fingerprint; D=$S/var/lib/oneli-fingerprint; Q=$S/var/lib/oneli-rpmb
-U=$S/etc/systemd/system; C=$S/etc/modprobe.d/oneli-fingerprint.conf; A=$S/var/lib/oneli-fingerprint-packages
+U=$S/etc/systemd/system; C=$S/etc/modprobe.d/oneli-fingerprint.conf; A=$S/var/lib/oneli-fingerprint-packages; R=$S/etc/pam.d/kde-fingerprint
 halt() { echo "STOP: $1" >&2; exit 1; }
 packages() { dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' | sed -n 's/^ii  *//p' | LC_ALL=C sort; }
 logs() { journalctl -b -u fprintd -u oneli-rpmb --no-pager | tail -25; }
 case "${1:-}" in
 install)
-  # With this module present a saved finger could unlock something. That is not released.
-  found=$(find "$S/usr/lib" "$S/lib/" -name 'pam_fprintd*' 2>/dev/null) || true; [ -z "$found" ] || halt "the login module pam_fprintd is installed on the phone. Not touched. Tell the fingerprint agent"
+  # Login by finger is not released. The login module may be installed, but no service may
+  # use it. KDE's lock screen has one of its own, which is switched off below for the trial.
+  found=$(grep -rls pam_fprintd "$S/etc/pam.d" "$S/usr/lib/pam.d" | grep -vx "$S/usr/lib/pam.d/kde-fingerprint") || true
+  [ -z "$found" ] || halt "login by finger is switched on in $(paste -sd' ' <<< "$found"). Nothing was changed. Tell the fingerprint agent"
+  [ ! -e "$R" ] || grep -q oneli-fingerprint-trial "$R" || halt "$R exists and is not ours. Nothing was changed. Tell the fingerprint agent"
   ( cd "$S/mnt/fw/image" && sha256sum --quiet -c "$HERE/fpctzapp64.sha256" ) || halt "the fingerprint application on the phone is not the known one"
   if ! dpkg-query -W -f='${db:Status-Abbrev}' fprintd 2>/dev/null | grep -q '^ii'; then
     packages > "$HERE/before"
@@ -27,6 +30,7 @@ install)
     packages | LC_ALL=C comm -13 "$HERE/before" - > "$A"
   fi
   systemctl stop fprintd oneli-rpmb 2>/dev/null || true
+  install -m 644 "$HERE/kde-fingerprint.off" "$R" # first this, then the sensor
   install -d -m 755 "$L" "$U/fprintd.service.d" "$(dirname "$C")"; install -m 755 "$HERE"/{prepare,oneli-rpmb} "$L/"; install -m 644 "$HERE/libfprint-2.so.2" "$L/"
   install -m 644 "$HERE/oneli-rpmb.service" "$U/"; install -m 644 "$HERE/fprintd-oneli.conf" "$U/fprintd.service.d/oneli.conf"; install -m 644 "$HERE/oneli-fp-modprobe.conf" "$C"
   install -d -m 700 "$D" "$Q"
@@ -73,6 +77,7 @@ remove)
   systemctl stop fprintd oneli-rpmb 2>/dev/null || true
   rm -f "$U/fprintd.service.d/oneli.conf" "$U/oneli-rpmb.service" "$C" "$L"/{prepare,oneli-rpmb,libfprint-2.so.2}
   rmdir "$U/fprintd.service.d" "$L" 2>/dev/null || true
+  ! grep -qs oneli-fingerprint-trial "$R" || rm -f "$R" # last, when no sensor is left
   if [ -s "$A" ]; then DEBIAN_FRONTEND=noninteractive xargs -a "$A" apt-get -y -qq remove > /dev/null || halt "packages not removed: $(paste -sd' ' "$A")"; fi
   rm -f "$A"; systemctl daemon-reload; sync; echo "removed. Saved finger and identity stay in $D" ;;
 *) sed -n '3,10p' "$0"; exit 2 ;;
