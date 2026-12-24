@@ -1,75 +1,44 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# Started by rc.fp, or again by fp-session without a restart. Firmware, trusted
-# application with the sensor off, then the sensor once. Every step writes "R begin STEP"
-# first, so after a crash the last line on cat5 names the step.
-# It stops only for: wrong firmware, a new kernel fault, an unclear TrustZone answer,
-# a sensor supply that is already on.
-S=${ROOT:-}; FPS=$S/sys/devices/platform/fingerprint
-r() { echo "R $*"; echo "fp-test: $*" > $S/dev/kmsg 2>/dev/null; echo "  fingerprint: $*" > $S/dev/tty1 2>/dev/null; }
-begin() { r "begin $1"; sleep "${PAUSE:-1}"; }   # time for the copy on cat5
-rail() { for d in $S/sys/class/regulator/*; do [ "$(cat $d/name 2>/dev/null)" = "$1" ] && echo $d && return; done; }
-# state, users and voltage of a supply
-state() { d=$(rail "$1"); [ -n "$d" ] && echo "$(cat $d/state 2>/dev/null) $(cat $d/num_users 2>/dev/null) $(cat $d/microvolts 2>/dev/null)" || echo missing; }
-# Before its first use Linux has sent nothing for this supply and calls it "unknown".
-l9c_unused() { set -- $(state oneli-l9c-fingerprint); case $1 in unknown|disabled) [ "$2" = 0 ];; *) false;; esac; }
-# Only faults that appear during the test count, not what the start itself logged.
+# Started by rc.fp, or again by fp-session without a restart. All fingerprint tests in one
+# start: firmware, trusted application, sensor, five touches, database, then the same
+# sensor while the cover touch controller works on the same serial block.
+# "T" lines are for the owner and appear on cat5 at once.
+S=${ROOT:-}; FPS=$S/sys/devices/platform/fingerprint; TOUCH=${TOUCH:-/bin/oneli-fp-touch}
+r() { echo "R $*"; echo "fp-test: $*" > $S/dev/kmsg 2>/dev/null; }
+begin() { r "begin $1"; sleep "${PAUSE:-1}"; }
+state() { for d in $S/sys/class/regulator/*; do [ "$(cat $d/name 2>/dev/null)" = "$1" ] && echo "$(cat $d/state 2>/dev/null) $(cat $d/num_users 2>/dev/null) $(cat $d/microvolts 2>/dev/null)" && return; done; echo missing; }
+# Only what appears during the test counts, not what the start itself logged.
 faults() { dmesg | grep -viE 'kernel command line' | grep -E 'SError|Internal error|Synchronous External Abort|qcom_scm.*(timeout|failed)|rcu.*(detected|self-detected).*stall|blocked for more than|WARNING: |Oops|BUG: '; }
-nofault() { [ "$(faults | grep -c .)" -le "$OLD" ] || { r "kernel_fault"; echo "R fault_line $(faults | tail -n 1)" | cut -c1-200; return 1; }; }
-probe() { # LABEL ROUTE MODE [FILE]
-  o=$S/run/fp-$1.out; /bin/oneli-fp-probe $2 $S/mnt/fw/image $3 $4 > $o 2>&1 & p=$!; i=0
-  while kill -0 $p 2>/dev/null && [ $i -lt "${LIMIT:-40}" ]; do sleep 1; i=$((i+1)); done
-  sed "s/^/$1: /" $o
-  if kill -0 $p 2>/dev/null; then kill $p; r "$1 hung"; return 2; fi
-  wait $p; e=$?; f=$(sed -n 's/^result=//p' $o)
-  case "$e $f" in "0 OK") r "$1 ok"; return 0;; "3 UNSUPPORTED") r "$1 unsupported"; return 3;; esac
-  [ $e -lt 128 ] && r "$1 failed" || r "$1 crashed"; return 1
-}
-[ ! -e $S/run/fp-sensor-tried ] || { r "sensor_already_tried"; exit 1; }
+bus() { dmesg | grep -iE '(a94000|geni_i2c|gpi_dma|a00000.dma|cyttsp5).*(err|fail|timeout|unsupported|ring)'; }
+count() { grep -c .; }
+nofault() { [ "$(faults | count)" -le "$OLD" ] || { r "kernel_fault"; echo "R fault_line $(faults | tail -n 1)" | cut -c1-200; return 1; }; }
 i=0; while [ $i -lt 120 ] && ! dmesg | grep -q 'oneli-up: manual mode'; do sleep 1; i=$((i+1)); done
 [ $i -lt 120 ] && r "start_script ok" || { r "start_script not_finished"; exit 1; }
-OLD=$(faults | grep -c .)
-r "kernel $(uname -r)"; r "bob $(state oneli-bobc-from-variable-bplus)"; r "l9c_before $(state oneli-l9c-fingerprint)"
+# Until cat5 shows the instructions.
+i=0; while [ $i -lt 90 ] && [ ! -e $S/run/fp-go ]; do sleep 1; i=$((i+1)); done
+OLD=$(faults | count); OLDBUS=$(bus | count)
+r "kernel $(uname -r)"; r "bob $(state oneli-bobc-from-variable-bplus)"
 
 begin firmware
 ( cd $S/mnt/fw/image && sha256sum -c $S/etc/fpctzapp64.sha256 ) > $S/run/fp-firmware.out 2>&1
-n=$(grep -c ': OK$' $S/run/fp-firmware.out); [ "$n" = 9 ] || { grep -v ': OK$' $S/run/fp-firmware.out; r "firmware ${n}_of_9"; exit 1; }
-r "firmware 9_of_9"
+n=$(grep -c ': OK$' $S/run/fp-firmware.out); r "firmware ${n}_of_9"; [ "$n" = 9 ] || exit 1
 
-# The driver of the desktop kernel first. The imported one only when this route provably
-# does not exist here: the kernel has no such interface (the firmware refused the test
-# call at boot), or TrustZone answered "unsupported request" (exit 3). Anything else is
-# ambiguous and ends the test.
-ROUTE=; WHY=
-begin tee_qcomtee
-modprobe qcomtee || { r "tee_qcomtee not_loaded"; exit 1; }
-if [ ! -e $S/sys/bus/platform/devices/qcomtee ]; then WHY=no_interface
-else
-  i=0; while [ $i -lt 10 ] && [ ! -e $S/dev/tee0 ]; do sleep 0.5; i=$((i+1)); done
-  [ -e $S/dev/tee0 ] || { r "tee_qcomtee no_node"; exit 1; }
-  r "qtee_version $(dmesg | sed -n 's/.*QTEE version \([0-9.]*\).*/\1/p' | tail -n 1)"
-  begin app_qcomtee; probe app_qcomtee qcomtee build-info; rc=$?
-  case $rc in 0) ROUTE=qcomtee;; 3) WHY=unsupported_request;; *) exit 1;; esac
-fi
-if [ -z "$ROUTE" ]; then
-  r "tee_qcomtee $WHY"; nofault || exit 1
-  begin tee_qseecom
-  rmmod qcomtee && ! grep -q '^qcomtee ' $S/proc/modules && [ ! -e $S/dev/tee0 ] || { r "tee_qseecom first_driver_still_there"; exit 1; }
-  modprobe qseecomtee && r "tee_qseecom ok" || { r "tee_qseecom not_loaded"; exit 1; }
-  sleep 1; begin app_qseecom; probe app_qseecom qseecom build-info || exit 1
-  ROUTE=qseecom
-fi
-r "route $ROUTE"
+begin drivers
+modprobe qcomtee && modprobe fpc1264_tee; sleep 1
+[ -e $S/dev/tee0 ] && [ -e $S/dev/fpc1020 ] && r "drivers ok" || { r "drivers failed"; exit 1; }
 
-begin sensor_driver
-modprobe fpc1264_tee && [ -e $S/dev/fpc1020 ] && r "sensor_driver ok" || { r "sensor_driver not_loaded"; exit 1; }
 begin sensor
+rc=0; $TOUCH $S/mnt/fw/image sensor $S/run/fp-state || rc=$?
+r "sensor $([ $rc = 0 ] && echo ok || echo "failed $rc")"; r "l9c_after $(state oneli-l9c-fingerprint)"
 nofault || exit 1
-l9c_unused && [ "$(cat $FPS/power_state)" = off ] || { r "sensor supply_already_on"; exit 1; }
-: > $S/run/fp-sensor-tried   # one try per start
-( i=0; while [ $i -lt 100 ]; do set -- $(state oneli-l9c-fingerprint); [ "$1" = enabled ] && { echo "$*" > $S/run/fp-l9c; break; }; sleep 0.1; i=$((i+1)); done ) &
-probe sensor $ROUTE sensor-info $S/run/fp-otp.bin; rc=$?
-r "l9c_on $(cat $S/run/fp-l9c 2>/dev/null || echo never_seen)"; r "interrupts $(cat $FPS/irq_count)"
-sleep 1; [ "$(cat $FPS/power_state)" = off ] && l9c_unused && r "l9c_after off" || { r "l9c_after $(state oneli-l9c-fingerprint)"; rc=1; }
-nofault || rc=1
-exit $rc
+
+begin cover
+modprobe gpi; modprobe i2c-qcom-geni; modprobe cyttsp5
+i=0; while [ $i -lt 10 ] && ! grep -q '^cyttsp5' $S/sys/class/input/event*/device/name 2>/dev/null; do sleep 1; i=$((i+1)); done
+r "cover_controller $(dmesg | grep -i 'cyttsp5.*protocol' | tail -n 1 | sed 's/.*protocol/protocol/' | cut -c1-80)"
+rc=0; $TOUCH $S/mnt/fw/image cover || rc=$?
+r "cover $([ $rc = 0 ] && echo ok || echo "failed $rc")"
+r "bus_errors $(( $(bus | count) - OLDBUS ))"; r "l9c_after $(state oneli-l9c-fingerprint)"
+nofault || exit 1
+r "faults none"

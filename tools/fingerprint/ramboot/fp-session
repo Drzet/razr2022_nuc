@@ -1,15 +1,14 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB without dock. Nothing is flashed or installed.
-#   fp-session         the whole session: packs the image if needed, starts it from RAM,
-#                      runs the test, shows the report, returns to iris3-cover3.
-#                      If the test stopped before the sensor, the phone stays in the test
-#                      image, and a corrected version runs there without a restart.
-#   fp-session back    only return to iris3-cover3
+#   fp-session         packs the image if needed, starts it from RAM, runs all tests with
+#                      instructions, shows the report. The phone stays in the test image:
+#                      the same command runs the tests again, also corrected ones.
+#   fp-session back    return to iris3-cover3
 # Every run has a folder of its own in ~/oneli/private/fp1.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell; TOP=${FP:-$HOME/oneli/fp}; ALL=~/oneli/private/fp1; mkdir -p -m 700 "$ALL"
-R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; RT=${R3/cover3/cover3-fp1}
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
 S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
@@ -18,8 +17,6 @@ running() { S uname -r 2>/dev/null </dev/null || true; }
 set_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
 fb() { local c; for c in fastboot "sudo -n fastboot"; do $c devices 2>/dev/null | grep -qw fastboot && { FB=$c; return 0; }; done; return 1; }
 failed() { S 'systemctl --failed --no-legend --plain | cut -d" " -f1 | LC_ALL=C sort' </dev/null; }
-# Fails when the test log is gone, so a restarted phone never overwrites the logs.
-save() { S 'cat /run/fp.log' > "$OUT/part" 2>/dev/null </dev/null && mv "$OUT/part" "$OUT/fp.log" && S '[ -e /run/fp.log ] && dmesg' > "$OUT/part" 2>/dev/null </dev/null && mv "$OUT/part" "$OUT/kernel.log"; }
 back() {
   local i sum r now new; [ "$(running)" = $R3 ] || { S reboot </dev/null >/dev/null 2>&1 || true; echo "restarting to iris3-cover3"; sleep "${FIRST:-45}"; }
   link 100; r=$(running); [ "$r" = $R3 ] || halt "the phone runs $r, not iris3-cover3"
@@ -30,22 +27,21 @@ back() {
   else echo "failed services, no earlier list to compare: ${now:-none}"; fi
   echo "RESULT: iris3-cover3 is back, boot_a unchanged. Nothing was installed."
 }
-case "${1:-}" in back) back; exit ;; "") ;; *) sed -n '3,10p' "$0"; exit 2 ;; esac
+case "${1:-}" in back) back; exit ;; "") ;; *) sed -n '3,9p' "$0"; exit 2 ;; esac
 
 # The image and scripts of exactly this checkout.
 OWN=$(git -C "$HERE" rev-parse HEAD); [ -z "$(git -C "$HERE" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
 SET=$TOP/${OWN:0:8}/fp-set.json; [ -s "$SET" ] || "$HERE/build-ramboot" "$TOP"
-D=$(dirname "$SET"); N=$D/$(set_of image)
+RT=$(set_of release); D=$(dirname "$SET"); N=$D/$(set_of image)
 [ "$(set_of source)" = "$OWN" ] && [ "$(sha256sum "$N" | cut -c1-64)" = "$(set_of sha256)" ] || halt "the image is not the one built from this checkout"
 OUT=$ALL/$(date +%Y%m%d-%H%M%S); mkdir -m 700 "$OUT"; cp "$SET" "$D/build.log" "$OUT/"
 [ ! -e "$ALL/last/failed.before" ] || cp "$ALL/last/failed.before" "$OUT/"
 ln -sfn "$OUT" "$ALL/last"
 
 if ! fb && [ "$(running)" = $RT ]; then
-  S '[ ! -e /run/fp-sensor-tried ]' </dev/null || halt "the sensor was tried already in this start. Next: fp-session back"
   echo "The test image still runs. New scripts, no restart."
-  for f in "$HERE/fp-run" "$HERE/fp-report" "$D/oneli-fp-probe"; do b=/bin/$(basename "$f"); S "cat > $b.new && chmod 755 $b.new && mv $b.new $b" < "$f"; done
-  S 'touch /run/stay; rm -f /run/fp.log /run/fp-otp.bin; (fp-run; echo "R ended $?") > /run/fp.log 2>&1 < /dev/null &' </dev/null
+  for f in "$HERE/fp-run" "$HERE/fp-report" "$D/oneli-fp-touch"; do b=/bin/$(basename "$f"); S "cat > $b.new && chmod 755 $b.new && mv $b.new $b" < "$f"; done
+  S 'touch /run/stay; killall fp-run oneli-fp-touch 2>/dev/null; rm -rf /run/fp.log /run/fp-state; (fp-run; echo "R ended $?") > /run/fp.log 2>&1 < /dev/null &' </dev/null
 else
   if ! fb; then
     [ "$(running)" != $R3 ] || failed > "$OUT/failed.before"
@@ -56,22 +52,22 @@ else
   $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
   sleep "${FIRST:-12}"; link 60; r=$(running); [ "$r" = $RT ] || halt "the phone runs $r, not the test image"
 fi
-echo "Test runs. Do not touch the power button, the sensor is in it."
-end=timeout; lost=0; for _ in $(seq 150); do
-  if save; then lost=0; else lost=$((lost + 1)); [ $lost -lt 8 ] || { end=lost; break; }; fi
-  if grep -q '^R ended' "$OUT/fp.log" 2>/dev/null; then end=done; break; fi
-  sleep "${STEP:-1}"
+echo "Test runs. Follow the lines with >>. Keep the phone folded so that you can reach cover screen and power button."
+# Both logs come over as they are written, so nothing is lost if the phone stops.
+S 'while [ ! -e /run/fp.log ]; do sleep 1; done; tail -n +1 -f /run/fp.log' < /dev/null > "$OUT/fp.log" 2>/dev/null & a=$!
+S 'cat /dev/kmsg' < /dev/null > "$OUT/kernel.log" 2>/dev/null & b=$!
+trap 'pkill -P $a; pkill -P $b; kill $a $b 2>/dev/null; true' EXIT
+S 'touch /run/stay /run/fp-go' </dev/null || true
+end=timeout; seen=0; for _ in $(seq "${TICKS:-1800}"); do
+  n=$(wc -l < "$OUT/fp.log"); [ "$n" = $seen ] || { sed -n "$((seen + 1)),${n}p" "$OUT/fp.log" | sed -n 's/^T //p; s/^S /      = /p; s/^R /      . /p'; seen=$n; }
+  if grep -q '^R ended' "$OUT/fp.log"; then end=done; break; fi
+  kill -0 $a 2>/dev/null || { end=lost; break; }
+  sleep "${TICK:-0.5}"
 done
-touch "$OUT/fp.log" "$OUT/kernel.log"; sh "$HERE/fp-report" "$OUT/fp.log" "$OUT/kernel.log" > "$OUT/report.txt" 2>&1 || true
-echo "---- paste from here"; cat "$OUT/report.txt"
-if grep -q '^R begin sensor$' "$OUT/fp.log"; then
-  ( umask 077; S 'cat /run/fp-otp.bin 2>/dev/null' > "$OUT/otp.bin" 2>/dev/null </dev/null ) || true
-  [ ! -s "$OUT/otp.bin" ] || echo "private sensor data saved in $OUT/otp.bin, do not share it"
-fi
-if [ $end = done ] && ! grep -q '^R begin sensor$' "$OUT/fp.log"; then
-  S 'touch /run/stay' </dev/null || true
-  echo "The sensor was not touched. Leave the phone as it is: a corrected version runs without a restart. To give up: fp-session back"
-else
-  [ $end = done ] || echo "The test ended with: $end. The last step above is where it happened."
-  back
-fi
+sh "$HERE/fp-report" "$OUT/fp.log" "$OUT/kernel.log" > "$OUT/report.txt" 2>&1 || true
+echo "---- paste from here"; cat "$OUT/report.txt"; echo "---- to here"
+case $end in
+  done) echo "The phone stays in the test image. Again, without a restart: fp-session. Finished: fp-session back" ;;
+  lost) echo "The phone stopped answering. The last step above is where it happened. Next: fp-session back" ;;
+  *) echo "The test did not finish. Next: fp-session again, or fp-session back" ;;
+esac

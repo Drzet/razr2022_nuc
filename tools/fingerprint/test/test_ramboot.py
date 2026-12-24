@@ -1,112 +1,59 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
 """fp-run and fp-report in a made-up phone, with busybox tools as on the device. The
-shell is dash: this busybox would run its own dmesg and modprobe instead of ours.
-Each failure must stop at its step and leave the sensor untouched where it should."""
+shell is dash: this busybox would run its own dmesg and modprobe instead of ours."""
 import hashlib, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 sys.dont_write_bytecode = True
 H = Path(__file__).resolve().parents[1]; R = H / "ramboot"; BB, SH = shutil.which("busybox"), shutil.which("dash")
+# As on the phone, 24 December: options that contain the words of real faults.
+CMD = "[    0.000000] Kernel command line: console=null kernel.panic_on_rcu_stall=1 oneli.manual\nrcu: \tRCU CPU stall warnings timeout set to 60\nWARNING: at start\n"
 TOOLS = {
     "modprobe": '''echo "modprobe $1" >> $ROOT/calls; [ -e $ROOT/no-$1 ] && exit 1
-echo "$1 1" >> $ROOT/proc/modules
-case $1 in qcomtee) [ -e $ROOT/no-interface ] && exit 0; mkdir -p $ROOT/sys/bus/platform/devices/qcomtee; [ -e $ROOT/no-node ] && exit 0; touch $ROOT/dev/tee0; echo "QTEE version 5.2.1" >> $ROOT/dmesg;; qseecomtee) touch $ROOT/dev/teepriv1;;
-fpc1264_tee) mkdir -p $ROOT/sys/devices/platform/fingerprint; touch $ROOT/dev/fpc1020; echo 1 > $ROOT/sys/devices/platform/fingerprint/irq_count
-  cat $ROOT/early 2>/dev/null > $ROOT/sys/devices/platform/fingerprint/power_state || echo off > $ROOT/sys/devices/platform/fingerprint/power_state;; esac''',
-    "rmmod": '''echo "rmmod $1" >> $ROOT/calls; [ -e $ROOT/no-rmmod ] && exit 1; [ -e $ROOT/false-rmmod ] && exit 0
-grep -v "^$1 " $ROOT/proc/modules > $ROOT/m; cat $ROOT/m > $ROOT/proc/modules; [ $1 != qcomtee ] || rm -f $ROOT/dev/tee0''',
-    "dmesg": "cat $ROOT/dmesg",
-    "uname": "echo 7.3.0-test",
+case $1 in qcomtee) touch $ROOT/dev/tee0;; fpc1264_tee) touch $ROOT/dev/fpc1020;;
+cyttsp5) mkdir -p $ROOT/sys/class/input/event3/device; echo cyttsp5 > $ROOT/sys/class/input/event3/device/name; echo "cyttsp5 0-0024: protocol 1.7, firmware 1.0" >> $ROOT/dmesg;; esac; exit 0''',
+    "dmesg": "cat $ROOT/dmesg", "uname": "echo 7.3.0-test",
 }
-# As on the phone, 24 December: options that contain the words of real faults.
-CMD = "[    0.000000] Kernel command line: console=null kernel.panic_on_rcu_stall=1 log_buf_len=256K oneli.manual\n[    0.000000] rcu: \tRCU CPU stall warnings timeout set to 60\n"
-PROBE = '''#!/bin/dash
-echo "probe $1 $3" >> $ROOT/calls; L=$ROOT/sys/class/regulator/regulator.1
-if [ "$3" = sensor-info ]; then echo enabled > $L/state; echo 1 > $L/num_users; echo 3304000 > $L/microvolts; sleep 0.3
-  [ -e $ROOT/stuck-l9c ] || { echo disabled > $L/state; echo 0 > $L/num_users; }; fi
-[ -e $ROOT/oops-$1 ] && echo "Internal error: Oops" >> $ROOT/dmesg; [ -e $ROOT/warn-$1 ] && echo "WARNING: CPU: 1" >> $ROOT/dmesg
-[ -e $ROOT/unsup-$1-$3 ] && { echo "ta_loaded=no route=$1"; echo result=UNSUPPORTED; exit 3; }
-[ -e $ROOT/bare3-$1-$3 ] && exit 3; [ -e $ROOT/crash-$1-$3 ] && kill -SEGV $$
-[ -e $ROOT/hang-$1-$3 ] && exec sleep 60
-[ -e $ROOT/fail-$1-$3 ] && { echo 'TA fpctzapp64: 192 bytes, load: 0/12, name ""'; echo "ta_loaded=no route=$1"; echo result=FAIL; exit 1; }
-echo "ta_loaded=fpctzapp64 route=$1"; echo 'build_info={"mock"}'; [ "$3" = sensor-info ] && echo "sensor-init=0 hex=00000000"; echo result=OK'''
+TOUCH = '''#!/bin/dash
+echo "test $2" >> $ROOT/calls; [ -e $ROOT/oops-$2 ] && echo "Internal error: Oops" >> $ROOT/dmesg; [ -e $ROOT/bus-$2 ] && echo "geni_i2c a94000.i2c: transfer failed" >> $ROOT/dmesg
+[ -e $ROOT/crash-$2 ] && kill -SEGV $$; [ -e $ROOT/fail-$2 ] && { echo "S $2 FAILED"; exit 1; }
+echo "S captures 5 good, 0 refused, 0 missed"; exit 0'''
 
 
 @unittest.skipUnless(BB and SH, "needs busybox and dash")
 class Phone(unittest.TestCase):
     def setUp(self):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.r = r = Path(t.name)
-        for d in ("run", "dev", "proc", "etc", "bin", "mnt/fw/image", "sys/module/firmware_class/parameters", "sys/class/power_supply/qcom-battmgr-bat"): (r / d).mkdir(parents=True)
-        w = lambda p, s: ((r / p).parent.mkdir(parents=True, exist_ok=True), (r / p).write_text(str(s) + "\n"))
-        self.w = w
-        w("dmesg", CMD + "oneli-up: manual mode"); w("proc/modules", "msm 1"); w("proc/mounts", "/dev/sda1 /mnt/fw ext4 ro,relatime 0 0")
-        w("sys/module/firmware_class/parameters/path", "/mnt/fw/image"); w("sys/class/power_supply/qcom-battmgr-bat/temp", 330); w("sys/class/power_supply/qcom-battmgr-bat/status", "Charging")
-        for i, (n, st, u, v) in enumerate((("oneli-bobc-from-variable-bplus", "enabled", 5, 3320000), ("oneli-l9c-fingerprint", "unknown", 0, 3304000))):
-            for k, x in (("name", n), ("state", st), ("num_users", u), ("microvolts", v)): w("sys/class/regulator/regulator.%d/%s" % (i, k), x)
+        for d in ("run", "dev", "etc", "bin", "mnt/fw/image", "sys/class/regulator"): (r / d).mkdir(parents=True)
+        self.w = lambda p, s: ((r / p).parent.mkdir(parents=True, exist_ok=True), (r / p).write_text(str(s) + "\n"))
+        self.w("dmesg", CMD + "oneli-up: manual mode"); self.w("run/fp-go", "")
         sums = []
         for i in range(9):
             b = b"ta%d" % i; f = "f%d" % i; (r / "mnt/fw/image" / f).write_bytes(b); sums.append("%s  %s" % (hashlib.sha256(b).hexdigest(), f))
-        w("etc/fpctzapp64.sha256", "\n".join(sums))
-        for n, s in dict(TOOLS).items(): p = r / "bin" / n; p.write_text("#!%s\n" % SH + s); p.chmod(0o755)
-        (r / "bin/oneli-fp-probe").write_text(PROBE); (r / "bin/oneli-fp-probe").chmod(0o755)
-        for a in ("sed", "grep", "cat", "sleep", "sha256sum", "tail", "kill", "rm", "touch", "mkdir", "awk", "sort", "uniq", "head", "cut"): (r / "bin" / a).symlink_to(BB)
-        s = (R / "fp-run").read_text().replace("/bin/oneli-fp-probe", str(r / "bin/oneli-fp-probe")).replace("$S/run/fp-otp.bin", "/dev/null")
-        (r / "fp-run").write_text(s)
+        self.w("etc/fpctzapp64.sha256", "\n".join(sums))
+        for n, s in TOOLS.items(): p = r / "bin" / n; p.write_text("#!%s\n" % SH + s); p.chmod(0o755)
+        (r / "bin/touch-test").write_text(TOUCH); (r / "bin/touch-test").chmod(0o755)
+        for a in ("sed", "grep", "cat", "sleep", "sha256sum", "tail", "touch", "mkdir", "awk", "sort", "uniq", "head", "cut", "rm"): (r / "bin" / a).symlink_to(BB)
 
-    def go(self, *flags, **env):
+    def go(self, *flags):
         for f in flags: self.w(f, "on")
-        e = {"ROOT": str(self.r), "PATH": str(self.r / "bin"), "PAUSE": "0", "LIMIT": "2"} | env
-        p = subprocess.run([SH, "fp-run"], cwd=self.r, env=e, capture_output=True, text=True, timeout=60)
-        log = p.stdout + "R ended %d\n" % p.returncode; (self.r / "log").write_text(log)
+        e = {"ROOT": str(self.r), "PATH": str(self.r / "bin"), "PAUSE": "0", "TOUCH": str(self.r / "bin/touch-test")}
+        p = subprocess.run([SH, str(R / "fp-run")], cwd=self.r, env=e, capture_output=True, text=True, timeout=60)
+        self.log = p.stdout + "R ended %d\n" % p.returncode; (self.r / "log").write_text(self.log)
         self.rep = subprocess.run([SH, str(R / "fp-report"), "log", "dmesg"], cwd=self.r, env=e, capture_output=True, text=True).stdout
-        c = self.r / "calls"; self.calls = c.read_text().split("\n")[:-1] if c.exists() else []
-        self.assertEqual(p.stderr.replace("Terminated", "").strip(), "", p.stderr); return log
+        self.calls = (self.r / "calls").read_text().split("\n")[:-1] if (self.r / "calls").exists() else []
+        self.assertEqual(p.stderr.replace("Segmentation fault", "").strip(), "", p.stderr)
 
-    def test_pass_first_route(self):
-        self.go(); self.assertIn("RESULT: PASS", self.rep); self.assertIn("route qcomtee", self.rep); self.assertIn("l9c_on enabled 1 3304000", self.rep)
-        self.assertEqual(self.calls, ["modprobe qcomtee", "probe qcomtee build-info", "modprobe fpc1264_tee", "probe qcomtee sensor-info"])
+    def test_pass_twice_without_restart(self):
+        for _ in range(2):
+            self.go(); self.assertIn("RESULT: PASS", self.rep, self.log); self.assertIn("cover_controller protocol 1.7", self.rep)
+        self.assertEqual(self.calls[:7], ["modprobe qcomtee", "modprobe fpc1264_tee", "test sensor", "modprobe gpi", "modprobe i2c-qcom-geni", "modprobe cyttsp5", "test cover"])
 
-    def test_second_route(self):
-        for name, flags, calls in (("unsupported request", ["unsup-qcomtee-build-info"], ["probe qcomtee build-info"]), ("no interface", ["no-interface"], [])):
+    def test_not_passed(self):
+        for name, flag, want, cover in (("hash", "mnt/fw/image/f3", "not passed: firmware", 0), ("driver", "no-fpc1264_tee", "drivers failed", 0), ("sensor", "fail-sensor", "not passed: sensor", 1), ("crash", "crash-sensor", "sensor failed 139", 1),
+                                        ("fault", "oops-sensor", "fault_line Internal", 0), ("cover", "fail-cover", "not passed: cover", 1), ("bus", "bus-cover", "bus_errors 1", 1)):
             with self.subTest(name):
-                self.setUp(); self.go(*flags); self.assertIn("route qseecom", self.rep); self.assertIn("RESULT: PASS", self.rep)
-                self.assertEqual(self.calls[:4 + len(calls)], ["modprobe qcomtee"] + calls + ["rmmod qcomtee", "modprobe qseecomtee", "probe qseecom build-info"])
-
-    def test_no_second_route(self):
-        U = "unsup-qcomtee-build-info"
-        for name, flags, want in (("failure", ["fail-qcomtee-build-info"], "app_qcomtee failed"), ("crash", ["crash-qcomtee-build-info"], "app_qcomtee crashed"), ("hang", ["hang-qcomtee-build-info"], "app_qcomtee hung"),
-                                  ("exit 3 without its line", ["bare3-qcomtee-build-info"], "app_qcomtee failed"), ("no node", ["no-node"], "no_node"), ("module missing", ["no-qcomtee"], "not_loaded"),
-                                  ("fault", [U, "oops-qcomtee"], "kernel_fault"), ("warning", [U, "warn-qcomtee"], "fault_line WARNING"), ("unload fails", [U, "no-rmmod"], "first_driver_still"), ("still loaded", [U, "false-rmmod"], "first_driver_still")):
-            with self.subTest(name):
-                self.setUp(); self.assertIn(want, self.go(*flags)); self.assertNotIn("modprobe qseecomtee", self.calls); self.assertNotIn("modprobe fpc1264_tee", self.calls); self.assertIn("RESULT: STOPPED", self.rep)
-                if name == "failure": self.assertIn("load: 0/12", self.rep)
-
-    def test_before_power(self):
-        for name, line, want in (("fault", "echo 'SError Interrupt' >> $ROOT/dmesg", "fault_line SError"), ("already on", "echo enabled > $ROOT/sys/class/regulator/regulator.1/state", "supply_already_on")):
-            with self.subTest(name):
-                self.setUp(); m = self.r / "bin/modprobe"; m.write_text(m.read_text() + "\n[ $1 != fpc1264_tee ] || " + line + "\n")
-                self.assertIn(want, self.go()); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
-
-    def test_again_without_restart(self):
-        self.go("no-fpc1264_tee"); self.assertIn("STOPPED at: sensor_driver" if "STOPPED" in self.rep else "PARTIAL", self.rep); (self.r / "no-fpc1264_tee").unlink()
-        self.go(); self.assertIn("RESULT: PASS", self.rep); n = len(self.calls)
-        self.assertIn("sensor_already_tried", self.go()); self.assertEqual(len(self.calls), n)
-
-    def test_old_warning_is_not_ours(self):
-        self.w("dmesg", CMD + "WARNING: CPU: 0 at boot\nqcom_scm firmware:scm: something failed\noneli-up: manual mode"); self.go(); self.assertIn("RESULT: PASS", self.rep)
-
-    def test_one_sensor_try_only(self):
-        self.go("fail-qcomtee-sensor-info"); self.assertIn("PARTIAL", self.rep); self.assertEqual(sum("sensor-info" in c for c in self.calls), 1)
-
-    def test_never_powered(self):
-        for name, flags, want in (("hash", ["mnt/fw/image/f3"], "STOPPED at: firmware"), ("both routes refused", ["unsup-qcomtee-build-info", "fail-qseecom-build-info"], "STOPPED at: app_qseecom"),
-                                  ("hang", ["hang-qcomtee-build-info"], "STOPPED at: app_qcomtee"), ("early", ["early"], "PARTIAL"), ("no driver", ["no-fpc1264_tee"], "PARTIAL")):
-            with self.subTest(name):
-                self.setUp(); self.go(*flags); self.assertIn(want, self.rep); self.assertFalse([c for c in self.calls if "sensor-info" in c]); self.assertNotIn("RESULT: PASS", self.rep)
-                if name == "hang": self.assertNotIn("modprobe qseecomtee", self.calls)
-
-    def test_supply_stays_on_is_no_pass(self):
-        self.go("stuck-l9c"); self.assertIn("l9c_after enabled", self.rep); self.assertNotIn("RESULT: PASS", self.rep)
+                self.setUp(); self.go(flag); self.assertIn("RESULT: not passed", self.rep); self.assertIn(want, self.rep); self.assertEqual("test cover" in self.calls, bool(cover))
 
 
 class Ramdisk(unittest.TestCase):
@@ -114,10 +61,10 @@ class Ramdisk(unittest.TestCase):
         import importlib.machinery, importlib.util
         l = importlib.machinery.SourceFileLoader("cr", str(R / "check-ramdisk")); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("cr", l)); l.exec_module(m)
         K, f = "kernel/drivers/", lambda d=b"": (1, 0, 0, d)
-        mods = [K + "tee/qcomtee/qcomtee.ko", K + "tee/qseecom/qseecomtee.ko", K + "misc/fpc1264_tee.ko"]; boot = [K + "power/qcom_battmgr.ko", K + "ufs/host/ufs-qcom.ko"]
+        mods = [K + "tee/qcomtee/qcomtee.ko", K + "misc/fpc1264_tee.ko", K + "dma/qcom/gpi.ko", K + "i2c/busses/i2c-qcom-geni.ko", K + "input/touchscreen/cyttsp5.ko"]; boot = [K + "power/qcom_battmgr.ko", K + "ufs/host/ufs-qcom.ko"]
         root = "lib/modules/r/"; dirs = lambda ms: {x.rsplit("/", i)[0]: f() for x in (root + k for k in ms) for i in range(1, x.count("/") - 2)}
         a = {"init": f(b"i"), "etc/rc.local": f(b"rc")} | {root + b: f() for b in boot} | dirs(boot)
-        b = a | {"etc/rc.local": f(b"fp"), "etc/rc.local.base": f(b"rc"), "bin/fp-run": f(), "bin/fp-report": f(), "bin/oneli-fp-probe": f(), "etc/fpctzapp64.sha256": f()} | {root + x: f() for x in mods} | dirs(mods)
+        b = a | {"etc/rc.local": f(b"fp"), "etc/rc.local.base": f(b"rc"), "bin/fp-run": f(), "bin/fp-report": f(), "bin/oneli-fp-touch": f(), "etc/fpctzapp64.sha256": f()} | {root + x: f() for x in mods} | dirs(mods)
         dep = {x: "" for x in mods + boot}
         m.check(a, b, mods, "r", dep)
         for n, x, d in (("firmware", b | {"lib/firmware/x": f()}, dep), ("init", b | {"init": f(b"z")}, dep), ("dependency", b, dep | {mods[0]: " kernel/lib/x.ko"}), ("no UFS", b, {k: v for k, v in dep.items() if "ufs" not in k})):

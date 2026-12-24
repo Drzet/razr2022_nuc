@@ -1,16 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# fp-report [LOG [DMESG]]   short result; everything else is in the full log
-L=${1:-/run/fp.log}; M=${2:-/run/fp-dmesg}; [ -n "$2" ] || dmesg > $M
-v() { sed -n "s/^R $1 //p" $L | tail -1; }
-sed -n 's/^R /  /p' $L | grep -vE '^  begin '
-sed -n 's/^\(app_[a-z]*\|sensor\): \(build_info=.*\|sensor-.*=.*\|otp_.*\|command not.*\|client env: .*\|app loader: .*\|lookup of .*\|TA .* load: .*\|.*result.*\)$/    \1: \2/p' $L
+# fp-report LOG DMESG   short result; everything else is in the full log
+L=$1; M=$2; v() { sed -n "s/^R $1 //p" $L | tail -n 1; }
+sed -n 's/^R /  /p; s/^S /  /p' $L | grep -vE '^  begin '
+grep -E '^touch=' $L | sed 's/^/    /'
 echo "kernel messages since the start of the test:"
-awk '/fp-test: begin firmware/ {f=1} f' $M | grep -iE 'qseecom|qcomtee|qtee|fpc|scm|tzmem|shmbridge|l9c|rpmh|fingerprint|SError|stall' | grep -v 'fp-test:' | sed 's/^\[[^]]*\] *//' | sort | uniq -c | sort -rn | head -12 | cut -c1-170
-last=$(v begin); bad=
-ok() { case " $2 " in *" $(v "$1") "*) ;; *) bad="$bad $1";; esac; }
-ok start_script ok; ok firmware 9_of_9; ok route "qcomtee qseecom"; ok sensor_driver ok; ok sensor ok; ok l9c_after off; ok ended 0
-if [ -z "$(v ended)" ] && [ -z "$2" ]; then echo "RESULT: still running, ask again in a minute"
-elif [ -z "$bad" ]; then echo "RESULT: PASS. The trusted application answers and recognised the sensor, route $(v route)"
-elif [ -n "$(v route)" ] && [ "$(v sensor)" != ok ]; then echo "RESULT: PARTIAL. The application answers over $(v route), the sensor step did not pass. Last step: $last"
-else echo "RESULT: STOPPED at: $last. Missing:$bad"; fi
+awk '/fp-test: begin firmware/ {f=1} f' $M | grep -iE 'qcomtee|qtee|fpc|scm|a94000|geni|gpi|cyttsp5|l9c|SError|WARNING|stall' | grep -v 'fp-test:' | sed 's/^[^;]*;//; s/^\[[^]]*\] *//' | sort | uniq -c | sort -rn | head -12 | cut -c1-170
+bad=; for k in "firmware 9_of_9" "drivers ok" "sensor ok" "cover ok" "bus_errors 0" "faults none" "ended 0"; do grep -qxF "R $k" $L || bad="$bad ${k% *},"; done
+[ -z "$bad" ] && echo "RESULT: PASS, all fingerprint tests" || echo "RESULT: not passed:${bad%,}. Last step: $(v begin)"

@@ -11,3 +11,8 @@ gcc $F -o "$W/t1" test/test_probe.c "$W/probe.o" $T
 export ASAN_OPTIONS=detect_leaks=0 TA_DIR=$W; "$W/t1"
 for r in 2 1 12 -96; do STEP=env RES=$r "$W/t1"; STEP=open RES=$r "$W/t1"; done
 if [ -d "${ENGINE:-}" ]; then gcc $F -I"$ENGINE" -o "$W/t2" test/test_engine.c "$ENGINE/fpc_tee.c" $T; STATE=$W/state "$W/t2"; fi
+[ -d "${ENGINE:-}" ] || exit 0
+gcc $F -I"$ENGINE" -Dmain=touch_main -c -o "$W/touch.o" oneli-fp-touch.c
+gcc $F -I"$ENGINE" -o "$W/t3" test/test_touch.c "$W/touch.o" "$ENGINE/fpc_tee.c" $T
+t() { rm -rf "$W/state3"; o=$(STATE=$W/state3 timeout 60 "$W/t3" "$1" "$2") || true; if grep -qF "$3" <<< "$o" && ! grep -q "ENROL OR" <<< "$o"; then echo "ok   $1 $2: $3"; else echo "FAIL $1 $2, want $3"; echo "$o" | grep -v ^engine; exit 1; fi; }
+t sensor normal "sensor_test PASS"; t cover normal "cover_test PASS"; t cover deadcover "cover_alone 0"; t sensor ghost "touch_without_finger"; t sensor weak "0 good, 8 refused"
