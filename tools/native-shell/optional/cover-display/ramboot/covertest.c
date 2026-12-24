@@ -23,7 +23,19 @@
 #include <drm/drm_mode.h>
 #include "font.h"	/* made by build-ramboot from lib/fonts/font_8x16.c */
 
+/* The inner display's image builds this file with -DINNER, see ../../inner-display. */
+#ifdef INNER
+#define BL "/sys/class/backlight/oneli-inner/"
+#define NAME "INNER"
+#define TOP 3515
+#define MINE(m) ((m)->hdisplay == 1080)
+#define TABLE "/sys/module/panel_oneli_inner/parameters/dsc_table"
+#else
 #define BL "/sys/class/backlight/oneli-cover/"
+#define NAME "COVER"
+#define TOP 255
+#define MINE(m) 1
+#endif
 #define MAXOUT 4
 
 struct buf { uint32_t handle, fb, pitch; uint64_t size; uint8_t *map; };
@@ -72,10 +84,13 @@ static void text(struct pic *s, int cx, int y, int z, uint32_t c, const char *t)
 		if (font[(uint8_t)*t * 16 + r] & (0x80 >> b)) box(s, x + b * z, y + r * z, z, z, c);
 }
 
+/* The width matters only for the tall inner screen. */
+static int size_of_text(int w, int h) { int z = h / 200 < w / 266 ? h / 200 : w / 266; return z ? z : 1; }
+
 static void test_picture(struct pic *s, const char *name)
 {
 	static const uint32_t bar[8] = { 0xffffff, 0xffff00, 0x00ffff, 0x00ff00, 0xff00ff, 0xff0000, 0x0000ff, 0x000000 };
-	int w = s->w, h = s->h, z = h / 200 ? h / 200 : 1; char size[32];
+	int w = s->w, h = s->h, z = size_of_text(w, h); char size[32];
 	box(s, 0, 0, w, h, 0x202020);
 	for (int i = 0; i < 8; i++) box(s, w * i / 8, h * 45 / 100, w * (i + 1) / 8 - w * i / 8, h * 20 / 100, bar[i]);
 	for (int i = 0; i < 32; i++) box(s, w * i / 32, h * 67 / 100, w * (i + 1) / 32 - w * i / 32, h * 10 / 100, 0x010101 * (i * 255 / 31));
@@ -90,7 +105,7 @@ static void test_picture(struct pic *s, const char *name)
 
 static void marker(struct pic *s, int n, const char *note)
 {
-	int w = s->w, h = s->h, z = h / 200 ? h / 200 : 1, y = h * 80 / 100, k = h / 20;
+	int w = s->w, h = s->h, z = size_of_text(w, h), y = h * 80 / 100, k = h / 20;
 	box(s, 2, y, w - 4, h - y - 2, 0x101010);
 	box(s, 2 + (n * (w / 120 ? w / 120 : 1)) % (w - k - 4), y + 2, k, k, 0xff8000);
 	text(s, w / 2, y + k + z * 2, z, 0xffffff, note);
@@ -174,7 +189,7 @@ static void scan(void)
 		c.modes_ptr = (uintptr_t)md; c.encoders_ptr = (uintptr_t)ce;
 		if (io(DRM_IOCTL_MODE_GETCONNECTOR, &c) || c.count_modes != want) continue;
 		struct out *o = &outs[nout]; memset(o, 0, sizeof(*o));
-		o->conn = conns[i]; o->type = c.connector_type; o->mode = md[0]; o->cover = o->type == (uint32_t)type_wanted;
+		o->conn = conns[i]; o->type = c.connector_type; o->mode = md[0]; o->cover = o->type == (uint32_t)type_wanted && MINE(&md[0]);
 		for (uint32_t m = 0; m < want; m++) if (md[m].type & DRM_MODE_TYPE_PREFERRED) { o->mode = md[m]; break; }
 		/* The panel driver's second mode: same picture, faster link. */
 		for (uint32_t m = 0; o->cover && m < want; m++)
@@ -194,9 +209,10 @@ static void scan(void)
 	}
 }
 
+static const char *title = NAME;
 static void show(struct out *o)
 {
-	for (int b = 0; b < 2; b++) { struct pic p = view(o, b); test_picture(&p, o->cover ? "COVER" : "MONITOR"); marker(&p, 0, "test picture"); }
+	for (int b = 0; b < 2; b++) { struct pic p = view(o, b); test_picture(&p, o->cover ? title : o->type == DRM_MODE_CONNECTOR_DSI ? "COVER" : "MONITOR"); marker(&p, 0, "test picture"); }
 }
 
 static void events(int ms)
@@ -258,14 +274,14 @@ static void speed(struct out *o, const char *name, const char *note)
 
 static void bright(int v)
 {
-	FILE *f = fopen(BL "brightness", "w"); int ok = f && fprintf(f, "%d", v) > 0; if (f) ok &= !fclose(f);
+	FILE *f = fopen(BL "brightness", "w"); int ok = f && fprintf(f, "%d", v * TOP / 255) > 0; if (f) ok &= !fclose(f);
 	say("T", "brightness %d of 255: %s", v, ok ? "accepted" : strerror(errno)); say("R", "brightness_%d %s", v, ok ? "ok" : "failed");
 }
 
 static int ppm(const char *dir)
 {
-	static const struct { const char *n; int w, h; } v[] = { { "COVER", 800, 600 }, { "MONITOR", 2560, 1440 } };
-	for (int i = 0; i < 2; i++) for (int t = 0; t < 2; t++) {
+	static const struct { const char *n; int w, h; } v[] = { { "COVER", 800, 600 }, { "MONITOR", 2560, 1440 }, { "TABLE 0", 1080, 2400 } };
+	for (int i = 0; i < 3; i++) for (int t = 0; t < 2; t++) {
 		struct pic p = { calloc(v[i].h, v[i].w * 4), v[i].w, v[i].h, v[i].w * 4, t }; char f[256];
 		test_picture(&p, v[i].n); marker(&p, 30, "test picture");
 		snprintf(f, sizeof(f), "%s/%s%s.ppm", dir, v[i].n, t ? "-turned" : ""); FILE *o = fopen(f, "w"); if (!o) return 1;
@@ -275,6 +291,31 @@ static int ppm(const char *dir)
 	}
 	return 0;
 }
+
+#ifdef INNER
+/* The same picture with each set of compression parameters: only the eye can judge. */
+static void tables(struct out *o)
+{
+	static const char *const n[] = { "TABLE 0", "TABLE 1", "TABLE 2" };
+	for (int t = 0; t < 4; t++) {	/* ends on 0 again */
+		FILE *f = fopen(TABLE, "w"); int ok = f && fprintf(f, "%d", t % 3) > 0; if (f) ok &= !fclose(f);
+		int e = crtc(o, 0); title = t < 3 ? n[t] : NAME; show(o); if (!e) e = crtc(o, 1);
+		if (t < 3) say("R", "table_%d %s", t, !ok ? "not set" : e ? strerror(-e) : "ok");
+		run(brief ? 1 : 10, 0, "clean picture? any stripes?");
+	}
+}
+
+/* Cover first, then the inner one: it gets another path through the display hardware. */
+static void other_order(void)
+{
+	struct out *in = NULL, *co = NULL; int e;
+	for (int i = 0; i < nout; i++) { if (outs[i].cover) in = &outs[i]; else if (outs[i].type == DRM_MODE_CONNECTOR_DSI) co = &outs[i]; }
+	if (!in || !co) { say("R", "other_order no cover"); return; }
+	crtc(in, 0); crtc(co, 0); show(co); e = crtc(co, 1); show(in); if (!e) e = crtc(in, 1);
+	say("R", "other_order %s", e ? strerror(-e) : "ok");
+	run(brief ? 1 : 6, 0, "other order"); say("R", "other_order_fps %.1f", fps(in));
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -312,6 +353,9 @@ int main(int argc, char **argv)
 		if (!e) speed(c, "fast", "fast link: look for flicker");
 		crtc(c, 0); c->mode = normal; show(c); e = crtc(c, 1); say("R", "back_to_normal %s", e ? strerror(-e) : "ok");
 	} else say("R", "fast_on not offered");
+#ifdef INNER
+	tables(c);
+#endif
 	say("R", "sequence done"); say("T", "7 waiting for the monitor");
 
 	/* Cover keeps moving slowly; a connected monitor gets its own picture. */
@@ -321,7 +365,16 @@ int main(int argc, char **argv)
 		for (int k = 0; k < nout; k++) {
 			if (outs[k].cover || outs[k].tried) continue;
 			outs[k].tried = 1;
-			show(&outs[k]); e = crtc(&outs[k], 1); say("R", "monitor_on %s", e ? strerror(-e) : "ok");
+			show(&outs[k]); e = crtc(&outs[k], 1);
+#ifdef INNER
+			if (outs[k].type == DRM_MODE_CONNECTOR_DSI) {
+				say("R", "both_on %s", e ? strerror(-e) : "ok");
+				if (!e) { run(brief ? 1 : 6, 0, "both screens"); say("R", "both_cover_fps %.1f", fps(&outs[k])); }
+				for (int q = 0; !e && q < nout; q++) if (outs[q].cover) say("R", "both_inner_fps %.1f", fps(&outs[q]));
+				other_order(); say("R", "second_part done"); continue;
+			}
+#endif
+			say("R", "monitor_on %s", e ? strerror(-e) : "ok");
 			if (e) continue;
 			run(brief ? 1 : 8, 0, "both screens"); say("R", "monitor_mode %ux%u@%u", outs[k].mode.hdisplay, outs[k].mode.vdisplay, outs[k].mode.vrefresh);
 			say("R", "monitor_fps %.1f", fps(&outs[k]));

@@ -1,0 +1,68 @@
+# Inner screen · handoff · 24 December 2026
+
+**Driver written and compiled, never run on the phone.** Optional: no default build changes. Branch `claude/inner-display`, from main `9216531`. No hardware step without Astra's release.
+
+Panel: CSOT NT37701A v2, 1080x2400, DSI0, four lanes, command mode, DSC. The name comes from the phone's own boot arguments ([15 December](../notes/claude-2026-12-15.md)).
+
+## For Astra
+
+1. **Asked for: release of one cat5 build and one owner-run RAM session**, after the Camera + Touch session. RAM boot only, Debian is not mounted, nothing is written, the phone goes back to the installed system after 30 minutes by itself.
+2. The four patches sit on top of `cover-display` 0001 and 0002. Patches 0001 to 0003 change display code shared with cover and monitor, 0004 is the panel.
+3. **Shared files changed on this branch:** `build-lynx.sh` and `dp-up` handle the inner driver only if it was built. The cover's test program got a second build variant, its own pictures are byte-identical to before.
+4. **For a later desktop image: the names move.** The inner screen becomes `DSI-1`, the cover `DSI-2`. `install-monitoring`, `try-touch`, `touch-desktop` and `replug-record` look for `DSI-1`, KDE keeps settings by name. Not changed here.
+
+## What was found
+
+| Finding | Evidence | Consequence |
+|---|---|---|
+| 3.0 V comes from **L11C, not L13C** | Phone is PVT, hwrev 0xC000. Only Motorola's DVT2a overlay lists that board | EVT1 and DVT1b files would give the wrong rail |
+| Linux always takes two DSC encoders, this panel has one slice | Code: slice count becomes 0. Fixed for 7.5, tested there on a Xiaomi MIX 4 with the same kind of panel | Patch 0001, same rule |
+| One DSC encoder fails on an odd pingpong block | Code reading | Patch 0002. Matters with cover and inner screen together |
+| Display clock would be 172 MHz: 15.1 ms of 16.7 per picture | Calculated. The cover fell to 44 pictures per second at 14.6 ms | Patch 0003: 325 MHz, 8 ms |
+| **Linux's DSC values match the panel's** | All 16 values in the panel's register 0x91 equal what the kernel computes | Default, `dsc_table=0` |
+| Motorola's public driver computes 4 of the 16 differently, and other QP ranges | `sde_dsc_helper.c`, a 2022 Android 13 branch, not this phone's | Kept as `dsc_table=1` and `2` |
+| Nothing Phone 2 (NT37705) needed the VESA QP value, not 8 | Its port, commit cb628a7a | Same choice as our default |
+
+Link: 800 Mbit/s per lane, Motorola's value for 120 Hz on this panel. Refresh 60 Hz. Brightness 0 to 3515, starts at 800.
+
+## Checks done
+
+- Driver, all of `msm` and all panel drivers compile without warnings (clang, W=1) on the cover3 patch stack.
+- Patches apply without fuzz on cover3 and on the RAM image's shorter stack.
+- Device tree against cover3: 18 differences, all for the inner screen.
+- DSC values: the kernel's helper compiled on the host and compared with register 0x91.
+- Report script tested with a good and a bad log. The RAM image itself was not built.
+
+## Assumed
+
+- Order of the enable lines (107, then 106): as on the cover. Motorola's public driver has the names in the device tree but no code for them.
+- Input rails of L12C and L1D are not traced, so the device tree names none.
+- The first pictures after the bootloader may be garbled until an off and on (seen on the Nothing Phone 2). The test switches off and on, so it would show.
+
+## Session, after release
+
+On cat5, `~/oneli/razr2022_nuc` on this branch:
+
+`bash tools/native-shell/optional/inner-display/ramboot/build-ramboot ~/oneli/inner`
+
+It ends with `DONE:` and the image name. Boot that image with `fastboot boot`, **never flash it**, phone unfolded, no dock. About two minutes of pictures follow by themselves: test picture, speed, three brightness steps, off and on, **TABLE 0, 1 and 2 for ten seconds each**, then both screens. Then `inner-report` in the phone's RAM shell.
+
+The owner judges by eye: is the picture complete, and which of the three tables are clean?
+
+| Result | Next |
+|---|---|
+| Table 0 clean, report PASS | Desktop image, with the names from point 4 |
+| Only 1 or 2 clean | That one becomes the default |
+| All three garbled, panel answers 0x9c | Compression or topology: compare the DSC registers |
+| Black, no answer | Rails and enable order |
+| No display at all | A driver did not bind: `waiting:` in `/run/inner.log` names it |
+
+## Later
+
+- Touch: Goodix GT9916, I2C 0x5d. **Motorola gives it L13C and L12C**, so it shares L12C with this panel.
+- Fold sensor, to switch the screens. Until then a desktop would light the inner one also when closed.
+- 90, 120 and 144 Hz: one register (0x2f) and a mode each.
+
+## Sources
+
+Motorola [display device tree 80b207bf](https://github.com/MotorolaMobilityLLC/kernel-display-devicetree/tree/80b207bf35be5da38375e755506f136558ad24b5/display), [board device tree 90fa7be1](https://github.com/MotorolaMobilityLLC/kernel-devicetree/tree/90fa7be1db5bd47202673d4431408659149a7359/qcom), [display driver 88f87eb4](https://github.com/MotorolaMobilityLLC/vendor-qcom-opensource-display-drivers/tree/88f87eb44b13f8b18d85f5384584b6008f126afe) · [one encoder for one slice](http://www.mail-archive.com/freedreno@lists.freedesktop.org/msg49028.html), Alexandru Andrieș, in [drm-msm-next for 7.5](https://lists.freedesktop.org/archives/dri-devel/2026-December/624334.html) · [NT37701 driver for the Motorola Edge 30](https://ratatoskr.run/lkml/2026/04/3510032/t), Val Packett, proposal of April 2026: same mode, same register 0x91, used for comparison only · Nothing Phone 2 [cb628a7a](https://github.com/denialwm/linux-perpetua/commit/cb628a7a71fa6b37abde1d0930215cbd7f065dd7).
