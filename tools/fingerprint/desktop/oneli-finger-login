@@ -1,0 +1,56 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Finger for unlocking the screen and for sudo. The password always works as well.
+#   oneli-finger-login            show what is on
+#   oneli-finger-login on [screen|sudo]    both, or only one
+#   oneli-finger-login off [screen|sudo]
+# The login after a start is never changed, it keeps asking for the password. Over SSH the
+# login module does not ask for a finger. Fingers are saved and deleted in KDE.
+set -euo pipefail
+S=${ROOT:-}; M=oneli-finger-login; K=$S/etc/pam.d/kde-fingerprint; V=$S/usr/lib/pam.d/kde-fingerprint
+LINE="auth sufficient pam_fprintd.so max-tries=2 timeout=10 # $M"
+halt() { echo "STOP: $1" >&2; exit 1; }
+# Written beside and moved into place, so a half file can never be in use.
+put() { local t; t=$(mktemp "$S/etc/pam.d/.$M.XXXXXX"); cat > "$t"; chmod 644 "$t"; mv "$t" "$1"; }
+sudo_files() { local f; for f in "$S/etc/pam.d/sudo" "$S/etc/pam.d/sudo-i"; do [ ! -f "$f" ] || echo "$f"; done; }
+ours() { grep -qsE "$M|oneli-fingerprint-trial" "$1"; }
+screen_on() {
+  [ ! -e "$K" ] || ours "$K" || halt "$K is not ours, not changed"
+  # KDE's own service, where the package brings one. Otherwise the same thing from us.
+  if [ -s "$V" ]; then rm -f "$K"
+  else printf '# %s\nauth requisite pam_nologin.so\nauth required pam_succeed_if.so user != root quiet_success\nauth required pam_fprintd.so\n@include common-account\npassword required pam_deny.so\n@include common-session\n' "$M" | put "$K"; fi
+}
+screen_off() {
+  [ ! -e "$K" ] || ours "$K" || halt "$K is not ours, not changed"
+  printf '# %s: off. The module named here does not exist on purpose, KDE takes that as "no reader".\nauth required pam_oneli_fingerprint_is_off.so\naccount required pam_deny.so\npassword required pam_deny.so\nsession required pam_deny.so\n' "$M" | put "$K"
+}
+sudo_on() {
+  local f; [ -n "$(sudo_files)" ] || halt "sudo has no settings file here"
+  for f in $(sudo_files); do
+    grep -q "$M" "$f" && continue
+    ! grep -q '^[^#]*pam_fprintd' "$f" || halt "$f uses the finger already, not from us"
+    # "sufficient" and first: a missing sensor or a wrong finger only leads on to the password.
+    awk -v l="$LINE" '!d && /^[[:space:]]*[^#[:space:]]/ { print l; d = 1 } { print }' "$f" | put "$f"
+    grep -qxF "$LINE" "$f" || halt "$f was not changed as expected"
+  done
+}
+sudo_off() { local f; for f in $(sudo_files); do ! grep -q "$M" "$f" || grep -v "$M" "$f" | put "$f"; done; }
+state() {
+  local s=off u=off f
+  if [ -e "$K" ]; then ! grep -q '^[^#]*pam_fprintd' "$K" || s=on; elif [ -s "$V" ]; then s=on; fi
+  for f in $(sudo_files); do ! grep -q '^[^#]*pam_fprintd' "$f" || u=on; done
+  echo "unlock the screen by finger: $s"; echo "sudo by finger: $u"; echo "The password always works."
+}
+case "${1:-}" in
+""|status) state; exit ;;
+on|off) ;;
+*) sed -n '3,9p' "$0"; exit 2 ;;
+esac
+[ -n "$S" ] || [ "$(id -u)" = 0 ] || halt "run it with sudo"
+[ "$1" = off ] || [ -n "$(find "$S/usr/lib" -name pam_fprintd.so 2>/dev/null)" ] || halt "the package libpam-fprintd is missing"
+case "${2:-both}" in
+both) "screen_$1"; "sudo_$1" ;;
+screen|sudo) "$2_$1" ;;
+*) halt "only screen or sudo" ;;
+esac
+state

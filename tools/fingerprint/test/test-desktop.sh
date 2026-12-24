@@ -79,6 +79,13 @@ t "test parts removed" back
 k=$PH/etc/pam.d/kde-fingerprint; mkdir -p "$PH/usr/lib/pam.d"; echo "auth required pam_fprintd.so" > "$PH/usr/lib/pam.d/kde-fingerprint"
 fresh; touch "$X/infb"; t "sensor is ready"; is "KDE's lock screen service switched off" 'grep -q is_off "$k" && ! grep -q pam_fprintd "$k"'
 t "sensor is ready"; t "test parts removed" back; is "  and the switch removed" '[ ! -e "$k" ]'
+# The owner's switch: on, kept by a second run, taken out completely at the end
+mkdir -p "$PH/usr/lib/security"; touch "$PH/usr/lib/security/pam_fprintd.so"; W=$PH/usr/local/sbin/oneli-finger-login; w() { o=$(ROOT=$PH "$W" "$@" 2>&1); }
+fresh; printf '#%%PAM-1.0\n\n@include common-auth\n' > "$PH/etc/pam.d/sudo"; cp "$PH/etc/pam.d/sudo" "$X/sudo"; touch "$X/infb"; t "sensor is ready"
+w; has "unlock the screen by finger: off"; has "sudo by finger: off"; w on; has "unlock the screen by finger: on"; has "sudo by finger: on"; is "finger first, then the password" '[ "$(sed -n 3p "$PH/etc/pam.d/sudo" | cut -d" " -f1-3)" = "auth sufficient pam_fprintd.so" ] && [ "$(sed -n 4p "$PH/etc/pam.d/sudo")" = "@include common-auth" ] && [ ! -e "$k" ]'
+t "sensor is ready"; w; has "sudo by finger: on"; has "unlock the screen by finger: on"; w on; is "  never twice" '[ "$(grep -c pam_fprintd "$PH/etc/pam.d/sudo")" = 1 ]'
+w off screen; has "unlock the screen by finger: off"; has "sudo by finger: on"; w off; is "  off: sudo file as before" 'cmp -s "$PH/etc/pam.d/sudo" "$X/sudo"'
+w on; t "test parts removed" back; is "removed: sudo file as before, switch gone" 'cmp -s "$PH/etc/pam.d/sudo" "$X/sudo" && [ ! -e "$k" ] && [ ! -e "$W" ] && [ "$(ls -A "$PH/etc/pam.d")" = sudo ]'
 for f in etc/pam.d/common-auth usr/lib/pam.d/sudo; do fresh; mkdir -p "$PH/etc/pam.d"; echo "auth sufficient pam_fprintd.so" > "$PH/$f"; t "login by finger is switched on in $PH/$f"; is "  nothing started or installed" '[ ! -s "$X/calls" ] && [ ! -e "$L" ]'; done; rm "$PH/usr/lib/pam.d/sudo"
 fresh; mkdir -p "$PH/etc/pam.d"; echo "auth required pam_unix.so" > "$k"; t "is not ours"; is "  left as it was" 'grep -q pam_unix "$k"'
 fresh; touch "$X/ramimage"; t "earlier test image, not the desktop"; rm "$X/ramimage"
