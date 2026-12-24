@@ -1,6 +1,23 @@
-# Fingerprint · 24 December 2026 · desktop trial: saving in KDE works, recognition 3 of 5
+# Fingerprint · 24 December 2026 · desktop trial PASS, finger saved in KDE and recognised
 
 ## Desktop trial, released by the owner. Astra checks the tested result
+
+**Result, 24 December 22:12, scripts `fb92deb`, kernel `fp3` from RAM: PASS.** Rear cameras, cover display, cover touch and fingerprint in one desktop. The rear cameras were not used in this trial.
+
+| Check | Result |
+|---|---|
+| Saved in KDE's System Settings | three fingers: right thumb, right index, left index |
+| Saved fingers | **4 of 5 recognised** |
+| Fingers not saved | **0 of 5 recognised**, each judged on two pictures |
+| Second picture | taken 7 times, after every miss. **It turned one miss into a match**, the other 6 stayed refused |
+| Stored data | changed only by the 4 recognised touches |
+| Restart, crash | none in this start |
+
+Ten touches show that it works. They do not show how rarely a wrong finger is accepted. The gate in section 7 is unchanged and login stays off until the owner decides.
+
+**For the kernel to be installed:** `tools/fingerprint/options.sh` and `patches`, unchanged since `2825d05b`. The program part in `tools/fingerprint/desktop` works with any kernel that has them, but `fp-desktop` accepts only this trial's kernel name.
+
+**What happened on the way:**
 
 **First try on 24 December, `f504e34`: stopped before anything was installed.** The login module `pam_fprintd` is on the phone already (`fprintd` and `libpam-fprintd` 1.94.5-2, no file in `/etc/pam.d` uses it). Corrected.
 
