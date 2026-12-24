@@ -1,3 +1,9 @@
+# Camera on iris3-cover3
+
+Use the [cover3 contract](../../docs/handoffs/oneli-camera-native-build.md) for new work. Keep the completed eded5664 set for offline comparison only. Do not use the old commands below with the new release. A new hardware session requires a checked cover3-camera3 set and fresh recovery evidence.
+
+## Historical runbook for cover2-camera3
+
 # Oneli camera: owner runbook
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).

@@ -1,3 +1,13 @@
+# Camera on iris3-cover3 · 24 December
+
+Use main 92165310 and this branch's camera commit. The recipe requires the CTL cleanup, 10 desktop and 18 camera patches, and a verified iris3-cover3 manifest from cat5. Target iris3-cover3-camera3. Use a separate work directory (~/camera-build-cover3), clone, input archive and export directory. Save fresh recovery evidence for cover3. No sustained build is released here.
+
+## Preserve the completed cover2 build
+
+Keep ~/camera-build, its source checkout, inputs, recovery, records and objects intact. Do not resume, clean or reuse it. Run tools/oneli-camera/preserve-cover2 from this branch with the original work directory and a new private destination. It copies the finished set and evidence before checking the copy with pinned historical tools. It never calls the compiler or changes the original state. A pass only qualifies the historical comparison. The old image lacks the display fix.
+
+## Archived instructions for cover2 only
+
 # Camera desktop kernel · build on Oneli · contract for package T
 
 **Build-ready, offline checked, not compiled in full.** This is the workload for the supervised thermal run. T owns the supervisor and all temperature limits. This file says how to drive the build. It reads no temperature itself.

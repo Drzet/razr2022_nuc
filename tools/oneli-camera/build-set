@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Build the camera candidate on an exact, already qualified base commit.
 #   build-set BASE_COMMIT CAMERA_COMMIT WORKDIR INSTALLED.img SHA256
-# The installed Iris3-cover2 desktop plus all three cameras. BASE is a commit of
-# main that has Iris3-cover2 (74a0e8e8 or later): its init.c, patches and build
+# The installed Iris3-cover3 desktop plus all three cameras. BASE is a commit of
+# main that has Iris3-cover3 (92165310 or later): its init.c, patches and build
 # scripts are used. The camera files are laid over it. On the phone itself run
 # this through native-build. The older camera2 recipe stays at e8ccefa4.
 #
@@ -30,7 +30,7 @@ base=$(git -C "$here" rev-parse --verify "$1^{commit}"); cam=$(git -C "$here" re
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; ini=$tmp/init.c
 git -C "$here" show "$base:tools/native-shell/init.c" > "$ini"
 "$here/tools/oneli-camera/check-init" "$ini" || { echo "Base ${base:0:10} is refused. Use the qualified corrected commit."; exit 1; }
-git -C "$here" cat-file -e "$base:tools/native-shell/optional/cover-display/0001-oneli-cover-display.patch" 2>/dev/null || { echo "STOP: base ${base:0:10} has no Iris3-cover2. Use main at 74a0e8e8 or later."; exit 1; }
+git -C "$here" cat-file -e "$base:tools/native-shell/optional/cover-display/0002-dpu-cmd-encoder-ctl-cleanup.patch" 2>/dev/null || { echo "STOP: base ${base:0:10} has no Iris3-cover3. Use main at 92165310 or later."; exit 1; }
 "$here/tools/oneli-camera/camset" image "$4" "$5"
 git -C "$here" show "$base:tools/native-shell/build-lynx.sh" > "$tmp/lynx"
 CUT='echo "== dropbear $DB_TAG"'   # here the kernel part ends

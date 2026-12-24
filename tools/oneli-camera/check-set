@@ -10,7 +10,7 @@ here=$(cd "$(dirname "$0")/../.." && pwd); T=$here/tools
 dir=$1 log=$1/build.log out=$1/home/oneli/shell
 grep -q '^config (union)' "$log" || { echo "STOP: not the default kernel configuration"; exit 1; }
 n=$(source "$dir/src/tools/native-shell/camera/options-desktop.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$log" || { echo "STOP: not applied: $p" >&2; exit 1; }; done; wc -w <<< "$EXTRA_PATCHES")
-[ "$n" = 27 ] || { echo "STOP: $n optional patches, expected 27"; exit 1; }
+[ "$n" = 28 ] || { echo "STOP: $n optional patches, expected 28"; exit 1; }
 grep -E '^(ARM64 build|config \(|applying camera|kernel release|modules build id|ramdisk:|DONE)' "$log" || true
 new=$out/$(basename "$(sed -n 's/^DONE: //p' "$log" | tail -1)"); rel=$(sed -n 's/^kernel release //p' "$log" | tail -1)
 [ -n "$rel" ] && [ -s "$new" ] || { echo "STOP: this build did not get as far as an image"; exit 1; }
@@ -27,6 +27,6 @@ python3 "$T/native-shell/iris/check.py" --archive "$out/modules-$rel.tar"
 bad=
 "$T/oneli-camera/compare-desktop" "$4" "$new" || bad=1
 old=$(dirname "$4")/modules-${rel/-camera3/}.tar
-if [ -s "$old" ]; then "$T/oneli-camera/compare-desktop" --modules "$old" "$out/modules-$rel.tar" || bad=1; else echo "note: $(basename "$old") is not beside the image, module lists not compared"; fi
+if [ -s "$old" ]; then "$T/oneli-camera/compare-desktop" --modules "$old" "$out/modules-$rel.tar" || bad=1; else echo "STOP: missing $(basename "$old")"; exit 1; fi
 [ -z "$bad" ] || exit 1
 echo "RESULT: PASS, built and checked: $out. Nothing installed."

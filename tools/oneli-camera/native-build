@@ -24,20 +24,32 @@
 # It never writes outside WORK. It reads no temperature: that is the supervisor's job.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/../.." && pwd); export LC_ALL=C.UTF-8 PATH="$PATH:/usr/sbin:/sbin"
-REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; ID=c67bb9ad
+REL=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
 KCOMMIT=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-BASE=${BASE_COMMIT:-74a0e8e8f0848851303a187f4bee09b98ed826fa}
+BASE=${BASE_COMMIT:-9216531065315fbc4fcbaf0b2bb0bc12e5bfc723}
 PACKAGES="gcc libc6-dev binutils make lz4 bzip2 zstd kmod python3 curl git bc bison flex libssl-dev libelf-dev cpio perl"
 die() { echo "STOP: $*" >&2; exit 1; }
 user() { [ "$(id -u)" != 0 ] || die "run this as an ordinary user, not as root"; }
 missing() { local p; for p in $PACKAGES; do [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || printf '%s ' "$p"; done; }
 
+identify() {
+  local manifest=$1/iris3-cover3.sha256
+  ID=$(awk '$2 ~ /^oneli-shell-[0-9a-f]+[.]img$/ {print substr($2,13,8)}' "$manifest") || die "no cover3 manifest"
+  [[ $ID =~ ^[0-9a-f]{8}$ ]] || die "no checksum for a unique cover3 image"
+  SUM=$(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$manifest")
+  [[ $SUM =~ ^[0-9a-f]{64}$ && ${SUM:0:8} == "$ID" ]] || die "inconsistent cover3 SHA-256"
+}
 bundle() {
-  local out o=~/oneli t s; out=$(realpath -m "${1:?output file}"); t=$(mktemp -d); trap "rm -rf '$t'" EXIT; s=$o/shell/iris3-cover2.sha256
+  local out o=~/oneli t s; out=$(realpath -m "${1:?output file}"); t=$(mktemp -d); trap "rm -rf '$t'" EXIT; s=$o/shell/iris3-cover3.sha256
   [ -s "$s" ] || die "$s is missing"
   (cd "$o/shell" && sha256sum --quiet -c "$s") || die "the installed set on this machine is not intact"
+  identify "$o/shell"
+  [ "$(basename "$(cat "$o/shell/iris3-cover3.image")")" = "oneli-shell-$ID.img" ] || die "cover3 image record differs"
+  for f in "modules-$REL.tar" "modules-$REL.id"; do
+    grep -Fxq "$(cd "$o/shell" && sha256sum "$f")" "$s" || die "missing or wrong $f"
+  done
   grep -q " oneli-shell-$ID.img$" "$s" || die "$s does not name image $ID"
-  mkdir -p "$t/oneli/installed"; ln -s "$o/shell"/{oneli-shell-$ID.img,modules-$REL.tar,modules-$REL.id,iris3-cover2.sha256} "$t/oneli/installed/"
+  mkdir -p "$t/oneli/installed"; ln -s "$o/shell"/{oneli-shell-$ID.img,modules-$REL.tar,modules-$REL.id,iris3-cover3.sha256} "$t/oneli/installed/"
   [ -d "$o/dp-art2" ] || die "$o/dp-art2 is missing"; ln -s "$o/dp-art2" "$t/oneli/dp-art2"
   (cd "$t/oneli" && find -L . -type f -exec sha256sum {} + | sort -k2) > "$t/SHA256SUMS"
   (umask 077; tar -C "$t" -chf "$out" SHA256SUMS oneli); echo "private, do not publish: $out ($(du -h "$out" | cut -f1))"
@@ -57,7 +69,9 @@ fetch() {
 inputs() { # WORK: sets IMG and SUM
   local i=$1/inputs/oneli; [ -s "$1/seed/complete" ] || die "run fetch first"; [ -d "$i" ] || die "run unpack first"
   (cd "$i" && sha256sum --quiet -c ../SHA256SUMS) || die "inputs changed since unpack"
-  IMG=$i/installed/oneli-shell-$ID.img; SUM=$(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$i/installed/iris3-cover2.sha256"); [ -n "$SUM" ] || die "no checksum for the installed image"
+  identify "$i/installed"
+  (cd "$i/installed" && sha256sum --quiet -c iris3-cover3.sha256) || die "cover3 inputs changed"
+  IMG=$i/installed/oneli-shell-$ID.img; SUM=$(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$i/installed/iris3-cover3.sha256"); [ -n "$SUM" ] || die "no checksum for the installed image"
 }
 shim() { # the shared build script calls apt. Here it may only confirm, never install
   mkdir -p "$1/shim" "$1/tmp"
@@ -121,11 +135,11 @@ export_set() {
 }
 recovery() { # as root, reads only
   [ "$(id -u)" = 0 ] || die "run this step as root"
-  local w now size; w=$(realpath "$1"); size=$(stat -c %s "$w/inputs/oneli/installed/oneli-shell-$ID.img")
+  local w now size; w=$(realpath "$1"); identify "$w/inputs/oneli/installed"; size=$(stat -c %s "$w/inputs/oneli/installed/oneli-shell-$ID.img")
   now=$(echo "boot_a $(head -c "$size" "${BOOT_A:-/dev/disk/by-partlabel/boot_a}" | sha256sum | cut -d' ' -f1)"; for m in "${MODDIR:-/lib/modules}"/*/; do echo "modules $(basename "$m") $(cd "$m" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"; done)
   case ${2:-} in
     save) grep -q "^modules $REL " <<< "$now" || die "the modules of $REL are not installed"
-      [ "boot_a $(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$w/inputs/oneli/installed/iris3-cover2.sha256")" = "$(head -1 <<< "$now")" ] || die "boot_a does not hold image $ID"
+      [ "boot_a $(awk -v f="oneli-shell-$ID.img" '$2 == f {print $1}' "$w/inputs/oneli/installed/iris3-cover3.sha256")" = "$(head -1 <<< "$now")" ] || die "boot_a does not hold image $ID"
       echo "$now" > "$w/recovery"; echo "$now";;
     check) diff "$w/recovery" - <<< "$now" && echo "PASS: boot_a and all installed modules unchanged" || die "the recovery set changed";;
     *) die "recovery WORK save|check";; esac

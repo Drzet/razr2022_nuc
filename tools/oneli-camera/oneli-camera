@@ -30,7 +30,7 @@ START_AT=40 STOP_AT=45   # C, both batteries. 40: Motorola starts to slow down. 
 LOGS="wl2864c|hi1336|ov32c4c|ov50a|dw97|ak7375|camss|i2c-qcom-cci|csiphy|csid"
 D=/var/lib/oneli-camera; SYS=/sys; BOOT=/proc/sys/kernel/random/boot_id; MODULES=/proc/modules
 PACKS=/usr/local/lib/oneli-packs; DECODE=/root/iris-test
-desk() { [[ $(uname -r) == *-iris3-cover2-camera3-* ]]; }   # the full desktop, not the camera2 fallback
+desk() { [[ $(uname -r) == *-iris3-cover3-camera3-* ]]; }   # the full desktop, not the camera2 fallback
 TMP=; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
 die() { echo "STOP: $*" >&2; exit 1; }
 root() { [ "$(id -u)" = 0 ] || die "run this step as root"; }

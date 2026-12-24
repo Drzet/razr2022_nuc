@@ -16,7 +16,7 @@ ADC = "/soc@0/spmi@c400000/pmic@0/adc@3100"
 I2C = "/soc@0/geniqup@9c0000/i2c@988000"
 PINS = "/soc@0/pinctrl@f100000/qup-i2c2-data-clk-state"
 CHANNELS = 11
-RELEASE = ('"-dpdiag-iris2"', '"-dpdiag-iris3-cover2"')
+RELEASE = ('"-dpdiag-iris2"', '"-dpdiag-iris3-cover3"')
 # Setting: new value. Each may already have it in the old image.
 SETTINGS = {"CONFIG_LOCALVERSION": RELEASE[1], "CONFIG_I2C_CHARDEV": "y", "CONFIG_QCOM_SPMI_ADC5": "m",
             "CONFIG_ARM64_AMU_EXTN": "y", "CONFIG_BACKLIGHT_CLASS_DEVICE": "m", "CONFIG_DRM_PANEL_ONELI_COVER": "m"}
@@ -117,7 +117,7 @@ def check_config(a, b):
             if b.get(k) != SETTINGS.get(k, None) and k not in FOLLOW:
                 stop("unexpected setting " + k)
     if (a.get("CONFIG_LOCALVERSION"), b.get("CONFIG_LOCALVERSION")) != RELEASE:
-        stop("the release names are not iris2 and iris3-cover2")
+        stop("the release names are not iris2 and iris3-cover3")
     for k, v in dict(SETTINGS, CONFIG_DEBUG_KERNEL="y", CONFIG_VIDEO_QCOM_IRIS="m", CONFIG_SM_VIDEOCC_8450="m").items():
         if b.get(k) != v:
             stop("%s is %s, expected %s" % (k, b.get(k, "n"), v))

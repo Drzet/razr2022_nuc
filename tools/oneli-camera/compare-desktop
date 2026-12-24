@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Exact difference between the installed Iris3-cover2 and the same desktop with cameras.
+"""Exact difference between the installed Iris3-cover3 and the same desktop with cameras.
 
   compare-desktop INSTALLED.img NEW.img      settings, device tree, ramdisk
   compare-desktop --parts OLD.config NEW.config OLD.dtb NEW.dtb    the first two only
@@ -24,7 +24,7 @@ ci = importlib.util.module_from_spec(importlib.util.spec_from_loader("cmpimage",
 _l.exec_module(ci)
 stop = ci.stop
 
-RELEASE = ('"-dpdiag-iris3-cover2"', '"-dpdiag-iris3-cover2-camera3"')
+RELEASE = ('"-dpdiag-iris3-cover3"', '"-dpdiag-iris3-cover3-camera3"')
 NEW = dict.fromkeys(("VIDEO_HI1336", "VIDEO_OV32C4C", "VIDEO_OV50A", "VIDEO_DW9719", "VIDEO_AK7375", "REGULATOR_WL2864C",
                      "V4L2_CCI", "V4L2_CCI_I2C", "VIDEO_QCOM_CAMSS", "I2C_QCOM_CCI", "SM_CAMCC_8450"), "m") | {"UDMABUF": "y"}
 KEEP = {"VIDEO_QCOM_IRIS": "m", "SM_VIDEOCC_8450": "m", "DRM_PANEL_ONELI_COVER": "m", "BACKLIGHT_CLASS_DEVICE": "m",
@@ -64,7 +64,7 @@ def check_config(a, b):
     if bad:
         stop("unexpected settings: " + " ".join(bad))
     if (a.get("CONFIG_LOCALVERSION"), b.get("CONFIG_LOCALVERSION")) != RELEASE:
-        stop("the release names are not iris3-cover2 and iris3-cover2-camera3")
+        stop("the release names are not iris3-cover3 and iris3-cover3-camera3")
     for k, v in (want | {"CONFIG_" + k: v for k, v in KEEP.items()}).items():
         if b.get(k) != v:
             stop("%s is %s, expected %s" % (k, b.get(k, "n"), v))

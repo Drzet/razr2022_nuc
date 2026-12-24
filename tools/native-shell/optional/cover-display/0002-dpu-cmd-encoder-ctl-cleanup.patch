@@ -1,0 +1,47 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] drm/msm/dpu: clean up the CTL when a command mode encoder is disabled
+
+dpu_encoder_phys_cmd_disable() only unbinds the ping-pong block. The CTL keeps
+the interface in CTL_INTF_ACTIVE, and dpu_hw_ctl_intf_cfg_v1() adds to what it
+finds there. If the CTL is given to another output, that output waits for two
+interfaces and its flush never completes ("vblank timeout: 808218c0").
+
+Seen on oneli with the DSI cover screen and DisplayPort when a new compositor
+swaps the CTLs. Video mode and writeback already run the cleanup helper.
+Downstream has the same fix: "disp: msm: sde: cleanup ctl/intf registers on cmd
+encoder disable" by Veera Sundaram Sankaran (I7f21ef46178ce3943ee85abdf29f7cdef93d7c52).
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
+index 45079ee59..8b3e3d0b0 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder_phys_cmd.c
+@@ -538,7 +538,6 @@ static void dpu_encoder_phys_cmd_disable(struct dpu_encoder_phys *phys_enc)
+ {
+ 	struct dpu_encoder_phys_cmd *cmd_enc =
+ 		to_dpu_encoder_phys_cmd(phys_enc);
+-	struct dpu_hw_ctl *ctl;
+ 
+ 	if (phys_enc->enable_state == DPU_ENC_DISABLED) {
+ 		DPU_ERROR_CMDENC(cmd_enc, "already disabled\n");
+@@ -566,14 +565,13 @@ static void dpu_encoder_phys_cmd_disable(struct dpu_encoder_phys *phys_enc)
+ 			phys_enc->hw_pp->ops.disable_tearcheck(phys_enc->hw_pp);
+ 	}
+ 
+-	if (phys_enc->hw_intf->ops.bind_pingpong_blk) {
+-		phys_enc->hw_intf->ops.bind_pingpong_blk(
+-				phys_enc->hw_intf,
+-				PINGPONG_NONE);
+-
+-		ctl = phys_enc->hw_ctl;
+-		ctl->ops.update_pending_flush_intf(ctl, phys_enc->hw_intf->idx);
+-	}
++	/*
++	 * As for video mode: without this the CTL keeps the interface active.
++	 * The next output that gets the CTL then waits for both interfaces, its
++	 * flush never completes, and both screens stay black.
++	 */
++	if (dpu_encoder_phys_cmd_is_master(phys_enc))
++		dpu_encoder_helper_phys_cleanup(phys_enc);
+ 
+ 	phys_enc->enable_state = DPU_ENC_DISABLED;
+ }

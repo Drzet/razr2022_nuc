@@ -1,20 +1,24 @@
 # Cover screen · handoff · 23 December 2026
 
-**The cover screen works as a second desktop screen, together with Iris decode and the battery and heat monitoring, in one image. The owner installed it on A at 20:09.** He asks Astra to review and merge this branch. No further build or phone test is needed for the merge.
+**24 December, 00:29: `iris3-cover3` tested in the dock and installed by the owner.** It replaces `iris3-cover2`, which had a serious fault: with cover and monitor connected, both could stay black once the desktop session started or the monitor was connected again. The login screen worked, and without the monitor the cover came back. Kernel log: `vblank timeout: 808218c0`, `wait for commit done returned -110`.
+
+Cause, from the log and the code: when the cover output is switched off, Linux leaves it marked active in its control block (`CTL_INTF_ACTIVE`). If the monitor gets that block next, the hardware waits for both. Qualcomm fixed the same in its Android driver (I7f21ef46178ce3943ee85abdf29f7cdef93d7c52), Linux has not. Fix: [0002](../../tools/native-shell/optional/cover-display/0002-dpu-cmd-encoder-ctl-cleanup.patch), built from `da2db12`.
+
+**The cover screen works as a second desktop screen, together with Iris decode and the battery and heat monitoring, in one image. The owner first installed it on A on 23 December at 20:09.**
 
 | Installed on A | |
 |---|---|
-| Image | `oneli-shell-c67bb9ad.img`, full SHA-256 in `~/oneli/shell/iris3-cover2.sha256` on cat5 |
-| Release | `7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty`, 401 modules |
-| Built from | `e7a2125` on `claude/iris3-cover`, on cat5. Later commits change documents and comments only |
+| Image | name in `~/oneli/shell/iris3-cover3.image`, SHA-256 in `iris3-cover3.sha256`, both on cat5 |
+| Release | `7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty` |
+| Built from | `da2db12` on `claude/dp-replug`, on cat5. Later commits change documents only |
 | Way back | `install-monitoring --back` flashes Iris2 `2ccb7fe8`. Its modules are still on the phone |
 
 ## For Astra
 
-1. **Merge** `claude/iris3-cover` into main. It contains `claude/oneli-monitoring` (`e9e6de7`) and `claude/cover-display` (`3adfaaf`) completely, so neither needs a merge of its own. The default patch list and default settings are unchanged; in shared files, `build-lynx.sh` and `dp-up` handle the cover driver only if it was built.
+1. **Merged as PR 30; the fix above follows in its own pull request.** PR 30 contains `claude/oneli-monitoring` (`e9e6de7`) and `claude/cover-display` (`3adfaaf`) completely, so neither needs a merge of its own. The default patch list and default settings are unchanged; in shared files, `build-lynx.sh` and `dp-up` handle the cover driver only if it was built.
 2. **The monitoring candidate was installed before your release, on the owner's decision.** No sustained load has run. The hold stays until the logs are reviewed.
 3. **Camera session: one change is needed first on `claude/oneli-camera`.** `oneli-camera health save` records `display DSI-1 connected` on the installed image. The camera kernel has no cover driver, so `health check` would report REGRESSION and end the session although nothing is wrong. Proposal: leave `DSI-*` out in `health_now()`. This comes from reading the script, it has not been run.
-4. **Camera runbook values** for the installed desktop: `ID=c67bb9ad`, `REL=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty`. During the camera trial the cover is not driven and the flip battery is not read.
+4. **Camera runbook values** for the installed desktop: `ID` is the eight digits in `cat ~/oneli/shell/iris3-cover3.image`, `REL=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty`. The earlier values for cover2 are no longer valid. **The camera branch now builds on main `74a0e8e` with the cover included. It needs this fix as well (merge `claude/dp-replug`, tested as conflict-free) and the new installed image as its baseline**, otherwise its kernel can turn both screens black in the dock.
 5. **Camera and cover in one kernel later:** both patches add an include at the same place in `sm8475-motorola-oneli.dts`, so one of them needs a line moved. The camera session does not need this.
 
 ## Results on the phone
@@ -23,10 +27,10 @@
 |---|---|
 | Picture | complete on all sides, 800x573, right colours, 59.8 pictures per second in the test program, no flicker seen |
 | Start after power-on | lights up by itself, panel answers 0x9c at the first start |
-| KDE | login screen and desktop on the cover, second screen beside the monitor in the dock (19:00, build before the last two fixes) |
+| KDE in the dock | desktop on cover and monitor, tested by the owner on `iris3-cover3` before he installed it |
 | Brightness, off, on | work in the test program |
 | Decoder, monitor output, battery log, heat log | installer checks pass, decode bit exact |
-| **Not checked with the installed image** | the dock, screen timeout, KDE brightness slider, sound, long use |
+| **Not checked with the installed image** | screen timeout, KDE brightness slider, sound, long use |
 
 `cam_therm` read 60 to 63 °C in every run, its neighbours 34 to 37 °C, and the owner felt no heat at the camera. Treat it as wrong. It is not part of the surface estimate or of a warning. `conn_therm` stays unusable, as expected.
 
@@ -62,7 +66,7 @@
 
 ## Open, no action needed now
 
-- Touch: Parade TMA525B at I2C 0x24, interrupt 85, reset 126. Mainline `cyttsp5` lists only TT21000.
+- Touch: Parade TMA525B, works in a RAM trial, not installed, see [cover touch](oneli-cover-touch.md).
 - Hinge sensor, inner screen (CSOT NT37701A, compressed, harder).
 - KDE chooses a large scale for this small screen. It is a setting: `kscreen-doctor output.DSI-1.scale.1.25`.
 - OLED burn-in: use low brightness and a timeout. The installed system came up at 255 of 255.

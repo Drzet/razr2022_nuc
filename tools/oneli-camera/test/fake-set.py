@@ -8,7 +8,7 @@ import gzip, hashlib, io, os, subprocess, sys, tarfile
 from pathlib import Path
 kind, out, parts = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3])
 cam = kind == "camera"
-rel = "7.3.0-rc6-dpdiag-iris3-cover2-%sg6ae444199945-dirty" % ("camera3-" if cam else "")
+rel = "7.3.0-rc6-dpdiag-iris3-cover3-%sg6ae444199945-dirty" % ("camera3-" if cam else "")
 def ko(n, tag=b""):
     return b"\x7fELF" + bytes(14) + b"\xb7\0" + n.encode() + b"\0vermagic=" + rel.encode() + b" SMP\0alias=of:N*T*C" + tag + b"\0"
 K = "kernel/drivers/"

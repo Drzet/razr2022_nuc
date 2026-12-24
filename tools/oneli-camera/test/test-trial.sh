@@ -44,7 +44,7 @@ echo disconnected > "$cover/status"; try 1 "REGRESSION" "present cover changed" 
 rm "$cover/status"; try 0 "as recorded" "camera2 omits cover" health check
 echo disconnected > "$S/class/drm/card1-DP-1/status"; try 1 "REGRESSION" "DP lost while cover absent" health check
 echo connected > "$S/class/drm/card1-DP-1/status"
-export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty
+export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
 try 1 "REGRESSION" "desktop did not restore cover" health check
 echo connected > "$cover/status"; try 0 "as recorded" "desktop restored cover" health check
 unset TEST_RELEASE; rm "$cover/status"
@@ -57,7 +57,7 @@ new; echo 0 > "$t/faults"; try 0 "as recorded" "fewer kernel faults" health chec
 new; printf '#!/bin/bash\n[[ "$*" != *--stream-to* ]] || echo down > %s/class/net/wlp1s0/operstate\nexec python3 %s/keep "$@"\n' "$S" "$t" > "$t/bin/v4l2-ctl"
 try 1 "regression after 'ultrawide-bars'" "Wi-Fi lost during a capture" trial raw; is "stages after the regression" "$(stages .)" 2
 # --- the desktop kernel: cover, logs, decoder and battery limits. The gate uses the real monitoring code.
-export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover2-camera3-gtest; O=$here/../native-shell/optional; P=$t/packs; mkdir -p "$P" "$t/flip" "$t/dec"
+export TEST_RELEASE=7.3.0-rc6-dpdiag-iris3-cover3-camera3-gtest; O=$here/../native-shell/optional; P=$t/packs; mkdir -p "$P" "$t/flip" "$t/dec"
 cp "$O"/monitoring/oneli-heat-log "$O"/pack-telemetry/oneli-{packs,flip-watch} "$O"/thermal/oneli-thermal "$O"/thermal/stock-policy.json "$P/"; sed -i "s|/var/log/oneli-flip|$t/flip|" "$P/oneli-flip-watch"
 printf '#!/bin/bash\ncat %s/logs; ! grep -q FAIL %s/logs\n' "$t" "$t" > "$P/monitor-check"; chmod +x "$P/monitor-check"
 echo x > "$t/dec/clip.mp4"; printf 'import os, sys\nsys.exit(int(open("%s/decoder").read()))\n' "$t" > "$t/dec/decode.py"

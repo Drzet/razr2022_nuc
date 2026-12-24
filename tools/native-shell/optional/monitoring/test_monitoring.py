@@ -26,9 +26,9 @@ class Recipe(unittest.TestCase):
     def test_complete_and_nothing_else(self):
         p, c = options(H / "options.sh"); N = H.parent.parent
         ip, ic = options(N / "iris/options.sh"); tp, tc = options(H.parent / "thermal/options.sh")
-        self.assertEqual(p, ip + tp + ["../optional/pack-telemetry/patches/0001-oneli-flip-i2c-bus.patch", "../optional/cover-display/0001-oneli-cover-display.patch"])
+        self.assertEqual(p, ip + tp + ["../optional/pack-telemetry/patches/0001-oneli-flip-i2c-bus.patch", "../optional/cover-display/0001-oneli-cover-display.patch", "../optional/cover-display/0002-dpu-cmd-encoder-ctl-cleanup.patch"])
         drop = lambda x: [i for i in x if "LOCALVERSION" not in i]
-        self.assertEqual(c, drop(ic) + drop(tc) + ["CONFIG_I2C_CHARDEV=y", "CONFIG_BACKLIGHT_CLASS_DEVICE=m", "CONFIG_DRM_PANEL_ONELI_COVER=m", 'CONFIG_LOCALVERSION="-dpdiag-iris3-cover2"'])
+        self.assertEqual(c, drop(ic) + drop(tc) + ["CONFIG_I2C_CHARDEV=y", "CONFIG_BACKLIGHT_CLASS_DEVICE=m", "CONFIG_DRM_PANEL_ONELI_COVER=m", 'CONFIG_LOCALVERSION="-dpdiag-iris3-cover3"'])
         for x in p: self.assertTrue((N / "patches" / x).is_file(), x)
 
     def test_nothing_writes_a_control(self):
@@ -172,16 +172,16 @@ class Image(unittest.TestCase):
         return o.getvalue()
 
     def test_intended_passes(self):
-        o = self.go(self.image("b", "iris3-cover2", True)); self.assertIn("PASS: only", o); self.assertIn("11 sensor", o); self.assertIn("6 cover", o); self.assertIn("3 differ", o); self.assertIn("added: cover-wake, panel-oneli-cover.ko", o)
+        o = self.go(self.image("b", "iris3-cover3", True)); self.assertIn("PASS: only", o); self.assertIn("11 sensor", o); self.assertIn("6 cover", o); self.assertIn("3 differ", o); self.assertIn("added: cover-wake, panel-oneli-cover.ko", o)
 
     def test_anything_else_stops(self):
         for n, kw in (("init", dict(files={"init": b"other"})), ("extra file", dict(files={"etc/x": b""})), ("firmware", dict(files={"lib/firmware/qcom/g.bin": b"z"})),
                       ("setting", dict(conf="CONFIG_FTRACE=y\n")), ("debug", dict(conf="CONFIG_DMABUF_DEBUG=y\n")), ("node", {"regulator": {"min": b"\0"}}),
                       ("no cover nodes", dict(cover=False)), ("other clock", {"user": {"clocks": struct.pack(">I", 7)}}), ("old dp-up", dict(files={"bin/dp-up": b"old"})),
-                      ("no cover driver", dict(files={"lib/modules/7.3.0-rc6-dpdiag-iris3-cover2-gx/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko": None})),
+                      ("no cover driver", dict(files={"lib/modules/7.3.0-rc6-dpdiag-iris3-cover3-gx/kernel/drivers/gpu/drm/panel/panel-oneli-cover.ko": None})),
                       ("no cover-wake", dict(files={"bin/cover-wake": None})), ("cover setting off", dict(conf="CONFIG_DRM_PANEL_ONELI_COVER=n\n"))):
-            with self.subTest(n), self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover2", True, **kw))
-        with self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover2", False))
+            with self.subTest(n), self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover3", True, **kw))
+        with self.assertRaises(SystemExit): self.go(self.image("b", "iris3-cover3", False))
         with self.assertRaises(SystemExit): self.go(self.image("b", "iris2", True))
 
 
