@@ -6,7 +6,9 @@ Load, memory, network and chip temperature are read live. Batteries, surface
 estimate and real clocks come from the newest line of the two monitoring logs,
 because the flip gauge must have one reader only. A log line that is old or
 from another boot is left out, so the widget shows "--" and never an old value.
-With --slow it also reads the main battery percentage (one ADSP request).
+With --slow it also reads the main battery and the USB input voltage (ADSP requests).
+The USB current is left out on purpose: the phone reports far too little, see
+docs/handoffs/oneli-cover-hwinfo.md.
 """
 import json, os, sys, time
 from pathlib import Path
@@ -90,7 +92,11 @@ def main():
     out["logs"] = [bool(f), bool(h)]
     if "--slow" in sys.argv:
         b = "sys/class/power_supply/qcom-battmgr-bat/"
-        out["battery"] = [num(text(b + "capacity")), text(b + "status")]
+        u = "sys/class/power_supply/qcom-battmgr-usb/"
+        v, i, on = num(text(b + "voltage_now")), num(text(b + "current_now")), num(text(u + "online"))
+        uv = num(text(u + "voltage_now"))
+        out["battery"] = {"pct": num(text(b + "capacity")), "v": v and v / 1e6, "a": None if i is None else i / 1e6,
+                          "usb": None if on is None else on > 0, "usb_v": uv and uv / 1e6}
     print(json.dumps(out))
 
 

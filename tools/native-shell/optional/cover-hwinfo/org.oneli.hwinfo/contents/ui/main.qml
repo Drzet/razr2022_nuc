@@ -18,7 +18,7 @@ PlasmoidItem {
     property var d: null            // newest sample
     property var load: []           // percent: all, core 0 .. 7
     property var net: [null, null]  // bytes per second: down, up
-    property var battery: [null, ""]
+    property var battery: ({ pct: null, v: null, a: null, usb: null, usb_v: null })
     property int ticks: 0
     property double got: 0
     property bool dead: true
@@ -37,6 +37,12 @@ PlasmoidItem {
     function chip(v) { return v === null || v === undefined ? soft : v >= 90 ? hot : v >= 75 ? warm : fg }
     function pack(v) { return v === null || v === undefined ? soft : v >= 45 ? hot : v >= 40 ? warm : fg }
     function rate(v) { return v === null ? "--" : v >= 1e6 ? (v / 1e6).toFixed(1) + " MB/s" : (v / 1e3).toFixed(0) + " kB/s" }
+    // Battery side only. Without a charger that is the whole phone, with one it is not.
+    function power(b) {
+        if (b.v === null || b.a === null) return "--"
+        var way = b.a > 0 ? "into battery" : b.usb === false ? "used" : "from battery"
+        return f(Math.abs(b.v * b.a), 1, " W ") + way + "   " + f(b.v, 2, " V") + "   " + f(Math.abs(b.a), 2, " A") + (b.usb && b.usb_v ? "   USB " + f(b.usb_v, 1, " V") : "")
+    }
     function span(s) { var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return h >= 24 ? Math.floor(h / 24) + "d " + h % 24 + "h" : h + "h " + m + "m" }
 
     function take(s) {
@@ -64,7 +70,7 @@ PlasmoidItem {
             if (Date.now() - root.got > 10000) root.dead = true
             if (run.connectedSources.length > 0 && root.ticks % 10) { root.ticks++; return }
             run.connectedSources = []
-            run.connectSource("python3 -I -S '" + root.helper + "'" + (root.ticks % 15 ? "" : " --slow"))
+            run.connectSource("python3 -I -S '" + root.helper + "'" + (root.ticks % 5 ? "" : " --slow"))
             root.ticks++
         }
     }
@@ -172,14 +178,17 @@ PlasmoidItem {
                 }
             }
 
-            Line { name: "Main"; part: root.battery[0] / 100; tint: root.d ? root.pack(root.d.main.c) : root.soft
-                value: root.f(root.battery[0], 0, " %") + "   " + (root.d ? root.f(root.d.main.c, 1, "°") + "   " + root.f(root.d.main.ma, 0, " mA") : "") + (root.battery[1] ? "   " + root.battery[1] : "") }
+            RowLayout {
+                spacing: 14 * page.u
+                Txt { text: "Power"; color: root.soft; font.pixelSize: 24 * page.u; Layout.preferredWidth: 80 * page.u }
+                Txt { font.pixelSize: 24 * page.u; text: root.power(root.battery) }
+            }
+            Line { name: "Main"; part: root.battery.pct / 100; tint: root.d ? root.pack(root.d.main.c) : root.soft
+                value: root.f(root.battery.pct, 0, " %") + "   " + (root.d ? root.f(root.d.main.c, 1, "°") : "--") }
             Line { name: "Flip"; part: root.d && root.d.flip.pct !== null ? root.d.flip.pct / 100 : 0; tint: root.d ? root.pack(root.d.flip.c) : root.soft
                 value: root.d ? root.f(root.d.flip.pct, 0, " %") + "   " + root.f(root.d.flip.c, 1, "°") + "   " + root.f(root.d.flip.ma, 0, " mA") : "--" }
             Line { name: "RAM"; part: root.d ? root.d.mem[0] / root.d.mem[1] : 0
-                value: root.d ? root.f(root.d.mem[0], 1) + " of " + root.f(root.d.mem[1], 1, " GB") : "--" }
-            Line { name: "Disk"; part: root.d ? root.d.disk[0] / root.d.disk[1] : 0
-                value: root.d ? root.f(root.d.disk[0], 0) + " of " + root.f(root.d.disk[1], 0, " GB") : "--" }
+                value: root.d ? root.f(root.d.mem[0], 1) + " of " + root.f(root.d.mem[1], 1, " GB") + "      Disk " + root.f(root.d.disk[0], 0) + " of " + root.f(root.d.disk[1], 0, " GB") : "--" }
             RowLayout {
                 spacing: 14 * page.u
                 Txt { text: "Net"; color: root.soft; font.pixelSize: 24 * page.u; Layout.preferredWidth: 80 * page.u }
