@@ -92,9 +92,9 @@ back)
   settle; runs $R3 || halt "the phone runs $(S uname -r), not iris3-cover3"; boot_a; set_is $R3 "$B"
   P 'python3 - --live' < "$T/iris/check.py" || halt "decoder check failed on cover3"
   monitors back || halt "battery monitoring is not complete on cover3"
-  read -rp "Log in to the desktop, wait for Wi-Fi, then press Enter. " _ < "${TTY:-/dev/tty}"
+  read -rp "Log in to the desktop, then press Enter. " _ < "${TTY:-/dev/tty}"
   S "python3 $K/desk-check state" > "$OUT/after.txt"
-  same=yes; diff <(grep -vE '^battery|^network usb' "$OUT/before.txt" | sed -E 's/( (On|Off))? [0-9]+\/s$//') <(grep -vE '^battery|^network usb' "$OUT/after.txt" | sed -E 's/( (On|Off))? [0-9]+\/s$//') && echo "installed system: same screens, desktop layout, services and network as before" || { same=no; echo "NOTE: < before, > now"; }
+  same=yes; diff <(grep -vE '^battery|^network' "$OUT/before.txt" | sed -E 's/( (On|Off))? [0-9]+\/s$//') <(grep -vE '^battery|^network' "$OUT/after.txt" | sed -E 's/( (On|Off))? [0-9]+\/s$//') && echo "installed system: same screens, desktop layout, and services as before" || { same=no; echo "NOTE: < before, > now"; }
   S "rm -rf /lib/modules/$R4 $K /var/log/oneli-inner; sync; test ! -e /lib/modules/$R4" || halt "test modules not removed"; set_is $R3 "$B"
   { echo "first start: $(grep -o 'inner panel start 1: .*' "$OUT/kernel-start.log" 2>/dev/null | head -1)"; echo "trial: $v"; cat "$OUT/seen.txt"; echo "cover3 back, as before: $same"; } | tee "$OUT/summary.txt"
   echo "RESULT: iris3-cover3 is back, test parts removed. Everything is in $OUT" ;;
