@@ -3,7 +3,10 @@
 Installed desktop per [cover handoff](handoffs/oneli-cover-display.md) is iris3-cover3, built from da2db12. Preserve its modules and the Iris2 recovery set. No dedicated cold starts.
 
 1. [Camera](handoffs/oneli-camera-native-build.md) — preserve the original cover2 image eded5664 and 408 modules. Thermal recorded a successful offline recheck at 00:41. No rebuild of that set. The new cover3-camera3 recipe uses a separate directory.
-2. [Touch](handoffs/oneli-cover-touch.md) — touch1 passed a cover2 RAM trial. Touch2 uses cover3. No touch2 installation or hardware trial released.
+2. **Touch2 RELEASED for the cat5 build and owner-run RAM trial only.** Use [the trial handoff and scripts](https://github.com/Drzet/razr2022_nuc/blob/be2d00265b243a6c1311408f6facb5b82f2155ef/docs/handoffs/oneli-cover-touch.md) on `claude/touch2-checks` at `be2d00265b243a6c1311408f6facb5b82f2155ef`. This supersedes the Touch2 hold at `97e1a4d`. Keep iris3-cover3 installed. Preserve its modules and rollback set. No flashing or permanent Touch2 installation.
+   - On cat5 run `build-touch`, then `try-touch` after the build checks pass. Use the separate iris3-touch2 modules. Confirm the RAM boot and unchanged boot_a, then run `try-touch --desktop` in a logged-in KDE session.
+   - Start `try-touch --record` before disconnecting cat5. Let the cover time out for at least five seconds, try double-tap wake and tap again after wake. Connect the monitor through the dock twice, disconnecting between connections. Check both displays and tap the cover during each connection.
+   - Reconnect cat5 and run `try-touch --result`. Retain the record, image hash, release and results. Report double-tap wake separately if another method woke the display. Stop on faults or unexpected restart. Return to installed cover3 after the trial. Installation awaits review.
 3. [Native build](handoffs/oneli-native-build.md) — keep sustained builds on hold. The 18% observation was 43 minutes after completion. Confirm the updated capacity records, recovery and telemetry before a new release. The prior owner release applied to the historical workload only. No active charging changes.
 
 Owner controls relay, merges and hardware. Other camera and fingerprint work retains its existing pins.
