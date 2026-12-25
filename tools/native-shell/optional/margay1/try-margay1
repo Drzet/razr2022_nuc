@@ -3,7 +3,7 @@
 # cat5, phone on cat5 USB, unfolded, in3 running and logged in, fold program installed. margay1 from
 # RAM, once, all checks in that one start. boot_a is never written: every restart returns to in3.
 #   try-margay1 start    checks, modules, start from RAM, then "checks"
-#   try-margay1 checks   picture, login, both screens by the fold line, graphics chip, what is new in margay1. Can be repeated in the same start
+#   try-margay1 checks   picture, login, both screens by the fold line, graphics chip, what is new in margay1, both rear cameras in the app. Can be repeated in the same start
 #   try-margay1 report   after a fault: logs of the margay1 start saved on cat5, the telling lines shown, then "back"
 #   try-margay1 back     restart to in3, take the modules of margay1 off the phone again
 set -euo pipefail
@@ -51,6 +51,15 @@ picture() {
       if ask "The screen was switched off and on. Do you see it now? [y/n]"; then r="only after switching the screen off and on"; else r="not at all"; fi; fi; fi
   echo "PICTURE: $r" | tee -a "$LOGF"
   [ "$r" != "not at all" ] || { klog dark2; halt "the inner screen stays dark. margay1 goes on running. Paste this, then: try-margay1 report"; }; }
+# 0005 turns both rear cameras by 180 degrees. Only a look can show that this is upright.
+# The app may give a black ultrawide picture for another reason (libcamera, issue 36 point 3):
+# that says nothing about the rotation and is noted, not failed
+view() {
+  local a; echo "Open the camera app and hold the phone upright. Both rear cameras have the same name there, the ultrawide shows more of the room."
+  if ask "Main camera: is the preview upright? [y/n]"; then echo "MAIN CAMERA: upright" | tee -a "$LOGF"; else echo "MAIN CAMERA: NOT upright" | tee -a "$LOGF"; bad="$bad main-rotation"; fi
+  read -rp "Ultrawide: is the preview upright? [y/n, b if it is black] " a < "$TTY"; echo "Ultrawide: $a" >> "$OUT/seen.txt"
+  case "$a" in [yY]|[yY]es) a="upright";; [bB]|[bB]lack) a="BLACK, its rotation is not shown";; *) a="NOT upright"; bad="$bad ultrawide-rotation";; esac; echo "ULTRAWIDE: $a" | tee -a "$LOGF"
+  read -rp "Close the camera app. Then Enter. " _ < "$TTY"; }
 checks() {
   runs "$R4" || halt "the phone does not run margay1"; [ "$(boot_id)" = "$(cat "$OUT/boot2" 2>/dev/null)" ] || halt "this is not the start that try-margay1 made"
   rm -f "$OUT/trial.pass"; : > "$LOGF"; : > "$OUT/seen.txt"; bad=
@@ -64,12 +73,12 @@ checks() {
   step "screens" S "python3 -I $X/session screens"
   echo; read -rp "Leave the phone open and unlocked and do not touch it for a minute. Small messages will appear on it. Enter. " _ < "$TTY"
   step "graphics" S "python3 -I $X/checks gpu 60"
-  echo; ask "Login, both screens, touch and rotation as usual? [y/n, or a few words]" || bad="$bad seen"
+  echo; view; echo; ask "Login, both screens, touch and rotation as usual? [y/n, or a few words]" || bad="$bad seen"
   klog end; runs "$R4" && [ "$(boot_id)" = "$(cat "$OUT/boot2")" ] || bad="$bad restarted"
   flashed "$IMG3" "$I3" || bad="$bad boot_a"
-  echo; cat "$OUT/in3-hfi.txt" 2>/dev/null || true; grep -E '^(KERNEL|PICTURE|CAMERAS|SCREENS|GPU):' "$LOGF" || true; cat "$OUT/seen.txt"
+  echo; cat "$OUT/in3-hfi.txt" 2>/dev/null || true; grep -E '^(KERNEL|PICTURE|CAMERAS|SCREENS|GPU|MAIN CAMERA|ULTRAWIDE):' "$LOGF" || true; cat "$OUT/seen.txt"
   [ -z "$bad" ] || halt "not right:$bad. margay1 goes on running, leave it. Paste the output. Everything is in $OUT"
-  echo "$I4 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), Astra decides about that" || true)"
+  echo "$I4 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), Astra decides about that" || true)$(! grep -q "^ULTRAWIDE: BLACK" "$LOGF" || echo ". BUT the ultrawide was black, its rotation is still open")"
   read -rp "Enter restarts the phone to in3. Save open work first. " _ < "$TTY"; back; }
 back() {
   reach 5 || halt "phone not reachable on cat5 USB"

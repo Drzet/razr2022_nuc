@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
 """On the phone, as root, from try-margay1 and install-margay1. Reads only.
-  checks kernel        name, list of features, CPU capacities, PCIe0, brightness, graphics
+  checks kernel        name, list of features, CPU capacities, PCIe0, camera rotation, brightness, graphics
   checks gpu SECONDS   that of in3 (file "session" beside this one): small messages on the screen wake
                        the graphics chip, late interrupts and new messages are counted"""
 import glob, importlib.machinery, importlib.util, os, re, subprocess, sys
@@ -11,9 +11,9 @@ NEED = {"cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fol
 bad = []
 
 
-def rd(p):
+def rd(p, raw=False):
     try:
-        return Path(R + p).read_text(errors="replace").strip("\0\n ")
+        return Path(R + p).read_bytes() if raw else Path(R + p).read_text(errors="replace").strip("\0\n ")
     except OSError:
         return None
 
@@ -35,6 +35,9 @@ def kernel():
     on = [os.path.basename(p) for p in glob.glob(em + "/cpu*")]
     say(os.path.isdir(em) and not on, "energy model of the CPUs: " + ("off, as asked" if os.path.isdir(em) and not on else f"ON, {on}" if on else "not readable, nothing known"))
     say(rd("/proc/device-tree/soc@0/pcie@1c00000/compatible") == "qcom,pcie-sm8475-pcie0", "PCIe0: " + str(rd("/proc/device-tree/soc@0/pcie@1c00000/compatible")))
+    turn = {n: rd(f"/proc/device-tree/soc@0/{p}/rotation", raw=True) for n, p in (("ov50a", "cci@ac15000/i2c-bus@1/camera@10"), ("hi1336", "cci@ac16000/i2c-bus@1/camera@20"))}
+    turn = {n: int.from_bytes(v, "big") if v else None for n, v in turn.items()}
+    say(set(turn.values()) == {270}, f"rotation of the rear cameras: {turn}")
     wifi = [p for p in glob.glob(R + "/sys/bus/pci/devices/0000:*") if (rd(p[len(R):] + "/class") or "").startswith("0x0280")]
     if len(wifi) != 1:
         say(False, f"Wi-Fi chip: {len(wifi)} on PCIe0")

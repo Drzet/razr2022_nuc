@@ -17,9 +17,10 @@ def verdict(name, ok, note=""):
 
 
 W = "sys/bus/pci/devices/0000:01:00.0"
+MAIN, WIDE = (f"proc/device-tree/soc@0/cci@{c}/i2c-bus@1/camera@{a}/rotation" for c, a in (("ac15000", 10), ("ac16000", 20)))
 FILES = {"proc/sys/kernel/osrelease": REL, f"lib/modules/{REL}/oneli-features": f"release {REL}\n" + "".join(f"has {x}\n" for x in ALL),
          **{f"sys/devices/system/cpu/cpu{c}/cpu_capacity": v for c, v in ((0, "277"), (4, "832"), (7, "1024"))}, "sys/kernel/debug/energy_model/3d00000.gpu/x": "",
-         "proc/device-tree/soc@0/pcie@1c00000/compatible": "qcom,pcie-sm8475-pcie0\0", W + "/class": "0x028000", W + "/link/l1_aspm": "1", W + "/aer_dev_correctable": "RxErr 0\nBadTLP 0\nTOTAL_ERR_COR 0",
+         "proc/device-tree/soc@0/pcie@1c00000/compatible": "qcom,pcie-sm8475-pcie0\0", MAIN: b"\0\0\x01\x0e", WIDE: b"\0\0\x01\x0e", W + "/class": "0x028000", W + "/link/l1_aspm": "1", W + "/aer_dev_correctable": "RxErr 0\nBadTLP 0\nTOTAL_ERR_COR 0",
          "sys/bus/pci/devices/0000:00:00.0/class": "0x060400"}
 LOG = ["inner panel start 1: status 0x9c at attempt 1", "inner panel brightness 800 sent"]
 
@@ -30,7 +31,7 @@ def case(name, want, change=None, log=LOG, gone=()):
         for f, v in {**FILES, **(change or {})}.items():
             if f not in gone:
                 (t / "r" / f).parent.mkdir(parents=True, exist_ok=True)
-                (t / "r" / f).write_text(v + "\n")
+                (t / "r" / f).write_bytes(v if isinstance(v, bytes) else (v + "\n").encode())
         j = t / "journalctl"
         j.write_text("#!/bin/sh\ncat <<'X'\n" + "\n".join(["Booting", *log] if log is not None else []) + "\nX\n" if log is not None else "#!/bin/sh\nexit 1\n")
         j.chmod(0o755)
@@ -58,6 +59,9 @@ case("CPU capacity not readable", "CPU capacity of cpu0, 4, 7", gone=(C + "4/cpu
 case("energy model of the CPUs on", "energy model of the CPUs", {"sys/kernel/debug/energy_model/cpu0/x": ""})
 case("energy model not readable is not off", "energy model of the CPUs", gone=("sys/kernel/debug/energy_model/3d00000.gpu/x",))
 case("PCIe0 under its old name", "PCIe0", {"proc/device-tree/soc@0/pcie@1c00000/compatible": "qcom,pcie-sm8450-pcie0\0"})
+case("main camera still at 90", "rotation of the rear cameras", {MAIN: b"\0\0\0\x5a"})
+case("ultrawide still at 90", "rotation of the rear cameras", {WIDE: b"\0\0\0\x5a"})
+case("a rear camera missing", "rotation of the rear cameras", gone=(WIDE,))
 case("L0s on", "Wi-Fi link", {W + "/link/l0s_aspm": "1"})
 case("L1 off", "Wi-Fi link", {W + "/link/l1_aspm": "0"})
 case("no Wi-Fi chip", "Wi-Fi chip", gone=(W + "/class",))

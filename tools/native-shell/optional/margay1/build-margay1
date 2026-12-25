@@ -30,9 +30,9 @@ if finished; then echo "finished build used again, nothing is compiled"; else
     export HOME="$HOME4" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
   echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W4/margay1.built"; finished || halt "no image"
 fi
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 76 ] || halt "patches applied: $n, not 76"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 77 ] || halt "patches applied: $n, not 77"
 grep -qxF "kernel release $R4" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R4"
-# Graphics and panel drivers are modules, so the image does not show them. git blobs of base plus all 76 patches
+# Graphics and panel drivers are modules, so the image does not show them. git blobs of base plus all 77 patches
 while read -r h f; do [ "$(git hash-object "$K4/drivers/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done <<'SOURCES'
 1d24846cd1b1e75510239c9dafeaf07c97bcae54 gpu/drm/msm/msm_gpu.c
 63d7a8872c4e91b084bfdc2b945482319950e303 gpu/drm/msm/msm_gpu.h

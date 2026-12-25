@@ -16,12 +16,14 @@ OPT = D.parent
 IN3 = "8ae30eaf"
 # What check-recipe of in3 gives for the installed in3: its 72 patches in order, settings, build scripts
 RECIPE3 = "239be33031e2c1a54740d672e85bc9999ad65433abf4c1ca133975837f88114d"
-NAMES = ["0001-drm-msm-reset-after-a-failed-preemption.patch", "0002-panel-oneli-inner-report-brightness.patch", "0003-sm8450-cpu-capacities.patch", "0004-pcie0-without-l0s.patch"]
+NAMES = ["0001-drm-msm-reset-after-a-failed-preemption.patch", "0002-panel-oneli-inner-report-brightness.patch", "0003-sm8450-cpu-capacities.patch", "0004-pcie0-without-l0s.patch",
+         "0005-rear-cameras-rotation-270.patch"]
 NEW = ["../optional/margay1/" + n for n in NAMES]
 G = ["5fbb98eacfe0ed5b51e3036baf50fbc63d45156ca8c669ccb294553e2d951bc1",
      "5bec35d191733784731ee4e8acf562600c10a79d40120a70653003a621c32a05",
      "7253a3d300d7bc8589e571c9c9c73f21ac1e8d4ca46991dd602f6b8da357603e",
-     "399bb71597944e4410855c7f38e5961fd2a206b65c0dbbb264da62f034a9e450"]
+     "399bb71597944e4410855c7f38e5961fd2a206b65c0dbbb264da62f034a9e450",
+     "c39e4766ff887e07a4465706f22b4de35e260fc9cfc40a556f35a3281c111d86"]
 NAME3, NAME4, RELEASE = '"-dpdiag-iris3-cover3-camera3-in3"', '"-margay1"', "7.3.0-rc6-margay1"
 _l = importlib.machinery.SourceFileLoader("in3", str(OPT / "in3/check-recipe"))
 in3 = importlib.util.module_from_spec(importlib.util.spec_from_loader("in3", _l))
@@ -47,10 +49,10 @@ def options():
 def source():
     need(in3.source() == RECIPE3, "together the recipe of the installed in3")
     (p3, c3), (p4, c4) = in2.options("in3"), options()
-    need(p4 == p3 + NEW, "margay1: those 72 patches, then graphics reset, brightness report, CPU capacities, PCIe0")
+    need(p4 == p3 + NEW, "margay1: those 72 patches, then graphics reset, brightness report, CPU capacities, PCIe0, rear cameras")
     h = [sha((D / n).read_bytes()) for n in NAMES]
     want = [l.split(None, 1) for l in (D / "accepted").read_text().splitlines() if l and l[0] != "#"]
-    need(h == G and want == [[x, p.replace("../", "", 1)] for x, p in zip(G, NEW)], "the four new patches are those of the list, by content")
+    need(h == G and want == [[x, p.replace("../", "", 1)] for x, p in zip(G, NEW)], "the five new patches are those of the list, by content")
     need(c3.count(NAME3) == 1 and c4 == c3.replace(NAME3, NAME4) + " CONFIG_LOCALVERSION_AUTO=n", "settings: the name, and nothing added to it, nothing else")
     return sha("\n".join([RECIPE3, *h, *p4, c4, "LOCALVERSION="]).encode())
 
@@ -66,8 +68,10 @@ def settings(a, b):
 
 CPUS = {f"/cpus/cpu@{i}00" if i else "/cpus/cpu@0": 1024 if i < 4 else 2253 if i < 7 else 2386 for i in range(8)}
 PCIE = "/soc@0/pcie@1c00000"
+CAMERAS = {"ov50a": "/soc@0/cci@ac15000/i2c-bus@1/camera@10", "hi1336": "/soc@0/cci@ac16000/i2c-bus@1/camera@20"}
 DTB = {**{(n, "capacity-dmips-mhz"): (None, struct.pack(">I", v)) for n, v in CPUS.items()},
-       (PCIE, "compatible"): (b"qcom,pcie-sm8450-pcie0\0", b"qcom,pcie-sm8475-pcie0\0")}
+       (PCIE, "compatible"): (b"qcom,pcie-sm8450-pcie0\0", b"qcom,pcie-sm8475-pcie0\0"),
+       **{(n, "rotation"): (struct.pack(">I", 90), struct.pack(">I", 270)) for n in CAMERAS.values()}}
 
 
 def trees(x, y):
@@ -76,7 +80,7 @@ def trees(x, y):
     a, b = ci.fdt(x), ci.fdt(y)
     need(a.keys() == b.keys(), f"device tree: the same {len(a)} nodes" + ("" if a.keys() == b.keys() else f". NOT: {sorted(a.keys() ^ b.keys())[:6]}"))
     d = {(n, k): (a[n].get(k), b[n].get(k)) for n in a for k in a[n].keys() | b[n].keys() if a[n].get(k) != b[n].get(k)}
-    need(d == DTB, "device tree: 8 CPU capacities and the name of PCIe0, every other property byte for byte"
+    need(d == DTB, "device tree: 8 CPU capacities, the name of PCIe0, 270 degrees for both rear cameras, every other property byte for byte"
          + ("" if d == DTB else f". NOT: {sorted(k for k in d if DTB.get(k) != d[k])[:6]}, missing {sorted(set(DTB) - set(d))[:6]}"))
     need(not any("dynamic-power-coefficient" in p for p in b.values()), "no energy model")
     need("msi-map" not in b[PCIE], "PCIe0 still uses its own MSI block")

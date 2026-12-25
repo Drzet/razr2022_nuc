@@ -22,6 +22,7 @@ verdict, sub = t2.verdict, t2.sub
 O, M = "optional/", "optional/margay1/"
 opt = lambda a, b: lambda n: sub(n / M / "options.sh", a, b)
 P = [" $M/" + n for n in cr.NAMES]
+COVER = "/soc@0/display-subsystem@ae00000/dsi@ae96000/panel@0"
 
 
 def relist(n, name):
@@ -34,8 +35,9 @@ SOURCES = {
     **{f"missing: {n}": opt(p, "") for n, p in zip(cr.NAMES, P)},
     "graphics reset changed, and the list with it": lambda n: (sub(n / M / cr.NAMES[0], "next_ring = NULL;", "next_ring = 0;"), relist(n, cr.NAMES[0])),
     "another CPU capacity, and the list with it": lambda n: (sub(n / M / cr.NAMES[2], "<2386>", "<2387>"), relist(n, cr.NAMES[2])),
+    "rotation changed, and the list with it": lambda n: (sub(n / M / cr.NAMES[4], "+\t\trotation = <270>;\n \n \t\tport {\n \t\t\toneli_cam_uw_out", "+\t\trotation = <180>;\n \n \t\tport {\n \t\t\toneli_cam_uw_out"), relist(n, cr.NAMES[4])),
     "two patches in another order": opt(P[2] + P[3], P[3] + P[2]),
-    "threaded NAPI taken in as well": opt(P[3], P[3] + " $M/0005-ath11k-threaded-napi.patch"),
+    "threaded NAPI taken in as well": opt(P[4], P[4] + " $M/0006-ath11k-threaded-napi.patch"),
     "LOCALVERSION not set": opt("export LOCALVERSION=\n", ""),
     "LOCALVERSION not empty": opt("export LOCALVERSION=\n", "export LOCALVERSION=-x\n"),
     "LOCALVERSION_AUTO stays on": opt(" CONFIG_LOCALVERSION_AUTO=n", ""),
@@ -126,6 +128,11 @@ def main(kernel, one, two):
                  ("PCIe0 under its old name", False, cr.RELEASE, c4, edit(cr.PCIE, "compatible", "qcom,pcie-sm8450-pcie0", t="s"), new),
                  ("PCIe0 with both names", False, cr.RELEASE, c4, edit(cr.PCIE, "compatible", "qcom,pcie-sm8475-pcie0", "qcom,pcie-sm8450-pcie0", t="s"), new),
                  ("PCIe0 uses the ITS again", False, cr.RELEASE, c4, edit(cr.PCIE, "msi-map", "0", "1", "5980", "1"), new),
+                 ("main camera still at 90", False, cr.RELEASE, c4, edit(cr.CAMERAS["ov50a"], "rotation", "5a"), new),
+                 ("ultrawide still at 90", False, cr.RELEASE, c4, edit(cr.CAMERAS["hi1336"], "rotation", "5a"), new),
+                 ("ultrawide at 180", False, cr.RELEASE, c4, edit(cr.CAMERAS["hi1336"], "rotation", "b4"), new),
+                 ("a rear camera without rotation", False, cr.RELEASE, c4, gone(cr.CAMERAS["ov50a"], "rotation"), new),
+                 ("cover screen turned as well", False, cr.RELEASE, c4, edit(COVER, "rotation", "0"), new),
                  ("clock off", False, cr.RELEASE, c4, edit(in2.RTC, "status", "disabled", t="s"), new), ("ultrawide off", False, cr.RELEASE, c4, edit(ref, "status", "disabled", t="s"), new),
                  ("a voltage changed", False, cr.RELEASE, c4, edit("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0"), new),
                  ("another card name", False, cr.RELEASE, c4, edit("/sound", "model", "Other", t="s"), new),
