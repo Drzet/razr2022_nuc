@@ -10,7 +10,7 @@
 ## KWin: additions
 - In the KDE bug the crash came inside `start()` of the sensor, while KWin was switching it on. Ours came on a later reading. KDE closed it without a cause ("works for me"). Two more reports are marked as duplicates, one after folding a 2-in-1. **So it can come back here, on a phone that folds and rotates.**
 - The backport removes the connection that gets damaged, not what damages it. That stays the reason to wait. Threshold: a second crash with the same fields damaged.
-- Not read: KWin commit `b12f2eb` (GitHub refused the reading service). Its size is the other review's statement.
+- Not read: KWin commit `b12f2eb` (a limit of my own reading service, not of the site). Its size is the other review's statement.
 
 ## Rotation
 - The comparison with the PinePhone Pro proves little: front cameras in the kernel have 90 there and 270 on the Fairphone 5.
