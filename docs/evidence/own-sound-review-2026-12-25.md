@@ -34,6 +34,6 @@ All 16 steps ok on `in3`, no reset, ADSP running, all four clocks granted, card 
 | 4/5 | 823 | signal, both sides the same |
 | 6/7 | 0 | nothing |
 
-- **Three pairs deliver sound.** That it is the owner's voice is to be confirmed by listening.
+- **Three pairs deliver sound.** **Confirmed by listening, owner, 21:32: his voice is in 0/1, 2/3 and 4/5, not in 6/7. All sound mono**, which fits the equal sides.
 - **Open:** in all three pairs the two sides are the same. Stock names 1, 2, 3, 5 and 6. Either one microphone per pair is fitted, or a second one is hidden (clock edge, sampling). Stock's use of both 2 and 3 speaks for a look at this. Stock's input 6 gave nothing.
 - Also shown for other sound work: service bus, `q6apm`, stream, `q6prm`, clocks, card and topology run on this phone without a reset. Not shown: loading at boot, long use, the DisplayPort path, playback.

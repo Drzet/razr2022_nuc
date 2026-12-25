@@ -62,7 +62,7 @@ Owner controls relay, merges, branch deletion and hardware.
 
 6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
    - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
-   - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. The owner still listens to the recordings.
+   - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. Confirmed by listening: the owner's voice is in all three, mono.
    - **Bottom loudspeaker · audio agent · write offline now, no run released.** Only `SpkrRight` (address 2, GPIO88). The top one, `SpkrLeft` (address 1, GPIO1), is defective: its node is not added and its enable pin is held low, checked before any tone. Lowest level first, the level limit checked on the phone before the tone, one tone at a time with the owner's yes. Same step pattern as `mic go`.
    - Microphones, offline: find out why both sides of every pair are the same, and whether a second microphone is hidden (stock names 1, 2, 3, 5, 6).
    - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.
