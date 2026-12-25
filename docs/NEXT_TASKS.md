@@ -48,7 +48,7 @@
 
 Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
-**New, 25 December, owner, on in2: the phone froze on the lock screen.** Locked 18:07:27, clock stopped 18:10:27, no reaction to touch, then a restart. Exactly 180 s points to a timer [INFERRED]. Suspects: KDE asks for suspend (never worked, sleep targets masked on 19 December, note 2026-12-19-o, whether they still are is not known), the screen going dark, a graphics reset. `oneli-rtc-save` is not on this timer: it counts from the start of the phone and never sets the time. The log of that start is being fetched. The build of in3 goes on.
+**New, 25 December, owner, on in2: picture and touch stopped on the lock screen, the phone went on running.** Locked 18:07:27, clock stopped 18:10:27, no reaction to touch. The log of that start (`6be49341`) goes on until 18:26:41 and ends with an orderly restart, all services stopped one by one. So no crash, no reset. Suspend is ruled out: the sleep targets are still masked. Open: what stopped the picture (screen going dark by timer, lock screen program, graphics fault) and what asked for the restart. RAM start of in3 waits until that log is read.
 
 ## Way back
 
