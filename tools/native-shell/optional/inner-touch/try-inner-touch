@@ -110,6 +110,8 @@ freeze)
   ready; freeze ;;
 back)
   S true || halt "phone not reachable on cat5 USB"
+  # First: its record of /etc still contains the other parts of the trial
+  bash "$D/camera-check" back || halt "the camera software is still there"
   if [ "$(S uname -r)" = "$R4" ]; then ready; freeze; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"
     S 'cat /home/*/.config/kwinoutputconfig.json' > "$OUT/kde-layout.json" || true
     python3 -c 'import json,sys

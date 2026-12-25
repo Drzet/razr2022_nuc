@@ -11,6 +11,8 @@
 
 **The installation must bring** the scripts above, the saved settings, and `fit-windows.js` as a permanent KWin script (until now only per session). Older scripts that look for `DSI-1` as the cover must be adapted, and the way back to cover3 kept. Installation needs Astra's release.
 
+**Camera check before the installation, released at `2b245282`, prepared, not run on the phone:** `camera-check` verifies image, modules, running kernel and `boot_a`, installs the camera software with a record for the way back, applies the access rule to the cameras already present, restarts the desktop's media service so that it really opens them, then runs the short test of `oneli-camera trial desktop`. A failure removes the software again, and `try-inner-touch back` removes it before everything else. Checked with a stand-in phone (`simulation/test_camera_check.sh`). The installer itself is not written yet.
+
 **Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for the cover at every brightness change (the cover is off, its link refuses the value with -EINVAL, harmless; the inner screen's failure at the start probably has the same reason [INFERRED]), one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
 
 **Result, 24 December 23:37, image built from `aff3d0f7`: inner display and both touchscreens work in the desktop, also in the dock with the monitor. One fault is open: the inner touch did not answer for about two seconds, once.** Not installed. The phone is back on iris3-cover3, `boot_a` unchanged, test parts removed.
