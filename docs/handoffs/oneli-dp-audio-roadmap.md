@@ -57,11 +57,13 @@ ls -d /sys/bus/platform/devices/hdmi-audio-codec*; lsmod | grep hdmi_codec
 
 **Result, 23 December 20:56 (owner): `DP-1 connected 256 bytes audio: yes`.** Monitor part of step 0 passed. The earlier 0 bytes at 20:50 was without a monitor.
 
-On the build host, with the journals saved on 22 December:
+**Still open: the saved starts.** No journal copy exists on cat5 (checked 23 December). Copy it from the phone with the journal command in the [cold-start run sheet](oneli-cold-start-prep-2026-12-22.md), then on cat5:
 
 ```sh
-cd ~/oneli/razr2022_nuc && python3 tools/native-shell/diag/bootlog.py --audio ~/oneli/private/journal-*.json.gz
+cd ~/oneli/private && python3 bootlog.py --audio journal-*.json.gz > audio-report.txt
 ```
+
+`bootlog.py` is [this file on main](../../tools/native-shell/diag/bootlog.py), copied there on 23 December. Look for ADSP faults in starts marked `NO SHUTDOWN RECORD`.
 
 **Exit:** a monitor that says `audio: yes`, and the log result recorded. With `audio: no`, use another monitor or input before anything else.
 
