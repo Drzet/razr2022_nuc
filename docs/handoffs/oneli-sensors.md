@@ -1,6 +1,6 @@
 # Motion sensors and screen rotation · 25 December 2026
 
-**Result: the accelerometer delivers values on the phone (25 December, 12:29), trial from memory. Automatic rotation is written, `rotation-install go`, not yet installed.** The accelerometer hangs on the sensor DSP (SLPI), not on a Linux bus. No device tree pins and, as far as the sources show, no kernel change are needed. What is missing is userspace: the DSP must be given Motorola's sensor files.
+**Result: the accelerometer delivers values on the phone (25 December, 12:29), trial from memory. Automatic rotation is INSTALLED since 25 December, about 12:43, and works (owner).** The accelerometer hangs on the sensor DSP (SLPI), not on a Linux bus. No device tree pins and, as far as the sources show, no kernel change are needed. What is missing is userspace: the DSP must be given Motorola's sensor files.
 
 ## Hardware
 
@@ -112,12 +112,12 @@ Matrix for iio-sensor-proxy `-1, 0, 0; 0, -1, 0; 0, 0, 1`, as inferred. 627 file
 
 `go`: builds what is missing, installs, reads one direction as proof (otherwise takes everything out again), one restart, check. `back`: everything away. No kernel, no partition written.
 
-**Checked here:** the service with Ubuntu's real Qt 6.4 sensor plugin (not Debian's 6.8) on a private bus, client started before the sensor was ready; directions with the values of 12:29; supervisor with a stand-in DSP, good and crashing; installer's phone part with stand-ins, good, twice, silent sensor, remove. **Not checked:** on the phone, and KWin's turning. Left and right follow from the right-handed axes and KWin's source, the owner's look decides.
+**Checked here:** the service with Ubuntu's real Qt 6.4 sensor plugin (not Debian's 6.8) on a private bus, client started before the sensor was ready; directions with the values of 12:29; supervisor with a stand-in DSP, good and crashing; installer's phone part with stand-ins, good, twice, silent sensor, remove. **On the phone, 25 December, about 12:43, from `5536d7d7`:** installer ended with RESULT: installed, after its one restart and its check. Owner: the picture turns at once and the right way up. Not seen yet: longer use, with a monitor, after many screen timeouts.
 
 ## Next
 
-1. Owner: `rotation-install go`.
-2. Astra reviews the tested result.
+1. Astra reviews the installed result. Installed by the owner before her review.
+2. Watch in normal use: `rotation-install check` shows crashes of the sensor DSP.
 3. Next kernel: `cci1` pins (above) for the fold line.
 
 ## Checked
