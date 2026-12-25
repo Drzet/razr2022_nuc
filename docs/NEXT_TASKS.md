@@ -1,72 +1,43 @@
-# Oneli · 25 December 2026
+# Oneli · 25 December 2026, after the in1 installation
 
-The rotation installer reports in1 running at deployment. Item 5 covers rotation only. Preserve [iris3-cover3](handoffs/oneli-cover-display.md) and its modules and the Iris2 recovery set. No dedicated cold starts.
+**Installed on A: in1, image `91238e9e`, 25 December 02:05, plus automatic rotation, about 12:43.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
 
-1. **Camera and cover touch ACCEPTED for the next installed desktop.** [Video session and recovery](https://github.com/Drzet/razr2022_nuc/blob/4cee8974d6f9c2381c9f4d944b02a36132a00e33/docs/notes/oneli-camera-video-session-2026-12-24.md) completed at 18:09 on cover3. Accept the reported /etc/ld.so.cache exception for that package transaction. Preserve the 72d27be1 touch and rear RAW evidence and the 08702ebd video evidence. Main 720p/1080p and ultrawide 720p each recorded 600/600 at 30 fps. No rerun of completed tests. Item 3 has completed its RAM trial.
-   - Item 3 supersedes the separate camera desktop build and installation release. Carry forward the accepted results. Item 3 includes rear-camera userspace and records the completed short desktop check.
-   - Defer ultrawide 1080p mode selection and OV50A tuning. Preserve the existing Hi1336 sensor modes. Main colour/exposure, test pattern, rotation, autofocus, app compatibility and long recording remain open. Keep samples private.
+## Open work, in this order
 
-2. [Native build](handoffs/oneli-native-build.md) — keep sustained builds on hold. The 18% observation was 43 minutes after completion. Confirm the updated capacity records, recovery and telemetry before a new release. The prior owner release applied to the historical workload only. No active charging changes.
+1. **Taskbar rotation lock · Rotation Button agent · NEXT.** The conditional release of the previous item 5 stands unchanged, no new release needed. Base `claude/sensors-trial-fix` at [455a53eb](https://github.com/Drzet/razr2022_nuc/blob/455a53eb915223a6484cfd8c206bb122607e551a/docs/handoffs/oneli-sensors.md). No delivery is on GitHub yet: `claude/rotation-button` is still `c20fe4e7`, with a draft widget that was never loaded.
+   - Deliver the finished widget, a narrow updater with its way back, and the matching `oneli-orientation` program and unit. Record final commit, checks and both commands in the handoff.
+   - Lock: refuse `Lock(true)` before a valid direction exists, never save "undefined", start unlocked from an invalid state. Only the desktop user and root may lock. The icon follows the real state, also when the service goes and returns.
+   - Prove on a private bus: persistent claim, lock, release, service restart, unlock, failed save, unauthorised caller. Check Plasma packaging and taskbar placement.
+   - Back up the installed program, unit, affected policy, lock state and panel settings. Restore them on failure. Touch nothing else: not `oneli-sensors`, SLPI, sensor files, calibration or KDE rotation defaults. Do not use full `rotation-install go` or `back`. No kernel, image or partition change. If KWin needs a new start, wait for the next ordinary one.
+   - Owner check, once: lock, turn, picture stays. Unlock, picture turns again, icon right.
 
-3. **RELEASED · one owner installation of frozen in1 on boot_a.** [Reviewed handoff](https://github.com/Drzet/razr2022_nuc/blob/6cf008ad2dfd10e86bfa64296f5de630032a59d3/docs/handoffs/oneli-inner-touch.md) on `claude/inner-touch` at `6cf008ad2dfd10e86bfa64296f5de630032a59d3`. The only change since the owner-reported installer check PASS at `17955b99` is documentation. Accept the single RAM camera PASS (six alternating main 720p/1080p starts, 5/5 warm reopens, ultrawide, idle and lens power-down, desktop access and Iris). No repeated qualification, rebuild, repack or separate camera install.
-   - From the running tested RAM session on direct cat5 USB use [desktop-install](https://github.com/Drzet/razr2022_nuc/blob/6cf008ad2dfd10e86bfa64296f5de630032a59d3/tools/native-shell/optional/inner-touch/desktop-install) `go` once. Before confirming, match the saved camera check.pass boot ID to the running boot and compare the private manifest with the handoff for `iris3-cover3-camera3-in1` from `aff3d0f7`. SHA-256 image `91238e9e61c3ac9a7841e728d098b497e4ba4ac7cda3c23ea9b5c8dc01da4ca9`, modules `b7e0f1b4eb9b66a8e797d4bcdbb0822fee1e72f99d1babb405027988d0913b42`, ID `d88b45fa005874b085b82e31fa82c06c9ec1b1ba73d12a2032f034770d3519d9`. Verify the private freeze includes user and SDDM layouts, panel, Plasma, KWin and login keyboard settings. Keep the original freeze and separate cover3 backup.
-   - Only Oneli connected for fastboot. Confirm both packs individually above 25% and below 40 °C with working monitoring before proceeding. Stop before writing on any mismatch, missing evidence or fault. Preserve cover3 image and modules and Iris2 recovery. No other partition writes.
-   - Keep oneli-screens, fit-inner, login-keyboard, maliit-keyboard, qtwayland5 and frozen settings. Install fit-windows.js persistently. Retain both rear cameras with staged libcamera packages, desktop uaccess rule and Iris-first CAMSS softdep. Inner camera parked, fingerprint restrictions unchanged. Open phone only. Track the recovered touch I2C timeout, panel retry, backlight failures and Plasma crash.
-   - Verify installed image readback, release and modules, upright inner touch login, cover off and inhibited, KWin script, camera presence and idle, Iris, monitoring and health logs. Report result and any differences. A failed check after writing can leave in1 installed. On failed flash, boot, login or functional regression use `desktop-install back` via cat5 (fastboot if needed). Verify cover3 boot, modules, settings, login, services, package and rule restoration. Preserve private logs. Installation and rollback have only been simulated so far.
+2. **One merge of the installed system into main · Astra, after item 1.** Main still ends at cover3. The source of in1 exists only on work branches, so none of them may be deleted. Trial merges on 25 December had no conflicts: main with `claude/inner-touch` `f929659e`, and that with `claude/sensors-trial-fix` `455a53eb`. `claude/inner-touch` already contains the camera, cover touch, inner display and fingerprint branches. Default patch list and default build must stay unchanged. Astra prepares one PR, the owner merges.
 
-4. **Fingerprint desktop functional PASS accepted.** [Owner-authorised fp3 trial at 22:12](https://github.com/Drzet/razr2022_nuc/blob/e569d239902cfb7234ce9c50f21ded3c1fce7db6/docs/handoffs/oneli-fingerprint.md) supersedes the earlier sensor-info task. The handoff reports three fingers saved in KDE, 4/5 enrolled touches recognised and 0/5 unenrolled touches accepted with second-image retry. Use the final any-finger protocol only. No repeat of this trial. No release for login, unlock, sudo, passkeys or permanent fingerprint installation. Retain the private desktop state and exclude the early RAM enrolment database. Confirm fp-desktop back and cover3 recovery before the next handset session. The PASS alone does not document cleanup.
-   - Inner Touch integration at c65c6005: import only tools/fingerprint from `e569d239902cfb7234ce9c50f21ded3c1fce7db6`. Use all six patches and the matching configuration. Update both fp2 references in inner-touch/options.sh to fp3, retaining the final in1 suffix. Update the exact optional patch count in inner-touch/build-image and handoff from 45 to 48. Verify applied list, release and required modules before the trial. Keep sensor inactive for the display/touch session. Verify SDDM keyboard focus on the screen in use with both internal panels present. Do not record password input. This review does not expand hardware authorisation.
+3. **Next kernel, `in2` · Inner Touch agent · offline recipe only, on relay after item 1. No build released.** Do not build for the clock alone. The recipe is in1 (all 66 patches) plus:
+   - **Clock, ACCEPTED as optional patch.** [Patch](https://github.com/Drzet/razr2022_nuc/blob/e9d98bb2feda1da6b7bd4b4867f973ce00979e19/docs/evidence/oneli-rtc-pr.patch), SHA-256 `a399f6853fe9c3da4cab7532671f5021e7a4fae1022870183fbfbe72c2ed4df1`. Add the patch and `CONFIG_RTC_HCTOSYS=n` to `inner-touch/options.sh`. Do not use its own `options.sh`, which starts from the monitoring build. Enabling the node without both the option and the service is refused.
+   - **Fold line, ACCEPTED as optional patch.** `&cci1` with `pinctrl-0 = <&cci3_default>` and `pinctrl-1 = <&cci3_sleep>`. No longer inferred: at 6ae44419 `cci1` claims GPIO114/115 through `cci2_*`, and the camera patch uses only `cci1_i2c1`, the bus on GPIO208/209. The ultrawide needs its short check again with this change.
+   - These two are the exception to "no shared DTS changes in this round". The inner panel's failed first attempt may join only with a cause, not with a longer wait by guess.
 
-5. **Automatic rotation ACCEPTED for continued use on in1.** [Owner result and handoff](https://github.com/Drzet/razr2022_nuc/blob/6713d9610e828a02fbb25637f58cffd8ef2aaf0c/docs/handoffs/oneli-sensors.md) reviewed after installation. Only the handoff changed since [installed code](https://github.com/Drzet/razr2022_nuc/tree/5536d7d726240720820a4bc9cae504340fc27951/tools/sensors/rotation). Owner confirmed correct orientation after the installer restart. Retain oneli-sensors and oneli-orientation. No kernel or boot image change. Keep calibration private. No reinstall, dedicated reboot or repeat trial. Observe docking, screen wake and SLPI stability in normal use. Preserve logs if a fault occurs.
-   - **Offline follow-up accepted at [455a53eb](https://github.com/Drzet/razr2022_nuc/blob/455a53eb915223a6484cfd8c206bb122607e551a/docs/handoffs/oneli-sensors.md)** including rotation-button c20fe4e7. Independently checked continuous failed opens (three bounded attempts, never ready), failed service disable (removal failed and state retained), malformed KDE JSON (undo failed and retained note). No deployment. Original KDE and D-Bus state for 5536d7d7 remains unverified. The 12:22 SLPI crash remains unexplained.
-   - **Conditional release for one owner-run in1 taskbar rotation lock update when ready.** Sensors and Rotation Button share this merged base. Record final commit, checks and update/rollback paths before owner use. The current widget is a draft. Current rotation-install go omits it and restarts the DSP and phone. Do not use full go/back for this update.
-   - Finish the Plasma button and narrow updater. Build the matching oneli-orientation executable and unit together. Reject Lock(true) before a valid direction exists, never persist undefined, and recover unlocked from invalid state. Restrict the new system-wide Lock method to the intended desktop user and root while retaining sensor queries. Keep the icon in sync with actual Locked state including service loss and return. Verify offline on a private bus with a persistent claim, lock, release, service restart, unlock, failed save and unauthorised caller. Check Plasma packaging and taskbar placement.
-   - Back up the actual installed binary, unit, any affected policy, lock state and panel configuration. Verify a reversible update and restore on failure. Limit changes to that service, lock policy/state and widget. Leave oneli-sensors, SLPI, sensor files, calibration, KDE rotation defaults and other panel items alone. No boot image, kernel or partition change. Activate together at the next ordinary start if necessary for KWin. No dedicated reboot.
-   - One brief owner check of the new function only. Lock a known orientation, turn the phone and confirm the picture stays fixed, unlock and confirm rotation resumes with matching icon. On regression restore prior working rotation and panel. Report the result. No repeat sensor trial.
-   - Fold detection stays deferred. GPIO115 ownership by cci1 [INFERRED] needs confirmation. Preserve ultrawide operation. No live pin changes or new build.
+## Closed
 
-Owner controls relay, merges and hardware. Other camera work retains its existing pins.
+| Item | Decision |
+|---|---|
+| in1 installation | **ACCEPTED.** [Handoff](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md): `boot_a`, kernel and all modules are the released set, cover touch off, both rear cameras, touchscreens and decoder PASS. The release is used up, no second flash. cover3 and Iris2 sets, freeze and manifest stay on cat5 |
+| Fingerprint for screen unlock, sudo and admin windows | **ACCEPTED as the owner's decision.** It went beyond release `6faf7d4b`, which is superseded here. Switch reviewed at `89377f4d`: the password stays available, login after a start asks for it. Unlock seen 25 December 10:09. **Limit: 15 wrong-finger touches, none accepted, do not measure how rare a wrong acceptance is.** If one ever unlocks: `sudo oneli-finger-login off`. Passkeys not released |
+| Automatic rotation | ACCEPTED for continued use, `5536d7d7` stays on the phone. The 12:22 SLPI crash is unexplained |
+| Rear cameras, cover touch | ACCEPTED, installed with in1. Inner camera parked |
 
-<details>
-<summary>23 December queue and older history</summary>
+## On hold
 
-# Oneli · 23 December 2026
+- **Sustained load on the phone.** Builds stay on cat5. The 18 % after the build is explained in the [record](https://github.com/Drzet/razr2022_nuc/blob/ff11fd04c5c91d76973b54996481bac33ea8186e/docs/handoffs/oneli-native-build.md): about 1200 mAh drawn, so roughly 1500 mAh usable of 2788 [INFERRED from logs]. The hold stays: the battery level is not in the records, the charger gave about 7 W while 8 build jobs needed more, and the chip reached 95 °C. No charging changes.
+- Folded use, ultrawide 1080p, OV50A tuning, DP audio, dock and GPU patches: no release.
 
-**Owner priority: working flip battery monitoring before any further sustained load.** Last installed desktop reported: Iris2 2ccb7fe8. Preserve its modules. PID 1 guard merged in #27. No dedicated cold starts.
+## Watch in normal use, no test sessions
 
-1. On owner relay, Thermal leads **one** optional Iris2 + T + P candidate. P supplies bus patch 0001, CONFIG_I2C_CHARDEV=y, oneli-packs, oneli-flip-watch and service. Verify the combined configuration and warning delivery. Keep the default build unchanged.
-2. Validate fresh readings from both packs, board sensors and actual clocks during idle and ordinary use. No sustained playback, streaming matrix or benchmarks until reviewed. No active control changes.
-3. Camera and fingerprint need updated recovery against the installed desktop. Dock and GPU investigation stays passive. See [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md) for acceptance criteria, PR order and remaining assignments. Owner controls relay, merge and hardware.
+Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
-<details>
-<summary>22 December queue, superseded by the instructions above</summary>
+## Way back to cover3
 
-# Oneli · 22 December · after the six cold starts
+`desktop-install back` from `claude/inner-touch` at `f929659e` or later, because older versions leave the fingerprint part. It does **not** remove the rotation: that needs `rotation-install back` from `455a53eb` separately. Both are checked with stand-ins only, so use them only if in1 fails.
 
-**No further dedicated cold starts.** The working desktop is now image 2ccb7fe8 (Iris, PID 1 guard included) with its matching modules. The [PID 1 evidence](notes/init-handoff-race-2026-12-22.md) supports the guard at provisional scope. Wi-Fi state was unrecorded. Use Profile B during ordinary use and preserve logs only if a fault recurs. Do not treat a later dock, Wi-Fi or audio failure as the same event without timing evidence. Previous clock and pause controls stay available, inactive.
-
-## Current assignments
-
-Use the full [package requirements](ASSIGNMENTS.md) at the owner-relayed SHA. Each assignment starts on relay. No automatic dispatch, extra hardware sessions or changes to the default build. Create the listed branch from that pin. One complete handoff per package.
-
-| Agent | Package and branch | First priority |
-|---|---|---|
-| Fingerprint Opus → P | claude/pack-telemetry | Give a written L9C/BOB decision for fingerprint step 3 and assess shared camera loads. Complete dual-pack telemetry. No voltage changes. |
-| Thermal Opus → T | claude/thermal | Map sensors and deliver the read-only monitor before sustained load. |
-| GPU Opus → G | claude/gmu | Isolate GMU/HFI fixes and identify the hardware renderer. No stress testing. |
-| USB Opus → U | claude/dock-reliability | Prioritize gadget teardown, then separate hub and direct DP failures. |
-| Release Opus → R | claude/release-audit | Verify the producer fallback, tag coverage and recovery. Reuse the archived ZIP and [PR 25](https://github.com/Drzet/razr2022_nuc/pull/25). No duplicate trigger work. |
-| Camera Opus | Existing claude/oneli-camera | Finish CI, matched build and rollback runbook. The older init already checks getpid in main. Check the actual handler guard or the qualified init blob c14c1cfdd154bc03296529b94996ffa033cdae48. Require a negative test against b4e0fc0531. |
-| Tester Opus | Stand down from dedicated reboot tests | Preserve Wi-Fi uncertainty in the record. No additional reboot series. |
-
-## Review and next hardware milestone
-
-- [Fingerprint runbook PR 26](https://github.com/Drzet/razr2022_nuc/pull/26) covers the pinned five-patch rebuild. Hosted checks passed. No sensor power before P. Preserve the full lab build requirement.
-- Camera has no handset acceptance. Do not use the older newest-file instructions. [Camera tools run 51115098980](https://github.com/Drzet/razr2022_nuc/actions/runs/51115098980) failed the ARM64 refusal check. Review the superseding delivery before release.
-- [Iris](handoffs/oneli-iris.md) H.264 and HEVC 8-bit decode are accepted on the handset. Next owner session: the prepared 1080p60 streaming run with Lynx, `tools/oneli-video/qualify-stream`. Three short optional checks are in the [follow-up note](notes/iris-followups-2026-12-22.md). No combined camera, fingerprint or audio build. No sustained playback before T. No trial is authorized by this queue alone.
-- D and A remain available for later relay. S stays deferred. Preserve the [previous queue](https://github.com/Drzet/razr2022_nuc/blob/b4e0fc0531fbc3286e854f7bda5f637333eebe6d/docs/NEXT_TASKS.md).
-
-
-</details>
-
-</details>
+Owner controls relay, merges, branch deletion and hardware.
