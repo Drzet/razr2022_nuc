@@ -6,7 +6,7 @@
 - The battery reading hardly varied, so a frozen reading could not be judged, only a failed one.
 - Left are the parts not in the probe: the sound framework, `q6prm` with its clocks, `q6apm_dai`, the port driver, or the parallel start at boot. Next is part 2 of the task, case "none".
 - The three old audio starts are saved on cat5 and contain **no ADSP fault message**. `old-starts` shows their last lines.
-- Start reason was the same `0x00004000` / `reboot` before the run, after an ordinary in2 start. So that value does **not** mark a reset.
+- The start before the run also showed `0x00004000` / `reboot`, the values noted for the old resets. No reset is known for that start, so the values alone probably do not mark one [INFERRED].
 
 **First try at 17:41** stopped before any step: `bootlog.py` ran out of memory on cat5 with all starts at once. Fixed.
 
