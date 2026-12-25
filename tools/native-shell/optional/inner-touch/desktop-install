@@ -18,7 +18,7 @@ reach() { local i; for i in $(seq "$1"); do S true 2>/dev/null && return 0; slee
 runs() { [ "$(S uname -r)" = "$1" ]; }
 flashed() { addr || true; "$C/camset" installed "$1" "$2" $A >/dev/null 2>&1; }
 settle() { S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'; }
-parts() { S "mkdir -p /run/oneli-parts"; local f; for f in "$D"/{phone-parts,fit-inner,fit-windows.js,kwin-script/metadata.json}; do P "cat > /run/oneli-parts/$(basename "$f")" < "$f"; done; S "bash /run/oneli-parts/phone-parts $1"; }
+parts() { S "mkdir -p /run/oneli-parts"; local f; for f in "$D"/{phone-parts,oneli-screens,fit-inner,fit-windows.js,kwin-script/metadata.json}; do P "cat > /run/oneli-parts/$(basename "$f")" < "$f"; done; S "bash /run/oneli-parts/phone-parts $1"; }
 cover_modules() { [ "$(S "cat /lib/modules/$R3/.oneli-build")" = "$(cat "$B/modules-$R3.id")" ] && [ "$(S "find /lib/modules/$R3 -name '*.ko*' | wc -l")" = "$(tar -tf "$B/modules-$R3.tar" | grep -c '\.ko')" ]; }
 FB=
 fb() { # wait for fastboot

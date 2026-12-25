@@ -14,6 +14,7 @@ case "${1:-}" in
 state)
   bad=0; is() { if eval "$2" >/dev/null 2>&1; then echo "  ok  $1"; else echo "  MISSING  $1"; bad=1; fi; }
   is "screen layouts, one per kernel" '[ "$(cat $R/var/lib/oneli-screens/current)" = inner ] && [ -x $R/usr/local/sbin/oneli-screens ] && [ -d $R/var/lib/oneli-screens/cover ]'
+  is "cover touch off with the inner layout" 'grep -q "cover-touch" $R/usr/local/sbin/oneli-screens && { [ -n "$R" ] || [ "$(cat $(grep -lx cyttsp5 /sys/class/input/input*/name | sed s/name$/inhibited/))" = 1 ]; }'
   is "screen layouts at every start" '[ -n "$R" ] || systemctl -q is-enabled oneli-screens'
   is "screen keyboard for the login" 'grep -q "inputmethod maliit-keyboard" $R/etc/sddm.conf.d/zz-oneli-keyboard.conf'
   is "screen keyboard for the session" 'grep -qi "^InputMethod.*maliit" $R/home/*/.config/kwinrc'
@@ -29,7 +30,9 @@ add)
   umask 022; mkdir -p "$K"; [ -s "$K/packages" ] || list > "$K/packages.new"
   [ ! -e "$K/packages.new" ] || { grep -qx maliit-keyboard "$K/packages.new" || halt "apt's record of the screen keyboard is gone, no clean way back"; mv "$K/packages.new" "$K/packages"; }
   rm -rf "$J"; mkdir -p "$J/contents/code" "$(dirname "$F")"; cp "$X/metadata.json" "$J/"; cp "$X/fit-windows.js" "$J/contents/code/main.js"
-  install -m 755 "$X/fit-inner" "$F"; sync; echo "phone: window script for every session, $(wc -l < "$K/packages") packages noted for the way back" ;;
+  install -m 755 "$X/fit-inner" "$F"
+  # The trial may have installed an older one that does not switch the cover's touch off
+  install -m 755 "$X/oneli-screens" "$R/usr/local/sbin/oneli-screens"; [ -n "$R" ] || "$R/usr/local/sbin/oneli-screens" boot; sync; echo "phone: window script for every session, $(wc -l < "$K/packages") packages noted for the way back" ;;
 remove)
   rm -rf "$J" "$F"; [ -s "$K/packages" ] || list > /tmp/oneli-packages.$$ || true
   L=$K/packages; [ -s "$L" ] || L=/tmp/oneli-packages.$$; have=(); while read -r p; do [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" != installed ] || have+=("$p"); done < "$L" 2>/dev/null || true

@@ -37,6 +37,12 @@ Older scripts on the phone need no change for the two screens: battery monitorin
 
 **Installation released at `6faf7d4b`, one run.** `install-now` checks the conditions that `desktop-install` does not check itself (same start as the camera check, released hashes, complete saved settings, no other device in fastboot, both batteries below 40 C and above 25 %), read-only, then runs the released `desktop-install go`, unchanged since `17955b99`.
 
+**Installed on `boot_a`, 25 December 01:53, checks after the login not finished.** The system starts normally from flash. Inner panel again at the second attempt (status 0x0c, then 0x9c), so first attempts have failed in 2 of 3 starts.
+
+- **Touch at the login window did not work** (owner). The inner chip answers and sends events, screen keyboard and layout are there. **But the cover's touch was on** (`cyttsp5 inhibited 0`).
+- **Installer mistake:** the phone still had the `oneli-screens` of the trial's start, from before the cover touch switch. In the trial `fit-inner` had switched it off for that start only. `desktop-install check` did not compare the tool on the phone with the frozen one. It does now, and `phone-parts add` installs the frozen one.
+- Correction without a restart: `fix-cover-touch`. That the cover's touch is also the reason for the failed login is likely, not proven: the phone lies on its cover, and KDE gives those touches to the inner screen. The script records the fingers that the cover reports before it switches it off.
+
 **Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for the cover at every brightness change (the cover is off, its link refuses the value with -EINVAL, harmless; the inner screen's failure at the start probably has the same reason [INFERRED]), one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
 
 **Result, 24 December 23:37, image built from `aff3d0f7`: inner display and both touchscreens work in the desktop, also in the dock with the monitor. One fault is open: the inner touch did not answer for about two seconds, once.** Not installed. The phone is back on iris3-cover3, `boot_a` unchanged, test parts removed.
