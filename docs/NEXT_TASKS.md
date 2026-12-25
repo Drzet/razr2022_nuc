@@ -61,7 +61,7 @@ From in3 to in2: `install-in3 back`. Clock, rotation and fold program stay. From
 Owner controls relay, merges, branch deletion and hardware.
 
 6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
-   - `stock-audio phone`: reads Motorola's sound files from the phone, changes nothing. Decides which amplifier is the earpiece's.
+   - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
    - `mic go`: **RELEASED, one run**, on `in3`, phone on cat5 USB, not in the dock. The owner listens to the recordings, the script's word per input is only a hint.
    - Loudspeaker: audio agent, only after both results. Second amplifier enable is GPIO88 on this phone, not GPIO87. The earpiece's amplifier stays off. No tone released.
    - Do both sound runs (this and item 1) before `margay1` is installed: they are made for `in3`.

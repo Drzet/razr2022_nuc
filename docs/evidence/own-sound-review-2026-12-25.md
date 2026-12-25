@@ -14,3 +14,12 @@ The verdict per input is only a hint (checked with made-up signals): noise on a 
 
 ## Order
 `mic go` and `dp-sound go` are made for exactly in3. Both refuse on another kernel, so `margay1` should not be installed before them, or they must be rebuilt for it.
+
+## Result of `stock-audio phone`, owner, 25 December 21:09
+One mixer file, `audio/sku_cape/mixer_paths_waipio_mtp.xml`. Its name fits the card name `waipio-mtp-snd-card` in Motorola's device tree for oneli.
+
+- **Earpiece (defective): `SpkrLeft`**, address 1, GPIO1. Path `handset`, and also `speaker-mono`. Stays off.
+- **Loudspeaker: `SpkrRight`**, address 2, GPIO88. Path `speaker-mono-2`. Path `speaker` uses both.
+- Microphone inputs named by stock: 1, 2, 3, 5, 6. Expected in the recordings: `inputs-0-1` right, `inputs-2-3` both, `inputs-4-5` right, `inputs-6-7` left. To be compared with what the owner hears.
+
+This is Motorola's configuration, not a measurement. The first quiet tone has to confirm it by ear.
