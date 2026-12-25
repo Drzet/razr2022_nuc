@@ -37,10 +37,23 @@
   - [INFERRED] So this is that race and not the fold program. [VERIFIED] `hfi` stood at 16 in `/proc/interrupts` and `gmu` at 0, with no firmware fault logged, so the late interrupts do happen on this phone. 12 timeouts before the lockup, the first at 232.58 s, are more than one lost answer explains.
   - Similar: 16 such timeouts and 3 recoveries on 22 December, before the fold program existed.
 
-## Update, 25 December, not yet on the phone
+## Update, 25 December
 
 - Opening: screens awake first, then ask for the inner screen, look 1.5 s, ask again (up to 4 times). KDE's refusal is written to the log and asked again at once. A change to open has to last 0.3 s, to closed still 1 s. The order stays: inner on first, cover off only then.
 - Places of the screens are only set again if they differ, so windows are not moved for nothing.
 - `setpriv` instead of `runuser`: no more login lines in the log.
 - `phone check` shows only this program's lines of its present run. `fold-install go` updates without a restart if it is already installed.
-- `test-fold`: 47 cases pass, new ones with KDE refusing once, with and without a message. `setpriv` as root and the update path of the installer have not run on a phone.
+- `test-fold`: 47 cases pass, new ones with KDE refusing once, with and without a message.
+
+**On the phone, 17:20, `6889ea60`, no restart: RESULT installed, it switched both ways.** Owner: quicker, the cover's lock screen is the right way up, the finger unlocks there.
+
+| Uptime | Program's log |
+|---|---|
+| 1467.2 s | locked |
+| 1468.4 s | cover on, inner screen and its touch off |
+| 1483.6 s | request 1 did not bring the inner screen, 1.8 s. KDE said only "Enabling output 1" |
+| 1484.5 s | inner screen on, cover off. Request 2, 2.7 s |
+
+- Opening now takes about 3 s from the fold to the end, before it was more than 7 s.
+- **Open:** in both logged openings the first request did nothing and KDE reported no error. The cause is not known. It costs about 1.8 s. `test-fold` does not show it, so it needs the phone's real screens or its full desktop.
+- The kernel log of this run was not collected, so this run says nothing about the graphics fault.
