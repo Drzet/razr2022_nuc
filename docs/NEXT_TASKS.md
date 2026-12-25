@@ -66,7 +66,8 @@ Owner controls relay, merges, branch deletion and hardware.
 6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
    - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
    - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. Confirmed by listening: the owner's voice is in all three, mono.
-   - **Bottom loudspeaker · owner · RELEASED, one run:** `speaker go` from `claude/own-sound` `1c215b58322639e7b9ee5ec2358af4cf50974050`, `tools/native-shell/optional/speaker/`, on `in3`, phone on cat5 USB. The top one stays off.
+   - **Bottom loudspeaker · owner · second run RELEASED:** `speaker go` from `claude/own-sound` `1c215b58322639e7b9ee5ec2358af4cf50974050`. The first ended at the first tone without a reset, one of two channels was not collected, corrected.
+   - Permanent setup, after that: ordinary stereo with both amplifiers as on the reference board. The top speaker is faulty, but the owner does not want it excluded (25 December 23:14). Keep the level limits of the card driver.
    - Microphones: one per pair, use inputs 1, 3 and 5. Closed.
    - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.
 

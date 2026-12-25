@@ -45,3 +45,11 @@ All 16 steps ok on `in3`, no reset, ADSP running, all four clocks granted, card 
 - Microphones closed: one microphone per pair, use inputs 1, 3 and 5.
 
 **22:59, first try: stopped before anything was changed, the run is not used up.** `make-speaker` refused every held pin, and in3 holds GPIO80 (Wi-Fi chip on). Neither the agent's tests nor this review had run it with in3's own tree. Corrected in `1c215b58`: only a hold on GPIO1 or GPIO88 stops it. Checked with in3's tree, and the finished parts apply to it.
+
+## `speaker go`, first run, 25 December 23:02 to 23:12: ended at the first tone, no reset
+Steps 1 to 17 ok on the phone: SoundWire, exactly one amplifier (address 2, GPIO88 high, GPIO1 low), card, both level limits hold. Then "play: Input/output error": the ADSP took no sound at all.
+
+**Cause [INFERRED from the source]:** the ADSP sends two channels (the driver sets both in the channel mask), our route collected only the right one. The left one was never fetched, so nothing moved. The reference board uses both sides. Corrected in `1c215b58`: input 1 of the right side collects the silent left channel. Level unchanged. Not simulated in QEMU, the simulation did not show this fault. Second run released.
+
+## Decision of the owner, 25 December 23:14
+The top speaker need not be excluded in software because it is faulty. **The permanent setup uses the ordinary stereo configuration of the reference board, both amplifiers, no special handling.**
