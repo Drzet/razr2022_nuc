@@ -6,7 +6,10 @@ desktop does not know about a phone screen:
   2. rounded corners and the camera hole: an empty strip at the top, so that windows start
      below them, and a taskbar that ends before the corners. Plain Plasma panels, both can
      be changed or removed by hand. Full screen programs still use the whole screen.
-Doing it twice changes nothing more."""
+Doing it twice changes nothing more.
+With "scale N" instead: only the size of everything on the inner screen, either way up.
+KDE rounds the screen to whole points: 1080 / 1.9 gives 568 points = 1079.2 pixels, so
+part of the last pixel row belongs to nothing. 2 divides both sides exactly."""
 import glob, os, pwd, re, subprocess, sys, time
 TOP, SIDE = 76, 66      # pixels of the panel: the hole's depth, and the corners at the taskbar's height
 JS = """
@@ -73,6 +76,15 @@ def screens():
 
 
 seen = screens()
+if sys.argv[1:2] == ["scale"]:
+    if "DSI-1" not in seen:
+        sys.exit("STOP: the inner screen is not on, nothing changed")
+    print("before: %dx%d points, scale %s" % seen["DSI-1"])
+    user("kscreen-doctor", "output.DSI-1.scale." + sys.argv[2])
+    time.sleep(3)
+    now = screens().get("DSI-1", (0, 0, 0))
+    print("now:    %dx%d points, scale %s" % now)
+    sys.exit(0 if now[2] == float(sys.argv[2]) else "STOP: KDE did not take the scale")
 if list(seen) == ["DSI-1"] and seen["DSI-1"][0] > seen["DSI-1"][1]:
     # Without KDE's question, whose button is off the screen when upright
     print("landscape %dx%d, turning it upright" % seen["DSI-1"][:2])

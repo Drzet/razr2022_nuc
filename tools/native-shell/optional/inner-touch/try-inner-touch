@@ -7,6 +7,7 @@
 #   try-inner-touch screens  logged in: inner screen alone, upright, touch right
 #   try-inner-touch fit      desktop out of the corners and the camera hole, cover touch off
 #   try-inner-touch edges    slide along the edges: how far does the chip itself reach
+#   try-inner-touch line     scale 2, circles under the finger, is there a screen keyboard
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
 #   try-inner-touch dark     no picture at the login window: say why, bring it back
 #   try-inner-touch back     judge everything, return to iris3-cover3, clean up
@@ -53,6 +54,12 @@ screens)
   echo "Next: try-inner-touch back" ;;
 edges)
   ready; check edges 25 | tee "$OUT/edges.txt" ;;
+line)
+  ready; { P 'python3 - scale 2' < "$D/fit-inner" || true; check circles on || true
+  echo "Screen keyboard:"
+  S "dpkg-query -W -f '  \${Package} \${Version} \${db:Status-Status}\n' maliit-keyboard plasma-keyboard qml6-module-qtquick-virtualkeyboard 2>/dev/null
+     grep -rhE '^ *(CompositorCommand|InputMethod|DisplayServer) *=' /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d 2>/dev/null | sed 's/^ */  login: /'
+     grep -hE '^InputMethod' /home/*/.config/kwinrc 2>/dev/null | sed 's/^/  desktop: /'; true"; } 2>&1 | tee "$OUT/line.txt" ;;
 taps)
   ready
   # The login window and Plasma's crash, read later
@@ -79,5 +86,5 @@ for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="out
   [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,12p' "$0"; exit 2 ;;
+*) sed -n '6,13p' "$0"; exit 2 ;;
 esac
