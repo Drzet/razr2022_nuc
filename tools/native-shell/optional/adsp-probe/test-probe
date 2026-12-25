@@ -1,0 +1,104 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# adsp-probe against a stand-in phone. The phone's side runs for real, on a made-up file tree.
+# With KERNEL=folder (a built arm64 tree with out/) build-modules is tested too.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-probe.XXXXXX); bad=0; no=0
+export HOME=$t/home STEP=0 FIRST=0 BACK=2 HOLD=1 POLL=0.05 LEAD=0.3 TRIES=2 NAP=0 TTY=$t/tty KEEP=$t
+export R1=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1-g6ae444199945-dirty; export R2=${R1/-in1-/-in2-}
+mkdir -p "$HOME" "$t/bin" "$t/r/tools"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/adsp-probe; OUT=$HOME/oneli/private/adsp-probe
+wrong() { bad=1; echo "WRONG: $*"; }
+# what in1, in2 and the phone's image are is tested in test-trial, here only the answers count
+cat >> "$O/in2/common.sh" <<'P'
+in1_here() { [ ! -s $PF/no-in1 ] || halt "the installed in1 is not complete on cat5"; }; in2_here() { SET2=in2.json; IMG2=in2; I2=x; }
+flashed() { [ ! -s $PF/other-boot ]; }; packs() { [ ! -s $PF/warm ] || halt "both batteries must be below 40 C"; echo "      flip 30 C"; }
+P
+printf '#!/bin/bash\n[ ! -s $PF/other-modules ] || { echo "module files differ"; exit 1; }\n' > "$t/r/tools/oneli-camera/camset"
+[ -z "${KERNEL:-}" ] || cp "$X/build-modules" "$X/real-build"
+cat > "$X/build-modules" <<'P'
+#!/bin/bash
+[ ! -s $PF/badbuild ] || { echo "STOP: the kernel folder $1 is not the build that runs on the phone" >&2; exit 1; }
+echo "$2" > $PF/set; mkdir -p "$3"; cd "$3"; echo a > apr.ko; echo b > oneli-spf.ko; sha256sum apr.ko oneli-spf.ko > sums
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; export R=$PF/root; f=$(cat $PF/fault 2>/dev/null)
+n=$(cat $PF/away 2>/dev/null || echo 0); if [ "$n" -gt 0 ]; then echo $((n - 1)) > $PF/away; exit 255; fi
+back() { echo "boot-$RANDOM$RANDOM" > $R/proc/sys/kernel/random/boot_id; : > $R/proc/modules; rm -rf $R/sys/bus/aprbus $R/sys/module $R/run/adsp-probe; : > $R/dev/kmsg; }
+case "$a" in *"systemctl reboot"*) echo reboot >> $PF/calls; back; exit;; "uname -r") cat $PF/runs; exit;; "stdbuf"*) [ -s $PF/nolive ] || { echo live; exec sleep 100; }; exit;;
+ *"b all -o json"*) [ ! -s $PF/nologs ] || exit 1; python3 $KEEP/logs.py; exit;; "journalctl -k -o"*) echo "saved log of $a" ; exit;; esac
+echo "$a" >> $PF/calls; a=${a//\/run\/adsp-probe/$R/run/adsp-probe}; a=${a//\/proc\//$R/proc/}
+case "$a" in *"phone mark 'step "*) k=${a#*mark \'step }; if [ "$f" = "early${k%%:*}" ]; then back; echo 1 > $PF/away; exit 255; fi;; esac
+PATH=$KEEP/phonebin:$PATH sh -c "$a"; rc=$?
+case "$a" in *"phone do "*) k=${a##* }; case "$f" in
+ reset$k) [ ! -s $PF/once ] || : > $PF/fault; back; echo 1 > $PF/away; exit 255;; dead$k) back; echo 9999 > $PF/away; exit 255;; link$k) echo 2 > $PF/away; exit 255;;
+ adsp$k) echo crashed > $R/sys/class/remoteproc/remoteproc1/state;; recovered$k) echo "qcom_q6v5_pas 3000000.remoteproc: fatal error received: x" >> $R/dev/kmsg;;
+ slpi$k) echo "qcom_q6v5_pas 2400000.remoteproc: fatal error received: x" >> $R/dev/kmsg;; oops$k) echo "Unable to handle kernel paging request" >> $R/dev/kmsg;;
+ battery$k) rm $R/sys/class/power_supply/qcom-battmgr-bat/voltage_now;; frozen$k) echo 1 > $PF/frozen;; refused$k) echo "write error: No such device or address"; exit 1;; esac;; esac
+exit $rc
+P
+mkdir "$t/phonebin"
+cat > "$t/phonebin/insmod" <<'P'
+#!/bin/bash
+S=$R/sys/bus/aprbus/devices/gprsvc:service:2:1
+case $1 in */apr.ko) echo "apr 1" >> $R/proc/modules; [ -s $PF/unannounced ] || mkdir -p $S;; *) echo "oneli_spf 1" >> $R/proc/modules; mkdir -p $S/driver $R/sys/module/oneli_spf/parameters; : > $R/sys/module/oneli_spf/parameters/step;; esac
+P
+printf '#!/bin/bash\ncat $R/dev/kmsg\n' > "$t/phonebin/dmesg"; printf '#!/bin/bash\nexit 0\n' > "$t/phonebin/journalctl"; cp "$t/phonebin/journalctl" "$t/phonebin/sync"
+cat > "$t/phonebin/cat" <<'P'
+#!/bin/bash
+case "$1" in */current_now) [ -s $PF/frozen ] && [ -e "$1" ] && { echo 5; exit; }; [ -e "$1" ] && echo $RANDOM;; *) exec /bin/cat "$@";; esac
+P
+cat > "$t/logs.py" <<'P'
+import gzip, json, os, sys
+o = []
+for b in ("054f342d", "f120c654") + (() if os.path.getsize(os.environ["PF"] + "/aged") else ("18adf423",)):
+    for i, m in enumerate(("Linux version 7.3.0", "qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode", "x")):
+        o.append(json.dumps({"_BOOT_ID": b + "0" * 24, "_TRANSPORT": "kernel", "SYSLOG_IDENTIFIER": "kernel", "MESSAGE": m, "__MONOTONIC_TIMESTAMP": str(i * 10**6 + 1), "_SOURCE_MONOTONIC_TIMESTAMP": str(i * 10**6 + 1), "__REALTIME_TIMESTAMP": "1"}))
+sys.stdout.buffer.write(gzip.compress("\n".join(o).encode() + b"\n"))
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$t"/phonebin/* "$X/build-modules" "$t/r/tools/oneli-camera/camset"
+says() { printf '%s\n' "$1" "" "" "" > "$TTY"; }
+new() { no=$((no + 1)); export PF=$t/f$no; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; rm -f "$HOME"/oneli/private/journal-*; fresh; }
+fresh() { local r=$PF/root d; mkdir -p "$r"/{dev,run,proc/sys/kernel/random,sys/class/remoteproc/remoteproc{0,1},sys/class/power_supply/qcom-battmgr-bat,sys/fs/pstore,var/lib/systemd/pstore,sys/bus/rpmsg/devices/x.adsp_apps.-1.-1}
+  mkdir -p "$r"/sys/firmware/devicetree/base/soc@0/gpr/service@1/{dais,bedais}; for d in no-in1 other-boot warm other-modules badbuild nolive nologs aged once frozen unannounced fault; do : > "$PF/$d"; done; : > "$PF/calls"; echo 0 > "$PF/away"
+  echo slpi > "$r/sys/class/remoteproc/remoteproc0/name"; echo adsp > "$r/sys/class/remoteproc/remoteproc1/name"; echo running > "$r/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$r/sys/class/remoteproc/remoteproc1/recovery"
+  echo 4000000 > "$r/sys/class/power_supply/qcom-battmgr-bat/voltage_now"; echo 1 > "$r/sys/class/power_supply/qcom-battmgr-bat/current_now"; echo boot-1 > "$r/proc/sys/kernel/random/boot_id"
+  echo "0 T pdr_handle_alloc [pdr_interface]" > "$r/proc/kallsyms"; echo "msm 1" > "$r/proc/modules"; printf 'androidboot.bootreason=reboot\0androidboot.serialno=SECRET\0' > "$r/proc/bootconfig"; : > "$r/dev/kmsg"; echo "$R2" > "$PF/runs"; says yes; }
+try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/adsp-probe" "$@" 2>&1); rc=$?; echo "$out" > "$PF/out"
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -9 <<< "$out"; fi; }
+dry() { ! grep -qE 'phone (do|mark)|reboot' "$PF/calls" || wrong "$1: did something: $(grep -E 'phone (do|mark)|reboot' "$PF/calls" | xargs)"; [ ! -e "$OUT/started" ] || wrong "$1: the one run is used up"; }
+did() { [ "$(grep -o 'phone do .' "$PF/calls" | cut -d' ' -f3 | xargs)" = "$1" ] || wrong "$2: steps $(grep -o 'phone do .' "$PF/calls" | xargs)"; }
+echo "Refused before anything happens"
+new; echo 9999 > "$PF/away"; try 1 "not reachable" "no phone" go; dry phone
+new; echo 7.1.0-other > "$PF/runs"; try 1 "neither in2 nor in1" "wrong kernel" go; dry kernel
+for x in "no-in1:not complete on cat5" "other-boot:boot_a holds something else" "other-modules:are not this in2" "badbuild:not the build that runs" "warm:below 40 C" "nologs:old logs could not be saved" "nolive:live log does not arrive"; do new; echo 1 > "$PF/${x%%:*}"; try 1 "${x#*:}" "${x%%:*}" go; ! grep -q 'phone do' "$PF/calls" || wrong "$x: did a step"; [ ! -e "$OUT/started" ] || wrong "$x: used up"; done
+new; echo "snd_q6apm 1" >> "$PF/root/proc/modules"; try 1 "audio module is loaded already" "audio module loaded" go; dry audio
+new; echo disabled > "$PF/root/sys/class/remoteproc/remoteproc1/recovery"; try 1 "recovery is disabled" "recovery off" go; dry recovery
+new; rm -r "$PF/root/sys/bus/rpmsg"; try 1 "not opened its audio channel" "no audio channel" go; dry channel
+new; rm "$PF/root/sys/class/power_supply/qcom-battmgr-bat/voltage_now"; try 1 "no battery reading" "no battery reading" go; dry battery
+new; says no; try 1 "not started, nothing was changed" "the owner says no" go; dry no
+echo "The run"
+new; try 0 "RESULT: PASS, no step resets" "all five pass" go; did "1 2 3 4 5" all; grep -q "3 of the 3 audio starts" "$PF/out" || wrong "old logs"; grep -q reboot "$PF/calls" || wrong "no restart at the end"; grep -q "nothing of this is loaded" "$PF/out" || wrong "modules not checked"; ! grep -rq SECRET "$OUT" "$PF/out" || wrong "serial number saved"; [ "$(cat "$PF/set")" = in2.json ] || wrong "set"
+try 1 "already done" "a second run is refused" go; did "1 2 3 4 5" second; try 1 "no failed step" "nothing to repeat" repeat
+new; echo "$R1" > "$PF/runs"; try 0 "RESULT: PASS" "on in1" go; grep -q camera-set-91238e9e "$PF/set" || wrong "in1's set"
+new; echo 1 > "$PF/aged"; try 0 "2 of the 3 audio starts" "one old log has aged out" go
+new; d=$HOME/oneli/private; echo 1 > "$PF/nologs"; python3 "$t/logs.py" > "$d/journal-$(date +%F)-0000.json.gz"; try 0 "saved earlier today are used" "logs saved before are not fetched again" go
+new; echo cut > "$d/journal-$(date +%F)-0000.json.gz"; try 0 "saving all old.*" "a damaged older file is not used" go
+new; mv "$t/r/tools/native-shell/diag/bootlog.py" "$t/bl"; echo 'import os; os.kill(os.getpid(), 9)' > "$t/r/tools/native-shell/diag/bootlog.py"; try 0 "RESULT: PASS" "reading the logs fails: they are saved, the run goes on" go; mv "$t/bl" "$t/r/tools/native-shell/diag/bootlog.py"
+for n in 1 2 3 4 5; do new; echo "reset$n" > "$PF/fault"; try 0 "RESULT: step $n .*the phone RESET" "reset at step $n" go; did "$(seq $n | xargs)" "reset $n"; grep -q "nothing of this is loaded" "$PF/out" || wrong "after reset"; ! grep -q "systemctl reboot" "$PF/calls" || wrong "restarted again"; done
+try 0 "RESULT: step 5 .*RESET" "  repeat: only 1, 2 and the failed step" repeat; did "1 2 3 4 5 1 2 5" repeat; try 1 "one repeat was already done" "  a second repeat is refused" repeat
+new; echo early5 > "$PF/fault"; try 0 "RESULT: step 4 .*RESET, late, before step 5 began" "late reset belongs to the step before" go; did "1 2 3 4" early
+new; echo dead5 > "$PF/fault"; try 1 "Restart it without pressing keys.*collect" "phone gone" go; echo 0 > "$PF/away"; try 0 "Last step: 5" "  collect afterwards" collect
+new; echo link3 > "$PF/fault"; try 0 "step 3 .*USB link lost, the phone did NOT restart" "cable, no reset" go; did "1 2 3" link
+for x in "adsp4:ADSP is crashed, the phone runs" "recovered5:fault in the kernel log" "oops1:fault in the kernel log" "battery3:battery reading lost" "frozen2:battery reading frozen" "refused5:could not be carried out"; do f=${x%%:*}; new; echo "$f" > "$PF/fault"; HOLD=$([ "$f" = frozen2 ] && echo 4 || echo 1); try 0 "RESULT: step ${f: -1} .*${x#*:}" "$f" go; did "$(seq "${f: -1}" | xargs)" "$f"; done
+new; echo slpi2 > "$PF/fault"; try 0 "RESULT: PASS" "a crash of the sensor DSP is not ours" go
+new; echo refused3 > "$PF/fault"; try 0 "RESULT: PASS.*Step 3 got no good answer" "query without a good answer: goes on" go; did "1 2 3 4 5" refused3
+new; echo 1 > "$PF/unannounced"; try 0 "step 1 .*could not be carried out" "service not announced is not a pass" go; did 1 unannounced
+if [ -n "${KERNEL:-}" ]; then echo "Modules"
+  b=$(readelf -n "$KERNEL/out/vmlinux" | sed -n 's/.*Build ID: //p'); r=$(cat "$KERNEL/out/include/config/kernel.release"); j() { echo "{\"build_id\": \"$1\", \"release\": \"$2\"}" > "$t/set.json"; }
+  m() { local want=$1 text=$2 name=$3 out rc; out=$(bash "$X/real-build" "$KERNEL" "$t/set.json" "$t/ko" 2>&1); rc=$?; if [ $((rc != 0)) = "$want" ] && grep -q "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name"; echo "$out"; fi; }
+  j "$b" "$r"; m 0 "no warning" "compiled with W=1"; (cd "$t/ko" && sha256sum --quiet -c sums) || wrong sums
+  j 0000 "$r"; m 1 "not the build that runs" "another build"; j "$b" 7.1; m 1 "not the build that runs" "another release"
+  cp "$X/oneli-spf.c" "$t/keep.c"; j "$b" "$r"; echo 'static int unused(void) { return 0; }' >> "$X/oneli-spf.c"; m 1 "warnings while compiling" "a warning stops it"; echo 'broken' >> "$X/oneli-spf.c"; m 1 "do not compile" "broken source"; cp "$t/keep.c" "$X/oneli-spf.c"
+  sed -i 's/adev->svc.callback = NULL/adev->svc.callback = 0/' "$t/r/tools/native-shell/patches/0034-"*; m 1 "not the tested one" "another patch"; fi
+[ $bad = 0 ] && echo "ALL AS EXPECTED ($no phones). Made in $t, can be deleted"; exit $bad

@@ -1,0 +1,103 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, not in the dock. Which step of the ADSP audio start resets the phone?
+#   adsp-probe go       everything in one run: old logs saved, two modules built, five steps, restart
+#   adsp-probe repeat   once, only the step that failed (1 and 2 are needed to get there)
+#   adsp-probe collect  after a run that ended without the phone: fetch what it left behind
+# The modules are in /run on the phone, a restart removes them. boot_a and /lib/modules stay as they are.
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); . "$H/../in2/common.sh"
+OUT=$HOME/oneli/private/adsp-probe; mkdir -p "$OUT"; chmod 700 "$OUT"; X=/run/adsp-probe; HOLD=${HOLD:-60}; POLL=${POLL:-5}; LIVE=
+Q() { local s=$1; shift; addr; timeout "$s" ssh -o ConnectTimeout=5 -o ServerAliveInterval=4 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A "$@" </dev/null; }
+say() { echo "$(date +%H:%M:%S) $*" | tee -a "$RUN/run.log"; }
+TEXT=("" "load apr: channel, service lookup, devices" "load oneli-spf: bind only" "send GET_SPF_STATE" "create bedais, no memory stream" "create dais, attaches memory stream 0x1801")
+trap '[ -z "$LIVE" ] || kill $LIVE 2>/dev/null || true' EXIT
+
+kernel() { # which of the two runs, everything by content
+  local r; reach 3 || halt "phone not reachable on cat5 USB"; r=$(S 'uname -r'); in1_here
+  case "$r" in
+  "$R2") in2_here; SET=$SET2; IMG=$IMG2; SUM=$I2; KF=$K2; N=in2 ;;
+  "$R1") SET=$SET1; IMG=$IMG1; SUM=$I1; KF=$HOME/oneli/intouch/home/oneli/linux-ncm; N=in1 ;;
+  *) halt "the phone runs $r, neither in2 nor in1. Nothing was changed" ;; esac
+  flashed "$IMG" "$SUM" || halt "$N runs, but boot_a holds something else. After a reset another kernel would come up. Nothing was changed"
+  addr; "$C/camset" phone "$SET" $A > "$OUT/phone.txt" 2>&1 || { tail -2 "$OUT/phone.txt"; halt "kernel or modules on the phone are not this $N. Nothing was changed"; }
+  echo "  ok  $N runs, kernel, all modules and boot_a by content"; }
+old_logs() { # the audio starts of 21 and 22 December, only on the phone until now
+  local f= g n=0 b; for g in "$HOME"/oneli/private/journal-"$(date +%F)"-*.json.gz; do [ ! -s "$g" ] || ! gzip -t "$g" 2>/dev/null || f=$g; done
+  if [ -n "$f" ]; then echo "      start logs saved earlier today are used"; else
+    f=$HOME/oneli/private/journal-$(date +%F-%H%M).json.gz; echo "saving all old start logs from the phone, this can take some minutes"
+    S 'journalctl --no-pager -b all -o json --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_TRANSPORT,_SOURCE_MONOTONIC_TIMESTAMP,_SOURCE_BOOTTIME_TIMESTAMP _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd + SYSLOG_IDENTIFIER=systemd-shutdown + SYSLOG_IDENTIFIER=systemd-journald | gzip -c' > "$f.part" && gzip -t "$f.part" && [ "$(zcat "$f.part" 2>/dev/null | head -c 2000 | wc -c)" -gt 100 ] || halt "the old logs could not be saved. Nothing was changed"
+    mv "$f.part" "$f"; fi
+  # Only the three starts go to bootlog.py: it holds everything in memory, and all starts are too much for cat5
+  { zcat "$f" | grep -aE '"_BOOT_ID" ?: ?"(054f342d|f120c654|18adf423)' || true; } | gzip -c > "$RUN/three.json.gz"
+  python3 "$T/diag/bootlog.py" --audio "$RUN/three.json.gz" > "$RUN/three-starts.txt" 2>/dev/null || true
+  for b in 054f342d f120c654 18adf423; do if grep -q "^=== boot $b" "$RUN/three-starts.txt"; then n=$((n + 1)); else echo "      not in the saved logs: $b"; fi; done
+  echo "  ok  old logs saved: $(basename "$f"), $n of the 3 audio starts"
+  [ $n = 0 ] || echo "      ADSP faults in them: $(grep -ciE 'fatal error|crash detected|handling crash' "$RUN/three-starts.txt" || true)"; }
+leftovers() { Q 60 "sh $X/phone evidence" > "$RUN/$1.txt" 2>&1 || true; Q 60 "sh $X/phone pstore" > "$RUN/$1-pstore.tar.gz" 2>/dev/null || true; }
+send() { tar -C "$H" -cf - phone -C "$OUT/ko" apr.ko oneli-spf.ko sums | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -" || halt "the files were not copied. Nothing was changed"; }
+begin() { # name of the run
+  RUN=$OUT/$1-$(date +%m%d-%H%M%S); mkdir -p "$RUN"; kernel; "$H/build-modules" "$KF" "$SET" "$OUT/ko"; packs; send
+  [ "$1" != go ] || old_logs; leftovers before; grep -vE '^(==|total)' "$RUN/before.txt" | head -8 | sed 's/^/      /' || true
+  S "sh $X/phone ready" || halt "not ready, see above. Nothing was changed"; echo "  ok  ADSP runs, recovery on, no audio module loaded"
+  for _ in 1 2 3 4 5 6; do Q 20 "sh $X/phone health"; sleep "$POLL"; done | cut -d' ' -f3 | sort -u > "$RUN/battery-before"
+  ! grep -qx lost "$RUN/battery-before" && [ -s "$RUN/battery-before" ] || halt "the battery reading is not steady. Nothing was changed"
+  if [ "$(wc -l < "$RUN/battery-before")" -gt 2 ]; then VARY=1; else VARY=0; echo "      the battery reading hardly varies at rest, so only a failed reading counts"; fi
+  echo; echo "SAVE OPEN WORK ON THE PHONE NOW. It may restart by itself in the next minutes, and it is restarted at the end."
+  local a; read -rp "Not in the dock, cable on cat5, work saved? Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not started, nothing was changed"
+  BOOT=$(boot_id); [ -n "$BOOT" ] || halt "phone lost before the start"; echo "$BOOT" > "$RUN/boot"; echo "$RUN" > "$OUT/last"
+  Q 40 "sh $X/phone mark 'run $(basename "$RUN")'" || halt "the phone's log cannot be written. Nothing was changed"
+  addr; ssh -o ConnectTimeout=5 -o ServerAliveInterval=4 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A 'stdbuf -oL dmesg -w' > "$RUN/live.log" 2>/dev/null </dev/null & LIVE=$!; sleep "${LEAD:-3}"
+  [ -s "$RUN/live.log" ] || halt "the live log does not arrive. No step was done, nothing was changed"; }
+away() { # the phone does not answer: a reset, a lost cable, or gone for good
+  local b; echo "the phone does not answer, waiting for it (up to 4 minutes)"; sleep "${FIRST:-20}"
+  if ! reach "${BACK:-80}"; then WHY=gone; return 0; fi
+  b=$(Q 20 'cat /proc/sys/kernel/random/boot_id' || true); [ "$b" = "$BOOT" ] && WHY="USB link lost, the phone did NOT restart" || WHY="the phone RESET"; }
+step() { # number: WHY stays empty if all is well
+  local n=$1 rc=0 end h b s v; LAST=$n; : > "$RUN/bat"; say "step $n starts: ${TEXT[n]}"; echo "$n" > "$RUN/step"
+  Q 40 "sh $X/phone mark 'step $n: ${TEXT[n]}'" || { # not begun, so it belongs to the step before
+    away; [ $n = 1 ] || LAST=$((n - 1)); [ "$WHY" = gone ] || WHY="$WHY, late, before step $n began"; return 0; }
+  sleep "${LEAD:-3}"; Q 60 "sh $X/phone do $n" > "$RUN/do-$n.txt" 2>&1 || rc=$?; sed 's/^/      /' "$RUN/do-$n.txt"
+  end=$((SECONDS + HOLD))
+  while :; do
+    h=$(Q 20 "sh $X/phone health" 2>/dev/null) || h=; [ -n "$h" ] || { sleep "$POLL"; h=$(Q 20 "sh $X/phone health" 2>/dev/null) || h=; }
+    [ -n "$h" ] || { away; return 0; }
+    read -r b s v <<< "$h"; [ "$b" = "$BOOT" ] || { WHY="the phone RESET"; return 0; }
+    [ "$s" = running ] || { WHY="ADSP is $s, the phone runs"; return 0; }; [ "$v" != lost ] || { WHY="battery reading lost, the phone runs"; return 0; }; echo "$v" >> "$RUN/bat"
+    [ $SECONDS -lt $end ] || break; sleep "$POLL"; done
+  Q 30 "sh $X/phone faults" > "$RUN/faults-$n.txt" 2>/dev/null || true
+  if [ -s "$RUN/faults-$n.txt" ]; then sed 's/^/      /' "$RUN/faults-$n.txt"; WHY="fault in the kernel log, the phone runs"; return 0; fi
+  if [ $rc != 0 ]; then # snd_q6apm ignores a failed query and goes on, so do we
+    if [ $n = 3 ]; then say "step 3: no reset, but no good answer. Going on, as snd_q6apm does"; NOTE=" Step 3 got no good answer, see do-3.txt and the log."; else WHY="could not be carried out, no reset"; return 0; fi; fi
+  if [ "$VARY" = 1 ] && [ "$(wc -l < "$RUN/bat")" -ge 5 ] && [ "$(sort -u "$RUN/bat" | wc -l)" -lt 2 ]; then WHY="battery reading frozen, the phone runs"; return 0; fi
+  say "step $n: ok for $HOLD s"; }
+fetch() { # the log of the start in which the steps ran, by its ID, from whatever start runs now
+  [ -z "$LIVE" ] || kill $LIVE 2>/dev/null || true; LIVE=
+  Q 90 "journalctl -k -o short-monotonic --no-pager _BOOT_ID=$(tr -d - < "$RUN/boot")" > "$RUN/kernel.log" 2>/dev/null || true
+  P "mkdir -p -m 700 $X && cat > $X/phone" < "$H/phone" || true; leftovers after
+  grep -E 'androidboot' "$RUN/after.txt" | sed 's/^/      /' || true
+  echo "last kernel lines, live over USB:"; tail -6 "$RUN/live.log" 2>/dev/null | cut -c1-180 | sed 's/^/      /'; }
+again() { # an ordinary restart ends everything
+  local b; b=$(boot_id || true); echo; read -rp "Enter restarts the phone, that removes the two modules. " _ < "$TTY"; S 'sync; systemctl reboot' || true; echo restarting; sleep "${FIRST:-40}"
+  for _ in $(seq 80); do ! reach 1 || [ "$(boot_id)" = "$b" ] || return 0; sleep "${STEP:-3}"; done; echo "NOTE: the phone has not come back yet. Restart it without pressing keys"; }
+clean() { local m; m=$(S "cut -d' ' -f1 /proc/modules") && ! grep -qxE 'apr|oneli_spf' <<< "$m" && echo "  ok  the phone runs $(S 'uname -r'), nothing of this is loaded" || echo "NOTE: could not confirm that the modules are gone. Restart the phone"; }
+ending() { local n=$LAST
+  if [ -z "$WHY" ]; then say "RESULT: PASS, no step resets the phone.$NOTE"; fetch; again; clean; echo pass > "$OUT/result"
+  else echo "$n" > "$OUT/failed"; say "RESULT: step $n (${TEXT[n]}): $WHY.$NOTE"; echo "$n $WHY" > "$OUT/result"
+    case "$WHY" in
+    gone) echo "The phone has not come back. Restart it without pressing keys, cable on cat5, then: adsp-probe collect"; exit 1 ;;
+    *RESET*) fetch; clean ;;
+    *) fetch; again; clean ;; esac; fi
+  echo "Paste this output. Everything is in $RUN"; }
+case "${1:-}" in
+go)
+  [ ! -s "$OUT/started" ] || halt "the one released run was already done ($(cat "$OUT/started")). Result: $(cat "$OUT/result" 2>/dev/null || echo "unknown, then: adsp-probe collect")"
+  begin go; date '+%d %b %H:%M' > "$OUT/started"; WHY=; NOTE=; for n in 1 2 3 4 5; do step $n; [ -z "$WHY" ] || break; done; ending ;;
+repeat)
+  F=$(cat "$OUT/failed" 2>/dev/null) || halt "no failed step, nothing to repeat"; [ ! -s "$OUT/repeated" ] || halt "the one repeat was already done ($(cat "$OUT/repeated"))"
+  begin repeat; date '+%d %b %H:%M' > "$OUT/repeated"; WHY=; NOTE=; for n in 1 2 "$F"; do [ "$n" -le "$F" ] || continue; [ "$n" != "$F" ] || LASTONE=1; step "$n"; [ -z "$WHY" ] && [ -z "${LASTONE:-}" ] || break; done; ending ;;
+collect) RUN=$(cat "$OUT/last" 2>/dev/null) && [ -d "$RUN" ] || halt "there was no run"; reach 20 || halt "phone not reachable on cat5 USB"
+  [ "$(boot_id)" != "$(cat "$RUN/boot")" ] || halt "the phone still runs the start of the test. Restart it without pressing keys, then again"
+  BOOT=$(cat "$RUN/boot"); fetch; clean; echo "Last step: $(cat "$RUN/step" 2>/dev/null || echo none). Paste this output. Everything is in $RUN" ;;
+*) sed -n '4,7p' "$0"; exit 2 ;;
+esac
