@@ -51,3 +51,9 @@ The build, the phone, whether the messages on the screen really let the chip sle
 - Fold, graphics (`hfi`) and login are therefore not tested. in2 runs again, modules of in3 are off the phone, `boot_a` was never written.
 
 **For a second start, written and tested off the phone (scripts only, same image `8ae30eaf…`, same recipe):** `try-in3` first asks whether a picture is there and warns not to touch a dark screen. If it is dark, it saves the display state (backlight, DRM, clocks), sets the brightness anew and asks again, then switches the screen off and on and asks again. So one start tells which of the two it is. A picture that needed help is said in the result. `test-trial`: 79 cases. **A second start is refused until `in3/released-starts` says 2: Astra's decision.**
+
+## Second RAM start, 25 December, about 19:16 to 19:23: accepted by Astra, released for `boot_a`
+
+- Picture at once (`status 0x9c at attempt 2`), sound core, fold program both ways (opening with the first request, 1.0 s), login, touch and rotation as usual (owner).
+- Graphics: **0 late interrupts and 0 lost answers in 4 minutes, in2 had 88 late interrupts in the 14 minutes before.** The script said FAIL only because it counted 17 wake-ups instead of 20. The limit was a guess and was not reached. It stays as it is, the measured difference decides.
+- `install-in3` now takes this review (`ram-start-accepted` in `released-boot_a`). The file names the image by its first 8 digits, the full hash is only on cat5. `test-trial`: 85 cases.

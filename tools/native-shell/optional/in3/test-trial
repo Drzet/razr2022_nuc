@@ -10,6 +10,7 @@ wrong() { bad=1; echo "WRONG: $*"; }
 on() { echo 1 > "$PF/$1"; }; off() { : > "$PF/$1"; }
 mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,fingerprint,oneli-camera,sensors,fold} "$t/r/tools/"
 X=$t/r/tools/native-shell/optional/in3; echo 'print("PASS decoder")' > "$t/r/tools/native-shell/iris/check.py"; printf '#!/bin/bash\n[ ! -s $PF/shared ]\n' > "$t/r/tools/fingerprint/check-shared"; echo 'print("PASS modules")' > "$t/r/tools/native-shell/optional/monitoring/module-diff"
+echo 1 > "$X/released-starts"; rm -f "$X/released-boot_a"     # the tests set both themselves, whatever is released at the moment
 export R2=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in2-g6ae444199945-dirty; export R3=${R2/-in2-/-in3-}
 W2=$HOME/oneli/in2/home/oneli/shell; W3=$HOME/oneli/in3/home/oneli/shell; OUT=$HOME/oneli/private/in3
 mkdir -p "$W2" "$HOME"/oneli/{dp-art2,gpufw,btfw} "$HOME/oneli/in2/home/oneli/linux-ncm/out"; echo x > "$HOME/oneli/gpufw/gmu_gen70000.bin"; echo x > "$HOME/oneli/btfw/hpbtfw21.tlv"; echo c > "$HOME/oneli/in2/home/oneli/linux-ncm/out/.config"
@@ -103,6 +104,11 @@ new; try 1 "not passed its RAM start" "without the RAM start" install-in3 check;
 I3=$(s "$(cat "$W3/in3.image")"); pass() { new; echo "$I3 x" > "$OUT/trial.pass"; says yes; }
 pass; try 0 "PASS, ready.*NOT released" "check" install-in3 check; dry check; try 1 "Astra has not released" "go without a release" install-in3 go; dry unreleased
 echo 0000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another image was released" install-in3 go; dry other
+nopass() { new; rm -f "$OUT/trial.pass"; says yes; }
+echo "${I3:0:8}" > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "released, but no RAM start" install-in3 go; dry nopass
+printf '00000000\nram-start-accepted\n' > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "accepted, but another image" install-in3 go; dry otheracc
+printf '%s\nram-start-accepted\n' "${I3:0:7}" > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "accepted, but too few digits" install-in3 go; dry short
+printf '%s\nram-start-accepted\n' "${I3:0:8}" > "$X/released-boot_a"; nopass; try 0 "read and accepted by Astra" "accepted by Astra without PASS" install-in3 check; dry check; try 0 "RESULT: in3 is installed" "  installed" install-in3 go; try 0 "RESULT: in2 is back" "  back" install-in3 back
 echo "$I3" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-in3 go; dry no
 pass; try 0 "RESULT: in3 is installed" "install" install-in3 go; [ "$(grep '^flash' "$PF/calls")" = "flash boot_a in3" ] || wrong "flash calls: $(grep flash "$PF/calls")"; try 0 "installed: in3" "  status" install-in3 status
 try 0 "RESULT: in2 is back" "  back" install-in3 back; in2 back; try 0 "installed: in2" "  status" install-in3 status; try 0 "RESULT: in2 is back" "  back twice" install-in3 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote in2 twice"

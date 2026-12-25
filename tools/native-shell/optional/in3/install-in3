@@ -14,9 +14,15 @@ service() { tar -C "$D/../rtc" -cf - clock-service oneli-rtc oneli-rtc.service o
 flash() { # image: write boot_a, start, wait
   fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-in3 back"
   $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-in3 back"; settle; }
+# First line of released-boot_a: the image's SHA-256, or at least its first 8 digits as in its
+# file name. The recipe and in3.sha256 pin the rest. A line "ram-start-accepted": Astra has read
+# the output of the RAM start and accepts it although the script did not say PASS
+released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I3 == "$r"* ]]; }
 check() {
   in2_here; in3_here
-  [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I3" ] || halt "this image has not passed its RAM start. First: try-in3 start"; echo "  ok  passed its RAM start"
+  if [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I3" ]; then echo "  ok  passed its RAM start"
+  elif released && grep -qx ram-start-accepted "$D/released-boot_a"; then echo "  ok  its RAM start was read and accepted by Astra"
+  else halt "this image has not passed its RAM start. First: try-in3 start"; fi
   reach 3 || halt "phone not reachable on cat5 USB"; runs "$R2" || halt "the phone does not run in2"
   flashed "$IMG2" "$I2" || halt "boot_a is not in2"; echo "  ok  boot_a holds in2"
   in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 on the phone are not complete, no way back"; }; echo "  ok  modules of in2 on the phone, every file"
@@ -36,9 +42,9 @@ finish() {
   echo "$IMG3" > "$W3/installed"; echo "RESULT: in3 is installed and checked"; }
 in2_modules_only() { in2_modules && echo "  ok  modules of in2 still there for the way back"; }
 case "${1:-}" in
-check) check; echo "RESULT: PASS, ready. Nothing was changed. $(grep -qx "$I3" "$D/released-boot_a" 2>/dev/null && echo "Released" || echo "NOT released yet by Astra")" ;;
+check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by Astra")" ;;
 go)
-  check; grep -qx "$I3" "$D/released-boot_a" 2>/dev/null || halt "Astra has not released this image for boot_a. Nothing was changed"
+  check; released || halt "Astra has not released this image for boot_a. Nothing was changed"
   read -rp "This writes in3 to boot_a in place of in2. Way back at any time: install-in3 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
   addr; "$C/camset" push "$SET3" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of in3 were not copied. boot_a is unchanged"; }
   S sync; flash "$IMG3"
