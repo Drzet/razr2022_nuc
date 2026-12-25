@@ -1,5 +1,18 @@
 # Inner touch · handoff · 24 December 2026
 
+**Frozen by the owner, 25 December 01:15: "a fairly usable desktop now".** This is the state to install, nothing is added to it before that. **Not installed yet**, the RAM trial was still running then.
+
+| Frozen | |
+|---|---|
+| Kernel image and modules | unchanged since the build from `aff3d0f7`, hashes checked by `build-image` |
+| Phone's KDE settings | saved on cat5 by `try-inner-touch freeze` or `back`, private, never in the repo |
+| Setup scripts | `oneli-screens`, `fit-inner`, `fit-windows.js`, `login-keyboard` |
+| Packages | `maliit-keyboard`, `qtwayland5`, Debian 13 |
+
+**The installation must bring** the scripts above, the saved settings, and `fit-windows.js` as a permanent KWin script (until now only per session). Older scripts that look for `DSI-1` as the cover must be adapted, and the way back to cover3 kept. Installation needs Astra's release.
+
+**Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for both screens in the second start, one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
+
 **Result, 24 December 23:37, image built from `aff3d0f7`: inner display and both touchscreens work in the desktop, also in the dock with the monitor. One fault is open: the inner touch did not answer for about two seconds, once.** Not installed. The phone is back on iris3-cover3, `boot_a` unchanged, test parts removed.
 
 **Prepared after Astra's review (`d6d916c7`), not run: separate screen layouts.** Same image, nothing compiled.
@@ -30,7 +43,8 @@
 | Taps on browser tabs and taskbar buttons in landscape | reacted badly at 1.9. **At scale 2 the circle is under the finger and taps work.** Cause at 1.9 not investigated |
 | Taskbar kept its portrait width after turning, clock gone | **mistake in `fit-inner`** (fixed width). Now full width with a fixed gap at each end. **Owner: full width with clock in landscape** |
 | Windows and dialogs off the screen after turning | KWin only keeps a part of each window visible. `fit-windows.js`, a KWin script, makes them fit. **Owner: works perfectly.** Loaded for one session only (`windows`), to be installed with the image. Shrunk windows stay small after turning back |
-| No screen keyboard at the login window | open. Under Wayland KWin must be told which keyboard program to start (`--inputmethod`), our files never did that. `line` reports what is installed, output not seen yet |
+| No screen keyboard at the login window | **fixed, owner: works** at login, on the lock screen and in Vivaldi. `maliit-keyboard` with `qtwayland5` installed from Debian, `login-keyboard` adds `--inputmethod maliit-keyboard` to SDDM's command in a file of our own. In the session: System Settings, Virtual Keyboard, Maliit |
+| Right click by touch | KDE has none with two fingers. Holding works on icons, on empty desktop it opens edit mode (fixed in KDE's code). A tap can open the menu through Mouse Actions, "Left-Button" [read in the source] |
 
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 

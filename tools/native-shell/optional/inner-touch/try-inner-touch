@@ -13,6 +13,7 @@
 #   try-inner-touch line     scale 2, circles under the finger, is there a screen keyboard
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
 #   try-inner-touch dark     no picture at the login window: say why, bring it back
+#   try-inner-touch freeze   keep the settings of this desktop on cat5, private (back does it too)
 #   try-inner-touch back     judge everything, return to iris3-cover3, clean up
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); K=$D/../inner-display/desktop; . "$D/names.sh"; . "$K/common.sh"; mkdir -p -m 700 "$OUT"
@@ -27,6 +28,13 @@ ready() {
 }
 check() { S "python3 -u /run/touch-check $*"; }
 ask() { local a; read -rp "$1 " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/touch-seen.txt"; }
+# KDE's settings as the owner left them, for the installation. "back" removes them from the phone
+freeze() {
+  local f=~/oneli/private/$NAME-frozen-$(date +%d%b-%H%M).tar.gz
+  (umask 077; S "cd / && ls -d var/lib/sddm/.config/kwinoutputconfig.json home/*/.config/kwinoutputconfig.json home/*/.config/plasma-org.kde.plasma.desktop-appletsrc home/*/.config/plasmashellrc home/*/.config/kwinrc etc/sddm.conf.d/zz-oneli-keyboard.conf 2>/dev/null | tar -czf - -T -" > "$f.part")
+  [ "$(tar -tzf "$f.part" 2>/dev/null | grep -c -E 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ] || halt "settings not saved completely, the phone is unchanged"
+  mv "$f.part" "$f"; echo "settings saved on cat5: $f"; tar -tzf "$f" | sed 's/^/  /'
+}
 case "${1:-}" in
 start)
   [ -s "$W2/$NAME.image" ] || halt "run build-image first"
@@ -95,9 +103,11 @@ taps)
   echo "Last part: move the phone to the dock with the monitor for a minute, tap both screens there. Then back to cat5: try-inner-touch back" ;;
 dark)
   ready; P 'bash -s' < "$D/login-back" 2>&1 | tee "$OUT/dark-$(date +%H%M%S).txt" ;;
+freeze)
+  ready; freeze ;;
 back)
   S true || halt "phone not reachable on cat5 USB"
-  if [ "$(S uname -r)" = "$R4" ]; then ready; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"
+  if [ "$(S uname -r)" = "$R4" ]; then ready; freeze; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"
     S 'cat /home/*/.config/kwinoutputconfig.json' > "$OUT/kde-layout.json" || true
     python3 -c 'import json,sys
 for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="outputs"): print("KDE", o.get("connectorName"), "rotation", o.get("transform"), "scale", o.get("scale"))' "$OUT/kde-layout.json" 2>/dev/null | tee "$OUT/kde-rotation.txt" || echo "KDE's rotation was not readable, the file is saved"
@@ -108,5 +118,5 @@ for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="out
   [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,16p' "$0"; exit 2 ;;
+*) sed -n '6,17p' "$0"; exit 2 ;;
 esac
