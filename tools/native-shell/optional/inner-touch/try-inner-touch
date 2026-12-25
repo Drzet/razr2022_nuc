@@ -7,6 +7,7 @@
 #   try-inner-touch screens  logged in: inner screen alone, upright, touch right
 #   try-inner-touch fit      desktop out of the corners and the camera hole, cover touch off
 #   try-inner-touch taskbar  as fit, but the picture stays the way it is turned
+#   try-inner-touch windows  windows fit the screen after it is turned, until logging out
 #   try-inner-touch edges    slide along the edges: how far does the chip itself reach
 #   try-inner-touch line     scale 2, circles under the finger, is there a screen keyboard
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
@@ -55,6 +56,11 @@ screens)
   echo "Next: try-inner-touch back" ;;
 taskbar)
   ready; P 'python3 - keep' < "$D/fit-inner" | tee "$OUT/fit.txt" ;;
+windows)
+  ready; P 'cat > /run/fit-windows.js; chmod 644 /run/fit-windows.js' < "$D/fit-windows.js"
+  P 'python3 - windows' < "$D/fit-inner" | tee "$OUT/windows.txt" || echo "NOTE: not loaded, recorded"
+  S "journalctl -b -o cat --no-pager | grep -i 'fit-windows' | tail -n 5" || true
+  sed -n '/^Screen keyboard/,$p' "$OUT/line.txt" 2>/dev/null || true ;;
 edges)
   ready; check edges 25 | tee "$OUT/edges.txt" ;;
 line)
@@ -89,5 +95,5 @@ for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="out
   [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,14p' "$0"; exit 2 ;;
+*) sed -n '6,15p' "$0"; exit 2 ;;
 esac

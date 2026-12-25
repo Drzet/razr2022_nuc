@@ -8,6 +8,7 @@ desktop does not know about a phone screen:
      be changed or removed by hand. Full screen programs still use the whole screen.
 Doing it twice changes nothing more.
 With "keep": the same, without turning the picture upright.
+With "windows" instead: load fit-windows.js into KWin for this session.
 With "scale N" instead: only the size of everything on the inner screen, either way up.
 KDE rounds the screen to whole points: 1080 / 1.9 gives 568 points = 1079.2 pixels, so
 part of the last pixel row belongs to nothing. 2 divides both sides exactly."""
@@ -86,6 +87,16 @@ def screens():
     return seen
 
 
+if sys.argv[1:2] == ["windows"]:
+    # Only for this session: /run/fit-windows.js, gone after logging out
+    k = ("busctl", "--user", "--timeout=20", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting")
+    user(*k, "unloadScript", "s", "oneli-fit-windows")
+    one = user(*k, "loadScript", "ss", "/run/fit-windows.js", "oneli-fit-windows")
+    two = user(*k, "start")
+    time.sleep(2)
+    on = user(*k, "isScriptLoaded", "s", "oneli-fit-windows").stdout.strip() == "b true"
+    print("windows are kept on the screen: " + ("yes" if on else "NO " + (one.stderr + two.stderr).strip()))
+    sys.exit(not on)
 seen = screens()
 if sys.argv[1:2] == ["scale"]:
     if "DSI-1" not in seen:
