@@ -1,0 +1,268 @@
+From dfab150ffbbabd4e261c2271609d23bec00c5ff2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:22:33 +0000
+Subject: [PATCH] Optional PMIC clock: keep the time over a power-off
+
+Enable the disabled RTC of the PMK8350 as an optional patch. The node alone
+is not enough: Linux cannot set this clock, and with RTC_HCTOSYS the kernel
+would copy the bare counter to the system time. The package therefore turns
+HCTOSYS off and keeps the offset in a file. The default build is unchanged.
+
+Not tested on hardware.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ docs/handoffs/oneli-rtc.md                    | 42 +++++++++++++++++++
+ .../optional/rtc/0001-oneli-rtc.patch         | 35 ++++++++++++++++
+ tools/native-shell/optional/rtc/oneli-rtc     | 41 ++++++++++++++++++
+ .../optional/rtc/oneli-rtc-save.service       |  8 ++++
+ .../optional/rtc/oneli-rtc-save.timer         |  9 ++++
+ .../optional/rtc/oneli-rtc.service            | 17 ++++++++
+ tools/native-shell/optional/rtc/options.sh    |  6 +++
+ tools/native-shell/optional/rtc/test-rtc.sh   | 27 ++++++++++++
+ 8 files changed, 185 insertions(+)
+ create mode 100644 docs/handoffs/oneli-rtc.md
+ create mode 100644 tools/native-shell/optional/rtc/0001-oneli-rtc.patch
+ create mode 100755 tools/native-shell/optional/rtc/oneli-rtc
+ create mode 100644 tools/native-shell/optional/rtc/oneli-rtc-save.service
+ create mode 100644 tools/native-shell/optional/rtc/oneli-rtc-save.timer
+ create mode 100644 tools/native-shell/optional/rtc/oneli-rtc.service
+ create mode 100644 tools/native-shell/optional/rtc/options.sh
+ create mode 100755 tools/native-shell/optional/rtc/test-rtc.sh
+
+diff --git a/docs/handoffs/oneli-rtc.md b/docs/handoffs/oneli-rtc.md
+new file mode 100644
+index 0000000..c8f28fa
+--- /dev/null
++++ b/docs/handoffs/oneli-rtc.md
+@@ -0,0 +1,42 @@
++# PMIC clock · 25 December 2026 · optional package, not tested on hardware
++
++**Problem.** The time is lost at power-off. On the phone (7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1) `rtc@6100` is `disabled`, there is no `/dev/rtc*`, and `timedatectl` shows `RTC time: n/a`. The time comes from the network, `rtc-pm8xxx.ko` is already installed.
++
++**Enabling the node alone makes it worse.** Read in `Drzet/linux` 6ae44419, `rtc-pm8xxx.c` and `rtc/class.c`:
++
++- Without `allow-set-time` or an offset cell, `set_time` returns -ENODEV and `read_time` gives the bare counter.
++- With `CONFIG_RTC_HCTOSYS=y` (the current build) the kernel copies that counter to the system time when the driver loads. That is a date near 1970, unless the counter was set to the real time before [INFERRED].
++
++**Package**, in `tools/native-shell/optional/rtc`. The default build is unchanged.
++
++| File | Purpose |
++|---|---|
++| `0001-oneli-rtc.patch` | Enables the node, one property |
++| `options.sh` | The monitoring build plus the patch and `CONFIG_RTC_HCTOSYS=n`, release name iris3-rtc1 |
++| `oneli-rtc` | Keeps the offset between counter and real time in `/var/lib/oneli-rtc/offset`. Saves only while the time comes from the network, only ever moves the clock forward |
++| `oneli-rtc.service`, `oneli-rtc-save.*` | Restore early at start, save 3 minutes after the start and then every 30 minutes |
++| `test-rtc.sh` | 10 cases against stand-in files |
++
++An offset in PMIC memory (SDAM) would need no service, as on sc8280xp-crd. No free SDAM cell is known for this phone, so none is used. Do not guess one.
++
++**Checked, on the phone but without installing anything:** test-rtc.sh passes. The patch applies after the 18 default and 10 monitoring patches. It also applies on top of all 46 patches of the camera build (astra/cover3-camera, `camera/options-desktop.sh`). The device tree before and after differs only in `status` of `rtc@6100`. The options survive `olddefconfig`, `drivers/rtc/` compiles. **Not done:** full build, start on the phone, a power-off.
++
++**Before use**
++
++- `options.sh` starts from the monitoring build in main, without camera. For the installed camera build add the patch and `CONFIG_RTC_HCTOSYS=n` to its own list.
++- Shared DTS: AGENTS.md allows no shared DTS changes in this round. The owner asked for this one, it stays optional until boot and Astra agree.
++- [INFERRED] The driver also asks for the alarm interrupt. If the firmware keeps it, the probe fails and there is no `/dev/rtc0`, everything else stays as today. `qcom,no-alarm` would be the next try.
++
++**Install the service** (root, on the phone, from this directory; harmless on a kernel without the clock):
++
++```
++install -m 755 oneli-rtc /usr/local/sbin/ && install -m 644 oneli-rtc.service oneli-rtc-save.service oneli-rtc-save.timer /etc/systemd/system/ && systemctl daemon-reload && systemctl enable oneli-rtc.service oneli-rtc-save.timer
++```
++
++**Hardware test.** RAM boot first, with the recovery computer attended.
++
++1. `cat /sys/class/rtc/rtc0/name` starts with rtc-pm8xxx. `since_epoch` read twice, 10 s apart, grows by 10. The system time did not jump.
++2. With network: `oneli-rtc save`, then `oneli-rtc` shows both times within 2 s.
++3. Power off for 10 minutes, start without network: the time is right within a few seconds. `journalctl -b -u oneli-rtc` says how far it moved.
++
++**Stop** if the counter stands still or restarts at a power-off: then the clock cannot help, revert to the installed build.
+diff --git a/tools/native-shell/optional/rtc/0001-oneli-rtc.patch b/tools/native-shell/optional/rtc/0001-oneli-rtc.patch
+new file mode 100644
+index 0000000..f40f02b
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/0001-oneli-rtc.patch
+@@ -0,0 +1,35 @@
++From: Claude <noreply@anthropic.com>
++Date: Fri, 25 Dec 2026 10:30:00 +0000
++Subject: [PATCH] arm64: dts: qcom: sm8475-motorola-oneli: enable the PMIC clock
++
++pmk8350.dtsi leaves the RTC disabled, so there is no /dev/rtc0 and the time
++is lost at power-off. Enable it, as sm8350-mtp.dts and
++sm7325-motorola-dubai.dts do.
++
++This is only half of the fix. rtc-pm8xxx has no allow-set-time and no offset
++cell here, so setting the clock returns -ENODEV and reading it gives the bare
++counter. Build with CONFIG_RTC_HCTOSYS=n, otherwise the kernel copies that
++counter to the system time when the driver loads. oneli-rtc keeps the offset
++in a file.
++
++Not tested on hardware. Not submitted upstream.
++---
++diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++index 5b3fb6ead..8169cb4f7 100644
++--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++@@ -663,6 +663,14 @@ oneli_bluetooth: bluetooth {
++ 	};
++ };
++ 
+++/*
+++ * Linux can read this counter. Without allow-set-time or an offset cell the
+++ * driver cannot set it, so it does not show the date on its own.
+++ */
+++&pmk8350_rtc {
+++	status = "okay";
+++};
+++
++ &pm8350c_gpios {
++ 	oneli_eusb2_reset_n: eusb2-reset-n-state {
++ 		pins = "gpio7";
+diff --git a/tools/native-shell/optional/rtc/oneli-rtc b/tools/native-shell/optional/rtc/oneli-rtc
+new file mode 100755
+index 0000000..ff3f47f
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/oneli-rtc
+@@ -0,0 +1,41 @@
++#!/bin/bash
++# SPDX-License-Identifier: GPL-2.0-only
++# Keep the time over a power-off. The PMIC counter runs on but Linux cannot set it, so the
++# difference between the counter and the real time is kept in a file.
++#   oneli-rtc save      only while the time comes from the network
++#   oneli-rtc restore   at start, only ever moves the clock forward
++#   oneli-rtc           show the state, changes nothing
++set -euo pipefail
++S=${ROOT:-}; F=$S/var/lib/oneli-rtc/offset
++num() { [[ $1 =~ ^(0|[1-9][0-9]{0,9})$ ]]; }
++counter() {
++  local d v
++  for d in "$S"/sys/class/rtc/rtc*; do
++    [ -e "$d/name" ] && grep -q '^rtc-pm8xxx' "$d/name" || continue
++    v=$(cat "$d/since_epoch") && num "$v" && echo "$v" && return 0
++  done
++  return 1
++}
++offset() { local v; [ -r "$F" ] && v=$(cat "$F") && num "$v" && echo "$v"; }
++case "${1:-status}" in
++save)
++  [ "$(timedatectl show -p NTPSynchronized --value)" = yes ] || { echo "time not from the network, nothing saved"; exit 0; }
++  c=$(counter) || { echo "no PMIC clock, nothing saved"; exit 0; }
++  n=$(($(date +%s) - c)); o=$(offset) || o=
++  num "$n" || { echo "counter is ahead of the time, nothing saved" >&2; exit 1; }
++  # One second of rounding is normal, do not write for it.
++  if [ -n "$o" ] && [ $((n - o)) -ge -1 ] && [ $((n - o)) -le 1 ]; then echo "offset unchanged"; exit 0; fi
++  t=$(mktemp "$F.XXXXXX"); echo "$n" > "$t"; sync "$t"; mv "$t" "$F"; echo "offset saved" ;;
++restore)
++  i=0; until c=$(counter); do i=$((i+1)); [ $i -lt "${TRIES:-50}" ] || { echo "no PMIC clock, time not changed"; exit 0; }; sleep 0.1; done
++  o=$(offset) || { echo "no saved offset yet, time not changed"; exit 0; }
++  n=$((c + o)); now=$(date +%s)
++  # Also covers a counter that restarted from 0 after an empty battery.
++  [ "$n" -gt "$now" ] || { echo "PMIC time is not later than the system time, not changed"; exit 0; }
++  date -u -s "@$n" > /dev/null; echo "system time moved forward by $((n - now)) s" ;;
++status)
++  c=$(counter) || { echo "PMIC clock: none"; exit 0; }
++  o=$(offset) || { echo "PMIC clock: counter $c, no offset saved"; exit 0; }
++  echo "PMIC clock: $(date -u -d "@$((c + o))" '+%F %T') UTC, system: $(date -u '+%F %T') UTC" ;;
++*) sed -n '3,7p' "$0"; exit 2 ;;
++esac
+diff --git a/tools/native-shell/optional/rtc/oneli-rtc-save.service b/tools/native-shell/optional/rtc/oneli-rtc-save.service
+new file mode 100644
+index 0000000..7592fda
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/oneli-rtc-save.service
+@@ -0,0 +1,8 @@
++[Unit]
++Description=Save the offset of the PMIC clock
++
++[Service]
++Type=oneshot
++ExecStart=/usr/local/sbin/oneli-rtc save
++ProtectSystem=strict
++StateDirectory=oneli-rtc
+diff --git a/tools/native-shell/optional/rtc/oneli-rtc-save.timer b/tools/native-shell/optional/rtc/oneli-rtc-save.timer
+new file mode 100644
+index 0000000..80695f0
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/oneli-rtc-save.timer
+@@ -0,0 +1,9 @@
++[Unit]
++Description=Save the offset of the PMIC clock from time to time
++
++[Timer]
++OnBootSec=3min
++OnUnitActiveSec=30min
++
++[Install]
++WantedBy=timers.target
+diff --git a/tools/native-shell/optional/rtc/oneli-rtc.service b/tools/native-shell/optional/rtc/oneli-rtc.service
+new file mode 100644
+index 0000000..3a1deed
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/oneli-rtc.service
+@@ -0,0 +1,17 @@
++[Unit]
++Description=Set the time from the PMIC clock
++DefaultDependencies=no
++After=local-fs.target systemd-modules-load.service
++Before=time-set.target systemd-timesyncd.service sysinit.target shutdown.target
++Conflicts=shutdown.target
++
++[Service]
++Type=oneshot
++RemainAfterExit=yes
++ExecStartPre=-/usr/sbin/modprobe rtc-pm8xxx
++ExecStart=/usr/local/sbin/oneli-rtc restore
++TimeoutStartSec=15
++StateDirectory=oneli-rtc
++
++[Install]
++WantedBy=sysinit.target
+diff --git a/tools/native-shell/optional/rtc/options.sh b/tools/native-shell/optional/rtc/options.sh
+new file mode 100644
+index 0000000..aa22f57
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/options.sh
+@@ -0,0 +1,6 @@
++# SPDX-License-Identifier: GPL-2.0-only
++# The monitoring build plus the PMIC clock. Source in a subshell before build-combined.sh.
++# HCTOSYS must stay off: it would copy the bare counter (a date near 1970) to the system time.
++source "$(dirname "${BASH_SOURCE[0]}")/../monitoring/options.sh"
++export EXTRA_PATCHES="$EXTRA_PATCHES ../optional/rtc/0001-oneli-rtc.patch"
++export EXTRA_CONFIG="${EXTRA_CONFIG/iris3-cover3/iris3-rtc1} CONFIG_RTC_DRV_PM8XXX=m CONFIG_RTC_HCTOSYS=n"
+diff --git a/tools/native-shell/optional/rtc/test-rtc.sh b/tools/native-shell/optional/rtc/test-rtc.sh
+new file mode 100755
+index 0000000..6ccbab7
+--- /dev/null
++++ b/tools/native-shell/optional/rtc/test-rtc.sh
+@@ -0,0 +1,27 @@
++#!/bin/bash
++# SPDX-License-Identifier: GPL-2.0-only
++# Runs oneli-rtc against stand-in files. Never touches the real clock.
++set -u; H=$(cd "$(dirname "$0")" && pwd); X=$(mktemp -d); trap 'rm -rf "$X"' EXIT; bad=0
++export ROOT=$X TRIES=2 X; R=$X/sys/class/rtc/rtc0; F=$X/var/lib/oneli-rtc/offset; mkdir -p "$R" "${F%/*}" "$X/bin"
++printf '#!/bin/bash\ncat "$X/sync"\n' > "$X/bin/timedatectl"
++cat > "$X/bin/date" <<'S'
++#!/bin/bash
++case "$*" in +%s) cat "$X/now";; "-u -s @"*) echo "${3#@}" > "$X/set";; *) exec /usr/bin/date "$@";; esac
++S
++chmod +x "$X/bin/"*; export PATH=$X/bin:$PATH
++# reset COUNTER NOW SYNC OFFSET(- = none)
++reset() { echo "rtc-pm8xxx test" > "$R/name"; echo "$1" > "$R/since_epoch"; echo "$2" > "$X/now"; echo "$3" > "$X/sync"; rm -f "$X/set" "$F"; [ "$4" = - ] || echo "$4" > "$F"; }
++check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; bad=1; fi; }
++run() { bash "$H/oneli-rtc" "$1" > "$X/out" 2>&1; rc=$?; }
++got() { cat "$1" 2>/dev/null || echo none; }
++reset 1000 1798000000 yes -;             run save;    check "save writes the offset" "$rc $(got "$F")" "0 1797999000"
++reset 1000 1798000000 no -;              run save;    check "save needs network time" "$rc $(got "$F")" "0 none"
++reset 1000 1798000001 yes 1797999000;    run save;    check "save ignores one second" "$rc $(got "$F")" "0 1797999000"
++reset 1000 1798000005 yes 1797999000;    run save;    check "save follows drift" "$rc $(got "$F")" "0 1797999005"
++reset 1798000009 1798000000 yes -;       run save;    check "save refuses a negative offset" "$rc $(got "$F")" "1 none"
++reset 5000 1798000000 no 1797999000;     run restore; check "restore moves forward" "$rc $(got "$X/set")" "0 1798004000"
++reset 0 1798000000 no 1797999000;        run restore; check "restore never goes back" "$rc $(got "$X/set")" "0 none"
++reset 5000 1798000000 no -;              run restore; check "restore without offset" "$rc $(got "$X/set")" "0 none"
++reset 5000 1798000000 no '1; rm x';      run restore; check "restore rejects a bad file" "$rc $(got "$X/set")" "0 none"
++reset 5000 1798000000 no 1797999000; echo other > "$R/name"; run restore; check "restore ignores another RTC" "$rc $(got "$X/set")" "0 none"
++[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }
+-- 
+2.47.3
+
