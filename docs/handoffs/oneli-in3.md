@@ -20,7 +20,7 @@ in3 = the installed in2 (`b1cab736`), unchanged, plus `g01` and `g02` from `clau
 - `build-in3` stops if one of these is in the module set: `apr`, `snd-q6apm`, `q6apm-*`, `q6prm*`, `snd-q6dsp-common`, `snd-soc-sc8280xp`, `soundwire-qcom`. Against in2 only `snd-compress` may be new.
 - Compiled here with clang 18: `sound/` with the two settings, `a6xx_gmu.c` with g01 and g02, the device tree. No warnings. The full build with cat5's gcc is the build itself.
 - The graphics driver is a module, so the image cannot show it. `build-in3` checks its source file in the kernel folder: `a6xx_gmu.c` must be git blob `dcc9b589…`, computed here from base, `0011`, `g01`, `g02`.
-- `test-recipe`: 39 wrong versions refused, among them new ones for each addition, 3 right ones pass. `test-trial`: build, session and installer against a stand-in phone, 71 cases. `test-session`: 19 cases with the real `oneli-gpu`.
+- `test-recipe`: 40 wrong versions refused, among them new ones for each addition, 3 right ones pass. `test-trial`: build, session and installer against a stand-in phone, 79 cases. `test-session`: 19 cases with the real `oneli-gpu`.
 
 ## RAM start, three steps
 
@@ -41,3 +41,19 @@ Cameras, touch panels and decoder are not in the RAM start (nothing about them c
 ## Not checked
 
 The build, the phone, whether the messages on the screen really let the chip sleep between them.
+
+## RAM start, 25 December, about 19:00: NOT passed
+
+- Built on cat5, started once from RAM. in3 ran and answered over USB, the sound step passed (sound core loaded, same cards, no audio driver).
+- **The inner screen stayed dark (owner). in3 itself did not fail:** kernel, sensors, login window and USB ran for 67 s, no graphics or display error in the log, the clock and the sound core worked.
+- **The power-off came from the login window** [VERIFIED: `sddm: Message received from greeter: PowerOff` at 51.6 s, then an orderly shutdown and a start by the charger]. [INFERRED] A finger on the dark glass met its power-off button, 4 s after a short press of the power key.
+- **Why it was dark is not known.** `inner panel start 1: status 0x9c at attempt 1`, so the panel said awake and on at once. The next start of in2 needed its second attempt (0x0c, then 0x9c) and had a picture. The old fault of the first start, black with 0x0c, looks different in the log. Not excluded: the panel's brightness left at 0 (its start table ends with 0 and waits for the backlight), or no picture stream. **Nothing points at g01, g02 or the audio additions, and nothing excludes them.** The panel driver, its settings and the device tree outside the sound node are those of in2.
+- Fold, graphics (`hfi`) and login are therefore not tested. in2 runs again, modules of in3 are off the phone, `boot_a` was never written.
+
+**For a second start, written and tested off the phone (scripts only, same image `8ae30eaf…`, same recipe):** `try-in3` first asks whether a picture is there and warns not to touch a dark screen. If it is dark, it saves the display state (backlight, DRM, clocks), sets the brightness anew and asks again, then switches the screen off and on and asks again. So one start tells which of the two it is. A picture that needed help is said in the result. `test-trial`: 79 cases. **A second start is refused until `in3/released-starts` says 2: Astra's decision.**
+
+## Second RAM start, 25 December, about 19:16 to 19:23: accepted by Astra, released for `boot_a`
+
+- Picture at once (`status 0x9c at attempt 2`), sound core, fold program both ways (opening with the first request, 1.0 s), login, touch and rotation as usual (owner).
+- Graphics: **0 late interrupts and 0 lost answers in 4 minutes, in2 had 88 late interrupts in the 14 minutes before.** The script said FAIL only because it counted 17 wake-ups instead of 20. The limit was a guess and was not reached. It stays as it is, the measured difference decides.
+- `install-in3` now takes this review (`ram-start-accepted` in `released-boot_a`). The file names the image by its first 8 digits, the full hash is only on cat5. `test-trial`: 85 cases.
