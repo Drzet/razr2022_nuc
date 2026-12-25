@@ -5,8 +5,36 @@
 - **The best lead, attaching the memory stream, is not the cause by itself.** Nor is the query. [This start only, one time each.]
 - The battery reading hardly varied, so a frozen reading could not be judged, only a failed one.
 - Left are the parts not in the probe: the sound framework, `q6prm` with its clocks, `q6apm_dai`, the port driver, or the parallel start at boot. Next is part 2 of the task, case "none".
-- The three old audio starts are saved on cat5 and contain **no ADSP fault message**. `old-starts` shows their last lines.
 - The start before the run also showed `0x00004000` / `reboot`, the values noted for the old resets. No reset is known for that start, so the values alone probably do not mark one [INFERRED].
+
+## Astra: one decision before in3 is built
+
+**Proposal: in3 takes one small patch and two settings, so that audio needs no kernel of its own.**
+
+| | |
+|---|---|
+| Patch | `optional/audio/0001-asoc-topology-and-compress-selectable.patch`, two prompts in one Kconfig file |
+| Settings | `CONFIG_SND_SOC_TOPOLOGY=y CONFIG_SND_SOC_COMPRESS=y`. They switch on one more: `CONFIG_SND_COMPRESS_OFFLOAD=m` |
+| Effect | `snd-soc-core` gets the parts the audio modules need. **No audio module is in the kernel or on the phone, so none can load at boot** and no block list is needed |
+| Afterwards | the ten audio modules are built on cat5 against in3 and loaded by hand from `/run`, as in the probe. A fix is a new module, not a new image |
+
+This replaces the "none" case of part 2 (audio modules built and blocked, own release name). Checked: with these two settings all ten compile outside the kernel tree with gcc 14 and patches 0031 to 0035, and every function they use is exported by a source in the tree. The patch applies after the 68 patches of in2.
+
+**Optional, saves one more image: `0002-oneli-dp-sound-card.patch`.** The sound card node for DP. Compiled device tree compared: only the `sound` node changes, 252 bytes. Nothing in in3 binds to it, and the kernel does not follow `sound-dai` when it orders devices. With it the same start can go on to the first test tone. Without it that needs in4. in3's rule "device tree identical to in2" would need this one exception.
+
+`in3` is written (`a3e1d35`) without these. Its checks count patches and settings, so they need the addition too.
+
+## The three old starts, 25 December 17:59
+
+**They do not show that audio causes a reset.** They were called audio crashes because of their module set and their end at about 10 s.
+
+| Start | Log ends | Audio in the log |
+|---|---|---|
+| `054f342d` | 10.42 s, at the moment the journal is written to disk | not loaded yet |
+| `18adf423` | 9.90 s, same moment | not loaded yet |
+| `f120c654` | 10.89 s | service devices announced at 10.82 s, no error. Last lines: PCIe0 (Wi-Fi) and ADC starting |
+
+Two of the three logs end before audio, so what happened afterwards was not saved. None shows an ADSP fault, an oops or a stall in the lines printed. What still speaks against audio is the bisect of 21 and 22 December, all of it with the PID 1 race in the image. **So it is open whether an audio reset exists at all in today's kernel.** My roadmap called it "real" because of these starts, that was wrong.
 
 **First try at 17:41** stopped before any step: `bootlog.py` ran out of memory on cat5 with all starts at once. Fixed.
 
