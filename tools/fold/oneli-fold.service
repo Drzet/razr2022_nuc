@@ -1,0 +1,14 @@
+[Unit]
+Description=Screens by the fold line
+After=oneli-sensors.service display-manager.service
+
+[Service]
+ExecStart=/usr/local/sbin/oneli-fold watch
+# Whatever ends it: the inner screen and its touch come back
+ExecStopPost=-/usr/local/sbin/oneli-fold rescue
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,74 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# oneli-fold against a real KWin 6.3 with two invisible screens on a private bus, and stand-ins
+# for line, touch and sensor service. Not as root. Touches nothing of the phone.
+set -u; H=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${TF_IN:-}" ]; then
+  [ "$(id -u)" != 0 ] || { echo "STOP: not as root" >&2; exit 2; }
+  D=$(mktemp -d /tmp/test-fold.XXXXXX); mkdir -m 700 "$D/run"; mkdir -p "$D"/{bin,home/.config}
+  cat > "$D/bin/loginctl" <<'P'
+#!/bin/bash
+case $1 in show-user) echo 7;; lock-session) echo lock >> $D/calls; [ -s $D/nolock ] || busctl --user call org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver Lock > /dev/null;; esac
+P
+  # A cover that refuses to come on: KDE is told, but nothing happens
+  printf '#!/bin/bash\nif [ -s $D/deadcover ]; then case "$*" in *Virtual-1.enable*) exit 0;; esac; fi\nexec /usr/bin/kscreen-doctor "$@"\n' > "$D/bin/kscreen-doctor"; chmod +x "$D"/bin/*
+  env -i TF_IN=1 D="$D" HOME="$D/home" LANG=C.UTF-8 PATH="$D/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$D/run" XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=wayland timeout 230 dbus-run-session -- bash "$H/test-fold" 2> "$D/noise"; rc=$?
+  echo "Files in $D, can be deleted"; exit $rc
+fi
+cd "$D" || exit 2; bad=0
+export ROOT=$D/root ONELI_INNER=Virtual-0 ONELI_COVER=Virtual-1 ONELI_USER=$(id -un) ONELI_RUN=$D/run ONELI_BUS=$DBUS_SESSION_BUS_ADDRESS ONELI_LASTS=0.6 WAYLAND_DISPLAY=wayland-0
+mkdir -p root/run/oneli-rotation root/usr/local/sbin root/sys/class/input/input{1,2} root/var/lib/oneli-screens root/home/u/.config
+echo "Goodix Berlin Capacitive TouchScreen" > root/sys/class/input/input1/name; echo 0 > root/sys/class/input/input1/inhibited
+printf '#!/bin/bash\necho $2 > $D/covertouch\n' > root/usr/local/sbin/oneli-screens; chmod +x root/usr/local/sbin/oneli-screens; echo off > covertouch; : > calls; : > nolock; : > deadcover; echo 1 > root/run/oneli-rotation/ready
+kde() { env -u QT_QPA_PLATFORM -u WAYLAND_DISPLAY kwin_wayland --virtual --output-count "$1" --width 1080 --height 2400 --socket wayland-0 > kwin.log 2>&1 & k=$!; for _ in $(seq 50); do [ -S run/wayland-0 ] && break; sleep 0.2; done; sleep 2; kscreen-doctor output.Virtual-1.disable > /dev/null 2>&1; sleep 1; }
+now() { kscreen-doctor -j | python3 -c 'import json,sys; s=sys.stdin.read(); print(" ".join("%s=%s" % (o["name"][-1], "on" if o["enabled"] else "off") for o in sorted(json.loads(s[s.index("{"):])["outputs"], key=lambda o: o["name"])))'; }
+state() { echo "$(now) inner-touch=$((1 - $(cat root/sys/class/input/input1/inhibited))) cover-touch=$(cat covertouch)"; }
+locked() { busctl --user call org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver GetActive | cut -d' ' -f2; }
+OPEN="0=on 1=off inner-touch=1 cover-touch=off"; SHUT="0=off 1=on inner-touch=0 cover-touch=on"
+is() { local g i; for i in $(seq "${T:-40}"); do g=$($2); [ "$g" = "$3" ] && { echo "ok   $1"; return; }; sleep 0.3; done; echo "FAIL $1: '$g', not '$3'"; bad=1; }
+stays() { sleep 3; T=1 is "$@"; }
+put() { echo "$1" > line.new; mv line.new root/line; echo "$(cut -d' ' -f1 /proc/uptime) TEST line $1" >> log; }; go() { python3 -I "$H/oneli-fold" watch >> log 2>&1 & w=$!; sleep 2; }; halt() { kill "$w"; wait "$w" 2>/dev/null; python3 -I "$H/oneli-fold" rescue >> log 2>&1; }
+kde 2
+put 1; go; stays "wrong 'closed' at the start, phone open: nothing happens" state "$OPEN"
+put 0; stays "  the line corrects itself: nothing happens" state "$OPEN"; is "  and not locked" locked false
+put 1; sleep 0.3; put 0; stays "a short flicker: nothing happens" state "$OPEN"
+put 1; is "closed: cover on, inner and its touch off" state "$SHUT"; is "  locked" locked true; T=1 is "  locked once" "grep -c lock calls" 1
+put 0; is "opened: only the inner screen" state "$OPEN"; is "  still locked, the finger opens it" locked true
+put 1; is "closed again while locked" state "$SHUT"; T=1 is "  not locked a second time" "grep -c lock calls" 1
+: > root/run/oneli-rotation/gone; mv root/run/oneli-rotation/ready root/run/oneli-rotation/away; is "sensor service gone while closed: inner screen back" state "$OPEN"
+mv root/run/oneli-rotation/away root/run/oneli-rotation/ready; stays "  back again: 'closed' is not believed before a change" state "$OPEN"
+put 0; sleep 1.5; put 1; is "  after a change it is" state "$SHUT"
+python3 -I "$H/oneli-fold" off > /dev/null; is "switched off while closed: inner screen back" state "$OPEN"; put 0; sleep 1.5; put 1; stays "  closing does nothing" state "$OPEN"
+python3 -I "$H/oneli-fold" on > /dev/null; is "switched on while closed" state "$SHUT"; put 0; is "  opened" state "$OPEN"
+echo 1 > deadcover; put 1; sleep 8; T=20 is "the cover does not come on: inner screen stays" state "$OPEN"; : > deadcover; put 0; sleep 2
+put 1; is "closed once more" state "$SHUT"; halt; is "service stopped while closed: inner screen back" state "$OPEN"
+put 0; go; put 1; sleep 1; put 1; is "service started again, then closed" state "$SHUT"; put 0; is "  opened" state "$OPEN"
+kill -9 "$w"; wait "$w" 2>/dev/null; put 1; python3 -I "$H/oneli-fold" rescue >> log; is "killed, then rescue" state "$OPEN"
+put 0; go
+mv root/line root/unread; stays "line unreadable: open" state "$OPEN"; mv root/unread root/line; sleep 1
+kscreen-doctor output.Virtual-1.enable > /dev/null 2>&1; stays "cover switched on by hand in KDE while open: left alone" now "0=on 1=on"; kscreen-doctor output.Virtual-1.disable > /dev/null 2>&1; sleep 1
+halt; kill "$k"; wait "$k" 2>/dev/null; sleep 1
+echo "With a monitor"
+kde 3; put 0; go; all() { kscreen-doctor -j | python3 -c 'import json,sys; s=sys.stdin.read(); print(sorted((o["name"], o["pos"]["x"], o["pos"]["y"], o["priority"], o["scale"], o["currentModeId"]) for o in json.loads(s[s.index("{"):])["outputs"] if o["enabled"]))'; }
+gaps() { kscreen-doctor -j | python3 -c 'import json,sys; s=sys.stdin.read(); print(sorted(o["pos"]["x"] for o in json.loads(s[s.index("{"):])["outputs"] if o["enabled"]))'; }
+m=$(all); echo 1 > nolock; put 1; is "closed: monitor goes on" now "0=off 1=on 2=on"; T=1 is "  side by side" gaps "[0, 1080]"; T=1 is "locking failed on purpose: the screens change all the same, the log says so" "grep -c not.locked log" 1; : > nolock
+put 0; is "opened: monitor and inner screen exactly as before" all "$m"
+kscreen-doctor output.Virtual-2.priority.1 output.Virtual-2.position.0,0 output.Virtual-0.position.1080,300 > /dev/null 2>&1; sleep 1; m=$(all); put 1; is "monitor is the main screen: closed" now "0=off 1=on 2=on"; put 0; is "  opened, exactly as before" all "$m"
+put 1; is "closed with the monitor" now "0=off 1=on 2=on"; halt; is "service stopped: inner screen beside the monitor" gaps "[0, 1080]"; T=1 is "  cover off" now "0=on 1=off 2=on"
+kill "$k"; wait "$k" 2>/dev/null
+echo "At the start, before the login window"
+export ONELI_INNER=DSI-1 ONELI_COVER=DSI-2; f=root/home/u/.config/kwinoutputconfig.json
+conf() { cat > $f <<J
+[{"name":"outputs","data":[{"connectorName":"DSI-1","autoRotation":"Always","scale":2},{"connectorName":"DSI-2","autoRotation":"InTabletMode","transform":"Rotated180"},{"connectorName":"DP-1","edidHash":"x"}]},
+{"name":"setups","data":[{"lidClosed":false,"outputs":[{"enabled":$1,"outputIndex":0,"position":{"x":540,"y":0},"priority":$3},{"enabled":$2,"outputIndex":1,"position":{"x":0,"y":0},"priority":$4}]},
+{"lidClosed":false,"outputs":[{"enabled":$1,"outputIndex":0,"position":{"x":2560,"y":0},"priority":1},{"enabled":$2,"outputIndex":1,"position":{"x":0,"y":0},"priority":2},{"enabled":true,"outputIndex":2,"position":{"x":0,"y":0},"priority":0}]}]}]
+J
+}
+see() { python3 -c 'import json,sys; o,s=[p["data"] for p in json.load(open(sys.argv[1]))]; print([x.get("autoRotation") for x in o], [[(int(y["enabled"]), y["position"]["x"], y["priority"]) for y in x["outputs"]] for x in s])' $f; }
+R="['Always', 'Never', None]"; echo inner > root/var/lib/oneli-screens/current
+conf false true 1 0; python3 -I "$H/oneli-fold" boot >> log; T=1 is "switched off while closed: starts with the inner screen, monitor as it was" see "$R [[(1, 0, 0), (0, 0, 1)], [(1, 2560, 1), (0, 0, 2), (1, 0, 0)]]"
+s=$(sha256sum < $f); python3 -I "$H/oneli-fold" boot >> log; [ "$s" = "$(sha256sum < $f)" ] && echo "ok     twice changes nothing" || { echo "FAIL twice"; bad=1; }
+python3 -I "$H/oneli-fold" restore >> log; T=1 is "removal: the cover's setting as it was" see "['Always', 'InTabletMode', None] [[(1, 0, 0), (0, 0, 1)], [(1, 2560, 1), (0, 0, 2), (1, 0, 0)]]"
+conf false true 1 0; echo cover > root/var/lib/oneli-screens/current; s=$(sha256sum < $f); python3 -I "$H/oneli-fold" boot >> log; [ "$s" = "$(sha256sum < $f)" ] && echo "ok   cover3's layout is left alone" || { echo "FAIL cover3"; bad=1; }
+echo inner > root/var/lib/oneli-screens/current; echo '{broken' > $f; python3 -I "$H/oneli-fold" boot >> log && [ "$(cat $f)" = '{broken' ] && echo "ok   a damaged file is left alone" || { echo "FAIL damaged"; bad=1; }
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; tail -n 40 log; }; exit $bad

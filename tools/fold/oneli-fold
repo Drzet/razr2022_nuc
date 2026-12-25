@@ -1,0 +1,394 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Screens by the fold line. Closed: lock the desktop, cover on, then inner screen and its touch
+off. Open: inner on, then the cover off. Monitors are never touched. Closing does not suspend.
+  oneli-fold on | off | state   as the desktop user: the whole function. Off: closing does nothing
+  oneli-fold boot               at every start, before the login window: inner on, cover off, cover
+                                never turned by the rotation sensor
+  oneli-fold watch              the service
+  oneli-fold rescue             inner screen and its touch on, whatever was
+The line, GPIO115, is an output that the sensor DSP writes: 0 open, 1 closed, seen on 25 December
+2026. It is only read, "as is": making it an input or giving it a pull would stop the DSP's
+output. Its first value after a start can be wrong. So the phone counts as open until a change
+was seen and has lasted, and again whenever the sensor service was away."""
+import fcntl, glob, json, os, pwd, shutil, signal, struct, subprocess, sys, time
+R = os.environ.get("ROOT", "")
+INNER, COVER = os.environ.get("ONELI_INNER", "DSI-1"), os.environ.get("ONELI_COVER", "DSI-2")
+TOUCH = {"inner": "Goodix Berlin Capacitive TouchScreen", "cover": "cyttsp5"}
+READY, LAYOUTS = R + "/run/oneli-rotation/ready", R + "/var/lib/oneli-screens"
+NOTE = R + "/var/lib/oneli-fold/before.json"
+LASTS, EVERY = float(os.environ.get("ONELI_LASTS", "1")), float(os.environ.get("ONELI_EVERY", "0.25"))
+
+
+def log(*a):
+    print(*([f"{time.monotonic():.1f}"] if R else []), *a, flush=True)
+
+
+def sh(*a, t=15):
+    try:
+        return subprocess.run(a, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=t)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return subprocess.CompletedProcess(a, 99, "", str(e))
+
+
+# The line -----------------------------------------------------------------------------------
+
+def line():
+    if R:                               # stand-in for the tests
+        return lambda: int(open(R + "/line").read())
+    for path in sorted(glob.glob("/dev/gpiochip*")):
+        chip = os.open(path, os.O_RDWR | os.O_CLOEXEC)
+        try:
+            if fcntl.ioctl(chip, 0x8044B401, bytes(68))[32:64].split(b"\0")[0] != b"f100000.pinctrl":
+                continue
+            req = bytearray(592)
+            struct.pack_into("<I", req, 0, 115)
+            req[256:266] = b"oneli-fold"
+            struct.pack_into("<I", req, 560, 1)     # one line, no flags: as is
+            fcntl.ioctl(chip, 0xC250B407, req)
+            fd = struct.unpack_from("<i", req, 588)[0]
+        finally:
+            os.close(chip)
+        return lambda: struct.unpack("<QQ", fcntl.ioctl(fd, 0xC010B40E, struct.pack("<QQ", 0, 1)))[0] & 1
+    raise OSError("main GPIO chip not found")
+
+
+class Fold:
+    """None: not known, counts as open. Otherwise 0 or 1, only after a change that lasted."""
+    def __init__(self):
+        self.forget()
+
+    def forget(self):
+        self.known = self.raw = self.since = None
+
+    def see(self, raw, now):
+        if self.raw is None:
+            self.raw = raw
+        elif raw != self.raw:
+            self.raw, self.since = raw, now
+        elif self.since is not None and now - self.since >= LASTS:
+            self.known, self.since = raw, None
+        return self.known
+
+
+# The desktop --------------------------------------------------------------------------------
+
+class Desk:
+    """The logged-in desktop. The login window is somebody else's and stays as it is."""
+    def __init__(self, user, run):
+        self.user, self.run, self.home = user, run, os.environ["HOME"] if R else pwd.getpwnam(user).pw_dir
+
+    def key(self):
+        return self.user, self.run
+
+    def do(self, *a, t=15):
+        sock = [os.path.basename(p) for p in sorted(glob.glob(self.run + "/wayland-*")) if not p.endswith(".lock")]
+        env = ["env", "HOME=" + self.home, "XDG_RUNTIME_DIR=" + self.run, "QT_QPA_PLATFORM=wayland", "WAYLAND_DISPLAY=" + (sock or ["wayland-0"])[0],
+               "DBUS_SESSION_BUS_ADDRESS=" + os.environ.get("ONELI_BUS", f"unix:path={self.run}/bus")]
+        return sh(*([] if os.geteuid() or R else ["runuser", "-u", self.user, "--"]), *env, *a, t=t)
+
+    def screens(self):
+        """Name to KDE's entry, or nothing if KDE does not answer."""
+        r = self.do("kscreen-doctor", "-j")
+        try:
+            return {o["name"]: o for o in json.loads(r.stdout[r.stdout.index("{"):])["outputs"] if o.get("connected", True)}
+        except (ValueError, KeyError, TypeError):
+            return {}
+
+    def on(self, name):
+        s = self.screens().get(name)
+        if not s or not s["enabled"]:
+            return False
+        c = glob.glob(R + "/sys/class/drm/card*-" + name)
+        return bool(R and not c) or any(open(d + "/enabled").read().strip() == "enabled" for d in c)
+
+    def wait(self, name, want=True, seconds=6):
+        end = time.monotonic() + seconds
+        while self.on(name) != want:
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.3)
+        return True
+
+    def set(self, *what):
+        return self.do("kscreen-doctor", *["output." + w for w in what])
+
+    def locked(self):
+        return "true" in self.do("busctl", "--user", "--timeout=2", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive").stdout
+
+    def lock(self):
+        """Not a second time: KDE then signals its lock screen, and if that one is just not
+        running, the signal goes to KWin's own group."""
+        if self.locked():
+            return True
+        i = sh("loginctl", "show-user", self.user, "-p", "Display", "--value").stdout.strip()
+        if i:
+            sh("loginctl", "lock-session", i)
+        for _ in range(12):
+            if self.locked():
+                return True
+            time.sleep(0.3)
+        return False
+
+    def off(self):
+        return os.path.exists(self.home + "/.config/oneli-fold-off")
+
+
+def desk():
+    for c in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(c).read().strip() == "kwin_wayland":
+                u = pwd.getpwuid(os.stat(os.path.dirname(c)).st_uid)
+                if u.pw_name != "sddm" and u.pw_name == os.environ.get("ONELI_USER", u.pw_name):
+                    return Desk(u.pw_name, os.environ.get("ONELI_RUN", f"/run/user/{u.pw_uid}"))
+        except (OSError, KeyError):
+            pass
+    return None
+
+
+def touch(which, on):
+    """The inner one by the kernel's switch, the cover's by oneli-screens, whose rule it is."""
+    if which == "cover":
+        r = sh(R + "/usr/local/sbin/oneli-screens", "cover-touch", "on" if on else "off")
+        return r.returncode == 0
+    for n in glob.glob(R + "/sys/class/input/input*/name"):
+        if open(n).read().strip() == TOUCH[which]:
+            with open(os.path.dirname(n) + "/inhibited", "w") as f:
+                f.write("0" if on else "1")
+            return True
+    return False
+
+
+# The two changes ----------------------------------------------------------------------------
+
+def alone(s):
+    return not [n for n, o in s.items() if n not in (INNER, COVER) and o["enabled"]]
+
+
+def right_of(s):
+    """A place beside everything that is on, so that nothing lies on top of each other."""
+    x = 0
+    for n, o in s.items():
+        if o["enabled"] and n != COVER:
+            w, h = o["size"]["width"], o["size"]["height"]
+            if o.get("rotation") in (2, 8):
+                w, h = h, w
+            x = max(x, o["pos"]["x"] + -(-w // (o.get("scale") or 1)))
+    return int(x)
+
+
+BEFORE = {}     # places and order of all screens before the last closing
+
+
+def put_back(d):
+    """KWin moves what is left to the corner when a screen goes, so the monitors come back to
+    their places here. Without a record, or with other monitors: the inner screen beside them."""
+    s = {n: o for n, o in d.screens().items() if o["enabled"] and n != COVER}
+    if set(s) == set(BEFORE):
+        d.set(*[f"{n}.position.{x},{y}" for n, (x, y, _) in BEFORE.items()], *[f"{n}.priority.{p}" for n, (_, _, p) in sorted(BEFORE.items(), key=lambda i: i[1][2])])
+    elif len(s) > 1:
+        d.set(f"{INNER}.position.{right_of({n: o for n, o in s.items() if n != INNER})},0")
+    BEFORE.clear()
+
+
+def opened(d, why="open"):
+    """Inner first. The cover goes off only when the inner screen is on."""
+    touch("inner", True)
+    if d is None:
+        touch("cover", False)
+        return log(f"{why}: nobody logged in, both touchscreens as usual")
+    ok = False
+    for _ in range(3):
+        s = d.screens()
+        d.set(f"{INNER}.enable", *([f"{INNER}.priority.1"] if alone(s) else []))
+        d.do("kscreen-doctor", "--dpms", "on")
+        ok = d.wait(INNER)
+        if ok:
+            break
+    if not ok:
+        return log(f"{why}: WRONG, the inner screen does not come on. The cover stays on")
+    touch("cover", False)
+    if COVER in d.screens():
+        d.set(f"{COVER}.disable")
+    ok = d.wait(COVER, False)
+    put_back(d)
+    log(f"{why}: inner screen on, cover " + ("off" if ok else "WRONG, still on"))
+
+
+def closed(d, lock=True):
+    s = d.screens()
+    if COVER not in s or INNER not in s:
+        return log("closed: KDE does not list both screens, nothing changed")
+    BEFORE.clear()
+    BEFORE.update({n: (o["pos"]["x"], o["pos"]["y"], o["priority"]) for n, o in s.items() if o["enabled"] and n != COVER})
+    if lock:
+        log("closed: " + ("locked" if d.lock() else "WRONG, not locked"))
+    d.set(f"{COVER}.enable", f"{COVER}.position.{right_of(s)},0")
+    d.do("kscreen-doctor", "--dpms", "on")
+    if not d.wait(COVER):
+        log("closed: the cover does not come on")
+        return opened(d, "closed, back")
+    touch("cover", True)
+    s = d.screens()
+    # In one step with the cover's final place: KWin refuses a layout with a gap in it
+    d.set(f"{INNER}.disable", f"{COVER}.position.{right_of({n: o for n, o in s.items() if n != INNER})},0", *([f"{COVER}.priority.1"] if alone(s) else []))
+    if not d.wait(INNER, False) or not d.on(COVER):
+        log("closed: WRONG, not as it should be")
+        return opened(d, "closed, back")
+    touch("inner", False)
+    log("closed: cover on, inner screen and its touch off")
+
+
+def watch():
+    def end(*_):
+        sys.exit(0)
+    signal.signal(signal.SIGTERM, end)
+    fold, read, now, last, failed, d, looked = Fold(), None, "open", None, 0, None, -9
+    while True:
+        if time.monotonic() - looked > 1.5:         # all processes: not at every reading
+            d, looked = desk(), time.monotonic()
+        away = d is None or d.off()
+        try:
+            if not os.path.exists(READY):
+                raise OSError("the sensor service is not running")
+            read = read or line()
+            known = fold.see(read(), time.monotonic())
+            failed = 0
+        except (OSError, ValueError) as e:
+            if fold.raw is not None or failed == 0:
+                log(f"fold line not usable, counts as open: {e}")
+            fold.forget()
+            read, known, failed = None, None, 1
+        want = "closed" if known == 1 and not away else "open"
+        fresh = d is not None and last is not None and d.key() != last
+        if want != now or (want == "closed" and fresh):
+            # Logging in with a closed phone, on a monitor: screens yes, but not locked at once
+            closed(d, lock=now == "open" and not fresh and last is not None) if want == "closed" else opened(d, "open" if known == 0 else "counts as open")
+            now = want
+        if d is None and last is not None:
+            touch("inner", True)
+            touch("cover", False)
+        last = d.key() if d else None
+        time.sleep(EVERY if d else 1)
+
+
+# At the start -------------------------------------------------------------------------------
+
+def layouts():
+    return glob.glob(R + "/home/*/.config/kwinoutputconfig.json")
+
+
+def rewrite(f, change):
+    try:
+        s, doc = os.stat(f), json.load(open(f))
+        old = json.dumps(doc)
+        change({p["name"]: p["data"] for p in doc}, f)
+        if json.dumps(doc) == old:
+            return
+        with open(f + ".new", "w") as o:
+            json.dump(doc, o, indent=4)
+            o.flush()
+            os.fsync(o.fileno())
+        os.chown(f + ".new", s.st_uid, s.st_gid)
+        os.chmod(f + ".new", s.st_mode & 0o777)
+        os.replace(f + ".new", f)
+        log(f"{f}: changed")
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+        log(f"{f}: left as it is, {e!r}")
+
+
+def panel(outs, name):
+    return next((i for i, o in enumerate(outs) if o.get("connectorName") == name and not o.get("edidHash")), None)
+
+
+def boot():
+    """Switched off while closed, KDE would start with the cover alone. With only the cover on,
+    KWin would also turn it by the inner screen's sensor."""
+    try:
+        if open(LAYOUTS + "/current").read().strip() != "inner":
+            return log("not the layout with the inner screen, nothing changed")
+    except OSError:
+        return log("no layouts, nothing changed")
+    try:
+        before = json.load(open(NOTE))
+    except (OSError, ValueError):
+        before = {}
+
+    def change(part, f):
+        i, c = panel(part["outputs"], INNER), panel(part["outputs"], COVER)
+        if i is None or c is None:
+            return
+        o = part["outputs"][c]
+        if o.get("autoRotation") != "Never":
+            before.setdefault(f[len(R):], o.get("autoRotation"))
+            os.makedirs(os.path.dirname(NOTE), exist_ok=True)
+            with open(NOTE, "w") as n:
+                json.dump(before, n)
+            o["autoRotation"] = "Never"
+        for s in part["setups"]:
+            at = {x["outputIndex"]: x for x in s["outputs"]}
+            if i in at and c in at and not at[i]["enabled"]:
+                at[i]["enabled"], at[c]["enabled"] = True, False
+                if at[i].get("priority", 0) > at[c].get("priority", 0):
+                    at[i]["priority"], at[c]["priority"] = at[c]["priority"], at[i]["priority"]
+                if len(at) == 2:
+                    at[i]["position"] = {"x": 0, "y": 0}
+    for f in layouts():
+        rewrite(f, change)
+
+
+def restore():
+    """For the removal, before a login window: the cover's rotation setting as it was."""
+    try:
+        before = json.load(open(NOTE))
+    except FileNotFoundError:
+        return
+
+    def change(part, f):
+        c = panel(part["outputs"], COVER)
+        if c is not None and f[len(R):] in before and part["outputs"][c].get("autoRotation") == "Never":
+            old = before[f[len(R):]]
+            part["outputs"][c].pop("autoRotation") if old is None else part["outputs"][c].update(autoRotation=old)
+    for f in layouts():
+        rewrite(f, change)
+
+
+def finish():
+    """Once after a removal, before the login window. Stays for the next start if it fails."""
+    want = json.load(open(NOTE)) if os.path.exists(NOTE) else {}
+    restore()
+    for path, old in want.items():
+        try:
+            outs = {p["name"]: p["data"] for p in json.load(open(R + path))}["outputs"]
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            sys.exit(f"{path}: not put back, {e!r}. Again at the next start")
+        c = panel(outs, COVER)
+        if c is not None and old != "Never" and outs[c].get("autoRotation") == "Never":
+            sys.exit(f"{path}: not put back. Again at the next start")
+    for f in (R + "/etc/systemd/system/graphical.target.wants/oneli-fold-undo.service", R + "/etc/systemd/system/oneli-fold-undo.service"):
+        if os.path.lexists(f):
+            os.remove(f)
+    shutil.rmtree(os.path.dirname(NOTE), ignore_errors=True)
+    log("the cover's rotation setting: as before, everything removed")
+
+
+def main(a):
+    if a in (["on"], ["off"], ["state"]):
+        f = os.path.expanduser("~/.config/oneli-fold-off")
+        if a == ["on"] and os.path.exists(f):
+            os.remove(f)
+        elif a == ["off"]:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            open(f, "w").close()
+        return print("off" if os.path.exists(f) else "on")
+    if a == ["rescue"]:
+        return opened(desk(), "rescue")
+    if a in (["boot"], ["watch"], ["restore"], ["finish"]):
+        return globals()[a[0]]()
+    sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -63,7 +63,7 @@ Way back in1, checked by content on cat5 and by every module file on the phone b
 
 `test-trial`: build, session and installer against a stand-in phone, 59 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
 
-## Screen switch by the fold line: owner's decisions, 25 December 16:34, nothing written yet
+## Screen switch by the fold line: owner's decisions, 25 December 16:34. Written since, see [oneli-fold.md](oneli-fold.md)
 
 - **Open: only the inner screen.** No remembering of other layouts.
 - **Closing: lock the desktop, cover on**, inner off, cover touch on. Although KDE shows the cover as disabled.
