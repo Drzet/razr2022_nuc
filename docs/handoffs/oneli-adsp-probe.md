@@ -1,6 +1,16 @@
 # ADSP audio reset: the probe · 25 December 2026
 
-**Part 1 (a to c) is written and its tests pass. Not run on the phone.** First try 17:41, on in2: checks and compiling on cat5 fine, then stopped before any step. `bootlog.py` ran out of memory on cat5 with all starts at once. The logs were saved. Now it gets only the three audio starts. The one run is not used up. Answers the [task](https://github.com/Drzet/razr2022_nuc/blob/5088c6e88c246c00a3c2dd47ec751c4f32afb87f/docs/handoffs/oneli-adsp-probe.md) of queue `5088c6e8`, which releases the one run. Everything is in `tools/native-shell/optional/adsp-probe`.
+**RESULT, 25 December 17:48 to 17:54, on installed in2, one run: PASS. No step resets the phone.** All five done and quiet for 60 s each: service bus, bind, `GET_SPF_STATE`, `bedais`, `dais` with stream 0x1801 really attached (iommu group 30). ADSP running and battery readable throughout.
+
+- **The best lead, attaching the memory stream, is not the cause by itself.** Nor is the query. [This start only, one time each.]
+- The battery reading hardly varied, so a frozen reading could not be judged, only a failed one.
+- Left are the parts not in the probe: the sound framework, `q6prm` with its clocks, `q6apm_dai`, the port driver, or the parallel start at boot. Next is part 2 of the task, case "none".
+- The three old audio starts are saved on cat5 and contain **no ADSP fault message**. `old-starts` shows their last lines.
+- Start reason was the same `0x00004000` / `reboot` before the run, after an ordinary in2 start. So that value does **not** mark a reset.
+
+**First try at 17:41** stopped before any step: `bootlog.py` ran out of memory on cat5 with all starts at once. Fixed.
+
+Answers the [task](https://github.com/Drzet/razr2022_nuc/blob/5088c6e88c246c00a3c2dd47ec751c4f32afb87f/docs/handoffs/oneli-adsp-probe.md) of queue `5088c6e8`, which releases the one run. Everything is in `tools/native-shell/optional/adsp-probe`.
 
 | Command on cat5, phone on cat5 USB | Does |
 |---|---|

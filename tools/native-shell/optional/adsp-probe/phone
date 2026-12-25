@@ -27,7 +27,7 @@ faults) # since the last marker of a start of this run; the sensor and compute D
     grep -E 'fatal error|crash detected|handling crash|recovering|audio service went away|Unable to handle|Internal error|BUG:|Oops|[Uu]nhandled context fault|arm-smmu.*(fsr|FSR|fault)' | head -12 ;;
 evidence) # read-only: what a reset left behind
   echo "== start reason"; tr '\0' '\n' < "$R/proc/bootconfig" | grep -aE 'androidboot\.(bootreason|powerup_reason|mode)'
-  echo "== ramoops and pstore"; journalctl -k -b -o short-monotonic --no-pager | grep -iE 'ramoops|pstore' || echo "no message"; ls -l "$R/sys/fs/pstore" "$R/var/lib/systemd/pstore" 2>&1 ;;
+  echo "== ramoops and pstore"; journalctl -k -b -o short-monotonic --no-pager | grep -iE 'ramoops|pstore' | grep -v 'command line' || echo "no message"; ls -l "$R/sys/fs/pstore" "$R/var/lib/systemd/pstore" 2>&1 ;;
 pstore) cd "$R/" && tar -czf - $(ls -d sys/fs/pstore var/lib/systemd/pstore 2>/dev/null) ;;
 *) no "unknown: $1" ;;
 esac
