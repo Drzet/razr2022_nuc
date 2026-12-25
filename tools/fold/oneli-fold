@@ -34,9 +34,30 @@ def sh(*a, t=15):
 
 # The line -----------------------------------------------------------------------------------
 
+class Line:
+    """One request for the whole time. The kernel gives the line to nobody twice, so an open
+    request must be closed before the next one."""
+    def __init__(self, fd):
+        self.fd = fd
+
+    def __call__(self):
+        return struct.unpack("<QQ", fcntl.ioctl(self.fd, 0xC010B40E, struct.pack("<QQ", 0, 1)))[0] & 1
+
+    def close(self):
+        os.close(self.fd)
+
+
+class TestLine:
+    def __call__(self):
+        return int(open(R + "/line").read())
+
+    def close(self):
+        pass
+
+
 def line():
-    if R:                               # stand-in for the tests
-        return lambda: int(open(R + "/line").read())
+    if R:                               # stand-in for the tests, test-line takes the real one
+        return TestLine()
     for path in sorted(glob.glob("/dev/gpiochip*")):
         chip = os.open(path, os.O_RDWR | os.O_CLOEXEC)
         try:
@@ -50,7 +71,7 @@ def line():
             fd = struct.unpack_from("<i", req, 588)[0]
         finally:
             os.close(chip)
-        return lambda: struct.unpack("<QQ", fcntl.ioctl(fd, 0xC010B40E, struct.pack("<QQ", 0, 1)))[0] & 1
+        return Line(fd)
     raise OSError("main GPIO chip not found")
 
 
@@ -263,7 +284,10 @@ def watch():
             if fold.raw is not None or failed == 0:
                 log(f"fold line not usable, counts as open: {e}")
             fold.forget()
-            read, known, failed = None, None, 1
+            known, failed = None, 1
+            if read:
+                read.close()
+                read = None
         want = "closed" if known == 1 and not away else "open"
         fresh = d is not None and last is not None and d.key() != last
         if want != now or (want == "closed" and fresh):

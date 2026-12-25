@@ -1,0 +1,95 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-recipe of in3 must refuse every one of these. Works on a copy, builds no kernel.
+  test-recipe IN1.dtb IN2.dtb    both compiled from the recipes. Needs fdtput (device-tree-compiler)"""
+import importlib.machinery, importlib.util, re, shutil, struct, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve()
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+t2 = load("t2", HERE.parents[1] / "in2/test-recipe")
+cr = load("cr", HERE.with_name("check-recipe"))
+verdict, sub = t2.verdict, t2.sub
+O = "optional/"
+SOURCES = {
+    "g01 is garbage": lambda n: (n / O / "gmu/g01-hfi-irq-keep-answers.patch").write_text("garbage"),
+    "g02 with another mask": lambda n: sub(n / O / "gmu/g02-mask-hfi-before-boot.patch", "INTR_MASK, ~0", "INTR_MASK, 0"),
+    "g01 changed, and the list with it": lambda n: (sub(n / O / "gmu/g01-hfi-irq-keep-answers.patch", "CM3_FAULT;", "MASK;"),
+                                                    sub(n / O / "in3/accepted", cr.G[0], cr.sha((n / O / "gmu/g01-hfi-irq-keep-answers.patch").read_bytes()))),
+    "only g01": lambda n: sub(n / O / "in3/options.sh", " ../optional/gmu/g02-mask-hfi-before-boot.patch", ""),
+    "g02 before g01": lambda n: sub(n / O / "in3/options.sh", "../optional/gmu/g01-hfi-irq-keep-answers.patch ../optional/gmu/g02-mask-hfi-before-boot.patch", "../optional/gmu/g02-mask-hfi-before-boot.patch ../optional/gmu/g01-hfi-irq-keep-answers.patch"),
+    "a third patch": lambda n: sub(n / O / "in3/options.sh", "g02-mask-hfi-before-boot.patch", "g02-mask-hfi-before-boot.patch ../optional/gmu/g03-cm3-fault-bit.patch"),
+    "another setting": lambda n: sub(n / O / "in3/options.sh", '-camera3-in3}"', '-camera3-in3} CONFIG_DEV_COREDUMP=y"'),
+    "the name of in2": lambda n: sub(n / O / "in3/options.sh", "/-camera3-in3}", "/-camera3-in2}"),
+    "options.sh turns the module list off": lambda n: (n / O / "in3/options.sh").open("a").write("export TRIM=0\n"),
+    "list of accepted patches empty": lambda n: (n / O / "in3/accepted").write_text("# nothing\n"),
+    "a patch of in1 changed": lambda n: sub(n / O / "inner-display/0004-oneli-inner-display.patch", "3000000", "3300000"),
+    "the fold line patch missing": lambda n: sub(n / O / "in2/options.sh", " ../optional/in2/0001-oneli-free-the-fold-line.patch", ""),
+    "in2 changed together with its own list": lambda n: ((n / "init.c").open("a").write("/* */\n"), sub(n / O / "in2/accepted", "37822f08227ab8482092074f8c9acbfb6e8aa1947240e9d866cda94f379b6a47", cr.sha((n / "init.c").read_bytes()))),
+}
+
+
+def main(one, two):
+    print("Sources")
+    with tempfile.TemporaryDirectory() as t:
+        n = t2.copy(Path(t) / "good")
+        r = subprocess.run([n / O / "in3/check-recipe", "source"], capture_output=True, text=True)
+        verdict("the recipe itself", r.returncode == 0 and "PASS" not in r.stdout, r.stderr.strip())
+        for i, (name, change) in enumerate(SOURCES.items()):
+            n = t2.copy(Path(t) / str(i))
+            change(n)
+            r = subprocess.run([n / O / "in3/check-recipe", "source"], capture_output=True, text=True)
+            verdict(name, r.returncode != 0 and "RESULT: FAIL" in r.stderr, re.sub(r"^RESULT: FAIL, ", "", r.stderr.strip())[-90:] if r.returncode else "let through")
+            shutil.rmtree(Path(t) / str(i))
+    in2, quiet = cr.in2, lambda *a: None
+    cr.print = in2.print = quiet
+
+    def tried(name, good, f, *a):
+        try:
+            f(*a)
+            verdict(name, good, "" if good else "let through")
+        except (cr.Wrong, SystemExit, KeyError, struct.error) as e:
+            verdict(name, not good, str(e)[-90:])
+    print("Whole images, made up around the real tree of in2")
+    x, y = Path(one).read_bytes(), Path(two).read_bytes()
+    base = "CONFIG_RTC_DRV_PM8XXX=m\nCONFIG_VIDEO_QCOM_CAMSS=m\n"
+    c2, c3 = (f"CONFIG_LOCALVERSION={n}\n" + base for n in (cr.NAME2, cr.NAME3))
+    files = {"init": b"start", "bin/oneli-up": b"up", "bin/busybox": b"b", "lib/modules/a/x.ko": b"1"}
+    new = {**files, "lib/modules/a/x.ko": b"2", "etc/oneli-modules.md5": b"3"}
+    with tempfile.TemporaryDirectory() as t:
+        d, a, b = str(Path(t) / "t.dtb"), Path(t) / "in2.img", Path(t) / "in3.img"
+        t2.image(a, c2, y, files)
+        tried("another image in place of the installed in2", False, cr.build, a, a)
+        cr.IN2 = cr.sha(a.read_bytes())
+
+        def edit(node, prop, v, kind):
+            Path(d).write_bytes(y)
+            t2.put(d, node, prop, v, t=kind)
+            return Path(d).read_bytes()
+        CASES = (("in3 as it should be", True, c3, y, new), ("BusyBox compiled again", True, c3, y, {**new, "bin/busybox": b"c"}),
+                 ("in2 instead of in3", False, c2, y, files), ("device tree of in1", False, c3, x, new),
+                 ("clock off", False, c3, edit(in2.RTC, "status", "disabled", "s"), new), ("ultrawide off", False, c3, edit(in2.CCI + "/i2c-bus@1/camera@20", "status", "disabled", "s"), new),
+                 ("a voltage changed", False, c3, edit("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0", "x"), new),
+                 ("HCTOSYS on again", False, c3 + "CONFIG_RTC_HCTOSYS=y\n", y, new), ("camera driver missing", False, c3.replace("CONFIG_VIDEO_QCOM_CAMSS=m\n", ""), y, new),
+                 ("start program changed", False, c3, y, {**new, "init": b"other"}), ("a start file missing", False, c3, y, {k: v for k, v in new.items() if k != "bin/oneli-up"}))
+        for name, good, c, z, f in CASES:
+            t2.image(b, c, z, f)
+            tried(name, good, cr.build, a, b)
+    r = subprocess.run([HERE.with_name("check-recipe"), "build", two], capture_output=True, text=True)
+    verdict("one tree instead of two images", r.returncode != 0 and "RESULT: PASS" not in r.stdout + r.stderr)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])
+    print("RESULT: " + ("FAIL" if t2.bad else "PASS, everything wrong was refused"))
+    sys.exit(bool(t2.bad))

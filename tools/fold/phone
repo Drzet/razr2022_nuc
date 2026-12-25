@@ -28,8 +28,8 @@ def put(src, dst, mode):
 
 def ready():
     bad = []
-    if str(R) == "/" and "-camera3-in2-" not in os.uname().release:
-        bad.append("the phone does not run in2, there the line cannot be read")
+    if str(R) == "/" and not any(f"-camera3-{k}-" in os.uname().release for k in ("in2", "in3")):
+        bad.append("the phone runs neither in2 nor in3, there the line cannot be read")
     for f in ("usr/local/sbin/oneli-screens", "usr/local/lib/oneli-sensors/oneli-sensors"):
         if not (R / f).exists():
             bad.append(f"/{f} is missing")

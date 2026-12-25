@@ -57,3 +57,9 @@
 - Opening now takes about 3 s from the fold to the end, before it was more than 7 s.
 - **Open:** in both logged openings the first request did nothing and KDE reported no error. The cause is not known. It costs about 1.8 s. `test-fold` does not show it, so it needs the phone's real screens or its full desktop.
 - The kernel log of this run was not collected, so this run says nothing about the graphics fault.
+
+## Correction after Astra's review, 25 December, not yet on the phone
+
+After an outage of the sensor service, closing was no longer noticed: the program forgot its request for the line without closing it, and the kernel refuses a second one. Now it closes the request first. `test-line` runs the real `line()` and `watch()` with a chip that refuses a second request: 5 cases pass, the old program fails 4 of them. `test-fold` runs it too, all its cases pass. The program also accepts in3.
+
+On cat5: `fold-install go`, no restart, close and open once.

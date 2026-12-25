@@ -231,8 +231,8 @@ def panel(want):
 
 
 def update():
-    if "-camera3-in1-" not in os.uname().release and not R:
-        stop("this is not the desktop in1")
+    if not any(f"-camera3-{k}-" in os.uname().release for k in ("in1", "in2", "in3")) and not R:
+        stop("this is not the desktop in1, in2 or in3")
     tray(CONF.read_text())
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)

@@ -1,6 +1,6 @@
 # Next desktop kernel in2 · 25 December 2026
 
-**Built and RAM start PASSED, 25 December, 16:11 to 16:19, one start. Not installed, `boot_a` holds in1. Next: Astra reviews this result and decides about `in2/released-boot_a`.**
+**Built and RAM start PASSED, 25 December, 16:11 to 16:19, one start. INSTALLED the same day, before 17:00** (owner's report, accepted by Astra in the queue `5c72e621`). The fold installer only works on in2 and restarted the phone normally into it. The output of `install-in2` was not kept here. The clock over a power-off without internet is not reported yet. Way back: `fold-install back`, then `install-in2 back`. Next kernel: [in3](oneli-in3.md).
 
 | | |
 |---|---|
@@ -73,7 +73,7 @@ Way back in1, checked by content on cat5 and by every module file on the phone b
 
 ## Not checked
 
-The installation and its way back on the phone. The clock over a power-off is shown by the first ordinary power-off after an installation.
+The way back on the phone. The clock over a power-off is shown by the first ordinary power-off after an installation.
 
 ## Afterwards
 

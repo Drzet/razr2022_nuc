@@ -1,0 +1,66 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded, in2 running and logged in, fold program installed. in3 from
+# RAM, once, all checks in that one start. boot_a is never written: every restart returns to in2.
+#   try-in3 start    checks, modules, start from RAM, then "checks"
+#   try-in3 checks   login, both screens by the fold line, graphics chip. Can be repeated in the same start
+#   try-in3 back     restart to in2, take the modules of in3 off the phone again
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+X=/run/in3; LOGF=$OUT/session.txt; WAYBACK="Restart the phone without pressing keys, in2 comes back. Then: try-in3 back"
+klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" || true; }
+freeze() { # KDE's settings as the owner left them, private, on cat5
+  local f; f=$OUT/settings-$(date +%d%b-%H%M).tar.gz
+  (umask 077; S "cd / && ls -d var/lib/sddm/.config/kwinoutputconfig.json home/*/.config/kwinoutputconfig.json home/*/.config/plasma-org.kde.plasma.desktop-appletsrc home/*/.config/plasmashellrc home/*/.config/kwinrc 2>/dev/null | tar -czf - -T -" > "$f")
+  [ "$(tar -tzf "$f" 2>/dev/null | grep -cE 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ]; }
+start() {
+  in2_here; in3_here
+  [ ! -s "$OUT/started" ] || halt "in3 has been started once already ($(cat "$OUT/started")). Only one start is released. If it still runs: try-in3 checks"
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R2" || halt "the phone does not run in2"
+  flashed "$IMG2" "$I2" || halt "boot_a is not the installed in2"; echo "  ok  boot_a holds in2"
+  in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 on the phone are not complete"; }; echo "  ok  modules of in2 on the phone, every file"
+  S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"
+  S 'systemctl -q is-active oneli-fold oneli-sensors oneli-orientation' || halt "fold program or rotation does not run on the phone"; packs
+  freeze || halt "KDE's settings could not be saved. Nothing was changed"; echo "  ok  KDE's settings saved on cat5"
+  addr; "$C/camset" push "$SET3" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of in3 were not copied"; }; echo "  ok  modules of in3 copied, those of in2 untouched"
+  S 'echo "in2 before: $(awk "/ hfi\$/ {print \$2+\$3+\$4+\$5+\$6+\$7+\$8+\$9}" /proc/interrupts) late interrupts in $(($(cut -d. -f1 /proc/uptime) / 60)) min"' > "$OUT/in2-hfi.txt" || true; boot_id > "$OUT/boot1"; fb
+  date '+%d %b %H:%M' > "$OUT/started"; $FB boot "$IMG3" || halt "the image was not started. $WAYBACK"
+  echo "started, waiting for the phone"; sleep "${FIRST:-30}"; reach 80 || { klog none; halt "in3 does not come up. $WAYBACK"; }
+  settle; runs "$R3" || halt "the phone runs $(S uname -r). $WAYBACK"
+  boot_id > "$OUT/boot2"; klog start; addr; "$C/camset" phone "$SET3" $A > "$OUT/phone-in3.txt" 2>&1 || { tail -2 "$OUT/phone-in3.txt"; halt "kernel or modules are not this in3. $WAYBACK"; }
+  flashed "$IMG2" "$I2" || halt "boot_a has changed. Paste this, do not restart"; echo "  ok  in3 runs from RAM, exactly this build. boot_a still holds in2"
+  grep -oE 'inner panel start 1: .*' "$OUT/kernel-start.log" | sed 's/^/      /' || true
+  checks; }
+step() { # name, command: goes on after a failure, so that one start answers everything
+  local name=$1; shift; echo; echo "== $name"; if "$@" 2>&1 | tee -a "$LOGF"; then echo "== $name: ok" >> "$LOGF"; else echo "== $name: NOT OK" | tee -a "$LOGF"; bad="$bad $name"; fi; }
+checks() {
+  runs "$R3" || halt "the phone does not run in3"; [ "$(boot_id)" = "$(cat "$OUT/boot2" 2>/dev/null)" ] || halt "this is not the start that try-in3 made"
+  rm -f "$OUT/trial.pass"; : > "$LOGF"; : > "$OUT/seen.txt"; bad=
+  tar -C "$D" -cf - session -C "$D/../gmu" oneli-gpu -C "$T/../fold" oneli-fold | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -"
+  login; S 'for i in $(seq 60); do [ -e /run/oneli-rotation/ready ] && break; sleep 1; done; sleep 3'
+  echo; read -rp "Close the phone, look at the cover, open it after about 10 seconds and unlock it. Then Enter. " _ < "$TTY"
+  step "screens" S "python3 -I $X/session screens"
+  echo; read -rp "Leave the phone open and unlocked and do not touch it for a minute. Small messages will appear on it. Enter. " _ < "$TTY"
+  step "graphics" S "python3 -I $X/session gpu 60"
+  echo; ask "Login, both screens, touch and rotation as usual? [y/n, or a few words]" || bad="$bad seen"
+  klog end; runs "$R3" && [ "$(boot_id)" = "$(cat "$OUT/boot2")" ] || bad="$bad restarted"
+  flashed "$IMG2" "$I2" || bad="$bad boot_a"
+  echo; cat "$OUT/in2-hfi.txt" 2>/dev/null || true; grep -E '^(SCREENS|GPU):' "$LOGF" || true; cat "$OUT/seen.txt"
+  [ -z "$bad" ] || halt "not right:$bad. in3 goes on running, leave it. Paste the output. Everything is in $OUT"
+  echo "$I3 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start"
+  read -rp "Enter restarts the phone to in2. Save open work first. " _ < "$TTY"; back; }
+back() {
+  reach 5 || halt "phone not reachable on cat5 USB"
+  if runs "$R3"; then klog back; S "sync; systemctl reboot" || true; echo "restarting to in2"; sleep "${FIRST:-40}"; for _ in $(seq 80); do runs "$R3" || ! reach 1 || break; sleep "${STEP:-3}"; done; fi
+  reach 40 && runs "$R2" || halt "the phone does not run in2. Restart it without pressing keys, then again: try-in3 back"
+  flashed "$IMG2" "$I2" || halt "boot_a is not in2. Paste this, do not restart"
+  in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 are not complete. Paste this, do not restart"; }
+  addr; "$C/camset" unpush "$SET3" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of in3 were not removed"; }
+  echo "RESULT: in2 runs again, nothing of in3 is left on the phone. $([ -s "$OUT/trial.pass" ] && echo "Trial: PASS" || echo "Trial: not passed"). Results: $OUT"; }
+case "${1:-}" in
+start) start ;;
+checks) in2_here; in3_here; reach 3 || halt "phone not reachable on cat5 USB"; checks ;;
+back) in2_here; in3_here; back ;;
+*) sed -n '5,7p' "$0"; exit 2 ;;
+esac

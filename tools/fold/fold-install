@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5, phone on cat5 USB, in2 installed and running. No kernel, no partition.
+# cat5, phone on cat5 USB, in2 or in3 installed and running. No kernel, no partition.
 #   fold-install go       install, then close and open it once. The first time with one restart
 #   fold-install check    is it there, and what it did in this start
 #   fold-install back     everything of it away

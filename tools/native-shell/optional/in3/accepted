@@ -1,0 +1,4 @@
+# What in3 takes in beside the recipe of in2, sha256. As in claude/gmu a6cbad15, accepted by Astra
+# on 25 December. Change only with a new review.
+a251c498fc0387cbd9809107d931a1b488d38920a1d68e9a7a9c28c58d266300  optional/gmu/g01-hfi-irq-keep-answers.patch
+a4fd809608b8d9d5c599eafd1e4602840c5be7d40f39252accba399b353d4158  optional/gmu/g02-mask-hfi-before-boot.patch

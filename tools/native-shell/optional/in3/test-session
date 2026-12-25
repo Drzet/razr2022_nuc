@@ -1,0 +1,67 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""session of in3 with the real oneli-gpu and a made-up phone. Touches nothing, takes about a minute."""
+import os, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+H = Path(__file__).resolve().parent
+bad = 0
+
+
+def case(name, want, wake=True, hfi=(0, 0), before="", during="", locked=False):
+    global bad
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        shutil.copy(H / "session", t)
+        shutil.copy(H.parent / "gmu/oneli-gpu", t)
+        (t / "oneli-fold").write_text(f"class D:\n    def locked(self): return {locked}\n    def do(self, *a): open({str(t / 'calls')!r}, 'a').write(' '.join(a) + chr(10))\ndef desk(): return D()\n")
+        r = t / "root"
+        p = r / "sys/class/devfreq/3d00000.gpu/device/power"
+        p.mkdir(parents=True)
+        for f, v in (("runtime_active_time", 5), ("runtime_suspended_time", 9), ("autosuspend_delay_ms", 66), ("runtime_status", "suspended")):
+            (p / f).write_text(f"{v}\n")
+        (r / "dev").mkdir()
+        (r / "proc/sys/kernel").mkdir(parents=True)
+        (r / "proc/sys/kernel/osrelease").write_text("in3\n")
+        (r / "proc/uptime").write_text("300.0 1\n")
+        irq = lambda n: (r / "proc/interrupts").write_text(f"     CPU0 CPU1\n212: {n} 0 GICv3 336 Level hfi\n213: 0 0 GICv3 337 Level gmu\n")
+        log = lambda s: (r / "dev/kmsg").write_text("".join(f"3,{i},{i}000000,-;{l}\n" for i, l in enumerate(["adreno 3d00000.gpu: start", *s.splitlines()])))
+        irq(hfi[0])
+        log(before)
+        q = subprocess.Popen([sys.executable, "-I", t / "session", "gpu", "6"], env={**os.environ, "ROOT": str(r)}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        begin = time.monotonic()
+        while q.poll() is None:
+            for s in ("active", "suspended") if wake else ("suspended",):
+                (p / "new").write_text(s + "\n")
+                os.replace(p / "new", p / "runtime_status")
+                time.sleep(0.06)
+            if time.monotonic() - begin > 3:
+                irq(hfi[1])
+                log("\n".join(x for x in (before, during) if x))
+        o = q.stdout.read()
+        ok = (q.returncode == 0) == want.startswith("PASS") and "GPU: " + want in o
+        if want.startswith("PASS"):
+            ok = ok and "org.kde.osdService showText ss" in (t / "calls").read_text()
+        bad += not ok
+        print(("ok   " if ok else "FAIL ") + name + ("" if ok else "\n" + o))
+
+
+LOST = "platform 3d6a000.gmu: [drm:a6xx_gmu_set_oob [msm]] *ERROR* Timeout waiting for GMU OOB set GPU_SET: 0x0"
+case("quiet", "PASS")
+case("interrupts from before stay the same", "PASS", hfi=(3, 3))
+case("late interrupts go up", "FAIL, late interrupts went up by 2", hfi=(3, 5))
+case("a lost answer meanwhile", "FAIL, graphics messages", during=LOST)
+case("a lost answer before, in the same start", "FAIL, graphics messages", before=LOST)
+case("the chip never sleeps or wakes", "FAIL, the chip went on only 0 times", wake=False)
+case("locked", "FAIL, the phone is locked", locked=True)
+for name, text, good in (("both ways", ["closed: locked", "closed: cover on, inner screen and its touch off", "open: inner screen on, cover off. Request 2, 2.7 s"], True),
+                         ("only closed", ["closed: cover on, inner screen and its touch off"], False), ("opened before, not after", ["open: inner screen on, cover off. Request 1, 1.0 s", "closed: cover on, inner screen and its touch off"], False), ("nothing", [], False)):
+    with tempfile.TemporaryDirectory() as t:
+        j = Path(t) / "journalctl"
+        j.write_text("#!/bin/sh\ncat <<'X'\n" + "\n".join(text) + "\nX\n")
+        j.chmod(0o755)
+        r = subprocess.run([sys.executable, "-I", H / "session", "screens"], env={**os.environ, "PATH": f"{t}:{os.environ['PATH']}"}, capture_output=True, text=True)
+        ok = (r.returncode == 0) == good and ("SCREENS: PASS" in r.stdout) == good
+        bad += not ok
+        print(("ok   " if ok else "FAIL ") + "screens, " + name + ("" if ok else r.stdout + r.stderr))
+print("RESULT: " + ("FAIL" if bad else "pass"))
+sys.exit(bool(bad))

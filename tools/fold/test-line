@@ -1,0 +1,108 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""The real line() and watch() of oneli-fold with a chip that gives its line to one request at a
+time, as Linux does. No KDE, no phone, any user.  test-line [PROGRAM]"""
+import errno, importlib.machinery, importlib.util, os, struct, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+os.environ.pop("ROOT", None)
+F = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().with_name("oneli-fold"))
+bad = 0
+
+
+def load():
+    l = importlib.machinery.SourceFileLoader("fold", str(F))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("fold", l))
+    l.exec_module(m)
+    return m
+
+
+class Chip:
+    """A pipe stands for the request: writing fails as soon as the reader has closed it."""
+    def __init__(self):
+        self.value, self.pipe, self.taken, self.refused, self.broken = 0, None, 0, 0, False
+
+    def held(self):
+        if self.pipe is None:
+            return False
+        try:
+            os.write(self.pipe, b"x")
+            return True
+        except BrokenPipeError:
+            os.close(self.pipe)
+            self.pipe = None
+            return False
+
+    def ioctl(self, fd, code, arg):
+        if code == 0x8044B401:
+            return bytes(32) + b"f100000.pinctrl".ljust(32, b"\0") + bytes(4)
+        if code == 0xC250B407:
+            if self.held():
+                self.refused += 1
+                raise OSError(errno.EBUSY, "Device or resource busy")
+            if struct.unpack_from("<I", arg, 0)[0] != 115 or any(arg[288:560]):
+                raise OSError(errno.EINVAL, "another line, or not as is")
+            r, self.pipe = os.pipe()
+            self.taken += 1
+            struct.pack_into("<i", arg, 588, r)
+            return 0
+        if code == 0xC010B40E:
+            if self.broken:
+                raise OSError(errno.EIO, "made to fail")
+            return struct.pack("<QQ", self.value, 1)
+        raise OSError(errno.ENOTTY, "unknown request")
+
+
+class Done(Exception):
+    pass
+
+
+def run(name, steps, want, taken):
+    """steps: second to what changes. The clock is made up, nothing waits."""
+    global bad
+    f, chip, did, now, there = load(), Chip(), [], [0.0], [True]
+    todo = sorted(steps.items())
+
+    class Desk:
+        key = lambda self: ("u", "/run/u")
+        off = lambda self: False
+    real_exists, real_open = os.path.exists, os.open
+
+    def sleep(s):
+        now[0] += s
+        while todo and todo[0][0] <= now[0]:
+            for k, v in todo.pop(0)[1].items():
+                if k == "ready":
+                    there[0] = v
+                else:
+                    setattr(chip, k, v)
+        if not todo and now[0] > max(steps) + 4:
+            raise Done
+    f.desk, f.touch, f.log = lambda: Desk(), lambda *a: True, lambda *a: None
+    f.closed, f.opened = lambda d, lock=True: did.append("closed"), lambda d, why="": did.append("open")
+    f.fcntl.ioctl, f.glob.glob = chip.ioctl, lambda p: ["/dev/gpiochip0"] if p == "/dev/gpiochip*" else []
+    f.time = type("T", (), {"sleep": staticmethod(sleep), "monotonic": staticmethod(lambda: now[0])})
+    f.os.path.exists = lambda p: there[0] if p == f.READY else real_exists(p)
+    f.os.open = lambda p, *a: real_open("/dev/null" if str(p).startswith("/dev/gpiochip") else p, *a)
+    try:
+        f.watch()
+    except Done:
+        pass
+    finally:
+        os.path.exists, os.open = real_exists, real_open
+    ok = did == want and chip.refused == 0 and (taken is None or chip.taken == taken)
+    bad += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {name}: {', '.join(did) or 'nothing'}; line asked for {chip.taken + chip.refused} times, refused {chip.refused}")
+    if chip.pipe is not None:
+        os.close(chip.pipe)
+
+
+import signal
+signal.signal(signal.SIGPIPE, signal.SIG_IGN)
+run("closed and opened", {3: {"value": 1}, 8: {"value": 0}}, ["closed", "open"], 1)
+run("sensor service away and back, then closed", {3: {"ready": False}, 6: {"ready": True}, 10: {"value": 1}, 15: {"value": 0}}, ["closed", "open"], 2)
+run("away while closed: open. Back: not believed before a change", {3: {"value": 1}, 8: {"ready": False}, 12: {"ready": True}, 20: {"value": 0}, 24: {"value": 1}}, ["closed", "open", "closed"], 2)
+run("three times away", {3: {"ready": False}, 5: {"ready": True}, 7: {"ready": False}, 9: {"ready": True}, 11: {"ready": False}, 13: {"ready": True}, 17: {"value": 1}}, ["closed"], 4)
+run("reading fails for a while", {3: {"broken": True}, 6: {"broken": False}, 10: {"value": 1}}, ["closed"], None)
+print("RESULT: " + ("FAIL" if bad else "pass"))
+sys.exit(bool(bad))
