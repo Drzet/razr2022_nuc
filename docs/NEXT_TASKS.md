@@ -4,8 +4,9 @@
 
 ## Open work, in this order
 
-1. **Sound · ON HOLD, waits for the owner's goal. The run below is not to be started.** Owner, 25 December 19:40: his monitor's controller takes sound but has no output, the phone's earpiece is defective, its loudspeaker works. So nobody can hear the DisplayPort tone, and "nothing heard" would prove nothing. Steps 2 to 6 (service bus, `q6apm`, stream, ports) would be needed for the loudspeaker as well. The loudspeaker also needs `q6prm`, the LPASS macros, SoundWire and the WSA883x amplifiers, and a limit on the level, because Linux has no speaker protection here.
-   Prepared, reviewed, not run: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
+1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
+   The phone's own loudspeaker (works, the earpiece is defective) is not planned, a separate and larger job.
+   Command: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
    - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
 2. **Merge in2, in3 and the fold program into main · owner.** One PR from `astra/in3-to-main`, merge commit, no squash. Delete no work branch before that.
