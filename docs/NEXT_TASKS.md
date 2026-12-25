@@ -19,6 +19,12 @@
    - Tests with stand-ins as for the probe, plus: card does not appear, topology refused, tone runs but is not heard.
    - **RELEASED once in3 is installed and these tests pass, without asking again: this one run.** Loading at boot, the desktop profile and unplugging while playing come after it, with a new decision.
 
+3. **New kernel name: `margay` · owner's choice, 25 December · with the first kernel after `in3`. Not in `in3`, and no build for the name alone.**
+   - `7.3.0-rc6-margay1`, the number goes up with every kernel that is installed. No commit and no `-dirty` in the name (`CONFIG_LOCALVERSION_AUTO` off). Commit, patch list and hashes stay in the build record.
+   - Tools must no longer read features out of the name. One small file in the kernel's module folder says what the kernel has, written by the build and covered by the module check. in2 and in3 have no such file and go on being known by their names, they are the way back.
+   - To change: `camset` (refuses any name without `iris3-cover3-camera3`), `oneli-camera` (**also the copy on the phone in `/opt/oneli-camera`**), `oneli-camera-setup`, `tools/fold/phone`, `rotation-install`, `rotation-button`, and the scripts for build, RAM start and installation. Search for others, old one-time tools stay as they are.
+   - The installer updates the copy on the phone in a way that works with both names, before it writes `boot_a`.
+
 ## Closed
 
 | Item | Decision |
