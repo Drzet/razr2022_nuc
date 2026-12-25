@@ -3,7 +3,7 @@
 # cat5, phone on cat5 USB, unfolded, in2 running and logged in, fold program installed. in3 from
 # RAM, once, all checks in that one start. boot_a is never written: every restart returns to in2.
 #   try-in3 start    checks, modules, start from RAM, then "checks"
-#   try-in3 checks   login, both screens by the fold line, graphics chip, sound core. Can be repeated in the same start
+#   try-in3 checks   picture, login, both screens by the fold line, graphics chip, sound core. Can be repeated in the same start
 #   try-in3 report   after a fault: logs of the in3 start saved on cat5, the telling lines shown, then "back"
 #   try-in3 back     restart to in2, take the modules of in3 off the phone again
 set -euo pipefail
@@ -16,7 +16,7 @@ freeze() { # KDE's settings as the owner left them, private, on cat5
   [ "$(tar -tzf "$f" 2>/dev/null | grep -cE 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ]; }
 start() {
   in2_here; in3_here
-  [ ! -s "$OUT/started" ] || halt "in3 has been started once already ($(cat "$OUT/started")). Only one start is released. If it still runs: try-in3 checks"
+  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(cat "$D/released-starts")" ] || halt "in3 has been started already ($(xargs < "$OUT/started")). Released by Astra: $(cat "$D/released-starts"). If it still runs: try-in3 checks"
   reach 3 || halt "phone not reachable on cat5 USB"; runs "$R2" || halt "the phone does not run in2"
   flashed "$IMG2" "$I2" || halt "boot_a is not the installed in2"; echo "  ok  boot_a holds in2"
   in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 on the phone are not complete"; }; echo "  ok  modules of in2 on the phone, every file"
@@ -27,7 +27,7 @@ start() {
   addr; "$C/camset" push "$SET3" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of in3 were not copied"; }; echo "  ok  modules of in3 copied, those of in2 untouched"
   S 'echo "in2 before: $(awk "/ hfi\$/ {print \$2+\$3+\$4+\$5+\$6+\$7+\$8+\$9}" /proc/interrupts) late interrupts in $(($(cut -d. -f1 /proc/uptime) / 60)) min"' > "$OUT/in2-hfi.txt" || true; boot_id > "$OUT/boot1"
   S 'cat /proc/asound/cards 2>/dev/null; true' > "$OUT/in2-cards.txt" || halt "the list of sound cards could not be read"; fb
-  date '+%d %b %H:%M' > "$OUT/started"; $FB boot "$IMG3" || halt "the image was not started. $WAYBACK"
+  date '+%d %b %H:%M' >> "$OUT/started"; $FB boot "$IMG3" || halt "the image was not started. $WAYBACK"
   echo "started, waiting for the phone"; sleep "${FIRST:-30}"; reach 80 || { klog none; halt "in3 does not come up. $WAYBACK"; }
   settle; runs "$R3" || halt "the phone runs $(S uname -r). $WAYBACK"
   boot_id > "$OUT/boot2"; klog start; addr; "$C/camset" phone "$SET3" $A > "$OUT/phone-in3.txt" 2>&1 || { tail -2 "$OUT/phone-in3.txt"; halt "kernel or modules are not this in3. $WAYBACK"; }
@@ -36,11 +36,26 @@ start() {
   checks; }
 step() { # name, command: goes on after a failure, so that one start answers everything
   local name=$1; shift; echo; echo "== $name"; if "$@" 2>&1 | tee -a "$LOGF"; then echo "== $name: ok" >> "$LOGF"; else echo "== $name: NOT OK" | tee -a "$LOGF"; bad="$bad $name"; fi; }
+# A dark screen, seen on 25 December: the panel said "awake", the login window ran, nothing was
+# seen, and a finger on the dark glass met the login window's power-off button. So: ask first, and
+# try the two likely causes one after the other in the same start
+picture() {
+  local r; echo; echo "Look at the phone, but DO NOT TOUCH ITS SCREEN while it is dark: the login window has a power-off button."
+  if ask "Do you see the login window or your desktop? [y/n]"; then r="at once"; else
+    klog dark; S 'for b in /sys/class/backlight/*; do echo "$b $(cat $b/brightness) of $(cat $b/max_brightness), shown $(cat $b/actual_brightness), off-state $(cat $b/bl_power)"; done; cat /sys/kernel/debug/dri/*/state; grep -E "dsi|mdss|esc|byte|pclk" /sys/kernel/debug/clk/clk_summary' > "$OUT/dark.txt" 2>&1 || true
+    grep '^/sys/class/backlight' "$OUT/dark.txt" | sed 's/^/      /' || true
+    S 'b=/sys/class/backlight/oneli-inner; echo 0 > $b/bl_power; echo 801 > $b/brightness; sleep 0.2; echo 1500 > $b/brightness' || true
+    if ask "Brightness was set anew. Do you see it now? [y/n]"; then r="only after setting the brightness"; else
+      S 'systemctl stop sddm; sleep 2; for f in /sys/class/graphics/fb*; do case "$(cat $f/name)" in msm*) echo 4 > $f/blank; sleep 1; echo 0 > $f/blank;; esac; done; sleep 1; systemctl start sddm; sleep 12' || true
+      if ask "The screen was switched off and on. Do you see it now? [y/n]"; then r="only after switching the screen off and on"; else r="not at all"; fi; fi; fi
+  echo "PICTURE: $r" | tee -a "$LOGF"
+  [ "$r" != "not at all" ] || { klog dark2; halt "the inner screen stays dark. in3 goes on running. Paste this, then: try-in3 report"; }; }
 checks() {
   runs "$R3" || halt "the phone does not run in3"; [ "$(boot_id)" = "$(cat "$OUT/boot2" 2>/dev/null)" ] || halt "this is not the start that try-in3 made"
   rm -f "$OUT/trial.pass"; : > "$LOGF"; : > "$OUT/seen.txt"; bad=
   tar -C "$D" -cf - session -C "$D/../gmu" oneli-gpu -C "$T/../fold" oneli-fold | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -"
   P "cat > $X/in2-cards" < "$OUT/in2-cards.txt"; step "sound" S "python3 -I $X/session sound"
+  picture
   login; S 'for i in $(seq 60); do [ -e /run/oneli-rotation/ready ] && break; sleep 1; done; sleep 3'
   echo; read -rp "Close the phone, look at the cover, open it after about 10 seconds and unlock it. Then Enter. " _ < "$TTY"
   step "screens" S "python3 -I $X/session screens"
@@ -49,9 +64,9 @@ checks() {
   echo; ask "Login, both screens, touch and rotation as usual? [y/n, or a few words]" || bad="$bad seen"
   klog end; runs "$R3" && [ "$(boot_id)" = "$(cat "$OUT/boot2")" ] || bad="$bad restarted"
   flashed "$IMG2" "$I2" || bad="$bad boot_a"
-  echo; cat "$OUT/in2-hfi.txt" 2>/dev/null || true; grep -E '^(SOUND|SCREENS|GPU):' "$LOGF" || true; cat "$OUT/seen.txt"
+  echo; cat "$OUT/in2-hfi.txt" 2>/dev/null || true; grep -E '^(SOUND|PICTURE|SCREENS|GPU):' "$LOGF" || true; cat "$OUT/seen.txt"
   [ -z "$bad" ] || halt "not right:$bad. in3 goes on running, leave it. Paste the output. Everything is in $OUT"
-  echo "$I3 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start"
+  echo "$I3 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), Astra decides about that" || true)"
   read -rp "Enter restarts the phone to in2. Save open work first. " _ < "$TTY"; back; }
 back() {
   reach 5 || halt "phone not reachable on cat5 USB"
