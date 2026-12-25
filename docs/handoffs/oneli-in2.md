@@ -14,7 +14,7 @@
 | Owner | login, touch, screen keyboard and rotation as usual |
 | Inner panel | second attempt again, the old fault |
 
-**Fold line, GPIO115: changes cleanly, no flicker.** First run: 0 at 3.6 s, 1 at 10.5, 0 at 16.0, 1 at 21.7, 0 at 26.7, five changes instead of four, so the test said FAIL. Second run in the same start, all checks: four changes, `open = 0, closed = 1`, PASS. The test takes the phone's position at the start for "open". The two runs agree only if the phone was closed when the first one began, which was not noted. **The direction is therefore not settled by these runs alone**, a reading with a known position is asked for. The program that uses the line must not rely on it before.
+**Fold line, GPIO115: SETTLED, open = 0, closed = 1.** Read with a known position in the same start, 16:21: open 0, closed 1. The second run says the same, four clean changes. The first run (five changes, "FAIL") fits if the phone was still closed when it began. No flicker in either.
 
 **Changed after the build and the start:** `common.sh` only. The first try of `try-in2 start` stopped with "boot_a is not the installed in1" less than a minute after a start of the phone, although boot_a was right (read again: same hash). The script took "could not be read" for "another content". Now it tries five times and says which of the two it is. The recipe and the image are not touched. `test-trial`: 59 cases.
 
@@ -53,4 +53,4 @@ The installation and its way back on the phone. The clock over a power-off is sh
 
 ## Afterwards
 
-The program that switches the screens by the fold line is not part of in2. It needs the level that this session finds. The inner panel's failed first attempt has no known cause and is not in the recipe.
+The program that switches the screens by the fold line is not part of in2. It uses open = 0, closed = 1. The inner panel's failed first attempt has no known cause and is not in the recipe.
