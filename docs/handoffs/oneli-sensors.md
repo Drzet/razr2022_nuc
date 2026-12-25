@@ -139,9 +139,11 @@ The phone keeps `5536d7d7`. No deployment and no removal is released.
 
 Checked with stand-ins: endless failed opens, a file service that ignores the end, stopping the service meanwhile; each systemctl step failing and then repeated; damaged KDE file and damaged note; old copies, too new copies, none; edited and foreign D-Bus file; later choice; removal under cover3; silent sensor.
 
-## Rotation lock and taskbar button, 25 December, ready for the owner's one update, NOT on the phone
+## Rotation lock and taskbar button, 25 December: INSTALLED and working (owner)
 
-Base `455a53eb`, released conditionally in item 5 of NEXT_TASKS at `00812ce7`. Built and tested on the phone itself, on private buses and invisible desktops. Nothing installed or changed there: the installed program and unit still have the hashes of `5536d7d7`.
+**Result:** `368a00ea` installed by the owner at 14:08, active since the ordinary start at 14:15. `rotation-button check`: all works. Owner: locked, the picture stays when the phone is turned, unlocked it turns again. The icon showed the lock while the service was locked (screenshot).
+
+Base `455a53eb`, released conditionally in item 5 of NEXT_TASKS at `00812ce7`. Built and tested on the phone itself before the update, on private buses and invisible desktops.
 
 **Service.** `Lock(true)` is refused while no direction is known, nothing is saved then. A lock file with anything but one of the four directions counts as not locked and is deleted. Only root and the user in `/var/lib/oneli-sensors/lock-user` may lock, everybody may ask, D-Bus policy unchanged. The state changes only when it is saved, and is announced.
 
@@ -165,9 +167,9 @@ It refuses a unit that is not the one of `5536d7d7`, and files changed since. It
 | `rotation/test-button` | 14 cases in Plasma 6.3: service absent, gone, back locked, changed by somebody else, refused |
 | `rotation/test-update` | stand-in system folders, real Plasma: good, twice, failed test, failed reload, failed restore and repair, Plasma not starting, changed files, undo while locked |
 
-**Not checked:** the caller test used another allowed user, not a second account. KWin itself with a lock. `rotation-install back` after this update: it removes the button's files, `rotation-button undo` then takes it out of the tray. One tray icon takes 56 points of the taskbar, upright it has room for it.
+**Not checked:** the caller test used another allowed user, not a second account. Use with a monitor. `rotation-install back` after this update: it removes the button's files, `rotation-button undo` then takes it out of the tray. One tray icon takes 56 points of the taskbar. Upright there is room for it, also with the screen keyboard's icon, since the owner unpinned Settings and Discover.
 
-**Owner check after the next start:** `rotation-button check` says "all works". Lock upright, turn: the picture stays. Unlock: it turns again, the icon follows.
+**Way back:** `rotation-button undo`, complete at the next start.
 
 ## Next
 
