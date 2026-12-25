@@ -26,10 +26,20 @@ def put(src, dst, mode):
     os.replace(str(dst) + ".new", dst)
 
 
+def has(feature, names):
+    """in2 and in3 say it in their names, from margay1 on a file in the kernel's module folder."""
+    r = os.uname().release
+    try:
+        l = (R / "lib/modules" / r / "oneli-features").read_text().splitlines()
+    except OSError:
+        l = []
+    return any(f"-camera3-{k}-" in r for k in names) or (l[:1] == ["release " + r] and "has " + feature in l)
+
+
 def ready():
     bad = []
-    if str(R) == "/" and not any(f"-camera3-{k}-" in os.uname().release for k in ("in2", "in3")):
-        bad.append("the phone runs neither in2 nor in3, there the line cannot be read")
+    if (str(R) == "/" or os.environ.get("ASK_KERNEL")) and not has("fold-line", ("in2", "in3")):
+        bad.append("this kernel does not leave the fold line free, there it cannot be read")
     for f in ("usr/local/sbin/oneli-screens", "usr/local/lib/oneli-sensors/oneli-sensors"):
         if not (R / f).exists():
             bad.append(f"/{f} is missing")

@@ -128,7 +128,7 @@ rollback() {
   fi
   if compare; then echo rolled-back > "$S"; echo "PASS: packages, marks, groups and /etc are as recorded"
   else echo rolled-back-differs > "$S"; echo "The trial's own changes are undone. The differences above came from elsewhere since 'save': check them, then 'finish --accept'"; return 1; fi
-  ls -d /lib/modules/*-camera[23]-* 2>/dev/null | sed 's/^/still there (camset unpush removes it): /' || true
+  { ls -d /lib/modules/*-camera[23]-*; grep -lxF "has cameras" /lib/modules/*/oneli-features | sed 's|/oneli-features$||'; } 2>/dev/null | sort -u | sed 's/^/still there (camset unpush removes it): /' || true
 }
 finish() { saved; case "$(cat "$S") ${1:-}" in "rolled-back "*|"rolled-back-differs --accept") ;; rolled-back-differs*) die "differences remain, see 'status'. To accept them: finish --accept";; *) die "roll back first";; esac; rm -rf "$D"; echo "record deleted"; }
 

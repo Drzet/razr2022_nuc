@@ -230,9 +230,19 @@ def panel(want):
         raise
 
 
+def desktop():
+    """in1 to in3 say it in their names, from margay1 on a file in the kernel's module folder."""
+    r = os.uname().release
+    try:
+        l = Path(f"{R}/lib/modules/{r}/oneli-features").read_text().splitlines()
+    except OSError:
+        l = []
+    return any(f"-camera3-{k}-" in r for k in ("in1", "in2", "in3")) or (l[:1] == ["release " + r] and "has inner-screen" in l)
+
+
 def update():
-    if not any(f"-camera3-{k}-" in os.uname().release for k in ("in1", "in2", "in3")) and not R:
-        stop("this is not the desktop in1, in2 or in3")
+    if (not R or os.environ.get("ASK_KERNEL")) and not desktop():
+        stop("this kernel has no inner screen, nothing to rotate")
     tray(CONF.read_text())
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
