@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-dtb NEW.dtb            rails, pins and sizes of both touchscreens
+   check-dtb BASE.dtb NEW.dtb   also: only the inner display and touch were added"""
+import importlib.machinery, importlib.util, struct, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+l = importlib.machinery.SourceFileLoader("shared", str(Path(__file__).resolve().parents[3] / "fingerprint/check-shared"))
+cs = importlib.util.module_from_spec(importlib.util.spec_from_loader("shared", l)); l.exec_module(cs)
+stop, REFERS = cs.stop, cs.ci.REFERS
+MDSS, PINS, RSC = "/soc@0/display-subsystem@ae00000/", "/soc@0/pinctrl@f100000/", "/soc@0/rsc@17a00000/"
+DSI, PHY, RAILS = MDSS + "dsi@ae94000", MDSS + "phy@ae94400", RSC + "regulators-1/"
+I2C, COVER = "/soc@0/geniqup@9c0000/i2c@990000", "/soc@0/geniqup@ac0000/i2c@a94000/touchscreen@24"
+TS, PANEL, BUS_PINS = I2C + "/touchscreen@5d", DSI + "/panel@0", PINS + "qup-i2c4-data-clk-state"
+NEW = {PANEL, PANEL + "/port", PANEL + "/port/endpoint", PINS + "inner-te-state", RAILS + "ldo11", RAILS + "ldo12",
+       RSC + "regulators-4", RSC + "regulators-4/ldo1", TS, PINS + "inner-touch-state"}
+SET = {(DSI, "status"), (DSI, "vdda-supply"), (PHY, "status"), (PHY, "compatible"), (PHY, "vdds-supply"),
+       ("/soc@0/clock-controller@af00000", "clocks"), (I2C, "status"), (I2C, "clock-frequency"),
+       (BUS_PINS, "drive-strength"), (BUS_PINS, "bias-pull-up"),
+       (COVER, "touchscreen-x-mm"), (COVER, "touchscreen-y-mm")} | {
+       (DSI + "/ports/port@1/endpoint", k) for k in ("data-lanes", "qcom,te-source", "remote-endpoint")}
+num = lambda b: struct.unpack(">I", b)[0]
+
+
+def facts(t):
+    if TS not in t or not cs.on(t, TS) or not cs.on(t, "/soc@0/dma-controller@900000"):
+        stop("inner touch or its bus is off")
+    where = {v["phandle"]: n for n, v in t.items() if "phandle" in v}
+    # Motorola's PVT board feeds touch from L11C. L13C is the older boards' wiring.
+    for prop, rail, uv in (("avdd-supply", "ldo11", 3000000), ("vddio-supply", "ldo12", 1800000)):
+        n = where.get(t[TS][prop])
+        if n != RAILS + rail or {num(t[n]["regulator-%s-microvolt" % k]) for k in ("min", "max")} != {uv}:
+            stop("%s is not %s at %d uV" % (prop, rail, uv))
+        who = cs.users(t, n)
+        if len(who) != 2 or not all(w.startswith(("panel@0:", "touchscreen@5d:")) for w in who):
+            stop("%s has other users: %s" % (rail, who))
+    use, _ = cs.pins(t)
+    for p, mine in ((16, I2C), (17, I2C), (20, TS), (21, TS)):
+        who = {n for n in use.get(p, ()) if cs.on(t, n)}
+        if who != {mine}:
+            stop("GPIO%d is not the inner touch's alone: %s" % (p, sorted(who)))
+    for n, want in ((TS, (69, 154)), (COVER, (57, 41))):
+        if tuple(num(t[n].get("touchscreen-%s-mm" % a, bytes(4))) for a in "xy") != want:
+            stop("%s does not have the size of its panel" % n.rsplit("/", 1)[-1])
+    print("inner touch: L11C 3.0 V and L12C 1.8 V, shared with its panel only. GPIO16, 17, 20, 21 are its own. Both touch sizes are set")
+
+
+def delta(a, b):
+    real = lambda t: {n for n in t if not n.startswith("/__")}
+    if real(b) - real(a) != NEW or real(a) - real(b):
+        stop("nodes: %s" % sorted((real(a) ^ real(b)) ^ NEW))
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+
+    def same(k, v, w):
+        if v is None or w is None or len(v) != len(w):
+            return False
+        if REFERS.search(k) and refs[0].get(v[:4]) != refs[1].get(w[:4]):
+            return False
+        return v == w or (len(v) % 4 == 0 and all(
+            v[i:i + 4] == w[i:i + 4] or (v[i:i + 4] in refs[0] and refs[0][v[i:i + 4]] == refs[1].get(w[i:i + 4]))
+            for i in range(0, len(v), 4)))
+    changed = {(n, k) for n in real(a) for k in a[n].keys() | b[n].keys() if k != "phandle" and not same(k, a[n].get(k), b[n].get(k))}
+    if changed != SET:
+        stop("properties: %s" % sorted(changed ^ SET))
+    print("against the base: %d nodes added, %d properties changed, all expected" % (len(NEW), len(SET)))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3):
+        sys.exit(__doc__)
+    raw = [Path(p).read_bytes() for p in sys.argv[1:]]
+    t = [cs.ci.fdt(r) for r in raw]
+    if len(raw[-1]) > 200 * 1024:
+        stop("device tree too large")
+    if len(t) == 2:
+        delta(*t)
+    facts(t[-1])
+    print("PASS")

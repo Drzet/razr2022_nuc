@@ -1,0 +1,143 @@
+{
+ "source": {
+  "package": "XT2251-1_ONELI_RETEU_14_U2SLS34.1-42-14-11 (public, not the handset)",
+  "sha256": "620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c",
+  "tree": "vendor_a, etc/sensors/config",
+  "runs": [
+   51697826371,
+   51698432342,
+   51699128119
+  ],
+  "note": "Wiring and mounting fields only, no stock file."
+ },
+ "chips": {
+  "icm4x6xa_0": {
+   "icm4x6xa_0_platform/config/bus_type": "3",
+   "icm4x6xa_0_platform/config/bus_instance": "1",
+   "icm4x6xa_0_platform/config/slave_config": "0x68",
+   "icm4x6xa_0_platform/config/i3c_address": "11",
+   "icm4x6xa_0_platform/config/min_bus_speed_khz": "400",
+   "icm4x6xa_0_platform/config/max_bus_speed_khz": "12500",
+   "icm4x6xa_0_platform/config/reg_addr_type": "0",
+   "icm4x6xa_0_platform/config/dri_irq_num": "12",
+   "icm4x6xa_0_platform/config/irq_pull_type": "0",
+   "icm4x6xa_0_platform/config/irq_is_chip_pin": "1",
+   "icm4x6xa_0_platform/config/irq_drive_strength": "0",
+   "icm4x6xa_0_platform/config/irq_trigger_type": "3",
+   "icm4x6xa_0_platform/config/num_rail": "1",
+   "icm4x6xa_0_platform/config/rail_on_state": "2",
+   "icm4x6xa_0_platform/config/vddio_rail": "/pmic/client/sensor_vddio",
+   "icm4x6xa_0_platform/config/rigid_body_type": "0",
+   "icm4x6xa_0_platform/orient/x": "-x",
+   "icm4x6xa_0_platform/orient/y": "+y",
+   "icm4x6xa_0_platform/orient/z": "-z"
+  },
+  "icm4x6xx_1": {
+   "icm4x6xx_0_platform/orient/x": "+y",
+   "icm4x6xx_0_platform/orient/y": "+x",
+   "icm4x6xx_0_platform/orient/z": "-z",
+   "icm4x6xx_0_platform/config/bus_type": "3",
+   "icm4x6xx_0_platform/config/bus_instance": "1",
+   "icm4x6xx_0_platform/config/slave_config": "0x69",
+   "icm4x6xx_0_platform/config/i3c_address": "10",
+   "icm4x6xx_0_platform/config/min_bus_speed_khz": "400",
+   "icm4x6xx_0_platform/config/max_bus_speed_khz": "12500",
+   "icm4x6xx_0_platform/config/reg_addr_type": "0",
+   "icm4x6xx_0_platform/config/dri_irq_num": "15",
+   "icm4x6xx_0_platform/config/irq_pull_type": "0",
+   "icm4x6xx_0_platform/config/irq_is_chip_pin": "1",
+   "icm4x6xx_0_platform/config/irq_drive_strength": "0",
+   "icm4x6xx_0_platform/config/irq_trigger_type": "3",
+   "icm4x6xx_0_platform/config/num_rail": "1",
+   "icm4x6xx_0_platform/config/rail_on_state": "1",
+   "icm4x6xx_0_platform/config/vddio_rail": "/pmic/client/sensor_vddio",
+   "icm4x6xx_0_platform/config/rigid_body_type": "1"
+  },
+  "mot_hall_0": {
+   "mot_hall_0_platform/config/chip_irq_num": "2",
+   "mot_hall_0_platform/config/dri_irq_num": "23",
+   "mot_hall_0_platform/config/irq_high_val": "0",
+   "mot_hall_0_platform/config/dri_irq_num_2": "13",
+   "mot_hall_0_platform/config/irq_high_val_2": "0",
+   "mot_hall_0_platform/config/irq_pull_type": "3",
+   "mot_hall_0_platform/config/irq_is_chip_pin": "1",
+   "mot_hall_0_platform/config/irq_drive_strength": "0",
+   "mot_hall_0_platform/config/irq_trigger_type": "2",
+   "mot_hall_0_platform/config/num_rail": "1",
+   "mot_hall_0_platform/config/vddio_rail": "/pmic/client/sensor_vddio",
+   "mot_hall_0_platform/config/rail_on_state": "2",
+   "mot_hall_0_platform/config/rigid_body_type": "0"
+  },
+  "mmc56x3x_0": {
+   "mmc56x3x_0_platform/config/bus_type": "0",
+   "mmc56x3x_0_platform/config/bus_instance": "2",
+   "mmc56x3x_0_platform/config/slave_config": "48",
+   "mmc56x3x_0_platform/config/i3c_address": "20",
+   "mmc56x3x_0_platform/config/min_bus_speed_khz": "400",
+   "mmc56x3x_0_platform/config/max_bus_speed_khz": "400",
+   "mmc56x3x_0_platform/config/reg_addr_type": "0",
+   "mmc56x3x_0_platform/config/num_rail": "1",
+   "mmc56x3x_0_platform/config/rail_on_state": "1",
+   "mmc56x3x_0_platform/config/vddio_rail": "/pmic/client/sensor_vddio",
+   "mmc56x3x_0_platform/config/rigid_body_type": "0",
+   "mmc56x3x_0_platform/orient/x": "-x",
+   "mmc56x3x_0_platform/orient/y": "-y",
+   "mmc56x3x_0_platform/orient/z": "z"
+  },
+  "tmd2712_1": {
+   "tmd2712_platform/config/bus_type": "0",
+   "tmd2712_platform/config/bus_instance": "2",
+   "tmd2712_platform/config/slave_config": "57",
+   "tmd2712_platform/config/min_bus_speed_khz": "400",
+   "tmd2712_platform/config/max_bus_speed_khz": "400",
+   "tmd2712_platform/config/reg_addr_type": "0",
+   "tmd2712_platform/config/dri_irq_num": "14",
+   "tmd2712_platform/config/irq_pull_type": "2",
+   "tmd2712_platform/config/irq_is_chip_pin": "1",
+   "tmd2712_platform/config/irq_drive_strength": "0",
+   "tmd2712_platform/config/irq_trigger_type": "4",
+   "tmd2712_platform/config/num_rail": "2",
+   "tmd2712_platform/config/rail_on_state": "2",
+   "tmd2712_platform/config/vdd_rail": "/pmic/client/sensor_vdd",
+   "tmd2712_platform/config/vddio_rail": "/pmic/client/sensor_vddio",
+   "tmd2712_platform/config/rigid_body_type": "1"
+  },
+  "tcs3720_0": {
+   "tcs3720_platform/config/bus_type": "0",
+   "tcs3720_platform/config/bus_instance": "4",
+   "tcs3720_platform/config/slave_config": "57",
+   "tcs3720_platform/config/min_bus_speed_khz": "400",
+   "tcs3720_platform/config/max_bus_speed_khz": "400",
+   "tcs3720_platform/config/reg_addr_type": "0",
+   "tcs3720_platform/config/dri_irq_num": "60",
+   "tcs3720_platform/config/irq_pull_type": "3",
+   "tcs3720_platform/config/irq_is_chip_pin": "1",
+   "tcs3720_platform/config/irq_drive_strength": "0",
+   "tcs3720_platform/config/irq_trigger_type": "1",
+   "tcs3720_platform/config/num_rail": "2",
+   "tcs3720_platform/config/rail_on_state": "2",
+   "tcs3720_platform/config/vdd_rail": "/pmic/client/sensor_vdd",
+   "tcs3720_platform/config/vddio_rail": "/pmic/client/sensor_vddio",
+   "tcs3720_platform/config/rigid_body_type": "0"
+  }
+ },
+ "default_accel": {
+  "attribute": "19 rigid body",
+  "value": 0
+ },
+ "hinge": {
+  "hinge_state_gpio": 115,
+  "flip_state_gpio": -1
+ },
+ "sns_reg_config": [
+  "version=27",
+  "file=hw_platform=/sys/devices/soc0/hw_platform",
+  "file=platform_subtype=/sys/devices/soc0/platform_subtype",
+  "file=platform_subtype_id=/sys/devices/soc0/platform_subtype_id",
+  "file=platform_version=/sys/devices/soc0/platform_version",
+  "file=soc_id=/sys/devices/soc0/soc_id",
+  "file=revision=/sys/devices/soc0/revision",
+  "file=panel=/proc/device-tree/chosen/mmi,panel_name",
+  "file=output=/mnt/vendor/persist/sensors/registry/registry"
+ ]
+}

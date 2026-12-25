@@ -1,0 +1,129 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, at every start: gives the sensor DSP Motorola's files, as in the run that
+worked on 25 December 2026: the DSP is stopped, its start is requested in a thread, and the
+file service is launched as soon as its device is there. READY appears when the DSP runs,
+has opened files and has then stopped asking for more. Silence alone is not enough: a DSP that
+never started is silent too. Values are asked for only then.
+If the file service ends, it is launched again, three times in all. The DSP is started here
+only once, after a crash the kernel does that. Then it gives up, everything else on the phone
+keeps running."""
+import collections, os, signal, subprocess, sys, threading, time
+from pathlib import Path
+
+LIB = Path(os.environ.get("ONELI_LIB", "/usr/local/lib/oneli-sensors"))
+TREE = Path(os.environ.get("ONELI_TREE", "/var/lib/oneli-sensors/tree"))
+READY = Path(os.environ.get("ONELI_READY", "/run/oneli-rotation/ready"))
+RPROC = Path(os.environ.get("ONELI_RPROC", "/sys/class/remoteproc"))
+NODE = os.environ.get("ONELI_NODE", "/dev/fastrpc-sdsp")
+QUIET = float(os.environ.get("ONELI_QUIET", "8"))
+LIMIT = float(os.environ.get("ONELI_LIMIT", "60"))
+child, last, opened, tail = None, 0.0, 0, collections.deque(maxlen=25)
+
+
+def dsp():
+    for _ in range(300):                # the driver may still be loading
+        for p in RPROC.glob("remoteproc*"):
+            if (p / "name").read_text().strip() == "slpi":
+                return p / "state"
+        time.sleep(0.1)
+    sys.exit("no sensor DSP")
+
+
+def state():
+    try:
+        return dsp().read_text().strip()
+    except OSError as e:
+        return str(e)
+
+
+def start():
+    """In a thread, beside the waiting file service. A refusal must reach the log."""
+    try:
+        turn("start", "running")
+    except (OSError, SystemExit) as e:
+        print(f"the sensor DSP does not start: {e}", flush=True)
+
+
+def turn(word, want):
+    s = dsp()
+    if s.read_text().strip() != want:
+        s.write_text(word)
+    for _ in range(100):
+        if s.read_text().strip() == want:
+            return
+        time.sleep(0.1)
+    sys.exit(f"sensor DSP is {s.read_text().strip()} after {word}")
+
+
+def listen(pipe):
+    global last, opened
+    for l in pipe:
+        last = time.monotonic()
+        opened += l.startswith(("open(", "openat(")) and not l.rstrip().endswith("-> -1")
+        tail.append(l.rstrip()[:160])
+
+
+def finish(p):
+    """At most 6 s, whatever the file service does."""
+    for word in (p.terminate, p.kill):
+        if p.poll() is None:
+            word()
+            try:
+                p.wait(3)
+            except subprocess.TimeoutExpired:
+                pass
+    return p.poll() is not None
+
+
+def end(*_):
+    READY.unlink(missing_ok=True)
+    if child:
+        finish(child)
+    os._exit(0)
+
+
+def serve(first):
+    """One life of the file service. Returns when it has ended."""
+    global child, last, opened
+    opened = 0
+    if first:
+        turn("stop", "offline")
+        threading.Thread(target=start, daemon=True).start()
+    for _ in range(300):
+        if os.path.exists(NODE):
+            break
+        time.sleep(0.1)
+    else:
+        sys.exit(f"{NODE} does not appear, the sensor DSP is {state()}")
+    child = subprocess.Popen([str(LIB / "hexagonrpcd"), "-f", NODE, "-d", "sdsp", "-s", "-R", str(TREE)],
+                             env={**os.environ, "LD_LIBRARY_PATH": str(LIB / "lib")}, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    t0 = last = time.monotonic()
+    threading.Thread(target=listen, args=(child.stdout,), daemon=True).start()
+    while child.poll() is None:
+        time.sleep(0.25)
+        if READY.exists():
+            continue
+        quiet = time.monotonic() - max(last, t0 + QUIET / 2) > QUIET
+        if quiet and opened and state() == "running":
+            READY.touch()
+            print(f"sensors ready after {time.monotonic() - t0:.0f} s, {opened} files opened", flush=True)
+        elif time.monotonic() - t0 > LIMIT:         # also when the log never falls silent
+            print(f"no start of the sensors in {LIMIT:.0f} s: DSP {state()}, {opened} files opened", flush=True)
+            if not finish(child):
+                READY.unlink(missing_ok=True)
+                print("the file service cannot be ended", flush=True)
+                os._exit(1)
+            break
+    READY.unlink(missing_ok=True)
+
+
+signal.signal(signal.SIGTERM, end)
+READY.unlink(missing_ok=True)
+for n in range(1, 4):
+    serve(n == 1)
+    print(f"the file service ended ({child.returncode}), launch {n} of 3. Its last lines:", *tail, sep="\n  ", flush=True)
+    tail.clear()
+    time.sleep(1)
+sys.exit("given up until the next start of the phone. Only screen rotation is missing")

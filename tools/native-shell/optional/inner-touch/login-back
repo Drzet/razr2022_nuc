@@ -1,0 +1,26 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, when no screen shows a picture after login-screen. Shows why
+# (changes nothing), then removes the login window's screen layout and restarts that window.
+F=/var/lib/sddm/.config/kwinoutputconfig.json; C=${C:-/root/oneli-inner/desk-check}
+look() {
+  python3 "$C" state | grep -E '^(screen|desktop|kde)'
+  for b in /sys/class/backlight/*; do echo "backlight ${b##*/} $(cat "$b/brightness")/$(cat "$b/max_brightness") power $(cat "$b/bl_power")"; done
+  echo "sddm $(systemctl is-active sddm), running: $(ps -C sddm,sddm-helper,sddm-greeter,sddm-greeter-qt6,kwin_wayland -o user=,comm= | tr -s ' ' | paste -sd, )"
+}
+klog() { journalctl -k -b -o short-monotonic --no-pager | grep -iE 'panel|dsi|dpu|mdss|goodix|cyttsp|cover-wake|l11|l12|regulator' | cut -c1-200 | tail -n "$1"; }
+short() { cut -c1-230; }
+echo "== now"; look
+echo "== kernel"; klog 30
+echo "== login window, last 5 minutes"; journalctl -b --since '-5 min' -o short-monotonic --no-pager | grep -iE 'sddm|kwin|greeter|drm|layershell' | grep -viE 'pam_|session (opened|closed)' | short | tail -n 45
+echo "== its layout"; python3 -c 'import json,sys
+d={p["name"]:p["data"] for p in json.load(open(sys.argv[1]))}
+n=[o.get("connectorName") for o in d["outputs"]]
+print("outputs", n)
+for s in d["setups"]: print("setup", [(n[o["outputIndex"]], "on" if o["enabled"] else "off", o["priority"], o["position"]["x"], o["position"]["y"]) for o in s["outputs"]])' "$F" 2>&1 | tail -n 12
+if ps -C kwin_wayland -o user= | grep -qvw sddm; then echo "RESULT: somebody is logged in, nothing changed"; exit 0; fi
+echo "== bringing the login window back, up to a minute"
+systemctl stop sddm; sleep 2; [ ! -e "$F" ] || mv "$F" "$F.dark"
+systemctl reset-failed sddm 2>/dev/null; systemctl start sddm; sleep "${WAIT:-12}"; look
+echo "== kernel since"; klog 8
+echo "RESULT: done. Is there a picture now, and on which screen?"

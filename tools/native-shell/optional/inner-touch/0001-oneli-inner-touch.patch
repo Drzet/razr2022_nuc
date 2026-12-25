@@ -1,0 +1,181 @@
+Subject: [PATCH] oneli: inner touch (Goodix GT9916 on goodix-berlin)
+
+Wiring, power-on order and the repeat of refused transfers follow
+MotorolaMobilityLLC/kernel-devicetree 90fa7be1 and motorola-kernel-modules
+e9dd9c32, drivers/input/touchscreen/goodix_berlin_mmi (GPL-2.0).
+Needs ../inner-display/0004 (L11C, L12C, sm8475-motorola-oneli-inner.dtsi).
+Goes with ../cover-touch/0002: without it reads fail after about 20.
+Optional. Not in any default build.
+
+diff --git a/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml b/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml
+index c40d92b7f..b97000fec 100644
+--- a/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml
++++ b/Documentation/devicetree/bindings/input/touchscreen/goodix,gt9916.yaml
+@@ -43,6 +43,8 @@ properties:
+   touchscreen-size-x: true
+   touchscreen-size-y: true
+   touchscreen-swapped-x-y: true
++  touchscreen-x-mm: true
++  touchscreen-y-mm: true
+ 
+ additionalProperties: false
+ 
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-inner.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-inner.dtsi
+index 7476a7cd5..e5b41e087 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-inner.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-inner.dtsi
+@@ -82,3 +82,42 @@ inner_te: inner-te-state {
+ 		bias-pull-down;
+ 	};
+ };
++
++/*
++ * Inner touch: Goodix GT9916. Bus, address, interrupt, reset and range from
++ * MotorolaMobilityLLC/kernel-devicetree 90fa7be1, cape-oneli-touchscreen-overlay.dtsi.
++ * Its L13C is replaced by L11C in cape-oneli-pvt-overlay.dts (board 0xC000).
++ * L11C and L12C are shared with the panel. The wrapper and its DMA controller
++ * are enabled in the board file, for I2C5.
++ */
++&i2c4 {
++	clock-frequency = <400000>;
++	status = "okay";
++	touchscreen@5d {
++		compatible = "goodix,gt9916";
++		reg = <0x5d>;
++		interrupts-extended = <&tlmm 21 IRQ_TYPE_EDGE_FALLING>;
++		reset-gpios = <&tlmm 20 GPIO_ACTIVE_LOW>;
++		avdd-supply = <&oneli_l11c>;
++		vddio-supply = <&oneli_l12c>;
++		/* 8 points per pixel. The size is the panel's: KWin pairs them by it. */
++		touchscreen-size-x = <8640>;
++		touchscreen-size-y = <19200>;
++		touchscreen-x-mm = <69>;
++		touchscreen-y-mm = <154>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&inner_touch_pins>;
++	};
++};
++&qup_i2c4_data_clk {
++	drive-strength = <2>;
++	bias-pull-up;
++};
++&tlmm {
++	inner_touch_pins: inner-touch-state {
++		pins = "gpio20", "gpio21";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-pull-up;
++	};
++};
+diff --git a/drivers/input/touchscreen/goodix_berlin_core.c b/drivers/input/touchscreen/goodix_berlin_core.c
+index b0938a4f3..ea8f34a61 100644
+--- a/drivers/input/touchscreen/goodix_berlin_core.c
++++ b/drivers/input/touchscreen/goodix_berlin_core.c
+@@ -216,23 +216,24 @@ static bool goodix_berlin_is_dummy_data(struct goodix_berlin_core *cd,
+ 
+ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
+ {
+-	u8 tx_buf[8], rx_buf[8];
+-	int retry = 3;
++	u8 tx_buf[8], rx_buf[8] = {};
++	int retry = 5;
+ 	int error;
+ 
+ 	memset(tx_buf, GOODIX_BERLIN_DEV_CONFIRM_VAL, sizeof(tx_buf));
+ 	while (retry--) {
++		/* The vendor driver repeats a refused transfer after 20ms */
+ 		error = regmap_raw_write(cd->regmap,
+ 					 GOODIX_BERLIN_BOOTOPTION_ADDR,
+ 					 tx_buf, sizeof(tx_buf));
+-		if (error)
+-			return error;
+-
+-		error = regmap_raw_read(cd->regmap,
+-					GOODIX_BERLIN_BOOTOPTION_ADDR,
+-					rx_buf, sizeof(rx_buf));
+-		if (error)
+-			return error;
++		if (!error)
++			error = regmap_raw_read(cd->regmap,
++						GOODIX_BERLIN_BOOTOPTION_ADDR,
++						rx_buf, sizeof(rx_buf));
++		if (error) {
++			msleep(20);
++			continue;
++		}
+ 
+ 		if (!memcmp(tx_buf, rx_buf, sizeof(tx_buf)))
+ 			return 0;
+@@ -240,10 +241,10 @@ static int goodix_berlin_dev_confirm(struct goodix_berlin_core *cd)
+ 		usleep_range(5000, 5100);
+ 	}
+ 
+-	dev_err(cd->dev, "device confirm failed, rx_buf: %*ph\n",
+-		(int)sizeof(rx_buf), rx_buf);
++	dev_err(cd->dev, "device confirm failed: %d, rx_buf: %*ph\n",
++		error, (int)sizeof(rx_buf), rx_buf);
+ 
+-	return -EINVAL;
++	return error ?: -EINVAL;
+ }
+ 
+ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
+@@ -321,6 +322,8 @@ static int goodix_berlin_read_version(struct goodix_berlin_core *cd)
+ static int goodix_berlin_parse_ic_info(struct goodix_berlin_core *cd,
+ 				       const u8 *data, u16 length)
+ {
++	const struct goodix_berlin_ic_info_version *version =
++		(const struct goodix_berlin_ic_info_version *)&data[sizeof(__le16)];
+ 	struct goodix_berlin_ic_info_misc *misc;
+ 	unsigned int offset = 0;
+ 
+@@ -350,6 +353,13 @@ static int goodix_berlin_parse_ic_info(struct goodix_berlin_core *cd,
+ 	misc = (struct goodix_berlin_ic_info_misc *)&data[offset];
+ 	cd->touch_data_addr = le32_to_cpu(misc->touch_data_addr);
+ 
++	dev_info(cd->dev,
++		 "GT%.8s firmware %*phN, sensor %u, config 0x%08x version %u\n",
++		 cd->fw_version.patch_pid,
++		 (int)sizeof(cd->fw_version.patch_vid), cd->fw_version.patch_vid,
++		 cd->fw_version.sensor_id, le32_to_cpu(version->config_id),
++		 version->config_version);
++
+ 	return 0;
+ 
+ invalid_offset:
+@@ -602,6 +612,18 @@ static irqreturn_t goodix_berlin_irq(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
++/* Units per mm if the size of the panel is known, otherwise about right */
++static int goodix_berlin_resolution(struct goodix_berlin_core *cd,
++				    const char *property, unsigned int axis)
++{
++	u32 mm;
++
++	if (device_property_read_u32(cd->dev, property, &mm) || !mm)
++		return 10;
++
++	return DIV_ROUND_CLOSEST(input_abs_get_max(cd->input_dev, axis) + 1, mm);
++}
++
+ static int goodix_berlin_input_dev_config(struct goodix_berlin_core *cd,
+ 					  const struct input_id *id)
+ {
+@@ -632,9 +654,14 @@ static int goodix_berlin_input_dev_config(struct goodix_berlin_core *cd,
+ 	 * The resolution of these touchscreens is about 10 units/mm, the actual
+ 	 * resolution does not matter much since we set INPUT_PROP_DIRECT.
+ 	 * Set it to 10 to ensure userspace isn't off by an order of magnitude.
++	 * With several screens the size does matter: it tells them apart.
+ 	 */
+-	input_abs_set_res(cd->input_dev, ABS_MT_POSITION_X, 10);
+-	input_abs_set_res(cd->input_dev, ABS_MT_POSITION_Y, 10);
++	input_abs_set_res(cd->input_dev, ABS_MT_POSITION_X,
++			  goodix_berlin_resolution(cd, "touchscreen-x-mm",
++						   ABS_MT_POSITION_X));
++	input_abs_set_res(cd->input_dev, ABS_MT_POSITION_Y,
++			  goodix_berlin_resolution(cd, "touchscreen-y-mm",
++						   ABS_MT_POSITION_Y));
+ 
+ 	error = input_mt_init_slots(cd->input_dev, GOODIX_BERLIN_MAX_TOUCH,
+ 				    INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);

@@ -1,0 +1,64 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. One desktop image: rear cameras, cover touch, fingerprint parts, inner display,
+# inner touch. Touches no phone. Everything is made in ~/oneli/intouch, the folders of
+# the installed system and of other work are only read.
+#   build-image [SEED]   SEED: a finished kernel folder, copied once to save time.
+#                        Without it the fingerprint build's is taken if there is one.
+# Run again after a STOP in the checks: the finished build is only checked again.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"
+K=$HOME2/oneli/linux-ncm
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+[ "$(git -C "$T" rev-parse HEAD:tools/native-shell/init.c)" = c14c1cfdd154bc03296529b94996ffa033cdae48 ] || halt "init.c is not the qualified version"
+[ "${#R4}" -le 64 ] || halt "the kernel name is too long"
+mkdir -p "$W2"; [ "$(df --output=avail -m ~/oneli | tail -1)" -gt "${MIN_FREE_MB:-12000}" ] || halt "less than ${MIN_FREE_MB:-12000} MB free"
+baseline; art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
+for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s ~/oneli/$f ] || halt "~/oneli/$f is missing, the desktop needs it"; done
+for f in gpufw btfw wififw; do [ ! -e ~/oneli/$f ] || ln -sfn ~/oneli/$f "$HOME2/oneli/$f"; done
+LOG=$W2/build-$NAME.log
+# A finished build is used again if only check and test scripts have changed since.
+# The first build of 24 December left no record of its commit, it was aff3d0f7.
+finished() {
+  local was img other; img=$(sed -n 's/^DONE: //p' "$LOG" 2>/dev/null | tail -1); [ -s "${img:-/none}" ] || return 1
+  [ "$(sha256sum "$img" | cut -c1-8)" = "$(basename "$img" .img | sed 's/.*-//')" ] || return 1
+  was=$(cat "$W2/$NAME.built" 2>/dev/null || echo aff3d0f726af3dc1b618bbe6e6679a0a05d2b4ad)
+  other=$(git -C "$T" diff --name-only "$was" HEAD -- . ../fingerprint) || return 1
+  # The build takes only options.sh, names.sh and the patches from this folder. Everything
+  # else here runs on cat5 or is copied to the phone later, none of it is in the image.
+  other=$(grep -vE '/optional/(monitoring/(module-diff|test_monitoring.py)|inner-display/desktop/[^/]*)$' <<< "$other" | grep -vE '/optional/inner-touch/' ; grep -E '/optional/inner-touch/(options\.sh|names\.sh|.*\.patch)$' <<< "$other") || true; [ -z "$other" ] || { echo "changed since the build: $other"; return 1; }
+  [ ! -s "$W2/$NAME.sha256" ] || (cd "$W2" && sha256sum --quiet -c "$NAME.sha256") || halt "the finished build is not the one that was tested. Nothing was changed"
+  echo "finished build of ${was:0:8} used again, nothing is compiled"
+}
+if ! finished; then
+rm -f "$W2/$NAME.built"
+busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0;; esac; done; return 1; }
+seed=${1:-}; [ -n "$seed" ] || { seed=~/oneli/fp/home/oneli/linux-ncm; [ -s "$seed/out/.config" ] || seed=; }
+if [ -n "$seed" ] && [ ! -e "$K" ]; then
+  [ -s "$seed/out/.config" ] || halt "no finished kernel in $seed"; ! busy "$seed" || halt "a build is running in $seed. Wait for it"
+  part=$(mktemp -d "$HOME2/oneli/copy.XXXXXX"); echo "copying $seed ($(du -sh "$seed" | cut -f1))"; cp -a --reflink=auto "$seed/." "$part/"
+  ! busy "$seed" || halt "a build started in $seed during the copy. The unfinished copy is $part"; mv "$part" "$K"
+fi
+# A git reset keeps files that patches added. Only in our copy.
+[ ! -d "$K/.git" ] || git -C "$K" clean -qfd -e /out
+[ -e "$K" ] || echo "no earlier kernel to start from: full build"
+echo "building, log $LOG"; s=$SECONDS
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  export HOME="$HOME2" ART="$art" JOBS="${JOBS:-$(nproc)}"; unset NAME HOME2
+  source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+echo "built in $(( (SECONDS - s) / 60 )) min"
+git -C "$T" rev-parse HEAD > "$W2/$NAME.built"
+fi
+N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1); [ -s "$N" ] || halt "no image"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w ); [ "$n" = 48 ] || halt "patch list"
+[ "$(cat "$K/out/include/config/kernel.release")" = "$R4" ] || halt "unexpected kernel name"
+dtb=$K/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+"$D/check-dtb" "$dtb"; "$T/../fingerprint/check-shared" "$dtb"
+python3 "$T/iris/check.py" --archive "$W2/modules-$R4.tar"
+python3 "$D/../monitoring/module-diff" "$B/modules-$R3.tar" "$W2/modules-$R4.tar"
+have=$(tar -tf "$W2/modules-$R4.tar")
+for m in goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a hi1336 fpc1264_tee; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
+baseline; mkdir -p -m 700 "$OUT"
+echo "$N" > "$W2/$NAME.image"; git -C "$T" rev-parse HEAD > "$W2/$NAME.source"
+(cd "$W2" && sha256sum "$(basename "$N")" "modules-$R4.tar" "modules-$R4.id" | tee "$NAME.sha256"); cp "$LOG" "$W2/$NAME".* "$dtb" "$OUT/"
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed. Next: try-inner-touch start"

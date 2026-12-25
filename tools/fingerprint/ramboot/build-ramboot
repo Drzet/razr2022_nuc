@@ -1,0 +1,121 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Build the fingerprint RAM image on cat5 (Debian 13, arm64). Same method as the
+# inner display image.
+#   build-ramboot WORKDIR [SEED]
+# Everything is made in WORKDIR, with a home of its own. ~/oneli/shell and
+# ~/oneli/linux-ncm are never written. Without SEED the kernel is built from
+# scratch. SEED is a finished kernel folder of another build, for example
+# ~/oneli/inner/home/oneli/linux-ncm: it is copied once and saves most of the time.
+# Input: the producer config in ~/oneli/dp-art2 (or ART). No firmware is packed.
+set -euo pipefail
+INIT=c14c1cfdd154bc03296529b94996ffa033cdae48
+TEEC=736419e25a2036aac3292a10a93e394a90750ca3
+DUO=7be4deca49501fa3f4c28968179b621db0d207c6   # OpenDuo, the engine
+# The prepared desktop with rear cameras and cover touch. Its tools are the build base.
+MAIN=ddc4009
+halt() { echo "STOP: $1" >&2; exit 1; }
+here=$(cd "$(dirname "$0")/../../.." && pwd); P=tools/fingerprint
+[ $# = 1 ] || [ $# = 2 ] || { sed -n '3,12p' "$0"; exit 2; }
+[ -z "$(git -C "$here" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+git -C "$here" cat-file -e "$MAIN^{commit}" 2>/dev/null || git -C "$here" fetch -q origin claude/touch-gpi-ring
+MAIN=$(git -C "$here" rev-parse "$MAIN^{commit}")
+[ "$(git -C "$here" rev-parse "$MAIN:tools/native-shell/init.c")" = $INIT ] || halt "init.c is not the qualified version"
+own=$(git -C "$here" rev-parse HEAD); top=$(realpath -m "$1"); dir=$top/${own:0:8}; home=$top/home; K=$home/oneli/linux-ncm; W=$home/oneli/shell
+case "$top/" in "$HOME/oneli/shell/"*|"$HOME/oneli/linux-ncm/"*|"$here/"*) halt "WORKDIR must be a folder of its own" ;; esac
+if ls "$dir"/*.img >/dev/null 2>&1; then echo "Already built: $(ls "$dir"/*.img)"; exit 0; fi
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}")
+mkdir -p "$dir" "$home/oneli"
+# Bluetooth, graphics and Wi-Fi firmware for the normal desktop image, as in the other builds.
+for f in gpufw btfw wififw; do [ ! -e ~/oneli/$f ] || ln -sfn ~/oneli/$f "$home/oneli/$f"; done
+[ "$(df -Pk "$dir" | awk 'NR==2 {print int($4/1048576)}')" -ge "${MIN_FREE_GB:-20}" ] || halt "less than ${MIN_FREE_GB:-20} GB free"
+if [ $# = 2 ] && [ ! -e "$K" ]; then
+  seed=$(realpath -e "$2"); [ -s "$seed/out/.config" ] || halt "no finished kernel in $seed"
+  busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$seed"|"$seed"/*) return 0;; esac; done; return 1; }
+  ! busy || halt "a build is running in $seed. Wait for it"
+  part=$(mktemp -d "$home/oneli/copy.XXXXXX"); echo "copying $seed ($(du -sh "$seed" | cut -f1))"
+  cp -a --reflink=auto "$seed/." "$part/"
+  ! busy || halt "a build started in $seed during the copy. The unfinished copy is $part"
+  mv "$part" "$K"
+fi
+[ -d "$top/quic-teec/.git" ] || git clone -q https://github.com/quic/quic-teec "$top/quic-teec"
+git -C "$top/quic-teec" checkout -q -f $TEEC; git -C "$top/quic-teec" clean -qfd
+git -C "$top/quic-teec" apply "$here/$P/ta/libqcomtee-minimal-cbor.patch"; Q=$top/quic-teec/libqcomtee
+# A finished kernel of an earlier commit is used again only if everything that goes into
+# it is the same: this folder, all shared build files, our patches and options.
+reuse() {
+  local log was; log=$(ls -t "$top"/*/build.log 2>/dev/null | head -1); [ -n "$log" ] || return 1
+  was=$(git -C "$here" rev-parse -q --verify "$(basename "$(dirname "$log")")^{commit}") || return 1
+  tail -n 1 "$log" | grep -q "^DONE: $W/oneli-shell-" || return 1
+  [ "$(git -C "$here" show "$was:$P/ramboot/build-ramboot" | grep ^MAIN= | head -n 1)" = "$(grep ^MAIN= "$here/$P/ramboot/build-ramboot" | head -n 1)" ] || return 1
+  git -C "$here" diff --quiet "$was" HEAD -- "$P/patches" "$P/options.sh" || return 1
+  grep -qF "file /bin/oneli-up $src/tools/native-shell/oneli-up " "$W/list" || return 1
+  # An earlier run may have added our files to the list. Its untouched copy goes back.
+  if [ "$W/base.list" -nt "$log" ] && [ "$W/base.cpio" -nt "$log" ]; then cp "$W/base.list" "$W/list"; cp "$W/base.cpio" "$W/ramdisk.cpio"; fi
+  ! grep -q oneli-fp-enrol "$W/list" || return 1
+  [ "$log" -ef "$dir/build.log" ] || cp -p "$log" "$dir/build.log"; built=$was
+}
+# Build tree: the base's tools and our folder, always at the same place.
+own_tree() { rm -rf "${top:?}/src.new"; mkdir "$top/src.new"; git -C "$here" archive "$MAIN" tools | tar -x -C "$top/src.new"; rm -rf "${top:?}/src.new/$P"; git -C "$here" archive "$own" "$P" | tar -x -C "$top/src.new"; rm -rf "${top:?}/src"; mv "$top/src.new" "$top/src"; }
+own_tree; src=$top/src
+# Only the one commit: 6 MB instead of 308 MB with the whole history.
+[ -d "$top/duo/.git" ] || { git init -q "$top/duo"; git -C "$top/duo" remote add origin https://github.com/Andy1210/OpenDuo; }
+git -C "$top/duo" cat-file -e "$DUO^{commit}" 2>/dev/null || git -C "$top/duo" fetch -q --depth 1 origin "$DUO"
+git -C "$top/duo" checkout -q -f $DUO; git -C "$top/duo" clean -qfd; git -C "$top/duo" apply "$here/$P/userspace/openduo-to-oneli.patch" "$here/$P/enrol/engine-enrol.patch"
+# The storage service, liuqin's (BSD and MIT licences).
+LQ=24d5ccd89d46240e385611d8b81b07d96e849477; lq=$top/liuqin
+[ -d "$lq/.git" ] || { git init -q "$lq"; git -C "$lq" remote add origin https://github.com/yzddmr6/xiaomipad-6pro-mainline; }
+git -C "$lq" cat-file -e "$LQ^{commit}" 2>/dev/null || git -C "$lq" fetch -q --depth 1 origin $LQ
+git -C "$lq" checkout -q -f $LQ; git -C "$lq" clean -qfd; qs=$lq/device/fingerprint/oem/src/third_party/qsee-supplicant
+git -C "$qs" apply --directory="${qs#"$lq"/}" "$here/$P/enrol/rpmb-oneli.patch"
+echo "source $own on $MAIN"; echo "log $dir/build.log"; s=$SECONDS; built=$own
+if reuse; then echo "kernel from ${built:0:8} used again, same patches, options and build files"
+else
+# Files that earlier patches added are not removed by a git reset. Only in our copy.
+[ ! -d "$K/.git" ] || git -C "$K" clean -qfd -e /out
+( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH
+  export HOME="$home" ART="$art" JOBS="${JOBS:-$(nproc)}"
+  source "$src/$P/options.sh"
+  bash "$src/tools/native-shell/build-combined.sh" ) > "$dir/build.log" 2>&1 || { tail -30 "$dir/build.log"; halt "build failed"; }
+echo "kernel built in $(( (SECONDS - s) / 60 )) min"
+fi
+n=$(. "$src/$P/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$dir/build.log" || halt "not applied: $p"; done; echo $EXTRA_PATCHES | wc -w); [ "$n" = 41 ] || halt "patch list"
+S=$src/$P/ramboot; N=$src/tools/native-shell; cd "$W"
+rel=$(cat "$K/out/include/config/kernel.release"); MD=modroot/lib/modules/$rel
+[ "$rel" = 7.3.0-rc6-dpdiag-iris3-cover3-camera3-fp3-g6ae444199945-dirty ] || halt "unexpected release $rel"
+( . "$N/build-host.sh"; "${CROSS_COMPILE}gcc" -static -D_GNU_SOURCE -O2 -Wall -Wextra -Werror -pthread -I"$Q/include" -I"$Q/src" -I"$src/$P" -I"$top/duo/fingerprint" \
+  -I"$src/$P/enrol" -o oneli-fp-enrol "$src/$P/enrol/oneli-fp-enrol.c" "$src/$P/enrol/km.c" "$top/duo/fingerprint/fpc_tee.c" "$top/duo/fingerprint/gatekeeper.c" "$src/$P"/ta/transport*.c "$Q/src/qcomtee_object.c" "$Q/src/objects/credentials_obj.c" "$Q/src/objects/mem_obj.c"
+  "${CROSS_COMPILE}gcc" -static -D_GNU_SOURCE -std=c11 -O2 -Wall -Wextra -Werror -pthread -I"$qs/include" -o oneli-rpmb "$qs"/src/{liuqin_rpmb_main,rpmb,rpmb_ufs,transport_qseecom,path,services,handle_db,fs,gpfs,notify}.c
+  "${CROSS_COMPILE}strip" oneli-fp-enrol oneli-rpmb )
+# The drivers of the test and what they need, unless the normal boot set has it already.
+: > fpmods
+for m in qcomtee qseecomtee fpc1264_tee; do
+  ! grep -qE "(^|/)$m\.ko$" "$MD/modules.builtin" || { echo "$m is part of the kernel"; continue; }
+  line=$(grep -E "(^|/)$m\.ko:" "$MD/modules.dep") || halt "$m was not built"
+  echo "$line" | tr -d ':' | tr ' ' '\n' | grep . >> fpmods; done
+sort -u fpmods | grep -vxFf bootmods > fpmods.new || true; mv fpmods.new fpmods
+grep -q 'fpc1264_tee\.ko$' fpmods || halt "sensor driver would load by itself"
+cp ramdisk.cpio base.cpio; cp list base.list
+{ sed "s|^file /etc/rc.local .*|file /etc/rc.local $S/rc.fp 0755 0 0\nfile /etc/rc.local.base $N/rc.local 0755 0 0|" base.list
+  for f in fp-run fp-report; do echo "file /bin/$f $S/$f 0755 0 0"; done
+  for f in oneli-fp-enrol oneli-rpmb; do echo "file /bin/$f $W/$f 0755 0 0"; done; echo "file /etc/fpctzapp64.sha256 $src/$P/fpctzapp64.sha256 0644 0 0"
+  while read -r m; do d=/lib/modules/$rel; IFS=/ read -ra a <<< "$(dirname "$m")"
+    for x in "${a[@]}"; do d=$d/$x; grep -q "^dir $d " base.list || echo "dir $d 0755 0 0"; done
+    echo "file /lib/modules/$rel/$m $W/$MD/$m 0644 0 0"; done < fpmods | awk '!seen[$0]++'; } > list
+./gen_init_cpio list > ramdisk.cpio
+python3 "$S/check-ramdisk" base.cpio ramdisk.cpio fpmods "$rel" "$MD/modules.dep" init.packed
+D=$K/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+"$src/$P/check-shared" "$D"
+lz4 -l -9 -f ramdisk.cpio ramdisk.lz4 > /dev/null
+# oneli.manual: the normal start script stops after UFS firmware, DSPs and battery.
+python3 "$N/pack-v4.py" Image ramdisk.lz4 fp.img oneli.manual
+[ "$(stat -c %s fp.img)" -le 100663296 ] || halt "image too large"
+h=$(sha256sum fp.img | cut -c1-64); out=$dir/oneli-fptest-${h:0:8}.img; cp "$D" "$dir/board.dtb"; cp "$K/out/.config" "$dir/kernel.config"; cp oneli-fp-enrol oneli-rpmb "$dir/"; mv fp.img "$out"
+python3 - "$dir/fp-set.json" <<PY
+import hashlib, json, sys
+s = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+json.dump({"image": "$(basename "$out")", "sha256": "$h", "source": "$own", "kernel_built_from": "$built", "main": "$MAIN", "release": "$rel", "teec": "$TEEC",
+  "init_source_blob": "$INIT", "init_sha256": s("init.packed"), "kernel_sha256": s("Image"), "enrol_sha256": s("oneli-fp-enrol"), "rpmb_sha256": s("oneli-rpmb"),
+  "dtb_sha256": s("$D"), "cmdline": "oneli.manual", "use": "fastboot boot only, never flash"}, open(sys.argv[1], "w"), indent=1)
+PY
+cat "$dir/fp-set.json"; echo; echo "RESULT: PASS, built. Nothing on the phone has changed. Next: fp-session"

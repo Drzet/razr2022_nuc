@@ -1,0 +1,28 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB and logged in. Locks the screen once and records where an unlock by
+# finger stops. Also what the phone knows about the time. Changes no setting.
+set -uo pipefail
+D=$(cd "$(dirname "$0")" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"; mkdir -p -m 700 "$OUT"
+P() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+P true </dev/null || halt "phone not reachable on cat5 USB"
+P 'bash -s' <<'X' 2>&1 | tee "$OUT/unlock-check.txt"
+show() { sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/<address>/g;s/[0-9A-Fa-f]{16,}/<hex>/g' | cut -c1-190; }
+W='fprint|finger|oneli-rpmb|oneli_|fpc|qcomtee|qseecom|kscreenlocker|kde-fingerprint'
+echo "== clock"; echo "now $(date '+%F %T'), up $(cut -d. -f1 /proc/uptime) s, clock chip: $(ls /sys/class/rtc 2>/dev/null | xargs || true)"
+timedatectl show -p NTP -p NTPSynchronized | xargs; journalctl -b -o short-monotonic --no-pager -u systemd-timesyncd | tail -n 5 | show
+echo "== switch"; /usr/local/sbin/oneli-finger-login; grep -H '^[^#]*pam_' /etc/pam.d/kde-fingerprint /usr/lib/pam.d/kde-fingerprint 2>/dev/null
+u=$(ps -o user:32= -C kwin_wayland | grep -v '^sddm' | head -n 1 | tr -d ' '); [ -n "$u" ] || { echo "STOP: nobody is logged in. Log in with the password first, then again"; exit 1; }
+fprintd-list "$u" 2>&1 | grep -E '^ - |no finger|No dev|fail' | show
+echo "== since the start"; journalctl -b -o short-monotonic --no-pager | grep -iE "$W" | grep -viE 'audit|sudo:.*COMMAND' | tail -n 30 | show
+mkdir -p /run/systemd/system/fprintd.service.d; printf '[Service]\nEnvironment=G_MESSAGES_DEBUG=all\n' > /run/systemd/system/fprintd.service.d/debug.conf
+systemctl daemon-reload; systemctl stop fprintd; from=$(cut -d. -f1 /proc/uptime)
+greet() { ps -C kscreenlocker_greet -o pid= > /dev/null || ps -eo comm= | grep -q '^kscreenlocker_g'; }
+echo; echo "== THE SCREEN LOCKS NOW. 1. Tap it once. 2. Rest a SAVED finger on the power button, do not press. Three tries, 40 seconds"
+loginctl lock-sessions; sleep 3; greet && l=1 || { l=0; echo "the lock screen did not start"; }
+for i in $(seq 74); do [ $l = 1 ] || break; greet || { l=2; echo "UNLOCKED after $((i / 2 + 3)) s"; break; }; sleep 0.5; done
+[ $l != 1 ] || echo "still locked after 40 s, use the password"
+echo "== this try"; journalctl -b -o short-monotonic --no-pager | awk -v f="$from" '{t=$2; gsub(/[\[\]]/,"",$1); s=($1!="")?$1:t; gsub(/\]/,"",s)} s+0>=f' | grep -iE "$W" | grep -viE 'libusb|audit|g_usb' | tail -n 60 | show
+rm -f /run/systemd/system/fprintd.service.d/debug.conf; rmdir /run/systemd/system/fprintd.service.d 2>/dev/null; systemctl daemon-reload
+X

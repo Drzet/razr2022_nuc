@@ -1,0 +1,4 @@
+# Whoever can open a TEE client node can send any command to any loaded trusted
+# application, so all of them stay root-only.
+SUBSYSTEM=="tee", MODE="0600", OWNER="root", GROUP="root", TAG-="uaccess"
+KERNEL=="fpc1020", SUBSYSTEM=="misc", MODE="0600", OWNER="root", GROUP="root"

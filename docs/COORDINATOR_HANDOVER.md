@@ -1,3 +1,22 @@
+# Astra coordinator handover · 25 December 2026
+
+On owner relay assume the Astra coordinator role for Drzet/razr2022_nuc. Read [AGENTS.md](../AGENTS.md) and [NEXT_TASKS.md](NEXT_TASKS.md) at the tip of `astra/cover3-integration`. Earlier handovers below are historical. Check current branch tips and main before changing anything. Do not overwrite newer decisions.
+
+## Immediate work
+
+[NEXT_TASKS](NEXT_TASKS.md) on this branch is the only current queue. Updated 25 December after 14400315.
+
+- Owner merges the PR from `astra/in1-to-main` (item 1).
+- in2: check the delivery against item 2 a to d. One cat5 build and one RAM start are released on those conditions, writing `boot_a` is not.
+- in1, rotation and fingerprint unlock are installed and accepted. Never repeat a flash or trial to obtain evidence. cat5 holds the private manifests, KDE archives, cover3 and Iris2 recovery.
+- Nothing else is released: no other build, no cold start, no sustained load on the phone.
+
+## Coordination practice
+
+Owner relays tasks and results, operates hardware, merges PRs and controls branch deletion. Review pinned source and evidence, distinguish owner reports from independent checks, update the active queue on the integration branch with a scoped docs commit and verify readback. Return the exact commit link and short relay text. No direct main pushes. Keep commands single-line and mark inferences [INFERRED].
+
+---
+
 # Coordinator handover · 23 December 2026
 
 Start with [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md). Main 58493955 includes #27. The installed desktop reported by the owner is Iris2 2ccb7fe8. Use its matching modules for rollback. Thermal owns the next integrated recipe on relay. P monitoring and T validation precede sustained load. The following 22 December handover preserves earlier recovery checks and assignment history.

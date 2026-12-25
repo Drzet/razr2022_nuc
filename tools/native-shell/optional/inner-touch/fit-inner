@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, with a logged-in desktop on the inner screen. Two things a
+desktop does not know about a phone screen:
+  1. the cover is off, so its touch must be off too, or its taps land on the inner screen
+  2. rounded corners and the camera hole: an empty strip at the top, so that windows start
+     below them, and a full taskbar with a fixed gap at each end, right either way up. Plain Plasma panels, both can
+     be changed or removed by hand. Full screen programs still use the whole screen.
+Doing it twice changes nothing more.
+With "keep": the same, without turning the picture upright.
+With "windows" instead: load fit-windows.js into KWin for this session.
+With "scale N" instead: only the size of everything on the inner screen, either way up.
+KDE rounds the screen to whole points: 1080 / 1.9 gives 568 points = 1079.2 pixels, so
+part of the last pixel row belongs to nothing. 2 divides both sides exactly."""
+import glob, os, pwd, re, subprocess, sys, time
+TOP, SIDE = 76, 66      # pixels of the panel: the hole's depth, and the corners at the taskbar's height
+JS = """
+var out = [], top = false, bar = null, all = panels(), gap = %d;
+for (var i = 0; i < all.length; i++) {
+  var p = all[i], g = screenGeometry(p.screen);
+  out.push('panel ' + p.id + ' ' + p.location + ' screen ' + p.screen + ' (' + g.width + 'x' + g.height + ')');
+  if (p.location == 'top') { top = true; p.height = %d; }
+  if (p.location == 'bottom') {
+    p.floating = false; p.lengthMode = 'fill'; bar = p;
+    var mine = [], w = p.widgets('org.kde.plasma.panelspacer');
+    for (var k = 0; k < w.length; k++) {
+      w[k].currentConfigGroup = ['General'];
+      if (String(w[k].readConfig('oneliCorner', '')) == '1') mine.push(w[k]);
+    }
+    if (!mine.length) mine = [p.addWidget('org.kde.plasma.panelspacer', 2, 2, gap, 10), p.addWidget('org.kde.plasma.panelspacer')];
+    for (var k = 0; k < mine.length; k++) {
+      mine[k].currentConfigGroup = ['General'];
+      mine[k].writeConfig('oneliCorner', '1'); mine[k].writeConfig('expanding', false); mine[k].writeConfig('length', gap);
+      mine[k].reloadConfig();
+    }
+    out.push('taskbar now ' + p.lengthMode + ', ' + mine.length + ' gaps of ' + gap);
+  }
+}
+if (!bar) out.push('NO TASKBAR FOUND');
+if (!top) {
+  var s = new Panel; s.location = 'top'; s.height = %d; s.floating = false; s.hiding = 'none';
+  s.addWidget('org.kde.plasma.panelspacer'); out.push('strip at the top, panel ' + s.id + ' screen ' + s.screen + ' height ' + s.height);
+}
+print(out.join(', '));
+"""
+
+
+def cover_touch_off():
+    for n in glob.glob("/sys/class/input/input*/name"):
+        if open(n).read().strip() == "cyttsp5":
+            with open(os.path.dirname(n) + "/inhibited", "w") as f:
+                f.write("1")
+            return open(os.path.dirname(n) + "/inhibited").read().strip() == "1"
+    return False
+
+
+def shell():
+    for c in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(c).read().strip() == "plasmashell":
+                return pwd.getpwuid(os.stat(os.path.dirname(c)).st_uid)
+        except (OSError, KeyError):
+            pass
+
+
+print("cover touch: " + ("off" if cover_touch_off() else "NOT switched off"))
+u = shell()
+if not u:
+    sys.exit("STOP: log in to the desktop first")
+run = "/run/user/%d" % u.pw_uid
+
+
+def user(*cmd):
+    sock = [os.path.basename(p) for p in sorted(glob.glob(run + "/wayland-*")) if not p.endswith(".lock")]
+    return subprocess.run(["runuser", "-u", u.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "HOME=" + u.pw_dir, "QT_QPA_PLATFORM=wayland",
+                           "WAYLAND_DISPLAY=" + (sock or ["wayland-0"])[0], "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run, *cmd],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def screens():
+    """Name, size in KDE's points and scale of every screen that is on"""
+    seen = {}
+    for o in re.sub(r"\x1b\[[0-9;]*m", "", user("kscreen-doctor", "-o").stdout).split("Output:")[1:]:
+        g, c = re.search(r"Geometry: *\S+ +(\d+)x(\d+)", o), re.search(r"Scale: *([\d.]+)", o)
+        if re.search(r"\benabled\b", o) and g:
+            seen[o.split()[1]] = (int(g[1]), int(g[2]), float(c[1]) if c else 1)
+    return seen
+
+
+if sys.argv[1:2] == ["windows"]:
+    # Only for this session: /run/fit-windows.js, gone after logging out
+    k = ("busctl", "--user", "--timeout=20", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting")
+    user(*k, "unloadScript", "s", "oneli-fit-windows")
+    one = user(*k, "loadScript", "ss", "/run/fit-windows.js", "oneli-fit-windows")
+    two = user(*k, "start")
+    time.sleep(2)
+    on = user(*k, "isScriptLoaded", "s", "oneli-fit-windows").stdout.strip() == "b true"
+    print("windows are kept on the screen: " + ("yes" if on else "NO " + (one.stderr + two.stderr).strip()))
+    sys.exit(not on)
+seen = screens()
+if sys.argv[1:2] == ["scale"]:
+    if "DSI-1" not in seen:
+        sys.exit("STOP: the inner screen is not on, nothing changed")
+    print("before: %dx%d points, scale %s" % seen["DSI-1"])
+    user("kscreen-doctor", "output.DSI-1.scale." + sys.argv[2])
+    time.sleep(3)
+    now = screens().get("DSI-1", (0, 0, 0))
+    print("now:    %dx%d points, scale %s" % now)
+    sys.exit(0 if now[2] == float(sys.argv[2]) else "STOP: KDE did not take the scale")
+keep = sys.argv[1:2] == ["keep"]
+if not keep and list(seen) == ["DSI-1"] and seen["DSI-1"][0] > seen["DSI-1"][1]:
+    # Without KDE's question, whose button is off the screen when upright
+    print("landscape %dx%d, turning it upright" % seen["DSI-1"][:2])
+    user("kscreen-doctor", "output.DSI-1.rotation.none")
+    time.sleep(4)
+    seen = screens()
+if list(seen) == ["DSI-1"] and any(abs(n / seen["DSI-1"][2] - round(n / seen["DSI-1"][2])) > 0.001 for n in (1080, 2400)):
+    # KDE rounds the screen to whole points and leaves old picture in the last row
+    print("scale %s does not divide the screen, setting 2" % seen["DSI-1"][2])
+    user("kscreen-doctor", "output.DSI-1.scale.2")
+    time.sleep(3)
+    seen = screens()
+print("KDE screens: %s" % seen)
+if list(seen) != ["DSI-1"] or (not keep and seen["DSI-1"][0] >= seen["DSI-1"][1]):
+    sys.exit("STOP: the inner screen must be the only one and upright, desktop not changed")
+scale = seen["DSI-1"][2]
+r = user("busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS % (round(SIDE / scale), round(TOP / scale), round(TOP / scale)))
+print("desktop: " + (re.sub(r'^s "|\\n"?$|"$', "", r.stdout.strip()) or r.stderr.strip() or "no answer"))
+sys.exit(r.returncode)

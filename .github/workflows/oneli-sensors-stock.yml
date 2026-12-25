@@ -1,0 +1,75 @@
+name: Oneli sensor wiring facts (metadata only)
+# Reads the sensor DSP configuration of the pinned public stock package,
+# the same package as the camera and fingerprint inventories. Uploads names,
+# hashes and the wiring and mounting fields. No stock file is uploaded.
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/oneli-sensors]
+    paths:
+      - '.github/workflows/oneli-sensors-stock.yml'
+      - 'tools/sensors/sensor-facts.py'
+permissions:
+  contents: read
+concurrency:
+  group: oneli-sensors-stock-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+env:
+  STOCK_URL: https://mirrors-obs-1.lolinet.com/firmware/lenomola/2022/oneli/official/RETGB/XT2251-1_ONELI_RETEU_14_U2SLS34.1-42-14-11_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
+  ZIP_SHA256: 620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c
+  VPU_REF: c0a2ae91156f14d9000c9a159cd3178fd31fbb0b
+  CAMERA_REF: 4edca339c4071a5ca3076a5643dc0c681dc459d4
+jobs:
+  facts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: October extraction helper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.VPU_REF }}
+          path: vpu
+          persist-credentials: false
+      - name: Logical partition helper (camera branch)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ env.CAMERA_REF }}
+          path: cam
+          persist-credentials: false
+      - name: Download, verify and unpack
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/sensors/sensor-facts.py
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/powershell
+          mkdir -p evidence; cd "$RUNNER_TEMP"; mkdir -p part vendor
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 1500 --max-filesize 4700000000 -o s.zip "$STOCK_URL"
+          echo "$ZIP_SHA256  s.zip" | sha256sum -c - | tee "$GITHUB_WORKSPACE/evidence/package-hash.txt"
+          python3 "$GITHUB_WORKSPACE/vpu/scripts/reconstruct-oneli-super.py" --stock-zip s.zip --output super.raw --json-out super.json
+          rm -f s.zip
+          L=$GITHUB_WORKSPACE/cam/tools/native-shell/camera/lpvendor.py
+          python3 "$L" super.raw; python3 "$L" super.raw vendor_a part/vendor_a.img
+          sudo mount -o loop,ro,noload part/vendor_a.img vendor
+      - name: Sensor facts
+        run: |
+          set -euo pipefail
+          sudo python3 -I "$GITHUB_WORKSPACE/tools/sensors/sensor-facts.py" "$RUNNER_TEMP/vendor" > "$GITHUB_WORKSPACE/evidence/sensor-facts.json"
+          { stat -f -c 'filesystem %T' "$RUNNER_TEMP/vendor"; head -c 4000 "$RUNNER_TEMP/super.json"; echo
+            cd "$RUNNER_TEMP/vendor"; sudo find . -iname '*sensor*' -o -iname '*sns*' -o -iname '*hall*' -o -iname '*fold*' | sort
+            sudo grep -rhiE 'persist/sensors|sns_reg|sscrpcd|sensors' etc/init | sort -u
+          } > "$GITHUB_WORKSPACE/evidence/sensor-files.txt"
+          echo "== facts"; python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(json.dumps({k:v for k,v in j.items() if k!="files"}, indent=0))' "$GITHUB_WORKSPACE/evidence/sensor-facts.json"
+          echo "== small files that choose the default sensor, the fold state, the rails"
+          cd "$RUNNER_TEMP/vendor/etc/sensors/config"
+          sudo python3 -I "$GITHUB_WORKSPACE/tools/sensors/sensor-facts.py" --all waipio_default_sensors.json mot_gpio_flip.json mot_hinge.json waipio_power_0.json waipio_irq.json mot_hall_0.json sns_device_orient.json | tee "$GITHUB_WORKSPACE/evidence/default-and-fold.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: oneli-sensor-facts
+          path: evidence/
+          retention-days: 90

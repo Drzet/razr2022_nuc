@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Exact difference between the installed Iris3-cover3 and the same desktop with cameras.
+
+  compare-desktop INSTALLED.img NEW.img      settings, device tree, ramdisk
+  compare-desktop --parts OLD.config NEW.config OLD.dtb NEW.dtb    the first two only
+  compare-desktop --modules OLD.tar NEW.tar
+
+Stops unless every difference is one that the cameras need. Reads the images
+with the monitoring package's compare-image. Needs lz4 for the ramdisk.
+"""
+import importlib.machinery
+import importlib.util
+import re
+import struct
+import sys
+import tarfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_p = Path(__file__).resolve().parents[1] / "native-shell/optional/monitoring/compare-image"
+_l = importlib.machinery.SourceFileLoader("cmpimage", str(_p))
+ci = importlib.util.module_from_spec(importlib.util.spec_from_loader("cmpimage", _l))
+_l.exec_module(ci)
+stop = ci.stop
+
+RELEASE = ('"-dpdiag-iris3-cover3"', '"-dpdiag-iris3-cover3-camera3"')
+NEW = dict.fromkeys(("VIDEO_HI1336", "VIDEO_OV32C4C", "VIDEO_OV50A", "VIDEO_DW9719", "VIDEO_AK7375", "REGULATOR_WL2864C",
+                     "V4L2_CCI", "V4L2_CCI_I2C", "VIDEO_QCOM_CAMSS", "I2C_QCOM_CCI", "SM_CAMCC_8450"), "m") | {"UDMABUF": "y"}
+KEEP = {"VIDEO_QCOM_IRIS": "m", "SM_VIDEOCC_8450": "m", "DRM_PANEL_ONELI_COVER": "m", "BACKLIGHT_CLASS_DEVICE": "m",
+        "I2C_CHARDEV": "y", "QCOM_SPMI_ADC5": "m", "ARM64_AMU_EXTN": "y"}
+CHIPS = ("hynix,hi1336", "ovti,ov32c4c", "ovti,ov50a", "asahi-kasei,ak7377", "dongwoon,dw9800k", "willsemi,wl2864c")
+SOC, PINS = "/soc@0", "/soc@0/pinctrl@f100000"
+# New nodes: camera pins, supplies, and everything below the four camera buses and the receiver
+ADDED = re.compile(rf"^(/regulator-oneli-cam-(front-avdd|main-avdd|main-dvdd)|{re.escape(PINS)}/oneli-cam-[a-z0-9-]+-state"
+                   rf"|{SOC}/geniqup@8c0000/i2c@890000/regulator@29(/.*)?|{SOC}/cci@ac1[56]000/i2c-bus@[01]/(camera|actuator|camera-lens)@.*"
+                   rf"|{SOC}/isp@acb7000(/ports(/port@[0-5]|/port@[124]/endpoint)?)?)$")
+ON = {f"{SOC}/cci@ac15000", f"{SOC}/cci@ac16000", f"{SOC}/isp@acb7000", f"{SOC}/geniqup@8c0000/i2c@890000"}
+CHANGED = {(n, "status") for n in ON} | {
+    (f"{SOC}/geniqup@8c0000/i2c@890000", "clock-frequency")} | {
+    (f"{SOC}/cci@ac1{c}000/i2c-bus@{b}", "clock-frequency") for c in "56" for b in "01"}
+MODULES = {"hi1336", "ov32c4c", "ov50a", "dw9719", "ak7375", "wl2864c-regulator", "v4l2-cci"}
+
+
+# Version of a tool on the building machine. Used only for BTF and Rust.
+TOOL = re.compile(r"CONFIG_PAHOLE_(VERSION|HAS_\w+)$")
+
+
+def check_config(a, b):
+    want = {"CONFIG_" + k: v for k, v in NEW.items()}
+    unused = not any(k in x for x in (a, b) for k in ("CONFIG_DEBUG_INFO_BTF", "CONFIG_RUST"))
+    bad = []
+    for k in sorted(a.keys() | b.keys()):
+        if a.get(k) == b.get(k):
+            continue
+        note = ""
+        if k == "CONFIG_LOCALVERSION" or (k in want and b.get(k) == want[k]):
+            pass
+        elif TOOL.match(k) and unused:
+            note = "   (tool version, without effect: BTF and Rust are off in both)"
+        else:
+            note = "   <-- NOT EXPECTED"
+            bad.append(k)
+        print("  %s: %s -> %s%s" % (k, a.get(k, "n"), b.get(k, "n"), note))
+    if bad:
+        stop("unexpected settings: " + " ".join(bad))
+    if (a.get("CONFIG_LOCALVERSION"), b.get("CONFIG_LOCALVERSION")) != RELEASE:
+        stop("the release names are not iris3-cover3 and iris3-cover3-camera3")
+    for k, v in (want | {"CONFIG_" + k: v for k, v in KEEP.items()}).items():
+        if b.get(k) != v:
+            stop("%s is %s, expected %s" % (k, b.get(k, "n"), v))
+    if "CONFIG_DMABUF_DEBUG" in b or "CONFIG_BOOT_CONFIG" in b:
+        stop("DMABUF_DEBUG or BOOT_CONFIG is on")
+
+
+def on(tree, n):
+    """Is node n switched on, with everything above it?"""
+    while n:
+        if tree.get(n, {}).get("status", b"okay\0") not in (b"okay\0", b"ok\0"):
+            return False
+        n = n.rpartition("/")[0]
+    return True
+
+
+def pins(tree):
+    """{pin name: {device nodes that use it}} of all devices that are switched on."""
+    ph = {v["phandle"]: k for k, v in tree.items() if "phandle" in v}
+    out = {}
+    for n, props in tree.items():
+        if n.startswith("/__") or not on(tree, n):
+            continue
+        for k, v in props.items():
+            if re.fullmatch(r"pinctrl-\d+", k):
+                for i in range(0, len(v), 4):
+                    s = ph.get(v[i:i + 4], "")
+                    if s.startswith(PINS + "/"):
+                        for m in [s] + [x for x in tree if x.startswith(s + "/")]:
+                            for g in tree[m].get("pins", b"").split(b"\0"):
+                                if g:
+                                    out.setdefault(g.decode(), set()).add(n)
+            elif k.endswith(("-gpios", "-gpio")) or k == "gpio":
+                for i in range(0, len(v) - 11, 12):
+                    if ph.get(v[i:i + 4]) == PINS:
+                        out.setdefault("gpio%d" % struct.unpack_from(">I", v, i + 4), set()).add(n)
+    return out
+
+
+def check_dtb(x, y):
+    a, b = ci.fdt(x), ci.fdt(y)
+    skip = lambda n: n.startswith(("/__symbols__", "/__fixups__", "/__local_fixups__"))
+    gone = sorted(n for n in set(a) - set(b) if not skip(n))
+    if gone:
+        stop("nodes removed: %s" % gone)
+    new = sorted(n for n in set(b) - set(a) if not skip(n))
+    odd = [n for n in new if not ADDED.match(n)]
+    if odd:
+        stop("unexpected new nodes: %s" % odd[:5])
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+
+    def same(k, v, w):
+        if v and w and ci.REFERS.search(k) and refs[0].get(v[:4]) != refs[1].get(w[:4]):
+            return False
+        if v == w:
+            return True
+        if v is None or w is None or len(v) != len(w) or len(v) % 4:
+            return False
+        return all(v[i:i + 4] == w[i:i + 4] or (v[i:i + 4] in refs[0] and refs[0][v[i:i + 4]] == refs[1].get(w[i:i + 4]))
+                   for i in range(0, len(v), 4))
+
+    for n in a:
+        for k in sorted(a[n].keys() | b[n].keys()) if not skip(n) else ():
+            if k != "phandle" and not same(k, a[n].get(k), b[n].get(k)):
+                if (n, k) not in CHANGED or k not in b[n]:
+                    stop("unexpected change: %s %s" % (n, k))
+                print("  %s %s" % (n, k))
+    for n in ON:
+        if not on(b, n):
+            stop(n + " is off")
+    for c in CHIPS:
+        if sum(v.get("compatible", b"").startswith(c.encode() + b"\0") for v in b.values()) != 1:
+            stop("expected one " + c)
+    if any(re.search(r"@72$", n) for n in new):
+        stop("the main camera's stabiliser must have no node")
+    # A pin that a camera uses must not belong to anything else that is on
+    cam = lambda n: bool(ADDED.match(n)) or n in ON
+    use = pins(b)
+    for g, who in sorted(use.items()):
+        if any(map(cam, who)) and not all(map(cam, who)):
+            stop("%s is shared between a camera and another device: %s" % (g, sorted(who)))
+    mine = sorted((int(g[4:]) for g, who in use.items() if any(map(cam, who)) and g[4:].isdigit()))
+    print("  %d camera nodes added, no pin shared with another device (camera pins %s)" % (len(new), " ".join(map(str, mine))))
+    if len(y) > 200 * 1024:
+        stop("device tree of %d bytes, too close to the adapter's 256 KiB" % len(y))
+    print("  size %d -> %d bytes" % (len(x), len(y)))
+
+
+def check_files(a, b):
+    old, new = ci.release(a), ci.release(b)
+    a, b = ({k.replace(r, "REL"): v for k, v in d.items()} for d, r in ((a, old), (b, new)))
+    odd = sorted(set(a) ^ set(b))
+    if odd:
+        stop("files only in one ramdisk: %s" % odd[:10])
+    diff = [k for k in a if a[k] != b[k]]
+    bad = [k for k in diff if not ci.BUILT.match(k)]
+    if bad:
+        stop("ramdisk files differ that this build does not change: %s" % bad)
+    print("  %d files, only kernel modules and their stamp differ (%d). init, scripts, tools and firmware are identical" % (len(a), len(diff)))
+
+
+def names(path):
+    with tarfile.open(path) as t:
+        return {re.sub(r"\.ko.*", "", m.name.rsplit("/", 1)[-1]).replace("_", "-") for m in t if m.isfile() and ".ko" in m.name.rsplit("/", 1)[-1]}
+
+
+def main(a):
+    if len(a) == 5 and a[0] == "--parts":
+        print("settings"); check_config(ci.config(Path(a[1]).read_text()), ci.config(Path(a[2]).read_text()))
+        print("device tree"); check_dtb(Path(a[3]).read_bytes(), Path(a[4]).read_bytes())
+    elif len(a) == 3 and a[0] == "--modules":
+        x, y = names(a[1]), names(a[2])
+        if x - y or y - x != MODULES:
+            stop("modules missing: %s, added: %s, expected %s" % (sorted(x - y), sorted(y - x), sorted(MODULES)))
+        print("modules\n  %d as installed, %d added: %s" % (len(x), len(y - x), " ".join(sorted(y - x))))
+    elif len(a) == 2 and not a[0].startswith("-"):
+        x, y = ci.image(a[0]), ci.image(a[1])
+        bad = []
+        for what, f, k in (("settings", check_config, "config"), ("device tree", check_dtb, "dtb"), ("ramdisk", check_files, "files")):
+            print(what)
+            try:
+                f(x[k], y[k])
+            except SystemExit as e:   # go on, one run shall name everything
+                print("  %s" % e)
+                bad.append(what)
+        if x["cmdline"] != y["cmdline"]:
+            bad.append("command line")
+        if bad:
+            stop("not as expected: " + ", ".join(bad))
+    else:
+        raise SystemExit(__doc__)
+    print("PASS: only the camera differences")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

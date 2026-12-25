@@ -1,14 +1,26 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB. Starts the touch image from RAM and checks it. boot_a is
-# not written: a restart returns to iris3-cover2.
+# not written: a restart returns to iris3-cover3.
 #   try-touch            copy the modules, start from RAM, check
 #   try-touch --check    check again
 #   try-touch --watch    show the fingers, 60 seconds
 #   try-touch --desktop  logged-in desktop: what a window on the cover receives
+#   try-touch --record   note taps, screen timeout and dock on the phone, also without cat5
+#   try-touch --result   judge that recording, keep a copy on cat5
 set -euo pipefail
-D=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell; B=~/oneli/private/iris/rollback-c67bb9ad
-R3=7.3.0-rc6-dpdiag-iris3-cover2-g6ae444199945-dirty; R4=${R3/iris3-cover2/iris3-touch1}; TAR=$W/modules-$R4.tar; OLD=$B/oneli-shell-c67bb9ad.img
+D=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R4=${R3/iris3-cover3/iris3-touch2}; TAR=$W/modules-$R4.tar
+baseline() {
+  image=$(cat "$W/iris3-cover3.image") || halt "missing cover3 image record"
+  image=${image##*/}
+  [[ $image =~ ^oneli-shell-([0-9a-f]{8})\.img$ ]] || halt "invalid cover3 image name"
+  id=${BASH_REMATCH[1]}; B=~/oneli/private/iris/rollback-$id
+  (cd "$W" && sha256sum --quiet -c iris3-cover3.sha256) || halt "cover3 checksum failure"
+  for f in "$image" "modules-$R3.tar" "modules-$R3.id"; do
+    grep -Fxq "$(cd "$W" && sha256sum "$f")" "$W/iris3-cover3.sha256" || halt "unbound cover3 file: $f"
+  done
+}
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null 2>/dev/null
 S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
@@ -20,19 +32,34 @@ check() {
   S 'c=$(ls -d /sys/class/drm/card*-DSI-1) && [ "$(cat $c/status)" = connected ] && ls -d /sys/class/drm/card*-DP-1 >/dev/null' || halt "cover display or monitor output missing. Restart the phone"
   echo "cover display and monitor output present"
   S 'dmesg | grep -iE "cyttsp5|a94000|geni_i2c.*(err|fail|timeout)"; grep -l "^cyttsp5$" /sys/class/input/event*/device/name >/dev/null' || halt "no touch device. Paste the lines above"
-  echo "RESULT: the touch controller answers. Next: try-touch --watch"
+  echo "RESULT: the touch controller answers. Next: log in to the desktop, then try-touch --desktop"
 }
 case "${1:-}" in
 --check) check ;;
 --watch) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-watch' < "$D/touch-watch"; S 'python3 -u /run/touch-watch 60' ;;
 --desktop) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-desktop' < "$D/touch-desktop"; S 'python3 -u /run/touch-desktop 60' ;;
-"")
-  N=$(cat "$W/iris3-touch1.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-touch first"
-  (cd "$W" && sha256sum --quiet -c iris3-touch1.sha256) || halt "the build has changed since its check"
-  (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the rollback set is damaged"
+--record)
   link || halt "phone not reachable on cat5 USB"
-  [ "$(S uname -r)" = "$R3" ] || halt "the phone does not run iris3-cover2"
-  part_is "$OLD" || halt "boot_a is not iris3-cover2, so a restart would not return to it"
+  [ "$(S uname -r)" = "$R4" ] || halt "the phone does not run the touch image"
+  S 'cat > /run/touch-record' < "$D/touch-record"
+  S 'systemctl stop touch-record 2>/dev/null; systemd-run -q --collect --unit=touch-record python3 /run/touch-record run; sleep 3; systemctl is-active touch-record && grep -q "^[0-9.]* touch present" /var/log/oneli-touch/record.log' || halt "the recorder did not start"
+  echo "RESULT: recording on the phone. cat5 can be unplugged now, this script has closed its connection" ;;
+--result)
+  link || halt "phone not reachable on cat5 USB"
+  S 'cat > /run/touch-record' < "$D/touch-record"
+  S 'cat /var/log/oneli-touch/record.log' > "$W/iris3-touch2.record" || halt "no recording on the phone"
+  S 'python3 /run/touch-record result' ;;
+"")
+  baseline
+  OLD=$B/$image
+  N=$(cat "$W/iris3-touch2.image" 2>/dev/null) && [ -s "$N" ] || halt "run build-touch first"
+  grep -Fxq "$(cd "$W" && sha256sum "$(basename "$N")")" "$W/iris3-touch2.sha256" && [ "$N" -ef "$W/$(basename "$N")" ] || halt "image not in touch set"
+  (cd "$W" && sha256sum --quiet -c iris3-touch2.sha256) || halt "the build has changed since its check"
+  (cd "$B" && sha256sum --quiet -c SHA256SUMS) || halt "the rollback set is damaged"
+(cd "$B" && sha256sum --quiet -c "$W/iris3-cover3.sha256") || halt "rollback differs from cover3"
+  link || halt "phone not reachable on cat5 USB"
+  [ "$(S uname -r)" = "$R3" ] || halt "the phone does not run iris3-cover3"
+  part_is "$OLD" || halt "boot_a is not iris3-cover3, so a restart would not return to it"
   [ "$(S "df --output=avail -m / | tail -1")" -gt 500 ] || halt "less than 500 MB free on the phone"
   H=$(sha256sum "$TAR" | cut -c1-64); ID=$(cat "$W/modules-$R4.id"); ok=
   for i in 1 2 3; do link || true; S 'cat > /root/touch.tar' < "$TAR" && [ "$(S 'sha256sum /root/touch.tar | cut -c1-64')" = "$H" ] && { ok=1; break; }; echo "copy $i incomplete, again"; done
@@ -46,10 +73,10 @@ case "${1:-}" in
     sleep 2
   done
   [ -n "$FB" ] || halt "no phone in fastboot, nothing started"
-  $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover2"
-  sleep 30; link 80 || halt "the phone did not come back within 5 minutes. Hold power until it is off and start it again: that boots iris3-cover2"
+  $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
+  sleep 30; link 80 || halt "the phone did not come back within 5 minutes. Hold power until it is off and start it again: that boots iris3-cover3"
   S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'
   part_is "$OLD" || halt "boot_a changed, that must not happen"
   check ;;
-*) sed -n '3,9p' "$0"; exit 2 ;;
+*) sed -n '3,11p' "$0"; exit 2 ;;
 esac

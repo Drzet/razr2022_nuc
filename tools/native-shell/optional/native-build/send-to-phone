@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Copies the native build kit to the phone, into the desktop user's home:
+#   camera-clone-cover3 (repository at the pinned camera commit), camera-in-cover3.tar (private
+#   inputs, made by Camera's native-build), oneli-tool (the supervisor)
+#   send-to-phone           everything
+#   send-to-phone --tool    only the supervisor, for example after a new release.json
+# Starts nothing on the phone and installs nothing. PHONE and OWNER can be set.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../../../.." && pwd)
+PHONE=${PHONE:-root@172.16.42.1} OWNER=${OWNER:-zet}
+halt() { echo "STOP: $1" >&2; exit 1; }
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+C=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["commit"])' "$D/workload.json")
+S=$(mktemp -d -p "${TMPDIR:-/var/tmp}"); trap 'rm -rf "$S"' EXIT; umask 077
+mkdir "$S/oneli-tool"; git -C "$T" archive HEAD:"${D#"$T"/}" | tar x -C "$S/oneli-tool" oneli-build workload.json release.json
+what=oneli-tool
+if [ "${1:-}" != --tool ]; then
+  what="oneli-tool camera-clone-cover3 camera-in-cover3.tar"
+  git -C "$T" cat-file -e "$C^{commit}" 2>/dev/null || git -C "$T" fetch -q origin astra/cover3-camera
+  git init -q "$S/camera-clone-cover3"; git -C "$S/camera-clone-cover3" fetch -q "file://$T" "$C"
+  git -C "$S/camera-clone-cover3" -c advice.detachedHead=false checkout -q FETCH_HEAD
+  [ "$(git -C "$S/camera-clone-cover3" rev-parse HEAD)" = "$C" ] || halt "camera commit not reached"
+  "$S/camera-clone-cover3/tools/oneli-camera/native-build" bundle "$S/camera-in-cover3.tar"
+fi
+n=$(du -sm "$S" | cut -f1)
+ssh "$PHONE" "set -e; h=\$(getent passwd $OWNER | cut -d: -f6); [ -d \"\$h\" ] || { echo 'STOP: no user $OWNER' >&2; exit 1; }; cd \"\$h\"
+  [ '$what' = oneli-tool ] || for x in camera-clone-cover3 camera-in-cover3.tar; do [ ! -e \$x ] || { echo \"STOP: \$h/\$x exists\" >&2; exit 1; }; done
+  [ \$(df --output=avail -m . | tail -1) -gt $((n + 1000)) ] || { echo 'STOP: not enough space' >&2; exit 1; }
+  rm -rf kit.part; mkdir -m 700 kit.part"
+tar -C "$S" -cf - $what | ssh "$PHONE" "set -e; cd \$(getent passwd $OWNER | cut -d: -f6); tar -C kit.part -xf -; chown -R $OWNER: kit.part; rm -rf oneli-tool; mv kit.part/* .; rmdir kit.part; sync"
+echo "RESULT: sent $what ($n MB). Nothing was started or installed on the phone."

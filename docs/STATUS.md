@@ -1,6 +1,10 @@
-# Oneli lab status · 23 December 2026
+# Oneli lab status · 25 December 2026
 
-**Current desktop reported on A: Iris2 2ccb7fe8.** Hardware H.264 and 8-bit HEVC decode accepted. The next build must include flip monitoring before sustained load. [Integration record](INTEGRATION-2026-12-23.md) covers the pins, rollback and measurements.
+**Installed on A: in1, image `91238e9e`, release `7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1-g6ae444199945-dirty`, since 25 December 02:05.** Inner display and touch, both rear cameras, Iris decoding, battery monitoring, fingerprint for unlock, sudo and admin windows, automatic rotation. Cover screen and its touch are off. [Evidence](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md) · [queue](NEXT_TASKS.md). Rollback sets: iris3-cover3, then Iris2 2ccb7fe8. The time is lost at power-off, because the clock chip is disabled in the device tree.
+
+## Record of 23 December
+
+**Desktop on A at that time: Iris2 2ccb7fe8.** Hardware H.264 and 8-bit HEVC decode accepted. The next build must include flip monitoring before sustained load. [Integration record](INTEGRATION-2026-12-23.md) covers the pins, rollback and measurements.
 
 The separate RAM diagnostic recorded 138 samples over 461 s. The flip pack started at 39.6 °C **after** docked decode and cooled to 36.6 °C. It read 0 mA with and without cat5 power. The charger enable line was asserted but its charge bit was off. No evidence yet of a 40 °C regulator from this run. The desktop percentage covers the main pack alone.
 

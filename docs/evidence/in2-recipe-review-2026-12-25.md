@@ -1,0 +1,48 @@
+# in2 recipe, review of `1a41ec10` · 25 December 2026 · Astra
+
+**The recipe is right. Its check is not good enough to guard a build.** Offline, no kernel built.
+
+## Recipe, checked independently
+
+| Check | Result |
+|---|---|
+| All 66 in1 patches, settings, build scripts, `init.c` against `aff3d0f7`, the commit of the installed image | identical |
+| Patches on a fresh copy of Drzet/linux 6ae44419 | 66 apply for in1, 68 for in2. The sources differ in the two device tree files only |
+| Both device trees compiled here, `check-recipe` with both | PASS, exactly three properties |
+| GPIO114/115 | no user left, not in `gpio-reserved-ranges` |
+| Settings after `olddefconfig` (without the producer's config, which is not here) | only the name and `RTC_HCTOSYS` with its device change |
+| NTP writing the clock (`RTC_SYSTOHC=y` stays on) | harmless: the driver returns -ENODEV and the kernel stops trying [read in the source] |
+
+## What `check-recipe` lets through
+
+Each case was made on purpose. All of these end with `RESULT: PASS`, exit 0. Cases 1 to 8 pass without DTBs and with the two good ones.
+
+| # | Sabotage |
+|---|---|
+| 1 | supply voltage of the inner panel changed in an in1 patch |
+| 2 | inner touch patch replaced by the word "garbage" |
+| 3 | fold line patch replaced by "garbage" |
+| 4 | fold line patch keeps the wrong bus (`cci2` instead of `cci3`) |
+| 5 | inner touch driver switched off in the in1 recipe |
+| 6 | one display patch missing, another listed twice |
+| 7 | a default patch missing in `build-combined.sh` |
+| 8 | clock service does nothing |
+| 9 | DTB: `cci1` active and sleep pins swapped, so the ultrawide's bus would be pulled down in use |
+| 10 | DTB: `cci1` sleep state empty |
+| 11 | DTB: ultrawide, or the whole display, off in both trees |
+
+Caught as they should be: broken clock restore, ultrawide or `cci1` off in in2 only, in1 given twice.
+
+**Why:** it compares in2 with the in1 recipe of the same checkout, not with the installed in1. It looks at patch names, not contents. The DTBs are optional and nothing ties them to the checkout. For `cci1` it checks that the two properties changed, not to what.
+
+## Beyond the check
+
+- **Clock over a power-off cannot be tested in one RAM start.** After a power-off the phone starts in1 from `boot_a`, which has no clock.
+- **The clock service costs 5.0 s at every start of a kernel without the clock** (measured here with stand-in files: 50 tries, before `sysinit`). A RAM trial and in1 share one root file system, so in1 would get it too.
+- `tools/sensors/sensor-check`, named for the fold test, is not on `claude/inner-touch`. It is on `claude/rotation-button`.
+- `rotation-install go` and `rotation-button update` refuse any kernel but in1. Harmless, both are installed already, but they cannot repair anything under in2.
+- in1 pulls the fold line up while the ultrawide's bus is awake and down when it sleeps. in2 sets nothing, so the firmware's setting stays [INFERRED].
+
+## Reference values
+
+SHA-256 over the 66 patch hashes in build order, one per line: `fffdb4e381ceea1f7fc70a86bda421023f94da4772c50df29caa138f645560fd`. SHA-256 of the `EXTRA_CONFIG` text that in1's `options.sh` exports, without line end: `71eeff54be2bcde3763b9f20916675b4b243ce7fffbf7bebbd0c4afe587f0af0`.

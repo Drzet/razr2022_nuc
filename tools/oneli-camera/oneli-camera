@@ -1,0 +1,472 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# oneli camera bring-up helper, runs on the phone (Debian). Run it as root;
+# raw, video and focus also work for the user of the active desktop session.
+#
+#   up               load the drivers and show what was found
+#   report [FILE]    collect the evidence for the handoff (no identifiers)
+#   raw [MODE] [N] [OUT]   N raw frames without libcamera. MODE:
+#                          ultrawide: binned (default), 1080, full, bars
+#                          inner: inner      main: main, main-full, main-bars
+#   video [WxH] [SEC] [CAM]   libcamera capture, frame rate and CPU load
+#   health save|check      record how display, network, Bluetooth, services and the
+#                          kernel log look; compare later (same cables!)
+#   trial raw|video        the test of all cameras. A camera that fails is noted and
+#                          the next one goes on. A restart, a regression or a hang
+#                          ends it for good. raw: sensors, test bars, pictures,
+#                          repeats, focus. video: libcamera, time-limited
+#   trial rear             video of ultrawide and main without the raw test before it, for
+#                          sensors that an earlier session has qualified
+#   trial desktop          a system that starts the cameras by itself: are they there,
+#                          for the desktop user, without a pause between two starts,
+#                          and off when nobody uses them
+# ONELI_CAMERAS="main ultrawide" sets which cameras are used and in which order. The
+# driver of a camera that is not named is not loaded.
+# raw and video end with PASS and status 0, or REJECT and status 1. A rejected
+# capture is never stored under the name asked for.
+# Preparation and rollback: oneli-camera-setup.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+STATUS=/var/lib/oneli-camera/state
+MODS="wl2864c_regulator i2c_qcom_cci dw9719 ak7375 hi1336 ov32c4c ov50a"
+CAMS=${ONELI_CAMERAS:-ultrawide inner main}
+facts() { # name: CSIPHY, driver, place in the device tree (as libcamera names it)
+  case $1 in ultrawide) echo "4 hi1336 cci@ac16000/i2c-bus@1/camera@20";; inner) echo "2 ov32c4c cci@ac15000/i2c-bus@0/camera@10";;
+    main) echo "1 ov50a cci@ac15000/i2c-bus@1/camera@10";; *) die "camera: $CAMS";; esac; }
+START_AT=40 STOP_AT=45   # C, both batteries. 40: Motorola starts to slow down. 45: package T
+LOGS="wl2864c|hi1336|ov32c4c|ov50a|dw97|ak7375|camss|i2c-qcom-cci|csiphy|csid"
+D=/var/lib/oneli-camera; SYS=/sys; BOOT=/proc/sys/kernel/random/boot_id; MODULES=/proc/modules
+PACKS=/usr/local/lib/oneli-packs; DECODE=/root/iris-test
+desk() { [[ $(uname -r) == *-iris3-cover3-camera3-* ]]; }   # the full desktop, not the camera2 fallback
+TMP=; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
+die() { echo "STOP: $*" >&2; exit 1; }
+root() { [ "$(id -u)" = 0 ] || die "run this step as root"; }
+
+media() { # the media device of the camera subsystem
+  local d l   # no "| grep -q": it closes the pipe early and pipefail then says no
+  for d in /dev/media*; do
+    [ -e "$d" ] || continue
+    l=$(media-ctl -d "$d" -p 2>/dev/null) || continue
+    if grep -q '^driver *qcom-camss' <<< "$l"; then echo "$d"; return; fi
+  done
+  die "no qcom-camss media device (oneli-camera up; oneli-camera report)"
+}
+entity() { local l; l=$(media-ctl -d "$1" -p | sed -n "s/^- entity [0-9]*: \($2 [0-9]*-00[0-9a-f]*\) (.*/\1/p"); echo "${l%%$'\n'*}"; }
+
+up() {
+  root
+  [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
+  [[ $(uname -r) == *-camera[23]-* ]] || die "not the camera kernel: $(uname -r)"
+  local m c phy drv place mask=0 d found=
+  if [ ! -d "$SYS/module/qcom_camss" ]; then
+    for c in ultrawide inner main; do read -r _ drv _ < <(facts "$c")
+      [[ " $CAMS " == *" $c "* ]] || { MODS=$(tr ' ' '\n' <<< "$MODS" | grep -vx "$drv" | xargs); echo "$c: not used, driver $drv not loaded"; }; done
+    modprobe camcc_sm8450; for m in $MODS; do echo "+ modprobe $m"; modprobe "$m"; sleep 0.3; done
+    sleep 3
+    # The receiver shows nothing until every sensor has answered. Leave the
+    # silent ones out, so that the others can be used.
+    : > "$D/cameras"
+    for c in $CAMS; do read -r phy drv place < <(facts "$c")
+      if compgen -G "$SYS/bus/i2c/drivers/$drv/*-00*" > /dev/null; then mask=$((mask | 1 << phy)); echo "$c" >> "$D/cameras"; found="$found $c"
+      else echo "MISSING: $c ($drv) does not answer"; fi; done
+    dmesg | grep -iE "$LOGS" | tail -40 || true
+    [ $mask != 0 ] || die "no camera answers"
+    echo "+ modprobe qcom_camss csiphy_ports=$mask"; modprobe qcom_camss csiphy_ports=$mask; sleep 3
+  fi
+  d=$(media); echo "media device: $d"
+  for c in $(cat "$D/cameras"); do read -r phy drv place < <(facts "$c")
+    [ -n "$(entity "$d" "$drv")" ] || die "$c answered but is not in the media graph"; echo "FOUND: $c ($drv)"; done
+}
+
+field() { sed -n "s/.*$1 *: *//p" "$2" | head -1; }
+# Number of camera complaints in the kernel log, "?" if it is not readable
+kerr() { local l; l=$(dmesg 2>/dev/null) || true; [ -n "$l" ] || { echo "?"; return; }
+  grep -ciE "(camss|csiphy|csid|vfe|hi1336|ov32c4c|ov50a|ak7375|cci|wl2864c).*(error|fail|timeout|violation|overflow|stuck)" <<< "$l" || true; }
+
+# Faults of the I2C DMA (touch, flip gauge, camera power chip) and of the cover
+buserr() { local l; l=$(dmesg 2>/dev/null) || true
+  grep -cE 'not enough space in ring|prep_slave_sg failed|GPI transfer failed|geni_i2c.*(err|timeout)|frame done timeout|link restarted|vblank timeout|wait for commit done' <<< "$l" || true; }
+
+klog() { # before after
+  if [ "$1" = "?" ]; then echo "note: kernel log not readable, run as root to include it"
+  elif [ "$1" != "$2" ]; then echo "REJECT: new camera errors in the kernel log"; dmesg | tail -20; return 1; fi
+}
+
+raw() {
+  local mode=${1:-binned} n=${2:-8} d s phy w h code pix v f p tmp got rc=0 k0 k1 stride size
+  local out=${3:-$PWD/cam-$mode.raw} bars=; [[ $mode != *bars ]] || bars=1
+  [[ $n =~ ^[1-9][0-9]*$ ]] || die "number of frames: $n"
+  [ ! -e "$out" ] || die "$out exists, choose another name"
+  phy=msm_csiphy4; w=2104; h=1560; d=$(media); s=$(entity "$d" hi1336)
+  case $mode in
+    binned|bars) ;; 1080) w=1920; h=1080;; full) w=4208; h=3120;;
+    inner) phy=msm_csiphy2; w=3264; h=2448; s=$(entity "$d" ov32c4c);;
+    main|main-bars) phy=msm_csiphy1; w=2048; h=1152; s=$(entity "$d" ov50a);;
+    main-full) phy=msm_csiphy1; w=4096; h=3072; s=$(entity "$d" ov50a);;
+    *) die "unknown mode $mode";; esac
+  [ -n "$s" ] || die "sensor not found"
+  # The driver decides the Bayer order: ask it, then use the same everywhere
+  code=$(media-ctl -d "$d" --get-v4l2 "\"$s\":0" | sed -n 's/.*fmt:\(S[A-Z]*10_1X10\).*/\1/p' | head -1)
+  case $code in SGBRG*) pix=pGAA;; SGRBG*) pix=pgAA;; SBGGR*) pix=pBAA;; SRGGB*) pix=pRAA;; *) die "unexpected format '$code'";; esac
+  f="fmt:$code/${w}x$h"
+  media-ctl -d "$d" -r || die "link reset failed"
+  media-ctl -d "$d" -l "\"$phy\":1->\"msm_csid0\":0[1]" || die "link to csid failed"
+  media-ctl -d "$d" -l "\"msm_csid0\":1->\"msm_vfe0_rdi0\":0[1]" || die "link to vfe failed"
+  for p in "\"$s\":0" "\"$phy\":0" "\"$phy\":1" '"msm_csid0":0' '"msm_csid0":1' '"msm_vfe0_rdi0":0' '"msm_vfe0_rdi0":1'; do
+    media-ctl -d "$d" -V "${p}[$f]" || die "$p refused $f"
+    # Drivers adjust instead of failing, so read every pad back
+    got=$(media-ctl -d "$d" --get-v4l2 "$p") || die "cannot read $p back"
+    [[ $got == *"fmt:$code/${w}x$h"[]\ @]* ]] || die "$p negotiated $got instead of $f"
+  done
+  [ $mode = inner ] || v4l2-ctl -d "$(media-ctl -d "$d" -e "$s")" -c test_pattern="${bars:-0}" || die "test pattern control failed"
+  v=$(media-ctl -d "$d" -e msm_vfe0_video0); [ -n "$v" ] || die "no video node"
+  tmp=$(mktemp -d "$(dirname "$out")/.cam.XXXXXX"); TMP=$tmp
+  v4l2-ctl -d "$v" --set-fmt-video=width=$w,height=$h,pixelformat=$pix || die "video node refused the format"
+  v4l2-ctl -d "$v" --get-fmt-video > "$tmp/fmt" || die "cannot read the video format back"
+  [ "$(field 'Width\/Height' "$tmp/fmt")" = "$w/$h" ] && grep -q "Pixel Format *: *'$pix'" "$tmp/fmt" || die "video node negotiated: $(tr -s ' \t\n' ' ' < "$tmp/fmt")"
+  stride=$(field 'Bytes per Line' "$tmp/fmt"); size=$(field 'Size Image' "$tmp/fmt")
+  [ "$size" = $((stride * h)) ] || die "image size $size does not match $stride x $h"
+  k0=$(kerr)
+  timeout -k 5 $((15 + n)) v4l2-ctl -d "$v" --verbose --stream-mmap=4 --stream-count="$n" --stream-to="$tmp/raw" > "$tmp/log" 2>&1 || rc=$?
+  k1=$(kerr)
+  if [ $rc = 124 ] || [ $rc = 137 ]; then echo "REJECT: no complete capture within $((15 + n)) s"; tail -3 "$tmp/log"; return 1; fi
+  if [ $rc != 0 ]; then echo "REJECT: v4l2-ctl ended with status $rc"; tail -5 "$tmp/log"; return 1; fi
+  klog "$k0" "$k1" || return 1
+  python3 "$HERE/camcheck.py" raw "$tmp/raw" "$tmp/log" $w $h "$stride" "$n" ${bars:+bars} || return 1
+  mv "$tmp/raw" "$out"
+  echo "$out"
+  echo "decode: python3 $HERE/rawview.py $out $w $h $stride ${code:1:4} ${out%.raw}.png"
+}
+
+cputicks() { awk '{print $14+$15}' "/proc/$1/stat" 2>/dev/null || echo 0; }
+video() {
+  local size=${1:-1280x720} sec=${2:-20} place id w h n k0 t0 t1 pid hz rc=0 tmp bytes cpu
+  [[ $size =~ ^([0-9]+)x([0-9]+)$ ]] || die "size: $size"
+  w=${BASH_REMATCH[1]}; h=${BASH_REMATCH[2]}
+  [[ $sec =~ ^[0-9]+$ ]] && [ "$sec" -ge 16 ] || die "at least 16 seconds"
+  tmp=$(mktemp -d); TMP=$tmp
+  hz=$(getconf CLK_TCK); n=$((sec * 30)); bytes=$((w * h * 4))
+  read -r _ _ place < <(facts "${3:-ultrawide}")
+  local req="width=$w,height=$h,pixelformat=XRGB8888"
+  export LIBCAMERA_LOG_NO_COLOR=1
+  # The main sensor stays powered for a second after a stream, and in this build it
+  # refuses another format until it is off. So every start waits (cam -l as well)
+  sleep 2
+  cam -l > "$tmp/list" 2>&1 || { cat "$tmp/list"; die "cam -l failed"; }
+  id=$(sed -n "s|^[0-9]*: .*(\(/.*$place\))\$|\1|p" "$tmp/list")
+  [ -n "$id" ] || { cat "$tmp/list"; die "libcamera does not list the ${3:-ultrawide} camera"; }
+  k0=$(kerr)
+  # Content first, in a short run of its own, so that writing files does not
+  # disturb the CPU figure. The last eight of twelve: for a sensor without a helper
+  # libcamera starts with the black level at its maximum, so the first frames are black
+  timeout -k 5 30 cam -c "$id" -s "$req" --strict-formats -C12 --file="$tmp/f-#.bin" > "$tmp/log1" 2>&1 || rc=$?
+  sleep 2
+  [ $rc = 0 ] || { tail -8 "$tmp/log1"; echo "REJECT: cam ended with status $rc"; return 1; }
+  local files=("$tmp"/f-*.bin); [ ${#files[@]} -ge 8 ] || { echo "REJECT: only ${#files[@]} picture files"; return 1; }
+  python3 "$HERE/camcheck.py" cam "$tmp/log1" $bytes 12 0 "${files[@]: -8}" || return 1
+  timeout -k 5 $((sec * 2 + 15)) cam -c "$id" -s "$req" --strict-formats -C$n > "$tmp/log2" 2>&1 & pid=$!
+  sleep 4; pid=$(pgrep -P $pid || true); [ -n "$pid" ] || { wait || true; tail -8 "$tmp/log2"; echo "REJECT: capture stopped early"; return 1; }
+  t0=$(cputicks "$pid"); sleep 8; t1=$(cputicks "$pid")
+  cpu=$(( (t1 - t0) * 100 / (8 * hz) ))
+  wait $! || rc=$?
+  [ $rc = 0 ] || { tail -8 "$tmp/log2"; echo "REJECT: cam ended with status $rc$([ $rc != 124 ] || echo " (time limit)")"; return 1; }
+  klog "$k0" "$(kerr)" || return 1
+  echo "CPU: $cpu% of one core over 8 s"
+  python3 "$HERE/camcheck.py" cam "$tmp/log2" $bytes $n 29 || return 1
+  sleep 2
+  # A picture to look at, with the exposure settled. It does not decide anything.
+  # Only the newest frames are kept, in memory.
+  [ -d "$D/results" ] || return 0
+  ( s=$(mktemp -d /dev/shm/cam.XXXXXX); trap 'rm -rf "$s"' EXIT
+    timeout -k 5 20 cam -c "$id" -s "$req" --strict-formats -C45 --file="$s/f-#.bin" > "$s/log" 2>&1 & p=$!
+    while kill -0 $p 2>/dev/null; do ls "$s"/f-*.bin 2>/dev/null | head -n -2 | xargs -r rm -f; sleep 0.2; done
+    f=$(ls "$s"/f-*.bin | tail -1) && python3 "$HERE/camcheck.py" png "$f" "$w" "$h" "$D/results/${3:-ultrawide}-video-${w}x$h.png" ) || echo "note: no sample picture"
+}
+
+# Pictures at several lens positions. The lens driver parks the lens when its
+# device is closed, so it is held open during the capture.
+sweep() { # mode name
+  local d l dev max p v best=0 bestv=-1 fd w=2104 h=1560 out miss=0
+  d=$(media); case $1 in main) l=$(entity "$d" ak7375); max=4095; w=2048; h=1152;; *) l=$(entity "$d" 'dw9[0-9a-z]*'); max=1023;; esac
+  [ -n "$l" ] || die "no lens in the media graph"
+  dev=$(media-ctl -d "$d" -e "$l")
+  for p in 0 $((max / 5)) $((max * 2 / 5)) $((max * 3 / 5)) $((max * 4 / 5)); do
+    exec {fd}<>"$dev"; v4l2-ctl -d "$dev" -c focus_absolute=$p || die "the lens does not answer"; sleep 0.3
+    out=$D/results/.focus-$p.raw; rm -f "$out"
+    if ! "$0" raw "$1" 6 "$out" > "$D/results/.focus" 2>&1; then
+      exec {fd}>&-; miss=$((miss + 1)); echo "lens $p: NO PICTURE: $(grep -m1 REJECT "$D/results/.focus" || tail -1 "$D/results/.focus")"; [ $miss -lt 3 ] || break; continue; fi
+    exec {fd}>&-
+    v=$(python3 "$HERE/camcheck.py" sharp "$out" $w $h $(($(stat -c %s "$out") / 6 / h))); echo "lens $p: sharpness $v"
+    if awk "BEGIN{exit !($v > $bestv)}"; then bestv=$v; best=$p; sed -n 's/^decode: python3 //p' "$D/results/.focus" > "$D/results/.best"; fi
+  done
+  if [ -s "$D/results/.best" ]; then local cmd; read -ra cmd < "$D/results/.best"; cmd[-1]=$D/results/$2.png; python3 "${cmd[@]}"; echo "sharpest at $best"; fi
+  rm -f "$D"/results/.focus* "$D/results/.best"
+  [ $miss = 0 ] || { echo "REJECT: $miss lens positions without a picture"; return 1; }
+}
+
+# Does a start fail now and then, and does moving the lens matter? The lens stays
+# open for all starts, so the movement is the only difference between the two runs.
+starts() { # still|moving [COUNT], ultrawide
+  local d l dev fd n=${2:-20} i p=204 ok=0 miss=0 t pos=(0 204 409 613 818) out=$D/results/.start.raw
+  d=$(media); l=$(entity "$d" 'dw9[0-9a-z]*'); [ -n "$l" ] || die "no lens in the media graph"
+  dev=$(media-ctl -d "$d" -e "$l"); exec {fd}<>"$dev"; v4l2-ctl -d "$dev" -c focus_absolute=$p || die "the lens does not answer"
+  for ((i = 1; i <= n; i++)); do
+    if [ "$1" = moving ]; then p=${pos[i % 5]}; v4l2-ctl -d "$dev" -c focus_absolute=$p || die "the lens does not answer"; fi
+    sleep 0.3; rm -f "$out"; t=$SECONDS
+    if "$0" raw binned 6 "$out" > "$D/results/.start" 2>&1; then ok=$((ok + 1)); echo "start $i, lens $p: 6 frames"
+    else miss=$((miss + 1)); echo "start $i, lens $p: FAILED after $((SECONDS - t)) s: $(grep -m1 REJECT "$D/results/.start" || tail -1 "$D/results/.start")"; fi
+    [ $miss -lt 4 ] || { echo "stopped early after $miss failures"; break; }
+  done
+  exec {fd}>&-; rm -f "$out" "$D/results/.start"
+  echo "$1 lens: $ok of $((ok + miss)) starts gave all frames"; [ $miss = 0 ]
+}
+
+# --- a system that starts the cameras by itself
+person() { # the logged-in desktop user
+  local u; u=$(ps -o user:32= -C kwin_wayland | grep -vx 'sddm *' | head -1 | tr -d ' ') || true
+  [ -n "$u" ] || die "nobody is logged in to the desktop"; echo "$u"; }
+as() { local u=$1; shift; runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" LIBCAMERA_LOG_NO_COLOR=1 "$@"; }
+rail() { # camera supplies that are switched on
+  local r n; for r in "$SYS"/class/regulator/*/name; do n=$(cat "$r" 2>/dev/null) || continue
+    [[ $n == oneli-cam-* ]] && [ "$(cat "$(dirname "$r")/state" 2>/dev/null)" != disabled ] && echo "$n"; done; true; }
+power() { # driver: runtime state of its device
+  cat "$SYS"/bus/i2c/drivers/"$1"/*-00*/power/runtime_status; }
+idle() { # seconds: is everything of the cameras off, at the latest then?
+  local i r; for i in $(seq "$1"); do r=$(rail)
+    [ -n "$r" ] || [ "$(power hi1336; power ov50a; power ak7375; power dw9719)" != "$(printf 'suspended\n%.0s' 1 2 3 4)" ] || { echo "off after at most $i s: both sensors, both lenses, all camera supplies"; return 0; }; sleep 1; done
+  echo "REJECT: still on after $1 s: $(xargs <<< "$r") hi1336 $(power hi1336), ov50a $(power ov50a), ak7375 $(power ak7375), dw9719 $(power dw9719)"; return 1; }
+present() {
+  root; local d i u n bad=0
+  for i in $(seq 20); do d=$(media 2>/dev/null) && break; d=; sleep 1; done; [ -n "$d" ] || die "the cameras did not start by themselves"
+  for n in hi1336 ov50a; do [ -n "$(entity "$d" $n)" ] || die "$n is missing"; done
+  ! grep -q '^ov32c4c ' "$MODULES" || die "the inner camera's driver is loaded"
+  grep -qi decoder "$SYS/class/video4linux/video0/name" || die "/dev/video0 is not the video decoder but $(cat "$SYS/class/video4linux/video0/name")"
+  echo "both rear cameras there by themselves, inner one not, decoder is /dev/video0"
+  u=$(person); as "$u" cam -l > "$D/results/list.txt" 2>&1 || { tail -5 "$D/results/list.txt"; die "the desktop user cannot use the cameras"; }
+  for n in ultrawide main; do read -r _ _ i < <(facts $n); grep -q "$i)" "$D/results/list.txt" || { echo "REJECT: the desktop user does not see $n"; bad=1; }; done
+  [ $bad = 0 ] || return 1
+  echo "the desktop user sees both cameras"
+  pgrep -u "$u" -x wireplumber > /dev/null && echo "the desktop's media service is running" || echo "note: wireplumber is not running, so its effect on power is not tested"
+}
+reopen() { # starts without a pause, with a change of the picture size each time
+  root; local u t i w h size id place k0 n=0 rc=0 files s gap=() e; u=$(person); k0=$(kerr)
+  t=$(mktemp -d /dev/shm/cam.XXXXXX); TMP=$t; chown "$u" "$t"
+  read -r _ _ place < <(facts main); id=$(sed -n "s|^[0-9]*: .*(\(/.*$place\))\$|\1|p" "$D/results/list.txt"); [ -n "$id" ] || die "no main camera in the list"
+  e=$(date +%s%N)
+  for size in 1280x720 1920x1080 1280x720 1920x1080 1280x720 1920x1080; do n=$((n + 1)); w=${size%x*} h=${size#*x}
+    gap+=("$(( ($(date +%s%N) - e) / 1000000 )) ms, sensor $(power ov50a)")
+    as "$u" timeout -k 5 20 cam -c "$id" -s "width=$w,height=$h,pixelformat=XRGB8888" --strict-formats -C12 --file="$t/$n-#.bin" > "$t/$n.log" 2>&1 || { rc=1; echo "REJECT: start $n ended with an error"; tail -3 "$t/$n.log"; }
+    e=$(date +%s%N); done
+  n=0; for size in 1280x720 1920x1080 1280x720 1920x1080 1280x720 1920x1080; do n=$((n + 1)); w=${size%x*} h=${size#*x}
+    echo "start $n, $size, ${gap[n-1]} before it"; files=("$t/$n"-*.bin)
+    [ ${#files[@]} -ge 8 ] || { echo "REJECT: ${#files[@]} picture files"; rc=1; continue; }
+    python3 "$HERE/camcheck.py" cam "$t/$n.log" $((w * h * 4)) 12 0 "${files[@]: -8}" | sed 's/, going on with the timed run//' || rc=1; done
+  s=$(printf '%s\n' "${gap[@]:1}" | grep -c 'sensor active' || true)
+  [ "$s" -ge 3 ] || { echo "REJECT: the sensor was still powered before only $s of 5 restarts, so this shows nothing"; rc=1; }
+  read -r _ _ place < <(facts ultrawide); id=$(sed -n "s|^[0-9]*: .*(\(/.*$place\))\$|\1|p" "$D/results/list.txt")
+  rm -f "$t"/*.bin; as "$u" timeout -k 5 20 cam -c "$id" -s width=1280,height=720,pixelformat=XRGB8888 --strict-formats -C12 --file="$t/u-#.bin" > "$t/u.log" 2>&1 || rc=1
+  files=("$t"/u-*.bin); echo "ultrawide once, 1280x720"; [ ${#files[@]} -ge 8 ] && python3 "$HERE/camcheck.py" cam "$t/u.log" 3686400 12 0 "${files[@]: -8}" | sed 's/, going on with the timed run//' || rc=1
+  klog "$k0" "$(kerr)" || rc=1
+  return $rc
+}
+lens() { # power only while a position is set
+  root; local d l dev n v fd rc=0; d=$(media)
+  for n in ak7375:2000 dw9719:500; do v=${n#*:} n=${n%:*}; l=$(entity "$d" "$n"); [ -n "$l" ] || l=$(entity "$d" 'dw9[0-9a-z]*'); [ -n "$l" ] || die "no $n"
+    dev=$(media-ctl -d "$d" -e "$l"); exec {fd}<>"$dev"; sleep 1.5
+    [ "$(power $n)" = suspended ] || { echo "REJECT: $n is powered although only open"; rc=1; }
+    v4l2-ctl -d "$dev" -c focus_absolute=$v || rc=1; sleep 0.3; [ "$(power $n)" = active ] || { echo "REJECT: $n is not powered at position $v"; rc=1; }
+    v4l2-ctl -d "$dev" -c focus_absolute=0 || rc=1; exec {fd}>&-; done
+  [ $rc != 0 ] || echo "both lenses: off while only open, on at a position"
+  idle 6 || rc=1; return $rc
+}
+
+report() {
+  root
+  local out=${1:-/tmp/oneli-camera-report.txt} d
+  {
+    echo "== kernel"; uname -r; cat "/lib/modules/$(uname -r)/.oneli-build" 2>/dev/null || true
+    echo "== modules"; lsmod | grep -E "camcc|cci|camss|wl2864|dw97|ak7375|hi1336|ov32|ov50|videobuf2" || true
+    echo "== kernel log"; dmesg | grep -iE "$LOGS|cci|vfe|camcc|gdsc|titan|geni_i2c|890000" | tail -120 || true
+    echo "== waiting"; cat /sys/kernel/debug/devices_deferred 2>/dev/null || true
+    echo "== supplies"; grep -E "oneli-cam|oneli-s12b|oneli-bobc|oneli-l5b|oneli-l10c" /sys/kernel/debug/regulator/regulator_summary 2>/dev/null || true
+    echo "== clocks"; grep -E "cam_cc_(mclk[124]|csiphy[124]|cci_[01]|titan|camnoc_axi|csid)_" /sys/kernel/debug/clk/clk_summary 2>/dev/null || true
+    echo "== media"; d=$(media 2>/dev/null) && media-ctl -d "$d" -p || true
+    echo "== libcamera"; dpkg-query -W 'libcamera*' libspa-0.2-libcamera 2>/dev/null | grep -v '	$' || true; timeout 20 cam -l 2>&1 | tail -20 || true
+  } > "$out" 2>&1
+  echo "$out ($(wc -l < "$out") lines)"
+}
+
+health_now() {
+  local c n
+  for c in "$SYS"/class/drm/card*-*/status; do [ ! -e "$c" ] || echo "display $(basename "$(dirname "$c")" | sed 's/^card[0-9]*-//') $(cat "$c")"; done
+  for n in "$SYS"/class/net/*/; do n=$(basename "$n"); case $n in lo|'*') ;; *) echo "network $n $(cat "$SYS/class/net/$n/operstate")";; esac; done
+  for n in "$SYS"/class/bluetooth/hci*; do [ ! -e "$n" ] || case $n in *:*) ;; *) echo "bluetooth $(basename "$n")";; esac; done
+  for n in "$SYS"/bus/usb/devices/*/speed; do [ ! -e "$n" ] || echo "usb speed $(cat "$n")"; done | sort | uniq -c
+  for n in "$SYS"/class/regulator/*/name; do [ "$(cat "$n" 2>/dev/null)" != oneli-bobc-from-variable-bplus ] || echo "supply BOB $(cat "$(dirname "$n")/microvolts" 2>/dev/null || echo unread)"; done
+  systemctl --failed --no-legend --plain 2>/dev/null | awk '{print "failed service", $1}'
+  echo "kernel faults $(dmesg | grep -ciE 'Oops|BUG:|Internal error|blocked for more than|rcu.*stall|Unhandled context fault|status stuck|firmware crashed' || true)"
+}
+health() {
+  root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
+  local i f0 f1 baseline
+  case ${1:-} in
+    save) health_now > "$D/health"; cat "$D/health";;
+    check) [ -f "$D/health" ] || die "no record, run 'health save' on the installed kernel first"
+      baseline="$D/health"
+      # Only the temporary camera2 kernel omits the cover. Keep the saved
+      # record intact so the desktop must restore DSI-1 on return.
+      if [[ $(uname -r) == *-dpdiag-camera2-* ]] && ! compgen -G "$SYS/class/drm/card*-DSI-1/status" >/dev/null; then
+        sed '/^display DSI-1 /d' "$D/health" > "$D/health-camera2"
+        baseline="$D/health-camera2"
+      fi
+      for i in 1 2 3 4 5 6 7 8 9 10; do health_now > "$D/health-now"
+        f0=$(sed -n 's/^kernel faults //p' "$D/health"); f1=$(sed -n 's/^kernel faults //p' "$D/health-now")
+        # fewer kernel faults than before is no regression
+        ! { [ "$f1" -le "$f0" ] && cmp -s <(grep -v '^kernel faults' "$baseline") <(grep -v '^kernel faults' "$D/health-now"); } || { echo "health: as recorded"; return 0; }; sleep "${HEALTH_WAIT:-2}"; done
+      echo "REGRESSION against the record (< before, > now):"; diff "$baseline" "$D/health-now" || true; return 1;;
+    *) die "health save|check";; esac
+}
+
+# Both batteries from the monitoring log, below LIMIT and not older than 30 s.
+# No reading counts as too hot. The camera2 fallback has no flip battery bus.
+gate() {
+  python3 - "$1" "$PACKS/oneli-heat-log" <<'P'
+import importlib.machinery, importlib.util, os, subprocess, sys, time
+sys.dont_write_bytecode = True
+limit, path = float(sys.argv[1]), sys.argv[2]
+if not os.path.exists(path):
+    sys.exit("STOP: the battery monitoring is not installed")
+l = importlib.machinery.SourceFileLoader("heat", path); h = importlib.util.module_from_spec(importlib.util.spec_from_loader("heat", l)); l.exec_module(h)
+r, why = h.flip(h.watch.LOGS, round(time.clock_gettime(time.CLOCK_BOOTTIME)), time.time())
+if not r or why or not r["flip_c"] or not r["main_c"]:
+    sys.exit(f"STOP: no reliable battery reading ({why or 'empty field'})")
+if subprocess.run(["systemctl", "-q", "is-active", "oneli-heat-log"]).returncode:
+    sys.exit("STOP: the heat log is not running")
+if r["charger"] in ("pre-charge", "fast"):
+    sys.exit("STOP: the flip battery is being charged")
+print(f"batteries: flip {r['flip_c']} C, main {r['main_c']} C, limit {limit:g} C")
+if max(float(r["flip_c"]), float(r["main_c"])) >= limit:
+    sys.exit("STOP: too warm")
+P
+}
+# Cover, both logs and decoder of the installed desktop. The decode is the same
+# 5 second clip that the monitoring installer uses.
+desktop() {
+  local c out; c=$(cat "$SYS"/class/drm/card*-DSI-1/status 2>/dev/null) || true; [ "$c" = connected ] || die "the cover screen is ${c:-missing}"
+  "$PACKS/monitor-check" || die "the battery or heat log is not live"
+  [ -s "$DECODE/clip.mp4" ] && [ -s "$DECODE/decode.py" ] || die "no decoder test on the phone. Run tools/native-shell/iris/run-direct from cat5 first"
+  out=$(mktemp -d "$D/results/decoder.XXXXXX"); (cd "$DECODE" && timeout -k 5 100 python3 decode.py clip.mp4 "$out/run" --direct-only) > "$out/log" 2>&1 || { tail -5 "$out/log"; die "the video decoder test failed"; }
+  echo "cover connected, both logs live, decoder bit exact"
+}
+
+# One stage, in a process of its own: written to disk before and after, so that
+# a failure is always recorded and a restart is recognised. A failed camera
+# returns 1. Only 'sensors' or 'desktop', a hang, a regression or a warm battery ends the trial.
+# During a stage: both batteries every 5 seconds. Two bad readings in a row, so that
+# one late line in the log does not end the test.
+watch_packs() { # pid file
+  local bad=0 r
+  while kill -0 "$1" 2>/dev/null; do
+    if r=$(gate "$STOP_AT" 2>&1); then bad=0; echo "$r" >> "$D/results/batteries.txt"
+    else bad=$((bad + 1)); [ $bad -lt 2 ] || { echo "$r" > "$2"; kill "$1" 2>/dev/null; pkill -x cam; pkill -x v4l2-ctl; return; }; fi
+    sleep "${WATCH_EVERY:-5}"; done
+}
+stage() {
+  local name=$1 rc=0 end=; shift
+  echo "== $name"; echo "begin $name $(cat "$BOOT")" >> "$D/trial"; sync
+  local p w=; rm -f "$D/packs-stop"
+  timeout -k 10 "${STAGE_LIMIT:-240}" "$0" "$@" > "$D/results/$name.txt" 2>&1 & p=$!
+  ! desk || { watch_packs $p "$D/packs-stop" & w=$!; }
+  wait $p || rc=$?
+  [ -z "$w" ] || { kill $w 2>/dev/null || true; wait $w 2>/dev/null || true; }
+  cat "$D/results/$name.txt"
+  [ ! -s "$D/packs-stop" ] || { cat "$D/packs-stop"; end="battery too warm, charging or not readable during '$name'"; }
+  [ $rc != 124 ] && [ $rc != 137 ] || end="'$name' did not come back"
+  health check || end="regression after '$name'"
+  [ $rc = 0 ] || [ "$name" != sensors ] || end="no camera could be started"
+  [ $rc = 0 ] || [ "$name" != present ] || end="the cameras are not there as they should be"
+  [ $rc = 0 ] || [[ $name != desktop* ]] || end="cover, logs or decoder do not work"
+  [ "$(buserr)" -le "$(cat "$D/buserr" 2>/dev/null || echo 0)" ] || { end="new bus or display fault after '$name'"; dmesg | tail -15; }
+  ! desk || gate "$STOP_AT" || end="battery too warm or not readable after '$name'"
+  if [ -n "$end" ]; then echo "fail $name $(cat "$BOOT")" >> "$D/trial"; sync; die "trial ended: $end. Results: $D/results. Report, then roll back"; fi
+  if [ $rc != 0 ]; then echo "miss $name $(cat "$BOOT")" >> "$D/trial"; sync; echo "NOTED: $name failed, going on"; return 1; fi
+  echo "ok $name $(cat "$BOOT")" >> "$D/trial"; sync
+}
+picture() { # mode name frames
+  local out=$D/results/$2.raw log=$D/results/.$2 cmd
+  raw "$1" "$3" "$out" > "$log" || { cat "$log"; return 1; }
+  cat "$log"; [ -s "$out" ] || return 1
+  read -ra cmd < <(sed -n 's/^decode: python3 //p' "$log"); python3 "${cmd[@]}"; rm -f "$out" "$log"
+}
+summary() { # what each camera did
+  local c; echo "== summary"
+  for c in $CAMS; do
+    grep -qx "$c" "$D/cameras" || { echo "$c: does not answer"; continue; }
+    echo "$c: $(grep -c "^ok $c-" "$D/trial" || true) stages passed; failed: $(sed -n "s/^miss $c-\([^ ]*\) .*/\1/p" "$D/trial" | xargs | sed 's/^$/none/')"; done
+  c=$(dmesg | grep -c 'ak7375_vcm_resume I2C failure' || true); echo "main lens: $c errors when waking (39 on 24 December, before the fix)"
+}
+trial() {
+  root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
+  [ -f "$D/health" ] || die "run 'health save' on the installed kernel first"
+  [[ $(uname -r) == *-camera[23]-* ]] || die "not the camera kernel: $(uname -r)"
+  grep -qx 'supply BOB 3320000' "$D/health" || die "BOB is not recorded at 3.320 V: $(grep BOB "$D/health" || echo "no reading")"
+  local other='qseecomtee|fpc1264_tee'; desk || other="$other|qcom_iris"
+  ! grep -E "^($other) " "$MODULES" || die "another experiment is loaded, camera only"
+  local what name boot now i c m more; now=$(cat "$BOOT"); mkdir -p "$D/results"; touch "$D/trial"
+  read -r what name boot < <(tail -1 "$D/trial") || true
+  case ${what:-} in
+    begin) [ "$boot" = "$now" ] && die "'$name' was interrupted. Report before going on" || die "the phone RESTARTED during '$name'. Report, then roll back";;
+    fail) die "the trial ended at '$name'. Report, then roll back";;
+    ok|miss) [ "$boot" = "$now" ] || [ "${2:-}" = --restarted ] || die "the phone restarted since '$name'. If you did that yourself: trial $1 --restarted";; esac
+  [[ "${1:-}" != r* ]] || { cat "$D/trial" >> "$D/trial.log"; : > "$D/trial"; rm -f "$D/good"; buserr > "$D/buserr"; }
+  case ${1:-} in
+    raw) health check || die "display, network, services or kernel differ from the installed system"
+      ! desk || { gate "$START_AT" || die "not started"; stage desktop _desktop; }
+      stage sensors up
+      for c in $(cat "$D/cameras"); do case $c in ultrawide) m=binned; more="1080 full";; inner) m=inner; more=;; main) m=main; more=main-full;; esac
+        # the pattern alone does not decide about a camera
+        [ $c != ultrawide ] || stage $c-bars _picture bars $c-bars 8 || true
+        stage $c-picture _picture $m $c-picture 8 || continue
+        # after a real picture, so that a failure is the pattern's and not the first start's
+        [ $c != main ] || stage $c-bars _picture main-bars $c-bars 8 || true
+        for i in 1 2 3; do stage "$c-repeat$i" _picture $m "$c-repeat$i" 8 || continue 2; done
+        for i in $more; do stage "$c-${i#main-}" _picture "$i" "$c-${i#main-}" 8 || true; done
+        [ -z "$more" ] || stage $c-again _picture $m $c-again 8 || continue
+        [ $c != ultrawide ] || { stage $c-starts-still _starts still || true; stage $c-starts-moving _starts moving || true; }
+        [ -z "$more" ] || stage $c-focus _sweep $m $c-focus || true
+        echo "good $c $now" >> "$D/good"; done
+      ! desk || stage desktop-after _desktop
+      summary; [ -s "$D/good" ] || die "no camera gave a complete set of pictures";;
+    rear) desk || die "this kernel cannot read the flip battery"
+      health check || die "display, network, services or kernel differ from the installed system"
+      gate "$START_AT" || die "not started"; : > "$D/results/batteries.txt"
+      stage sensors up
+      for c in $CAMS; do grep -qx $c "$D/cameras" || { echo "NOTED: $c does not answer"; continue; }
+        ! stage $c-video720 video 1280x720 20 $c || echo "good $c $now" >> "$D/good"; done
+      [ ! -s "$D/good" ] || { read -r _ c _ < "$D/good"
+        # the ultrawide's own 1080p mode has no margin for libcamera's processing
+        ! grep -q '^good main ' "$D/good" || c=main; stage "$c-video1080" video 1920x1080 20 "$c" || true; }
+      summary
+      sed -n 's/.*flip \([0-9.]*\) C, main \([0-9.]*\) C.*/\1 \2/p' "$D/results/batteries.txt" | awk '{if ($1 > f) f = $1; if ($2 > m) m = $2} END {print "battery peaks: flip " f " C, main " m " C, " NR " readings"}'
+      [ -s "$D/good" ] || die "no camera passed at 720p";;
+    desktop) desk || die "this kernel cannot read the flip battery"
+      health check || die "display, network, services or kernel differ from the installed system"
+      gate "$START_AT" || die "not started"; : > "$D/results/batteries.txt"; buserr > "$D/buserr"; : > "$D/trial"
+      local fail=0; for c in present:_present idle:_idle reopen:_reopen idle-after:_idle lens:_lens; do stage "${c%:*}" "${c#*:}" || fail=1; done
+      dmesg | grep -iE "($LOGS).*(error|fail)" | tail -5 || true
+      [ $fail = 0 ] || die "failed: $(sed -n 's/^miss \([^ ]*\) .*/\1/p' "$D/trial" | xargs)";;
+    video) [ -s "$D/good" ] || die "trial raw has to pass for at least one camera first"
+      desk || die "held: this kernel cannot read the flip battery"
+      gate "$START_AT" || die "not started"
+      for c in $(awk '{print $2}' "$D/good"); do stage "$c-video720" video 1280x720 20 "$c" || true; done
+      for c in $(awk '{print $2}' "$D/good"); do [ "$c" = inner ] || { stage "$c-video1080" video 1920x1080 20 "$c" || true; break; }; done
+      stage desktop-after _desktop; summary;;
+    *) die "trial raw|video|rear|desktop";; esac
+  echo "DONE: trial $1, no restart and no regression. Results: $D/results"
+}
+
+case ${1:-} in
+  up) up;; health) health "${2:-}";; _picture) picture "$2" "$3" "$4";; _sweep) sweep "$2" "$3";; _starts) starts "$2" "${3:-}";; _desktop) desktop;; _present) present;; _reopen) reopen;; _idle) idle 10;; _lens) lens;; trial) trial "${2:-}" "${3:-}";; report) report "${2:-}";;
+  raw) shift; raw "$@";; video) shift; video "$@";;
+  *) sed -n '2,/^set -e/p' "$0" | sed '$d;s/^# \{0,1\}//'; exit 1;;
+esac

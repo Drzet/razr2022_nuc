@@ -1,0 +1,38 @@
+From 224e384fe8127efe5c010e2d4fa413ac284c659d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 18:01:22 +0000
+Subject: [PATCH] media: i2c: ov50a: accept a mode change while the sensor is
+ powered
+
+Changing the mode updates the read-only link frequency, pixel rate and
+hblank controls. While the sensor is still powered, within one second after
+a stream, their update reached the default case of the control handler and
+set_fmt failed with -EINVAL. libcamera does this when it starts.
+
+There is nothing to write for these controls, so return success.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ drivers/media/i2c/ov50a.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/media/i2c/ov50a.c b/drivers/media/i2c/ov50a.c
+index b9fd57743..5c6680992 100644
+--- a/drivers/media/i2c/ov50a.c
++++ b/drivers/media/i2c/ov50a.c
+@@ -190,6 +190,12 @@ static int ov50a_set_ctrl(struct v4l2_ctrl *ctrl)
+ 		cci_write(ov50a->regmap, OV50A_REG_TEST_PATTERN2,
+ 			  ctrl->val ? OV50A_TEST_PATTERN_ON : 0, &ret);
+ 		break;
++	case V4L2_CID_LINK_FREQ:
++	case V4L2_CID_PIXEL_RATE:
++	case V4L2_CID_HBLANK:
++		/* Read only, they follow the mode. Nothing to write */
++		ret = 0;
++		break;
+ 	default:
+ 		ret = -EINVAL;
+ 		break;
+-- 
+2.43.0
+

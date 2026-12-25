@@ -1,0 +1,56 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The lock of oneli-orientation on a private bus with a made-up sensor. Not as root, touches nothing of the phone.
+#   test-lock PROGRAM
+set -u; H=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${TL_IN:-}" ]; then
+  [ "$(id -u)" != 0 ] || { echo "STOP: not as root" >&2; exit 2; }
+  P=$(realpath "${1:?usage: test-lock PROGRAM}"); D=$(mktemp -d); trap 'chmod -R u+w "$D"; rm -rf "$D"' EXIT
+  TL_IN=1 P=$P D=$D timeout 100 dbus-run-session -- bash "$H/test-lock"; exit $?
+fi
+export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS; cd "$D" || exit 2; mkdir state; L=state/locked; touch ready; bad=0; s=; k=
+cat > hold.c <<'C'
+/* Claims the sensor once and keeps the connection, as KWin does. Prints what it is told */
+#include <gio/gio.h>
+static void told(GDBusConnection *c, const char *w, const char *p, const char *i, const char *m, GVariant *a, gpointer x)
+{ g_autofree char *s = g_variant_print(a, FALSE); g_print("%s\n", s); }
+int main(void)
+{ GDBusConnection *c = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+  g_dbus_connection_signal_subscribe(c, NULL, "org.freedesktop.DBus.Properties", NULL, "/net/hadess/SensorProxy", NULL, 0, told, NULL, NULL);
+  if (!g_dbus_connection_call_sync(c, "net.hadess.SensorProxy", "/net/hadess/SensorProxy", "net.hadess.SensorProxy", "ClaimAccelerometer", NULL, NULL, 0, 3000, NULL, NULL)) return 1;
+  g_print("claimed\n"); g_main_loop_run(g_main_loop_new(NULL, FALSE)); return 0; }
+C
+# shellcheck disable=SC2046
+gcc hold.c -o hold $(pkg-config --cflags --libs gio-2.0) || exit 2
+printf '#!/bin/bash\nwhile :; do cat "%s/xyz"; sleep 0.1; done\n' "$D" > sensor; chmod +x sensor
+turn() { case $1 in up) echo "X=0.2 Y=9.2 Z=3.3";; left) echo "X=-9.8 Y=0 Z=0";; right) echo "X=9.8 Y=0 Z=0";; flat) echo "X=0 Y=0 Z=9.8";; esac > n; mv n xyz; sleep 1.2; }
+at="net.hadess.SensorProxy /net/hadess/SensorProxy"
+get() { busctl --system get-property $at "$1" "$2" 2>&1 | tr -d '"'; }
+dir() { get net.hadess.SensorProxy AccelerometerOrientation; }; locked() { get org.oneli.Rotation Locked; }
+lock() { busctl --system call $at org.oneli.Rotation Lock b "$1" 2>&1; }
+up() { ONELI_LOCK_UID=${U-$(id -u)} "$P" ready "$L" ./sensor >> log 2>&1 & s=$!; for i in $(seq 30); do busctl --system status net.hadess.SensorProxy > /dev/null 2>&1 && break; sleep 0.1; done; }
+down() { kill "$s"; wait "$s" 2>/dev/null; }
+claim() { ./hold > told 2>&1 & k=$!; sleep 1.5; }; free() { kill $k; wait $k 2>/dev/null; sleep 0.3; }
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: '$2', not '$3'"; bad=1; fi; }
+has() { case "$2" in *"$3"*) echo "ok   $1";; *) echo "FAIL $1: '$2' lacks '$3'"; bad=1;; esac; }
+
+turn flat; up; claim
+has "no lock without a direction" "$(lock true)" "no direction known"
+is "  and nothing saved" "$(locked) $(ls state)" "b false "
+turn up; is "direction with a claim" "$(dir)" "s normal"
+is "lock" "$(lock true)$(locked) $(cat $L)" "b true normal"
+has "  Locked is announced" "$(cat told)" "'Locked': <true>"
+turn left; is "locked: direction stays, claim kept" "$(dir)" "s normal"
+is "  sensor is not read" "$(pgrep -cf "$D/sensor")" 0
+free; claim; is "claim given up and taken again: still locked" "$(locked) $(dir)" "b true s normal"
+free; down; up; claim; sleep 1; is "service restart: still locked" "$(locked) $(dir)" "b true s normal"
+is "unlock" "$(lock false)$(locked) $(ls state)" "b false "
+sleep 2.5; is "  turns again without a new claim" "$(dir)" "s left-up"
+is "lock on its side" "$(lock true)$(cat $L)" "left-up"; lock true; is "  twice is harmless" "$(locked) $(cat $L)" "b true left-up"
+chmod 555 state; has "unlock that cannot be saved is refused" "$(lock false)" "not saved"; is "  and stays locked" "$(locked)" "b true"; chmod 755 state
+lock false; chmod 555 state; has "lock that cannot be saved is refused" "$(lock true)" "not saved"; is "  and stays free" "$(locked) $(ls state)" "b false "; chmod 755 state
+turn right; is "  and still turns" "$(dir)" "s right-up"; free; down
+for t in undefined "" normalx $'normal\n'; do printf %s "$t" > $L; up; is "damaged file '${t//$'\n'/\\n}': not locked, file gone" "$(locked) $(ls state)" "b false "; down; done
+for t in 1 0 -5 1000x "" 99999999999; do U=$t up; has "other user is refused, allowed '$t'" "$(lock true)" "Access denied"; is "  but may ask" "$(locked) $(get net.hadess.SensorProxy HasAccelerometer)" "b false b true"; down; done
+printf normal > $L; U=1 up; has "other user cannot unlock" "$(lock false)" "Access denied"; is "  still locked" "$(locked)" "b true"; down
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; tail -n 20 log; exit 1; }

@@ -1,0 +1,125 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB. The next installed desktop: cover touch and both rear cameras.
+# Until 'keep' nothing is flashed and a restart returns to iris3-cover3. In this order:
+#   desktop prepare   installed system: record it, install the camera software and modules
+#   desktop boot      start the new system from RAM
+#   desktop check     logged in, Wi-Fi up: the short test of what is new
+#   desktop keep      only after a PASS in the same boot: flash it, start it, check it
+#   desktop back      return to iris3-cover3, from any state, and remove everything
+#   desktop back accept   the same, although network or /etc differ from the record
+#   desktop status    what runs, what is flashed
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); C=$(cd "$T/../oneli-camera" && pwd); W=~/oneli/shell
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R6=${R3/iris3-cover3/iris3-cover3-camera3-touch4}
+P=root@172.16.42.1; H=/opt/oneli-camera; V=/var/lib/oneli-camera; O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+S() { addr || true; ssh "${O[@]}" $P "$@"; }
+reach() { local i; for i in $(seq "$1"); do S true 2>/dev/null </dev/null && return 0; sleep 3; done; return 1; }
+link() { reach "${1:-20}" || halt "phone not reachable on cat5 USB"; }
+runs() { [ "$(S uname -r)" = "$1" ]; }
+settle() { S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'; }
+flashed() { addr || true; "$C/camset" installed "$1" "$2" $P >/dev/null; }     # is this image in boot_a?
+boot_id() { S 'cat /proc/sys/kernel/random/boot_id'; }
+FB=
+fb() { # wait for fastboot
+  local _; echo "Restart the phone now and hold Volume Down until fastboot shows. The cable stays on cat5. Waiting up to 10 minutes."
+  for _ in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot; return; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; return; fi
+    sleep 2; done
+  halt "no phone in fastboot, nothing done"; }
+I=$(basename "$(cat "$W/iris3-cover3.image")"); SUM=$(sed -n "s/  $I\$//p" "$W/iris3-cover3.sha256"); [ ${#SUM} = 64 ] || halt "no checksum for cover3"
+B=~/oneli/private/iris/rollback-${SUM:0:8}; (cd "$B" && sha256sum --quiet -c SHA256SUMS) && [ "$(sha256sum "$B/$I" | cut -c1-64)" = "$SUM" ] || halt "the copy of cover3 is missing or damaged. Nothing is done without a way back"
+SET=$(cat "$W/camera-touch4.set" 2>/dev/null) && [ -s "$SET" ] || halt "run build-desktop first"
+val() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
+N=$(dirname "$SET")/$(val image); NSUM=$(val image_sha256)
+L=~/oneli/camera/libcam-be391b18; [ -s "$L/ok" ] || halt "run build-desktop first"
+OUT=~/oneli/private/camera-desktop; mkdir -p -m 700 "$OUT"
+klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" || halt "the kernel log could not be saved"; }
+same() { # compare with the record, after login
+  echo "Log in to the desktop, connect Wi-Fi and what else was up in 'prepare'. Waiting up to 5 minutes."
+  S "HEALTH_WAIT=30 $H/oneli-camera health check" | tee "$OUT/$1.txt"; }
+case "${1:-}" in
+prepare)
+  "$C/camset" check "$SET" --baseline "$B/$I" "$SUM" >/dev/null || halt "the set has changed since the build"
+  link; runs $R3 || halt "the phone does not run iris3-cover3. Restart it"; flashed "$B/$I" "$SUM" || halt "boot_a is not iris3-cover3"
+  S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone (/etc/oneli/handoff-delay)"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 1000 ] || halt "less than 1 GB free on the phone"
+  ! S "test -f $V/used" || halt "a test already ran on this record. First: desktop back"
+  S "mkdir -p $H; rm -rf $H/debs"; scp -q "${O[@]}" "$C"/{oneli-camera,oneli-camera-setup,camcheck.py,rawview.py} $P:$H/ && scp -qr "${O[@]}" "$L/debs" $P:$H/ || halt "tools not copied"
+  S "test -f $V/state || $H/oneli-camera-setup save" || halt "the system could not be recorded"
+  S "$H/oneli-camera health save" | tee "$OUT/health-before.txt"
+  for x in 'display DSI-1 connected' 'supply BOB 3320000'; do grep -qx "$x" "$OUT/health-before.txt" || halt "the record lacks '$x'"; done
+  grep -qE '^network wl[^ ]* up$' "$OUT/health-before.txt" || halt "Wi-Fi is not up. Connect it, then run 'desktop prepare' again"
+  ! grep -qx 'display DP-1 connected' "$OUT/health-before.txt" || halt "a monitor is connected. Use only the cat5 cable"
+  S "$H/oneli-camera-setup tools && { dpkg-query -W -f='\${Version}' libcamera-tools 2>/dev/null | grep oneli || $H/oneli-camera-setup libcamera $H/debs; } && $H/oneli-camera-setup desktop" || halt "the camera software was not installed. Paste the lines above, then: desktop back"
+  link; "$C/camset" push "$SET" $P >/dev/null || halt "modules not installed"
+  S sync; echo "RESULT: prepared, iris3-cover3 is still installed. Next: desktop boot" ;;
+boot)
+  link; runs $R3 || halt "the phone does not run iris3-cover3"; flashed "$B/$I" "$SUM" || halt "boot_a is not iris3-cover3"
+  S "grep -q '^softdep qcom_camss' /etc/modprobe.d/oneli-camera.conf && test -f $V/health" || halt "run desktop prepare first"
+  addr || true; "$C/camset" phone "$SET" $P >/dev/null || halt "modules on the phone are incomplete"
+  "$C/camset" boot "$SET" --baseline "$B/$I" "$SUM" >/dev/null || halt "the image did not pass its checks"
+  rm -f "$OUT/check.pass"; fb; $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
+  sleep 30; link 80; settle; runs $R6 || halt "the phone runs $(S uname -r), not the new system"
+  S "touch $V/used"; klog boot; addr || true; "$C/camset" phone "$SET" $P >/dev/null || halt "running kernel or modules are not this set"
+  flashed "$B/$I" "$SUM" || halt "boot_a changed, that must not happen"
+  S 'grep -qx cyttsp5 /sys/class/input/event*/device/name' || halt "cover touch is missing"
+  echo "RESULT: the new system runs from RAM. Log in to the desktop and connect Wi-Fi. Next: desktop check" ;;
+check)
+  link; runs $R6 || halt "the phone does not run the new system"; rm -f "$OUT/check.pass"
+  flashed "$B/$I" "$SUM" || halt "boot_a is not iris3-cover3. If the new system is installed already: desktop status"
+  echo "Stand the phone up so that both rear cameras see something. About 2 minutes. Do not touch it."
+  rc=0; S "ONELI_CAMERAS='ultrawide main' $H/oneli-camera trial desktop" | tee "$OUT/check.txt" || rc=1
+  klog check; [ $rc = 0 ] || halt "not good enough to install. Paste the output, then: desktop back"
+  S 'python3 - --live' < "$T/iris/check.py" || halt "the decoder check failed. Then: desktop back"
+  echo "$(boot_id) $NSUM" > "$OUT/check.pass"; echo "RESULT: PASS, this system may be installed. Next: desktop keep" ;;
+keep)
+  link; runs $R6 || halt "the phone does not run the new system. First: desktop boot, desktop check"
+  [ -s "$OUT/check.pass" ] && [ "$(cat "$OUT/check.pass")" = "$(boot_id) $NSUM" ] || halt "no PASS in this boot. First: desktop check"
+  flashed "$B/$I" "$SUM" || halt "boot_a is not iris3-cover3"
+  "$C/camset" check "$SET" --baseline "$B/$I" "$SUM" >/dev/null || halt "the set has changed since the build"
+  addr || true; "$C/camset" phone "$SET" $P >/dev/null || halt "modules on the phone are not this set"
+  S "test -d /lib/modules/$R3" || halt "the modules of iris3-cover3 are gone from the phone, no way back"
+  echo "This installs the new system in place of iris3-cover3. Way back: desktop back"
+  fb; $FB flash boot_a "$N" || halt "flash failed. Stay in fastboot, then: desktop back"
+  $FB reboot || true; echo "flashed, starting"; sleep 30; reach 80 || halt "the phone does not come back. Then: desktop back"
+  settle; runs $R6 || halt "the phone runs $(S uname -r). Then: desktop back"
+  flashed "$N" "$NSUM" || halt "boot_a does not hold the new system. Then: desktop back"
+  addr || true; "$C/camset" phone "$SET" $P >/dev/null || halt "modules are not this set. Then: desktop back"
+  same after-keep || halt "the installed system differs from the record. Paste the lines above. It stays installed, decide with: desktop back"
+  S "$H/oneli-camera _present" && S "$H/oneli-camera _idle" || halt "the cameras are not as in the test. Paste the lines above"
+  S 'python3 - --live' < "$T/iris/check.py" && S /usr/local/lib/oneli-packs/monitor-check || halt "decoder or battery logs are not right. Paste the lines above"
+  basename "$N" > "$W/installed.image"; (cd "$(dirname "$N")" && sha256sum "$(basename "$N")" "$(val modules)") > "$W/installed.sha256"; cp "$SET" "$OUT/installed-set.json"
+  echo "installed: $(basename "$N") $NSUM"; echo "release $R6, source $(val camera_commit)"
+  echo "RESULT: installed. Cover touch and both rear cameras are part of the system. iris3-cover3 stays ready: desktop back" ;;
+back)
+  EX=
+  if ! reach 5; then echo "The phone does not answer on cat5 USB. If it runs normally: Ctrl+C, check the cable, repeat. Otherwise iris3-cover3 is flashed again now."
+    fb; $FB flash boot_a "$B/$I" || halt "flash failed. Stay in fastboot and paste this"; $FB reboot || true; sleep 30; link 80
+  elif ! flashed "$B/$I" "$SUM"; then echo "The new system is installed. iris3-cover3 is flashed again."
+    S "test -d /lib/modules/$R3" || halt "the modules of iris3-cover3 are missing on the phone. Do not flash, paste this"
+    fb; $FB flash boot_a "$B/$I" || halt "flash failed. Stay in fastboot and paste this"; $FB reboot || true; sleep 30; link 80
+  elif ! runs $R3; then S 'systemctl reboot' || true; echo "restarting to iris3-cover3"; sleep 60; link 80; fi
+  settle; runs $R3 || halt "the phone runs $(S uname -r). Restart it without pressing keys, then repeat"
+  flashed "$B/$I" "$SUM" || halt "boot_a is not iris3-cover3"; echo "boot_a: iris3-cover3"
+  if S "test -f $V/state"; then
+    if S "test -f $V/health" && ! same back-health; then
+      grep -q '^[<>] ' "$OUT/back-health.txt" && ! grep '^[<>] ' "$OUT/back-health.txt" | grep -qv '^[<>] network ' || halt "the system differs from the record. Paste the lines above. The camera software is still there"
+      [ "${2:-}" = accept ] || halt "only the network differs. Connect it and repeat, or accept it: desktop back accept"; EX="$EX network"; fi
+    FIN=; if ! S "$H/oneli-camera-setup rollback" | tee "$OUT/back-etc.txt"; then
+      grep -q "own changes are undone" "$OUT/back-etc.txt" || halt "not removed completely. Paste the lines above"
+      [ "${2:-}" = accept ] || halt "other changes since 'prepare', probably your own updates and settings. They stay. To finish: desktop back accept"
+      FIN=--accept; EX="$EX system-files"; fi
+    S "$H/oneli-camera-setup finish $FIN && rm -r $H" || halt "not removed completely. Paste the lines above"
+  fi
+  S 'python3 - --live' < "$T/iris/check.py" || halt "the decoder check failed"
+  "$C/camset" unpush "$SET" $P >/dev/null || halt "modules not removed"; rm -f "$OUT/check.pass" "$W/installed.image" "$W/installed.sha256"
+  echo "RESULT: iris3-cover3 is back, camera software and modules removed.${EX:+ ACCEPTED DIFFERENCES:$EX (in $OUT/back-*.txt)}" ;;
+status)
+  link; echo "running: $(S uname -r)"
+  if flashed "$B/$I" "$SUM"; then echo "installed: iris3-cover3"; elif flashed "$N" "$NSUM"; then echo "installed: the new system with cameras and touch, $(basename "$N")"; else echo "installed: neither iris3-cover3 nor this build"; fi ;;
+*) sed -n '3,13p' "$0"; exit 2 ;;
+esac
