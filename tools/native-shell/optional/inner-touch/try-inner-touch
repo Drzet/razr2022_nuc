@@ -9,6 +9,7 @@
 #   try-inner-touch taskbar  as fit, but the picture stays the way it is turned
 #   try-inner-touch windows  windows fit the screen after it is turned, until logging out
 #   try-inner-touch keyboard on|off   screen keyboard for the login window, seen after logging out
+#   try-inner-touch bright   dims the inner screen twice, through KDE and directly
 #   try-inner-touch edges    slide along the edges: how far does the chip itself reach
 #   try-inner-touch line     scale 2, circles under the finger, is there a screen keyboard
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
@@ -81,6 +82,8 @@ keyboard)
     S "DEBIAN_FRONTEND=noninteractive apt-get $N -q -y install maliit-keyboard qtwayland5 2>&1 | tail -n 6; command -v maliit-keyboard >/dev/null" || halt "not installed. Is the phone still logged in to the guest Wi-Fi?"
   fi
   P "python3 - ${2:-on}" < "$D/login-keyboard" ;;
+bright)
+  ready; P 'python3 -u -' < "$D/bright-check" | tee "$OUT/bright.txt" ;;
 edges)
   ready; check edges 25 | tee "$OUT/edges.txt" ;;
 line)
@@ -118,5 +121,5 @@ for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="out
   [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,17p' "$0"; exit 2 ;;
+*) sed -n '6,18p' "$0"; exit 2 ;;
 esac
