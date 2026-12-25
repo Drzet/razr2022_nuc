@@ -3,6 +3,7 @@
 """Wiring facts from a stock vendor tree's sensor configuration. Read only.
 
   sensor-facts.py VENDOR_DIR > facts.json
+  sensor-facts.py --all FILE.json ...      every value of a few small files
 
 VENDOR_DIR is the root of the stock vendor partition, mounted read-only.
 Prints file names, hashes, the boards each file is for, and only the fields
@@ -16,16 +17,16 @@ KEEP = re.compile(r"^(bus_\w+|m(in|ax)_bus_speed\w*|slave_\w+|reg_addr_type|\w*i
                   r"[xyz]|placement|orient\w*|i3c_address|device_mode|num_state|state\w*|type|vendor|name)$")
 
 
-def leaves(node, path=()):
+def leaves(node, path=(), every=False):
     if not isinstance(node, dict):
         return
     if "data" in node and not isinstance(node["data"], dict):
-        if path and KEEP.match(path[-1]):
+        if path and (every or KEEP.match(path[-1])):
             yield "/".join(path), node["data"]
         return
     for k, v in node.items():
         if k != "config" or path:
-            yield from leaves(v, path + (k.lstrip("."),))
+            yield from leaves(v, path + (k.lstrip("."),), every)
 
 
 def main(root):
@@ -51,6 +52,13 @@ def main(root):
     print()
 
 
+if len(sys.argv) > 2 and sys.argv[1] == "--all":
+    for f in sys.argv[2:]:
+        print("--", f)
+        for n, (k, v) in enumerate(leaves(json.loads(Path(f).read_text(errors="replace")), every=True)):
+            if n < 120:
+                print(f"{k} = {v}")
+    sys.exit()
 if len(sys.argv) != 2:
     sys.exit(__doc__)
 main(Path(sys.argv[1]))
