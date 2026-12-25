@@ -58,7 +58,7 @@ sys.stdout.buffer.write(gzip.compress("\n".join(o).encode() + b"\n"))
 P
 printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$t"/phonebin/* "$X/build-modules" "$t/r/tools/oneli-camera/camset"
 says() { printf '%s\n' "$1" "" "" "" > "$TTY"; }
-new() { no=$((no + 1)); export PF=$t/f$no; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; fresh; }
+new() { no=$((no + 1)); export PF=$t/f$no; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; rm -f "$HOME"/oneli/private/journal-*; fresh; }
 fresh() { local r=$PF/root d; mkdir -p "$r"/{dev,run,proc/sys/kernel/random,sys/class/remoteproc/remoteproc{0,1},sys/class/power_supply/qcom-battmgr-bat,sys/fs/pstore,var/lib/systemd/pstore,sys/bus/rpmsg/devices/x.adsp_apps.-1.-1}
   mkdir -p "$r"/sys/firmware/devicetree/base/soc@0/gpr/service@1/{dais,bedais}; for d in no-in1 other-boot warm other-modules badbuild nolive nologs aged once frozen unannounced fault; do : > "$PF/$d"; done; : > "$PF/calls"; echo 0 > "$PF/away"
   echo slpi > "$r/sys/class/remoteproc/remoteproc0/name"; echo adsp > "$r/sys/class/remoteproc/remoteproc1/name"; echo running > "$r/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$r/sys/class/remoteproc/remoteproc1/recovery"
@@ -82,6 +82,9 @@ new; try 0 "RESULT: PASS, no step resets" "all five pass" go; did "1 2 3 4 5" al
 try 1 "already done" "a second run is refused" go; did "1 2 3 4 5" second; try 1 "no failed step" "nothing to repeat" repeat
 new; echo "$R1" > "$PF/runs"; try 0 "RESULT: PASS" "on in1" go; grep -q camera-set-91238e9e "$PF/set" || wrong "in1's set"
 new; echo 1 > "$PF/aged"; try 0 "2 of the 3 audio starts" "one old log has aged out" go
+new; d=$HOME/oneli/private; echo 1 > "$PF/nologs"; python3 "$t/logs.py" > "$d/journal-$(date +%F)-0000.json.gz"; try 0 "saved earlier today are used" "logs saved before are not fetched again" go
+new; echo cut > "$d/journal-$(date +%F)-0000.json.gz"; try 0 "saving all old.*" "a damaged older file is not used" go
+new; mv "$t/r/tools/native-shell/diag/bootlog.py" "$t/bl"; echo 'import os; os.kill(os.getpid(), 9)' > "$t/r/tools/native-shell/diag/bootlog.py"; try 0 "RESULT: PASS" "reading the logs fails: they are saved, the run goes on" go; mv "$t/bl" "$t/r/tools/native-shell/diag/bootlog.py"
 for n in 1 2 3 4 5; do new; echo "reset$n" > "$PF/fault"; try 0 "RESULT: step $n .*the phone RESET" "reset at step $n" go; did "$(seq $n | xargs)" "reset $n"; grep -q "nothing of this is loaded" "$PF/out" || wrong "after reset"; ! grep -q "systemctl reboot" "$PF/calls" || wrong "restarted again"; done
 try 0 "RESULT: step 5 .*RESET" "  repeat: only 1, 2 and the failed step" repeat; did "1 2 3 4 5 1 2 5" repeat; try 1 "one repeat was already done" "  a second repeat is refused" repeat
 new; echo early5 > "$PF/fault"; try 0 "RESULT: step 4 .*RESET, late, before step 5 began" "late reset belongs to the step before" go; did "1 2 3 4" early

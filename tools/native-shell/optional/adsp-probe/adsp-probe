@@ -23,12 +23,17 @@ kernel() { # which of the two runs, everything by content
   addr; "$C/camset" phone "$SET" $A > "$OUT/phone.txt" 2>&1 || { tail -2 "$OUT/phone.txt"; halt "kernel or modules on the phone are not this $N. Nothing was changed"; }
   echo "  ok  $N runs, kernel, all modules and boot_a by content"; }
 old_logs() { # the audio starts of 21 and 22 December, only on the phone until now
-  local f n=0 b; f=$HOME/oneli/private/journal-$(date +%F-%H%M).json.gz; echo "saving all old start logs from the phone, this can take some minutes"
-  S 'journalctl --no-pager -b all -o json --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_TRANSPORT,_SOURCE_MONOTONIC_TIMESTAMP,_SOURCE_BOOTTIME_TIMESTAMP _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd + SYSLOG_IDENTIFIER=systemd-shutdown + SYSLOG_IDENTIFIER=systemd-journald | gzip -c' > "$f" && gzip -t "$f" && [ "$(zcat "$f" | head -c 2000 | wc -c)" -gt 100 ] || halt "the old logs could not be saved. Nothing was changed"
-  python3 "$T/diag/bootlog.py" --audio "$f" > "$RUN/old-audio.txt" || halt "the saved logs cannot be read: $f. Nothing was changed"
-  for b in 054f342d f120c654 18adf423; do if grep -q "^=== boot $b" "$RUN/old-audio.txt"; then n=$((n + 1)); awk -v b="$b" '/^=== boot/{p=index($3,b)==1} p' "$RUN/old-audio.txt" >> "$RUN/three-starts.txt"; else echo "      not on the phone any more: $b"; fi; done
-  echo "  ok  old logs saved: $(basename "$f"), $(head -1 "$RUN/old-audio.txt"), $n of the 3 audio starts"
-  if [ $n != 0 ]; then echo "      ADSP faults in them: $(grep -ciE 'fatal error|crash detected|handling crash' "$RUN/three-starts.txt" || true)"; fi; }
+  local f= g n=0 b; for g in "$HOME"/oneli/private/journal-"$(date +%F)"-*.json.gz; do [ ! -s "$g" ] || ! gzip -t "$g" 2>/dev/null || f=$g; done
+  if [ -n "$f" ]; then echo "      start logs saved earlier today are used"; else
+    f=$HOME/oneli/private/journal-$(date +%F-%H%M).json.gz; echo "saving all old start logs from the phone, this can take some minutes"
+    S 'journalctl --no-pager -b all -o json --output-fields=MESSAGE,PRIORITY,SYSLOG_IDENTIFIER,_TRANSPORT,_SOURCE_MONOTONIC_TIMESTAMP,_SOURCE_BOOTTIME_TIMESTAMP _TRANSPORT=kernel + SYSLOG_IDENTIFIER=systemd + SYSLOG_IDENTIFIER=systemd-shutdown + SYSLOG_IDENTIFIER=systemd-journald | gzip -c' > "$f.part" && gzip -t "$f.part" && [ "$(zcat "$f.part" 2>/dev/null | head -c 2000 | wc -c)" -gt 100 ] || halt "the old logs could not be saved. Nothing was changed"
+    mv "$f.part" "$f"; fi
+  # Only the three starts go to bootlog.py: it holds everything in memory, and all starts are too much for cat5
+  { zcat "$f" | grep -aE '"_BOOT_ID" ?: ?"(054f342d|f120c654|18adf423)' || true; } | gzip -c > "$RUN/three.json.gz"
+  python3 "$T/diag/bootlog.py" --audio "$RUN/three.json.gz" > "$RUN/three-starts.txt" 2>/dev/null || true
+  for b in 054f342d f120c654 18adf423; do if grep -q "^=== boot $b" "$RUN/three-starts.txt"; then n=$((n + 1)); else echo "      not in the saved logs: $b"; fi; done
+  echo "  ok  old logs saved: $(basename "$f"), $n of the 3 audio starts"
+  [ $n = 0 ] || echo "      ADSP faults in them: $(grep -ciE 'fatal error|crash detected|handling crash' "$RUN/three-starts.txt" || true)"; }
 leftovers() { Q 60 "sh $X/phone evidence" > "$RUN/$1.txt" 2>&1 || true; Q 60 "sh $X/phone pstore" > "$RUN/$1-pstore.tar.gz" 2>/dev/null || true; }
 send() { tar -C "$H" -cf - phone -C "$OUT/ko" apr.ko oneli-spf.ko sums | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -" || halt "the files were not copied. Nothing was changed"; }
 begin() { # name of the run

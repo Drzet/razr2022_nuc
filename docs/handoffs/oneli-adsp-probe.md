@@ -1,6 +1,6 @@
 # ADSP audio reset: the probe · 25 December 2026
 
-**Part 1 (a to c) is written and its tests pass. Not run on the phone.** Answers the [task](https://github.com/Drzet/razr2022_nuc/blob/5088c6e88c246c00a3c2dd47ec751c4f32afb87f/docs/handoffs/oneli-adsp-probe.md) of queue `5088c6e8`, which releases the one run. Everything is in `tools/native-shell/optional/adsp-probe`.
+**Part 1 (a to c) is written and its tests pass. Not run on the phone.** First try 17:41, on in2: checks and compiling on cat5 fine, then stopped before any step. `bootlog.py` ran out of memory on cat5 with all starts at once. The logs were saved. Now it gets only the three audio starts. The one run is not used up. Answers the [task](https://github.com/Drzet/razr2022_nuc/blob/5088c6e88c246c00a3c2dd47ec751c4f32afb87f/docs/handoffs/oneli-adsp-probe.md) of queue `5088c6e8`, which releases the one run. Everything is in `tools/native-shell/optional/adsp-probe`.
 
 | Command on cat5, phone on cat5 USB | Does |
 |---|---|
@@ -31,6 +31,6 @@ Results go to `~/oneli/private/adsp-probe` on cat5. The start logs go to `~/onel
 |---|---|
 | Both modules, `W=1`, gcc 13 with a small kernel, gcc 14 with the desktop settings | no warning |
 | `simulation/run`: the real modules in QEMU against a simulated ADSP and an SMMUv3, with lock checks. Answers ready, not ready, none, error, empty | 5 of 5, message identical, stream attached in step 5 and not in step 4 |
-| `test-probe`: the script against a stand-in phone: reset at each step, late reset, phone gone, cable, ADSP down, ADSP restarted, oops, battery lost or frozen, wrong kernel, folder, modules or `boot_a`, second run and second repeat | all as expected, 34 phones |
+| `test-probe`: the script against a stand-in phone: reset at each step, late reset, phone gone, cable, ADSP down, ADSP restarted, oops, battery lost or frozen, wrong kernel, folder, modules or `boot_a`, second run and second repeat | all as expected, 37 phones |
 
-**Not tested:** the real glink channel and the phone's own SMMU (the simulation has another type), and compiling on cat5.
+**Not tested:** the real glink channel and the phone's own SMMU (the simulation has another type).
