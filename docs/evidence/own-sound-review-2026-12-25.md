@@ -37,3 +37,9 @@ All 16 steps ok on `in3`, no reset, ADSP running, all four clocks granted, card 
 - **Three pairs deliver sound.** **Confirmed by listening, owner, 21:32: his voice is in 0/1, 2/3 and 4/5, not in 6/7. All sound mono**, which fits the equal sides.
 - **Open:** in all three pairs the two sides are the same. Stock names 1, 2, 3, 5 and 6. Either one microphone per pair is fitted, or a second one is hidden (clock edge, sampling). Stock's use of both 2 and 3 speaks for a look at this. Stock's input 6 gave nothing.
 - Also shown for other sound work: service bus, `q6apm`, stream, `q6prm`, clocks, card and topology run on this phone without a reset. Not shown: loading at boot, long use, the DisplayPort path, playback.
+
+## Review of `speaker go`, 25 December: released for one run, `claude/own-sound` `39b9cb36`
+- Checked at the source: amplifier level 15 is -3 dB, the lowest, 17 is 0 dB. The limits 17 and 81 are set by the card driver. The amplifier's gain is set before the output opens. GPIO1 and GPIO88 are the enable pins of address 1 and 2 in Motorola's files for board C000, neither is reserved.
+- Changed by Astra: a missing temperature no longer ends the run, it is a note. At -40 to -20 dB and 1.5 s it says nothing about safety.
+- `test-speaker`: all normal cases pass with that change. Its copies with one check removed were not run to the end after the change. Not repeated: the QEMU simulation (agent's result).
+- Microphones closed: one microphone per pair, use inputs 1, 3 and 5.
