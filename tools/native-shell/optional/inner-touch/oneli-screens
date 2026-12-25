@@ -83,6 +83,7 @@ def inner_layout(doc):
     two = old[0] if old else len(outs)
     outs[two:two + 1] = [cover]
     outs[one]["transform"] = "Normal"       # upright against the phone, seen on 24 December
+    outs[one]["scale"] = 2                  # divides 1080 and 2400: at 1.9 KDE leaves old picture in the last row
     outs[one].pop("mode", None)             # the cover's size, KDE takes the panel's own
     off = lambda n: {"enabled": False, "outputIndex": two, "position": {"x": 0, "y": 0}, "priority": n}
     keep = []

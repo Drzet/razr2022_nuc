@@ -91,6 +91,12 @@ if list(seen) == ["DSI-1"] and seen["DSI-1"][0] > seen["DSI-1"][1]:
     user("kscreen-doctor", "output.DSI-1.rotation.none")
     time.sleep(4)
     seen = screens()
+if list(seen) == ["DSI-1"] and any(abs(n / seen["DSI-1"][2] - round(n / seen["DSI-1"][2])) > 0.001 for n in (1080, 2400)):
+    # KDE rounds the screen to whole points and leaves old picture in the last row
+    print("scale %s does not divide the screen, setting 2" % seen["DSI-1"][2])
+    user("kscreen-doctor", "output.DSI-1.scale.2")
+    time.sleep(3)
+    seen = screens()
 print("KDE screens: %s" % seen)
 if list(seen) != ["DSI-1"] or seen["DSI-1"][0] >= seen["DSI-1"][1]:
     sys.exit("STOP: the inner screen must be the only one and upright, desktop not changed")
