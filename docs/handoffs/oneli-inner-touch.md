@@ -228,3 +228,11 @@ Read in the sources of SDDM 0.21 and KWin 6.3.6, not seen on the phone:
 ## Sources
 
 Motorola [touch device tree](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-touchscreen-overlay.dtsi), [PVT overlay](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-pvt-overlay.dts), [driver e9dd9c32](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/input/touchscreen/goodix_berlin_mmi), GPL-2.0. [Resolution patch in mainline](https://ratatoskr.run/linux-input/2026/03/3472539/t). KWin v6.3.6 `connection.cpp`, `applyScreenToDevice`. A OnePlus SM8450 port also [had to work around DMA on this same bus](https://github.com/Xlie-Electronic-Customs/linux/pull/9) for touch (search extract only, page not readable).
+
+## Flicker and ghosting behind the taskbar when the screen keyboard opens (owner's video, 25 December, phone clock 16:59)
+
+- **Seen, frame by frame at 30 fps:** the keyboard slides up through the area of the translucent taskbar in about 0.1 s. After that this strip alternates between two or three old pictures of the sliding keyboard, from 4.3 to 10.1 s, until something repaints the taskbar. After the keyboard slides out, a white line of one pixel above the taskbar comes and goes [INFERRED: same cause].
+- **Cause: known KWin fault, [KDE bug 510197](https://bugs.kde.org/show_bug.cgi?id=510197).** `SlidingPopupsEffect::postPaintWindow` repaints only the window's final place, not where it was while sliding [read in 6.3.4]. The screen's buffers keep different old frames, hence the flicker. Not the panel, not the graphics driver.
+- Fixed upstream `a17800d4` and for Plasma 6.5 `fef062cb`. Debian 13 has 6.3.
+- **Way round:** effect "Sliding Popups" off (`kwinrc`, `[Plugins] slidingpopupsEnabled=false`). Given to the owner, result open.
+- Also in the video: windows only as high as the cover allows although the phone is open. `fit-windows.js` shrinks a window opened while the phone is closed and does not give the size back. Reproduced with a real KWin 6.3.4: windows from before the closing get their size back, one opened on the cover stays small. Not changed yet.
