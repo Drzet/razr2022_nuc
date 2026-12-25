@@ -1,0 +1,343 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""The tools around the kernel, on the host, with made-up phones. Touches nothing.
+  test-tools IN3.dtb MARGAY1.dtb     the trees from make-trees. Needs lz4, fdtput and git history (09f28ce1)
+Part 1: boot_a not readable is not "another content", with the flashed() of in2, in3 and margay1.
+Part 2: every tool that asks what the kernel has knows in1 to in3 by name and margay1 by its list.
+Part 3: the list itself. Part 4: camset checks it with the modules. Part 5: login-quiet.
+Where the old version exists, it must show the fault or refuse margay1 (control)."""
+import hashlib, importlib.machinery, importlib.util, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, types
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+TOOLS = H.parents[2]
+BEFORE = "09f28ce14bc2053494968512b1887f06e34d0f3d"
+IN = {k: f"7.3.0-rc6-dpdiag-iris3-cover3-camera3-{k}-g6ae444199945-dirty" for k in ("in1", "in2", "in3")}
+M = "7.3.0-rc6-margay1"
+ALL = ["cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"]
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""))
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+def old(path):
+    return subprocess.run(["git", "-C", TOOLS, "show", f"{BEFORE}:tools/{path}"], capture_output=True, text=True, check=True).stdout
+
+
+def script(path, text):
+    Path(path).write_text(text)
+    Path(path).chmod(0o755)
+
+
+def listing(rel, has=ALL):
+    return f"release {rel}\n" + "".join(f"has {x}\n" for x in has)
+
+
+def boot_a(t):
+    print("1. boot_a that cannot be read, seen 25 December 19:29")
+    img = t / "image"
+    img.write_bytes(b"in3" * 5000)
+    h = hashlib.sha256(img.read_bytes()).hexdigest()
+    part = t / "part"
+    (t / "bin").mkdir()
+    # Runs the remote command for real. $T/late: that many more calls before the device name appears
+    script(t / "bin/ssh", f"""#!/bin/bash
+n=$(cat {t}/late 2>/dev/null || echo 0); if [ "$n" -gt 0 ]; then echo $((n - 1)) > {t}/late; [ $n != 1 ] || mv {part}/later {part}/boot_a; fi
+c=${{@: -1}}; exec sh -c "${{c//\\/dev\\/disk\\/by-partlabel/{part}}}"
+""")
+    script(t / "camset-old", old("oneli-camera/camset"))
+
+    def ask(which, camset):
+        """flashed() cut out of the script as it is: 0 yes, 1 no, 3 stopped with a reason."""
+        text = (TOOLS / f"native-shell/optional/{which}/common.sh").read_text()
+        f = re.search(r"^flashed\(\) \{.*?\n  tail .*?\}$", text, re.M | re.S)[0]
+        (t / "C").mkdir(exist_ok=True)
+        shutil.copy(camset, t / "C/camset")
+        r = subprocess.run(["bash", "-c", f'halt() {{ echo "STOP: $1" >&2; exit 3; }}; addr() {{ :; }}; A=root@172.16.42.1; C={t}/C; STEP=0\n{f}\nif flashed "$1" "$2"; then exit 0; else exit 1; fi', "x", img, h],
+                           capture_output=True, text=True, env={"PATH": f"{t}/bin:{os.environ['PATH']}"})
+        return r.returncode, r.stderr
+
+    def phone(content, late=None):
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir()
+        (t / "late").write_text(str(late or 0))
+        if content is not None:
+            (part / ("later" if late else "boot_a")).write_bytes(content)
+    good, new = img.read_bytes() + bytes(9000), TOOLS / "oneli-camera/camset"
+    phone(None)
+    verdict("control: the camset of before calls a missing boot_a another content", ask("in3", t / "camset-old")[0] == 1, ask("in3", t / "camset-old"))
+    for w in ("in2", "in3", "margay1"):
+        phone(None)
+        r = ask(w, new)
+        verdict(f"{w}: name of boot_a is missing: stops, says nothing about the content", r[0] == 3 and "says nothing about its content" in r[1], r)
+        phone(good, late=3)
+        verdict(f"{w}: the name appears at the third try: yes", ask(w, new)[0] == 0)
+        phone(good)
+        verdict(f"{w}: this image: yes", ask(w, new)[0] == 0)
+        phone(b"in2" * 9000)
+        verdict(f"{w}: another image: no", ask(w, new)[0] == 1)
+        phone(b"")
+        verdict(f"{w}: boot_a without content: stops", ask(w, new)[0] == 3)
+        part.joinpath("boot_a").unlink()
+        part.joinpath("boot_a").mkdir()         # head can open it, but reading fails
+        verdict(f"{w}: read error: stops", ask(w, new)[0] == 3)
+
+
+def names(t):
+    print("2. What the kernel has: names up to in3, then the list")
+    root = t / "root"
+    lists = {**{k: (r, None) for k, r in IN.items()}, "margay1": (M, listing(M)), "margay2": ("7.3.0-rc6-margay2", listing("7.3.0-rc6-margay2")),
+             "margay1 without list": (M, None), "margay1, list of another kernel": (M, listing("7.3.0-rc6-margay2")), "margay1, empty list": (M, ""),
+             "margay1 with nothing": (M, listing(M, [])), "another kernel": ("6.12.0-amd64", None)}
+    GOOD = {"in1", "in2", "in3", "margay1", "margay2"}
+
+    def kernel(k):
+        rel, text = lists[k]
+        shutil.rmtree(root, ignore_errors=True)
+        d = root / "lib/modules" / rel
+        d.mkdir(parents=True)
+        if text is not None:
+            (d / "oneli-features").write_text(text)
+        return rel
+
+    def bash(path, call, text=None):
+        s = text or (TOOLS / path).read_text()
+        part = "\n".join(re.findall(r"^(?:KMODS=.*|has\(\) .*|desk\(\) .*|cam_kernel\(\) .*)$", s, re.M)).replace("KMODS=/lib/modules", f"KMODS={root}/lib/modules")
+        return lambda rel: subprocess.run(["bash", "-euo", "pipefail", "-c", f'uname() {{ echo {rel}; }}\n{part}\nif {call}; then exit 0; else exit 1; fi'], capture_output=True).returncode == 0
+
+    def python(path, f, text=None):
+        p = t / "tool.py"
+        p.write_text(text or (TOOLS / path).read_text())
+        os.environ["ROOT"] = str(root)
+        m = load("tool", p)
+        del os.environ["ROOT"]
+
+        def ask(rel):
+            real = os.uname
+            os.uname = lambda: types.SimpleNamespace(release=rel)
+            try:
+                return bool(f(m))
+            except SystemExit:
+                return False
+            finally:
+                os.uname = real
+        return ask
+
+    def install(text):
+        line = re.search(r'case "\$\(S uname -r\)" in .*? esac', text)[0]
+        # S runs the remote command here, with the phone's folder and name in place of ours
+        return lambda rel: subprocess.run(["bash", "-euo", "pipefail", "-c", f'halt() {{ exit 1; }}; S() {{ local c="$*"; c=${{c//"/lib/modules"/"{root}/lib/modules"}}; c=${{c//"uname -r"/"echo {rel}"}}; sh -c "$c"; }}\n{line}'], capture_output=True).returncode == 0
+
+    def decoder(m, rel):
+        p = root / "lib/modules" / rel / "oneli-features"
+        m.release_check(rel, p.read_text() if p.exists() else None)
+        return True
+
+    def tools(source):
+        s = lambda p: source(p)
+        return {
+            "oneli-camera, cameras": (bash(None, "cam_kernel" if "cam_kernel()" in s("oneli-camera/oneli-camera") else '[[ $(uname -r) == *-camera[23]-* ]]', s("oneli-camera/oneli-camera")), GOOD),
+            "oneli-camera, full desktop": (bash(None, "desk", s("oneli-camera/oneli-camera")), GOOD),
+            "rotation-install": (install(s("sensors/rotation-install")), GOOD)}
+    new = lambda p: (TOOLS / p).read_text()
+    now = tools(new)
+    now["fold/phone, fold line"] = (python("fold/phone", lambda m: m.has("fold-line", ("in2", "in3"))), GOOD - {"in1"})
+    now["rotation-button"] = (python("sensors/rotation-button", lambda m: m.desktop()), GOOD)
+    for name, (ask, good) in now.items():
+        wrong = [k for k in lists if ask(kernel(k)) != (k in good)]
+        verdict(f"{name}: right for all {len(lists)} kernels", not wrong, f"wrong for {wrong}")
+    c = python("native-shell/iris/check.py", lambda m: decoder(m, c.rel))
+    wrong = []
+    for k in lists:
+        c.rel = kernel(k)
+        if c(c.rel) != (k in GOOD):
+            wrong.append(k)
+    verdict(f"iris/check.py, decoder: right for all {len(lists)} kernels", not wrong, f"wrong for {wrong}")
+    for name, (ask, _) in tools(old).items():
+        verdict(f"control: {name} of before refuses margay1, takes in3", ask(kernel("in3")) and not ask(kernel("margay1")))
+    for feature, name in (("cameras", "oneli-camera, cameras"), ("inner-screen", "rotation-install"), ("fold-line", "fold/phone, fold line"), ("inner-screen", "rotation-button"), ("cover-screen", "oneli-camera, full desktop")):
+        lists["short"] = (M, listing(M, [x for x in ALL if x != feature]))
+        verdict(f"{name}: margay1 without {feature} is refused", not now[name][0](kernel("short")))
+    # the whole tools, not only their question
+    e = {**os.environ, "ROOT": str(root), "ASK_KERNEL": "1"}
+    for f, a, text in (("fold/phone", ["install"], "does not leave the fold line free"), ("sensors/rotation-button", ["update"], "has no inner screen")):
+        kernel("margay1")
+        # as the desktop user, whoever runs this test
+        r = subprocess.run([sys.executable, "-c", f"import os, sys, runpy; os.geteuid = lambda: 1000; sys.argv = {[str(TOOLS / f), *a]!r}; runpy.run_path(sys.argv[0], run_name='__main__')"], env=e, capture_output=True, text=True)
+        verdict(f"{f} {a[0]} asks before it does anything (this computer's kernel: refused)", r.returncode != 0 and text in r.stderr + r.stdout, r.stderr[-300:])
+
+
+MODS = {"kernel/drivers/media/platform/qcom/camss/qcom-camss", "kernel/a/i2c-qcom-cci", "kernel/a/camcc-sm8450", "kernel/a/hi1336", "kernel/a/ov50a", "kernel/a/dw9719", "kernel/a/qcom-iris", "kernel/a/videocc-sm8450",
+        "kernel/a/panel-oneli-inner", "kernel/a/panel-oneli-cover", "kernel/a/msm", "kernel/a/goodix_berlin_i2c", "kernel/a/cyttsp5", "kernel/a/fpc1264_tee"}
+
+
+def tar(path, rel, mods=MODS):
+    with tarfile.open(path, "w") as z:
+        for n in sorted(mods):
+            i = tarfile.TarInfo(f"lib/modules/{rel}/{n}.ko")
+            i.size = 1
+            z.addfile(i, io.BytesIO(b"x"))
+
+
+def features(t, one, two):
+    print("3. The list, from the finished modules and the real device tree")
+    K, a, d = TOOLS / "native-shell/kernel-features", t / "m.tar", t / "t.dtb"
+    go = lambda *v: subprocess.run([K, *v], capture_output=True, text=True)
+
+    def add(name, want, mods=MODS, dtb=two, rel=M, change=()):
+        tar(a, rel, mods)
+        shutil.copy(dtb, d)
+        for c in change:
+            subprocess.run([c[0], *(["-t", "s"] if c[0] == "fdtput" else []), d, *c[1:]], check=True)
+        r = go("add", a, d)
+        verdict(name, (r.returncode != 0 and "STOP" in r.stderr) if want is None else r.stdout == listing(rel, want) == go("show", a).stdout, r.stdout + r.stderr)
+    less = lambda *x: [f for f in ALL if f not in x]
+    add("margay1 has all eight", ALL)
+    add("the tree of in3 gives the same", ALL, dtb=one)
+    for m, f in (("kernel/a/ov50a", "cameras"), ("kernel/a/qcom-iris", "decoder"), ("kernel/a/panel-oneli-inner", "inner-screen"), ("kernel/a/panel-oneli-cover", "cover-screen"), ("kernel/a/goodix_berlin_i2c", "inner-touch"), ("kernel/a/cyttsp5", "cover-touch"), ("kernel/a/fpc1264_tee", "fingerprint")):
+        add(f"module {m.rsplit('/')[-1]} missing: no {f}", less(f), MODS - {m})
+    for n, f in (("/soc@0/cci@ac16000/i2c-bus@1/camera@20", "cameras"), ("/soc@0/video-codec@aa00000", "decoder"), ("/soc@0/display-subsystem@ae00000/dsi@ae94000/panel@0", "inner-screen"), ("/soc@0/geniqup@9c0000/i2c@990000/touchscreen@5d", "inner-touch")):
+        add(f"switched off in the tree: no {f}", less(f), change=[("fdtput", n, "status", "disabled")])
+    # GPIO115 as before in2: the camera bus takes it
+    before = subprocess.run(["fdtget", "-t", "x", two, "/__symbols__", "cci2_default"], capture_output=True, text=True)
+    pins = subprocess.run(["fdtget", "-l", two, "/soc@0/pinctrl@f100000"], capture_output=True, text=True).stdout.split()
+    verdict("  (the tree has pin states to borrow)", bool(pins), before.stderr)
+    p = "/soc@0/pinctrl@f100000/cci3-default-state"
+    sub = subprocess.run(["fdtget", "-l", two, p], capture_output=True, text=True).stdout.split()
+    add("GPIO115 used by a device: no fold-line", less("fold-line"), change=[("fdtput", p + ("/" + sub[0] if sub else ""), "pins", "gpio208", "gpio115")])
+    add("a name with a plus is refused", None, rel=M + "+")
+    tar(a, M)
+    go("add", a, two)
+    h = hashlib.sha256(a.read_bytes()).hexdigest()
+    go("add", a, two)
+    verdict("a second run changes nothing in the archive", h == hashlib.sha256(a.read_bytes()).hexdigest())
+    with tarfile.open(a, "w") as z:
+        i = tarfile.TarInfo(f"lib/modules/{M}/a.ko")
+        z.addfile(i)
+        i = tarfile.TarInfo(f"lib/modules/{M}/oneli-features")
+        i.size = 5
+        z.addfile(i, io.BytesIO(b"wrong"))
+    go("add", a, two)
+    with tarfile.open(a) as z:
+        n = [m.name for m in z if m.name.endswith("oneli-features")]
+    verdict("a wrong list is replaced, not doubled", len(n) == 1 and go("show", a).stdout == listing(M, ["fold-line"]), go("show", a).stdout)
+
+
+def sets(t):
+    print("4. camset: the list belongs to the set, on cat5 and on the phone")
+    C = TOOLS / "oneli-camera/camset"
+    ns = {"__file__": str(TOOLS / "oneli-camera/test/test-camset.py")}
+    exec((TOOLS / "oneli-camera/test/test-camset.py").read_text().split("\nbad = 0")[0], ns)
+    script(t / "camset-old", old("oneli-camera/camset"))
+    ph = t / "phone"
+    script(t / "bin/ssh", f"""#!/bin/bash
+c=${{@: -1}}; [ "$c" != "sh -s" ] || c=$(cat)
+c=${{c//" /lib/modules"/" {ph}/lib/modules"}}; c=${{c//"=/lib/modules"/"={ph}/lib/modules"}}; c=${{c//"/sys/kernel/notes"/"{ph}/notes"}}
+c=${{c//"uname -r"/"cat {ph}/runs"}}; c=${{c//"depmod -a"/": "}}; c=${{c//"chown -R root:root"/": "}}; exec bash -c "$c"
+""")
+    e = {**os.environ, "PATH": f"{t}/bin:{os.environ['PATH']}"}
+
+    def make(rel, tarlist, setlist):
+        d = Path(tempfile.mkdtemp(dir=t))
+        p, img, h, a = ns["build"](str(d), rel=rel)
+        if tarlist is not None:
+            with tarfile.open(a, "a") as z:
+                i = tarfile.TarInfo(f"lib/modules/{rel}/oneli-features")
+                i.size = len(tarlist)
+                z.addfile(i, io.BytesIO(tarlist.encode()))
+        s = json.loads(Path(p).read_text())
+        s["modules_sha256"] = hashlib.sha256(Path(a).read_bytes()).hexdigest()
+        if setlist is not None:
+            s["features"] = setlist
+        Path(p).write_text(json.dumps(s))
+        return p
+
+    def run(name, want, *a, tool=C):
+        r = subprocess.run([tool, *a], capture_output=True, text=True, env=e)
+        ok = r.returncode == 0 if want is None else r.returncode != 0 and want in r.stderr
+        verdict(name, ok, (r.stdout + r.stderr)[-500:])
+    A, m, three = "root@172.16.42.1", make(M, listing(M), ALL), make(IN["in3"], None, None)
+    run("margay1 with its list", None, "check", m)
+    run("in3 without a list, as built", None, "check", three)
+    run("list in the archive, not in the set", "NOT as recorded", "check", make(M, listing(M), None))
+    run("list in the set, not in the archive", "NOT as recorded", "check", make(M, None, ALL))
+    run("the two lists differ", "NOT as recorded", "check", make(M, listing(M, ALL[1:]), ALL))
+    run("list of another kernel", "of another kernel", "check", make(M, listing("7.3.0-rc6-margay2"), ALL))
+
+    def phone(runs):
+        shutil.rmtree(ph, ignore_errors=True)
+        (ph / "lib/modules").mkdir(parents=True)
+        (ph / "runs").write_text(runs + "\n")
+        (ph / "notes").write_bytes(bytes.fromhex(ns["ID"]))
+    phone(IN["in3"])
+    run("control: the camset of before refuses margay1", "not a camera release", "push", m, A, tool=t / "camset-old")
+    run("push margay1 while in3 runs", None, "push", m, A)
+    f = ph / "lib/modules" / M / "oneli-features"
+    verdict("  the list is on the phone", f.exists() and f.read_text() == listing(M))
+    run("  complete on the phone", None, "phone", m, A)
+    f.write_text(listing(M, ALL[1:]))
+    run("  list changed on the phone", "identical to the archive", "phone", m, A)
+    f.unlink()
+    run("  list missing on the phone", "identical to the archive", "phone", m, A)
+    run("  unpush", None, "unpush", m, A)
+    verdict("  nothing left", not f.parent.exists())
+    phone(M)
+    run("in3 pushed, checked and removed while margay1 runs: push", None, "push", three, A)
+    run("  phone", None, "phone", three, A)
+    (ph / "lib/modules" / IN["in3"] / "oneli-features").write_text("release x\n")
+    run("  a list in in3's folder that is not from its build", "identical to the archive", "phone", three, A)
+    run("  unpush", None, "unpush", three, A)
+    run("a set without cameras", "not a camera release", "push", make(M, listing(M, ["decoder"]), ["decoder"]), A)
+    run("a set of an unknown kernel without list", "not a camera release", "push", make("6.12.0-x", None, None), A)
+    s = json.loads(Path(m).read_text())
+    for r in ("..", ".", "../x", "7/../..", ""):
+        s["release"] = r
+        p = Path(m).with_name("evil.json")
+        p.write_text(json.dumps(s))
+        run(f"never removes the folder {r!r}", "not a camera release", "unpush", p, A)
+
+
+def quiet(t):
+    print("5. login-quiet: only for the user sddm, and undone completely")
+    r = t / "q"
+    h = r / "var/lib/sddm"
+    (h / ".config").mkdir(parents=True)
+    (r / "etc/systemd/user").mkdir(parents=True)
+    (r / "home/u/.config").mkdir(parents=True)
+    (r / "etc/passwd").write_text(f"root:x:0:0::/root:/bin/sh\nsddm:x:{os.getuid()}:{os.getgid()}::/var/lib/sddm:/bin/false\nu:x:1000:1000::/home/u:/bin/sh\n")
+    files = lambda: sorted(str(p.relative_to(r)) for p in r.rglob("*"))
+    go = lambda a: subprocess.run(["bash", H / "login-quiet", a], env={**os.environ, "ROOT": str(r)}, capture_output=True, text=True)
+    a = files()
+    verdict("state before: not off", go("state").returncode == 1)
+    go("on")
+    l = h / ".config/systemd/user/drkonqi-coredump-launcher.socket"
+    verdict("on: one link to /dev/null in the home of sddm, nothing else", l.is_symlink() and os.readlink(l) == "/dev/null" and set(files()) - set(a) == {str(p.relative_to(r)) for p in (l, l.parent, l.parent.parent)})
+    verdict("on again, state", go("on").returncode == 0 and go("state").returncode == 0)
+    verdict("off: as before", go("off").returncode == 0 and files() == a)
+    l.parent.mkdir(parents=True)
+    l.write_text("somebody's own")
+    verdict("a file of somebody else stays, and it says so", go("on").returncode == 1 and l.read_text() == "somebody's own" and go("off").returncode == 0 and l.exists())
+    (r / "etc/passwd").write_text("root:x:0:0::/root:/bin/sh\n")
+    verdict("no user sddm: refused", go("on").returncode == 1)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    for i, (f, a) in enumerate(((boot_a, ()), (names, ()), (features, [str(Path(x).resolve()) for x in sys.argv[1:]]), (sets, ()), (quiet, ()))):
+        with tempfile.TemporaryDirectory(prefix="test-tools.") as x:
+            (Path(x) / "bin").mkdir(exist_ok=True) if f is sets else None
+            f(Path(x), *a)
+    print("RESULT: " + ("FAIL" if bad else "pass"))
+    sys.exit(bool(bad))

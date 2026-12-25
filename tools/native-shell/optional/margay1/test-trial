@@ -1,0 +1,150 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# build-margay1, try-margay1 and install-margay1 against a stand-in phone and a stand-in kernel build.
+# Every write to the "phone" is recorded. The recipe check for the sources is the real one.
+# A state or a fault is a file in $PF: on when it has content, off when it is empty.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-margay1.XXXXXX); bad=0; no=0
+export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 FIRST=0 SETTLE=0 TTY=$t/tty JOBS=1 MIN_FREE_MB=1
+wrong() { bad=1; echo "WRONG: $*"; }
+on() { echo 1 > "$PF/$1"; }; off() { : > "$PF/$1"; }
+mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,fingerprint,oneli-camera,sensors,fold} "$t/r/tools/"
+X=$t/r/tools/native-shell/optional/margay1; echo 'print("PASS decoder")' > "$t/r/tools/native-shell/iris/check.py"; printf '#!/bin/bash\n[ ! -s $PF/shared ]\n' > "$t/r/tools/fingerprint/check-shared"; echo 'print("PASS modules")' > "$t/r/tools/native-shell/optional/monitoring/module-diff"
+echo 1 > "$X/released-starts"; rm -f "$X/released-boot_a" "$X/released-build"     # the tests set all three themselves, whatever is released at the moment
+export R3=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty; export R4=7.3.0-rc6-margay1
+W3=$HOME/oneli/in3/home/oneli/shell; W4=$HOME/oneli/margay1/home/oneli/shell; OUT=$HOME/oneli/private/margay1
+mkdir -p "$W3" "$HOME"/oneli/{dp-art2,gpufw,btfw} "$HOME/oneli/in3/home/oneli/linux-ncm/out"; echo x > "$HOME/oneli/gpufw/gmu_gen70000.bin"; echo x > "$HOME/oneli/btfw/hpbtfw21.tlv"; echo c > "$HOME/oneli/in3/home/oneli/linux-ncm/out/.config"
+s() { sha256sum < "$1" | cut -c1-64; }
+# in3 on cat5 as build-in3 leaves it. Its number stands in for 8ae30eaf
+echo in3 > "$W3/i"; O3=$(s "$W3/i"); O3=${O3:0:8}; mv "$W3/i" "$W3/oneli-shell-$O3.img"; sed -i "s/8ae30eaf/$O3/g" "$X/common.sh"
+mkdir -p "$t/m2/lib/modules/$R3"; for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do echo $m > "$t/m2/lib/modules/$R3/$m.ko"; done; tar -C "$t/m2" -cf "$W3/modules-$R3.tar" lib; echo id1 > "$W3/modules-$R3.id"; echo '{}' > "$W3/camera-set-$O3.json"
+(cd "$W3" && sha256sum "oneli-shell-$O3.img" "modules-$R3.tar" "modules-$R3.id" > in3.sha256); sed -n 's/^RECIPE3=//p' "$X/common.sh" > "$W3/in3.recipe"
+h=$(printf 'src\n' | git hash-object --stdin); sed -i -E "s/^[0-9a-f]{40} /$h /" "$X/build-margay1"; [ "$(grep -c "^$h " "$X/build-margay1")" = 7 ] || wrong "driver sources in build-margay1"
+printf '#!/bin/bash\n[ ! -s $PF/nolist ] || { echo "STOP: x" >&2; exit 1; }; echo "release $R4"; for f in cameras cover-screen cover-touch decoder fingerprint fold-line inner-screen inner-touch; do [ "$f" = "$(cat $PF/nofeature 2>/dev/null)" ] || echo "has $f"; done\n' > "$t/r/tools/native-shell/kernel-features"
+mv "$X/check-recipe" "$X/real"; cat > "$X/check-recipe" <<'P'
+#!/bin/bash
+if [ "$1" = source ]; then [ ! -s $PF/badsource ] || { echo "RESULT: FAIL"; exit 1; }; [ -s $KEEP/source ] || "$(dirname "$0")/real" source > $KEEP/source || exit 1; cat $KEEP/source; exit; fi
+[ ! -s $PF/badimage ] || { echo "RESULT: FAIL, not true"; exit 1; }; echo "RECIPE x"; echo "RESULT: PASS"
+P
+cat > "$t/r/tools/native-shell/build-combined.sh.fake" <<'P'
+#!/bin/bash
+echo build >> $PF/calls; [ ! -s $PF/buildfail ] || { echo "error: broken"; exit 1; }
+[ "${LOCALVERSION-unset}" = "" ] || { echo "LOCALVERSION is ${LOCALVERSION-unset}"; exit 1; }
+W=$HOME/oneli/shell; mkdir -p $W; cd $W; echo "kernel release $R4$(cat $PF/plus 2>/dev/null)"; for i in $(seq 18); do echo "applying default$i"; done; for p in $EXTRA_PATCHES; do [ "$p" = "$(cat $PF/skip 2>/dev/null)" ] || echo "applying $p"; done
+d=$(mktemp -d $KEEP/m.XXXXXX); mkdir -p $d/lib/modules/$R4; for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress $(cat $PF/extra 2>/dev/null); do [ $m = "$(cat $PF/lack 2>/dev/null)" ] || echo $m > $d/lib/modules/$R4/$m.ko; done
+tar -C $d -cf modules-$R4.tar lib; echo id2 > modules-$R4.id; echo margay1 > i; h=$(sha256sum i | cut -c1-8); mv i oneli-shell-$h.img; k=$HOME/oneli/linux-ncm/out/arch/arm64/boot/dts/qcom; mkdir -p $k; echo d > $k/sm8475-motorola-oneli.dtb; for f in $(sed -nE 's/^[0-9a-f]{40} //p' $KEEP/r/tools/native-shell/optional/margay1/build-margay1); do mkdir -p $HOME/oneli/linux-ncm/drivers/${f%/*}; echo src > $HOME/oneli/linux-ncm/drivers/$f; done; [ ! -s $PF/oldsrc ] || echo old > $HOME/oneli/linux-ncm/drivers/$(cat $PF/oldsrc); echo "DONE: $W/oneli-shell-$h.img"
+P
+sed -i 's|bash "\$T/build-combined.sh"|bash "$T/build-combined.sh.fake"|' "$X/build-margay1"
+cat > "$t/r/tools/oneli-camera/camset" <<'P'
+#!/bin/bash
+[ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; case $1 in
+record) echo '{}' > $2/camera-set-new.json; echo "SET $2/camera-set-new.json";;
+installed) n=$(cat $PF/unread 2>/dev/null); if [ "${n:-0}" -gt 0 ]; then echo $((n - 1)) > $PF/unread; echo "STOP, not true or not possible: Command returned 255"; exit 1; fi; cmp -s "$2" $PF/boot_a || { echo "STOP, not true or not possible: phone: boot_a holds this image"; exit 1; };; check) [ ! -s $PF/baseline ] || [ $# = 2 ];;
+phone) case $2 in *in3*) [ -s $PF/mods1 ];; *) [ -s $PF/mods2 ] && grep -q margay1 $PF/runs;; esac;;
+push) echo push >> $PF/calls; echo 1 > $PF/mods2;; unpush) echo unpush >> $PF/calls; ! grep -q margay1 $PF/runs || exit 1; : > $PF/mods2;; esac
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255
+cam() { bash -c "${a//\/opt\/oneli-camera/$PF/opt}"; }
+case "$a" in true|sync) ;; "set -e; cd /opt/oneli-camera;"*) [ ! -s $PF/nosave ] && cam;; "cat > /opt/oneli-camera/"*) echo camera >> $PF/calls; if [ -s $PF/cutcopy ]; then a=${a/cat >/head -c 100 >}; fi; cam;; "sha256sum < /opt/"*|"cd /opt/oneli-camera && cp"*) cam;;
+ "bash /run/login-quiet on") [ ! -s $PF/noquiet ] && echo quiet >> $PF/calls && echo 1 > $PF/quiet;; "bash /run/login-quiet off") : > $PF/quiet;; "bash /run/login-quiet state") [ -s $PF/quiet ];; *"checks kernel") [ ! -s $PF/badkernel ] && echo "KERNEL: PASS" || { echo "KERNEL: FAIL"; exit 1; };; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "date +%s") date +%s;; *"systemctl reboot"*) echo reboot >> $PF/calls; echo $RANDOM$RANDOM > $PF/boot; if grep -q margay1 $PF/boot_a; then echo $R4; else echo $R3; fi > $PF/runs;;
+ *handoff-delay) [ ! -s $PF/handoff ];; "df "*) cat $PF/free;; *monitor-check*) echo "flip $(cat $PF/temp) C 4.2 V 80 %, charger off | main 30.1 C x"; echo "RESULT: PASS";; *power_supply*) echo 70;;
+ "ps -o user="*) ;; "systemctl -q is-active oneli-fold oneli-sensors"*) [ ! -s $PF/nofold ];; "cd / && ls "*) d=$(mktemp -d $KEEP/s.XXXXXX); mkdir -p $d/home/u/.config $d/var/lib/sddm/.config; for f in home/u/.config/kwinoutputconfig.json var/lib/sddm/.config/kwinoutputconfig.json home/u/.config/plasma-org.kde.plasma.desktop-appletsrc; do echo x > $d/$f; done; [ ! -s $PF/nofreeze ] || rm -r "${d:?}/home"; tar -C $d -czf - .;; "for b in /sys/class/backlight/"*) echo "/sys/class/backlight/oneli-inner 0 of 3515";; "b=/sys/class/backlight/oneli-inner"*) echo bright >> $PF/calls;; "systemctl stop sddm"*) echo offon >> $PF/calls;; "echo "*interrupts*) echo "in3 before: 16 late interrupts in 8 min";; "for i in "*rotation/ready*) ;;
+ *"grep -ciE"*) cat $PF/lost 2>/dev/null || echo 0;; "journalctl --list-boots"*) echo " 0 abc"; echo "now: margay1";; "journalctl -b -k"*|"journalctl -b "*) echo "[   12.345] oneli kernel: inner panel status 0x0c, try 1, table 0"; echo "[   13.345] oneli kernel: wlan0 aa:bb:cc:dd:ee:ff";; "journalctl"*) echo "inner panel start 1: status 0x9c at attempt 1";; "cat > "*|"python3 - --live") cat > /dev/null;;
+ *"tar -C "*) cat > /dev/null;; *"session screens") [ ! -s $PF/badscreens ] && echo "SCREENS: PASS" || { echo "SCREENS: FAIL"; exit 1; };; *"checks gpu 60") [ ! -s $PF/badgpu ] && echo "GPU: PASS, no late" || { echo "GPU: FAIL"; exit 1; };;
+ *"touch-check state") [ ! -s $PF/badtouch ];; */run/margay1/oneli-camera*) [ ! -s $PF/badcam ] && echo "CAMERAS: PASS" || { echo "CAMERAS: FAIL"; exit 1; };;
+ *"_present"*) ! { [ -s $PF/badultra ] && grep -q margay1 $PF/runs; } || exit 1; new=; ! grep -q cam_kernel $PF/opt/oneli-camera || new=1; if grep -q margay1 $PF/runs; then [ -n "$new" ]; else [ -z "$new" ] || [ ! -s $PF/badnew ]; fi;;
+ *"clock-service state") [ -s $PF/service ];;
+ "systemctl -q is-active oneli-rtc"*) [ -s $PF/service ];; "systemctl -q is-active oneli-fold") [ ! -s $PF/foldgone ];; "systemctl -q is-active oneli-sensors"*|"timeout 90"*) ;; *) echo "$a" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/fastboot" <<'P'
+#!/bin/bash
+case $1 in devices) n=$(cat $PF/seen); echo $((n + 1)) > $PF/seen; if [ -s $PF/other ] || [ $n -gt 0 ]; then echo "x fastboot"; fi;;
+ boot) echo "boot ${2##*/}" >> $PF/calls; [ ! -s $PF/bootfail ] || exit 1; echo $RANDOM$RANDOM > $PF/boot; if [ -s $PF/newdead ]; then echo 1 > $PF/dead; else echo $R4 > $PF/runs; fi;;
+ flash) echo "flash $2 $(cat "$3")" >> $PF/calls; [ ! -s $PF/flashfail ] || exit 1; cp "$3" $PF/boot_a;;
+ reboot) : > $PF/dead; echo $RANDOM > $PF/boot; if grep -q margay1 $PF/boot_a; then echo $R4 > $PF/runs; [ ! -s $PF/newdead ] || echo 1 > $PF/dead; else echo $R3 > $PF/runs; fi;; esac
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/* "$t/r/tools/oneli-camera/camset" "$t/r/tools/fingerprint/check-shared"
+git -C "$t/r" init -q; git -C "$t/r" add -A; git -C "$t/r" -c user.name=t -c user.email=t@t commit -qm t
+says() { printf '%s\n' "$1" y y y y y y y y > "$TTY"; }      # the owner's first answer, then always yes
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; mkdir -p "$OUT"; cp "$W3/oneli-shell-$O3.img" "$PF/boot_a"; mkdir "$PF/opt"; echo "old camera program" > "$PF/opt/oneli-camera"; echo "old setup" > "$PF/opt/oneli-camera-setup"; echo "$R3" > "$PF/runs"; echo 1 > "$PF/boot"; echo 5000 > "$PF/free"; echo 30.0 > "$PF/temp"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods1; off mods2; on service; says y; }
+try() { local want=$1 text=$2 name=$3 out rc; shift 3; echo 0 > "$PF/seen"; out=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/$1" "${@:2}" 2>&1); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -7 <<< "$out"; fi; }
+dry() { ! grep -qE '^(flash|boot|push|camera|quiet)' "$PF/calls" || wrong "$1: touched the phone: $(xargs < "$PF/calls")"; }
+noflash() { ! grep -q '^flash' "$PF/calls" || wrong "$1: wrote boot_a"; }
+nobuild() { ! grep -q '^build' "$PF/calls" || wrong "$1: compiled"; }
+in3() { grep -qx in3 "$PF/boot_a" && [ "$(cat "$PF/runs")" = "$R3" ] && [ ! -s "$PF/mods2" ] && [ -s "$PF/service" ] || wrong "$1: in3 is not clean again: $(cat "$PF/boot_a" "$PF/runs" | xargs)"; }
+echo "Build"
+new; try 1 "Astra has not released this recipe" "no release of the build" build-margay1; nobuild unreleased
+printf '%064d\n' 0 > "$X/released-build"; new; try 1 "Astra has not released this recipe" "another recipe was released" build-margay1; nobuild other
+"$X/real" source 2>/dev/null | sed -n 's/^RECIPE //p' > "$X/released-build"
+new; mv "$W3/in3.recipe" "$t/away"; echo x > "$W3/in3.recipe"; try 1 "no record of the installed in3" "in3 of another recipe" build-margay1; mv "$t/away" "$W3/in3.recipe"; nobuild recipe3
+new; mv "$W3/in3.sha256" "$t/away"; grep -v '\.tar$' "$t/away" > "$W3/in3.sha256"; try 1 "does not name modules" "in3's list without the modules" build-margay1; mv "$t/away" "$W3/in3.sha256"; nobuild list3
+new; echo + > "$PF/plus"; try 1 "the kernel is called 7.3.0-rc6-margay1+, not" "a plus in the name" build-margay1; : > "$W4/margay1.built"
+new; on badsource; try 1 "not the accepted recipe, nothing was built" "wrong recipe" build-margay1; nobuild recipe
+new; mv "$W3/modules-$R3.tar" "$t/away"; try 1 "not complete on cat5" "in3 is incomplete" build-margay1; mv "$t/away" "$W3/modules-$R3.tar"; nobuild in3
+new; on buildfail; try 1 "build failed" "build fails" build-margay1
+new; echo ../optional/gmu/g02-mask-hfi-before-boot.patch > "$PF/skip"; try 1 "not applied" "a patch was not applied" build-margay1; : > "$W4/margay1.built"
+for x in $(sed -nE 's/^[0-9a-f]{40} //p' "$X/build-margay1"); do new; echo "$x" > "$PF/oldsrc"; try 1 "not built from the accepted source: $x" "old source: $x" build-margay1; : > "$W4/margay1.built"; done
+new; on nolist; try 1 "list of what the kernel has was not written" "no list of features" build-margay1; : > "$W4/margay1.built"
+for x in cameras decoder fold-line; do new; echo $x > "$PF/nofeature"; try 1 "something that in3 has is missing" "feature missing: $x" build-margay1; : > "$W4/margay1.built"; done
+for m in apr snd-q6apm q6apm-dai q6apm_lpass_dais q6prm q6prm-clocks snd-q6dsp-common snd-soc-sc8280xp; do new; echo $m > "$PF/extra"; try 1 "audio drivers are in the module set" "audio driver in the set: $m" build-margay1; : > "$W4/margay1.built"; done
+new; echo foo > "$PF/extra"; try 1 "modules that in3 does not have: foo.ko" "another new module" build-margay1; : > "$W4/margay1.built"
+new; echo ../optional/audio/0002-oneli-dp-sound-card.patch > "$PF/skip"; try 1 "not applied" "sound card patch not applied" build-margay1; : > "$W4/margay1.built"
+new; echo snd-compress > "$PF/lack"; try 1 "snd-compress is not in the module set" "sound core incomplete" build-margay1; : > "$W4/margay1.built"
+new; echo msm > "$PF/lack"; try 1 "is not in the module set" "a module is missing" build-margay1; : > "$W4/margay1.built"
+new; on badimage; try 1 "not the accepted recipe" "the finished image is another one" build-margay1; new; on baseline; try 1 "differ from in3" "another start program" build-margay1; try 1 "no finished margay1" "RAM start without a checked build" try-margay1 start; dry unchecked
+new; try 0 "RESULT: PASS, built" "good, finished build used again" build-margay1; nobuild again; dry build
+echo "RAM start"
+echo 0 > "$X/released-starts"; new; try 1 "has not released a RAM start" "no release of a start" try-margay1 start; dry nostart; echo 1 > "$X/released-starts"
+new; try 0 "RESULT: in3 runs again.*Trial: PASS" "all right, and back to in3" try-margay1 start; noflash trial; in3 trial; [ -s "$OUT/trial.pass" ] || wrong "no record"; grep -q "GPU: PASS" "$OUT/session.txt" && grep -q "16 late" "$OUT/in3-hfi.txt" || wrong "results lost"
+try 1 "started already" "a second start is refused" try-margay1 start; [ "$(grep -c '^boot ' "$PF/calls")" = 1 ] || wrong "starts: $(grep -c '^boot ' "$PF/calls")"
+for x in "nofold:fold program or rotation" "handoff:boot test" "nofreeze:settings could not be saved" "camset-push:not copied" "other:is in fastboot on cat5 already"; do new; on "${x%%:*}"; try 1 "${x#*:}" "refused: ${x%%:*}" try-margay1 start; noflash "$x"; ! grep -q '^boot' "$PF/calls" || wrong "started: $x"; [ ! -e "$OUT/started" ] || wrong "the one start is used up: $x"; done
+new; off mods1; try 1 "modules of in3 on the phone are not complete" "in3's modules damaged" try-margay1 start; dry mods; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed in3" "something else in boot_a" try-margay1 start; dry boot_a
+new; echo 2 > "$PF/unread"; try 0 "Trial: PASS" "boot_a not readable at first" try-margay1 start; in3 unread; new; echo 99 > "$PF/unread"; try 1 "could not be read. It says nothing" "boot_a not readable at all" try-margay1 start; dry unreadable
+new; echo 300 > "$PF/free"; try 1 "less than 800 MB" "phone is full" try-margay1 start; dry full; new; echo 41.0 > "$PF/temp"; try 1 "below 40 C" "battery warm" try-margay1 start; dry warm; new; echo "$R4" > "$PF/runs"; try 1 "does not run in3" "wrong kernel" try-margay1 start; dry kernel
+new; on newdead; try 1 "does not come up. Restart the phone" "margay1 does not start" try-margay1 start; noflash dead; off dead; try 0 "Trial: not passed" "  then back" try-margay1 back; in3 dead
+new; on badkernel; try 1 "not right: kernel" "a fault, then report" try-margay1 start; try 0 "Trial: not passed" "  report, then back to in3" try-margay1 report; in3 report; noflash report
+for x in badkernel:kernel badcam:cameras badscreens:screens badgpu:graphics; do n=${x#*:}; new; on "${x%:*}"; try 1 "not right:.*$n" "fault is named, the rest goes on: $n" try-margay1 start; [ ! -e "$OUT/trial.pass" ] || wrong "passed: $n"; [ "$(grep -c '^== .*:' "$OUT/session.txt")" = 4 ] || wrong "steps left out: $n"; noflash "$n"; [ "$(cat "$PF/runs")" = "$R4" ] || wrong "margay1 did not go on"
+  off "${x%:*}"; says y; try 0 "Trial: PASS" "  repeated in the same start: $n" try-margay1 checks; in3 "$n"; done
+answers() { rm -f "$TTY"; mkfifo "$TTY"; ( for a; do timeout 60 bash -c 'echo "$1" > "$2"' x "$a" "$TTY"; sleep 0.4; done ) & }; plain() { wait; rm -f "$TTY"; says y; }
+new; answers y "" "" "no, upside down"; try 1 "not right: seen" "the owner says no" try-margay1 start; plain; [ ! -e "$OUT/trial.pass" ] || wrong "passed"
+new; answers n y "" "" y ""; try 0 "BUT the picture came only after setting the brightness" "dark, brightness helps: said loudly" try-margay1 start; plain; grep -q bright "$PF/calls" && ! grep -q offon "$PF/calls" || wrong "remedies"; in3 bright
+new; answers n n y "" "" y ""; try 0 "BUT the picture came only after switching the screen off and on" "dark, off and on helps" try-margay1 start; plain; in3 offon
+new; answers n n n; try 1 "the inner screen stays dark" "dark all the time" try-margay1 start; plain; [ ! -e "$OUT/trial.pass" ] || wrong "passed"; [ -s "$OUT/dark.txt" ] || wrong "no evidence"; noflash dark
+new; try 0 "Trial: PASS" "picture at once" try-margay1 start; ! grep -qE "bright|offon" "$PF/calls" || wrong "remedies without need"
+echo "$R3" > "$PF/runs"; echo 2 > "$X/released-starts"; try 0 "Trial: PASS" "  a second start, once Astra has released it" try-margay1 start; try 1 "started already" "  but no third" try-margay1 start; echo 1 > "$X/released-starts"; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "starts"
+echo "Installation"
+new; try 1 "not passed its RAM start" "without the RAM start" install-margay1 check; dry untested
+I4=$(s "$(cat "$W4/margay1.image")"); pass() { new; echo "$I4 x" > "$OUT/trial.pass"; says yes; }
+pass; try 0 "PASS, ready.*NOT released" "check" install-margay1 check; dry check; try 1 "Astra has not released" "go without a release" install-margay1 go; dry unreleased
+echo 0000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another image was released" install-margay1 go; dry other
+nopass() { new; rm -f "$OUT/trial.pass"; says yes; }
+echo "${I4:0:8}" > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "released, but no RAM start" install-margay1 go; dry nopass
+printf '00000000\nram-start-accepted\n' > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "accepted, but another image" install-margay1 go; dry otheracc
+printf '%s\nram-start-accepted\n' "${I4:0:7}" > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "accepted, but too few digits" install-margay1 go; dry short
+printf '%s\nram-start-accepted\n' "${I4:0:8}" > "$X/released-boot_a"; nopass; try 0 "read and accepted by Astra" "accepted by Astra without PASS" install-margay1 check; dry check; try 0 "RESULT: margay1 is installed" "  installed" install-margay1 go; try 0 "RESULT: in3 is back" "  back" install-margay1 back
+echo "$I4" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-margay1 go; dry no
+pass; try 0 "RESULT: margay1 is installed" "install" install-margay1 go; [ "$(grep -nE '^(push|camera|quiet|flash)' "$PF/calls" | cut -d: -f2 | cut -d' ' -f1 | uniq | xargs)" = "push camera quiet flash" ] || wrong "order: $(xargs < "$PF/calls")"; [  "$(grep '^flash' "$PF/calls")" = "flash boot_a margay1" ] || wrong "flash calls: $(grep flash "$PF/calls")"; try 0 "installed: margay1" "  status" install-margay1 status
+try 0 "RESULT: in3 is back" "  back" install-margay1 back; in3 back; try 0 "installed: in3" "  status" install-margay1 status; try 0 "RESULT: in3 is back" "  back twice" install-margay1 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote in3 twice"
+pass; echo 99 > "$PF/unread"; try 1 "could not be read" "back, boot_a not readable" install-margay1 back; dry unreadable
+for x in camset-check camset-push; do pass; on $x; try 1 "STOP" "refused before writing: $x" install-margay1 go; noflash "$x"; done; pass; off mods1; try 1 "no way back" "refused before writing: in3's modules" install-margay1 go; dry mods1
+pass; on flashfail; try 1 "flash failed" "flash fails" install-margay1 go; off flashfail; try 0 "in3 is back" "  back from there" install-margay1 back; in3 flashfail
+pass; on newdead; try 1 "does not come back" "the installed margay1 does not start" install-margay1 go; try 0 "in3 is back" "  back from a dead phone" install-margay1 back; in3 dead
+pass; on badultra; try 1 "INSTALLED, but not right: cameras" "cameras missing afterwards" install-margay1 go; off mods1; try 1 "Do not flash" "  back without in3's modules is refused" install-margay1 back; [ "$(grep -c '^flash' "$PF/calls")" = 1 ] || wrong "flashed without modules"
+on mods1; off service; try 0 "NOTE: the clock service.*" "  back, clock service missing: said" install-margay1 back; on service; in3 noclock
+pass; on foldgone; try 1 "INSTALLED, but not right: fold" "fold program missing afterwards" install-margay1 go; off foldgone; try 0 "RESULT: margay1 is installed" "  finish again" install-margay1 finish; echo 3 > "$PF/lost"; try 1 "not right: graphics" "  lost graphics answers" install-margay1 finish; try 0 "in3 is back" "  back" install-margay1 back; in3 foldgone
+olds() { grep -qx "old camera program" "$PF/opt/oneli-camera" && grep -qx "old setup" "$PF/opt/oneli-camera-setup" || wrong "$1: the old camera program is not back"; }
+echo "Camera program and login window"
+pass; try 0 "RESULT: margay1 is installed" "install" install-margay1 go; cmp -s "$PF/opt/oneli-camera" "$t/r/tools/oneli-camera/oneli-camera" || wrong "camera program"; grep -qx "old camera program" "$PF/opt/before-margay1/oneli-camera" || wrong "nothing kept"
+try 0 "RESULT: in3 is back" "  back: the new camera program stays, it knows both names" install-margay1 back; cmp -s "$PF/opt/oneli-camera" "$t/r/tools/oneli-camera/oneli-camera" || wrong "camera program after back"; [ ! -s "$PF/quiet" ] || wrong "login window still switched off"
+says yes; try 0 "RESULT: margay1 is installed" "  install again" install-margay1 go; grep -qx "old camera program" "$PF/opt/before-margay1/oneli-camera" || wrong "the kept copy was overwritten"
+pass; on nosave; try 1 "could not be saved. boot_a is unchanged" "old camera program cannot be kept" install-margay1 go; noflash nosave; olds nosave
+pass; on cutcopy; try 1 "The old camera program is back" "copy arrives incomplete" install-margay1 go; noflash cutcopy; olds cutcopy
+pass; on badnew; try 1 "does not work in in3. The old camera program is back" "new camera program fails in in3" install-margay1 go; noflash badnew; olds badnew
+pass; on noquiet; try 1 "login window's service was not switched off. boot_a is unchanged" "login window cannot be switched" install-margay1 go; noflash noquiet
+pass; on badkernel; try 1 "INSTALLED, but not right: kernel" "kernel check fails afterwards" install-margay1 go
+pass; echo z >> "$(cat "$W4/margay1.image")"; try 1 "changed since its check" "image damaged" install-margay1 check; dry damaged
+[ ! -s "$t/unknown" ] || { wrong "commands the stand-in does not know"; sort -u "$t/unknown"; }
+[ $bad = 0 ] && echo "ALL AS EXPECTED. Made in $t, can be deleted"; exit $bad

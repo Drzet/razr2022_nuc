@@ -1,0 +1,164 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Patch 0001 on the host, with the driver's real functions and a made-up chip (switch-sim.c).
+  test-switch KERNEL [-v]    KERNEL: a git folder of Drzet/linux that has 6ae44419
+The code without the patch must fail exactly as seen on the phone, the patched code must pass, an
+ordinary hang must go the same way in both, and every sabotaged version of the patch must be caught."""
+import re, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+BASE = "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1"
+D = "drivers/gpu/drm/msm/"
+FILES = [D + f for f in ("msm_gpu.c", "msm_gpu.h", "msm_fence.c", "msm_fence.h", "adreno/adreno_gpu.h", "adreno/a6xx_gpu.c", "adreno/a6xx_gpu.h", "adreno/a6xx_preempt.c", "adreno/a6xx_preempt.h", "adreno/a6xx_gmu.c", "adreno/a6xx_catalog.c")]
+PATCH = H / "0001-drm-msm-reset-after-a-failed-preemption.patch"
+TAKE = (("msm_fence.h", ("fence_before", "fence_after")), ("msm_fence.c", ("msm_fence_completed", "msm_update_fence")), ("adreno/adreno_gpu.h", ("get_wptr",)),
+        ("adreno/a6xx_gpu.h", ("enum a6xx_preempt_state", "a6xx_in_preempt")), ("adreno/a6xx_preempt.h", ("try_preempt_state", "set_preempt_state", "update_wptr", "get_next_ring")),
+        ("msm_gpu.c", ("msm_gpu_hw_init",)), ("adreno/a6xx_gpu.c", ("a6xx_flush", "a6xx_active_ring", "a6xx_failed_switch?", "a6xx_recover")),
+        ("adreno/a6xx_preempt.c", ("a6xx_preempt_timer", "a6xx_preempt_keepalive_vote", "a6xx_preempt_trigger", "a6xx_preempt_irq", "a6xx_preempt_hw_init")),
+        ("msm_gpu.c", ("find_submit", "recover_worker", "hangcheck_timer_reset", "made_progress", "hangcheck_handler", "retire_submit", "retire_submits", "retire_worker", "msm_gpu_retire", "msm_gpu_submit")))
+bad = 0
+
+
+def verdict(name, ok, text=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {text}" if text and not ok else ""))
+
+
+def cut(text, name):
+    """One function (or enum) as it stands in the source, comment above it left out."""
+    if name.startswith("enum "):
+        return re.search(rf"^{name} \{{.*?^\}};\n", text, re.M | re.S)[0]
+    m = re.search(rf"^(?:[a-z][\w \t\*]*\n{name}|[a-z][\w \t\*]*[ \*]{name})\([^;{{]*\)\n\{{.*?^\}}\n", text, re.M | re.S)
+    return m[0] if m else None
+
+
+def tree(kernel, t, patches):
+    for f in FILES:
+        (t / f).parent.mkdir(parents=True, exist_ok=True)
+        (t / f).write_bytes(subprocess.run(["git", "-C", kernel, "show", f"{BASE}:{f}"], capture_output=True, check=True).stdout)
+    for p in patches:
+        subprocess.run(["git", "apply", *(f"--include={f}" for f in FILES), p], cwd=t, check=True, env={"PATH": "/usr/bin:/bin", "GIT_CEILING_DIRECTORIES": str(t.parent)})
+
+
+def program(t, patched, change=None):
+    src = {f: (t / D / f).read_text() for f, _ in TAKE}
+    if change:
+        f, a, b = change
+        if src[f].count(a) != 1:
+            raise SystemExit(f"FAIL sabotage does not fit: {a!r}")
+        src[f] = src[f].replace(a, b)
+    parts, first = [], []
+    for f, names in TAKE:
+        for n in names:
+            c = cut(src[f], n.rstrip("?"))
+            if c is None and not (n.endswith("?") and not patched):
+                raise SystemExit(f"FAIL {n} not found in {f}")
+            if c:
+                parts.append(f"/* {f} */\n{c}")
+                if not n.startswith("enum") and "inline" not in c.split("(")[0]:
+                    first.append(c[:c.index("\n{")] + ";")
+    enum = next(p for p in parts if "enum a6xx_preempt_state {" in p)
+    parts.remove(enum)
+    (t / "real.h").write_text(enum + "\n" + "\n".join(first) + "\n" + "\n".join(parts))
+    r = subprocess.run(["gcc", "-std=gnu11", "-O1", "-g", "-fsanitize=undefined,address", "-fno-sanitize-recover", "-Wall", "-Werror=implicit-function-declaration", "-Wno-unused", f"-I{t}", *(["-DPATCHED"] if patched else []), str(H / "switch-sim.c"), "-o", str(t / "sim")], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("FAIL does not compile:\n" + r.stderr[:3000])
+    if r.stderr and "-v" in sys.argv:
+        print(r.stderr[:2000])
+
+    def go(case):
+        r = subprocess.run([t / "sim", case], capture_output=True, text=True, env={"ASAN_OPTIONS": "detect_leaks=0"}, timeout=60)
+        if r.returncode:
+            return f"stopped: {r.stderr[:300]}", {}
+        ends = [dict(x.split("=") for x in l.split()) for l in r.stdout.splitlines() if l.startswith("state=")]
+        return r.stdout, {**ends[-1], "first": ends[0]}
+    return go
+
+
+CLEAN = dict(state="NONE", next_ring="empty", keepalive="0", stuck="0", users="0", warnings="0")
+# case: what must be true at the end with the patch, beside CLEAN
+WANT = {
+    "old-queue-empty": dict(resets="1", ran="3", given_up="1", faults="1"),
+    "old-queue-empty, power stays on": dict(resets="1", ran="3", given_up="1", faults="1"),
+    "old-queue-busy": dict(resets="1", ran="4", given_up="1", faults="1"),
+    "just-in-time": dict(resets="0", ran="4", given_up="0", faults="0"),
+    "finished, interrupt lost": dict(resets="1", ran="5", given_up="0", faults="0"),
+    "finished before the recovery begins": dict(resets="1", ran="5", given_up="0", faults="0"),
+    "finished during the recovery": dict(resets="1", ran="5", given_up="0", faults="1"),
+    "second fault, switch again": dict(resets="2", ran="3", given_up="2", faults="2"),
+    "second fault, replayed job hangs": dict(resets="2", ran="3", given_up="2", faults="2"),
+    "stop bit": dict(resets="1", ran="3", given_up="1", faults="1"),
+}
+SAME = ("ordinary-hang", "ordinary-hang, switch waits", "old-queue-busy", "just-in-time")
+G, P = "msm_gpu.c", "adreno/a6xx_preempt.c"
+SABOTAGE = (
+    ("job is not looked for in the new queue", (G, "	if (!submit && next_ring) {", "	if (0) {"), "old-queue-empty"),
+    ("no reset when no job is found", (G, "		if (!next_ring)\n			goto out_unlock;", "		goto out_unlock;"), "finished, interrupt lost"),
+    ("next job given up in place of the finished one", (G, "		    fence_before(fence, submit->seqno))\n			ring->memptrs->fence = fence = submit->seqno;", "		    true)\n			ring->memptrs->fence = ++fence;"), "finished during the recovery"),
+    ("fence moved on although no job was found", (G, "		if (ring == cur_ring && next_ring && submit &&\n		    fence_before(fence, submit->seqno))\n			ring->memptrs->fence = fence = submit->seqno;", "		if (ring == cur_ring && next_ring)\n			ring->memptrs->fence = ++fence;"), "finished, interrupt lost"),
+    ("hangcheck not started again", (G, "	if (next_ring)\n		hangcheck_timer_reset(gpu);", ""), "second fault, replayed job hangs"),
+    ("next_ring kept", (P, "	a6xx_gpu->next_ring = NULL;\n	a6xx_preempt_keepalive_vote", "	a6xx_preempt_keepalive_vote"), "old-queue-empty"),
+    ("wake lock kept", (P, "	a6xx_preempt_keepalive_vote(gpu, false);\n\n	/* Reset", "	/* Reset"), "old-queue-empty, power stays on"),
+    ("state not set back", (P, "	set_preempt_state(a6xx_gpu, PREEMPT_NONE);\n\n	spin_lock_init", "	spin_lock_init"), "old-queue-empty"),
+    ("reset forgets the power user when no job is found", (G, "		pm_runtime_get_sync(&gpu->pdev->dev);\n		goto reset;", "		goto reset;"), "finished, interrupt lost"),
+)
+
+
+def right(case, e):
+    """At the end, and right after the fault, before new jobs can cover anything up."""
+    return bool(e) and all(e[k] == v for k, v in {**CLEAN, **WANT[case]}.items()) and all(e["first"][k] == CLEAN[k] for k in CLEAN)
+
+
+def short(e):
+    return " ".join(f"{k}={v}" for k, v in e.items() if k != "first") or "no result"
+
+
+def main(kernel):
+    ns = H.parents[1]
+    # the patches of the installed in3, in order
+    o = subprocess.run(["env", "-i", "PATH=/usr/bin:/bin", "bash", "-c", 'source "$1"; echo "$EXTRA_PATCHES"', "x", str(ns / "optional/in3/options.sh")], capture_output=True, text=True, check=True).stdout.split()
+    first = re.search(r'^export PATCHES="(.*) \$\{EXTRA_PATCHES:-\}"$', (ns / "build-combined.sh").read_text(), re.M)[1].split()
+    before = [ns / "patches" / p for p in first + o]
+    before = [p for p in before if any(f"+++ b/{f}" in p.read_text() for f in FILES)]
+    with tempfile.TemporaryDirectory() as x:
+        a, b = Path(x) / "in3", Path(x) / "margay1"
+        tree(kernel, a, before)
+        tree(kernel, b, [*before, PATCH])
+        old, new = program(a, False), program(b, True)
+        print("Without the patch, the code of in3")
+        out, e = old("old-queue-empty")
+        ok = bool(e) and (e["state"], e["resets"], e["given_up"]) == ("FAULTED", "0", "0") and int(e["stuck"]) == 3 and "preemption timed out" in out and "hangcheck recover!" in out and "offending" not in out
+        verdict("stops for ever as on the phone: timed out, recover!, no offending task, no reset, 3 jobs stuck", ok, short(e))
+        _, e = old("finished, interrupt lost")
+        verdict("the same when the job has finished and another one waits", bool(e) and e["resets"] == "0" and int(e["stuck"]) > 0, short(e))
+        print("With the patch")
+        for c in WANT:
+            out, e = new(c)
+            verdict(c, right(c, e), short(e) + "\n" + out)
+        print("Step by step the same with and without the patch")
+        for c in SAME:
+            (u, e), (v, f) = old(c), new(c)
+            # next_ring and the wake lock may differ: after a reset the old code leaves them as they are
+            plain = lambda s: re.sub(r"next_ring=\w+ keepalive=\d", "", s)
+            verdict(c, bool(e) and plain(u) == plain(v) and f["stuck"] == "0", short(e) + " | " + short(f))
+        print("Sabotaged versions, each must fail in its case")
+        for i, (name, change, c) in enumerate(SABOTAGE):
+            _, e = program(b, True, change)(c)
+            # a crash of the test program is no proof, the end state must be there and wrong
+            verdict(f"{name}: {c}", bool(e) and not right(c, e), "let through: " + short(e))
+        print("Known limit, not a fault of the patch: the chip's start fails inside the recovery")
+        new = program(b, True)
+        for n, go in (("in3", old), ("margay1", new)):
+            e = go("start fails in the recovery")[1]
+            print(f"       {n}, before new jobs: {short(e['first'])}\n       {n}, after new jobs:  {short(e)}")
+
+
+if __name__ == "__main__":
+    v = [x for x in sys.argv[1:] if x != "-v"]
+    if len(v) != 1:
+        sys.exit(__doc__)
+    main(v[0])
+    print("RESULT: " + ("FAIL" if bad else "pass"))
+    sys.exit(bool(bad))

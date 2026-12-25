@@ -1,0 +1,101 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded, in3 running and logged in, fold program installed. margay1 from
+# RAM, once, all checks in that one start. boot_a is never written: every restart returns to in3.
+#   try-margay1 start    checks, modules, start from RAM, then "checks"
+#   try-margay1 checks   picture, login, both screens by the fold line, graphics chip, what is new in margay1. Can be repeated in the same start
+#   try-margay1 report   after a fault: logs of the margay1 start saved on cat5, the telling lines shown, then "back"
+#   try-margay1 back     restart to in3, take the modules of margay1 off the phone again
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+X=/run/margay1; LOGF=$OUT/session.txt; WAYBACK="Restart the phone without pressing keys, in3 comes back. Then: try-margay1 back"
+klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" || true; }
+freeze() { # KDE's settings as the owner left them, private, on cat5
+  local f; f=$OUT/settings-$(date +%d%b-%H%M).tar.gz
+  (umask 077; S "cd / && ls -d var/lib/sddm/.config/kwinoutputconfig.json home/*/.config/kwinoutputconfig.json home/*/.config/plasma-org.kde.plasma.desktop-appletsrc home/*/.config/plasmashellrc home/*/.config/kwinrc 2>/dev/null | tar -czf - -T -" > "$f")
+  [ "$(tar -tzf "$f" 2>/dev/null | grep -cE 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ]; }
+start() {
+  [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" -gt 0 ] 2>/dev/null || halt "Astra has not released a RAM start of margay1. Nothing was changed"
+  in3_here; margay1_here
+  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(cat "$D/released-starts")" ] || halt "margay1 has been started already ($(xargs < "$OUT/started")). Released by Astra: $(cat "$D/released-starts"). If it still runs: try-margay1 checks"
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R3" || halt "the phone does not run in3"
+  flashed "$IMG3" "$I3" || halt "boot_a is not the installed in3"; echo "  ok  boot_a holds in3"
+  in3_modules || { tail -2 "$OUT/phone-in3.txt"; halt "the modules of in3 on the phone are not complete"; }; echo "  ok  modules of in3 on the phone, every file"
+  S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"
+  S 'systemctl -q is-active oneli-fold oneli-sensors oneli-orientation' || halt "fold program or rotation does not run on the phone"; packs
+  freeze || halt "KDE's settings could not be saved. Nothing was changed"; echo "  ok  KDE's settings saved on cat5"
+  addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay1 were not copied"; }; echo "  ok  modules of margay1 copied, those of in3 untouched"
+  S 'echo "in3 before: $(awk "/ hfi\$/ {print \$2+\$3+\$4+\$5+\$6+\$7+\$8+\$9}" /proc/interrupts) late interrupts in $(($(cut -d. -f1 /proc/uptime) / 60)) min"' > "$OUT/in3-hfi.txt" || true; boot_id > "$OUT/boot1"
+  fb
+  date '+%d %b %H:%M' >> "$OUT/started"; $FB boot "$IMG4" || halt "the image was not started. $WAYBACK"
+  echo "started, waiting for the phone"; sleep "${FIRST:-30}"; reach 80 || { klog none; halt "margay1 does not come up. $WAYBACK"; }
+  settle; runs "$R4" || halt "the phone runs $(S uname -r). $WAYBACK"
+  boot_id > "$OUT/boot2"; klog start; addr; "$C/camset" phone "$SET4" $A > "$OUT/phone-margay1.txt" 2>&1 || { tail -2 "$OUT/phone-margay1.txt"; halt "kernel or modules are not this margay1. $WAYBACK"; }
+  flashed "$IMG3" "$I3" || halt "boot_a has changed. Paste this, do not restart"; echo "  ok  margay1 runs from RAM, exactly this build. boot_a still holds in3"
+  grep -oE 'inner panel start 1: .*' "$OUT/kernel-start.log" | sed 's/^/      /' || true
+  checks; }
+step() { # name, command: goes on after a failure, so that one start answers everything
+  local name=$1; shift; echo; echo "== $name"; if "$@" 2>&1 | tee -a "$LOGF"; then echo "== $name: ok" >> "$LOGF"; else echo "== $name: NOT OK" | tee -a "$LOGF"; bad="$bad $name"; fi; }
+# A dark screen, seen on 25 December: the panel said "awake", the login window ran, nothing was
+# seen, and a finger on the dark glass met the login window's power-off button. So: ask first, and
+# try the two likely causes one after the other in the same start
+picture() {
+  local r; echo; echo "Look at the phone, but DO NOT TOUCH ITS SCREEN while it is dark: the login window has a power-off button."
+  if ask "Do you see the login window or your desktop? [y/n]"; then r="at once"; else
+    klog dark; S 'for b in /sys/class/backlight/*; do echo "$b $(cat $b/brightness) of $(cat $b/max_brightness), shown $(cat $b/actual_brightness), off-state $(cat $b/bl_power)"; done; cat /sys/kernel/debug/dri/*/state; grep -E "dsi|mdss|esc|byte|pclk" /sys/kernel/debug/clk/clk_summary' > "$OUT/dark.txt" 2>&1 || true
+    grep '^/sys/class/backlight' "$OUT/dark.txt" | sed 's/^/      /' || true
+    S 'b=/sys/class/backlight/oneli-inner; echo 0 > $b/bl_power; echo 801 > $b/brightness; sleep 0.2; echo 1500 > $b/brightness' || true
+    if ask "Brightness was set anew. Do you see it now? [y/n]"; then r="only after setting the brightness"; else
+      S 'systemctl stop sddm; sleep 2; for f in /sys/class/graphics/fb*; do case "$(cat $f/name)" in msm*) echo 4 > $f/blank; sleep 1; echo 0 > $f/blank;; esac; done; sleep 1; systemctl start sddm; sleep 12' || true
+      if ask "The screen was switched off and on. Do you see it now? [y/n]"; then r="only after switching the screen off and on"; else r="not at all"; fi; fi; fi
+  echo "PICTURE: $r" | tee -a "$LOGF"
+  [ "$r" != "not at all" ] || { klog dark2; halt "the inner screen stays dark. margay1 goes on running. Paste this, then: try-margay1 report"; }; }
+checks() {
+  runs "$R4" || halt "the phone does not run margay1"; [ "$(boot_id)" = "$(cat "$OUT/boot2" 2>/dev/null)" ] || halt "this is not the start that try-margay1 made"
+  rm -f "$OUT/trial.pass"; : > "$LOGF"; : > "$OUT/seen.txt"; bad=
+  tar -C "$D" -cf - checks -C "$D/../in3" session -C "$D/../gmu" oneli-gpu -C "$C" oneli-camera -C "$T/../fold" oneli-fold | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -"
+  picture
+  step "kernel" S "python3 -I $X/checks kernel"     # after the picture, the brightness command belongs to it
+  login; S 'for i in $(seq 60); do [ -e /run/oneli-rotation/ready ] && break; sleep 1; done; sleep 3'
+  echo; read -rp "Close the phone, look at the cover, open it after about 10 seconds and unlock it. Then Enter. " _ < "$TTY"
+  # the camera program of this checkout. The copy on the phone does not know the new name yet
+  step "cameras" S "$X/oneli-camera _present && $X/oneli-camera _idle && echo 'CAMERAS: PASS, both rear cameras' || { echo 'CAMERAS: FAIL'; false; }"
+  step "screens" S "python3 -I $X/session screens"
+  echo; read -rp "Leave the phone open and unlocked and do not touch it for a minute. Small messages will appear on it. Enter. " _ < "$TTY"
+  step "graphics" S "python3 -I $X/checks gpu 60"
+  echo; ask "Login, both screens, touch and rotation as usual? [y/n, or a few words]" || bad="$bad seen"
+  klog end; runs "$R4" && [ "$(boot_id)" = "$(cat "$OUT/boot2")" ] || bad="$bad restarted"
+  flashed "$IMG3" "$I3" || bad="$bad boot_a"
+  echo; cat "$OUT/in3-hfi.txt" 2>/dev/null || true; grep -E '^(KERNEL|PICTURE|CAMERAS|SCREENS|GPU):' "$LOGF" || true; cat "$OUT/seen.txt"
+  [ -z "$bad" ] || halt "not right:$bad. margay1 goes on running, leave it. Paste the output. Everything is in $OUT"
+  echo "$I4 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), Astra decides about that" || true)"
+  read -rp "Enter restarts the phone to in3. Save open work first. " _ < "$TTY"; back; }
+back() {
+  reach 5 || halt "phone not reachable on cat5 USB"
+  if runs "$R4"; then klog back; S "sync; systemctl reboot" || true; echo "restarting to in3"; sleep "${FIRST:-40}"; for _ in $(seq 80); do runs "$R4" || ! reach 1 || break; sleep "${STEP:-3}"; done; fi
+  reach 40 && runs "$R3" || halt "the phone does not run in3. Restart it without pressing keys, then again: try-margay1 back"
+  flashed "$IMG3" "$I3" || halt "boot_a is not in3. Paste this, do not restart"
+  in3_modules || { tail -2 "$OUT/phone-in3.txt"; halt "the modules of in3 are not complete. Paste this, do not restart"; }
+  addr; "$C/camset" unpush "$SET4" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay1 were not removed"; }
+  echo "RESULT: in3 runs again, nothing of margay1 is left on the phone. $([ -s "$OUT/trial.pass" ] && echo "Trial: PASS" || echo "Trial: not passed"). Results: $OUT"; }
+report() { # reads the phone only. No addresses, no serial numbers on the screen
+  local id j=$OUT/journal-margay1.log now=$OUT/journal-now.log look='inner panel|panel status|panel does not|panel-oneli|link restarted|msm_dpu|msm_dsi|dsi_|dsi phy|a6xx|gmu|adreno|gpu|hangcheck|drm|watchdog|lockup|stall|oops|panic|BUG|WARNING|Internal error|fault|blocked for|goodix|cyttsp5|snd|asoc|sound|sync_state|SLPI|remoteproc.*(crash|fatal)|sddm|kwin|oneli-fold|plasmashell|power key|Power key|shut|reboot'
+  safe() { grep -vE 'wlan|ath11k|([0-9a-fA-F]{2}:){5}|serial|imei|androidboot|Command line' | cut -c1-230 || true; }
+  short() { safe | sed -E 's/^\[ *([0-9.]+)\] [^ ]+ /\1 /' | awk '{k=$0; sub(/^[0-9.]+ /,"",k); gsub(/[0-9]+/,"N",k); n[k]++; if (n[k] <= 3) print; else if (n[k] == 4) print "      (more of the same left out)"}'; }
+  id=$(tr -d - < "$OUT/boot2" 2>/dev/null) || id=; reach 20 || echo "NOTE: the phone does not answer, only what cat5 has"
+  echo "== starts"; S 'journalctl --list-boots --no-pager | tail -n 4; echo "now: $(uname -r), up $(cut -d. -f1 /proc/uptime) s"; tr -d " \"" < /proc/bootconfig | grep -E "^androidboot.(bootreason|powerup_reason|mode)=" | xargs' 2>/dev/null || true
+  echo "margay1 start: ${id:-not known}, first start id $(cat "$OUT/boot1" 2>/dev/null || true), begun $(cat "$OUT/started" 2>/dev/null || true)"
+  [ -z "$id" ] || S "journalctl -b $id -o short-monotonic --no-pager" > "$j" 2>/dev/null || true; S 'journalctl -b -o short-monotonic --no-pager' > "$now" 2>/dev/null || true
+  echo "== margay1, kernel up to the first check ($(wc -l < "$OUT/kernel-start.log" 2>/dev/null || echo 0) lines)"; { grep -E "$look" "$OUT/kernel-start.log" 2>/dev/null || true; } | short | head -n 70
+  echo "== margay1, whole start ($(wc -l < "$j" 2>/dev/null || echo 0) lines, $(tail -n 1 "$j" 2>/dev/null | grep -oE '^\[ *[0-9.]+' | tr -d '[ ' || true) s)"; { grep -E "$look" "$j" 2>/dev/null || true; } | short | awk -v t="$(tail -n 1 "$OUT/kernel-start.log" 2>/dev/null | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')" '!/ kernel: /&&!/^[0-9.]+ kernel: / || $1+0 > t+0' | head -n 80
+  echo "== margay1, last lines"; tail -n 25 "$j" 2>/dev/null | short
+  echo "== the screens in in3, this start"; { grep -E 'inner panel|panel status|panel does not|link restarted|GMU|hangcheck' "$now" 2>/dev/null || true; } | short | head -n 15
+  echo "== end. Everything is in $OUT"; }
+case "${1:-}" in
+start) start ;;
+report) report; in3_here; margay1_here; back ;;
+checks) in3_here; margay1_here; reach 3 || halt "phone not reachable on cat5 USB"; checks ;;
+back) in3_here; margay1_here; back ;;
+*) sed -n '5,8p' "$0"; exit 2 ;;
+esac
