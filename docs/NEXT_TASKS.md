@@ -4,7 +4,8 @@
 
 ## Open work, in this order
 
-1. **First sound over DisplayPort · owner. RELEASED, one run:** `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
+1. **Sound · ON HOLD, waits for the owner's goal. The run below is not to be started.** Owner, 25 December 19:40: his monitor's controller takes sound but has no output, the phone's earpiece is defective, its loudspeaker works. So nobody can hear the DisplayPort tone, and "nothing heard" would prove nothing. Steps 2 to 6 (service bus, `q6apm`, stream, ports) would be needed for the loudspeaker as well. The loudspeaker also needs `q6prm`, the LPASS macros, SoundWire and the WSA883x amplifiers, and a limit on the level, because Linux has no speaker protection here.
+   Prepared, reviewed, not run: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
    - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
 2. **Merge in2, in3 and the fold program into main · owner.** One PR from `astra/in3-to-main`, merge commit, no squash. Delete no work branch before that.
@@ -12,7 +13,7 @@
 3. **`margay1`, first part · Inner Touch agent · write offline now, no build released.** Items 4 and 5, plus:
    - The panel driver reports when its brightness command fails. The dark first start of in3 is not explained, 1 of 2 RAM starts.
    - `flashed()` in `in2/common.sh` and `in3/common.sh`: right after a restart the device name of `boot_a` may not exist yet, `head` reads nothing, and the hash of nothing was taken for another content (seen 25 December 19:29 in `try-in3 back`, reproduced). "Nothing read" is not readable, with a test.
-   - The build waits for the result of item 1, so that sound can join.
+   - The build does not wait for sound any more.
 
 4. **New kernel name: `margay` · owner's choice, 25 December · with the first kernel after `in3`. Not in `in3`, and no build for the name alone.**
    - `7.3.0-rc6-margay1`, the number goes up with every kernel that is installed. No commit and no `-dirty` in the name (`CONFIG_LOCALVERSION_AUTO` off). Commit, patch list and hashes stay in the build record.
