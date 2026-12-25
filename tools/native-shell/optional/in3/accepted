@@ -1,4 +1,6 @@
-# What in3 takes in beside the recipe of in2, sha256. As in claude/gmu a6cbad15, accepted by Astra
-# on 25 December. Change only with a new review.
+# What in3 takes in beside the recipe of in2, sha256. gmu as in claude/gmu a6cbad15, audio as in
+# claude/adsp-probe a617c00d, all accepted by Astra on 25 December. Change only with a new review.
 a251c498fc0387cbd9809107d931a1b488d38920a1d68e9a7a9c28c58d266300  optional/gmu/g01-hfi-irq-keep-answers.patch
 a4fd809608b8d9d5c599eafd1e4602840c5be7d40f39252accba399b353d4158  optional/gmu/g02-mask-hfi-before-boot.patch
+dfd29a26fd9608f88a96f801819da0309dffefff031b43363258d20ae1ab7cf3  optional/audio/0001-asoc-topology-and-compress-selectable.patch
+4f75fd83aed619d9952dd498475310d9ee44b57f3aeae68985e99f69524f494e  optional/audio/0002-oneli-dp-sound-card.patch

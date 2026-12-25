@@ -53,6 +53,26 @@ case("a lost answer meanwhile", "FAIL, graphics messages", during=LOST)
 case("a lost answer before, in the same start", "FAIL, graphics messages", before=LOST)
 case("the chip never sleeps or wakes", "FAIL, the chip went on only 0 times", wake=False)
 case("locked", "FAIL, the phone is locked", locked=True)
+GOOD, USB = "snd_soc_core 1 0 - Live 0x0\nsnd_compress 1 0 - Live 0x0\n", " 0 [Dock           ]: USB-Audio - Dock\n                      Maker Dock at usb-1, high speed\n"
+for name, mods, kernel, now, old, rc, want in (
+        ("no card in both", GOOD, "", "--- no soundcards ---\n", "", 0, True), ("USB sound in both, another number", GOOD, "usb 1-1: new device", USB, USB.replace(" 0 [", " 1 ["), 0, True),
+        ("module refused", "", "snd_soc_core: Unknown symbol snd_compress_new (err -2)", "", "", 1, False), ("loaded, but snd_compress is not", "snd_soc_core 1 0 - Live 0x0\n", "", "", "", 0, False),
+        ("message about a version", GOOD, "snd_soc_core: disagrees about version of symbol x", "", "", 0, False), ("a card is gone", GOOD, "", "--- no soundcards ---\n", USB, 0, False),
+        ("a new card", GOOD, "", USB, "", 0, False), ("an audio driver is loaded", GOOD + "q6apm_dai 1 0 - Live 0x0\n", "", "", "", 0, False)):
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        shutil.copy(H / "session", t)
+        (t / "in2-cards").write_text(old)
+        (t / "root/proc/asound").mkdir(parents=True)
+        (t / "root/proc/modules").write_text(mods)
+        (t / "root/proc/asound/cards").write_text(now)
+        for f, body in (("modprobe", f"exit {rc}"), ("journalctl", f"cat <<'X'\n{kernel}\nX")):
+            (t / f).write_text("#!/bin/sh\n" + body + "\n")
+            (t / f).chmod(0o755)
+        r = subprocess.run([sys.executable, "-I", t / "session", "sound"], env={**os.environ, "ROOT": str(t / "root"), "MODPROBE": str(t / "modprobe"), "PATH": f"{t}:{os.environ['PATH']}"}, capture_output=True, text=True)
+        ok = (r.returncode == 0) == want and ("SOUND: PASS" in r.stdout) == want and "Traceback" not in r.stderr
+        bad += not ok
+        print(("ok   " if ok else "FAIL ") + "sound, " + name + ("" if ok else r.stdout + r.stderr))
 for name, text, good in (("both ways", ["closed: locked", "closed: cover on, inner screen and its touch off", "open: inner screen on, cover off. Request 2, 2.7 s"], True),
                          ("only closed", ["closed: cover on, inner screen and its touch off"], False), ("opened before, not after", ["open: inner screen on, cover off. Request 1, 1.0 s", "closed: cover on, inner screen and its touch off"], False), ("nothing", [], False)):
     with tempfile.TemporaryDirectory() as t:

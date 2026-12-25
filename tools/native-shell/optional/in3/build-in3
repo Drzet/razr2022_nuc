@@ -27,7 +27,7 @@ if finished; then echo "finished build used again, nothing is compiled"; else
     export HOME="$HOME3" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
   echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W3/in3.built"; finished || halt "no image"
 fi
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 70 ] || halt "patches applied: $n, not 70"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 72 ] || halt "patches applied: $n, not 72"
 # The graphics driver is a module, so the image does not show it: base, 0011, g01, g02
 [ "$(git hash-object "$K3/drivers/gpu/drm/msm/adreno/a6xx_gmu.c")" = dcc9b5895e04afb5fa1a55a787a9bdc7f6afd148 ] || halt "the graphics driver was not built from the accepted source"; echo "  ok  graphics driver source with g01 and g02, exactly the accepted one"
 "$D/check-recipe" build "$IMG2" "$N" | tee "$OUT/build.txt" | grep -vE '^  ok  ' || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
@@ -36,7 +36,12 @@ dtb=$K3/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; "$T/../fingerpri
 python3 "$T/iris/check.py" --archive "$W3/modules-$R3.tar"
 python3 "$D/../monitoring/module-diff" "$W2/modules-$R2.tar" "$W3/modules-$R3.tar"
 have=$(tar -tf "$W3/modules-$R3.tar")
-for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
+for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
+# The sound card node is in the device tree, so nothing that could bind to it may be installed
+odd=$(sed -nE 's|.*/([^/]+)\.ko$|\1|p' <<< "$have" | tr _ - | grep -xE 'apr|snd-q6apm|q6apm-.*|q6prm.*|snd-q6dsp-common|snd-soc-sc8280xp|soundwire-qcom' | xargs) || true
+[ -z "$odd" ] || halt "audio drivers are in the module set: $odd"
+new=$(comm -13 <(tar -tf "$W2/modules-$R2.tar" | sed -nE 's|.*/([^/]+\.ko)$|\1|p' | sort) <(sed -nE 's|.*/([^/]+\.ko)$|\1|p' <<< "$have" | sort) | grep -vx snd-compress.ko | xargs) || true
+[ -z "$new" ] || halt "modules that in2 does not have: $new"; echo "  ok  no audio driver, nothing new but snd-compress"
 c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W3" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
 "$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG2" "$I2" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from in2"; }
 echo "$N" > "$W3/in3.image"; echo "$RECIPE" > "$W3/in3.recipe"; echo "$c" > "$W3/in3.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W3/in3.set"

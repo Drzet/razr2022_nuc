@@ -1,8 +1,8 @@
 # Next desktop kernel in3 · 25 December 2026
 
-**Written and tested off the phone. Not built. The build waits for the ADSP run (item 3 of the queue `5c72e621`).** Then one build and one RAM start, both released. `boot_a` only after Astra's look: she puts the SHA-256 of the image into `in3/released-boot_a`.
+**Written and tested off the phone, with the three audio additions of the queue `e55986a1`. One build and one RAM start are released.** `boot_a` only after Astra's look: she puts the SHA-256 of the image into `in3/released-boot_a`.
 
-in3 = the installed in2 (`b1cab736`), unchanged, plus `g01` and `g02` from `claude/gmu` against the lost answers of the graphics chip's power controller. No setting, no device tree change. Everything in `tools/native-shell/optional/in3`, the patches in `optional/gmu`, byte for byte as in `a6cbad15` (the queue writes `a6cbad14`, that commit does not exist).
+in3 = the installed in2 (`b1cab736`), unchanged, plus `g01` and `g02` from `claude/gmu` against the lost answers of the graphics chip's power controller. Plus, for the first sound over DisplayPort and byte for byte from `claude/adsp-probe` `a617c00d`: `audio/0001` (two prompts in Kconfig), `CONFIG_SND_SOC_TOPOLOGY=y CONFIG_SND_SOC_COMPRESS=y`, and `audio/0002` (the sound card node). 72 patches. **No audio driver.** Everything in `tools/native-shell/optional/in3`, the patches in `optional/gmu` and `optional/audio`, g01 and g02 byte for byte as in `a6cbad15` (the queue writes `a6cbad14`, that commit does not exist).
 
 | Command on cat5 | Does |
 |---|---|
@@ -13,13 +13,18 @@ in3 = the installed in2 (`b1cab736`), unchanged, plus `g01` and `g02` from `clau
 
 ## Checks
 
-- `check-recipe source`: the recipe of in2 as a whole by its known digest `89efb0d7…`, then the two patches by content and order, then the name as the only setting. Never says PASS. Recipe of in3: `983f0692ebaddf581ce6f94fa77f6c2968c437fdf5a2c6d2599c6b58e60baf8b`.
-- `check-recipe build IN2.img NEW.img`: only this says PASS. Device tree identical in every node and property, settings differ in the name only, start files as in in2.
+- `check-recipe source`: the recipe of in2 as a whole by its known digest `89efb0d7…`, then the four patches by content and order, then name and the two settings. Never says PASS. Recipe of in3: `239be33031e2c1a54740d672e85bc9999ad65433abf4c1ca133975837f88114d`.
+- `check-recipe build IN2.img NEW.img`: only this says PASS. Start files as in in2, and exactly these differences:
+  - Settings: the name, `SND_SOC_TOPOLOGY=y`, `SND_SOC_COMPRESS=y`, and `SND_COMPRESS_OFFLOAD=m`, which the second one switches on. Compared here with Kconfig on the 72 patches: no other line changes. My base lacks the producer's settings (only on cat5), the check on cat5 uses the real images.
+  - Device tree: only the `sound` node. `compatible` and `model` on it, one link with `cpu` (q6apmbedai, port 104), `codec` (the DP controller) and `platform` (q6apm), resolved to the nodes that they point to. The new node shifts the numbering of the tree, so numbers may differ only where both point to the same node.
+- `build-in3` stops if one of these is in the module set: `apr`, `snd-q6apm`, `q6apm-*`, `q6prm*`, `snd-q6dsp-common`, `snd-soc-sc8280xp`, `soundwire-qcom`. Against in2 only `snd-compress` may be new.
+- Compiled here with clang 18: `sound/` with the two settings, `a6xx_gmu.c` with g01 and g02, the device tree. No warnings. The full build with cat5's gcc is the build itself.
 - The graphics driver is a module, so the image cannot show it. `build-in3` checks its source file in the kernel folder: `a6xx_gmu.c` must be git blob `dcc9b589…`, computed here from base, `0011`, `g01`, `g02`.
-- `test-recipe`: 24 wrong versions refused, 3 right ones pass. `test-trial`: build, session and installer against a stand-in phone, 57 cases. `test-session`: 11 cases with the real `oneli-gpu`.
+- `test-recipe`: 39 wrong versions refused, among them new ones for each addition, 3 right ones pass. `test-trial`: build, session and installer against a stand-in phone, 71 cases. `test-session`: 19 cases with the real `oneli-gpu`.
 
-## RAM start, two steps
+## RAM start, three steps
 
+0. **Sound core, by itself:** `snd_soc_core` loads with `snd_compress` and without a kernel message about an error, no audio driver is loaded, the sound cards are those that in2 showed before the restart.
 1. **Screens:** login, close, open, unlock. The fold program's own log must show both ways.
 2. **Graphics, one minute, hands off:** a small message on the screen every 2.5 s wakes the chip, `oneli-gpu --watch` counts. **Pass:** `hfi` does not rise, no new graphics message, no lost answer since the start, and the chip went on at least 20 times. With fewer it says that this proves nothing. The count of in2 is noted before the restart for comparison.
 

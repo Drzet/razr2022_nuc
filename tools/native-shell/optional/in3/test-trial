@@ -13,7 +13,7 @@ X=$t/r/tools/native-shell/optional/in3; echo 'print("PASS decoder")' > "$t/r/too
 export R2=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in2-g6ae444199945-dirty; export R3=${R2/-in2-/-in3-}
 W2=$HOME/oneli/in2/home/oneli/shell; W3=$HOME/oneli/in3/home/oneli/shell; OUT=$HOME/oneli/private/in3
 mkdir -p "$W2" "$HOME"/oneli/{dp-art2,gpufw,btfw} "$HOME/oneli/in2/home/oneli/linux-ncm/out"; echo x > "$HOME/oneli/gpufw/gmu_gen70000.bin"; echo x > "$HOME/oneli/btfw/hpbtfw21.tlv"; echo c > "$HOME/oneli/in2/home/oneli/linux-ncm/out/.config"
-echo in2 > "$W2/oneli-shell-b1cab736.img"; echo m1 > "$W2/modules-$R2.tar"; echo id1 > "$W2/modules-$R2.id"; echo '{}' > "$W2/camera-set-b1cab736.json"
+echo in2 > "$W2/oneli-shell-b1cab736.img"; mkdir -p "$t/m2/lib/modules/$R2"; for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core; do echo $m > "$t/m2/lib/modules/$R2/$m.ko"; done; tar -C "$t/m2" -cf "$W2/modules-$R2.tar" lib; echo id1 > "$W2/modules-$R2.id"; echo '{}' > "$W2/camera-set-b1cab736.json"
 s() { sha256sum < "$1" | cut -c1-64; }
 h=$(printf 'gmu\n' | git hash-object --stdin); sed -i "s/dcc9b5895e04afb5fa1a55a787a9bdc7f6afd148/$h/" "$X/build-in3"
 sed -i "s/^I2=.*/I2=$(s "$W2/oneli-shell-b1cab736.img")/; s/^M2=.*/M2=$(s "$W2/modules-$R2.tar")/; s/^ID2=.*/ID2=$(s "$W2/modules-$R2.id")/" "$X/common.sh"
@@ -26,7 +26,7 @@ cat > "$t/r/tools/native-shell/build-combined.sh.fake" <<'P'
 #!/bin/bash
 echo build >> $PF/calls; [ ! -s $PF/buildfail ] || { echo "error: broken"; exit 1; }
 W=$HOME/oneli/shell; mkdir -p $W; cd $W; for i in $(seq 18); do echo "applying default$i"; done; for p in $EXTRA_PATCHES; do [ "$p" = "$(cat $PF/skip 2>/dev/null)" ] || echo "applying $p"; done
-d=$(mktemp -d $KEEP/m.XXXXXX); mkdir -p $d/lib/modules/$R3; for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm; do [ $m = "$(cat $PF/lack 2>/dev/null)" ] || echo $m > $d/lib/modules/$R3/$m.ko; done
+d=$(mktemp -d $KEEP/m.XXXXXX); mkdir -p $d/lib/modules/$R3; for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress $(cat $PF/extra 2>/dev/null); do [ $m = "$(cat $PF/lack 2>/dev/null)" ] || echo $m > $d/lib/modules/$R3/$m.ko; done
 tar -C $d -cf modules-$R3.tar lib; echo id2 > modules-$R3.id; echo in3 > i; h=$(sha256sum i | cut -c1-8); mv i oneli-shell-$h.img; k=$HOME/oneli/linux-ncm/out/arch/arm64/boot/dts/qcom; mkdir -p $k; echo d > $k/sm8475-motorola-oneli.dtb; g=$HOME/oneli/linux-ncm/drivers/gpu/drm/msm/adreno; mkdir -p $g; echo gmu$(cat $PF/oldgpu 2>/dev/null) > $g/a6xx_gmu.c; echo "DONE: $W/oneli-shell-$h.img"
 P
 sed -i 's|bash "\$T/build-combined.sh"|bash "$T/build-combined.sh.fake"|' "$X/build-in3"
@@ -45,7 +45,7 @@ case "$a" in true|sync) ;; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "
  *handoff-delay) [ ! -s $PF/handoff ];; "df "*) cat $PF/free;; *monitor-check*) echo "flip $(cat $PF/temp) C 4.2 V 80 %, charger off | main 30.1 C x"; echo "RESULT: PASS";; *power_supply*) echo 70;;
  "ps -o user="*) ;; "systemctl -q is-active oneli-fold oneli-sensors"*) [ ! -s $PF/nofold ];; "cd / && ls "*) d=$(mktemp -d $KEEP/s.XXXXXX); mkdir -p $d/home/u/.config $d/var/lib/sddm/.config; for f in home/u/.config/kwinoutputconfig.json var/lib/sddm/.config/kwinoutputconfig.json home/u/.config/plasma-org.kde.plasma.desktop-appletsrc; do echo x > $d/$f; done; [ ! -s $PF/nofreeze ] || rm -r "${d:?}/home"; tar -C $d -czf - .;; "echo "*interrupts*) echo "in2 before: 16 late interrupts in 8 min";; "for i in "*rotation/ready*) ;;
  *"grep -ciE"*) cat $PF/lost 2>/dev/null || echo 0;; "journalctl"*) echo "inner panel start 1: status 0x9c at attempt 1";; "cat > "*|"python3 - --live") cat > /dev/null;;
- *"tar -C "*) cat > /dev/null;; *"session screens") [ ! -s $PF/badscreens ] && echo "SCREENS: PASS" || { echo "SCREENS: FAIL"; exit 1; };; *"session gpu 60") [ ! -s $PF/badgpu ] && echo "GPU: PASS, no late" || { echo "GPU: FAIL"; exit 1; };;
+ *"tar -C "*) cat > /dev/null;; "cat /proc/asound/cards"*) [ ! -s $PF/nocards ] || exit 1;; *"session sound") [ ! -s $PF/badsound ] && echo "SOUND: PASS" || { echo "SOUND: FAIL"; exit 1; };; *"session screens") [ ! -s $PF/badscreens ] && echo "SCREENS: PASS" || { echo "SCREENS: FAIL"; exit 1; };; *"session gpu 60") [ ! -s $PF/badgpu ] && echo "GPU: PASS, no late" || { echo "GPU: FAIL"; exit 1; };;
  *"touch-check state") [ ! -s $PF/badtouch ];; *"_present"*) [ ! -s $PF/badultra ];;
  *"clock-service state") [ -s $PF/service ];;
  "systemctl -q is-active oneli-rtc"*) [ -s $PF/service ];; "systemctl -q is-active oneli-fold") [ ! -s $PF/foldgone ];; "systemctl -q is-active oneli-sensors"*|"timeout 90"*) ;; *) echo "$a" >> $KEEP/unknown;; esac
@@ -73,18 +73,22 @@ new; mv "$W2/modules-$R2.tar" "$t/away"; try 1 "not complete on cat5" "in2 is in
 new; on buildfail; try 1 "build failed" "build fails" build-in3
 new; echo ../optional/gmu/g02-mask-hfi-before-boot.patch > "$PF/skip"; try 1 "not applied" "a patch was not applied" build-in3; : > "$W3/in3.built"
 new; echo 0 > "$PF/oldgpu"; try 1 "not built from the accepted source" "graphics driver without the patches" build-in3; : > "$W3/in3.built"
+for m in apr snd-q6apm q6apm-dai q6apm_lpass_dais q6prm q6prm-clocks snd-q6dsp-common snd-soc-sc8280xp; do new; echo $m > "$PF/extra"; try 1 "audio drivers are in the module set" "audio driver in the set: $m" build-in3; : > "$W3/in3.built"; done
+new; echo foo > "$PF/extra"; try 1 "modules that in2 does not have: foo.ko" "another new module" build-in3; : > "$W3/in3.built"
+new; echo ../optional/audio/0002-oneli-dp-sound-card.patch > "$PF/skip"; try 1 "not applied" "sound card patch not applied" build-in3; : > "$W3/in3.built"
+new; echo snd-compress > "$PF/lack"; try 1 "snd-compress is not in the module set" "sound core incomplete" build-in3; : > "$W3/in3.built"
 new; echo msm > "$PF/lack"; try 1 "is not in the module set" "a module is missing" build-in3; : > "$W3/in3.built"
 new; on badimage; try 1 "not the accepted recipe" "the finished image is another one" build-in3; new; on baseline; try 1 "differ from in2" "another start program" build-in3; try 1 "no finished in3" "RAM start without a checked build" try-in3 start; dry unchecked
 new; try 0 "RESULT: PASS, built" "good, finished build used again" build-in3; nobuild again; dry build
 echo "RAM start"
 new; try 0 "RESULT: in2 runs again.*Trial: PASS" "all right, and back to in2" try-in3 start; noflash trial; in2 trial; [ -s "$OUT/trial.pass" ] || wrong "no record"; grep -q "GPU: PASS" "$OUT/session.txt" && grep -q "16 late" "$OUT/in2-hfi.txt" || wrong "results lost"
 try 1 "started once already" "a second start is refused" try-in3 start; [ "$(grep -c '^boot ' "$PF/calls")" = 1 ] || wrong "starts: $(grep -c '^boot ' "$PF/calls")"
-for x in "nofold:fold program or rotation" "handoff:boot test" "nofreeze:settings could not be saved" "camset-push:not copied" "other:is in fastboot on cat5 already"; do new; on "${x%%:*}"; try 1 "${x#*:}" "refused: ${x%%:*}" try-in3 start; noflash "$x"; ! grep -q '^boot' "$PF/calls" || wrong "started: $x"; [ ! -e "$OUT/started" ] || wrong "the one start is used up: $x"; done
+for x in "nofold:fold program or rotation" "nocards:sound cards could not be read" "handoff:boot test" "nofreeze:settings could not be saved" "camset-push:not copied" "other:is in fastboot on cat5 already"; do new; on "${x%%:*}"; try 1 "${x#*:}" "refused: ${x%%:*}" try-in3 start; noflash "$x"; ! grep -q '^boot' "$PF/calls" || wrong "started: $x"; [ ! -e "$OUT/started" ] || wrong "the one start is used up: $x"; done
 new; off mods1; try 1 "modules of in2 on the phone are not complete" "in2's modules damaged" try-in3 start; dry mods; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed in2" "something else in boot_a" try-in3 start; dry boot_a
 new; echo 2 > "$PF/unread"; try 0 "Trial: PASS" "boot_a not readable at first" try-in3 start; in2 unread; new; echo 99 > "$PF/unread"; try 1 "could not be read. It says nothing" "boot_a not readable at all" try-in3 start; dry unreadable
 new; echo 300 > "$PF/free"; try 1 "less than 800 MB" "phone is full" try-in3 start; dry full; new; echo 41.0 > "$PF/temp"; try 1 "below 40 C" "battery warm" try-in3 start; dry warm; new; echo "$R3" > "$PF/runs"; try 1 "does not run in2" "wrong kernel" try-in3 start; dry kernel
 new; on newdead; try 1 "does not come up. Restart the phone" "in3 does not start" try-in3 start; noflash dead; off dead; try 0 "Trial: not passed" "  then back" try-in3 back; in2 dead
-for x in badscreens:screens badgpu:graphics; do n=${x#*:}; new; on "${x%:*}"; try 1 "not right:.*$n" "fault is named, the rest goes on: $n" try-in3 start; [ ! -e "$OUT/trial.pass" ] || wrong "passed: $n"; [ "$(grep -c '^== .*:' "$OUT/session.txt")" = 2 ] || wrong "steps left out: $n"; noflash "$n"; [ "$(cat "$PF/runs")" = "$R3" ] || wrong "in3 did not go on"
+for x in badsound:sound badscreens:screens badgpu:graphics; do n=${x#*:}; new; on "${x%:*}"; try 1 "not right:.*$n" "fault is named, the rest goes on: $n" try-in3 start; [ ! -e "$OUT/trial.pass" ] || wrong "passed: $n"; [ "$(grep -c '^== .*:' "$OUT/session.txt")" = 3 ] || wrong "steps left out: $n"; noflash "$n"; [ "$(cat "$PF/runs")" = "$R3" ] || wrong "in3 did not go on"
   off "${x%:*}"; says y; try 0 "Trial: PASS" "  repeated in the same start: $n" try-in3 checks; in2 "$n"; done
 new; printf '%s\n' "" "" "no, upside down" "" > "$TTY"; try 1 "not right: seen" "the owner says no" try-in3 start; [ ! -e "$OUT/trial.pass" ] || wrong "passed"
 echo "Installation"

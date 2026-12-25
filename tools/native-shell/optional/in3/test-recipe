@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
 """check-recipe of in3 must refuse every one of these. Works on a copy, builds no kernel.
-  test-recipe IN1.dtb IN2.dtb    both compiled from the recipes. Needs fdtput (device-tree-compiler)"""
+  test-recipe IN2.dtb IN3.dtb    both compiled from the recipes. Needs fdtput (device-tree-compiler)"""
 import importlib.machinery, importlib.util, re, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 sys.dont_write_bytecode = True
@@ -25,9 +25,16 @@ SOURCES = {
     "g01 changed, and the list with it": lambda n: (sub(n / O / "gmu/g01-hfi-irq-keep-answers.patch", "CM3_FAULT;", "MASK;"),
                                                     sub(n / O / "in3/accepted", cr.G[0], cr.sha((n / O / "gmu/g01-hfi-irq-keep-answers.patch").read_bytes()))),
     "only g01": lambda n: sub(n / O / "in3/options.sh", " ../optional/gmu/g02-mask-hfi-before-boot.patch", ""),
+    "audio/0001 changes a third option": lambda n: sub(n / O / "audio/0001-asoc-topology-and-compress-selectable.patch", "select SND_DYNAMIC_MINORS", "select SND_SOC_QDSP6"),
+    "audio/0001 missing": lambda n: sub(n / O / "in3/options.sh", " ../optional/audio/0001-asoc-topology-and-compress-selectable.patch", ""),
+    "audio/0002 with another port": lambda n: sub(n / O / "audio/0002-oneli-dp-sound-card.patch", "<&q6apmbedai DISPLAY_PORT_RX_0>", "<&q6apmbedai DISPLAY_PORT_RX_1>"),
+    "audio/0002 missing": lambda n: sub(n / O / "in3/options.sh", " ../optional/audio/0002-oneli-dp-sound-card.patch", ""),
+    "topology not switched on": lambda n: sub(n / O / "in3/options.sh", " CONFIG_SND_SOC_TOPOLOGY=y", ""),
+    "compressed streams not switched on": lambda n: sub(n / O / "in3/options.sh", " CONFIG_SND_SOC_COMPRESS=y", ""),
+    "an audio driver switched on": lambda n: sub(n / O / "in3/options.sh", " CONFIG_SND_SOC_COMPRESS=y", " CONFIG_SND_SOC_COMPRESS=y CONFIG_QCOM_APR=m"),
     "g02 before g01": lambda n: sub(n / O / "in3/options.sh", "../optional/gmu/g01-hfi-irq-keep-answers.patch ../optional/gmu/g02-mask-hfi-before-boot.patch", "../optional/gmu/g02-mask-hfi-before-boot.patch ../optional/gmu/g01-hfi-irq-keep-answers.patch"),
     "a third patch": lambda n: sub(n / O / "in3/options.sh", "g02-mask-hfi-before-boot.patch", "g02-mask-hfi-before-boot.patch ../optional/gmu/g03-cm3-fault-bit.patch"),
-    "another setting": lambda n: sub(n / O / "in3/options.sh", '-camera3-in3}"', '-camera3-in3} CONFIG_DEV_COREDUMP=y"'),
+    "another setting": lambda n: sub(n / O / "in3/options.sh", '-camera3-in3}', '-camera3-in3} CONFIG_DEV_COREDUMP=y'),
     "the name of in2": lambda n: sub(n / O / "in3/options.sh", "/-camera3-in3}", "/-camera3-in2}"),
     "options.sh turns the module list off": lambda n: (n / O / "in3/options.sh").open("a").write("export TRIM=0\n"),
     "list of accepted patches empty": lambda n: (n / O / "in3/accepted").write_text("# nothing\n"),
@@ -58,27 +65,43 @@ def main(one, two):
             verdict(name, good, "" if good else "let through")
         except (cr.Wrong, SystemExit, KeyError, struct.error) as e:
             verdict(name, not good, str(e)[-90:])
-    print("Whole images, made up around the real tree of in2")
+    print("Whole images, made up around the real trees")
     x, y = Path(one).read_bytes(), Path(two).read_bytes()
     base = "CONFIG_RTC_DRV_PM8XXX=m\nCONFIG_VIDEO_QCOM_CAMSS=m\n"
-    c2, c3 = (f"CONFIG_LOCALVERSION={n}\n" + base for n in (cr.NAME2, cr.NAME3))
+    more = "CONFIG_SND_SOC_TOPOLOGY=y\nCONFIG_SND_SOC_COMPRESS=y\nCONFIG_SND_COMPRESS_OFFLOAD=m\n"
+    c2, c3 = f"CONFIG_LOCALVERSION={cr.NAME2}\n" + base, f"CONFIG_LOCALVERSION={cr.NAME3}\n" + base + more
     files = {"init": b"start", "bin/oneli-up": b"up", "bin/busybox": b"b", "lib/modules/a/x.ko": b"1"}
     new = {**files, "lib/modules/a/x.ko": b"2", "etc/oneli-modules.md5": b"3"}
     with tempfile.TemporaryDirectory() as t:
         d, a, b = str(Path(t) / "t.dtb"), Path(t) / "in2.img", Path(t) / "in3.img"
-        t2.image(a, c2, y, files)
+        t2.image(a, c2, x, files)
         tried("another image in place of the installed in2", False, cr.build, a, a)
         cr.IN2 = cr.sha(a.read_bytes())
 
-        def edit(node, prop, v, kind):
+        def edit(node, prop, *v, t="x"):
             Path(d).write_bytes(y)
-            t2.put(d, node, prop, v, t=kind)
+            t2.put(d, node, prop, *v, t=t)
             return Path(d).read_bytes()
+        tree = in2.load("ci", cr.OPT / "monitoring/compare-image").fdt(y)
+        at = lambda n: "%x" % int.from_bytes(tree[n]["phandle"], "big")
+        L, SOC = "/sound/dp0-dai-link", "/soc@0/"
+        bedais = next(n for n in tree if n.endswith("/service@1/bedais"))
+        # An equal number that now points to another node: the old one of what is there
+        ref = in2.CCI + "/i2c-bus@1/camera@20"
         CASES = (("in3 as it should be", True, c3, y, new), ("BusyBox compiled again", True, c3, y, {**new, "bin/busybox": b"c"}),
-                 ("in2 instead of in3", False, c2, y, files), ("device tree of in1", False, c3, x, new),
-                 ("clock off", False, c3, edit(in2.RTC, "status", "disabled", "s"), new), ("ultrawide off", False, c3, edit(in2.CCI + "/i2c-bus@1/camera@20", "status", "disabled", "s"), new),
-                 ("a voltage changed", False, c3, edit("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0", "x"), new),
+                 ("in2 instead of in3", False, c2, x, files), ("device tree of in2, no sound node", False, c3, x, new),
+                 ("clock off", False, c3, edit(in2.RTC, "status", "disabled", t="s"), new), ("ultrawide off", False, c3, edit(ref, "status", "disabled", t="s"), new),
+                 ("a voltage changed", False, c3, edit(SOC + "rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0"), new),
+                 ("ultrawide's supply points elsewhere", False, c3, edit(ref, next(k for k in tree[ref] if k.endswith("-supply")), at(bedais)), new),
+                 ("sound: another ADSP port", False, c3, edit(L + "/cpu", "sound-dai", at(bedais), "69"), new),
+                 ("sound: codec is not the DP controller", False, c3, edit(L + "/codec", "sound-dai", at(bedais)), new),
+                 ("sound: platform is not q6apm", False, c3, edit(L + "/platform", "sound-dai", at(bedais)), new),
+                 ("sound: another card name", False, c3, edit("/sound", "model", "Other", t="s"), new),
+                 ("sound: a property more", False, c3, edit("/sound", "audio-routing", "x", t="s"), new),
                  ("HCTOSYS on again", False, c3 + "CONFIG_RTC_HCTOSYS=y\n", y, new), ("camera driver missing", False, c3.replace("CONFIG_VIDEO_QCOM_CAMSS=m\n", ""), y, new),
+                 ("topology missing in the finished kernel", False, c3.replace("CONFIG_SND_SOC_TOPOLOGY=y\n", ""), y, new),
+                 ("compressed streams missing in the finished kernel", False, c3.replace("CONFIG_SND_SOC_COMPRESS=y\n", ""), y, new),
+                 ("audio driver in the finished kernel", False, c3 + "CONFIG_QCOM_APR=m\n", y, new),
                  ("start program changed", False, c3, y, {**new, "init": b"other"}), ("a start file missing", False, c3, y, {k: v for k, v in new.items() if k != "bin/oneli-up"}))
         for name, good, c, z, f in CASES:
             t2.image(b, c, z, f)

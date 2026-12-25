@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """On the phone, as root, from try-in3, with oneli-gpu and oneli-fold beside it.
   session screens       did the fold program switch both ways since this start?
+  session sound         snd-soc-core loads without an error, the sound cards are those of in2
   session gpu SECONDS   small messages on the screen wake the graphics chip again and again.
                         Meanwhile oneli-gpu --watch counts late interrupts and new messages"""
 import glob, importlib.machinery, importlib.util, json, os, re, subprocess, sys, threading, time
@@ -25,6 +26,34 @@ def screens():
     ok = bool(shut) and any(l.startswith("open: inner screen on, cover off") for l in o[shut[0]:])
     print("SCREENS: " + ("PASS, both ways" if ok else "FAIL, not seen both ways. Is the fold program switched off?"))
     return not ok
+
+
+def sound():
+    cards = lambda t: sorted(re.findall(r"^ *\d+ \[(\S+) *\]: (.*)$", t, re.M))
+    kernel = lambda: subprocess.run(["journalctl", "-k", "-b", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+    bad = []
+    m = subprocess.run([os.environ.get("MODPROBE", "/usr/sbin/modprobe"), "snd_soc_core"], capture_output=True, text=True)
+    time.sleep(1)
+    have = {l.split()[0] for l in open(ROOT + "/proc/modules")}
+    if m.returncode or not {"snd_soc_core", "snd_compress"} <= have:
+        bad.append("snd-soc-core is not loaded: " + (m.stderr.strip()[-200:] or "no reason given"))
+    odd = [l for l in kernel() if re.search(r"snd|asoc|sound", l, re.I) and re.search(r"unknown symbol|disagrees|error|fail|bug|warn|oops", l, re.I)]
+    if odd:
+        bad.append("kernel messages about sound")
+        print("\n".join("      " + l for l in odd[-6:]))
+    drivers = sorted(x for x in have if re.fullmatch(r"apr|snd_q6apm|q6apm_.*|q6prm.*|snd_q6dsp_common|snd_soc_sc8280xp", x))
+    if drivers:
+        bad.append("audio drivers are loaded: " + " ".join(drivers))
+    try:
+        now = cards(open(ROOT + "/proc/asound/cards").read())
+    except OSError:
+        now = []
+    old = cards((H / "in2-cards").read_text())
+    print("      sound cards: " + (", ".join(n for n, _ in now) or "none") + "; in in2: " + (", ".join(n for n, _ in old) or "none"))
+    if now != old:
+        bad.append("the sound cards are not those of in2")
+    print("SOUND: " + ("FAIL, " + ", ".join(bad) if bad else "PASS, sound core loaded, the same cards, no audio driver"))
+    return bool(bad)
 
 
 def gpu(seconds):
@@ -75,4 +104,4 @@ def gpu(seconds):
 
 if __name__ == "__main__":
     v = sys.argv[1:]
-    sys.exit(1 if (screens() if v == ["screens"] else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)) else 0)
+    sys.exit(1 if (screens() if v == ["screens"] else sound() if v == ["sound"] else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)) else 0)
