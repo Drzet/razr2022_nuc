@@ -18,6 +18,7 @@ for x in phy-qcom-qmp-combo aux-bridge aux-hpd-bridge gpio-sbu-mux ps5169 \
 # Optional cover display: msm waits for its driver and gives no picture at all
 # without it, the external monitor included. Absent in kernels without it.
 grep -q '/panel-oneli-cover\.ko:' /lib/modules/$(uname -r)/modules.dep 2>/dev/null && m panel-oneli-cover
+grep -q '/panel-oneli-inner\.ko:' /lib/modules/$(uname -r)/modules.dep 2>/dev/null && m panel-oneli-inner
 m msm
 # Verbose USB-C/role tracing ("oneli-ucsi ...") is opt-in for lab work:
 # create /debian/etc/oneli/ucsi-debug (or /etc/oneli/ucsi-debug in Debian).

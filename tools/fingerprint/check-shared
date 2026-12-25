@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""What the fingerprint sensor shares with the rest of the board. Offline, reads DTBs.
+
+  check-shared NEW.dtb              pins, supply and secure bus of one device tree
+  check-shared BASE.dtb NEW.dtb     also: nothing but the fingerprint parts was added
+
+Stops if GPIO40 or 42 or L9C has another user, if a secure SPI pin is described or
+no longer reserved, or if BOB is not at 3.320 V. Voltages are requests, not measurements.
+"""
+import importlib.machinery, importlib.util, re, struct, sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_l = importlib.machinery.SourceFileLoader("ci", str(Path(__file__).resolve().parents[1] / "native-shell/optional/monitoring/compare-image"))
+ci = importlib.util.module_from_spec(importlib.util.spec_from_loader("ci", _l))
+_l.exec_module(ci)
+stop = ci.stop
+TLMM, RAILS = "/soc@0/pinctrl@f100000", "/soc@0/rsc@17a00000/regulators-1"
+FP, L9C, BOB = "/fingerprint", RAILS + "/ldo9", RAILS + "/bob"
+IRQ, RST = TLMM + "/oneli-fp-irq-state", TLMM + "/oneli-fp-rst-state"
+WRAP1, SPI10 = "/soc@0/geniqup@ac0000", "/soc@0/geniqup@ac0000/spi@a88000"
+ADDED = {FP, L9C, IRQ, RST}
+cells = lambda b: [x[0] for x in struct.iter_unpack(">I", b[:len(b) // 4 * 4])]
+grid = lambda v, base, step: base + -(-(v - base) // step) * step
+
+
+def on(t, n):
+    """Enabled, itself and every parent."""
+    p = n
+    while p:
+        if t.get(p, {}).get("status", b"okay\0") not in (b"okay\0", b"ok\0"):
+            return False
+        p = p.rsplit("/", 1)[0]
+    return True
+
+
+def pins(t):
+    """{pin: {node}} for every node that names a main GPIO: as a line, an interrupt or a pin state."""
+    me, out = t[TLMM]["phandle"], {}
+    states = {v["phandle"]: n for n, v in t.items() if n.startswith(TLMM + "/") and "phandle" in v}
+    named = {n: {int(p) for p in re.findall(rb"gpio(\d+)\0", v.get("pins", b""))} for n, v in t.items() if n.startswith(TLMM + "/")}
+    for n, v in t.items():
+        for k, b in v.items():
+            if re.search(r"(^|-)gpios?$|^interrupts-extended$", k):
+                c = cells(b)
+                for i in range(len(c) - 1):
+                    if b[i * 4:i * 4 + 4] == me:
+                        out.setdefault(c[i + 1], set()).add(n)
+            elif re.fullmatch(r"pinctrl-\d", k):
+                for i in range(0, len(b), 4):
+                    s = states.get(b[i:i + 4])
+                    for m in named if s else ():
+                        if m == s or m.startswith(s + "/"):
+                            for p in named[m]:
+                                out.setdefault(p, set()).add(n)
+        if v.get("interrupt-parent") == me and "interrupts" in v:
+            out.setdefault(cells(v["interrupts"])[0], set()).add(n)
+    return out, named
+
+
+def users(t, reg):
+    h = t[reg].get("phandle")
+    return sorted("%s:%s" % (n.rsplit("/", 1)[-1], k) for n, v in t.items() for k, b in v.items() if k.endswith("-supply") and h and b[:4] == h)
+
+
+def shared(t):
+    use, named = pins(t)
+    for p, what in ((40, "interrupt"), (42, "reset")):
+        who = {n for n in use.get(p, ()) if on(t, n)}
+        extra = {m for m, ps in named.items() if p in ps} - {IRQ, RST}
+        if who != {FP}:
+            stop("GPIO%d is not the sensor's alone: %s" % (p, sorted(who)))
+        # Pin states nobody selects come from the chip's general file and do nothing.
+        print("GPIO%d %s: only the fingerprint node. Unused general pin states: %s" % (p, what, ", ".join(sorted(x.rsplit("/", 1)[-1] for x in extra)) or "none"))
+    r = cells(t[TLMM]["gpio-reserved-ranges"])
+    held = {p for a, n in zip(r[::2], r[1::2]) for p in range(a, a + n)}
+    if not {36, 37, 38, 39} <= held:
+        stop("GPIO36 to 39 are not reserved any more")
+    if any(use.get(p, set()) and any(on(t, n) for n in use[p]) for p in range(36, 40)):
+        stop("a running node uses a secure SPI pin")
+    if on(t, SPI10):
+        stop("Linux would run the sensor's SPI controller")
+    print("GPIO36 to 39: reserved, SPI controller a88000 off in Linux")
+    v = lambda n, k: cells(t[n]["regulator-%s-microvolt" % k])[0]
+    if (v(L9C, "min"), v(L9C, "max")) != (3300000, 3308000) or "regulator-always-on" in t[L9C] or "regulator-boot-on" in t[L9C]:
+        stop("L9C is not Motorola's 3.300 to 3.308 V, off until used")
+    if users(t, L9C) != ["fingerprint:vdd-supply"]:
+        stop("L9C has another user: %s" % users(t, L9C))
+    if v(BOB, "min") != 3320000 or t[RAILS].get("vdd-l6-l9-l11-supply") != t[BOB]["phandle"]:
+        stop("BOB is not at 3.320 V or not L9C's source")
+    l, b = grid(v(L9C, "min"), 1504000, 8000), grid(v(BOB, "min"), 3000000, 32000)
+    print("L9C %.3f V, only the sensor. BOB %.3f V, %d mV above it, also feeds: %s" % (l / 1e6, b / 1e6, (b - l) // 1000,
+          ", ".join(x for x in users(t, BOB) if x != "regulators-1:vdd-l6-l9-l11-supply")))
+    peers = sorted(n.rsplit("/", 1)[-1] for n in t if re.fullmatch(re.escape(WRAP1) + r"/[^/]+", n) and on(t, n))
+    print("Serial block 1 (holds the secure SPI): %s" % ("Linux runs " + ", ".join(peers) + " there. TEST TOGETHER before a desktop image" if peers else "not used by Linux"))
+
+
+def only_fp(a, b):
+    skip = lambda n: n.startswith(("/__symbols__", "/__fixups__", "/__local_fixups__"))
+    d = {n for n in set(a) ^ set(b) if not skip(n)}
+    if d != ADDED:
+        stop("nodes differ beyond the sensor: %s" % sorted(d ^ ADDED))
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+    for n in a:
+        for k in a[n].keys() | b[n].keys():
+            if k == "phandle" or skip(n):
+                continue
+            x, y = a[n].get(k), b[n].get(k)
+            if (n, k) == (RAILS, "vdd-l6-l9-l11-supply") and refs[1].get(y) == BOB:
+                continue
+            if x is None or y is None or len(x) != len(y) or any(
+                    x[i:i + 4] != y[i:i + 4] and (x[i:i + 4] not in refs[0] or refs[0][x[i:i + 4]] != refs[1].get(y[i:i + 4]))
+                    for i in range(0, len(x), 4)):
+                stop("unexpected change: %s %s" % (n, k))
+    print("added: fingerprint node, L9C, two pin states, L9C's source. Nothing else changed")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) not in (2, 3):
+        sys.exit(__doc__)
+    t = [ci.fdt(Path(p).read_bytes()) for p in sys.argv[1:]]
+    if len(t) == 2:
+        only_fp(*t)
+    shared(t[-1])
+    print("PASS")

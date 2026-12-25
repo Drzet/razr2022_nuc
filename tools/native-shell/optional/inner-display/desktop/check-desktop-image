@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-desktop-image COVER3.img NEW.img DP-UP: only the inner display was added.
+   check-desktop-image --dtb OLD.dtb NEW.dtb: the device tree part alone."""
+import re, runpy, sys
+from pathlib import Path
+M = runpy.run_path(str(Path(__file__).resolve().parents[2] / "monitoring" / "compare-image"), run_name="lib")
+stop, fdt, REFERS = M["stop"], M["fdt"], M["REFERS"]
+D = "/soc@0/display-subsystem@ae00000/"
+DSI, PHY, RSC = D + "dsi@ae94000", D + "phy@ae94400", "/soc@0/rsc@17a00000/"
+NEW = {DSI + "/panel@0", DSI + "/panel@0/port", DSI + "/panel@0/port/endpoint", "/soc@0/pinctrl@f100000/inner-te-state",
+       RSC + "regulators-1/ldo11", RSC + "regulators-1/ldo12", RSC + "regulators-4", RSC + "regulators-4/ldo1"}
+SET = {(DSI, "status"), (DSI, "vdda-supply"), (PHY, "status"), (PHY, "compatible"), (PHY, "vdds-supply"),
+       ("/soc@0/clock-controller@af00000", "clocks"), (RSC + "regulators-1", "vdd-l6-l9-l11-supply")} | {
+       (DSI + "/ports/port@1/endpoint", k) for k in ("data-lanes", "qcom,te-source", "remote-endpoint")}
+CONFIG = {"CONFIG_LOCALVERSION": '"-dpdiag-iris3-inner1"', "CONFIG_DRM_PANEL_ONELI_INNER": "m"}
+KO = "lib/modules/REL/kernel/drivers/gpu/drm/panel/panel-oneli-inner.ko"
+
+
+def dtb(x, y):
+    a, b = fdt(x), fdt(y)
+    real = lambda t: {n for n in t if not n.startswith("/__")}
+    if real(b) - real(a) != NEW or real(a) - real(b):
+        stop("device tree nodes: %s" % sorted((real(a) ^ real(b)) ^ NEW))
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+
+    def same(k, v, w):
+        if v is None or w is None or len(v) != len(w):
+            return False
+        if REFERS.search(k) and refs[0].get(v[:4]) != refs[1].get(w[:4]):
+            return False
+        return v == w or (len(v) % 4 == 0 and all(
+            v[i:i + 4] == w[i:i + 4] or (v[i:i + 4] in refs[0] and refs[0][v[i:i + 4]] == refs[1].get(w[i:i + 4]))
+            for i in range(0, len(v), 4)))
+    changed = {(n, k) for n in real(a) for k in a[n].keys() | b[n].keys() if k != "phandle" and not same(k, a[n].get(k), b[n].get(k))}
+    if changed != SET:
+        stop("device tree properties: %s" % sorted(changed ^ SET))
+    if len(y) > 200 * 1024:
+        stop("device tree too large")
+    print("device tree: %d nodes added, %d properties changed, %d -> %d bytes" % (len(NEW), len(SET), len(x), len(y)))
+
+
+def main(a):
+    if len(a) == 3 and a[0] == "--dtb":
+        return dtb(Path(a[1]).read_bytes(), Path(a[2]).read_bytes())
+    if len(a) != 3:
+        raise SystemExit(__doc__)
+    x, y = M["image"](a[0]), M["image"](a[1])
+    p, q = x["config"], y["config"]
+    for k in sorted(p.keys() | q.keys()):
+        if p.get(k) != q.get(k):
+            print("setting %s: %s -> %s" % (k, p.get(k, "n"), q.get(k, "n")))
+            if CONFIG.get(k) != q.get(k):
+                stop("unexpected setting " + k)
+    if any(q.get(k) != v for k, v in CONFIG.items()):
+        stop("inner driver or release name missing")
+    dtb(x["dtb"], y["dtb"])
+    f, g = ({k.replace(M["release"](i["files"]), "REL"): v for k, v in i["files"].items()} for i in (x, y))
+    # Patch 0005 replaces cover-wake, which would switch the wrong screen here.
+    if set(g) - set(f) != {KO} or set(f) - set(g) != {"bin/cover-wake"}:
+        stop("ramdisk files: %s" % sorted(set(f) ^ set(g))[:10])
+    if g["bin/dp-up"][5] != Path(a[2]).read_bytes():
+        stop("dp-up in the ramdisk is not the one that loads both panel drivers")
+    odd = [k for k in f if k in g and f[k] != g[k] and not M["BUILT"].match(k) and k != "bin/dp-up"]
+    if odd:
+        stop("ramdisk files differ: %s" % odd)
+    if x["cmdline"] != y["cmdline"]:
+        stop("command line differs")
+    print("PASS: only the inner display was added")
+
+
+main(sys.argv[1:])

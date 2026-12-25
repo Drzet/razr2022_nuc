@@ -1,0 +1,102 @@
+Subject: [PATCH] drm/msm/mdss: power-cycle the MDSS once on SM8475
+
+The bootloader leaves the display on. The clock driver cannot park the display
+clock then ("disp_cc_mdss_mdp_clk_src: rcg didn't update its configuration"),
+and the block stays powered. On oneli this gave 30 instead of 60 pictures per
+second and panels that did not answer, on both internal screens, until both had
+been off at the same time once (24 December 2026).
+From denialwm/linux-perpetua 4ab7e23ef06d by Simayon, with
+dev_pm_genpd_release_boot_on() from the same tree (GPL-2.0).
+
+diff --git a/drivers/gpu/drm/msm/msm_mdss.c b/drivers/gpu/drm/msm/msm_mdss.c
+index 9087c4b29..1a95243fe 100644
+--- a/drivers/gpu/drm/msm/msm_mdss.c
++++ b/drivers/gpu/drm/msm/msm_mdss.c
+@@ -11,8 +11,10 @@
+ #include <linux/irqchip.h>
+ #include <linux/irqdesc.h>
+ #include <linux/irqchip/chained_irq.h>
++#include <linux/of.h>
+ #include <linux/of_platform.h>
+ #include <linux/platform_device.h>
++#include <linux/pm_domain.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/reset.h>
+ 
+@@ -479,6 +481,20 @@ static int mdss_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, mdss);
+ 
++	/*
++	 * On SM8475 the display clock is stuck at the bootloader's setting: the
++	 * clock driver cannot park it ("rcg didn't update its configuration").
++	 * Pictures take twice as long and the panels do not answer. One power-off
++	 * of the MDSS domain clears it: suspend once now, the first user powers
++	 * it back on.
++	 */
++	if (of_machine_is_compatible("qcom,sm8475")) {
++		dev_pm_genpd_release_boot_on(dev);
++		ret = pm_runtime_get_sync(dev);
++		pm_runtime_put_sync(dev);
++		dev_info(dev, "released from the bootloader's state: %d\n", ret);
++	}
++
+ 	/*
+ 	 * MDP5/DPU based devices don't have a flat hierarchy. There is a top
+ 	 * level parent: MDSS, and children: MDP5/DPU, DSI, HDMI, eDP etc.
+diff --git a/drivers/pmdomain/core.c b/drivers/pmdomain/core.c
+index 052ec478d..1d9fe07de 100644
+--- a/drivers/pmdomain/core.c
++++ b/drivers/pmdomain/core.c
+@@ -672,6 +672,29 @@ void dev_pm_genpd_synced_poweroff(struct device *dev)
+ }
+ EXPORT_SYMBOL_GPL(dev_pm_genpd_synced_poweroff);
+ 
++/**
++ * dev_pm_genpd_release_boot_on - Let the genpd power off before sync_state
++ *
++ * @dev: A device that is attached to the genpd.
++ *
++ * A genpd found on at boot stays on until its provider's sync_state. A
++ * consumer that takes over what the bootloader left running, and needs the
++ * domain to power off once before its first use, releases it with this.
++ */
++void dev_pm_genpd_release_boot_on(struct device *dev)
++{
++	struct generic_pm_domain *genpd;
++
++	genpd = dev_to_genpd_safe(dev);
++	if (!genpd)
++		return;
++
++	genpd_lock(genpd);
++	genpd->stay_on = false;
++	genpd_unlock(genpd);
++}
++EXPORT_SYMBOL_GPL(dev_pm_genpd_release_boot_on);
++
+ /**
+  * dev_pm_genpd_set_hwmode() - Set the HW mode for the device and its PM domain.
+  *
+diff --git a/include/linux/pm_domain.h b/include/linux/pm_domain.h
+index f925614ae..bc0ce9cbc 100644
+--- a/include/linux/pm_domain.h
++++ b/include/linux/pm_domain.h
+@@ -327,6 +327,7 @@ int dev_pm_genpd_remove_notifier(struct device *dev);
+ void dev_pm_genpd_set_next_wakeup(struct device *dev, ktime_t next);
+ ktime_t dev_pm_genpd_get_next_hrtimer(struct device *dev);
+ void dev_pm_genpd_synced_poweroff(struct device *dev);
++void dev_pm_genpd_release_boot_on(struct device *dev);
+ int dev_pm_genpd_set_hwmode(struct device *dev, bool enable);
+ bool dev_pm_genpd_get_hwmode(struct device *dev);
+ int dev_pm_genpd_rpm_always_on(struct device *dev, bool on);
+@@ -408,6 +409,9 @@ static inline ktime_t dev_pm_genpd_get_next_hrtimer(struct device *dev)
+ static inline void dev_pm_genpd_synced_poweroff(struct device *dev)
+ { }
+ 
++static inline void dev_pm_genpd_release_boot_on(struct device *dev)
++{ }
++
+ static inline int dev_pm_genpd_set_hwmode(struct device *dev, bool enable)
+ {
+ 	return -EOPNOTSUPP;
