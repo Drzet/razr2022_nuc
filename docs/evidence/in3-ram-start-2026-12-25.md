@@ -13,3 +13,16 @@ Image `8ae30eaf`, recipe `239be330`, unchanged for the second start. Tools at `1
 | After the brightness | in3 is judged as well. Fix for `margay1`: the driver sends the brightness at the end of its own start and says so if it fails |
 | After off and on | no release for `boot_a` before the saved state is read |
 | Not at all | in3 stops, compare with in2 |
+
+# Second RAM start · accepted, released for `boot_a`
+
+| | in2 before | in3 |
+|---|---|---|
+| Late interrupts (`hfi`) | 88 in 14 min | **0 in 4 min** |
+| Lost answers, hangs | several on this day | **0** |
+
+- At the rate of in2 about 25 would have come in 4 minutes. That is what g02 is meant to do. It does not prove that no answer will ever be lost again.
+- Picture at once, fold both ways, sound core, login, touch, rotation: as usual (owner).
+- The script's FAIL (17 wake-ups counted, 20 wanted) is overruled by this review, not turned into a PASS. No repeat, it would only move a counter.
+- The dark first start stays unexplained: 1 of 2 starts. Watch it, way out is a restart by the power button.
+- Installer changed for this at `c316aceb`: `test-trial` 85 cases, among them another image, too few digits and no RAM start, all refused.

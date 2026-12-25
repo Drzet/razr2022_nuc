@@ -4,9 +4,10 @@
 
 ## Open work, in this order
 
-1. **Next kernel `in3` · owner · second RAM start RELEASED**, tools at [`131e3962`](https://github.com/Drzet/razr2022_nuc/blob/131e396262f63f31162b7a9cd611c3a359f1ae9d/docs/handoffs/oneli-in3.md) on `claude/inner-touch`, same image `8ae30eaf`. The first one had a dark screen, [review](evidence/in3-ram-start-2026-12-25.md). No new build.
-   - `try-in3 start`. Do not touch the screen while it is dark. Answer what is really seen.
-   - No third start and no writing of `boot_a` without Astra.
+1. **Install `in3` · owner. RELEASED for `boot_a`: image `8ae30eaf`, tools at [`c316aceb`](https://github.com/Drzet/razr2022_nuc/blob/c316aceb3b39041a367cbf9d15d82d682232aa7b/docs/handoffs/oneli-in3.md).** [Review](evidence/in3-ram-start-2026-12-25.md).
+   - `try-in3 back`, then `install-in3 go`, once. Way back at any time: `install-in3 back`. Keep in2's image and modules.
+   - Watch: a dark inner screen after a start (do not touch it, restart by the power button), any new `GMU` line in the kernel log.
+   - Inner Touch agent afterwards: item 4 for `margay1`. There the panel driver also reports when its brightness command fails.
 
 2. **First sound over DisplayPort · audio agent · write now, runs on the installed in3.** One script, one run, nothing in `/lib/modules`.
    - The audio modules built on cat5 against in3, with 0031 to 0035. Compare our 0034 with the upstream text ([kernel-topics 2092](https://github.com/qualcomm-linux/kernel-topics/pull/2092)) and take that one if it fits.
