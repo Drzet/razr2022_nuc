@@ -76,13 +76,13 @@ On the SM-X800 the DSP crashed 13 s after each start (`I2C_ERROR_TRANSFER_TIMEOU
 };
 ```
 
-iris3-cover3 has no cameras, `cci1` is off there, so the fold test should work on it without any change.
+**The phone does not return to iris3-cover3** (owner, 25 December), so the fold test waits for the first kernel with these two lines. Switching `cci1` off at runtime would free the pin, but takes the ultrawide away under the running camera system. Not worth it.
 
 ## Next
 
 1. **Owner, any time, cat5 only:** `try-sensors build`. Does not need the phone.
-2. **After the camera check of in1 and the return to cover3**, in that same start: `try-sensors run`. Imports the files into memory, starts the DSP's file service, reads the accelerometer in two poses (upright, flat), prints the mount matrix, then the fold test. Installs nothing. No extra restart. Once per start only.
-3. After the frozen desktop is installed: packages, udev rule and KWin setting.
+2. **After `desktop-install go`**, on the installed in1 system: `try-sensors run`. Imports the files into memory, starts the DSP's file service, reads the accelerometer in two poses (upright, flat) and prints the mount matrix. Installs nothing. Not before the installation, so that the phone is untouched for the installer's checks. Once per start only. The fold line at the end is refused as before, expected.
+3. Then: packages, udev rule and KWin setting.
 4. Astra reviews the tested result.
 
 ## Checked
