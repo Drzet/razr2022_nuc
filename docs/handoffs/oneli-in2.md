@@ -15,7 +15,7 @@ in2 = the installed in1, all its patches unchanged, plus the clock (`rtc/0001`, 
 
 - `check-recipe source`: 33 build inputs, the 66 patches, base, default list and settings of in1 by content, against `accepted` and Astra's two reference values. `options.sh` may set nothing else. **Never says PASS.**
 - `check-recipe build IN1.img NEW.img`: only this says PASS. in1 is pinned by the hash of its image. Settings and device trees are read out of both images. Exactly three properties may differ, `cci1` must point to `cci3-default-state` and `cci3-sleep-state`. Start files must be identical, only BusyBox, Dropbear and two system libraries may be compiled anew, that is printed.
-- `test-recipe IN1.dtb NEW.dtb`: all 11 cases of the review and 23 more are refused, the good recipe passes.
+- `test-recipe IN1.dtb NEW.dtb`: 39 wrong versions are refused, among them all 11 cases of the review, the good recipe passes.
 
 ## b. Clock service
 
@@ -29,7 +29,7 @@ in1 on cat5 and phone checked first. Then: time not changed by the kernel, count
 
 Way back in1, checked by content on cat5 and by every module file on the phone before anything is written. `boot_a` only. Needs the passed RAM start of the same image. `back` from any state, refused if in1's modules are missing on the phone.
 
-`test-trial`: build, session and installer against a stand-in phone, 52 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
+`test-trial`: build, session and installer against a stand-in phone, 56 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
 
 ## Not checked
 
