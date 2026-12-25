@@ -136,11 +136,16 @@ def main():
         stop("already ran in this start. Restart the phone before another run")
     if dsp() != "running" or not os.path.exists("/dev/fastrpc-sdsp"):
         stop("sensor DSP or /dev/fastrpc-sdsp is missing")
+    for b in ("hexagonrpcd", "ssccli"):
+        r = subprocess.run(["ldd", str(HERE / b)], env={**os.environ, "LD_LIBRARY_PATH": str(HERE / "lib")}, capture_output=True, text=True)
+        if r.returncode or "not found" in r.stdout:
+            stop(f"{b} cannot start: " + " ".join(l.strip() for l in r.stdout.splitlines() if "not found" in l))
     os.umask(0o077)
     import_files()
     t0 = time.monotonic()
     with open(HERE / "hexagonrpcd.log", "w") as log:
         d = subprocess.Popen([str(HERE / "hexagonrpcd"), "-f", "/dev/fastrpc-sdsp", "-d", "sdsp", "-s", "-R", str(TREE)],
+                             env={**os.environ, "LD_LIBRARY_PATH": str(HERE / "lib")},
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     print("waiting for the sensor DSP, up to two minutes", flush=True)
     v = None

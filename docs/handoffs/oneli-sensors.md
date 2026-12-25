@@ -78,6 +78,10 @@ On the SM-X800 the DSP crashed 13 s after each start (`I2C_ERROR_TRANSFER_TIMEOU
 
 **The phone does not return to iris3-cover3** (owner, 25 December), so the fold test waits for the first kernel with these two lines. Switching `cci1` off at runtime would free the pin, but takes the ultrawide away under the running camera system. Not worth it.
 
+## First run on the phone, 25 December 12:20, in1: stopped before the DSP
+
+Files copied (60 settings, 335 registry files), then `hexagonrpcd` ended at once: `libhexagonrpc.so.0.5: cannot open shared object file`. `build-trial` did not pack that library. **The DSP was never contacted, nothing is known about the sensors yet.** Fixed on `claude/sensors-trial-fix`: library packed, both programs checked with `ldd` on cat5 and again on the phone before anything is copied, `try-sensors run` clears this failed run without a restart. GPIO115 refused as expected.
+
 ## Next
 
 1. **Owner, any time, cat5 only:** `try-sensors build`. Does not need the phone.

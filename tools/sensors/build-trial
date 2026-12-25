@@ -41,8 +41,12 @@ mkdir -p "$W/out/lib"
 one() { local f; f=$(find "$1" -type f -name "$2" | head -1); [ -n "$f" ] || halt "$2 was not built"; echo "$f"; }
 cp "$(one "$W/rb" hexagonrpcd)" "$(one "$W/sb" ssccli)" "$W/out/"
 L=$(one "$W/sb" 'libssc.so.2'); cp "$L" "$W/out/lib/$(objdump -p "$L" | awk '/SONAME/{print $2}')"
+# hexagonrpcd's own library, Debian does not have it.
+L=$(one "$W/rb" 'libhexagonrpc.so.*[0-9]'); cp "$L" "$W/out/lib/$(objdump -p "$L" | awk '/SONAME/{print $2}')"
 # Only what a Debian desktop may lack. glib and libc come from the phone.
 LD_LIBRARY_PATH=$W/out/lib ldd "$W/out/ssccli" | awk '$3 ~ /lib(qmi|mbim|qrtr|protobuf-c)/{print $3}' | xargs -r cp -Lt "$W/out/lib"
+for b in hexagonrpcd ssccli; do cp "$W/out/$b" "$W/test-$b"; done; mv "$W/rb" "$W/rb.away"; mv "$W/sb" "$W/sb.away"
+for b in hexagonrpcd ssccli; do ! LD_LIBRARY_PATH=$W/out/lib ldd "$W/test-$b" | grep 'not found' || halt "$b lacks a library"; done
 (cd "$W/out" && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS)
 mkdir -p "$(dirname "$OUT")"; mv "$W/out" "$OUT"
 echo "RESULT: built in $OUT, nothing installed"
