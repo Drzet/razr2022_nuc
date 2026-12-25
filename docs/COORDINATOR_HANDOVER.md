@@ -7,7 +7,7 @@ On owner relay assume the Astra coordinator role for Drzet/razr2022_nuc. Read [A
 [NEXT_TASKS](NEXT_TASKS.md) on this branch is the only current queue. Updated 25 December after 14400315.
 
 - PR 34 is merged, main holds the installed system.
-- in2 at `8bc07f89` is reviewed. One cat5 build and one RAM start are released. Next for Astra: the RAM result, then `released-boot_a` on `claude/inner-touch` or a refusal.
+- in2 `b1cab736` passed its RAM start and is released for `boot_a`. Next for Astra: the installation result, then the status and hardware register, and a PR that brings in2 into main.
 - in1, rotation and fingerprint unlock are installed and accepted. Never repeat a flash or trial to obtain evidence. cat5 holds the private manifests, KDE archives, cover3 and Iris2 recovery.
 - Nothing else is released: no other build, no cold start, no sustained load on the phone.
 

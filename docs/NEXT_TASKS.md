@@ -4,19 +4,23 @@
 
 ## Open work, in this order
 
-1. **Next kernel `in2` · owner · build on cat5, then one RAM start. RELEASED at [`8bc07f89`](https://github.com/Drzet/razr2022_nuc/blob/8bc07f89cb2b8cdbbca5e28f48496ae48d018eb3/docs/handoffs/oneli-in2.md)** on `claude/inner-touch`. Conditions a to d are met, [review](evidence/in2-recipe-review-2026-12-25.md).
-   - `build-in2`, and after its PASS `try-in2 start`. All checks are in that one start, then the phone goes back to in1. No power-off test.
-   - A `fastboot boot` that fails to transfer does not count as the start: delete `~/oneli/private/in2/started` and repeat.
-   - **Writing `boot_a` is NOT released.** After the RAM result Astra reviews it and, if good, adds the image's SHA-256 as `in2/released-boot_a`.
-   - If a check fails in the RAM start: leave in2 running, `try-in2 checks` can be repeated in the same start. No second build or start without Astra.
-   - The program that switches screens by the fold line is not part of in2.
+1. **Install `in2` · owner. RELEASED for `boot_a`: image `b1cab736`, tools at [`ce9769e2`](https://github.com/Drzet/razr2022_nuc/blob/ce9769e27c765747a22cf7917f49445dc07325a6/docs/handoffs/oneli-in2.md).** RAM start passed on 25 December, [review](evidence/in2-recipe-review-2026-12-25.md).
+   - `try-in2 back`, then `install-in2 go`, once. Way back at any time: `install-in2 back`. Keep in1's image and modules.
+   - Afterwards only noticed in normal use: time right without internet after the first ordinary power-off, once the phone has had internet for some minutes under in2.
 
-2. **Inner Touch agent:** stand by for the build and RAM output. Nothing else to write now.
+2. **Screens by the fold line · Inner Touch agent · offline, may be written now.** A program, no kernel or device tree change. No `gpio-keys`, never set the direction or a pull of GPIO115. Read "as is" and poll.
+   - Start as open. Act only on a change that was seen and lasts about a second.
+   - Closed: cover on **first**, seen to be on, then inner screen and its touch off. Open: inner on first. If the cover does not come on, the inner screen stays on.
+   - Program stopped or failed, sensor service not running, line unreadable: inner screen and its touch on. Monitors on the dock are never touched.
+   - Go through `oneli-screens` for the cover's touch, and do not spoil its saved layouts. Rotation must keep turning the inner screen only.
+   - Test against stand-ins, among them a wrong "closed" at the start, a DSP crash while closed, and login and lock screen. Off switch and removal included.
+   - After the installation of in2: one short owner trial, then Astra reviews the tested result. Low priority, because the cover stays off in the later NUC.
 
 ## Closed
 
 | Item | Decision |
 |---|---|
+| in2 build and RAM start | **PASSED**, 25 December 16:11 to 16:19, one start |
 | Installed system in main | **DONE.** PR 34, merged as `5ad799e1` |
 | in1 installation | **ACCEPTED.** [Handoff](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md): `boot_a`, kernel and all modules are the released set, cover touch off, both rear cameras, touchscreens and decoder PASS. The release is used up, no second flash. cover3 and Iris2 sets, freeze and manifest stay on cat5 |
 | Fingerprint for screen unlock, sudo and admin windows | **ACCEPTED as the owner's decision.** It went beyond release `6faf7d4b`, which is superseded here. Switch reviewed at `89377f4d`: the password stays available, login after a start asks for it. Unlock seen 25 December 10:09. **Limit: 15 wrong-finger touches, none accepted, do not measure how rare a wrong acceptance is.** If one ever unlocks: `sudo oneli-finger-login off`. Passkeys not released |

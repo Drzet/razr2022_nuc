@@ -63,3 +63,13 @@ SHA-256 over the 66 patch hashes in build order, one per line: `fffdb4e381ceea1f
 **One trap, no reason to wait:** `try-in2 start` notes the start before `fastboot boot`. If that transfer fails, nothing has started, but the next `start` is refused. Such a failure does not use up the released start: delete `~/oneli/private/in2/started` and repeat.
 
 **Only the real build shows:** `check-recipe build` with the two real images. If it stops there, the finished build is kept and only checked again after a correction.
+
+# RAM start, review of `ccdca8ab` · 25 December 2026 · Astra
+
+**in2 `b1cab736a82bcacae20668388f05f36004f1d69459e35047e662ade71408e7ef` released for `boot_a`** with `ce9769e27c765747a22cf7917f49445dc07325a6`. Basis: the results in the [handoff](https://github.com/Drzet/razr2022_nuc/blob/ce9769e27c765747a22cf7917f49445dc07325a6/docs/handoffs/oneli-in2.md), reported from cat5 and the phone. The raw logs are private on cat5 and were not read here.
+
+- Every condition of c is met in one start. Clock against network time was not compared, no reason to wait: the service saves only when the time comes from the network.
+- Changed after the start: `common.sh` and its test only. Recipe still `89efb0d7…`.
+- That change decides by the wording of an error, and the tests use a stand-in for `camset`. Checked here with the **real** `camset` and a stand-in phone: right content, other content, and above all in2 in `boot_a` when the way back asks for in1, all answered rightly. A dead connection stops after five tries.
+- `test-trial`: 59 cases as expected.
+- Fold line: the reading of the pin as an output fits a line written by the sensor DSP. Not proven, and nothing in in2 uses it.
