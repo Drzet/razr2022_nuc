@@ -48,7 +48,7 @@
 
 Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
-**New, 25 December, owner, on in2:** the clock on the lock screen runs for three minutes and then keeps showing the same time. Cause not known. Our only three-minute timer, `oneli-rtc-save`, reads the time and never sets it [read in the source]. To tell apart: picture frozen, lock screen program hung, or a graphics reset under it. No reason to hold in3.
+**New, 25 December, owner, on in2: the phone froze on the lock screen.** Locked 18:07:27, clock stopped 18:10:27, no reaction to touch, then a restart. Exactly 180 s points to a timer [INFERRED]. Suspects: KDE asks for suspend (never worked, sleep targets masked on 19 December, note 2026-12-19-o, whether they still are is not known), the screen going dark, a graphics reset. `oneli-rtc-save` is not on this timer: it counts from the start of the phone and never sets the time. The log of that start is being fetched. The build of in3 goes on.
 
 ## Way back
 
