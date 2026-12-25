@@ -4,20 +4,20 @@
 
 ## Open work, in this order
 
-1. **Merge the installed system into main · owner.** One PR from `astra/in1-to-main`: in1 at `f929659e`, rotation with the button at `368a00ea`, this queue. in2 is not in it. Default patches and settings are unchanged. Use a merge commit, no squash. Delete no work branch before that.
-
-2. **Next kernel `in2` · Inner Touch agent · write build, RAM session and installer NOW.** [Recipe](https://github.com/Drzet/razr2022_nuc/blob/1a41ec10d353e7480f00e768fb512bf42a509149/docs/handoffs/oneli-in2.md) **ACCEPTED**, its own folder too. **`check-recipe` NOT accepted as a guard:** it passes a recipe with a patch replaced by "garbage". [Review with all cases](evidence/in2-recipe-review-2026-12-25.md). First merge `claude/rotation-button` `368a00ea` into the branch, `sensor-check` is there.
-   - **a. Check.** Pin in1 by content, not by name: base commit, default patches, all 66 patches, settings, and the contents of the two new patches. No PASS without device trees: in1's comes out of the installed image `91238e9e` on cat5, in2's out of the build being checked. `cci1` must point to `cci3-default-state` for "default" and `cci3-sleep-state` for "sleep". Keep the sabotage cases of the review as tests that must fail.
-   - **b. Clock service.** No wait on a kernel without the clock: leave at once if the device tree does not have it switched on. `back` removes the service.
-   - **c. RAM session, one start.** Ultrawide short check, counter runs and one `save` works, system time did not jump, fold line closed and opened twice, inner touch and login as usual. **No power-off test in it**, the phone would come back with in1. That proof comes from the first ordinary power-off after an installation.
-   - **d. Installer** with in1 as the way back: in1's image and modules checked on cat5 and phone before anything is written. `boot_a` only.
-   - **RELEASED once a to d are done and their tests pass, without asking again: one build on cat5 and one RAM start.** Not released: writing `boot_a`. Astra reviews the RAM result for that.
+1. **Next kernel `in2` · owner · build on cat5, then one RAM start. RELEASED at [`8bc07f89`](https://github.com/Drzet/razr2022_nuc/blob/8bc07f89cb2b8cdbbca5e28f48496ae48d018eb3/docs/handoffs/oneli-in2.md)** on `claude/inner-touch`. Conditions a to d are met, [review](evidence/in2-recipe-review-2026-12-25.md).
+   - `build-in2`, and after its PASS `try-in2 start`. All checks are in that one start, then the phone goes back to in1. No power-off test.
+   - A `fastboot boot` that fails to transfer does not count as the start: delete `~/oneli/private/in2/started` and repeat.
+   - **Writing `boot_a` is NOT released.** After the RAM result Astra reviews it and, if good, adds the image's SHA-256 as `in2/released-boot_a`.
+   - If a check fails in the RAM start: leave in2 running, `try-in2 checks` can be repeated in the same start. No second build or start without Astra.
    - The program that switches screens by the fold line is not part of in2.
+
+2. **Inner Touch agent:** stand by for the build and RAM output. Nothing else to write now.
 
 ## Closed
 
 | Item | Decision |
 |---|---|
+| Installed system in main | **DONE.** PR 34, merged as `5ad799e1` |
 | in1 installation | **ACCEPTED.** [Handoff](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md): `boot_a`, kernel and all modules are the released set, cover touch off, both rear cameras, touchscreens and decoder PASS. The release is used up, no second flash. cover3 and Iris2 sets, freeze and manifest stay on cat5 |
 | Fingerprint for screen unlock, sudo and admin windows | **ACCEPTED as the owner's decision.** It went beyond release `6faf7d4b`, which is superseded here. Switch reviewed at `89377f4d`: the password stays available, login after a start asks for it. Unlock seen 25 December 10:09. **Limit: 15 wrong-finger touches, none accepted, do not measure how rare a wrong acceptance is.** If one ever unlocks: `sudo oneli-finger-login off`. Passkeys not released |
 | Automatic rotation with lock button | **ACCEPTED**, [`368a00ea`](https://github.com/Drzet/razr2022_nuc/blob/368a00ead5692ca55cd1a68c598bcbc697c9f04f/docs/handoffs/oneli-sensors.md), installed by the owner on 25 December: "button is fine". 36 lock tests, another user account refused, backup and undo with stand-ins (reported). `oneli-sensors` is still that of `5536d7d7`. The 12:22 SLPI crash is unexplained |
