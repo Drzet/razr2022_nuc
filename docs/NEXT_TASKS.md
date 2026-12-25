@@ -25,6 +25,12 @@
    - To change: `camset` (refuses any name without `iris3-cover3-camera3`), `oneli-camera` (**also the copy on the phone in `/opt/oneli-camera`**), `oneli-camera-setup`, `tools/fold/phone`, `rotation-install`, `rotation-button`, and the scripts for build, RAM start and installation. Search for others, old one-time tools stay as they are.
    - The installer updates the copy on the phone in a way that works with both names, before it writes `boot_a`.
 
+4. **Graphics recovery patch · Inner Touch agent · write offline after the RAM start of in3, goes into `margay1`. in3 is not changed or built again for it.** [Cause](evidence/gpu-dead-picture-2026-12-25.md).
+   - When a switch between queues times out, the GPU must be reset and the waiting job looked for in the queue it waits in, also if the old queue is empty. Afterwards the switching state is `PREEMPT_NONE` again and `next_ring` is empty. An ordinary hang behaves as before.
+   - First look once more for a fix upstream or in the ports. Check that a job which finished in time is not thrown away, and that the wake lock for switching is released.
+   - Test on the host with the real functions: old queue empty (the present code must fail), old queue busy, switch finished just in time, second fault after a recovery.
+   - Small, together with it: the service manager of the login window tries `drkonqi-coredump-launcher.socket` again every 10 s and writes 17 lines each time. Switch it off for the user `sddm` only.
+
 ## Closed
 
 | Item | Decision |
@@ -48,7 +54,7 @@
 
 Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
-**New, 25 December, owner, on in2: picture and touch stopped on the lock screen, the phone went on running.** Locked 18:07:27, clock stopped 18:10:27, no reaction to touch. The log of that start (`6be49341`) goes on until 18:26:41 and ends with an orderly restart, all services stopped one by one. So no crash, no reset. Suspend is ruled out: the sleep targets are still masked. Open: what stopped the picture (screen going dark by timer, lock screen program, graphics fault) and what asked for the restart. RAM start of in3 waits until that log is read.
+**Picture that stays, touch goes on (in2, 25 December 18:10): explained,** [record](evidence/gpu-dead-picture-2026-12-25.md). A lost GMU answer and a recovery that gives up. Until in3 runs it can happen again: do not tap, one press can hit something unseen.
 
 ## Way back
 
