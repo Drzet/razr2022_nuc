@@ -5,7 +5,7 @@
 ## Open work, in this order
 
 1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
-   The phone's own loudspeaker (works, the earpiece is defective) is not planned, a separate and larger job.
+   The phone's own microphones and loudspeaker: item 6.
    Command: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
    - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
@@ -59,3 +59,10 @@ Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-ba
 From in3 to in2: `install-in3 back`. Clock, rotation and fold program stay. From in2 to in1: first `fold-install back`, then `install-in2 back`. Keep image and modules of in2 on cat5 and phone.
 
 Owner controls relay, merges, branch deletion and hardware.
+
+6. **The phone's own microphones, then its loudspeaker · audio agent · OFFLINE ONLY, no run and no build released.** Asked by the owner, 25 December 19:42. Item 1 stays as it is and does not wait for this.
+   - Microphones first: they can be judged from a recording over cat5, need no display and cannot damage a speaker. Stock (`cape-oneli-audio-overlay.dtsi`, `waipio-audio-overlay.dtsi`, `waipio-lpi.dtsi`): digital microphones, supply L6C 1.8 V, LPI pins 6 and 7 for DMIC0/1, 8 and 9 for DMIC2/3, WCD938x disabled. Which of the eight inputs are fitted is not known; find out from stock or by recording. Compare L6C with what our device tree already does with it.
+   - Loudspeaker second: two WSA883x on SoundWire (`swr0`, addresses 1 and 2), supply S10B, second enable GPIO87 (GPIO88 on DVT1b). **Before any tone, establish which amplifier drives the loudspeaker and which the defective earpiece. The earpiece's amplifier stays off.** The card driver limits the level only for controls named `SpkrLeft` and `SpkrRight`; keep those names, and show in a test that the limit takes effect. It is a limit, not active speaker protection.
+   - Not in `in3`: `q6prm`, the LPASS macros and pins, SoundWire, WSA883x and the device tree nodes. State which of these can be loaded in `/run` as in `dp-sound` and which need a build.
+   - LPASS registers must never be read before `q6prm` has switched their clocks on; that is the known cause of silent ADSP resets on other ports. One part at a time, each step with its check, as in `dp-sound`.
+   - Deliver: plan with sources, recipe or scripts, tests with sabotaged cases, handoff. Then review by Astra.
