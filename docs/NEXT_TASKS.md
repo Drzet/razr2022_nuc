@@ -66,7 +66,12 @@ Owner controls relay, merges, branch deletion and hardware.
 6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
    - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
    - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. Confirmed by listening: the owner's voice is in all three, mono.
-   - **Bottom loudspeaker · owner · second run RELEASED:** `speaker go` from `claude/own-sound` `45b7b4eb03781bc615be2b131abf2cb3411adf64`. The first ended at the first tone without a reset, one of two channels was not collected, corrected.
+   - **Loudspeakers · audio agent · offline, no run released.** Two runs of `speaker go` (25 December 23:12 and 23:31) ended at the first tone: card up, no reset, but the ADSP takes no buffer. [Evidence](evidence/own-sound-review-2026-12-25.md). The third run has to answer the question by itself:
+     1. **Use the reference board's ordinary stereo setup, both amplifiers**, original SoundWire node and routes. The owner does not want the top one excluded. Only the enable pins (GPIO1, GPIO88) are ours. This removes every special part of ours as a cause. Keep the level limits and the low start level.
+     2. **First test silent, digital volume 0:** does the ADSP take buffers? No question to the owner until it does. If not, try the prepared variants one after the other in the same run.
+     3. **Save while it hangs:** the ADSP's answer to each buffer (the kernel drops it), sound hardware version, DAPM state, registers of the WSA macro and SoundWire, clocks. Only registers whose clocks are on.
+     4. Leads to check at the source first: the clock names and numbers of the WSA macro against stock (`qcom,default-clk-id`, `wsa_mclk_mode_muxsel`), the register layout for the real hardware version, the order of starting and filling.
+     5. Short looks (15 s) at the known steps.
    - Permanent setup, after that (owner, 25 December 23:14 and 23:27): **the release has ordinary stereo with both speakers** as on the reference board, with the card driver's level limits. **The owner's phone gets mono as a local setting:** left and right mixed, so that nothing is lost on the bottom speaker. A setting on the phone, not in the kernel, not on by default, no description in the release notes (owner, 23:29).
    - Microphones: one per pair, use inputs 1, 3 and 5. Closed.
    - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.

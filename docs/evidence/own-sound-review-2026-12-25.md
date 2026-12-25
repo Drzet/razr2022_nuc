@@ -53,3 +53,9 @@ Steps 1 to 17 ok on the phone: SoundWire, exactly one amplifier (address 2, GPIO
 
 ## Decision of the owner, 25 December 23:14
 The top speaker need not be excluded in software because it is faulty. **The permanent setup uses the ordinary stereo configuration of the reference board, both amplifiers, no special handling.**
+
+## `speaker go`, second run, 25 December 23:25 to 23:31: the same error, my cause was wrong
+Steps 1 to 17 ok, no reset, then again "play: Input/output error" and no buffer taken. Collecting the left channel as well changed nothing, so the uncollected channel was **not** the (only) cause.
+
+Known: recording works over the same memory stream, service and clocks. The ADSP accepts all commands of the playback and starts both graphs without an error. It then returns no buffer.
+Blind spots: the kernel drops the ADSP's refusal of a single buffer without a message (`graph_callback()`, `GPR_BASIC_RSP_RESULT`, `default: break`). The simulation pretends to be sound hardware version 2.0, the version of this chip has not been read. The script saves no driver or register state while it hangs.
