@@ -15,7 +15,7 @@ S() { P "$@" </dev/null; }
 # Camera nodes exist already, so the access rule has to be applied to them now. The
 # desktop's media service reads its camera plugin only when it starts.
 apply() { S 'udevadm control --reload; udevadm trigger --action=change --subsystem-match=media --subsystem-match=video4linux --subsystem-match=misc; udevadm settle -t 20
-  u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); [ -z "$u" ] || runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") systemctl --user restart pipewire wireplumber; sleep 5'; }
+  u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); [ -z "$u" ] || runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u "$u")/bus systemctl --user restart pipewire wireplumber; sleep 5'; }
 results() { S "tar -C $V -czf - results trial health health-now trial.log 2>/dev/null; true" > "$Y/results-$(date +%H%M%S).tar.gz"; S 'journalctl -k -b -o short-monotonic --no-pager' > "$Y/kernel.log" || true; }
 undo() {
   S "test -f $V/state" || { S "test ! -e $V" || halt "$V has no record. Paste this, change nothing"; S "rm -rf $H"; echo "camera software: none on the phone"; return 0; }

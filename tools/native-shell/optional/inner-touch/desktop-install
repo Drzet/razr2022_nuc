@@ -66,7 +66,7 @@ finish() {
   S "$V _present && $V _idle" || { echo "  WRONG  cameras"; bad=1; }
   P 'cat > /run/touch-check; python3 -u /run/touch-check state' < "$D/touch-check" || { echo "  WRONG  touch"; bad=1; }
   P 'python3 - --live' < "$T/iris/check.py" || { echo "  WRONG  video decoder"; bad=1; }
-  S 'u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting isScriptLoaded s oneli-fit-windows' | grep -q true && echo "  ok  windows stay on the screen" || { echo "  WRONG  window script not loaded"; bad=1; }
+  S 'u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u "$u")/bus busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting isScriptLoaded s oneli-fit-windows' | grep -q true && echo "  ok  windows stay on the screen" || { echo "  WRONG  window script not loaded"; bad=1; }
   # Network may differ, the guest Wi-Fi needs a login by hand
   S "HEALTH_WAIT=2 $V health check" > "$Y/health.txt" || { grep '^[<>]' "$Y/health.txt" | sed 's/^/  differs: /' || true; ! grep -qE '^[<>] (display|supply|kernel faults)' "$Y/health.txt" || bad=1; }
   basename "$N" > "$W/installed.image"; (cd "$W2" && cat "$NAME.sha256") > "$W/installed.sha256"; cp "$SET" "$Y/installed-set.json"

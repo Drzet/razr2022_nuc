@@ -44,7 +44,20 @@ Older scripts on the phone need no change for the two screens: battery monitorin
 - **Installer mistake:** the phone still had the `oneli-screens` of the trial's start, from before the cover touch switch. In the trial `fit-inner` had switched it off for that start only. `desktop-install check` did not compare the tool on the phone with the frozen one. It does now, and `phone-parts add` installs the frozen one.
 - Correction without a restart: `fix-cover-touch`. The script records the fingers that the cover reports before it switches it off.
 
-**Fingerprint switched on by the owner's order, 25 December 01:59 ("enable everything").** `enable-all` does the rest in one go, no restart: cover touch off, the fingerprint part of `3c0d865` (screen unlock, sudo, admin windows, as he decided on 24 December), then the checks after the installation (`desktop-install finish`, waits for the login by itself). If the sensor does not open, the part is taken out again. **This goes beyond the release at `6faf7d4b`, for Astra to check afterwards.** The login after a start keeps asking for the password. `desktop-install back` removes the fingerprint part first. Not run on the phone yet, kernel `in1` and the fingerprint service were never used together before.
+**INSTALLED, 25 December 02:05. Fingerprint on.** Owner's order at 01:59: "enable everything". `enable-all` at `89377f4d`:
+
+| Check on the installed system | Result |
+|---|---|
+| Image in `boot_a`, kernel, all modules | exactly the released set. cover3's image and modules kept for the way back |
+| Cover touch | off, also after a restart (`oneli-screens` was replaced before). The record of its fingers was taken when it was off already, so it says nothing about the time before |
+| Screen layout, screen keyboard, packages, access rule, battery monitoring | all there |
+| Cameras after a fresh login | both rear ones for the desktop user, media service running, everything off within 1 s |
+| Touchscreens, video decoder | PASS |
+| **Fingerprint** | sensor opens under `in1`, 3 saved fingers, on for screen unlock, sudo and admin windows. **Not yet seen: an unlock by finger** |
+| Window script | **not known.** My check did not reach KDE's session bus ("Failed to connect"), so its "WRONG" is a fault of the check. Corrected |
+| Differences to the record | network interface `onl` gone, the cover's `systemd-backlight` no longer failed |
+
+**The fingerprint part goes beyond the release at `6faf7d4b`, for Astra to check.** The login after a start keeps asking for the password. `desktop-install back` removes the fingerprint part first.
 
 **Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for the cover at every brightness change (the cover is off, its link refuses the value with -EINVAL, harmless; the inner screen's failure at the start probably has the same reason [INFERRED]), one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
 
