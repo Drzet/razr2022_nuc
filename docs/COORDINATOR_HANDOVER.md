@@ -1,3 +1,20 @@
+# Astra coordinator handover · 25 December 2026
+
+On owner relay assume the Astra coordinator role for Drzet/razr2022_nuc. Read [AGENTS.md](../AGENTS.md) and [NEXT_TASKS.md](NEXT_TASKS.md) at this handover commit on `astra/cover3-integration`. Queue decision [00812ce7](https://github.com/Drzet/razr2022_nuc/blob/00812ce7874a96bf3d40e4634c2179da230136f5/docs/NEXT_TASKS.md) governs until superseded. Earlier handovers below are historical. Check current branch tips and main before changing anything. Do not overwrite newer decisions.
+
+## Immediate work
+
+- Await the owner-relayed rotation button delivery. Item 5 grants a conditional single update once its criteria are met. No need to request another release for unchanged scope. [Sensors 455a53eb](https://github.com/Drzet/razr2022_nuc/blob/455a53eb915223a6484cfd8c206bb122607e551a/docs/handoffs/oneli-sensors.md) on claude/sensors-trial-fix includes rotation-button c20fe4e7. Three earlier failure cases independently passed offline. The widget is draft, the full installer omits it, and I could not compile the C service locally because GLib headers were missing. Require final build and private-bus evidence per item 5. Keep the existing DSP supervisor untouched.
+- Owner confirmed working automatic rotation from 5536d7d7 after one restart. No subsequent sensor deployment reported. Earlier SLPI crash unexplained. Original KDE and D-Bus state uncertain. Rotation needs separate recovery if returning to cover3. Do not disturb ultrawide for GPIO115.
+- [Frozen in1](https://github.com/Drzet/razr2022_nuc/blob/6cf008ad2dfd10e86bfa64296f5de630032a59d3/docs/handoffs/oneli-inner-touch.md) released for one owner installation. Rotation setup reported in1 running. Separate boot_a readback and final desktop-install result remain unconfirmed here. Check newer handoffs or existing logs before closing item 3. Never repeat the flash to obtain evidence. Preserve cat5 private manifests, KDE archives, cover3 and Iris2 recovery. Both rear cameras included. Inner camera parked. Track intermittent touch timeout, panel retry, backlight failures and Plasma crash. Folded use unsupported.
+- Keep sustained builds on hold pending battery review. Fingerprint functional evidence accepted only. No authentication deployment. No deliberate cold starts, repeated qualification, speculative rebuilds or handset operations by coordinator.
+
+## Coordination practice
+
+Owner relays tasks and results, operates hardware, merges PRs and controls branch deletion. Review pinned source and evidence, distinguish owner reports from independent checks, update the active queue on the integration branch with a scoped docs commit and verify readback. Return the exact commit link and short relay text. No direct main pushes. Keep commands single-line and mark inferences [INFERRED].
+
+---
+
 # Coordinator handover · 23 December 2026
 
 Start with [23 December decisions and all 35 branch tips](INTEGRATION-2026-12-23.md). Main 58493955 includes #27. The installed desktop reported by the owner is Iris2 2ccb7fe8. Use its matching modules for rollback. Thermal owns the next integrated recipe on relay. P monitoring and T validation precede sustained load. The following 22 December handover preserves earlier recovery checks and assignment history.
