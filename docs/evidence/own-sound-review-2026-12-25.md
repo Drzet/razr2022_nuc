@@ -43,3 +43,5 @@ All 16 steps ok on `in3`, no reset, ADSP running, all four clocks granted, card 
 - Changed by Astra: a missing temperature no longer ends the run, it is a note. At -40 to -20 dB and 1.5 s it says nothing about safety.
 - `test-speaker`: all normal cases pass with that change. Its copies with one check removed were not run to the end after the change. Not repeated: the QEMU simulation (agent's result).
 - Microphones closed: one microphone per pair, use inputs 1, 3 and 5.
+
+**22:59, first try: stopped before anything was changed, the run is not used up.** `make-speaker` refused every held pin, and in3 holds GPIO80 (Wi-Fi chip on). Neither the agent's tests nor this review had run it with in3's own tree. Corrected in `1c215b58`: only a hold on GPIO1 or GPIO88 stops it. Checked with in3's tree, and the finished parts apply to it.
