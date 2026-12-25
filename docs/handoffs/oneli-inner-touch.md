@@ -11,7 +11,29 @@
 
 **The installation must bring** the scripts above, the saved settings, and `fit-windows.js` as a permanent KWin script (until now only per session). Older scripts that look for `DSI-1` as the cover must be adapted, and the way back to cover3 kept. Installation needs Astra's release.
 
-**Camera check before the installation, released at `2b245282`, prepared, not run on the phone:** `camera-check` verifies image, modules, running kernel and `boot_a`, installs the camera software with a record for the way back, applies the access rule to the cameras already present, restarts the desktop's media service so that it really opens them, then runs the short test of `oneli-camera trial desktop`. A failure removes the software again, and `try-inner-touch back` removes it before everything else. Checked with a stand-in phone (`simulation/test_camera_check.sh`). The installer itself is not written yet.
+**Camera check before the installation: PASS, 25 December 01:38**, released at `2b245282`, run once on the frozen system from RAM (`camera-check` at `e4f713d6`).
+
+| | |
+|---|---|
+| Image | `91238e9e61c3ac9a7841e728d098b497e4ba4ac7cda3c23ea9b5c8dc01da4ca9`, oneli-shell-91238e9e.img |
+| Modules | `b7e0f1b4eb9b66a8e797d4bcdbb0822fee1e72f99d1babb405027988d0913b42`, id file `d88b45fa005874b085b82e31fa82c06c9ec1b1ba73d12a2032f034770d3519d9` |
+| Phone | runs exactly this kernel and modules, `boot_a` still holds cover3 |
+| Access | desktop user sees both rear cameras, inner one absent, decoder is `/dev/video0`, media service running (restarted with the camera plugin before) |
+| Main camera | six starts, 720p and 1080p in turn, 1 to 3 ms apart, sensor still powered before 5 of 5 restarts, 8 good frames each |
+| Ultrawide | one start, 8 good frames |
+| Off when unused | sensors, lenses, supplies within 1 s, after the lens test within 3 s. Lenses off while only open, on at a position |
+| Batteries | flip 37.1 to 37.2 C, main 35 to 36 C. No new fault, health as recorded |
+| Packages added | 2 for the tools, 11 for libcamera, none replaced |
+
+**Installer, for review, not run on the phone:** `desktop-install`. It installs in place, from the running trial: everything else is on the phone already and was tested there.
+
+| Step | Does |
+|---|---|
+| `check` | read-only: hashes against the build's list, image, modules, start program and firmware against cover3 (`camset check --baseline`), phone runs this set, `boot_a` and modules of cover3, camera check passed, every part of the setup, battery monitoring. Writes the manifest |
+| `go` | the same check, saves KDE's settings, asks, adds the window script for every session (`/usr/share/kwin/scripts/oneli-fit-windows`), writes **`boot_a` only**, starts, checks again: image, modules, cameras, both touchscreens, decoder, window script, health |
+| `back` | cover3 from any state, through fastboot when nothing starts or the login fails. Then removes camera software, layouts, login keyboard, window script and exactly the packages apt noted for the screen keyboard, and restores KDE's settings from before the trial. Changes made in KDE after the installation are saved on cat5, not carried over |
+
+Older scripts on the phone need no change for the two screens: battery monitoring passed under this kernel. Checked with a stand-in phone (`simulation/test_desktop_install.sh`): refusals before writing, failed flash, a system that does not start, way back from each, missing cover3 modules. **Not checked: everything on the real phone, `camset check --baseline` with this image.**
 
 **Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for the cover at every brightness change (the cover is off, its link refuses the value with -EINVAL, harmless; the inner screen's failure at the start probably has the same reason [INFERRED]), one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
 

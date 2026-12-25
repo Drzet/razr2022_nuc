@@ -1,0 +1,11 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Description": "Keeps windows completely on the screen after it was turned",
+        "EnabledByDefault": true,
+        "Id": "oneli-fit-windows",
+        "License": "GPL",
+        "Name": "Keep windows on the screen"
+    },
+    "X-Plasma-API": "javascript"
+}

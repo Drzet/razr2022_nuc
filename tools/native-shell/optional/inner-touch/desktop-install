@@ -1,0 +1,89 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB. Installs the frozen desktop: exactly the image that was tested
+# from RAM, with everything already on the phone. Writes boot_a and nothing else in the
+# phone's partitions. No build.
+#   desktop-install check    read-only: is all of it there and right. Writes a manifest
+#   desktop-install go       check, then flash boot_a, start, check again
+#   desktop-install back     iris3-cover3 again, from any state, also when nothing starts
+#   desktop-install status   what runs, what is installed
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); C=$(cd "$T/../oneli-camera" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"
+A=root@172.16.42.1; Y=$OUT/install; mkdir -p -m 700 "$OUT" "$Y"; TTY=${TTY:-/dev/tty}
+O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+P() { addr || true; ssh "${O[@]}" $A "$@"; }
+S() { P "$@" </dev/null; }
+reach() { local i; for i in $(seq "$1"); do S true 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }
+runs() { [ "$(S uname -r)" = "$1" ]; }
+flashed() { addr || true; "$C/camset" installed "$1" "$2" $A >/dev/null 2>&1; }
+settle() { S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'; }
+parts() { S "mkdir -p /run/oneli-parts"; local f; for f in "$D"/{phone-parts,fit-inner,fit-windows.js,kwin-script/metadata.json}; do P "cat > /run/oneli-parts/$(basename "$f")" < "$f"; done; S "bash /run/oneli-parts/phone-parts $1"; }
+cover_modules() { [ "$(S "cat /lib/modules/$R3/.oneli-build")" = "$(cat "$B/modules-$R3.id")" ] && [ "$(S "find /lib/modules/$R3 -name '*.ko*' | wc -l")" = "$(tar -tf "$B/modules-$R3.tar" | grep -c '\.ko')" ]; }
+FB=
+fb() { # wait for fastboot
+  local _; echo; echo "Restart the phone now and hold Volume Down until fastboot shows. The cable stays on cat5. Waiting up to 10 minutes."
+  for _ in $(seq 300); do
+    if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot; return; fi
+    if sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"; return; fi
+    sleep "${STEP:-2}"; done
+  halt "no phone in fastboot, nothing was written"; }
+flash() { # image: write boot_a, start, wait
+  fb; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: desktop-install back"
+  $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: desktop-install back"; settle; }
+baseline
+SET=$(sed -n 's/^SET //p' "$OUT/camera/set.txt" 2>/dev/null || true); N=$(cat "$W2/$NAME.image" 2>/dev/null || true); NSUM=$(sed -n "s/  $(basename "${N:-none}")\$//p" "$W2/$NAME.sha256" 2>/dev/null || true)
+check() {
+  local bad=0; [ -s "${SET:-/none}" ] && [ -s "${N:-/none}" ] && [ ${#NSUM} = 64 ] || halt "no record of the tested image. First: camera-check"
+  echo "On cat5"; (cd "$W2" && sha256sum --quiet -c "$NAME.sha256") || halt "the build is not the one that was tested"
+  "$C/camset" check "$SET" --baseline "$B/$I3" "$SUM" > "$Y/set.txt" 2>&1 || { tail -4 "$Y/set.txt"; halt "image, modules and cover3 do not fit together"; }
+  grep -q "$NSUM" "$SET" || halt "the record belongs to another image"
+  echo "  ok  image $(basename "$N"), its modules, same start program and firmware as cover3"; echo "  ok  cover3 for the way back, verified copy in $B"
+  [ -s "$OUT/camera/check.pass" ] || halt "the camera check has not passed yet. First: camera-check"; echo "  ok  camera check passed"
+  reach 3 || halt "phone not reachable on cat5 USB"; echo "On the phone"
+  runs "$R4" || halt "the phone does not run $NAME"; addr || true
+  "$C/camset" phone "$SET" $A >> "$Y/set.txt" 2>&1 || { tail -3 "$Y/set.txt"; halt "kernel or modules on the phone are not this set"; }; echo "  ok  runs exactly this kernel, all modules identical"
+  if [ "${1:-}" != after ]; then flashed "$B/$I3" "$SUM" || halt "boot_a is not iris3-cover3"; echo "  ok  boot_a still holds cover3"; fi
+  cover_modules || halt "the modules of cover3 are not complete on the phone, no way back"; echo "  ok  modules of cover3"
+  parts state || bad=1
+  S /usr/local/lib/oneli-packs/monitor-check > "$Y/monitoring.txt" && echo "  ok  battery monitoring" || { echo "  MISSING  battery monitoring"; bad=1; }
+  [ $bad = 0 ] || halt "not complete, see MISSING above. $([ "${1:-}" = after ] && echo "The new desktop is installed. Way back: desktop-install back" || echo "Nothing was changed")"
+}
+manifest() {
+  { echo "image       $NSUM  $(basename "$N")"; grep modules "$W2/$NAME.sha256" | sed 's/^/modules     /'; echo "set         $(sha256sum < "$SET" | cut -c1-64)  $(basename "$SET")"
+    echo "built from  $(cat "$W2/$NAME.built" 2>/dev/null || echo aff3d0f7)"; echo "release     $R4"; echo "way back    $SUM  $I3"; echo "scripts     $(git -C "$T" rev-parse HEAD)"
+    (cd "$D" && sha256sum oneli-screens fit-inner fit-windows.js kwin-script/metadata.json login-keyboard phone-parts | sed 's/^/file        /')
+    S "dpkg-query -W -f='package     \${Package} \${Version}\n' maliit-keyboard qtwayland5 libcamera0.4 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera libspa-0.2-libcamera v4l-utils python3-numpy"
+  } > "$Y/manifest.txt" || halt "manifest not written"; echo "manifest: $Y/manifest.txt"; }
+case "${1:-}" in
+check) check; manifest; echo; cat "$Y/manifest.txt"; echo "RESULT: PASS, ready to install. Nothing was changed" ;;
+go)
+  check; manifest; bash "$D/try-inner-touch" freeze > "$Y/freeze.txt" || { tail -3 "$Y/freeze.txt"; halt "settings not saved. Nothing was changed"; }; echo "settings saved again on cat5"
+  echo; echo "This installs the desktop you froze, in place of iris3-cover3. Way back at any time: desktop-install back"
+  read -rp "Type yes to install: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
+  parts add || halt "nothing was flashed"; S sync; flash "$N"
+  runs "$R4" || halt "the phone runs $(S uname -r). Then: desktop-install back"; flashed "$N" "$NSUM" || halt "boot_a does not hold the image. Then: desktop-install back"
+  S 'journalctl -k -b -o short-monotonic --no-pager' > "$Y/kernel.log"; grep -oE 'inner panel start 1: .*' "$Y/kernel.log" | head -1 || true
+  echo; read -rp "Log in on the inner screen by touch, then press Enter. " _ < "$TTY"
+  check after
+  bad=0; V=/opt/oneli-camera/oneli-camera
+  S "$V _present && $V _idle" || { echo "  WRONG  cameras"; bad=1; }
+  P 'cat > /run/touch-check; python3 -u /run/touch-check state' < "$D/touch-check" || { echo "  WRONG  touch"; bad=1; }
+  P 'python3 - --live' < "$T/iris/check.py" || { echo "  WRONG  video decoder"; bad=1; }
+  S 'u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting isScriptLoaded s oneli-fit-windows' | grep -q true && echo "  ok  windows stay on the screen" || { echo "  WRONG  window script not loaded"; bad=1; }
+  # Network may differ, the guest Wi-Fi needs a login by hand
+  S "HEALTH_WAIT=2 $V health check" > "$Y/health.txt" || { grep '^[<>]' "$Y/health.txt" | sed 's/^/  differs: /' || true; ! grep -qE '^[<>] (display|supply|kernel faults)' "$Y/health.txt" || bad=1; }
+  basename "$N" > "$W/installed.image"; (cd "$W2" && cat "$NAME.sha256") > "$W/installed.sha256"; cp "$SET" "$Y/installed-set.json"
+  [ $bad = 0 ] || halt "INSTALLED, but something above is not right. It stays installed. Paste this. Way back: desktop-install back"
+  echo "RESULT: installed and checked. A restart now comes up with this desktop" ;;
+back)
+  if ! reach 5; then echo "The phone does not answer on cat5 USB. If it runs normally: Ctrl+C, check the cable, repeat. Otherwise cover3 is written again now."; flash "$B/$I3"
+  elif ! flashed "$B/$I3" "$SUM"; then
+    cover_modules || halt "the modules of cover3 are missing on the phone. Do not flash, paste this"
+    if runs "$R4"; then bash "$D/try-inner-touch" freeze || echo "NOTE: the present settings were not saved"; fi; flash "$B/$I3"; fi
+  if ! runs "$R4"; then runs "$R3" || halt "the phone runs $(S uname -r). Restart it without pressing keys, then repeat"; flashed "$B/$I3" "$SUM" || halt "boot_a is not iris3-cover3"; fi
+  bash "$D/try-inner-touch" back; parts remove; rm -f "$W/installed.image" "$W/installed.sha256"; echo "RESULT: iris3-cover3 is back, everything of the new desktop removed" ;;
+status) reach 3 || halt "phone not reachable on cat5 USB"; echo "running: $(S uname -r)"
+  if flashed "$B/$I3" "$SUM"; then echo "installed: iris3-cover3"; elif [ -n "$NSUM" ] && flashed "$N" "$NSUM"; then echo "installed: the new desktop, $(basename "$N")"; else echo "installed: neither of the two"; fi ;;
+*) sed -n '6,9p' "$0"; exit 2 ;;
+esac
