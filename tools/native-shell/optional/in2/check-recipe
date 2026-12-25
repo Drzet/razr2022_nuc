@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Offline, builds no kernel.  check-recipe [IN1.dtb IN2.dtb]
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); bad=0
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: '$2', not '$3'"; bad=1; fi; }
+one() { ( source "$D/../$1/options.sh"; printf '%s\n' "${!2}" ); }
+a=$(one inner-touch EXTRA_PATCHES); b=$(one in2 EXTRA_PATCHES); c=$(one inner-touch EXTRA_CONFIG); d=$(one in2 EXTRA_CONFIG)
+is "patches of in1, then the two new ones" "$b" "$a ../optional/rtc/0001-oneli-rtc.patch ../optional/in2/0001-oneli-free-the-fold-line.patch"
+is "50 optional patches" "$(wc -w <<< "$b")" 50
+for p in $b; do [ -s "$T/patches/$p" ] || { echo "FAIL missing $p"; bad=1; }; done
+is "settings: name, clock driver, no HCTOSYS, nothing else" "$d" "${c/-camera3-in1/-camera3-in2} CONFIG_RTC_DRV_PM8XXX=m CONFIG_RTC_HCTOSYS=n"
+n=7.3.0-rc6$(sed -n 's/.*CONFIG_LOCALVERSION="\([^"]*\)".*/\1/p' <<< "$d")-g6ae444199945-dirty; is "kernel name has at most 64 characters (${#n})" "$([ ${#n} -le 64 ] && echo yes)" yes; echo "     $n"
+"$D/../rtc/test-rtc.sh" | tail -1
+if [ $# = 2 ]; then
+  python3 - "$D/../inner-touch/check-dtb" "$@" <<'P' || bad=1
+import importlib.machinery, importlib.util, struct, sys
+sys.dont_write_bytecode = True
+l = importlib.machinery.SourceFileLoader("cd", sys.argv[1]); cd = importlib.util.module_from_spec(importlib.util.spec_from_loader("cd", l)); l.exec_module(cd)
+CCI, RTC = "/soc@0/cci@ac16000", "/soc@0/spmi@c400000/pmic@0/rtc@6100"
+cd.NEW, cd.SET = set(), {(CCI, "pinctrl-0"), (CCI, "pinctrl-1"), (RTC, "status")}
+a, b = (cd.cs.ci.fdt(open(p, "rb").read()) for p in sys.argv[2:4])
+cd.delta(a, b)          # nothing but these three
+cd.facts(b)             # the inner touch as before
+use, _ = cd.cs.pins(b)
+who = lambda p: sorted(n for n in use.get(p, ()) if cd.cs.on(b, n))
+if who(114) or who(115) or who(208) != [CCI] or who(209) != [CCI]:
+    cd.stop("pins: %s" % {p: who(p) for p in (114, 115, 208, 209)})
+if b[RTC]["status"] != b"okay\0":
+    cd.stop("clock is off")
+print("ok   device tree: 3 properties differ. GPIO114 and 115 are free, cci1 keeps 208 and 209, the clock is on")
+P
+fi
+[ $bad = 0 ] && echo "RESULT: PASS" || { echo "RESULT: FAIL"; exit 1; }
