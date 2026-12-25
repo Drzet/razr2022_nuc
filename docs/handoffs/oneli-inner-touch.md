@@ -18,8 +18,19 @@
 
 - **The dark cover still took touches, and they landed on the inner screen.** A side effect of switching the cover off: KDE then finds no screen of that size and falls back to the inner one. `oneli-screens` now switches the cover's touch off with the kernel's `inhibited` switch whenever the inner layout is used, `oneli-screens cover-touch on` brings it back. cover3 is not affected.
 - The cover's touch: **confirmed by the owner, the inner screen stays quiet.**
-- **Corners and camera hole hide parts of the desktop.** `fit-inner` adds an empty Plasma strip at the top and ends the taskbar before the corners, sized by KDE's scale. For the upright screen only. Panels are kept per kernel too. Full screen programs still reach into the corners.
-- **KDE's "keep this configuration" window is wider than the upright screen** (owner, scale 1.9), its button cannot be reached after turning back from landscape. `kscreen-doctor output.DSI-1.rotation.none` turns it without a question. `fit-inner` does that.
+- **Corners and camera hole hide parts of the desktop.** `fit-inner` adds an empty Plasma strip at the top and keeps the taskbar's contents out of the corners. Panels are kept per kernel too. Full screen programs still reach into the corners.
+- **KDE's "keep this configuration" window was partly off the upright screen** (owner, scale 1.9), its button could not be reached. `kscreen-doctor output.DSI-1.rotation.none` turns the picture without a question.
+
+**Same start, 25 December 00:18 to 00:58, settled with the owner on the phone, still no kernel change:**
+
+| Question | Result |
+|---|---|
+| Is the touch area smaller than the screen? | **No.** Finger along all edges (`edges`): raw x 3 to 8638, y 1 to 19198, nothing missing on any side. Motorola's edge setting is not needed |
+| Flickering line at the long edge in landscape | **KDE's rounding, not panel or driver.** At scale 1.9, 1080 pixels are 568 points = 1079.2 pixels, and the last row keeps old picture, different in each buffer (owner's video). **Gone at scale 2.** 1.25, 1.5, 2 and 2.5 divide both sides. The first inner layout now has scale 2, `fit-inner` corrects a scale that does not divide |
+| Taps on browser tabs and taskbar buttons in landscape | reacted badly at 1.9. **At scale 2 the circle is under the finger and taps work.** Cause at 1.9 not investigated |
+| Taskbar kept its portrait width after turning, clock gone | **mistake in `fit-inner`** (fixed width). Now full width with a fixed gap at each end. **Owner: full width with clock in landscape** |
+| Windows and dialogs off the screen after turning | KWin only keeps a part of each window visible. `fit-windows.js`, a KWin script, makes them fit. **Owner: works perfectly.** Loaded for one session only (`windows`), to be installed with the image. Shrunk windows stay small after turning back |
+| No screen keyboard at the login window | open. Under Wayland KWin must be told which keyboard program to start (`--inputmethod`), our files never did that. `line` reports what is installed, output not seen yet |
 
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 
@@ -131,6 +142,7 @@ Read in the sources of SDDM 0.21 and KWin 6.3.6, not seen on the phone:
 | Device tree against the base | 10 nodes added, 15 properties changed, all expected. Fingerprint's `check-shared` passes |
 | Drivers in a simulated kernel | inner: corners, 1 to 10 fingers, release, 200 fast reports. With 1 or 3 refused transfers the patched driver starts, mainline does not. Damaged chip data is refused. Cover: 57.07 x 40.86 mm, taps as before |
 | Tap test | right way, turned, mirrored, swapped, stuck and missing fingers told apart |
+| `fit-windows.js` | in a real Qt script engine with stand-ins for KWin and six windows |
 | `oneli-screens` | invented phone and KWin files: both layouts, changes kept per kernel, leftovers of a trial, damaged file, removed without a trace |
 | Build and session scripts | run through with a stand-in build and phone, `desktop-trial` itself was replaced there |
 | **Not checked** | the full build and link, KWin, everything on the phone. The simulated chip follows my reading of Motorola's code |
