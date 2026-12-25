@@ -23,7 +23,8 @@ p 0 "" "as in in3" ''; grep -qx '/soc@0/pinctrl@f100000 00000017' "$t/o/numbers"
 p 1 "used by /soc@0/i2c@980000" "GPIO1 in use" 's/(i2c@980000 \{ status = )"disabled"/\1"okay"/'
 p 1 "used by /soc@0/i2c@980000" "GPIO88 in use" 's/(i2c@980000 \{ status = )"disabled"/\1"okay"/;s/"gpio0", "gpio1"/"gpio88"/'
 p 0 "" "GPIO10 and GPIO188 are other pins" 's/(i2c@980000 \{ status = )"disabled"/\1"okay"/;s/"gpio0", "gpio1"/"gpio10", "gpio188"/'
-p 1 "holds pins already" "a pin held already" 's/i2c0-state \{/x-hog { gpio-hog; }; i2c0-state {/'
+h() { p "$1" "$2" "$3" "s/i2c0-state \\{/x-hog { gpio-hog; $4 output-high; }; i2c0-state {/"; }
+h 0 "" "the Wi-Fi pin held, as in in3" "gpios = <0x50 0>;"; h 1 "holds GPIO1 or GPIO88" "GPIO1 held already" "gpios = <1 0>;"; h 1 "holds GPIO1 or GPIO88" "GPIO88 held as the second of two" "gpios = <0x50 0 88 0>;"; h 1 "cannot be read" "a held pin without a number" ""
 for n in codec@3240000 codec@33f0000 soundwire@3250000 pinctrl@3440000; do p 1 "$n is already in use" "$n switched on" "s/($n \{.*status = )\"disabled\"/\1\"okay\"/"; done
 p 1 "loudspeaker part does not take" "a clock from somewhere else" 's/0x13 0x42/0x20 0x42/'; p 1 "loudspeaker part does not take" "no frame clock" 's/0x67 1 0x14>/0x67 1 0x20>/'; p 1 "SoundWire does not take" "SoundWire with another clock" 's/clocks = <0x15>/clocks = <0x20>/'; p 1 "other pins" "SoundWire with other pins" 's/pinctrl-0 = <0x16>/pinctrl-0 = <0x20>/'
 p 1 "not in this device tree" "no supply" 's/smps10/smps9/'; p 1 "has no number" "no number" 's/ phandle = <0x12>;//'; p 1 "not in3's" "another card" 's/sm8475-sndcard/x/'

@@ -47,8 +47,12 @@ def main(a):
             stop(f"{p} is already in use")
     if "qcom,sm8475-sndcard" not in (n["/sound"].get("compatible") or ""):
         stop("the sound card node is not in3's")
-    if any(p.startswith(TLMM + "/") and ("gpio-hog" in v) for p, v in n.items()):
-        stop("this device tree holds pins already, look at them first")
+    # in3 holds one pin itself, the enable of the Wi-Fi chip. Only one on our two pins is in the way
+    for p, v in n.items():
+        if p.startswith(TLMM + "/") and "gpio-hog" in v:
+            cells = [int(x, 16) for x in re.findall(r"0x[0-9a-f]+", v.get("gpios") or "")]
+            if not cells or len(cells) % 2 or {1, 88} & set(cells[0::2]):
+                stop(f"this device tree holds GPIO1 or GPIO88 already, or a pin that cannot be read: {p}")
     used = {p for p, v in n.items() if p.startswith(TLMM + "/") and re.search(r'"gpio(1|88)(\\0|")|\\0gpio(1|88)(\\0|")', v.get("pins") or "")}
     num = {}
     for k, p in NUMBERS.items():
