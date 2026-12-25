@@ -3,6 +3,7 @@
 """On the phone, as root. Read-only, except that `circles` switches a KDE effect.
   touch-check state          both touchscreens: range, size, size as KDE sees it, faults
   touch-check taps [SEC]     inner screen, five taps and two fingers: direction, range, release
+  touch-check edges [SEC]    inner screen: how far the chip itself reports, before KDE
   touch-check circles on|off KDE draws a circle where it places each touch"""
 import fcntl, glob, os, pwd, re, select, struct, subprocess, sys, time
 NAME, PANEL = "Goodix Berlin Capacitive TouchScreen", (8640, 19200)
@@ -158,6 +159,33 @@ def taps(left, path=None):
     print("RESULT: PASS, direction, range, two fingers and release")
 
 
+def edges(left, path=None):
+    """Slide a finger along all four edges. Camera hole up: x from the left, y from the top."""
+    if not path:
+        ev = device() or sys.exit("STOP: no inner touch device")
+        path = "/dev/input/" + ev
+    f, end, xs, ys, count = Fingers(path), time.time() + left, [], [], 0
+    print("Now, for %d seconds: slide a finger slowly all around the inner screen, right on the edge." % left, flush=True)
+    while True:
+        n = f.read(end)
+        if n is None:
+            break
+        count += 1
+        for x, y in n.values():
+            xs.append(x)
+            ys.append(y)
+    if count < 50:
+        sys.exit("RESULT: hardly any touch seen, %d reports" % count)
+    # The first report of a finger can lack one value, it is then 0
+    xs, ys = [x for x in xs if x], [y for y in ys if y]
+    gap = [min(xs) / 125, (PANEL[0] - 1 - max(xs)) / 125, min(ys) / 125, (PANEL[1] - 1 - max(ys)) / 125]
+    print("raw x %d to %d of 0 to %d, y %d to %d of 0 to %d" % (min(xs), max(xs), PANEL[0] - 1, min(ys), max(ys), PANEL[1] - 1))
+    for side, g in zip(("left", "right", "top", "bottom"), gap):
+        print("  %-6s nearest %.1f mm from the edge" % (side, g))
+    print("RESULT: " + ("the chip reports up to the edges. What is missing is lost in KDE" if max(gap) <= 1.5 else
+                        "the chip itself reports nothing beyond this. Not KDE"))
+
+
 def circles(on):
     r = kwin("call", "org.kde.KWin", "/Effects", "org.kde.kwin.Effects", "loadEffect" if on else "unloadEffect", "s", "touchpoints")
     if r is None:
@@ -171,6 +199,8 @@ if __name__ == "__main__":
         sys.exit(state())
     elif a[:1] == ["taps"] and len(a) < 4:
         taps(float(a[1]) if len(a) > 1 else 90, *a[2:])
+    elif a[:1] == ["edges"] and len(a) < 4:
+        edges(float(a[1]) if len(a) > 1 else 25, *a[2:])
     elif a in (["circles", "on"], ["circles", "off"]):
         circles(a[1] == "on")
     else:
