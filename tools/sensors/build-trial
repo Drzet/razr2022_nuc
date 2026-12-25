@@ -9,7 +9,7 @@ halt() { echo "STOP: $*" >&2; exit 1; }
 OUT=$(realpath -m "${1:?usage: build-trial OUT}"); [ ! -e "$OUT" ] || halt "$OUT exists"
 [ "$(dpkg --print-architecture)" = arm64 ] || halt "needs an ARM64 system"
 . /etc/os-release; [ "$ID:$VERSION_CODENAME" = debian:trixie ] || halt "needs Debian 13"
-need=""; for p in git curl meson ninja-build pkgconf gcc dpkg-dev libqmi-glib-dev libprotobuf-c-dev protobuf-c-compiler libglib2.0-dev; do
+need=""; for p in git curl meson ninja-build pkgconf gcc dpkg-dev libqmi-glib-dev libprotobuf-c-dev protobuf-compiler protobuf-c-compiler libglib2.0-dev; do
   dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || need+=" $p"; done
 [ -z "$need" ] || halt "missing on this machine, run:  sudo apt install$need"
 W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
@@ -27,18 +27,20 @@ run ninja -C "$W/rb"
 run meson test -C "$W/rb"
 mkdir "$W/ssc"; cd "$W/ssc"; dsc=libssc_0.4.4-2.dsc
 for u in https://deb.debian.org/debian https://snapshot.debian.org/archive/debian/20260929T000000Z; do
-  curl -fsSLO "$u/pool/main/libs/libssc/$dsc" && break; done
+  curl -fsSLO "$u/pool/main/libs/libssc/$dsc" 2>/dev/null && break; done
 echo "3f79e8cad936a647f2c7773c5fb2fa4fdd3a96d893f70279aa3e7a9b55023fef  $dsc" | sha256sum -c --quiet || halt "$dsc is not the expected file"
 awk '/^Checksums-Sha256:/{f=1;next} /^[^ ]/{f=0} f&&NF==3{print $1"  "$3}' "$dsc" > sums; [ -s sums ] || halt "no checksums in $dsc"
 while read -r _ f; do curl -fsSLO "$u/pool/main/libs/libssc/$f"; done < sums
 sha256sum -c --quiet sums || halt "libssc source is not Debian's"
 run dpkg-source --no-check -x "$dsc" src
+# Only the library and ssccli: the stand-in DSP and its tests would need Python's headers.
+sed -i "/^subdir('mocking')/d; /^subdir('tests')/d" src/meson.build
 run meson setup "$W/sb" src --buildtype=release
-run ninja -C "$W/sb"
+run ninja -C "$W/sb" src/ssccli
 mkdir -p "$W/out/lib"
 one() { local f; f=$(find "$1" -type f -name "$2" | head -1); [ -n "$f" ] || halt "$2 was not built"; echo "$f"; }
 cp "$(one "$W/rb" hexagonrpcd)" "$(one "$W/sb" ssccli)" "$W/out/"
-L=$(one "$W/sb" 'libssc.so.*.*'); cp "$L" "$W/out/lib/$(objdump -p "$L" | awk '/SONAME/{print $2}')"
+L=$(one "$W/sb" 'libssc.so.2'); cp "$L" "$W/out/lib/$(objdump -p "$L" | awk '/SONAME/{print $2}')"
 # Only what a Debian desktop may lack. glib and libc come from the phone.
 LD_LIBRARY_PATH=$W/out/lib ldd "$W/out/ssccli" | awk '$3 ~ /lib(qmi|mbim|qrtr|protobuf-c)/{print $3}' | xargs -r cp -Lt "$W/out/lib"
 (cd "$W/out" && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS)
