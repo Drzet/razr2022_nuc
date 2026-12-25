@@ -1,4 +1,4 @@
-# Oneli · 25 December 2026, after the in1 installation
+# Oneli · 25 December 2026, in2 installed
 
 **Installed on A: in2, image `b1cab736`, since 25 December, with rotation, its lock button and the fold program.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
 

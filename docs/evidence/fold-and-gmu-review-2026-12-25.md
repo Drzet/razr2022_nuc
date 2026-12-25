@@ -14,6 +14,6 @@
 **Both ACCEPTED for the next kernel.**
 
 - In our source the HFI interrupt handler clears every bit of the register in which `a6xx_gmu_set_oob()` waits for its answer. g01 leaves the others alone. g02 masks that interrupt while the GMU starts.
-- They apply to a6xx_gmu.c of 6ae44419. No in2 patch changes that file.
+- They apply to `a6xx_gmu.c` of 6ae44419 on top of `0011`, the only in2 patch that changes GPU driver files.
 - `hfi` 16 without a firmware fault shows that the handler ran without a reason of its own, which is the condition for the race. 12 timeouts fit that number. **It is not proof that each timeout came from it.**
 - Not taken: `recovery` (KWin survived the reset), `upstream`, `bus` (adds heat). One change at a time.
