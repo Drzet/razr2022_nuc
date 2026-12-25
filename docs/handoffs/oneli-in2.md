@@ -63,6 +63,14 @@ Way back in1, checked by content on cat5 and by every module file on the phone b
 
 `test-trial`: build, session and installer against a stand-in phone, 59 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
 
+## Screen switch by the fold line: owner's decisions, 25 December 16:34, nothing written yet
+
+- **Open: only the inner screen.** No remembering of other layouts.
+- **Closing: lock the desktop, cover on**, inner off, cover touch on. Although KDE shows the cover as disabled.
+- **"Sleep should be on timer":** taken as the screen going dark after KDE's own time, not at closing. No real suspend, the phone does not wake from it (native-status).
+- A button in the taskbar switches the whole function off, then closing does nothing.
+- With a monitor: not decided, the monitor stays as it is.
+
 ## Not checked
 
 The installation and its way back on the phone. The clock over a power-off is shown by the first ordinary power-off after an installation.
