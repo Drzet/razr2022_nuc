@@ -1,0 +1,133 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is everything in place for the motion sensors? Runs on the phone, as root.
+
+Read only: nothing is installed, started, loaded or written to a partition.
+persist and vendor are opened through read-only loop devices, without journal
+replay, in /run, and are closed again. No serial number or calibration value
+is printed.
+"""
+import glob, hashlib, json, os, socket, struct, subprocess, sys, tempfile
+from pathlib import Path
+
+PART = "/dev/disk/by-partlabel/"
+
+
+def say(ok, what, detail=""):
+    print(f"{'ok  ' if ok else 'MISS'} {what}{': ' if detail else ''}{detail}")
+
+
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True)
+
+
+def vendor_extent(path):
+    """Offset and size of vendor_a in super (AOSP liblp metadata 10.x)."""
+    with open(path, "rb") as f:
+        def at(o, n):
+            f.seek(o)
+            return f.read(n)
+        if struct.unpack("<I", at(4096, 4))[0] != 0x616C4467:
+            raise ValueError("no logical partition table")
+        head = at(12288, 128)
+        if struct.unpack_from("<IH", head) != (0x414C5030, 10):
+            raise ValueError("unknown table version")
+        hsize = struct.unpack_from("<I", head, 8)[0]
+        tsize, tsum = struct.unpack_from("<I32s", head, 44)
+        blob = at(12288 + hsize, tsize)
+        if hashlib.sha256(blob).digest() != tsum:
+            raise ValueError("table checksum is wrong")
+        d = struct.unpack_from("<6I", head, 80)
+        for i in range(d[1]):
+            p = blob[d[0] + i * d[2]:][:52]
+            if p[:36].rstrip(b"\0") == b"vendor_a":
+                first, num = struct.unpack_from("<2I", p, 40)
+                sec, kind, start, _ = struct.unpack_from("<QIQI", blob, d[3] + first * d[5])
+                if num != 1 or kind != 0:
+                    raise ValueError(f"vendor_a has {num} pieces")
+                return start * 512, sec * 512
+    raise ValueError("no vendor_a")
+
+
+def look(dev, offset, size, fn):
+    lo = sh("losetup", "--show", "-rf", "-o", str(offset), *(["--sizelimit", str(size)] if size else []), dev)
+    if lo.returncode:
+        raise OSError(lo.stderr.strip())
+    loop = lo.stdout.strip()
+    try:
+        with tempfile.TemporaryDirectory(dir="/run") as d:
+            m = sh("mount", "-t", "ext4", "-o", "ro,noload", loop, d)
+            if m.returncode:
+                raise OSError(m.stderr.strip())
+            try:
+                fn(Path(d))
+            finally:
+                sh("umount", d)
+    finally:
+        sh("losetup", "-d", loop)
+
+
+def persist(d):
+    reg = d / "sensors/registry/registry"
+    files = [p for p in reg.iterdir() if p.is_file()] if reg.is_dir() else []
+    say(bool(files), "Android's sensor registry on persist", f"{len(files)} files")
+    for chip in ("icm4x6xa_0_platform", "icm4x6xx_0_platform"):
+        f = reg / f"{chip}.orient"
+        if f.is_file():
+            t = next(iter(json.loads(f.read_text()).values()))
+            say(True, f"  {chip} mounting", " ".join(f"{k}={t[k]['data']}" for k in "xyz"))
+        else:
+            say(False, f"  {chip}.orient")
+        say((reg / f"{chip}.accel.fac_cal.bias").is_file() or (reg / f"{chip}.accel.fac_cal").is_file(),
+            f"  {chip} factory calibration")
+
+
+def vendor(d):
+    c = d / "etc/sensors/config"
+    say((c / "icm4x6xa_0.json").is_file(), "Motorola's sensor configuration in super",
+        f"{len(list(c.glob('*.json')))} files")
+
+
+def ssc():
+    """Ask QRTR for service 400, the sensor core."""
+    s = socket.socket(socket.AF_QIPCRTR, socket.SOCK_DGRAM)
+    s.settimeout(2)
+    s.sendto(struct.pack("<5I", 10, 400, 0, 0, 0), (s.getsockname()[0], 0xFFFFFFFE))
+    while True:
+        cmd, svc, _, node, _ = struct.unpack("<5I", s.recv(64)[:20])
+        if cmd == 4:
+            return node if svc == 400 else None
+
+
+def main():
+    if os.geteuid():
+        sys.exit("run as root on the phone")
+    print("kernel", os.uname().release)
+    state = {Path(p, "name").read_text().strip(): Path(p, "state").read_text().strip()
+             for p in glob.glob("/sys/class/remoteproc/remoteproc*")}
+    say(any("slpi" in k and v == "running" for k, v in state.items()), "sensor DSP", str(state))
+    say(os.path.exists("/dev/fastrpc-sdsp"), "/dev/fastrpc-sdsp", " ".join(sorted(glob.glob("/dev/fastrpc-*"))))
+    try:
+        node = ssc()
+        say(node is not None, "sensor service 400", f"node {node}")
+    except (OSError, AttributeError) as e:
+        say(False, "sensor service 400", str(e))
+    for name, fn in (("persist", persist), ("super", vendor)):
+        try:
+            off, size = vendor_extent(PART + name) if name == "super" else (0, 0)
+            look(PART + name, off, size, fn)
+        except (OSError, ValueError, KeyError) as e:
+            say(False, name, str(e))
+    try:
+        panel = Path("/proc/device-tree/chosen/mmi,panel_name").read_bytes().rstrip(b"\0").decode()
+    except OSError:
+        panel = ""
+    say(bool(panel), "panel name from the bootloader", panel)
+    q = sh("dpkg-query", "-W", "-f", "${Package} ${Version}\\n", "kwin-wayland", "iio-sensor-proxy",
+           "libqt6sensors6", "hexagonrpcd", "libssc2")
+    print("packages:", ", ".join(q.stdout.split("\n")).strip(", "))
+    plug = glob.glob("/usr/lib/*/qt6/plugins/sensors/*iio*")
+    say(bool(plug), "Qt plugin for iio-sensor-proxy (KWin needs it)", " ".join(map(os.path.basename, plug)))
+
+
+main()
