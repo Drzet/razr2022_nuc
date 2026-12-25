@@ -27,3 +27,12 @@
 `test-fold`, 40 cases, a real KWin 6.3.4 and kscreen-doctor with two and three invisible screens: wrong first value, flicker, closing, opening, closed again while locked, sensor service gone and back, off and on while closed, cover that does not come on, service stopped and killed, locking that fails, unreadable line, monitor on the right and as main screen, start after switching off closed, cover3's layout, damaged file. Phone part of the installer with stand-ins: install, failed step and repeat, removal, damaged file.
 
 **Not checked:** the phone, the real cover, the lock screen's picture on it, how taskbar and windows look there, unlocking by finger on the cover, a real crash of the sensor DSP, Debian's exact KWin 6.3.6.
+
+## Owner's trial, 25 December, about 17:00
+
+- Installed with `fold-install go`. It switches both ways (owner). The STOP at the end was wrong: `phone check` reads only the last 30 log lines, and the `runuser` lines push the result out. To be fixed.
+- Opening is slow. The first `INNER.enable` did not take within the 6 s wait, the second did (151.3 to 154.7 s after the start). The cause is not known yet.
+- **Graphics fault in the same start, about 84 s after the opening.** 8 times `a6xx_gmu_set_oob: Timeout waiting for GMU OOB set GPU_SET: 0x0` from 238.68 s (the pasted output begins there, so there may be earlier ones), `hangcheck detected gpu lockup rb 0` at 239.74 s with kwin_wayland as the task, one more timeout, then a reset that KWin survived.
+  - [VERIFIED] `g01` on `claude/gmu` names exactly this message as an effect of the interrupt race it fixes. This kernel has neither `g01` nor `g02`.
+  - [INFERRED] So this is that race and not the fold program. Not shown on this phone: the `hfi` count in `/proc/interrupts` has not been read yet. Eight timeouts in a row are also more than one lost answer explains.
+  - Similar: 16 such timeouts and 3 recoveries on 22 December, before the fold program existed.
