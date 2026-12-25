@@ -3,9 +3,9 @@
 # desktop-install and phone-parts against a stand-in phone: order, refusals, failed flash,
 # a system that does not start, way back. A flash and a restart change what the phone runs.
 set -uo pipefail
-here=$(cd "$(dirname "$0")/../../../../.." && pwd); t=$(mktemp -d); bad=0; export HOME=$t/home F=$t/f STEP=0 FIRST=0 TTY=$t/tty
+here=$(cd "$(dirname "$0")/../../../../.." && pwd); t=$(mktemp -d); bad=0; export HOME=$t/home F=$t/f STEP=0 FIRST=0 SETTLE=0 TTY=$t/tty
 wrong() { bad=1; echo "WRONG: $*"; }
-mkdir -p "$t/bin" "$t/r/tools/native-shell/optional" "$t/r/tools/native-shell/iris"; cp -r "$here/tools/oneli-camera" "$t/r/tools/"; cp -r "$here"/tools/native-shell/optional/{inner-touch,inner-display} "$t/r/tools/native-shell/optional/"
+mkdir -p "$t/bin" "$t/r/tools/native-shell/optional" "$t/r/tools/native-shell/iris"; cp -r "$here/tools/oneli-camera" "$here/tools/fingerprint" "$t/r/tools/"; cp -r "$here"/tools/native-shell/optional/{inner-touch,inner-display} "$t/r/tools/native-shell/optional/"
 X=$t/r/tools/native-shell/optional/inner-touch; echo 'print("live")' > "$t/r/tools/native-shell/iris/check.py"; git -C "$t/r" init -q; git -C "$t/r" -c user.name=t -c user.email=t@t commit -q --allow-empty -m t
 export R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; export R4=${R3/iris3-cover3/iris3-cover3-camera3-in1}; NAME=iris3-cover3-camera3-in1
 W=$HOME/oneli/shell; W2=$HOME/oneli/intouch/home/oneli/shell; OUT=$HOME/oneli/private/$NAME; mkdir -p "$W" "$W2" "$OUT/camera"
@@ -24,7 +24,7 @@ P
 cat > "$t/bin/ssh" <<'P'
 #!/bin/bash
 a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -e $F/dead ] || exit 255
-case "$a" in "uname -r") cat $F/release;; "cat > "*|"python3 - --live") cat > /dev/null;; "cat /lib/modules/$R3/.oneli-build") [ -e $F/nomods ] || echo id3;; "find /lib/modules/"*) echo 1;;
+case "$a" in *fp-setup*) cat > /dev/null; echo "fp remove" >> $F/calls; [ ! -e $F/fpstuck ];; "ps -o user="*) [ ! -e $F/nologin ];; "uname -r") cat $F/release;; "cat > "*|"python3 - --live") cat > /dev/null;; "cat /lib/modules/$R3/.oneli-build") [ -e $F/nomods ] || echo id3;; "find /lib/modules/"*) echo 1;;
  *"phone-parts "*) echo "parts ${a##* }" >> $F/calls; [ ! -e $F/parts-${a##* } ];; *monitor-check) [ ! -e $F/nomon ];; *isScriptLoaded*) echo "b true";; *"_present"*) [ ! -e $F/nocam ];; *"health check") if [ -e $F/differs ]; then cat $F/differs; exit 1; fi;; "dpkg-query"*) echo "package p 1";; *"touch-check state"*) cat >/dev/null;; "journalctl"*) echo "inner panel start 1: status 0x9c at attempt 1";; esac
 P
 cat > "$t/bin/fastboot" <<'P'
@@ -48,6 +48,8 @@ new; touch "$F/flashfail"; try 1 "flash failed" "flash fails" go; is c3 "$R4"; r
 new; touch "$F/newdead"; try 1 "does not come back" "does not start" go; try 0 "RESULT: iris3-cover3 is back" "back from a dead system" back; is c3 "$R3"
 new; touch "$F/nocam"; try 1 "INSTALLED, but" "cameras missing afterwards" go; is new "$R4"
 new; echo "< network wlp1s0 up" > "$F/differs"; try 0 "RESULT: installed" "only the Wi-Fi differs" go; new; echo "< display DSI-1 connected" > "$F/differs"; try 1 "INSTALLED, but" "a screen is missing" go
+new; try 1 "is not installed" "finish before installing" finish; try 0 "RESULT: installed" "install, then finish" go; try 0 "RESULT: installed" "finish again" finish; touch "$F/fpstuck"; try 1 "fingerprint part was not removed" "fingerprint part stuck" back; rm "$F/fpstuck"; try 0 "is back" "back then" back; grep -q "fp remove" "$F/calls" || wrong "fingerprint part left"
+new; touch "$F/nologin"; try 1 "nobody logged in" "nobody logs in" go
 new; try 0 "RESULT: installed" "install again" go; touch "$F/nomods"; try 1 "Do not flash" "back without cover3 modules" back; is new "$R4"
 new; echo z >> "$W2/new.img"; try 1 "not the one that was tested" "image damaged" go; dry damaged
 # phone-parts on an invented phone

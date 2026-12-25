@@ -5,6 +5,7 @@
 # phone's partitions. No build.
 #   desktop-install check    read-only: is all of it there and right. Writes a manifest
 #   desktop-install go       check, then flash boot_a, start, check again
+#   desktop-install finish   the checks after "go", again
 #   desktop-install back     iris3-cover3 again, from any state, also when nothing starts
 #   desktop-install status   what runs, what is installed
 set -euo pipefail
@@ -55,16 +56,11 @@ manifest() {
     (cd "$D" && sha256sum oneli-screens fit-inner fit-windows.js kwin-script/metadata.json login-keyboard phone-parts | sed 's/^/file        /')
     S "dpkg-query -W -f='package     \${Package} \${Version}\n' maliit-keyboard qtwayland5 libcamera0.4 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera libspa-0.2-libcamera v4l-utils python3-numpy"
   } > "$Y/manifest.txt" || halt "manifest not written"; echo "manifest: $Y/manifest.txt"; }
-case "${1:-}" in
-check) check; manifest; echo; cat "$Y/manifest.txt"; echo "RESULT: PASS, ready to install. Nothing was changed" ;;
-go)
-  check; manifest; bash "$D/try-inner-touch" freeze > "$Y/freeze.txt" || { tail -3 "$Y/freeze.txt"; halt "settings not saved. Nothing was changed"; }; echo "settings saved again on cat5"
-  echo; echo "This installs the desktop you froze, in place of iris3-cover3. Way back at any time: desktop-install back"
-  read -rp "Type yes to install: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
-  parts add || halt "nothing was flashed"; S sync; flash "$N"
-  runs "$R4" || halt "the phone runs $(S uname -r). Then: desktop-install back"; flashed "$N" "$NSUM" || halt "boot_a does not hold the image. Then: desktop-install back"
-  S 'journalctl -k -b -o short-monotonic --no-pager' > "$Y/kernel.log"; grep -oE 'inner panel start 1: .*' "$Y/kernel.log" | head -1 || true
-  echo; read -rp "Log in on the inner screen by touch, then press Enter. " _ < "$TTY"
+login() { # wait for the owner, no key needed on cat5
+  local i; for i in $(seq 400); do ! S "ps -o user= -C kwin_wayland | grep -qvw sddm" || { sleep "${SETTLE:-15}"; return 0; }
+    [ "$i" != 1 ] || echo "Log in on the phone with your password. This goes on by itself."; sleep "${STEP:-3}"; done; halt "nobody logged in. The new desktop stays installed"; }
+finish() {
+  local bad V; login
   check after
   bad=0; V=/opt/oneli-camera/oneli-camera
   S "$V _present && $V _idle" || { echo "  WRONG  cameras"; bad=1; }
@@ -75,15 +71,29 @@ go)
   S "HEALTH_WAIT=2 $V health check" > "$Y/health.txt" || { grep '^[<>]' "$Y/health.txt" | sed 's/^/  differs: /' || true; ! grep -qE '^[<>] (display|supply|kernel faults)' "$Y/health.txt" || bad=1; }
   basename "$N" > "$W/installed.image"; (cd "$W2" && cat "$NAME.sha256") > "$W/installed.sha256"; cp "$SET" "$Y/installed-set.json"
   [ $bad = 0 ] || halt "INSTALLED, but something above is not right. It stays installed. Paste this. Way back: desktop-install back"
-  echo "RESULT: installed and checked. A restart now comes up with this desktop" ;;
+  echo "RESULT: installed and checked. A restart now comes up with this desktop"
+}
+case "${1:-}" in
+check) check; manifest; echo; cat "$Y/manifest.txt"; echo "RESULT: PASS, ready to install. Nothing was changed" ;;
+go)
+  check; manifest; bash "$D/try-inner-touch" freeze > "$Y/freeze.txt" || { tail -3 "$Y/freeze.txt"; halt "settings not saved. Nothing was changed"; }; echo "settings saved again on cat5"
+  echo; echo "This installs the desktop you froze, in place of iris3-cover3. Way back at any time: desktop-install back"
+  read -rp "Type yes to install: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
+  parts add || halt "nothing was flashed"; S sync; flash "$N"
+  runs "$R4" || halt "the phone runs $(S uname -r). Then: desktop-install back"; flashed "$N" "$NSUM" || halt "boot_a does not hold the image. Then: desktop-install back"
+  S 'journalctl -k -b -o short-monotonic --no-pager' > "$Y/kernel.log"; grep -oE 'inner panel start 1: .*' "$Y/kernel.log" | head -1 || true
+  finish ;;
+finish) reach 5 || halt "phone not reachable on cat5 USB"; runs "$R4" && flashed "$N" "$NSUM" || halt "the new desktop is not installed"; finish ;;
 back)
   if ! reach 5; then echo "The phone does not answer on cat5 USB. If it runs normally: Ctrl+C, check the cable, repeat. Otherwise cover3 is written again now."; flash "$B/$I3"
   elif ! flashed "$B/$I3" "$SUM"; then
     cover_modules || halt "the modules of cover3 are missing on the phone. Do not flash, paste this"
     if runs "$R4"; then bash "$D/try-inner-touch" freeze || echo "NOTE: the present settings were not saved"; fi; flash "$B/$I3"; fi
   if ! runs "$R4"; then runs "$R3" || halt "the phone runs $(S uname -r). Restart it without pressing keys, then repeat"; flashed "$B/$I3" "$SUM" || halt "boot_a is not iris3-cover3"; fi
+  # The fingerprint part last in, first out. Saved fingers and identity stay on the phone
+  P 'cat > /run/fp-setup; [ ! -e /usr/local/lib/oneli-fingerprint/prepare ] || bash /run/fp-setup remove' < "$T/../fingerprint/desktop/phone-setup" || halt "the fingerprint part was not removed"
   bash "$D/try-inner-touch" back; parts remove; rm -f "$W/installed.image" "$W/installed.sha256"; echo "RESULT: iris3-cover3 is back, everything of the new desktop removed" ;;
 status) reach 3 || halt "phone not reachable on cat5 USB"; echo "running: $(S uname -r)"
   if flashed "$B/$I3" "$SUM"; then echo "installed: iris3-cover3"; elif [ -n "$NSUM" ] && flashed "$N" "$NSUM"; then echo "installed: the new desktop, $(basename "$N")"; else echo "installed: neither of the two"; fi ;;
-*) sed -n '6,9p' "$0"; exit 2 ;;
+*) sed -n '6,10p' "$0"; exit 2 ;;
 esac

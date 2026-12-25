@@ -1,0 +1,38 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, new desktop installed and running. Everything that is still missing, in one go:
+# cover touch off, fingerprint for screen, sudo and admin windows (owner's decisions of
+# 24 December, 22:18 and 22:21, and 25 December), then the checks after the installation.
+# No restart. Way back for all of it: desktop-install back
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../../../.." && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"; mkdir -p -m 700 "$OUT"
+P() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+S() { P "$@" </dev/null; }
+# The installer that still waits for a key. It has written everything, only its checks are left
+pkill -u "$(id -u)" -f '/inner-touch/desktop-install go$' 2>/dev/null && echo "the waiting installer was ended, its checks follow below" || true
+S true || halt "phone not reachable on cat5 USB"; [ "$(S 'uname -r')" = "$R4" ] || halt "the phone does not run the new desktop"
+bad=
+echo "1. Cover touch"; bash "$D/fix-cover-touch" || bad="$bad cover-touch"
+echo "2. Fingerprint"
+finger() {
+  local TOP=${FP:-$HOME/oneli/fp} B= d c X=/root/oneli-fp id=$HOME/oneli/private/fp1/identity.tar
+  for d in $(ls -dt "$TOP"/desktop-*/ 2>/dev/null); do c=$(cat "$d/ok" 2>/dev/null) || continue
+    if git -C "$T/tools/fingerprint" diff --quiet "$c" HEAD -- userspace enrol ta 2>/dev/null && [ -s "$d/phone/libfprint-2.so.2" ] && [ -s "$d/phone/oneli-rpmb" ]; then B=${d%/}; break; fi; done
+  [ -n "$B" ] || { echo "the library of the fingerprint trial is not on cat5 any more"; return 1; }
+  S 'test -s /var/lib/oneli-fingerprint/gatekeeper.handle' || [ -s "$id" ] || { echo "the private identity is missing"; return 1; }
+  cp "$T"/tools/fingerprint/desktop/{phone-setup,prepare,oneli-rpmb.service,fprintd-oneli.conf,kde-fingerprint.off,oneli-finger-login} "$T"/tools/fingerprint/{oneli-fp-modprobe.conf,fpctzapp64.sha256} "$B/phone/" || return 1
+  tar -C "$B/phone" -c . | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -m -xf -" || return 1
+  [ ! -s "$id" ] || P "umask 077; cat > $X/identity.tar" < "$id" || return 1
+  S "$X/phone-setup install" || return 1
+  if ! S "$X/phone-setup ready"; then S "$X/phone-setup remove"; echo "taken out again, the password works as before"; return 1; fi
+  S "/usr/local/sbin/oneli-finger-login on" || return 1
+  S 'for f in /var/lib/fprint/*/fpc_oneli/*/*; do [ ! -e "$f" ] || echo x; done | wc -l' > "$OUT/fingers" || true
+  echo "saved fingers: $(cat "$OUT/fingers")"
+}
+finger 2>&1 | tee "$OUT/fingerprint.txt" || bad="$bad fingerprint"
+echo "3. Checks after the installation"
+bash "$D/desktop-install" finish || bad="$bad checks"
+[ -z "$bad" ] || halt "not right:$bad. Everything else is on. Paste the output"
+[ "$(cat "$OUT/fingers" 2>/dev/null || echo 0)" != 0 ] || echo "NOTE: no finger is saved. Once, in System Settings, Users: Configure Fingerprint Authentication"
+echo "RESULT: everything is on. Lock the screen and rest a saved finger on the power button to try it"
