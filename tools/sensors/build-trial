@@ -22,7 +22,7 @@ F=$W/rpc/hexagonrpcd/sns_registry.c
 sed -i 's|{ "ro.revision", "4" },|{ "ro.revision", "pvt" },\n\t{ "ro.vendor.hw.revision", "pvt" },|; s|"SM-X800"|"XT2251-1"|; s|"gts8pwifi"|"oneli"|' "$F"
 [ "$(grep -cE '"(ro.revision|ro.vendor.hw.revision)", "pvt"|"XT2251-1"|"oneli"' "$F")" = 4 ] || halt "property table has changed"
 run() { "$@" > "$W/log" 2>&1 || { tail -30 "$W/log" >&2; halt "failed: $1 $2"; }; }
-run meson setup "$W/rb" "$W/rpc" --buildtype=release
+run meson setup "$W/rb" "$W/rpc" --buildtype=release -Dhexagonrpcd_verbose=true
 run ninja -C "$W/rb"
 run meson test -C "$W/rb"
 mkdir "$W/ssc"; cd "$W/ssc"; dsc=libssc_0.4.4-2.dsc

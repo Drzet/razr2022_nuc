@@ -82,6 +82,14 @@ On the SM-X800 the DSP crashed 13 s after each start (`I2C_ERROR_TRANSFER_TIMEOU
 
 Files copied (60 settings, 335 registry files), then `hexagonrpcd` ended at once: `libhexagonrpc.so.0.5: cannot open shared object file`. `build-trial` did not pack that library. **The DSP was never contacted, nothing is known about the sensors yet.** Fixed on `claude/sensors-trial-fix`: library packed, both programs checked with `ldd` on cat5 and again on the phone before anything is copied, `try-sensors run` clears this failed run without a restart. GPIO115 refused as expected.
 
+## Second run, 25 December 12:22: the DSP answered, then crashed once
+
+`hexagonrpcd` attached, the DSP asked for one property (`ro.vendor.hw.revision`, answered `pvt`) and stopped: `sns_es_publish.c:479:NULL != event`. It came back by itself in half a second, the desktop kept running. This message is not in the sources we know.
+
+Different from the SM-X800, where it works: our DSP had been up for hours without files, and `ssccli` asked for values from the first second. **Cause not known.** Rails are the other lead: there two missing ones crashed the DSP, with another message (`I2C_ERROR_TRANSFER_TIMEOUT`). On oneli L2C, L11C and L12C were on during the run.
+
+**Third run, prepared:** the DSP is restarted with the file service waiting for it, nobody asks before it has read its files, at most two crashes, the important log lines in the output. No restart of the phone. Both outcomes checked with stand-ins.
+
 ## Next
 
 1. **Owner, any time, cat5 only:** `try-sensors build`. Does not need the phone.

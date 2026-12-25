@@ -1,12 +1,12 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
-"""First run of the motion sensors. Runs on the phone, as root, once per start.
+"""First run of the motion sensors. Runs on the phone, as root. Restarts the sensor DSP.
 
 Installs nothing. Programs, Motorola's sensor files and this phone's calibration
 are copies in /run, in memory, and gone after a restart. persist and super are
 only read. Started by tools/sensors/try-sensors on cat5.
 """
-import importlib.machinery, importlib.util, os, re, shutil, subprocess, sys, time
+import importlib.machinery, importlib.util, os, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -128,12 +128,79 @@ def dsp():
     return "missing"
 
 
+def set_dsp(word, want):
+    for p in Path("/sys/class/remoteproc").glob("remoteproc*"):
+        if (p / "name").read_text().strip() == "slpi":
+            (p / "state").write_text(word)
+    for _ in range(50):
+        if dsp() == want:
+            return
+        time.sleep(0.1)
+    stop(f"sensor DSP is {dsp()} after {word}")
+
+
+def messages(t0):
+    """Kernel lines about the DSP since t0."""
+    k = c.sh("dmesg").stdout.splitlines()
+    return [l for l in k if re.search(r"slpi|2400000\.remoteproc|sdsp", l) and float((re.findall(r"\[\s*([\d.]+)\]", l) or [0])[0]) >= t0 - 1]
+
+
+def crashes(t0):
+    return sum("crash detected in slpi" in l for l in messages(t0))
+
+
+class Server(threading.Thread):
+    """hexagonrpcd, started again when the DSP restarts, at most four times."""
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.log, self.p, self.over, self.runs = HERE / "hexagonrpcd.log", None, False, 0
+
+    def run(self):
+        with open(self.log, "w") as log:
+            while not self.over and self.runs < 4:
+                if not os.path.exists("/dev/fastrpc-sdsp"):
+                    time.sleep(0.05)
+                    continue
+                self.runs += 1
+                print(f"=== start {self.runs} at {time.monotonic():.1f}", file=log, flush=True)
+                self.p = subprocess.Popen([str(HERE / "hexagonrpcd"), "-f", "/dev/fastrpc-sdsp", "-d", "sdsp", "-s", "-R", str(TREE)],
+                                          env={**os.environ, "LD_LIBRARY_PATH": str(HERE / "lib")}, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+                self.p.wait()
+                print(f"=== ended {self.p.returncode} at {time.monotonic():.1f}", file=log, flush=True)
+                time.sleep(0.3)
+
+    def settle(self, t0):
+        """True when the DSP stopped asking for files for 12 s without a crash."""
+        size, since = -1, time.monotonic()
+        while time.monotonic() - t0 < 120 and crashes(t0) < 2 and (self.is_alive() or self.runs == 0):
+            time.sleep(1)
+            n = self.log.stat().st_size if self.log.exists() else 0
+            if n != size:
+                size, since = n, time.monotonic()
+            elif time.monotonic() - since > 12 and time.monotonic() - t0 > 25 and self.p and self.p.poll() is None:
+                return True
+        return False
+
+    def end(self):
+        self.over = True
+        if self.p and self.p.poll() is None:
+            self.p.terminate()
+        self.join(5)
+
+    def report(self):
+        l = self.log.read_text(errors="replace").splitlines() if self.log.exists() else []
+        print(f"file service: {self.runs} starts, {sum('open' in x for x in l)} files opened, {sum(x.startswith('rename(') for x in l)} written")
+        bad = [x for x in l if re.search(r"Could not|Unsupported|Expected|Refusing|Tried|unknown|get_property", x)]
+        print("  notable:", *([x[:150] for x in dict.fromkeys(bad)][:14] or ["nothing"]), sep="\n  ")
+        print("  last lines:", *[x[:150] for x in l[-14:]], sep="\n  ")
+
+
 def main():
     if os.geteuid():
         stop("run as root on the phone")
     print("kernel", os.uname().release)
     if TREE.exists():
-        stop("already ran in this start. Restart the phone before another run")
+        stop("the files of an earlier run are still here")
     if dsp() != "running" or not os.path.exists("/dev/fastrpc-sdsp"):
         stop("sensor DSP or /dev/fastrpc-sdsp is missing")
     for b in ("hexagonrpcd", "ssccli"):
@@ -143,24 +210,30 @@ def main():
     os.umask(0o077)
     import_files()
     t0 = time.monotonic()
-    with open(HERE / "hexagonrpcd.log", "w") as log:
-        d = subprocess.Popen([str(HERE / "hexagonrpcd"), "-f", "/dev/fastrpc-sdsp", "-d", "sdsp", "-s", "-R", str(TREE)],
-                             env={**os.environ, "LD_LIBRARY_PATH": str(HERE / "lib")},
-                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-    print("waiting for the sensor DSP, up to two minutes", flush=True)
+    # As on the SM-X800, where it works: the file service is ready when the DSP starts, and
+    # nobody asks for values before the DSP has read its files.
+    set_dsp("stop", "offline")
+    server = Server()
+    server.start()
+    set_dsp("start", "running")
+    print("sensor DSP restarted, it reads its files now, up to two minutes", flush=True)
+    settled = server.settle(t0)
     v = None
-    while not v and time.monotonic() - t0 < 120 and d.poll() is None:
-        v = accel(8)
+    for _ in range(3):
+        if settled and not v:
+            v = accel(8)
     c.say(bool(v), "accelerometer", f"first reading after {time.monotonic() - t0:.0f} s" if v else
-          ("hexagonrpcd ended, see its log" if d.poll() is not None else "no reading"))
+          ("no reading" if settled else f"DSP crashed {crashes(t0)} times" if crashes(t0) else "DSP did not settle"))
     if v:
         up = pose("1 of 2: phone unfolded and UPRIGHT, front camera at the top")
         flat = up and pose("2 of 2: phone unfolded, FLAT on the table, screen up")
         m = flat and matrix(up, flat)
         c.say(bool(m), "mount matrix", m or "")
+    server.end()
+    time.sleep(3)
     c.say(dsp() == "running", "sensor DSP afterwards", dsp())
-    k = c.sh("dmesg").stdout.splitlines()
-    k = [l for l in k if re.search(r"slpi|2400000\.remoteproc|sdsp", l) and float((re.findall(r"\[\s*([\d.]+)\]", l) or [0])[0]) >= t0 - 1]
+    server.report()
+    k = [l[:210] for l in messages(t0) if "Adding to iommu" not in l]
     print("kernel messages about it:", *(k[-15:] or ["none"]), sep="\n  ")
     try:
         c.fold(c.fold_reader())

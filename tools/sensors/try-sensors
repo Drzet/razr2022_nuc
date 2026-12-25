@@ -12,9 +12,9 @@ run)
   [ -d "$K" ] || { echo "STOP: first  try-sensors build" >&2; exit 1; }
   (cd "$K" && sha256sum -c --quiet SHA256SUMS)
   D=/run/oneli-sensors
-  # A run that ended before its file service could start never reached the DSP: no restart needed
-  ssh "$PHONE" "grep -qs 'error while loading shared libraries' $D/hexagonrpcd.log && ! pgrep -x hexagonrpcd > /dev/null && umount $D" < /dev/null && echo "the failed first run was cleared" || true
-  if ssh "$PHONE" "[ -e $D/tree ]"; then echo "STOP: already ran in this start of the phone" >&2; exit 1; fi
+  # sensor-trial restarts the DSP itself, so an earlier run needs no restart of the phone
+  ssh "$PHONE" "[ ! -e $D/tree ] || { ! pgrep -x hexagonrpcd > /dev/null && umount $D && echo 'cleared the earlier run'; }" < /dev/null || true
+  if ssh "$PHONE" "[ -e $D/tree ]"; then echo "STOP: an earlier run is still active on the phone" >&2; exit 1; fi
   tar -C "$K" -cf - . | ssh "$PHONE" "umount $D 2>/dev/null; rm -rf $D && mkdir $D && mount -t tmpfs -o mode=700 oneli-sensors $D && tar -C $D -xf -"
   tar -C "$H" -cf - sensor-check sensor-trial | ssh "$PHONE" "tar -C $D -xf -"
   mkdir -p -m 700 "$R"; F=$R/trial-$(date +%Y%m%d-%H%M%S)
