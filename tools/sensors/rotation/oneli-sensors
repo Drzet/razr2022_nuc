@@ -1,11 +1,13 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
-"""On the phone, at every start: gives the sensor DSP Motorola's files, in the order that
-worked on 25 December 2026: file service first, then the DSP. READY appears when the DSP runs,
+"""On the phone, at every start: gives the sensor DSP Motorola's files, as in the run that
+worked on 25 December 2026: the DSP is stopped, its start is requested in a thread, and the
+file service is launched as soon as its device is there. READY appears when the DSP runs,
 has opened files and has then stopped asking for more. Silence alone is not enough: a DSP that
-never started is silent too. Nobody may ask for values before, that crashed it once.
-After a crash the kernel starts the DSP again and this starts the file service again. After
-the third crash it gives up, everything else on the phone keeps running."""
+never started is silent too. Values are asked for only then.
+If the file service ends, it is launched again, three times in all. The DSP is started here
+only once, after a crash the kernel does that. Then it gives up, everything else on the phone
+keeps running."""
 import collections, os, signal, subprocess, sys, threading, time
 from pathlib import Path
 
@@ -62,10 +64,22 @@ def listen(pipe):
         tail.append(l.rstrip()[:160])
 
 
+def finish(p):
+    """At most 6 s, whatever the file service does."""
+    for word in (p.terminate, p.kill):
+        if p.poll() is None:
+            word()
+            try:
+                p.wait(3)
+            except subprocess.TimeoutExpired:
+                pass
+    return p.poll() is not None
+
+
 def end(*_):
     READY.unlink(missing_ok=True)
-    if child and child.poll() is None:
-        child.terminate()
+    if child:
+        finish(child)
     os._exit(0)
 
 
@@ -89,15 +103,19 @@ def serve(first):
     threading.Thread(target=listen, args=(child.stdout,), daemon=True).start()
     while child.poll() is None:
         time.sleep(0.25)
-        if not READY.exists() and time.monotonic() - max(last, t0 + QUIET / 2) > QUIET:
-            if opened and state() == "running":
-                READY.touch()
-                print(f"sensors ready after {time.monotonic() - t0:.0f} s, {opened} files opened", flush=True)
-            elif time.monotonic() - t0 > LIMIT:
-                print(f"no start of the sensors in {LIMIT:.0f} s: DSP {state()}, {opened} files opened", flush=True)
-                child.terminate()
-                child.wait()
-                break
+        if READY.exists():
+            continue
+        quiet = time.monotonic() - max(last, t0 + QUIET / 2) > QUIET
+        if quiet and opened and state() == "running":
+            READY.touch()
+            print(f"sensors ready after {time.monotonic() - t0:.0f} s, {opened} files opened", flush=True)
+        elif time.monotonic() - t0 > LIMIT:         # also when the log never falls silent
+            print(f"no start of the sensors in {LIMIT:.0f} s: DSP {state()}, {opened} files opened", flush=True)
+            if not finish(child):
+                READY.unlink(missing_ok=True)
+                print("the file service cannot be ended", flush=True)
+                os._exit(1)
+            break
     READY.unlink(missing_ok=True)
 
 
@@ -105,7 +123,7 @@ signal.signal(signal.SIGTERM, end)
 READY.unlink(missing_ok=True)
 for n in range(1, 4):
     serve(n == 1)
-    print(f"the file service ended ({child.returncode}), number {n}. Its last lines:", *tail, sep="\n  ", flush=True)
+    print(f"the file service ended ({child.returncode}), launch {n} of 3. Its last lines:", *tail, sep="\n  ", flush=True)
     tail.clear()
     time.sleep(1)
 sys.exit("given up until the next start of the phone. Only screen rotation is missing")

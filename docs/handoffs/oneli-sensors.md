@@ -114,21 +114,30 @@ Matrix for iio-sensor-proxy `-1, 0, 0; 0, -1, 0; 0, 0, 1`, as inferred. 627 file
 
 **Checked here:** the service with Ubuntu's real Qt 6.4 sensor plugin (not Debian's 6.8) on a private bus, client started before the sensor was ready; directions with the values of 12:29; supervisor with a stand-in DSP, good and crashing; installer's phone part with stand-ins, good, twice, silent sensor, remove. **On the phone, 25 December, about 12:43, from `5536d7d7`:** installer ended with RESULT: installed, after its one restart and its check. Owner: the picture turns at once and the right way up. Not seen yet: longer use, with a monitor, after many screen timeouts.
 
-## Corrections after Astra's review of `6713d961`, offline, not on the phone
+## Corrections after Astra's reviews (`8645d52`, `6ea4753b`), offline, not on the phone
 
-| Found | Now |
-|---|---|
-| `oneli-sensors` said "ready" after 8 s of silence. A DSP that never started, or never asked for a file, is silent too. A refused start was only lost in a thread | Ready only if the DSP runs and has opened files. Otherwise logged after 60 s, three attempts, then it gives up. A refused start is in the log |
-| `back` left KDE at "always rotate" | `kde-always` notes the value before. `back` puts it back once, before the next login window, because KWin overwrites its file while it runs. A choice made later in System Settings is kept |
-| `back` deleted `/etc/dbus-1/system.d/net.hadess.SensorProxy.conf` even if another program's file had been there | that file is kept and put back |
+The phone keeps `5536d7d7`. No deployment and no removal is released.
 
-**The installation of 25 December has no note of the old values.** For KDE `back` then uses KWin's default (rotate in tablet mode only). Whether a D-Bus file was there before cannot be told any more.
+**Start of the DSP, `oneli-sensors`**
+- Ready only if the DSP runs, has opened files and has then been silent for 8 s.
+- The limit of 60 s counts from the launch, whether or not the log falls silent. Endless failed opens no longer prevent it.
+- Ending the file service takes at most 6 s: asked, then forced. If even that fails, the supervisor ends with an error.
+- Description corrected: the start of the DSP is requested in a thread, beside the launch of the file service. Three launches of the file service are not three starts of the DSP: here it is started once, after a crash the kernel does it.
 
-**The crash of 12:22 stays unexplained.** The start order avoids it, once in the trial and at the owner's start after the installation. That is no proof of the cause.
+**The crash of 12:22 is unexplained.** Nothing here claims a cause. The runs since then differ in more than one point.
 
-Checked with stand-ins: good, silent, only failed opens, refused start; removal with an old value, without a note, after a later choice, after a failed installation, and with a second installation before the restart.
+**Removal, `rotation-install back`**
+- Any failed service step stops it with an error. Records and staging stay, it can be repeated. They go only after everything else is checked.
+- KDE: reported as PENDING until the next start, when it is put back before the login window. A damaged file or note is an error: nothing is thrown away, next try at the next start.
+- For `5536d7d7`, which noted nothing: KDE's old values come from copies older than the installation, first the files `desktop-install` saved on cat5 (`iris3-cover3-camera3-in1-frozen-*.tar.gz`), then the copy of `oneli-screens`. The age is checked on the phone. Without such a copy it says UNKNOWN and changes nothing, no default is presented as the old value. **Whether these copies are there and old enough has not been looked at.**
+- D-Bus: a file is replaced or deleted only if it is ours to the last byte. One changed later stays, and an older one goes to `/var/lib/oneli-rotation-kept`. For `5536d7d7` it says UNKNOWN whether there was one before.
+- "Always" chosen later by hand cannot be told from ours.
 
-These are in `claude/sensors-trial-fix`, not yet in `claude/rotation-button`. Both change `rotation/phone` or the installer, so merge before the next installation.
+**cover3:** `desktop-install back` does not remove the rotation. Run `rotation-install back` separately, before or after it. Under cover3 only the inner screen's settings kept by `oneli-screens` are touched, not the cover's.
+
+**`claude/rotation-button` (`c20fe4e7`) is merged into this branch**, so there is one base: the lock in `oneli-orientation`, the draft widget, and its removal. `go` does not install the widget yet.
+
+Checked with stand-ins: endless failed opens, a file service that ignores the end, stopping the service meanwhile; each systemctl step failing and then repeated; damaged KDE file and damaged note; old copies, too new copies, none; edited and foreign D-Bus file; later choice; removal under cover3; silent sensor.
 
 ## Next
 

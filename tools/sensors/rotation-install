@@ -34,6 +34,10 @@ go)
   finish || halt "paste this. The phone works without rotation, way back: rotation-install back"
   echo "RESULT: installed. Did the picture turn with the phone, and the right way up?" ;;
 check) reach 3 || halt "phone not reachable on cat5 USB"; finish ;;
-back) reach 3 || halt "phone not reachable on cat5 USB"; send "$H/rotation"; S "python3 -I $X/phone remove" || halt "paste this"; S "rm -rf $X" ;;
+back) reach 3 || halt "phone not reachable on cat5 USB"; T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; cp -r "$H/rotation/." "$T"
+  # KDE's settings that desktop-install saved here before the rotation came. The phone checks their date
+  n=0; for F in "$HOME"/oneli/private/iris3-cover3-camera3-in1-frozen-*.tar.gz; do [ -s "$F" ] || continue
+    n=$((n + 1)); mkdir -p "$T/before/$n"; tar -xzf "$F" -C "$T/before/$n" --wildcards '*kwinoutputconfig.json' || halt "the saved settings on cat5 cannot be read: $F"; done
+  send "$T"; S "python3 -I $X/phone remove" || halt "paste this"; S "rm -rf $X" ;;
 *) sed -n '4,6p' "$0"; exit 2 ;;
 esac

@@ -1,61 +1,116 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
-"""Once, before the login window: KDE turns the inner screen always, not only while no mouse
-is connected. KWin overwrites its file while it runs, so this cannot be done in the desktop.
-Only the first time, a later choice in System Settings is kept.
-  kde-always         does it, and notes what was there before
-  kde-always undo    after a removal, once, also before the login window: what was there before,
-                     where it is still "Always". Then this tool is gone too"""
+"""KDE turns the inner screen always, not only while no mouse is connected. KWin overwrites
+its file while it runs, so this runs before the login window, never in the desktop.
+  kde-always         once after the installation. Notes what was there before. A later choice
+                     in System Settings is kept
+  kde-always undo    after a removal: puts the noted values back, where it is still "Always".
+                     Ends and removes itself only when every noted value is settled. On an error
+                     everything stays and it tries again at the next start"""
 import glob, json, os, shutil, sys
 R = os.environ.get("ROOT", "")
-FLAG = R + "/var/lib/oneli-sensors/set-always"
-UNDO, UNIT = R + "/var/lib/oneli-rotation-undo", R + "/etc/systemd/system/oneli-rotation-undo.service"
+VAR, UNDO = R + "/var/lib/oneli-sensors", R + "/var/lib/oneli-rotation-undo"
+UNIT = R + "/etc/systemd/system/oneli-rotation-undo.service"
+LAYOUTS = R + "/var/lib/oneli-screens"
 undo = sys.argv[1:] == ["undo"]
-NOTE = UNDO + "/before.json" if undo else R + "/var/lib/oneli-sensors/before.json"
-if not undo and not os.path.exists(FLAG):
-    sys.exit()
-try:
-    before = json.load(open(NOTE))
-except (OSError, ValueError):
-    before = {}
-for f in glob.glob(R + "/home/*/.config/kwinoutputconfig.json") + [R + "/var/lib/sddm/.config/kwinoutputconfig.json"]:
+NOTE = (UNDO if undo else VAR) + "/before.json"
+
+
+def inner(doc):
+    """The entries of the inner screen. Raises if this is not KWin's file."""
+    outs = [o for part in doc if part["name"] == "outputs" for o in part["data"]]
+    return [o for o in outs if o.get("connectorName") == "DSI-1" and not o.get("edidHash")]
+
+
+def write(f, doc, like=None):
+    s = os.stat(like or f)
+    with open(f + ".new", "w") as out:
+        json.dump(doc, out, indent=4)
+        out.flush()
+        os.fsync(out.fileno())
+    os.chown(f + ".new", s.st_uid, s.st_gid)
+    os.chmod(f + ".new", s.st_mode & 0o777)
+    os.replace(f + ".new", f)
+
+
+def place(path):
+    """Where the inner screen's settings are: with cover3 DSI-1 is the cover, and
+    oneli-screens keeps the inner ones aside."""
     try:
-        s = os.stat(f)
-        doc = json.load(open(f))
-        n = 0
-        for part in doc:
-            for o in part["data"] if part["name"] == "outputs" else []:
-                if o.get("connectorName") == "DSI-1" and not o.get("edidHash"):
-                    if not undo:
-                        before.setdefault(f[len(R):], o.get("autoRotation"))
-                        o["autoRotation"], n = "Always", n + 1
-                    elif o.get("autoRotation") == "Always":
-                        # Installed on 25 December without a note: KWin's own default
-                        old = before.get(f[len(R):], "InTabletMode")
-                        n += old != "Always"
-                        o.pop("autoRotation") if old is None else o.update(autoRotation=old)
-        if not n:
-            continue
-        if not undo:                    # the note first, then the change
-            with open(NOTE + ".new", "w") as out:
-                json.dump(before, out)
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(NOTE + ".new", NOTE)
-        with open(f + ".new", "w") as out:
-            json.dump(doc, out, indent=4)
-            out.flush()
-            os.fsync(out.fileno())
-        os.chown(f + ".new", s.st_uid, s.st_gid)
-        os.chmod(f + ".new", s.st_mode & 0o777)
-        os.replace(f + ".new", f)
-        print(f"{f}: " + ("as before the installation" if undo else "rotation always on"))
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        print(f"{f}: left as it is, {e}")
-if undo:
-    for w in (UNIT, R + "/etc/systemd/system/graphical.target.wants/oneli-rotation-undo.service"):
+        aside = open(LAYOUTS + "/current").read().strip() == "cover"
+    except OSError:
+        aside = False
+    return LAYOUTS + "/inner" + path if aside else R + path
+
+
+def users():
+    return sorted(f[len(R):] for f in glob.glob(R + "/home/*/.config/kwinoutputconfig.json") + glob.glob(R + "/var/lib/sddm/.config/kwinoutputconfig.json"))
+
+
+def note():
+    """Path to old value. null: there was none."""
+    try:
+        return json.load(open(NOTE))
+    except FileNotFoundError:
+        return {}
+
+
+def always():
+    if not os.path.exists(VAR + "/set-always"):
+        return 0
+    before, bad = note(), 0
+    for path in users():
+        f = place(path)
+        try:
+            doc = json.load(open(f))
+            mine = inner(doc)
+            if not mine:
+                continue
+            before.setdefault(path, mine[0].get("autoRotation"))
+            write(NOTE, before, VAR)    # the note first, then the change
+            for o in mine:
+                o["autoRotation"] = "Always"
+            write(f, doc)
+            print(f"{path}: rotation always on")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            bad = 1
+            print(f"{path}: left as it is, {e!r}")
+    os.remove(VAR + "/set-always")      # once only, also after an error: rotation works without
+    return bad
+
+
+def back():
+    left = note()                       # an unreadable note is an error, nothing is touched
+    for path, old in list(left.items()):
+        f = place(path)
+        try:
+            if os.path.exists(f):
+                doc = json.load(open(f))
+                changed = [o for o in inner(doc) if o.get("autoRotation") == "Always" != old]
+                for o in changed:
+                    o.pop("autoRotation") if old is None else o.update(autoRotation=old)
+                if changed:
+                    write(f, doc)
+                print(f"{path}: " + (f"back to {old}" if changed else "nothing to put back, it is as before or was changed later"))
+            else:
+                print(f"{path}: the file is gone, nothing to put back")
+            del left[path]
+            write(NOTE, left, UNDO)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"{path}: NOT put back, {e!r}. Old value: {old}")
+    if left:
+        print(f"{len(left)} not done, kept in {NOTE}, again at the next start")
+        return 1
+    for w in (R + "/etc/systemd/system/graphical.target.wants/" + os.path.basename(UNIT), UNIT):
         if os.path.lexists(w):
             os.remove(w)
-    shutil.rmtree(UNDO, ignore_errors=True)
-else:
-    os.remove(FLAG)
+    shutil.rmtree(UNDO)
+    print("KDE's rotation setting: done")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(back() if undo else always())
+    except (OSError, ValueError) as e:
+        sys.exit(f"nothing changed: {e!r}")

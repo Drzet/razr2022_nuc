@@ -4,14 +4,16 @@
   phone install   files, services, start, one direction as proof. Taken out again if it fails
   phone check     read-only
   phone remove    everything of it away, KDE's and D-Bus' settings as they were before"""
-import importlib.machinery, importlib.util, os, re, shutil, subprocess, sys, time
+import importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 X = Path(__file__).resolve().parent
 LIB, VAR, UNITS = Path("/usr/local/lib/oneli-sensors"), Path("/var/lib/oneli-sensors"), Path("/etc/systemd/system")
 CONF = Path("/etc/dbus-1/system.d/net.hadess.SensorProxy.conf")
-OLD, UNDO = VAR / "dbus-before.conf", Path("/var/lib/oneli-rotation-undo")
-MINE = b'<policy user="root"><allow own="net.hadess.SensorProxy"/></policy>'
+OLD, NONE = VAR / "dbus-before.conf", VAR / "dbus-before.none"
+UNDO, UNDONE = Path("/var/lib/oneli-rotation-undo"), "oneli-rotation-undo.service"
+KEPT = Path("/var/lib/oneli-rotation-kept")
+APPLET = Path("/usr/share/plasma/plasmoids/org.oneli.rotation")
 S = ("oneli-sensors.service", "oneli-orientation.service")
 
 
@@ -54,11 +56,13 @@ def install():
     if os.path.ismount("/run/oneli-sensors"):
         sh("umount", "/run/oneli-sensors")
     for s in reversed(S):
-        sh("systemctl", "stop", s)
+        if (UNITS / s).exists() and sh("systemctl", "stop", s).returncode:
+            stop(f"{s} cannot be stopped, nothing was changed")
     first = not VAR.exists()
     if UNDO.exists():                   # a removal whose restart has not come yet
-        sh("systemctl", "disable", "oneli-rotation-undo.service")
-        (UNITS / "oneli-rotation-undo.service").unlink(missing_ok=True)
+        if sh("systemctl", "disable", UNDONE).returncode:
+            stop(f"{UNDONE} cannot be switched off")
+        (UNITS / UNDONE).unlink(missing_ok=True)
         note = (UNDO / "before.json").read_bytes() if (UNDO / "before.json").exists() else b""
         shutil.rmtree(UNDO)
     VAR.mkdir(mode=0o700, exist_ok=True)
@@ -77,8 +81,13 @@ def install():
     for f in (X / "lib").iterdir():
         shutil.copyfile(f, LIB / "lib" / f.name)
     CONF.parent.mkdir(parents=True, exist_ok=True)
-    if CONF.exists() and MINE not in CONF.read_bytes():
+    mine = [f.read_bytes() for f in (VAR / "dbus-mine.conf", X / CONF.name) if f.exists()]
+    if CONF.exists() and CONF.read_bytes() not in mine:
         shutil.copy2(CONF, OLD)         # somebody else's, for the way back
+        NONE.unlink(missing_ok=True)
+    elif first:
+        NONE.touch()
+    shutil.copyfile(X / CONF.name, VAR / "dbus-mine.conf")
     shutil.copyfile(X / CONF.name, CONF)
     for s in S:
         shutil.copyfile(X / s, UNITS / s)
@@ -95,8 +104,7 @@ def install():
         (VAR / "wait").rename(keep)
     if r.returncode or r2.returncode or not proof():
         print(r.stderr + r2.stderr + sh("journalctl", "-b", "-o", "cat", "--no-pager", "-n", "60", "-u", S[0], "-u", S[1]).stdout)
-        remove()
-        stop("rotation does not work, everything taken out again. Paste this")
+        stop("rotation does not work, " + ("everything taken out again" if remove() else "and the removal is NOT complete") + ". Paste this")
     print("ok   installed")
 
 
@@ -139,32 +147,98 @@ def check():
     return not (bad or not up or not seen or k)
 
 
-def remove():
-    for s in reversed(S):
-        sh("systemctl", "disable", "--now", s)
-        (UNITS / s).unlink(missing_ok=True)
+def ctl(*a):
+    r = sh("systemctl", *a)
+    if r.returncode:
+        raise RuntimeError(f"systemctl {' '.join(a)}: {r.stderr.strip() or r.returncode}")
+
+
+def earlier():
+    """KDE's values from before the installation. The note, if there is one. For the
+    installation of 25 December, which made none: copies that are older than it."""
+    f = VAR / "before.json"
+    if f.exists():
+        return json.loads(f.read_text())
+    if (VAR / "set-always").exists() or (VAR / "wait").exists():
+        return {}                       # never changed
+    if not (VAR / "tree").is_dir():
+        raise RuntimeError("no date of the installation, KDE's old values cannot be checked")
+    date, found = (VAR / "tree").stat().st_mtime, {}
+    k = importlib.machinery.SourceFileLoader("kde_always", str(X / "kde-always"))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("kde_always", k))
+    k.exec_module(m)
+    for path in m.users():
+        copies = [Path(f"{d}{path}") for d in (X / "before").glob("*")] + [Path("/var/lib/oneli-screens/inner" + path)]
+        for copy in sorted((c for c in copies if c.exists()), key=lambda c: -c.stat().st_mtime):
+            try:
+                old = m.inner(json.loads(copy.read_text()))
+                if old and copy.stat().st_mtime < date:
+                    found[path] = old[0].get("autoRotation")
+                    print(f"KDE before the installation: {path}: {found[path]}, from {copy}, {time.strftime('%d %b %H:%M', time.localtime(copy.stat().st_mtime))}")
+                    break
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+        else:
+            print(f"UNKNOWN {path}: no copy older than the installation. KDE's rotation setting stays as it is, change it in System Settings if you like")
+    return found
+
+
+def dbus_back():
+    """Only a file that is ours to the last byte is replaced or deleted."""
+    known = [f.read_bytes() for f in (VAR / "dbus-mine.conf", X / CONF.name) if f.exists()]
+    if CONF.exists() and OLD.exists() and CONF.read_bytes() == OLD.read_bytes():
+        return print("D-Bus: the file from before the installation is back")
+    if CONF.exists() and CONF.read_bytes() not in known:
+        if OLD.exists():
+            KEPT.mkdir(mode=0o700, exist_ok=True)
+            shutil.copy2(OLD, KEPT / CONF.name)
+        return print(f"D-Bus: {CONF} was changed later and stays" + (f", the one from before is in {KEPT}" if OLD.exists() else ""))
     if OLD.exists():
         shutil.copy2(OLD, CONF)
-    elif CONF.exists() and MINE in CONF.read_bytes():
-        CONF.unlink()
-    # KWin overwrites its file while it runs, so KDE's setting goes back before the next login
-    # window. Not needed if it was never changed: then the mark is still waiting
-    if VAR.exists() and ((VAR / "before.json").exists() or not ((VAR / "set-always").exists() or (VAR / "wait").exists())):
-        UNDO.mkdir(mode=0o700, exist_ok=True)
-        shutil.copyfile(Path(__file__).with_name("kde-always"), UNDO / "kde-always")
-        (UNDO / "kde-always").chmod(0o755)
-        if (VAR / "before.json").exists():
-            shutil.copyfile(VAR / "before.json", UNDO / "before.json")
-        shutil.copyfile(Path(__file__).with_name("oneli-rotation-undo.service"), UNITS / "oneli-rotation-undo.service")
-        os.sync()
-        sh("systemctl", "daemon-reload")
-        print("KDE's rotation setting goes back at the next start" if sh("systemctl", "enable", "oneli-rotation-undo.service").returncode == 0
-              else "MISS KDE's rotation setting stays, set it in System Settings")
-    shutil.rmtree(LIB, ignore_errors=True)
-    shutil.rmtree(VAR, ignore_errors=True)
-    sh("systemctl", "daemon-reload")
-    sh("systemctl", "reload", "dbus.service")
-    print("rotation: everything of it removed")
+        return print("D-Bus: the file from before the installation is back")
+    CONF.unlink(missing_ok=True)
+    print("D-Bus: our file removed" + ("" if NONE.exists() else ". UNKNOWN whether there was one before, the installation did not note it"))
+
+
+def remove():
+    """Every step may be repeated. Records go last, and only when all else is checked."""
+    try:
+        for s in reversed(S):
+            if (UNITS / s).exists():
+                ctl("disable", "--now", s)
+            if sh("systemctl", "is-active", s).stdout.strip() in ("active", "activating", "deactivating", "reloading"):
+                raise RuntimeError(f"{s} still runs")
+        if VAR.exists():
+            old = earlier()
+            if old:
+                UNDO.mkdir(mode=0o700, exist_ok=True)
+                shutil.copyfile(X / "kde-always", UNDO / "kde-always")
+                (UNDO / "kde-always").chmod(0o755)
+                (UNDO / "before.json").write_text(json.dumps(old))
+                shutil.copyfile(X / UNDONE, UNITS / UNDONE)
+                os.sync()
+                ctl("daemon-reload")
+                ctl("enable", UNDONE)
+                if sh("systemctl", "is-enabled", UNDONE).stdout.strip() != "enabled":
+                    raise RuntimeError(f"{UNDONE} is not enabled")
+            dbus_back()
+        for s in S:
+            (UNITS / s).unlink(missing_ok=True)
+        for d in (LIB, APPLET):
+            if d.exists():
+                shutil.rmtree(d)
+        ctl("daemon-reload")
+        ctl("reload", "dbus.service")
+        rest = [str(p) for p in (LIB, APPLET, *(UNITS / s for s in S)) if p.exists()]
+        if rest:
+            raise RuntimeError("still there: " + " ".join(rest))
+        if VAR.exists():
+            shutil.rmtree(VAR)
+    except (OSError, ValueError, RuntimeError, shutil.Error) as e:
+        print(f"MISS removal stopped, NOT complete: {e}. The records are kept, it can be repeated")
+        return False
+    print("services and files removed." + (" KDE's rotation setting is PENDING: it goes back at the next start, before the login window" if UNDO.exists() else ""))
+    return True
 
 
 if __name__ == "__main__":
