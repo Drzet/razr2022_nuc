@@ -1,0 +1,88 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""make-speaker DTC KERNEL.dtb SPEAKER.dtso OUTPUT_FOLDER
+
+As own-sound/make-parts, for the bottom loudspeaker: parts.dtbo, four small ones that only switch one node on,
+and "numbers" for the comparison with the running tree. Refuses if the tree is not as expected.
+"""
+import re
+import subprocess
+import sys
+
+GPR = "/soc@0/remoteproc@3000000/glink-edge/gpr/service@"
+LPI, VA, WSA, SWR, TLMM = ("/soc@0/" + x for x in ("pinctrl@3440000", "codec@33f0000", "codec@3240000", "soundwire@3250000", "pinctrl@f100000"))
+NUMBERS = {"bedai": GPR + "1/bedais", "apm": GPR + "1", "wsa": WSA, "vanum": VA, "clocks": GPR + "2/clock-controller", "tlmm": TLMM,
+           "s10b": "/soc@0/rsc@17a00000/regulators-0/smps10", "swrpins": LPI + "/wsa-swr-active-state"}
+
+
+def stop(text):
+    sys.exit("STOP: " + text)
+
+
+def tree(dtc, dtb):
+    out = subprocess.run([dtc, "-q", "-I", "dtb", "-O", "dts", dtb], stdout=subprocess.PIPE, check=True, text=True).stdout
+    path, nodes = [], {}
+    for line in out.splitlines():
+        t = line.strip()
+        if m := re.fullmatch(r"([\w,.+@/-]+) \{", t):
+            path.append("" if m[1] == "/" else m[1])
+            nodes["/".join(path) or "/"] = {}
+        elif t == "};":
+            path.pop()
+        elif path and (m := re.fullmatch(r"([\w,.#+?-]+)(?: = (.*))?;", t)):
+            nodes["/".join(path) or "/"][m[1]] = m[2]
+    return nodes
+
+
+def main(a):
+    if len(a) != 4:
+        sys.exit(__doc__)
+    dtc, dtb, src, to = a
+    n = tree(dtc, dtb)
+    for p in (*NUMBERS.values(), SWR, "/sound"):
+        if p not in n:
+            stop(f"{p} is not in this device tree")
+    for p in (LPI, VA, WSA, SWR):
+        if n[p].get("status") != '"disabled"':
+            stop(f"{p} is already in use")
+    if "qcom,sm8475-sndcard" not in (n["/sound"].get("compatible") or ""):
+        stop("the sound card node is not in3's")
+    if any(p.startswith(TLMM + "/") and ("gpio-hog" in v) for p, v in n.items()):
+        stop("this device tree holds pins already, look at them first")
+    used = {p for p, v in n.items() if p.startswith(TLMM + "/") and re.search(r'"gpio(1|88)(\\0|")|\\0gpio(1|88)(\\0|")', v.get("pins") or "")}
+    num = {}
+    for k, p in NUMBERS.items():
+        m = re.fullmatch(r"<(0x[0-9a-f]+)>", n[p].get("phandle") or "")
+        if not m:
+            stop(f"{p} has no number")
+        num[k] = m[1]
+    # is a pin setting with GPIO1 or GPIO88 used by a node that is on?
+    for q in used:
+        for s in [q] + [p for p in n if q.startswith(p + "/") and p.startswith(TLMM + "/")]:
+            h = n[s].get("phandle")
+            if h and (who := [p for p, v in n.items() if any(k.startswith("pinctrl-") and h[1:-1] in re.findall(r"0x[0-9a-f]+", x or "") for k, x in v.items() if k != "pinctrl-names") and v.get("status", '"okay"') == '"okay"']):
+                stop(f"GPIO1 or GPIO88 is used by {who[0]}")
+    first = lambda p: re.findall(r"0x[0-9a-f]+", n[p].get("clocks") or "")  # noqa: E731
+    c = first(WSA)
+    if len(c) != 13 or c[0:12:3] != [num["clocks"]] * 4 or c[1:12:3] != ["0x42", "0x43", "0x66", "0x67"] or c[12] != num["vanum"]:
+        stop("the loudspeaker part does not take its clocks from q6prm and the frame clock")
+    if first(LPI)[0::3] != [num["clocks"]] * 2 or first(VA)[0::3] != [num["clocks"]] * 4:
+        stop("the pins or the frame clock do not take their clocks from q6prm")
+    if first(SWR) != [num["wsa"]]:
+        stop("SoundWire does not take its clock from the loudspeaker part")
+    if n[SWR].get("pinctrl-0") != f"<{num['swrpins']}>":
+        stop("SoundWire has other pins")
+    copy = "\n\t\t\t".join(k + (f" = {v}" if v is not None else "") + ";" for k, v in n[SWR].items() if k not in ("status", "phandle"))
+    text = open(src).read()
+    for k, v in {**num, "tlmmpath": TLMM, "va": VA, "swrcopy": copy}.items():
+        text = text.replace(f"@{k}@", v)
+    if left := re.findall(r"@[a-z]\w*@", text):
+        stop(f"not replaced: {left}")
+    on = '/dts-v1/;\n/plugin/;\n/ { fragment@0 { target-path = "%s"; __overlay__ { status = "okay"; }; }; };\n'
+    for name, body in (("parts", text), ("pins-on", on % LPI), ("va-on", on % VA), ("wsa-on", on % WSA), ("swr-on", on % "/soc@0/soundwire-oneli@3250000")):
+        subprocess.run([dtc, "-q", "-I", "dts", "-O", "dtb", "-o", f"{to}/{name}.dtbo", "-"], input=body, text=True, check=True)
+    with open(f"{to}/numbers", "w") as f:
+        f.writelines(f"{NUMBERS[k]} {int(v, 16):08x}\n" for k, v in num.items())
+
+
+main(sys.argv[1:])

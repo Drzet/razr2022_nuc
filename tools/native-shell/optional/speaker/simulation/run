@@ -1,0 +1,64 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run KERNEL_SOURCE OUT: the loudspeaker run in QEMU with the real modules, pin drivers, macro drivers, SoundWire
+# and amplifier driver, device tree parts, topology and player, against simulated hardware. OUT as for dp-sound/simulation/run, plus OF_OVERLAY,
+# REGULATOR_FIXED_VOLTAGE, HWMON and the LPASS pin and macro drivers. The parts are made from the tree QEMU starts with.
+set -euo pipefail
+S=$1; O=$2; here=$(cd "$(dirname "$0")" && pwd); D=$here/..; t=$(mktemp -d); export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE-aarch64-linux-gnu-}
+mkdir "$t/kk"; for f in "$S"/* "$S/.git"; do ln -s "$f" "$t/kk/"; done; ln -sfn "$O" "$t/kk/out"
+Q=(qemu-system-aarch64 -M "virt,iommu=smmuv3" -cpu cortex-a72 -smp 2 -m 1024 -nographic -no-reboot -net none)
+"${Q[@]}" -machine dumpdtb="$t/v.dtb" > /dev/null 2>&1; dtc -q -I dtb -O dts "$t/v.dtb" > "$t/v.dts"
+smmu=$(awk '/smmuv3@/{f=1} f && /phandle/{gsub(/[<>;]/,"",$3); print $3; exit}' "$t/v.dts")
+cat >> "$t/v.dts" <<T
+/ { soc@0 { compatible = "simple-bus"; #address-cells = <2>; #size-cells = <2>; ranges;
+ remoteproc@3000000 { glink-edge { gpr { compatible = "qcom,gpr"; qcom,domain = <2>; #address-cells = <1>; #size-cells = <0>;
+  q6apm: service@1 { compatible = "qcom,q6apm"; reg = <1>; #sound-dai-cells = <0>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+   dais { compatible = "qcom,q6apm-dais"; iommus = <$smmu 0x1801>; }; q6apmbedai: bedais { compatible = "qcom,q6apm-lpass-dais"; #sound-dai-cells = <1>; }; };
+  service@2 { compatible = "qcom,q6prm"; reg = <2>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd"; q6prmcc: clock-controller { compatible = "qcom,q6prm-lpass-clocks"; #clock-cells = <2>; }; }; }; }; };
+ rsc@17a00000 { compatible = "simple-bus"; regulators-0 { compatible = "simple-bus"; s10b: smps10 { compatible = "regulator-fixed"; regulator-name = "oneli-s10b-radio-io-usb-dp"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; }; }; };
+ tlmm: pinctrl@f100000 { compatible = "fake,tlmm"; reg = <0 0x0f100000 0 0x300000>; interrupts = <0 208 4>; gpio-controller; #gpio-cells = <2>; gpio-ranges = <&tlmm 0 0 211>; interrupt-controller; #interrupt-cells = <2>; };
+ s10buser { x = <&s10b>; status = "disabled"; };
+ vamacro: codec@33f0000 { $(sed -n '/vamacro: codec@33f0000 {/,/^\t\t};/p' "$S/arch/arm64/boot/dts/qcom/sm8450.dtsi" | sed '1d;$d;s/LPASS_CLK_ATTRIBUTE_COUPLE_NO/1/;s/LPASS_CLK_ID_TX_CORE_MCLK/57/;s/LPASS_CLK_ID_RX_CORE_MCLK2_2X_MCLK/70/;s/LPASS_HW_MACRO_VOTE/102/;s/LPASS_HW_DCODEC_VOTE/103/') };
+ lpass_tlmm: pinctrl@3440000 { compatible = "qcom,sm8450-lpass-lpi-pinctrl"; reg = <0 0x03440000 0 0x20000>, <0 0x034d0000 0 0x10000>; gpio-controller; #gpio-cells = <2>; gpio-ranges = <&lpass_tlmm 0 0 23>;
+  clocks = <&q6prmcc 102 1>, <&q6prmcc 103 1>; clock-names = "core", "audio"; status = "disabled";
+  $(sed -n '/wsa_swr_active: /,/^\t\t\t};/p' "$S/arch/arm64/boot/dts/qcom/sm8450.dtsi") };
+ $(sed -n '/wsamacro: codec@3240000 {/,/^\t\t};/p' "$S/arch/arm64/boot/dts/qcom/sm8450.dtsi" | sed 's/LPASS_CLK_ATTRIBUTE_COUPLE_NO/1/;s/LPASS_CLK_ID_WSA_CORE_TX_MCLK/66/;s/LPASS_CLK_ID_WSA_CORE_TX_2X_MCLK/67/;s/LPASS_HW_MACRO_VOTE/102/;s/LPASS_HW_DCODEC_VOTE/103/;s/^\t\t};/status = "disabled"; };/')
+ $(sed -n '/swr0: soundwire@3250000 {/,/^\t\t};/p' "$S/arch/arm64/boot/dts/qcom/sm8450.dtsi" | sed 's/GIC_SPI 170 IRQ_TYPE_LEVEL_HIGH/0 170 1/')
+ mdss_dp0: fakedp { #sound-dai-cells = <0>; }; };
+ sound { $(sed -n '/^+&sound {/,/^+};/p' "$D/../audio/0002-oneli-dp-sound-card.patch" | sed '1d;$d;s/^+//;s/DISPLAY_PORT_RX_0/104/')
+ }; };
+T
+grep -q '= <&q6prmcc 57 1>' <(tr -s ' \t\n' ' ' < "$t/v.dts") || { echo "STOP: clock numbers"; exit 1; }
+dtc -q -I dts -O dtb -o "$t/v.dtb" "$t/v.dts"
+printf '{"build_id": "%s", "release": "%s"}' "$(readelf -n "$O/vmlinux" | sed -n 's/.*Build ID: //p')" "$(cat "$O/include/config/kernel.release")" > "$t/set.json"
+DTB="$t/v.dtb" "$D/build-parts" "$t/kk" "$t/set.json" "$t/m"
+# pin and macro driver of the base, compiled with the guard: every register access without its clocks is reported
+mkdir "$t/f"; cp "$here"/{fake-adsp.c,guard.h} "$S"/drivers/pinctrl/qcom/pinctrl-{lpass-lpi.c,lpass-lpi.h,sm8450-lpass-lpi.c,msm.c,msm.h,sm8450.c} "$S"/sound/soc/codecs/lpass-{va-macro.c,wsa-macro.c,wsa-macro.h,macro-common.c,macro-common.h} "$S"/drivers/soundwire/{qcom.c,bus.h,irq.h} "$t/f/"
+sed -i 's/"qcom,sm8450-tlmm"/"fake,tlmm"/;s/"sm8450-tlmm"/"fake-tlmm"/' "$t/f/pinctrl-sm8450.c"; sed -i '/^EXPORT_SYMBOL/d' "$t/f/pinctrl-msm.c"
+cp "$S"/drivers/pinctrl/*.h "$t/"; cat > "$t/f/Makefile" <<M
+snd-soc-lpass-va-macro-y := lpass-va-macro.o
+snd-soc-lpass-wsa-macro-y := lpass-wsa-macro.o
+snd-soc-lpass-macro-common-y := lpass-macro-common.o
+soundwire-qcom-y := qcom.o
+fake-tlmm-y := pinctrl-sm8450.o pinctrl-msm.o
+obj-m := fake-adsp.o fake-tlmm.o pinctrl-lpass-lpi.o pinctrl-sm8450-lpass-lpi.o snd-soc-lpass-macro-common.o snd-soc-lpass-va-macro.o snd-soc-lpass-wsa-macro.o soundwire-qcom.o
+ccflags-y := -I$S/drivers/rpmsg -I$S/drivers/pinctrl
+$(for x in lpass-va-macro lpass-wsa-macro pinctrl-lpass-lpi pinctrl-msm qcom; do echo "CFLAGS_$x.o := -include $t/f/guard.h"; done)
+M
+make -s -C "$S" O="$O" M="$t/f" modules; "${CROSS_COMPILE}gcc" -static -O2 -Wall -o "$t/init" "$here/init.c"
+mkdir -p "$t/r"/{proc,sys,dev,fw/qcom/sm8475}; cp "$t"/m/*.ko "$t/r/"; cp "$t"/f/*.ko "$t/m/level" "$t/init" "$t/r/"
+deps() { local m=$1 f d; f=$(find "$O" -name "$m.ko" | head -1); [ -n "$f" ] || return 0; for d in $(modinfo -F depends "$f" | tr ',_' ' -'); do deps "$d"; done; grep -qx "$m" "$t/r/needs" || { echo "$m" >> "$t/r/needs"; cp "$f" "$t/r/$m.ko"; }; }
+: > "$t/r/needs"; while read -r m; do [ "$m" = pdr-interface ] || deps "$m"; done < "$t/m/needs"; deps snd-soc-wsa883x; sed -i '/^snd-soc-wsa883x$/d' "$t/r/needs"; T=$t/r/fw/qcom/sm8475/Motorola-oneli-tplg.bin; cp "$t/m/speaker-tplg.bin" "$T"; bad=0
+one() { # name, case (not used), options of the simulated hardware, text that must be there, [text that is meant to be there although it is an alarm]
+  (cd "$t/r" && find . | cpio -o -H newc --quiet | gzip -1) > "$t/rd.gz"
+  timeout 300 "${Q[@]}" -kernel "$O/arch/arm64/boot/Image" -dtb "${B:-$t/v.dtb}" -initrd "$t/rd.gz" -append "console=ttyAMA0 panic=-1 CASE=$2 FAKE=$3" > "$t/out-$1" 2>&1 || true
+  if { grep -q "T RESULT: PASS" "$t/out-$1" || [ -n "${5:-}" ]; } && grep -qzP -- "(?s)$4" <(tr -d '\r' < "$t/out-$1") && ! grep -qE 'T .*WRONG|BUG:|WARNING:|Oops|KASAN|possible circular' <(grep -vE "overlay: WARNING: memory leak will occur|${5:-nothing}" "$t/out-$1"); then echo "ok    $1"; else bad=1; echo "WRONG $1"; fi; }
+. "$here/cases"
+# Can the simulation fail at all? The device tree parts with one mistake each. The run has to notice
+wrong() { # name, change of speaker.dtso, options of the hardware, text that must be there
+  local k=$t/m-$1; sed -E "$2" "$D/speaker.dtso" > "$t/$1.dtso"; ! cmp -s "$D/speaker.dtso" "$t/$1.dtso" || { bad=1; echo "WRONG $1: nothing changed"; return; }
+  DTB="$t/v.dtb" DTSO="$t/$1.dtso" "$D/build-parts" "$t/kk" "$t/set.json" "$k" > /dev/null; cp "$k/oneli-speaker.ko" "$t/r/"
+  (cd "$t/r" && find . | cpio -o -H newc --quiet | gzip -1) > "$t/rd.gz"; timeout 300 "${Q[@]}" -kernel "$O/arch/arm64/boot/Image" -dtb "$t/v.dtb" -initrd "$t/rd.gz" -append "console=ttyAMA0 panic=-1 CASE=x FAKE=$3" > "$t/out-$1" 2>&1 || true
+  if grep -qzP -- "(?s)$4" <(tr -d '\r' < "$t/out-$1"); then echo "ok    noticed: $1"; else bad=1; echo "WRONG not noticed: $1"; fi; }
+. "$here/sabotage"
+echo "logs in $t"; exit $bad

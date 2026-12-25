@@ -1,0 +1,44 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, no phone. Everything the loudspeaker run loads, for a kernel that is already built:
+#   build-parts KERNEL_FOLDER SET.json OUTPUT
+# KERNEL_FOLDER is only read. It must hold the very build of the set, by build ID. Sources and patches are those of dp-sound,
+# plus the SoundWire driver of the base, unchanged, because in3 was built without it.
+set -euo pipefail
+SRC=6c87f164ac15f26f1e7e038e3a66b51b04abe6b27ba44a98d364e390d16f8ab8   # every source file with the five patches, as in dp-sound
+TPLG=958ff38cfa651eae0ffb4db76bc95dd299d678313f3e6fc0f508ac482313f201
+BASE=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+K=$1; SET=$2; TO=$3; D=$(cd "$(dirname "$0")" && pwd); Q=$(cd "$D/../../patches" && pwd)
+halt() { echo "STOP: $1" >&2; exit 1; }
+MODS="apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks oneli-speaker soundwire-qcom snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp"
+INSTALLED="pinctrl-lpass-lpi pinctrl-sm8450-lpass-lpi snd-soc-lpass-macro-common snd-soc-lpass-va-macro snd-soc-lpass-wsa-macro snd-soc-wsa883x"   # in3 has them, they are loaded when their part is switched on
+j() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
+[ -s "$K/out/vmlinux" ] && [ -s "$K/out/Module.symvers" ] || halt "no finished kernel in $K"
+id=$(readelf -n "$K/out/vmlinux" 2>/dev/null | sed -n 's/.*Build ID: //p' | head -1); REL=$(cat "$K/out/include/config/kernel.release")
+[ -n "$id" ] && [ "$id" = "$(j build_id)" ] && [ "$REL" = "$(j release)" ] || halt "the kernel folder $K is not the build that runs on the phone"
+for c in SND_SOC_TOPOLOGY=y SND_SOC_COMPRESS=y OF_OVERLAY=y SND_SOC_LPASS_VA_MACRO=m SND_SOC_LPASS_WSA_MACRO=m SND_SOC_WSA883X=m SOUNDWIRE=m PINCTRL_SM8450_LPASS_LPI=m; do grep -qx "CONFIG_$c" "$K/out/.config" || halt "$c is not in this kernel"; done
+grep -qE '^CONFIG_HWMON=[ym]$' "$K/out/.config" || halt "this kernel cannot show the temperature of the amplifier"
+[ "$(sha256sum < "$D/speaker-tplg.bin" | cut -c1-64)" = "$TPLG" ] || halt "the topology is not the tested one"
+t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; mkdir "$t/s" "$t/m" "$t/o"
+git -C "$K" archive "$BASE" drivers/soc/qcom/apr.c sound/soc/qcom/qdsp6 sound/soc/qcom/{common,sdw,usb_offload_utils}.{c,h} sound/soc/qcom/sc8280xp.c | tar -C "$t/s" -xf - || halt "the sources of the base are not in $K"
+for p in "$Q"/003[123]-*.patch "$D"/../dp-sound/0034-upstream-*.patch "$Q"/optional/0035-*.patch; do git -C "$t/s" apply "$p" || halt "patch failed: ${p##*/}"; done
+[ "$(cd "$t/s" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64)" = "$SRC" ] || halt "the patched sources are not the tested ones"
+"$D/make-speaker" "$K/out/scripts/dtc/dtc" "${DTB:-$K/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb}" "${DTSO:-$D/speaker.dtso}" "$t/o" || halt "no device tree parts for this kernel"
+mkdir "$t/m/sdw"; git -C "$K" archive "$BASE" drivers/soundwire/{qcom.c,bus.h,irq.h} | tar -C "$t/m/sdw" --strip-components=2 -xf - || halt "the SoundWire driver of the base is not in $K"
+cp -r "$t"/s/sound/soc/qcom/. "$t/s/drivers/soc/qcom/apr.c" "$D/oneli-speaker.c" "$t/m/"; sed "s|oneli-parts.o|oneli-speaker.o sdw/|" "$D/../own-sound/Makefile.sound" > "$t/m/Makefile"; cp "$D/../own-sound/Makefile.qdsp6" "$t/m/qdsp6/Makefile"
+printf 'soundwire-qcom-y := qcom.o\nobj-m := soundwire-qcom.o\n' > "$t/m/sdw/Makefile"
+python3 - "$t/o" > "$t/m/blobs.h" <<'P'
+import sys
+for n in ("parts", "pins-on", "va-on", "wsa-on", "swr-on"):
+    b = open(f"{sys.argv[1]}/{n}.dtbo", "rb").read()
+    print(f"static const u8 {n.replace('-', '_')}_dtbo[] __aligned(8) = {{ {', '.join(map(str, b))} }};")
+P
+rm "$t"/o/*.dtbo; . "$D/../../build-host.sh"
+make -s -C "$K" O="$K/out" M="$t/m" modules > "$t/log" 2>&1 || { tail -8 "$t/log"; halt "the modules do not compile"; }
+! grep -iE '\.c:.*(warning|error)|undefined!' "$t/log" || halt "warnings while compiling"
+for m in $MODS; do f=$(find "$t/m" -name "$m.ko"); [ -n "$f" ] || halt "$m.ko was not made"; "${CROSS_COMPILE}strip" --strip-debug -o "$t/o/$m.ko" "$f"
+  [ "$(modinfo -F vermagic "$t/o/$m.ko" | cut -d' ' -f1)" = "$REL" ] || halt "$m.ko is for another kernel"; done
+{ for m in $MODS; do modinfo -F depends "$t/o/$m.ko" | tr ',' '\n'; done; } | tr _ - | sort -u | grep -vxF "$(tr ' ' '\n' <<< "$MODS")" | grep . > "$t/o/needs"
+tr ' ' '\n' <<< "$INSTALLED" > "$t/o/installed"
+"${CROSS_COMPILE}gcc" -static -O2 -Wall -Wextra -Werror -o "$t/o/level" "$D/level.c" -lm || halt "the player does not compile"
+cp "$D/speaker-tplg.bin" "$t/o/"; (cd "$t/o" && sha256sum -- * > "$t/sums"); mkdir -p "$TO"; cp "$t"/o/* "$t/sums" "$TO/"; echo "  ok  twelve modules for $REL, device tree parts, player, no warning"

@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * The bottom loudspeaker only, added to the running in3 from /run. A restart removes it. make-speaker replaces
+ * the names between @ signs by what in3's own device tree says. Nothing here switches a part on.
+ */
+/dts-v1/;
+/plugin/;
+/ {
+	/*
+	 * First of all: the amplifier of the defective earpiece (address 1) stays switched off in hardware. Its
+	 * enable pin is GPIO1, held low from here until the restart. It gets no node either.
+	 */
+	fragment@0 { target-path = "@tlmmpath@"; __overlay__ {
+		oneli-earpiece-off-hog { gpio-hog; gpios = <1 0>; output-low; line-name = "earpiece-amplifier-off"; };
+	}; };
+	fragment@1 { target-path = "@va@"; __overlay__ { qcom,dmic-sample-rate = <2400000>; }; };	/* only gives the frame clock */
+	/*
+	 * A copy of in3's own SoundWire node, because that one has no number and cannot be named in the sound
+	 * link. GPIO88 is the enable pin on board C000. The port numbers are those of the right side: without
+	 * them a single amplifier gets the ports of the left one, and nothing is heard.
+	 */
+	fragment@2 { target-path = "/soc@0"; __overlay__ {
+		swr: soundwire-oneli@3250000 {
+			@swrcopy@
+			status = "disabled";
+			bottom: speaker@0,2 { compatible = "sdw10217020200"; reg = <0 2>; powerdown-gpios = <@tlmm@ 88 1>; vdd-supply = <@s10b@>; qcom,port-mapping = <4 5 6 8>; #sound-dai-cells = <0>; sound-name-prefix = "SpkrRight"; };
+		};
+	}; };
+	fragment@3 { target-path = "/sound"; __overlay__ {
+		audio-routing = "SpkrRight IN", "WSA_SPK2 OUT";
+		dp0-dai-link { status = "disabled"; };
+		wsa-dai-link { link-name = "WSA Playback"; cpu { sound-dai = <@bedai@ 105>; }; platform { sound-dai = <@apm@>; }; codec { sound-dai = <&bottom>, <&swr 0>, <@wsa@ 0>; }; };
+	}; };
+};

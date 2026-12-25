@@ -1,8 +1,21 @@
 # The phone's own microphones, then its loudspeaker
 
-Queue `fa52c04a`, item 6. Branch `claude/own-sound`, on `claude/dp-sound` and `claude/inner-touch` `c316acef`. Files: `tools/native-shell/optional/own-sound/`.
+Queue `fa52c04a`, then `ca8c35db`, item 6. Branch `claude/own-sound`, on `claude/dp-sound` and `claude/inner-touch` `c316acef`. Files: `tools/native-shell/optional/own-sound/` and `speaker/` next to it.
 
-**State, 25 December: microphones written and tested offline, loudspeaker planned, its level limit tested. Nothing was run on the phone, nothing was built on cat5.** `mic go` refuses until Astra adds the file `released-mic` (any text) next to it.
+**State, 25 December: `mic go` passed at 21:27, all 16 steps, no reset. The run for the bottom loudspeaker is written and tested offline, not released, not run.** `speaker go` refuses until Astra adds the file `released-speaker` (any text) next to it.
+
+## Why both sides of every pair are the same
+
+**Most likely three microphones, one per wire, and no hidden fourth** [INFERRED, `pairs` on cat5 can support or refute it].
+
+- **Not our path** [SOURCE]: input selection, clock pins, data pins and the two channels were compared with mainline's SM8450 board and stock's pin tables. Nothing in them copies one side to the other.
+- **The numbering fits:** inputs 0/1, 2/3 and 4/5 share a wire, one side per clock edge. If only one microphone sits on a wire, nobody drives it on the other edge, it keeps its level, and both sides read the same.
+- **Stock's five names do not mean five microphones.** The sister phone eqs names exactly the same five, 1, 2, 3, 5 and 6. Its real microphones are 1, 3 and 5, one per wire. 2 is only in `dmic5` and the ultrasound path, 6 only in a template that no recording uses [SOURCE, LineageOS mixer file of eqs]. For oneli itself this is not checked: its file is only on cat5.
+- Pair 6/7 is silent, and stock does not name it either.
+
+**`own-sound/pairs`**, on cat5, no phone, a few seconds. It compares the two sides sample by sample in the recordings that exist, and lists which stock paths use inputs 2 and 6 and how many microphones stock's own list has. It prints numbers and path names, nothing of the voice.
+
+**Its limit:** identical samples prove that one signal was read twice. They do not prove which of two reasons it has, one microphone fitted or both sides reading the same edge. Stock's list decides that. If it names more than three, the clock edge needs a look on the phone.
 
 ## Corrections to the queue
 
@@ -54,13 +67,36 @@ Reads Motorola's own mixer files. `stock-audio phone` takes them from the phone'
 - Earpiece: the one amplifier in stock's path `handset`. Loudspeaker: the other one in `speaker`. If that is not exactly one each, or if files disagree: "NOT DECIDED", and no tone.
 - **Do not guess from the names.** On Motorola's sister phone eqs (LineageOS mixer file) `SpkrLeft` is the earpiece, and `speaker-mono` plays through it too. For oneli this proves nothing.
 
-## Loudspeaker: plan, not written as a run
+## Bottom loudspeaker: `speaker go`
 
-Waits for `stock-audio` and for clocks and card proven by the microphones.
+Phone on cat5 USB, no dock, on in3. About 15 minutes, one restart at the end. No kernel build. If `margay1` is installed first, the script refuses and the run has to be rebuilt for it.
 
-1. **Earpiece amplifier off in hardware:** its node is not added and its enable pin is held low. Address 1 (`SpkrLeft`) is GPIO1, address 2 (`SpkrRight`) is GPIO88.
-2. Steps 1 to 10 as above, with the two WSA clocks added to the clock check. Then WSA pins, WSA macro, SoundWire with a check that exactly one amplifier answers, the amplifier, the card, and last one tone at a tenth of full scale, lowest level first.
-3. The name `SpkrLeft` or `SpkrRight` stays. **Limit tested** with the real controls of macro and amplifier: both `PA Volume` end at 17 (0 dB), both `WSA_RX Digital Volume` at 81 (-3 dB), one step more is refused, a higher level left over from before is pulled down. With another name the limit is gone [CHECKED in QEMU]. It is a limit, not speaker protection.
+`SpkrRight` = address 2 = GPIO88 as the bottom one comes from stock's configuration, not from a measurement. The first tone, by ear, confirms it.
+
+| Step | |
+|---|---|
+| 1 to 8 | as in `mic go` |
+| 9 | parts. **GPIO1 held low from here to the restart**, checked in the pin controller |
+| 10 | six clocks (the four known ones and the two of the loudspeaker part), each answer checked |
+| 11, 12 | pins, VA macro: it gives the frame clock |
+| 13 | WSA macro |
+| 14 | SoundWire (`soundwire-qcom` from the base, missing in in3) and the amplifier, silent. **Exactly one amplifier may answer, and it must be address 2** |
+| 15 to 17 | card, topology `speaker-tplg.bin`, DisplayPort link off |
+| 18 to 20 | up to three tones, 1 kHz, 1.5 s, each with a yes of its own |
+
+**Before every tone:** GPIO1 is an output and low, one amplifier answers, its address is 2. The player then checks on the card itself that `PA Volume` ends at 17 and `WSA_RX1 Digital Volume` at 81, that the kernel refuses one step more, and that there is no `SpkrLeft`. Otherwise no tone.
+
+**Levels:** -40, -30, -20 dB of digital full scale. The amplifier stays at its lowest gain, -3 dB, with compander, boost and current sensing off, so nothing else raises the level. Only the right channel carries sound.
+
+**Ends at once** when the owner hears a clean tone from the bottom (PASS), hears it from the top, hears distortion, does not type yes, or on any fault. From the second tone on the amplifier must give a temperature between 5 and 44 degrees.
+
+**About that temperature:** the driver calculates it with fixed calibration values, not those of the chip, so it is rough. It gives none before the first tone and none outside 5 to 44. If it gives none after the first tone, the run ends there. It is the amplifier, not the voice coil: **there is no speaker protection**, only short tones and low levels.
+
+### Found by the simulation, corrected
+
+1. The clocks were looked up by a name that never matches. It would have ended the run at step 10, without harm.
+2. **The audio pin controller has a `gpio1` too.** A plain search in the kernel's list can read that one, and the earpiece check would have looked at the wrong pin. It now reads only the phone's own controller, and a test covers it.
+3. Without `qcom,port-mapping` a single amplifier gets the ports of the left side, and the sound goes nowhere.
 
 ## Tests
 
@@ -69,8 +105,12 @@ Waits for `stock-audio` and for clocks and card proven by the microphones.
 - `test-parts DTC`: 8 damaged device trees refused, 10 checks of `stock-audio` with made-up vendor partitions.
 - `make-parts` accepts the oneli tree of the base with audio/0002. in3's own tree is only on cat5, checked there by the script.
 
-**Not covered:** the real ADSP's answers, the real microphones, whether something else on the chip uses L6C.
+- **Loudspeaker, `speaker/simulation/run`:** the real SoundWire, amplifier, macro and both pin drivers in QEMU, with two simulated amplifiers that answer only while their enable pin is high. 11 cases. In the good ones GPIO1 goes low, and all three tones arrive only on the right channel, only on port 4, at the intended level and lowest gain. Seven deliberate mistakes are noticed, among them pin not held, wrong address, wrong enable pin, name without a limit.
+- `speaker/test-speaker`: 86 stand-in phones, a reset at each of the 20 steps, and six copies with one check removed, all noticed. `speaker/test-make`: damaged device trees. `own-sound/test-pairs`: made-up recordings.
+
+**Not covered:** the real SoundWire bus and amplifier, how loud -40 dB is on this phone, in3's own tree and configuration (only on cat5, checked there by the script before anything is switched on).
 
 ## Next
 
-Release or changes by Astra: first `stock-audio phone` (reading only), then `mic go`. Independent of the DisplayPort run, in any order.
+1. Owner, any time, no phone: `pairs` on cat5, paste the output.
+2. Astra: review of `speaker/`. No run before that.

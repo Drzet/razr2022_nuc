@@ -1,0 +1,72 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""pairs [RECORDINGS_FOLDER]      cat5, no phone. Why are both sides of a pair the same?
+
+Reads what "mic go" recorded and what "stock-audio" found, both in ~/oneli/private. Prints numbers and names
+of paths only, nothing of the voice. Two real microphones never have the same noise. One microphone that is
+read twice has the same noise on both sides, even in the quiet moments.
+"""
+import array
+import json
+import math
+import re
+import sys
+import wave
+from pathlib import Path
+
+P = Path.home() / "oneli/private"
+
+
+def corr(a, b):
+    ma, mb = sum(a) / len(a), sum(b) / len(b)
+    x, y, z = (sum((p - mp) * (q - mq) for p, q in zip(s, t)) for s, t, mp, mq in ((a, b, ma, mb), (a, a, ma, ma), (b, b, mb, mb)))
+    return x / math.sqrt(y * z) if y and z else 0.0
+
+
+def judge(a, b):
+    n = min(len(a), len(b))
+    if n < 4800 or max(map(abs, a)) < 4 and max(map(abs, b)) < 4:
+        return "no sound on either side"
+    same = sum(x == y for x, y in zip(a, b)) / n
+    if same == 1:
+        return f"all {n} samples identical: ONE SIGNAL READ TWICE"
+    # differences of neighbouring samples: takes away the voice's low tones and the offset, leaves the noise
+    da, db = ([y - x for x, y in zip(s, s[1:])] for s in (a, b))
+    size = 960
+    blocks = sorted(range(size, len(da) - 2 * size, size), key=lambda i: sum(x * x for x in da[i:i + size]))
+    quiet = blocks[:max(5, len(blocks) // 10)]
+    best = max((sum(corr(da[i:i + size], db[i + k:i + k + size]) for i in quiet) / len(quiet), k) for k in range(-4, 5))
+    text = f"{same:.1%} of the samples identical, likeness of the noise in quiet moments {best[0]:.3f} at a shift of {best[1]}"
+    return text + (": ONE MICROPHONE READ TWICE" if best[0] > 0.95 else ": TWO MICROPHONES" if best[0] < 0.6 else ": NOT DECIDED")
+
+
+def main(a):
+    if len(a) > 1:
+        sys.exit(__doc__)
+    runs = sorted((P / "mic").glob("go-*/recordings"))
+    d = Path(a[0]) if a else (runs[-1] if runs else None)
+    files = sorted(d.glob("inputs-*.wav")) if d else []
+    if not files:
+        sys.exit("STOP: no recordings found")
+    for f in files:
+        with wave.open(str(f)) as w:
+            if w.getnchannels() != 2 or w.getsampwidth() != 2:
+                sys.exit(f"STOP: {f.name} is not a pair")
+            s = array.array("h", w.readframes(w.getnframes()))
+        print(f"{f.stem}: {judge(s[0::2], s[1::2])}")
+    stock = P / "stock-audio"
+    if not (stock / "facts.json").exists():
+        print("stock: no facts.json, run stock-audio first")
+        return
+    for name, v in json.loads((stock / "facts.json").read_text())["files"].items():
+        for m in v["microphones"]:
+            print(f"stock {m}: {' '.join(sorted(p for p, u in v['microphones_by_path'].items() if m in u))}   ({name})")
+    found = sorted(stock.glob("etc.*/etc/**/microphone_characteristics*.xml"), key=lambda p: p.stat().st_mtime)
+    if not found:
+        print("stock: no list of the fitted microphones")
+        return
+    ids = re.findall(r'<microphone\b[^>]*?\bdevice_id="([\w.-]+)"', re.sub(r"<!--.*?-->", "", found[-1].read_text(), flags=re.S))
+    print(f"stock lists {len(ids)} microphones: {' '.join(ids)}")
+
+
+main(sys.argv[1:])

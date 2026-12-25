@@ -1,0 +1,13 @@
+# shellcheck shell=bash
+# sourced by run. The texts have to be found in the log, in this order. For the tones: only the right channel, only the right
+# path, only port 4 of the master and port 1 of the amplifier, the lowest gain of the amplifier, fixed
+L() { echo "tone left 0 right 14637, 9*[01]*0 Hz, source 0/2, volume $1, right path on, left path off, master ports 10, amplifier ports 2, gain step 16, amplifier on"; }
+A="GPIO1 goes low.*amplifier 2 answers.*one amplifier with address 2: yes.*level 1.*$(L -33).*level 2.*$(L -23).*level 3.*$(L -13).*pin gpio1 *: out low"
+one earpiece-pin-high-at-the-start x gpio1=1 "$A"
+one earpiece-pin-an-input-at-the-start x gpio1=0 "pin gpio1 *: in .*parts *0.*pin gpio1 *: out low.*level 3.*$(L -13)"
+# refused clocks: the two votes, the two of the frame clock, the two of the loudspeaker part. No register may be used
+for c in 1 2 0x30c 0x318 0x314 0x315; do one "clock-$c-refused" x refuse_clock=$c "clock refused *1"; done
+one amplifier-does-not-answer x deaf=1 "one amplifier with address 2: no"
+one amplifier-too-hot x hot=0x90 "level 1.*temperature none"
+# The driver goes on after this one: only the kernel log tells, and the phone's side reads it
+one open-refused x refuse=0x01001000 "DSP returned error.1001000"
