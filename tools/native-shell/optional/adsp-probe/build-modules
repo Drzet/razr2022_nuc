@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, no phone. apr.ko (0034, 0035) and oneli-spf.ko for a kernel that is already built.
+#   build-modules KERNEL_FOLDER SET.json OUTPUT
+# KERNEL_FOLDER is only read. It must hold the very build of the set, by build ID.
+set -euo pipefail
+K=$1; SET=$2; TO=$3; D=$(cd "$(dirname "$0")" && pwd); Q=$(cd "$D/../../patches" && pwd)
+halt() { echo "STOP: $1" >&2; exit 1; }
+BASE=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+A0=b7fe338b2ee7bb0db766bb937b079892b48b9c3e52d5f625e838d0429d5d41da   # apr.c of the base
+A1=a4de495a1f7fdc2edd04a4edcbb483baa4d4e18d573b3e7507775135542e3c44   # with 0034 and 0035
+sum() { sha256sum | cut -c1-64; }
+j() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
+[ -s "$K/out/vmlinux" ] && [ -s "$K/out/Module.symvers" ] || halt "no finished kernel in $K"
+id=$(readelf -n "$K/out/vmlinux" 2>/dev/null | sed -n 's/.*Build ID: //p' | head -1); REL=$(cat "$K/out/include/config/kernel.release")
+[ -n "$id" ] && [ "$id" = "$(j build_id)" ] && [ "$REL" = "$(j release)" ] || halt "the kernel folder $K is not the build that runs on the phone"
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; mkdir -p "$t/drivers/soc/qcom" "$t/m"
+git -C "$K" show "$BASE:drivers/soc/qcom/apr.c" > "$t/drivers/soc/qcom/apr.c" || halt "no apr.c of the base in $K"
+[ "$(sum < "$t/drivers/soc/qcom/apr.c")" = $A0 ] || halt "apr.c is not the one of the base"
+for p in 0034-apr-publish-gpr-callback-before-probe.patch optional/0035-apr-clean-up-failed-service-registrations.patch; do git -C "$t" apply "$Q/$p" || halt "patch failed: $p"; done
+[ "$(sum < "$t/drivers/soc/qcom/apr.c")" = $A1 ] || halt "apr.c with both patches is not the tested one"
+cp "$t/drivers/soc/qcom/apr.c" "$D/oneli-spf.c" "$D/Makefile" "$t/m/"
+export ARCH=arm64; [ "$(uname -m)" = aarch64 ] && export CROSS_COMPILE= || export CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
+make -s -C "$K" O="$K/out" M="$t/m" W=1 modules > "$t/log" 2>&1 || { tail -8 "$t/log"; halt "the modules do not compile"; }
+! grep -iE '(apr|oneli-spf).*(warning|error)|undefined!' "$t/log" || halt "warnings while compiling"
+mkdir -p "$TO"
+for m in apr oneli-spf; do "${CROSS_COMPILE}strip" --strip-debug -o "$TO/$m.ko" "$t/m/$m.ko"
+  [ "$(modinfo -F vermagic "$TO/$m.ko" | cut -d' ' -f1)" = "$REL" ] || halt "$m.ko is for another kernel"; done
+(cd "$TO" && sha256sum apr.ko oneli-spf.ko > sums); echo "  ok  two modules for $REL, compiled with W=1, no warning"

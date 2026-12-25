@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Phone side of adsp-probe, from /run. Changes nothing outside /run and the running kernel.
+PATH=$PATH:/usr/sbin:/sbin; R=${R:-}; X=$R/run/adsp-probe; SVC=$R/sys/bus/aprbus/devices/gprsvc:service:2:1; STEP=$R/sys/module/oneli_spf/parameters/step
+no() { echo "NO: $1"; exit 1; }
+rproc() { for d in "$R"/sys/class/remoteproc/remoteproc*; do [ "$(cat "$d/name" 2>/dev/null)" = adsp ] && { cat "$d/$1"; return; }; done; echo missing; }
+bat() { v=$(cat "$R/sys/class/power_supply/qcom-battmgr-bat/voltage_now" 2>/dev/null) && c=$(cat "$R/sys/class/power_supply/qcom-battmgr-bat/current_now" 2>/dev/null) && [ -n "$v$c" ] && echo "$v/$c" || echo lost; }
+case "$1" in
+ready) # everything that would make the result worthless
+  ! cut -d' ' -f1 "$R/proc/modules" | grep -E '^(apr|oneli_spf|snd_q6|q6|snd_soc_(sc8280xp|sm8250|qcom))' || no "an audio module is loaded already"
+  [ ! -e "$R/sys/bus/aprbus" ] || no "the service bus exists already"
+  [ "$(rproc state)" = running ] || no "ADSP: $(rproc state)"; [ "$(rproc recovery)" = enabled ] || no "ADSP recovery is $(rproc recovery)"
+  [ "$(bat)" != lost ] || no "no battery reading"
+  grep -qw pdr_handle_alloc "$R/proc/kallsyms" || no "the service lookup is not loaded"
+  ls -d "$R"/sys/bus/rpmsg/devices/*adsp_apps* >/dev/null 2>&1 || no "the ADSP has not opened its audio channel, nothing would be tested"
+  g=$(find "$R/sys/firmware/devicetree/base" -type d -name gpr | head -1); [ -d "$g/service@1/dais" ] && [ -d "$g/service@1/bedais" ] || no "audio nodes missing in the device tree"
+  (cd "$X" && sha256sum --quiet -c sums) || no "the modules did not arrive intact"
+  echo "ready" ;;
+mark) echo "<4>oneli-probe: $2" > "$R/dev/kmsg"; journalctl --sync; journalctl --flush; sync ;;
+do) case "$2" in
+  1) insmod "$X/apr.ko" || exit 1; i=0; while [ ! -e "$SVC" ]; do i=$((i + 1)); [ $i -le "${TRIES:-20}" ] || no "the audio service was not announced"; sleep "${NAP:-1}"; done; echo "service device is there" ;;
+  2) insmod "$X/oneli-spf.ko" || exit 1; [ -e "$SVC/driver" ] || no "not bound"; echo "bound" ;;
+  *) echo "$2" > "$STEP" || exit 1; echo "done" ;; esac ;;
+health) echo "$(cat "$R/proc/sys/kernel/random/boot_id") $(rproc state) $(bat)" ;;
+faults) # since the last marker of a start of this run; the sensor and compute DSPs are not meant
+  dmesg | awk '/oneli-probe: run /{n=0} {l[n++]=$0} END{for(i=0;i<n;i++)print l[i]}' | grep -vE 'slpi|cdsp|2400000\.remoteproc|32300000\.remoteproc' |
+    grep -E 'fatal error|crash detected|handling crash|recovering|audio service went away|Unable to handle|Internal error|BUG:|Oops|[Uu]nhandled context fault|arm-smmu.*(fsr|FSR|fault)' | head -12 ;;
+evidence) # read-only: what a reset left behind
+  echo "== start reason"; tr '\0' '\n' < "$R/proc/bootconfig" | grep -aE 'androidboot\.(bootreason|powerup_reason|mode)'
+  echo "== ramoops and pstore"; journalctl -k -b -o short-monotonic --no-pager | grep -iE 'ramoops|pstore' || echo "no message"; ls -l "$R/sys/fs/pstore" "$R/var/lib/systemd/pstore" 2>&1 ;;
+pstore) cd "$R/" && tar -czf - $(ls -d sys/fs/pstore var/lib/systemd/pstore 2>/dev/null) ;;
+*) no "unknown: $1" ;;
+esac
