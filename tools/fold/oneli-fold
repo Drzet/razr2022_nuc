@@ -18,6 +18,7 @@ TOUCH = {"inner": "Goodix Berlin Capacitive TouchScreen", "cover": "cyttsp5"}
 READY, LAYOUTS = R + "/run/oneli-rotation/ready", R + "/var/lib/oneli-screens"
 NOTE = R + "/var/lib/oneli-fold/before.json"
 LASTS, EVERY = float(os.environ.get("ONELI_LASTS", "1")), float(os.environ.get("ONELI_EVERY", "0.25"))
+SOON = min(LASTS, 0.3)          # opening: a mistake costs nothing, the desktop stays locked
 
 
 def log(*a):
@@ -66,7 +67,7 @@ class Fold:
             self.raw = raw
         elif raw != self.raw:
             self.raw, self.since = raw, now
-        elif self.since is not None and now - self.since >= LASTS:
+        elif self.since is not None and now - self.since >= (LASTS if raw else SOON):
             self.known, self.since = raw, None
         return self.known
 
@@ -85,7 +86,7 @@ class Desk:
         sock = [os.path.basename(p) for p in sorted(glob.glob(self.run + "/wayland-*")) if not p.endswith(".lock")]
         env = ["env", "HOME=" + self.home, "XDG_RUNTIME_DIR=" + self.run, "QT_QPA_PLATFORM=wayland", "WAYLAND_DISPLAY=" + (sock or ["wayland-0"])[0],
                "DBUS_SESSION_BUS_ADDRESS=" + os.environ.get("ONELI_BUS", f"unix:path={self.run}/bus")]
-        return sh(*([] if os.geteuid() or R else ["runuser", "-u", self.user, "--"]), *env, *a, t=t)
+        return sh(*([] if os.geteuid() or R else ["setpriv", f"--reuid={self.user}", f"--regid={pwd.getpwnam(self.user).pw_gid}", "--init-groups", "--"]), *env, *a, t=t)
 
     def screens(self):
         """Name to KDE's entry, or nothing if KDE does not answer."""
@@ -107,7 +108,7 @@ class Desk:
         while self.on(name) != want:
             if time.monotonic() > end:
                 return False
-            time.sleep(0.3)
+            time.sleep(0.1)
         return True
 
     def set(self, *what):
@@ -185,7 +186,8 @@ def put_back(d):
     their places here. Without a record, or with other monitors: the inner screen beside them."""
     s = {n: o for n, o in d.screens().items() if o["enabled"] and n != COVER}
     if set(s) == set(BEFORE):
-        d.set(*[f"{n}.position.{x},{y}" for n, (x, y, _) in BEFORE.items()], *[f"{n}.priority.{p}" for n, (_, _, p) in sorted(BEFORE.items(), key=lambda i: i[1][2])])
+        if {n: (o["pos"]["x"], o["pos"]["y"], o["priority"]) for n, o in s.items()} != BEFORE:     # else windows would move for nothing
+            d.set(*[f"{n}.position.{x},{y}" for n, (x, y, _) in BEFORE.items()], *[f"{n}.priority.{p}" for n, (_, _, p) in sorted(BEFORE.items(), key=lambda i: i[1][2])])
     elif len(s) > 1:
         d.set(f"{INNER}.position.{right_of({n: o for n, o in s.items() if n != INNER})},0")
     BEFORE.clear()
@@ -197,14 +199,17 @@ def opened(d, why="open"):
     if d is None:
         touch("cover", False)
         return log(f"{why}: nobody logged in, both touchscreens as usual")
-    ok = False
-    for _ in range(3):
-        s = d.screens()
-        d.set(f"{INNER}.enable", *([f"{INNER}.priority.1"] if alone(s) else []))
-        d.do("kscreen-doctor", "--dpms", "on")
-        ok = d.wait(INNER)
+    # On the phone KDE did not take the first request, without a word in the log [25 December].
+    # So: screens awake first, a short look, ask again, and write down what KDE said.
+    ok, begin = False, time.monotonic()
+    d.do("kscreen-doctor", "--dpms", "on")
+    for n, seconds in enumerate((1.5, 1.5, 1.5, 6), 1):
+        a = d.set(f"{INNER}.enable", *([f"{INNER}.priority.1"] if alone(d.screens()) else []))
+        ok = d.wait(INNER, seconds=0.3 if "failed" in a.stdout + a.stderr and n < 4 else seconds)
         if ok:
             break
+        log(f"{why}: request {n} did not bring the inner screen, {time.monotonic() - begin:.1f} s. KDE said: " + (" ".join((a.stdout + a.stderr).split())[-200:] or "nothing"))
+    d.do("kscreen-doctor", "--dpms", "on")
     if not ok:
         return log(f"{why}: WRONG, the inner screen does not come on. The cover stays on")
     touch("cover", False)
@@ -212,7 +217,7 @@ def opened(d, why="open"):
         d.set(f"{COVER}.disable")
     ok = d.wait(COVER, False)
     put_back(d)
-    log(f"{why}: inner screen on, cover " + ("off" if ok else "WRONG, still on"))
+    log(f"{why}: inner screen on, cover " + ("off" if ok else "WRONG, still on") + f". Request {n}, {time.monotonic() - begin:.1f} s")
 
 
 def closed(d, lock=True):

@@ -11,7 +11,7 @@ if [ -z "${TF_IN:-}" ]; then
 case $1 in show-user) echo 7;; lock-session) echo lock >> $D/calls; [ -s $D/nolock ] || busctl --user call org.freedesktop.ScreenSaver /ScreenSaver org.freedesktop.ScreenSaver Lock > /dev/null;; esac
 P
   # A cover that refuses to come on: KDE is told, but nothing happens
-  printf '#!/bin/bash\nif [ -s $D/deadcover ]; then case "$*" in *Virtual-1.enable*) exit 0;; esac; fi\nexec /usr/bin/kscreen-doctor "$@"\n' > "$D/bin/kscreen-doctor"; chmod +x "$D"/bin/*
+  printf '#!/bin/bash\nif [ -s $D/deadcover ]; then case "$*" in *Virtual-1.enable*) exit 0;; esac; fi\nif [ -s $D/refuse ]; then case "$*" in *Virtual-0.enable*) read -r t < $D/refuse; : > $D/refuse; [ "$t" = quiet ] || echo "applying config failed! $t" >&2; exit 0;; esac; fi\nexec /usr/bin/kscreen-doctor "$@"\n' > "$D/bin/kscreen-doctor"; chmod +x "$D"/bin/*
   env -i TF_IN=1 D="$D" HOME="$D/home" LANG=C.UTF-8 PATH="$D/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$D/run" XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=wayland timeout 230 dbus-run-session -- bash "$H/test-fold" 2> "$D/noise"; rc=$?
   echo "Files in $D, can be deleted"; exit $rc
 fi
@@ -19,7 +19,7 @@ cd "$D" || exit 2; bad=0
 export ROOT=$D/root ONELI_INNER=Virtual-0 ONELI_COVER=Virtual-1 ONELI_USER=$(id -un) ONELI_RUN=$D/run ONELI_BUS=$DBUS_SESSION_BUS_ADDRESS ONELI_LASTS=0.6 WAYLAND_DISPLAY=wayland-0
 mkdir -p root/run/oneli-rotation root/usr/local/sbin root/sys/class/input/input{1,2} root/var/lib/oneli-screens root/home/u/.config
 echo "Goodix Berlin Capacitive TouchScreen" > root/sys/class/input/input1/name; echo 0 > root/sys/class/input/input1/inhibited
-printf '#!/bin/bash\necho $2 > $D/covertouch\n' > root/usr/local/sbin/oneli-screens; chmod +x root/usr/local/sbin/oneli-screens; echo off > covertouch; : > calls; : > nolock; : > deadcover; echo 1 > root/run/oneli-rotation/ready
+printf '#!/bin/bash\necho $2 > $D/covertouch\n' > root/usr/local/sbin/oneli-screens; chmod +x root/usr/local/sbin/oneli-screens; echo off > covertouch; : > calls; : > nolock; : > deadcover; : > refuse; echo 1 > root/run/oneli-rotation/ready
 kde() { env -u QT_QPA_PLATFORM -u WAYLAND_DISPLAY kwin_wayland --virtual --output-count "$1" --width 1080 --height 2400 --socket wayland-0 > kwin.log 2>&1 & k=$!; for _ in $(seq 50); do [ -S run/wayland-0 ] && break; sleep 0.2; done; sleep 2; kscreen-doctor output.Virtual-1.disable > /dev/null 2>&1; sleep 1; }
 now() { kscreen-doctor -j | python3 -c 'import json,sys; s=sys.stdin.read(); print(" ".join("%s=%s" % (o["name"][-1], "on" if o["enabled"] else "off") for o in sorted(json.loads(s[s.index("{"):])["outputs"], key=lambda o: o["name"])))'; }
 state() { echo "$(now) inner-touch=$((1 - $(cat root/sys/class/input/input1/inhibited))) cover-touch=$(cat covertouch)"; }
@@ -42,6 +42,9 @@ python3 -I "$H/oneli-fold" off > /dev/null; is "switched off while closed: inner
 python3 -I "$H/oneli-fold" on > /dev/null; is "switched on while closed" state "$SHUT"; put 0; is "  opened" state "$OPEN"
 echo 1 > deadcover; put 1; sleep 8; T=20 is "the cover does not come on: inner screen stays" state "$OPEN"; : > deadcover; put 0; sleep 2
 put 1; is "closed once more" state "$SHUT"; halt; is "service stopped while closed: inner screen back" state "$OPEN"
+took() { grep "open: inner" log | tail -n 1 | sed -E 's/.*(Request [0-9]+), ([0-9]+).*/\1 \2/'; }
+put 0; go; for t in "no reason" quiet; do put 1; is "closed, KDE will refuse once ($t)" state "$SHUT"; echo "$t" > refuse; put 0; is "  opened" state "$OPEN"; T=10 is "  second request, under 3 s" "eval took | sed 's/ [012]$/ ok/'" "Request 2 ok"; done
+T=1 is "  the log has KDE's reason" "grep -c failed!.no.reason log" 1; halt
 put 0; go; put 1; sleep 1; put 1; is "service started again, then closed" state "$SHUT"; put 0; is "  opened" state "$OPEN"
 kill -9 "$w"; wait "$w" 2>/dev/null; put 1; python3 -I "$H/oneli-fold" rescue >> log; is "killed, then rescue" state "$OPEN"
 put 0; go

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB, in2 installed and running. No kernel, no partition.
-#   fold-install go       install, one restart, then close and open it once
+#   fold-install go       install, then close and open it once. The first time with one restart
 #   fold-install check    is it there, and what it did in this start
 #   fold-install back     everything of it away
 set -euo pipefail
@@ -15,13 +15,19 @@ send() { tar -C "$H" -cf - oneli-fold oneli-fold.service oneli-fold-boot.service
 reach 3 || halt "phone not reachable on cat5 USB. Just started? Then wait a minute"
 case "${1:-}" in
 go)
-  send; S "$X/phone install" || halt "not installed"
-  read -rp "Save open work, then Enter restarts the phone: " _ < "$TTY"
-  old=$(S 'cat /proc/sys/kernel/random/boot_id'); S "sync; systemctl reboot" || true; sleep "${FIRST:-30}"; new=
-  for i in $(seq 80); do new=$(S 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || new=; [ -z "$new" ] || [ "$new" = "$old" ] || break; sleep "${STEP:-3}"; done
-  [ -n "$new" ] && [ "$new" != "$old" ] || halt "the phone is not back. If it runs: fold-install check"
-  for i in $(seq 400); do ! S "ps -o user= -C kwin_wayland | grep -qvw sddm" || break; [ "$i" != 1 ] || echo "Log in on the phone. This goes on by itself."; sleep "${STEP:-3}"; done
-  S 'for i in $(seq 60); do [ -e /run/oneli-rotation/ready ] && break; sleep 1; done'
+  send
+  if S "systemctl is-active -q oneli-fold.service"; then
+    read -rp "The phone must be open. Enter: " _ < "$TTY"
+    S "$X/phone update" || halt "paste this. Way back: fold-install back"; sleep "${STEP:-3}"
+  else
+    S "$X/phone install" || halt "not installed"
+    read -rp "Save open work, then Enter restarts the phone: " _ < "$TTY"
+    old=$(S 'cat /proc/sys/kernel/random/boot_id'); S "sync; systemctl reboot" || true; sleep "${FIRST:-30}"; new=
+    for i in $(seq 80); do new=$(S 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || new=; [ -z "$new" ] || [ "$new" = "$old" ] || break; sleep "${STEP:-3}"; done
+    [ -n "$new" ] && [ "$new" != "$old" ] || halt "the phone is not back. If it runs: fold-install check"
+    for i in $(seq 400); do ! S "ps -o user= -C kwin_wayland | grep -qvw sddm" || break; [ "$i" != 1 ] || echo "Log in on the phone. This goes on by itself."; sleep "${STEP:-3}"; done
+    S 'for i in $(seq 60); do [ -e /run/oneli-rotation/ready ] && break; sleep 1; done'
+  fi
   echo; echo "Close the phone, look at the cover, open it again after about 10 seconds."; read -rp "Enter when it is open again: " _ < "$TTY"
   S "$X/phone check" | tee "$OUT/check.txt" || halt "paste this. Way back: fold-install back"
   grep -q 'closed: cover on, inner screen and its touch off' "$OUT/check.txt" && grep -q 'open: inner screen on, cover off' "$OUT/check.txt" || halt "it did not switch both ways. Paste this. Way back: fold-install back"

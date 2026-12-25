@@ -1,7 +1,7 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
 """On the phone, as root, from tools/fold/fold-install.
-  phone install | check | remove"""
+  phone install | update | check | remove     update: also starts the new program at once"""
 import glob, os, shutil, subprocess, sys
 from pathlib import Path
 X, R = Path(__file__).resolve().parent, Path(os.environ.get("ROOT") or "/")
@@ -54,12 +54,20 @@ def install():
     print("ok   installed. It works from the next start on")
 
 
+def update():
+    """Only while the phone is open: the restart brings the inner screen on."""
+    install()
+    ctl("restart", S[1])
+    print("ok   the new program runs")
+
+
 def check():
     bad = [f for f, to in [("oneli-fold", PROG), *((s, UNITS / s) for s in S)] if not to.is_file() or to.read_bytes() != (X / f).read_bytes()]
     print("ok   files" if not bad else f"MISS files: {' '.join(bad)}")
     on = sh("systemctl", "is-active", S[1]).stdout.strip()
     print(f"{'ok  ' if on == 'active' else 'MISS'} service: {on}")
-    print(sh("journalctl", "-b", "-o", "short-monotonic", "--no-pager", "-n", "30", "-u", S[0], "-u", S[1]).stdout.rstrip())
+    i = sh("systemctl", "show", S[1], "-p", "InvocationID", "--value").stdout.strip()     # only what this program did
+    print(sh("journalctl", "-b", "-o", "short-monotonic", "--no-pager", "-t", "oneli-fold", f"_SYSTEMD_INVOCATION_ID={i}").stdout.rstrip())
     return not bad and on == "active"
 
 
@@ -84,7 +92,7 @@ def remove():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] not in (["install"], ["check"], ["remove"]):
+    if sys.argv[1:] not in (["install"], ["update"], ["check"], ["remove"]):
         sys.exit(__doc__)
     try:
         r = globals()[sys.argv[1]]()

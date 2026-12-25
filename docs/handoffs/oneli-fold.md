@@ -31,8 +31,16 @@
 ## Owner's trial, 25 December, about 17:00
 
 - Installed with `fold-install go`. It switches both ways (owner). The STOP at the end was wrong: `phone check` reads only the last 30 log lines, and the `runuser` lines push the result out. To be fixed.
-- Opening is slow. The first `INNER.enable` did not take within the 6 s wait, the second did (151.3 to 154.7 s after the start). The cause is not known yet.
-- **Graphics fault in the same start, about 84 s after the opening.** 8 times `a6xx_gmu_set_oob: Timeout waiting for GMU OOB set GPU_SET: 0x0` from 238.68 s (the pasted output begins there, so there may be earlier ones), `hangcheck detected gpu lockup rb 0` at 239.74 s with kwin_wayland as the task, one more timeout, then a reset that KWin survived.
+- Opening is slow. The first `INNER.enable` did not take within the 6 s wait, the second did (about 147 to 154.7 s after the start). No kernel or panel message in that time, so nothing points at the panel. Why KDE did not take the first request is not known: the program did not write down the answer. [INFERRED] The cover had perhaps gone dark by the timer. KWin's test of a new layout is stricter then, and a refusal leaves nothing in KWin's log [read in 6.3.4].
+- **Graphics fault in the same start, about 84 s after the opening.** 8 times `a6xx_gmu_set_oob: Timeout waiting for GMU OOB set GPU_SET: 0x0` from 238.68 s (the pasted output begins there, the next one shows earlier ones), `hangcheck detected gpu lockup rb 0` at 239.74 s with kwin_wayland as the task, one more timeout, then a reset that KWin survived.
   - [VERIFIED] `g01` on `claude/gmu` names exactly this message as an effect of the interrupt race it fixes. This kernel has neither `g01` nor `g02`.
-  - [INFERRED] So this is that race and not the fold program. Not shown on this phone: the `hfi` count in `/proc/interrupts` has not been read yet. Eight timeouts in a row are also more than one lost answer explains.
+  - [INFERRED] So this is that race and not the fold program. [VERIFIED] `hfi` stood at 16 in `/proc/interrupts` and `gmu` at 0, with no firmware fault logged, so the late interrupts do happen on this phone. 12 timeouts before the lockup, the first at 232.58 s, are more than one lost answer explains.
   - Similar: 16 such timeouts and 3 recoveries on 22 December, before the fold program existed.
+
+## Update, 25 December, not yet on the phone
+
+- Opening: screens awake first, then ask for the inner screen, look 1.5 s, ask again (up to 4 times). KDE's refusal is written to the log and asked again at once. A change to open has to last 0.3 s, to closed still 1 s. The order stays: inner on first, cover off only then.
+- Places of the screens are only set again if they differ, so windows are not moved for nothing.
+- `setpriv` instead of `runuser`: no more login lines in the log.
+- `phone check` shows only this program's lines of its present run. `fold-install go` updates without a restart if it is already installed.
+- `test-fold`: 47 cases pass, new ones with KDE refusing once, with and without a message. `setpriv` as root and the update path of the installer have not run on a phone.
