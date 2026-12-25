@@ -11,7 +11,10 @@
 
 2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
 
-3. **`margay1`, first part · new kernel agent (takes over from the Inner Touch agent, whose context is full; items 4, 5 and 7 too) · new branch `claude/margay` from main `09f28ce1` · write offline now, no build released.** Items 4 and 5, plus:
+3. **`margay1` · kernel agent · delivered `2144cdef`, [accepted](evidence/margay1-review-2026-12-25.md). One addition before the build:**
+   - **0005: `rotation = <270>` for both rear cameras** (`ov50a`, `hi1336`) in the oneli DTS, now 90. Allowed as a separate patch of the recipe. [Why](evidence/issue36-review-2026-12-25.md). The inner camera's value stays. Adapt the recipe check, the device tree comparison and the tests, new recipe number. The RAM start asks the owner to look at both rear cameras in the camera app, phone upright.
+   - Then a short review and the release of the build. A RAM start may come before the sound runs. The installation comes after them.
+   - What was asked for the first part (all delivered):
    - The panel driver reports when its brightness command fails. The dark first start of in3 is not explained, 1 of 2 RAM starts.
    - `flashed()` in `in2/common.sh` and `in3/common.sh`: right after a restart the device name of `boot_a` may not exist yet, `head` reads nothing, and the hash of nothing was taken for another content (seen 25 December 19:29 in `try-in3 back`, reproduced). "Nothing read" is not readable, with a test.
    - The build does not wait for sound any more.
@@ -71,3 +74,9 @@ Owner controls relay, merges, branch deletion and hardware.
    - **0102 CPU capacities: into `margay1`.** Our base has no `capacity-dmips-mhz`. The values (1024, 2253, 2386) equal those in Motorola's `waipio.dtsi` and `cape.dtsi`. Applies unchanged. It leaves the energy model off, keep it so. After the start: `cpu_capacity` of cpu0, 4 and 7 must differ (diting: 277, 832, 1024). `oneli-thermal trace` reads `cpu_capacity`: check its result with unequal values. Heat: Linux has no limit by case temperature yet, so watch it in ordinary use, no stress test.
    - **0132 PCIe L0s off: into `margay1`.** Motorola's `waipio-pcie.dtsi` and `cape-pcie.dtsi` have `qcom,no-l0s-supported` for PCIe0; our driver settings for `qcom,pcie-sm8450-pcie0` leave L0s on. Does not apply as it is, because our MSI change is in the oneli DTS (0014), not in `sm8475.dtsi`: the driver part and binding stay, the compatible goes into `&pcie0` of our DTS. Check that no script matches the old compatible. L1 stays on. The errors were seen on diting, we have no record of them on oneli.
    - **0089 threaded NAPI: not yet.** Applies unchanged and the function exists in our base. The reason given (all Wi-Fi interrupts on cpu0) is likely here too, since 0014 uses the same MSI path, but nobody has measured it. First one large download over the built-in Wi-Fi with `ksoftirqd/0` in view, on `margay1`. Take it only if that core is the limit.
+
+8. **Cameras in desktop apps, issue 36 · agent of the issue 36 review · offline.** New branch `claude/camera-desktop` from `claude/margay` `2144cdef`, because `oneli-camera-setup` was changed there.
+   - `oneli-camera-setup` holds the five oneli1 packages after installing them. `rollback` removes only the holds it set itself. The owner's holds of 25 December already exist on the phone: recognise them.
+   - Backport libcamera's choice of the sensor mode by output size (0.6.0) into our `0.4.0-7+oneli1`, new package version. Test: 1920x1080 on `hi1336` gives 1920x1080, the other sizes as before.
+   - `board-2.bin`: `dpkg-divert` instead of holding `firmware-atheros`, with a test of an upgrade. `hpbtfw21.tlv` needs nothing.
+   - KWin: no backport. If it crashes on rotation again: keep the core, compare the same fields, tell Astra.
