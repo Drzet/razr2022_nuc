@@ -4,6 +4,8 @@ Queue `e55986a1`, item 2. Branch `claude/dp-sound`, on `claude/inner-touch` `78e
 
 **State, 25 December: written and tested with stand-ins and in QEMU. Not run on the phone. It waits for in3 to be installed, and refuses until then.**
 
+in3's RAM start of about 19:00 did not pass, the screen stayed dark (`858fb88`). The cause is not known. From the source the audio additions are an unlikely one: the new `sound` node has no driver in in3, and the kernel does not order other devices by it (`sound-dai` is not followed in `drivers/of/property.c`). That does not rule them out, the comparison of the logs has to. If in3 is replaced by a kernel with another name, `in3_runs` in the script has to follow.
+
 ## For the owner
 
 Only after `install-in3 go` has ended with "in3 is installed and checked". Phone in the dock, monitor on, dock on the network, USB sound connected as usual. About 15 minutes, a question near the end needs you at the monitor.
