@@ -45,5 +45,5 @@ The build, the phone, whether the messages on the screen really let the chip sle
 ## RAM start, 25 December, about 19:00: NOT passed
 
 - Built on cat5, started once from RAM. in3 ran and answered over USB, the sound step passed (sound core loaded, same cards, no audio driver).
-- **The screen did not come on, so nobody could log in. The phone restarted** (owner). Whether by itself or by hand is not known yet, nor the cause.
+- **The screen did not come on, so nobody could log in. The phone restarted** (owner). In the log an orderly power-off at 67 s (`Reached target poweroff.target`), then a start by the charger. So no crash and no reset. Who asked for the power-off and why the screen was dark is not known yet: `compare-starts` puts the in3 start beside the next in2 start.
 - The one released start is used up. `try-in3 report` saves the logs of that start on cat5, shows the telling lines and goes back to in2. `boot_a` was never written.
