@@ -67,7 +67,7 @@ Owner controls relay, merges, branch deletion and hardware.
    - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
    - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. Confirmed by listening: the owner's voice is in all three, mono.
    - **Bottom loudspeaker · owner · second run RELEASED:** `speaker go` from `claude/own-sound` `45b7b4eb03781bc615be2b131abf2cb3411adf64`. The first ended at the first tone without a reset, one of two channels was not collected, corrected.
-   - Permanent setup, after that: ordinary stereo with both amplifiers as on the reference board. The top speaker is faulty, but the owner does not want it excluded (25 December 23:14). Keep the level limits of the card driver.
+   - Permanent setup, after that (owner, 25 December 23:14 and 23:27): **the release has ordinary stereo with both speakers** as on the reference board, with the card driver's level limits. **The owner's phone gets mono as a local setting:** left and right mixed, so that nothing is lost on the bottom speaker. A setting on the phone, not in the kernel, not on by default, described in the release notes for others with one faulty speaker.
    - Microphones: one per pair, use inputs 1, 3 and 5. Closed.
    - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.
 
