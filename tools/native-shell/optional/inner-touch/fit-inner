@@ -4,24 +4,35 @@
 desktop does not know about a phone screen:
   1. the cover is off, so its touch must be off too, or its taps land on the inner screen
   2. rounded corners and the camera hole: an empty strip at the top, so that windows start
-     below them, and a taskbar that ends before the corners. Plain Plasma panels, both can
+     below them, and a full taskbar with a fixed gap at each end, right either way up. Plain Plasma panels, both can
      be changed or removed by hand. Full screen programs still use the whole screen.
 Doing it twice changes nothing more.
+With "keep": the same, without turning the picture upright.
 With "scale N" instead: only the size of everything on the inner screen, either way up.
 KDE rounds the screen to whole points: 1080 / 1.9 gives 568 points = 1079.2 pixels, so
 part of the last pixel row belongs to nothing. 2 divides both sides exactly."""
 import glob, os, pwd, re, subprocess, sys, time
 TOP, SIDE = 76, 66      # pixels of the panel: the hole's depth, and the corners at the taskbar's height
 JS = """
-var out = [], top = false, bar = null, all = panels(), w = %d;
+var out = [], top = false, bar = null, all = panels(), gap = %d;
 for (var i = 0; i < all.length; i++) {
   var p = all[i], g = screenGeometry(p.screen);
   out.push('panel ' + p.id + ' ' + p.location + ' screen ' + p.screen + ' (' + g.width + 'x' + g.height + ')');
   if (p.location == 'top') { top = true; p.height = %d; }
   if (p.location == 'bottom') {
-    p.alignment = 'center'; p.floating = false;
-    p.minimumLength = Math.min(w, p.maximumLength || w); p.maximumLength = w; p.minimumLength = w;
-    p.lengthMode = 'custom'; bar = p; out.push('taskbar now ' + p.minimumLength + ' to ' + p.maximumLength + ' ' + p.lengthMode);
+    p.floating = false; p.lengthMode = 'fill'; bar = p;
+    var mine = [], w = p.widgets('org.kde.plasma.panelspacer');
+    for (var k = 0; k < w.length; k++) {
+      w[k].currentConfigGroup = ['General'];
+      if (String(w[k].readConfig('oneliCorner', '')) == '1') mine.push(w[k]);
+    }
+    if (!mine.length) mine = [p.addWidget('org.kde.plasma.panelspacer', 2, 2, gap, 10), p.addWidget('org.kde.plasma.panelspacer')];
+    for (var k = 0; k < mine.length; k++) {
+      mine[k].currentConfigGroup = ['General'];
+      mine[k].writeConfig('oneliCorner', '1'); mine[k].writeConfig('expanding', false); mine[k].writeConfig('length', gap);
+      mine[k].reloadConfig();
+    }
+    out.push('taskbar now ' + p.lengthMode + ', ' + mine.length + ' gaps of ' + gap);
   }
 }
 if (!bar) out.push('NO TASKBAR FOUND');
@@ -85,7 +96,8 @@ if sys.argv[1:2] == ["scale"]:
     now = screens().get("DSI-1", (0, 0, 0))
     print("now:    %dx%d points, scale %s" % now)
     sys.exit(0 if now[2] == float(sys.argv[2]) else "STOP: KDE did not take the scale")
-if list(seen) == ["DSI-1"] and seen["DSI-1"][0] > seen["DSI-1"][1]:
+keep = sys.argv[1:2] == ["keep"]
+if not keep and list(seen) == ["DSI-1"] and seen["DSI-1"][0] > seen["DSI-1"][1]:
     # Without KDE's question, whose button is off the screen when upright
     print("landscape %dx%d, turning it upright" % seen["DSI-1"][:2])
     user("kscreen-doctor", "output.DSI-1.rotation.none")
@@ -98,9 +110,9 @@ if list(seen) == ["DSI-1"] and any(abs(n / seen["DSI-1"][2] - round(n / seen["DS
     time.sleep(3)
     seen = screens()
 print("KDE screens: %s" % seen)
-if list(seen) != ["DSI-1"] or seen["DSI-1"][0] >= seen["DSI-1"][1]:
+if list(seen) != ["DSI-1"] or (not keep and seen["DSI-1"][0] >= seen["DSI-1"][1]):
     sys.exit("STOP: the inner screen must be the only one and upright, desktop not changed")
-wide, _, scale = seen["DSI-1"]
-r = user("busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS % (wide - 2 * round(SIDE / scale), round(TOP / scale), round(TOP / scale)))
+scale = seen["DSI-1"][2]
+r = user("busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS % (round(SIDE / scale), round(TOP / scale), round(TOP / scale)))
 print("desktop: " + (re.sub(r'^s "|\\n"?$|"$', "", r.stdout.strip()) or r.stderr.strip() or "no answer"))
 sys.exit(r.returncode)
