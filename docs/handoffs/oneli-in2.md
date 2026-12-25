@@ -67,7 +67,7 @@ Way back in1, checked by content on cat5 and by every module file on the phone b
 
 - **Open: only the inner screen.** No remembering of other layouts.
 - **Closing: lock the desktop, cover on**, inner off, cover touch on. Although KDE shows the cover as disabled.
-- **"Sleep should be on timer":** taken as the screen going dark after KDE's own time, not at closing. No real suspend, the phone does not wake from it (native-status).
+- **"Sleep should be on timer":** taken as the screen going dark after KDE's own time, not at closing. No real suspend: seen failing once, overnight before 19 December, never tested on purpose (note 2026-12-19-o).
 - A button in the taskbar switches the whole function off, then closing does nothing.
 - With a monitor: not decided, the monitor stays as it is.
 

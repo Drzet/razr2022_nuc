@@ -6,7 +6,7 @@
 |---|---|
 | Closing | lock, cover on, then inner screen and its touch off. Also although KDE shows the cover as disabled |
 | Opening | only the inner screen. It stays locked until the finger or the password |
-| Going dark | by KDE's own timer. No suspend, the phone does not wake from it |
+| Going dark | by KDE's own timer. No suspend: seen failing once, overnight before 19 December, never tested on purpose (note 2026-12-19-o) |
 
 **`tools/fold/oneli-fold`**, a service as root. Polls GPIO115 four times a second "as is", never as an input and never with a pull (see [oneli-in2.md](oneli-in2.md)).
 
