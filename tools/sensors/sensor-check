@@ -5,9 +5,10 @@
 Read only: nothing is installed, started, loaded or written to a partition.
 persist and vendor are opened through read-only loop devices, without journal
 replay, in /run, and are closed again. No serial number or calibration value
-is printed.
+is printed. At the end it watches the fold line, GPIO115, for 30 seconds: read
+only too, pull and direction stay as they are, as Motorola's own driver does it.
 """
-import glob, hashlib, json, os, socket, struct, subprocess, sys, tempfile
+import fcntl, glob, hashlib, json, os, socket, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
 PART = "/dev/disk/by-partlabel/"
@@ -99,6 +100,44 @@ def ssc():
             return node if svc == 400 else None
 
 
+def fold_reader(line=115, label="f100000.pinctrl"):
+    """GPIO character device, version 2, line requested "as is"."""
+    for path in sorted(glob.glob("/dev/gpiochip*")):
+        chip = os.open(path, os.O_RDWR | os.O_CLOEXEC)
+        try:
+            info = fcntl.ioctl(chip, 0x8044B401, bytes(68))
+            if info[32:64].split(b"\0")[0].decode() != label:
+                continue
+            req = bytearray(592)
+            struct.pack_into("<I", req, 0, line)
+            req[256:267] = b"oneli-fold\0"
+            struct.pack_into("<I", req, 560, 1)
+            fcntl.ioctl(chip, 0xC250B407, req)
+            fd = struct.unpack_from("<i", req, 588)[0]
+        finally:
+            os.close(chip)
+        return lambda: struct.unpack("<QQ", fcntl.ioctl(fd, 0xC010B40E, struct.pack("<QQ", 0, 1)))[0] & 1
+    raise OSError("main GPIO chip not found")
+
+
+def fold(read, seconds=30, step=0.05):
+    level = start = read()
+    print(f"\nFOLD TEST: phone open now? Close it, wait 3 s, open it, wait 3 s, and once more. {seconds} s", flush=True)
+    changes, t0 = 0, time.monotonic()
+    while time.monotonic() - t0 < seconds:
+        time.sleep(step)
+        now = read()
+        if now != level:
+            level, changes = now, changes + 1
+            print(f"  {time.monotonic() - t0:5.1f} s  level {now}", flush=True)
+    if not changes:
+        say(False, "fold line GPIO115", f"never changed, stays {start}")
+    elif changes == 4 and level == start:
+        say(True, "fold line GPIO115", f"open = {start}, closed = {1 - start}")
+    else:
+        say(False, "fold line GPIO115", f"{changes} changes instead of 4, read the times above")
+
+
 def main():
     if os.geteuid():
         sys.exit("run as root on the phone")
@@ -128,6 +167,10 @@ def main():
     print("packages:", ", ".join(q.stdout.split("\n")).strip(", "))
     plug = glob.glob("/usr/lib/*/qt6/plugins/sensors/*iio*")
     say(bool(plug), "Qt plugin for iio-sensor-proxy (KWin needs it)", " ".join(map(os.path.basename, plug)))
+    try:
+        fold(fold_reader())
+    except OSError as e:
+        say(False, "fold line GPIO115", str(e))
 
 
 main()

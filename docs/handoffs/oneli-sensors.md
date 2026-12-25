@@ -49,7 +49,8 @@ All builds on cat5.
 3. **Timing:** the DSP starts in the ramdisk, the daemon only in Debian. On another SM8450 a late daemon worked after about 37 s (search extract). If not here, the daemon has to be running first and the DSP started after it. Do not restart the daemon while the DSP runs.
 4. **Direction must be measured.** iio-sensor-proxy calls it "normal" when y is about -9.8. If the DSP already applies the mounting above, upright gives +9.8 and the matrix is `-1, 0, 0; 0, -1, 0; 0, 0, 1` [INFERRED]. On the SM-X800 the mounting entry had no effect, so read raw values first.
 5. **KWin in tablet mode only** is the default and ends as soon as a mouse is connected, hence `Always`. The cover must stay off, as `oneli-screens` does: with both on, KWin turns whichever comes first. `oneli-screens` does not handle this setting yet, and `fit-inner` is made for the upright screen.
-6. **Fold state later, separately.** GPIO115 as a lid switch would make KWin use its closed-lid layouts. Not wanted before the levels are known.
+6. **Fold state is independent of the DSP.** GPIO115 is an ordinary Linux line, so closed or open needs neither hexagonrpcd nor libssc. `sensor-check` finds the levels. To use it: a `gpio-keys` switch in the device tree (one node, in a later kernel) or a small user program reading the line. As `SW_LID`, KWin 6.3.6 keeps a separate screen layout for "closed", so inner off and cover on is possible without a script of ours [read in the source]. The **angle** is only known to the DSP.
+7. **The inner touch desktop was frozen by the owner on 25 December.** Nothing here goes in before that is installed.
 
 ## Known trap
 
@@ -57,13 +58,13 @@ On the SM-X800 the DSP crashed 13 s after each start (`I2C_ERROR_TRANSFER_TIMEOU
 
 ## Next
 
-1. **Owner, now, read only:** `tools/sensors/sensor-check` on the phone. No restart, installs nothing. Tells whether the files and calibration are still in `super` and `persist`, and whether DSP, FastRPC and the Qt plugin are there.
+1. **Owner, now, read only:** `tools/sensors/sensor-check` on the phone. No restart, installs nothing. Tells whether the files and calibration are still in `super` and `persist`, and whether DSP, FastRPC and the Qt plugin are there. Then it watches GPIO115 for 30 s while the owner closes and opens the phone twice.
 2. Then: import script, three packages built on cat5, udev rule, one test: upright, left, right, upside down.
 3. Astra reviews the tested result.
 
 ## Checked
 
-`sensor-check`: table reader and registry reader against made-up files. **Not run on the phone.** hexagonrpcd patches: read, not built. Three Actions runs read the stock package, metadata only, no kernel build: [last run](https://github.com/Drzet/razr2022_nuc/actions/runs/51699128119).
+`sensor-check`: table reader, registry reader and fold evaluation against made-up input, GPIO call numbers and sizes against the kernel header. **Not run on the phone.** hexagonrpcd patches: read, not built. Three Actions runs read the stock package, metadata only, no kernel build: [last run](https://github.com/Drzet/razr2022_nuc/actions/runs/51699128119).
 
 ## Sources
 
