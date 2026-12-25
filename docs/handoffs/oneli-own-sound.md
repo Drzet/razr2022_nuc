@@ -95,9 +95,9 @@ Phone on cat5 USB, no dock, on in3. About 15 minutes, one restart at the end. No
 
 **Levels:** -40, -30, -20 dB of digital full scale. The amplifier stays at its lowest gain, -3 dB, with compander, boost and current sensing off, so nothing else raises the level. Only the right channel carries sound.
 
-**Ends at once** when the owner hears a clean tone from the bottom (PASS), hears it from the top, hears distortion, does not type yes, or on any fault. From the second tone on the amplifier must give a temperature between 5 and 44 degrees.
+**Ends at once** when the owner hears a clean tone from the bottom (PASS), hears it from the top, hears distortion, does not type yes, or on any fault.
 
-**About that temperature:** the driver calculates it with fixed calibration values, not those of the chip, so it is rough. It gives none before the first tone and none outside 5 to 44. If it gives none after the first tone, the run ends there. It is the amplifier, not the voice coil: **there is no speaker protection**, only short tones and low levels.
+**About that temperature:** the driver calculates it with fixed calibration values, not those of the chip, so it is rough. It gives none before the first tone and none outside 5 to 44. It is shown after each tone as a note and decides nothing (Astra, 25 December: at these levels it says nothing about safety, and a missing value would waste the run). It is the amplifier, not the voice coil: **there is no speaker protection**, only short tones and low levels.
 
 ### Found by the simulation, corrected
 

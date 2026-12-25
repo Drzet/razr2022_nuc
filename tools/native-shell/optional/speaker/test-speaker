@@ -143,7 +143,7 @@ new; says yes yes 0 yes 3; try 0 "RESULT: step 19 .*not clean" "distorted: no lo
 new; says yes no; try 0 "ended by the owner after step 17" "owner wants no tone" go; tones "" no; did "$(seq 17 | xargs)" no; grep -q reboot "$PF/calls" || wrong "no restart"
 new; says yes yes 0 no; try 0 "ended by the owner after step 18" "owner ends after the first" go; tones "tone 1 1" second-no
 for x in "nolimit18:18:the tone failed" "tone18:18:the tone failed" "unnoticed18:18:the ADSP refused" "tone19:19:the tone failed"; do IFS=: read -r f n w <<< "$x"; new; says yes yes 0 yes 0; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
-for f in hot18 cold18; do new; says yes yes 0 yes 0; echo $f > "$PF/fault"; try 0 "RESULT: step 19 .*no temperature between 5 and 44 degrees. No louder tone" "$f: amplifier without a temperature" go; tones "tone 1 1" $f; done
+for f in hot18 cold18; do new; says yes yes 0 yes 1; echo $f > "$PF/fault"; try 0 "RESULT: PASS, .*tone 2 of 3" "$f: no temperature is only a note, the run goes on" go; tones "tone 1 1 tone 1 2" $f; done
 for x in "nocard:sound card did not appear" "badtplg:topology was refused" "notplg:topology was not found" "nooutput:no sound output"; do new; echo "${x%%:*}" > "$PF/fault"; try 0 "RESULT: step 17 .*${x#*:}, no reset" "${x#*:}" go; did "$(seq 17 | xargs)" "$x"; done
 for x in "noadd:9:did not take the parts" "nohog:9:GPIO1, the amplifier of the defective earpiece, is not held low: in low" "noclock:10:did not give all six clocks. No audio register" "nopins:11:pins have no driver" "nomacro:12:frame clock has no driver" "nowsa:13:loudspeaker part has no driver" "noswr:14:SoundWire has no driver" \
   "deaf:14:no amplifier answers" "two:14:not exactly one amplifier with address 2" "wrongone:14:not exactly one amplifier with address 2" "pinback:14:GPIO1, the amplifier of the defective earpiece, is not held low: out high"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; tones "" "$f"; done
@@ -172,7 +172,6 @@ if [ -z "${KERNEL:-}" ] && [ -z "${INNER:-}" ]; then echo "Can the test fail? Co
     if INNER=1 HOME=$t bash "$d/tools/native-shell/optional/speaker/test-speaker" > "$t/s.log" 2>&1; then wrong "not noticed: $1"; else echo "ok    noticed: $1"; fi; }
   breaks "earpiece pin not checked" phone 's/^earpiece_off\(\) \{.*/earpiece_off() { :; }/'
   breaks "number of amplifiers not checked" phone 's/^one_amplifier\(\) \{.*/one_amplifier() { :; }/'
-  breaks "temperature not checked" phone 's/\[ -n "\$t" \] \|\| no .*$/true; }/'
   breaks "wrong pin controller read" phone 's/f100000/3440000/'
   breaks "tone without a question" speaker 's/^( *read -rp "Play.*a=;).*$/\1 a=yes/'
   breaks "goes on after sound from the top" speaker 's/ 2\) WHY="the tone came[^;]*; return 0 ;;/ 2) ;;/'

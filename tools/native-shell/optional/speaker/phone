@@ -73,7 +73,6 @@ do) m=$3; case "$2" in
     udevadm settle -t 10; n=$(card); echo "card $n: $(cat "$R/proc/asound/card$n/id")"; output || no "the card has no sound output"
     udevadm info -q property -p "/devices/platform/sound/sound/card$n" | grep -qx ACP_IGNORE=1 || no "the card is not marked, the desktop could take it" ;;
   18|19|20) l=$(($2 - 17)); n=$(card); [ -n "$n" ] && output || no "the card is gone"; earpiece_off; one_amplifier
-    [ $l = 1 ] || { t=$(warm) || t=; [ -n "$t" ] || no "the amplifier gives no temperature between 5 and 44 degrees. No louder tone"; }
     "$X/level" "$n" $l || no "the tone failed"; earpiece_off; one_amplifier; sleep "${NAP:-1}"; t=$(warm) || t=; echo "amplifier after the tone: ${t:-no temperature} degrees" ;;
   esac
   ! since "step $2" | grep -E 'CMD timeout|DSP returned error|Error \([0-9]+\) Processing' || no "the ADSP refused or did not answer a command" ;;
