@@ -1,0 +1,207 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""deb-wifi-b, the diversion of board-2.bin, with the real dpkg and apt in a folder of its own and
+stand-in packages of firmware-atheros. Changes nothing on this machine, needs no root, no network.
+  test-wifi-board
+A start of the phone is: the ramdisk copies its firmware (oneli-up), then the unit's own command runs."""
+import itertools, os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+TEXT = (H / "deb-wifi-b").read_text()
+OLD, NEW = "20250410-2", "20260309-1~bpo13+1"
+D21 = "lib/firmware/ath11k/WCN6855/hw2.1"
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""), flush=True)
+
+
+def package(d, ver, usr, link, name="firmware-atheros", no21=False):
+    r = Path(tempfile.mkdtemp())
+    (r / "DEBIAN").mkdir(mode=0o755)
+    (r / "DEBIAN/control").write_text(f"Package: {name}\nVersion: {ver}\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n")
+    f = r / ("usr/lib" if usr else "lib") / "firmware"
+    for x in ("ath11k/WCN6855/hw2.0", "ath11k/WCN6855/hw2.1", "qca"):
+        (f / x).mkdir(parents=True)
+    (f / "qca/hpbtfw21.tlv").write_text("bluetooth " + ver)
+    (f / "ath11k/WCN6855/hw2.0/board-2.bin").write_text("board " + ver)
+    if not no21:
+        b = f / "ath11k/WCN6855/hw2.1/board-2.bin"
+        b.symlink_to("../hw2.0/board-2.bin") if link else b.write_text("board " + ver)
+    o = d / f"{ver}.deb"
+    subprocess.run(["dpkg-deb", "--root-owner-group", "-Znone", "-b", r, o], check=True, capture_output=True)
+    shutil.rmtree(r)
+    return o
+
+
+class Phone:
+    def __init__(self, t, usr, link, ram, text=TEXT, no21=False):
+        self.d = Path(tempfile.mkdtemp(dir=t))
+        r = self.r = self.d / "r"
+        for x in ("usr/lib", "var/lib/dpkg/updates", "var/lib/dpkg/info", "var/lib/apt/lists/partial", "var/cache/apt/archives/partial", "var/log/apt", "etc/apt", "etc/modprobe.d", "etc/systemd/system", "run"):
+            (r / x).mkdir(parents=True)
+        (r / "lib").symlink_to("usr/lib")
+        for x in ("status", "available"):
+            (r / "var/lib/dpkg" / x).write_text("")
+        (self.d / "apt.conf").write_text(f'Dir "{r}";\nDir::State::status "{r}/var/lib/dpkg/status";\nDpkg::Options {{ "--root={r}"; "--force-not-root"; "--force-script-chrootless"; "--log={r}/log"; }};\n'
+                                         'Dir::Bin::dpkg "/usr/bin/dpkg";\nAPT::Sandbox::User "root";\nDebug::NoLocking "true";\nDpkg::Use-Pty "false";\n')
+        self.deb = {v: package(self.d, v, usr, link, no21=no21) for v in (OLD, NEW)}
+        (self.d / "bin").mkdir()
+        (self.d / "bin/systemctl").write_text("#!/bin/sh\nexit 0\n")
+        (self.d / "bin/systemctl").chmod(0o755)
+        # the unit's command as deb-wifi-b writes it, and the script itself, both in this root
+        unit = re.search(r"^ExecStartPre=/bin/sh -ec '(cd /lib/firmware.*)'$", TEXT, re.M)[1]
+        self.unit = unit.replace("/lib/firmware", f"{r}/lib/firmware").replace("/run/", f"{r}/run/")
+        x = text
+        for a, b in (("\nR=\n", f"\nR={r}\n"), ("\nT=/etc", f"\nT={r}/etc"), ("\nSYS=/lib", f"\nSYS={r}/lib"), ("> /etc/modprobe.d", f"> {r}/etc/modprobe.d"), ("cat > /etc/systemd", f"cat > {r}/etc/systemd"), ("rm -rf /etc/systemd", f"rm -rf {r}/etc/systemd")):
+            assert x.count(a) == 1, a
+            x = x.replace(a, b)
+        (self.d / "wifi").write_text(x)
+        self.ram = self.d / "ram"
+        (self.ram / "qca").mkdir(parents=True)
+        (self.ram / "qca/hpbtfw21.tlv").write_text("bluetooth ours")
+        if ram:
+            (self.ram / "ath11k/WCN6855/hw2.1").mkdir(parents=True)
+            (self.ram / "ath11k/WCN6855/hw2.1/board-2.bin").write_text("board " + OLD)
+        self.dpkg("-i", self.deb[OLD])
+        if not no21:
+            shutil.copy(r / D21 / "board-2.bin", r / D21 / "board-2.bin.oneli-test-backup")   # by deb-wifi-b, on 20 December
+
+    def run(self, *c, **e):
+        e = {"PATH": f"{self.d}/bin:{os.environ['PATH']}:/usr/sbin:/sbin", "APT_CONFIG": str(self.d / "apt.conf"), "DPKG_ROOT": str(self.r), "DPKG_ADMINDIR": str(self.r / "var/lib/dpkg"), "LC_ALL": "C", **e}
+        p = subprocess.run([str(x) for x in c], env=e, capture_output=True, text=True, cwd=self.d)
+        return p.returncode, p.stdout + p.stderr
+
+    def dpkg(self, *a):
+        c, o = self.run("dpkg", "--force-not-root", "--force-script-chrootless", f"--root={self.r}", *a)
+        assert c == 0, o
+
+    def board(self, what):
+        return self.run("sh", self.d / "wifi", "board", what)
+
+    def start(self):
+        shutil.rmtree(self.r / "run")
+        (self.r / "run").mkdir()
+        subprocess.run(["cp", "-a", f"{self.ram}/.", f"{self.r}/lib/firmware/"], check=True)
+        return self.run("sh", "-ec", self.unit)
+
+    def held(self):
+        return "firmware-atheros" in self.run("apt-mark", "showhold")[1].split()
+
+    def hold(self):
+        self.run("apt-mark", "hold", "firmware-atheros")
+        assert self.held()
+
+    def upgrade(self, v=NEW):
+        """What apt does to a package that is not held"""
+        assert not self.held()
+        self.dpkg("-i", self.deb[v])
+
+    def at(self, n="board-2.bin"):
+        f = self.r / D21 / n
+        return f.read_text() if f.exists() else None
+
+    def diverted(self):
+        return self.run("dpkg-divert", "--list", "*board-2.bin")[1].strip()
+
+
+def scenarios(t, usr, link, ram, text=TEXT):
+    out = []
+    say = lambda n, ok, note="": out.append((n, ok, note))
+    p = Phone(t, usr, link, ram, text)
+    p.hold()
+    c, o = p.start()
+    say("today, held: Wi-Fi starts", c == 0 and p.at() is None, o)
+    c, o = p.board("on")
+    say("board on: diverted, the hold is released", c == 0 and p.diverted() and not p.held(), o)
+    c, o = p.board("on")
+    say("  on again changes nothing", c == 0 and not p.held(), o)
+    c, o = p.start()
+    say("  start without an upgrade", c == 0 and p.at() is None, o)
+    p.upgrade()
+    say("  the upgrade writes beside it", p.at("board-2.bin.distrib") == "board " + NEW and p.at() is None, (p.at(), p.at("board-2.bin.distrib")))
+    for i in (1, 2):
+        c, o = p.start()
+        say(f"  start {i} after the upgrade: Wi-Fi starts, nothing at the bundle's place", c == 0 and p.at() is None, o)
+    say("  Bluetooth firmware is ours again after the start", (p.r / "lib/firmware/qca/hpbtfw21.tlv").read_text() == "bluetooth ours")
+    c, o = p.board("off")
+    say("  board off is refused now, and changes nothing", c != 0 and "Wi-Fi would not start" in o and p.diverted() and not p.held(), o)
+    p.upgrade(OLD)
+    c, o = p.board("off")
+    say("  back at the old package: board off works, held again", c == 0 and not p.diverted() and p.held() and p.at() == "board " + OLD and p.at("board-2.bin.distrib") is None, o)
+    c, o = p.start()
+    say("  and Wi-Fi starts", c == 0 and p.at() is None, o)
+
+    p = Phone(t, usr, link, ram, text)
+    c, o = p.board("on")
+    say("before the unit has moved the bundle, not held", c == 0 and p.at() is None and p.at("board-2.bin.distrib") == "board " + OLD, o)
+    p.upgrade()
+    c, o = p.start()
+    say("  upgrade and start", c == 0 and p.at() is None, o)
+    p.dpkg("--purge", "firmware-atheros")
+    c, o = p.start()
+    say("  the package removed: Wi-Fi still starts", c == 0, o)
+
+    p = Phone(t, usr, link, ram, text)
+    p.run("dpkg-divert", "--local", "--rename", "--divert", f"/{'usr/' if usr else ''}{D21}/elsewhere", "--add", f"/{'usr/' if usr else ''}{D21}/board-2.bin")
+    was = p.diverted()
+    c, o = p.board("on")
+    say("somebody else's diversion: refused", c != 0 and "somebody else" in o and p.diverted() == was, o)
+    return out
+
+
+def main():
+    with tempfile.TemporaryDirectory() as t:
+        print("Control, without the diversion")
+        for usr, link in itertools.product((True, False), repeat=2):
+            p = Phone(t, usr, link, False)
+            p.upgrade()
+            c, o = p.start()
+            verdict(f"an upgrade stops Wi-Fi at the next start ({'link' if link else 'file'}, {'/usr/lib' if usr else '/lib'})", c != 0 and "Board-file-differs" in o, o)
+        for usr, link, ram in itertools.product((True, False), repeat=3):
+            print(f"With it. In the package: {'a link to hw2.0' if link else 'a file'}, {'/usr/lib' if usr else '/lib'}. In our ramdisk: {'a copy' if ram else 'none'}")
+            r = scenarios(t, usr, link, ram)
+            for x in r:
+                if not x[1]:
+                    verdict(*x)
+            verdict(f"{len(r)} points", all(x[1] for x in r))
+        print("Whole script, and what does not fit")
+        p = Phone(t, True, True, False)
+        h = p.r / "etc/oneli/wifi-b/ath11k/WCN6855/hw2.1"
+        h.mkdir(parents=True)
+        for n in ("amss.bin", "m3.bin", "board.bin", "regdb.bin"):
+            (h / n).write_text(n)
+        c, o = p.run("sh", p.d / "wifi", FORCE="1")
+        verdict("new installation: unit written, bundle diverted", c == 0 and (p.r / "etc/systemd/system/oneli-wifi-b.service").exists() and p.diverted(), o)
+        p.upgrade()
+        verdict("  upgrade and start", p.start()[0] == 0)
+        c, o = p.run("sh", p.d / "wifi", FORCE="1")
+        verdict("  the whole script again", c == 0 and p.start()[0] == 0, o)
+        c, o = p.run("sh", p.d / "wifi", "bord")
+        verdict("a wrong word does not start an installation", c != 0 and "unknown" in o, o)
+        p = Phone(t, True, True, False, no21=True)
+        c, o = p.board("on")
+        verdict("a package without this file: refused", c != 0 and "Nothing was changed" in o and not p.diverted(), o)
+        print("Wrong versions, each must be noticed")
+        for what, a, b in (("the hold is not released", "apt-mark unhold $PKG >/dev/null; ! held || stop", "true || stop"),
+                           ("the hold is not set again", "apt-mark hold $PKG >/dev/null; held || stop", "true || stop"),
+                           ("/lib is diverted although the package says /usr/lib", '  [ -n "$P" ] || stop', '  P=/lib/${P#*/lib/}; [ -n "$P" ] || stop'),
+                           ("the file stays where it is", 'dpkg-divert --local --rename --divert', 'dpkg-divert --local --no-rename --divert'),
+                           ("board off without looking", 'cmp -s "$R$P.distrib" "$B" || stop', 'true || stop'),
+                           ("a foreign diversion is taken over", 'stop "somebody else', ': "somebody else')):
+            assert TEXT.count(a) == 1, (what, TEXT.count(a))
+            try:
+                wrong = [n for n, ok, _ in scenarios(t, True, True, False, TEXT.replace(a, b)) if not ok]
+            except AssertionError as e:
+                wrong = [str(e)[:80]]
+            verdict(f"noticed: {what}", bool(wrong), "let through")
+
+
+if __name__ == "__main__":
+    main()
+    print("RESULT: " + ("FAIL" if bad else "pass"))
+    sys.exit(bool(bad))
