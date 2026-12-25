@@ -14,6 +14,11 @@
 - **The inner panel answered only at the second attempt** (status 0x0c, then 0x9c). The built-in retry worked. So the 120 ms wait alone is not a complete fix for the very first start, first attempts are now 1 of 2.
 - `systemd-backlight` failed for both screens. It did not in the first start. Cause open.
 
+**Found by the owner at 00:02, corrected in scripts, no kernel change, not yet seen on the phone:**
+
+- **The dark cover still took touches, and they landed on the inner screen.** A side effect of switching the cover off: KDE then finds no screen of that size and falls back to the inner one. `oneli-screens` now switches the cover's touch off with the kernel's `inhibited` switch whenever the inner layout is used, `oneli-screens cover-touch on` brings it back. cover3 is not affected.
+- **Corners and camera hole hide parts of the desktop.** `fit-inner` adds an empty Plasma strip of 46 points at the top and ends the taskbar 40 points before each side. Panels are kept per kernel too. Full screen programs still reach into the corners.
+
 **The first build ended with a false alarm:** `module-diff` missed `mdt_loader.ko`. The fingerprint recipe has it inside the kernel (`CONFIG_QCOM_MDT_LOADER=y`). The check now reads the build's own `modules.builtin`. A driver that is in neither place still stops it. `build-image` run again only checks the finished build and compiles nothing.
 
 **RAM start, 24 December 23:12 to 23:33:**

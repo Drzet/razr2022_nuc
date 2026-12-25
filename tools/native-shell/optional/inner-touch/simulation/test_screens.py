@@ -49,8 +49,14 @@ with tempfile.TemporaryDirectory() as t:
     size("800x573"); run("boot"); assert text() == first, "cover3 has its own layout back"
     size("1080x2400"); run("boot"); assert (t / USER).read_text() == own, "and the change made in KDE is kept"
     size("640x480"); run("boot"); assert (t / USER).read_text() == own, "unknown screen: nothing"
-    assert run("remove").returncode == 0 and text() == first
+    panels = t / "home/zet/.config/plasmashellrc"; rule = t / "run/udev/rules.d/61-oneli-cover-touch.rules"
+    size("800x573"); run("boot"); panels.write_text("cover"); rule.unlink(); run("boot"); assert not rule.exists(), "cover3 keeps its touch"
+    size("1080x2400"); run("boot"); assert panels.read_text() == "cover" and 'inhibited}="1"' in rule.read_text()
+    panels.write_text("inner"); size("800x573"); run("boot"); assert panels.read_text() == "cover"
+    size("1080x2400"); run("boot"); assert panels.read_text() == "inner", "panels per kernel"
+    on = subprocess.run([sys.executable, str(TOOL), "cover-touch", "on"], env={**os.environ, "ROOT": str(t)}); run("boot"); assert on.returncode == 0 and 'inhibited}="0"' in rule.read_text()
+    assert run("remove").returncode == 0 and text() == first and panels.read_text() == "cover" and not rule.exists()
     assert not any((t / p).exists() for p in ("var/lib/oneli-screens", "etc/systemd/system/oneli-screens.service", "usr/local/sbin/oneli-screens"))
     size("800x573"); (t / USER).write_text("{"); run("install"); size("1080x2400"); r = run("boot")
     assert r.returncode == 0 and (t / USER).read_text() == "{" and "left as it is" in r.stdout, "damaged file"
-print("ok: both layouts, changes kept per kernel, trial leftovers, damaged file, removed without a trace")
+print("ok: both layouts, panels and cover touch, changes kept per kernel, trial leftovers, damaged file, removed without a trace")

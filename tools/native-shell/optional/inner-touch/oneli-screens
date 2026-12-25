@@ -5,6 +5,8 @@ KDE keeps a screen without an identity by its connector name. DSI-1 is the cover
 iris3-cover3 and the inner screen here, so each would spoil the other's settings.
   oneli-screens install   keep the present layout as the cover's, run at every start
   oneli-screens boot      before the login window: put the layout of this kernel in place
+  oneli-screens cover-touch on|off   with the inner layout: touch of the cover, normally off,
+                          because KDE gives the taps of a dark cover to the inner screen
   oneli-screens remove    the cover's layout back, everything of this tool gone
 The first inner layout: inner screen upright, cover off, for login window and desktop.
 What is changed in KDE later is kept, separately for each kernel."""
@@ -25,8 +27,24 @@ WantedBy=graphical.target
 """
 
 
+SCREENS = "kwinoutputconfig.json"
+RULE, TOUCH = R + "/run/udev/rules.d/61-oneli-cover-touch.rules", KEEP + "/cover-touch-on"
+
+
 def files():
-    return [f for f in [R + "/var/lib/sddm/.config/kwinoutputconfig.json"] + sorted(glob.glob(R + "/home/*/.config/kwinoutputconfig.json")) if os.path.exists(f)]
+    """Screens, and Plasma's panels: the inner screen needs others than the cover."""
+    names = (SCREENS, "plasma-org.kde.plasma.desktop-appletsrc", "plasmashellrc")
+    return [f for f in [R + "/var/lib/sddm/.config/" + SCREENS] + sorted(f for n in names for f in glob.glob(R + "/home/*/.config/" + n)) if os.path.exists(f)]
+
+
+def touch(on):
+    """The kernel's own switch for an input device, set again whenever it appears."""
+    os.makedirs(os.path.dirname(RULE), exist_ok=True)
+    with open(RULE, "w") as f:
+        f.write('ACTION!="remove", SUBSYSTEM=="input", KERNEL=="input*", ATTR{name}=="cyttsp5", ATTR{inhibited}="%d"\n' % (not on))
+    if not R:
+        subprocess.run("udevadm control --reload && udevadm trigger --action=change --subsystem-match=input", shell=True)
+    print("cover touch: " + ("on" if on else "off"))
 
 
 def copy(a, b):
@@ -87,6 +105,8 @@ def boot():
         last = open(KEEP + "/current").read().strip()
     except OSError:
         sys.exit("not installed")
+    if want == "inner":
+        touch(os.path.exists(TOUCH))
     if not want or want == last:
         print("layout: %s, unchanged" % last)
         return
@@ -96,7 +116,7 @@ def boot():
     for f in now:
         if os.path.exists(place(want, f)):
             copy(place(want, f), f)
-        elif want == "inner":
+        elif want == "inner" and f.endswith(SCREENS):
             try:
                 doc = inner_layout(json.load(open(f)))
             except (ValueError, KeyError, IndexError, TypeError) as e:
@@ -147,7 +167,7 @@ def remove():
         for f in files():
             if os.path.exists(place("cover", f)):
                 copy(place("cover", f), f)
-    for f in (UNIT, SELF):
+    for f in (UNIT, SELF, RULE):
         if os.path.exists(f):
             os.remove(f)
     shutil.rmtree(KEEP, ignore_errors=True)
@@ -158,6 +178,9 @@ def remove():
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    if a in (["cover-touch", "on"], ["cover-touch", "off"]) and present() == "inner" and os.path.exists(KEEP):
+        open(TOUCH, "w").close() if a[1] == "on" else os.path.exists(TOUCH) and os.remove(TOUCH)
+        sys.exit(touch(a[1] == "on"))
     if len(a) != 1 or a[0] not in ("install", "boot", "remove"):
         sys.exit(__doc__)
     globals()[a[0]]()

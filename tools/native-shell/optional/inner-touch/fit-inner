@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, with a logged-in desktop on the inner screen. Two things a
+desktop does not know about a phone screen:
+  1. the cover is off, so its touch must be off too, or its taps land on the inner screen
+  2. rounded corners and the camera hole: an empty strip at the top, so that windows start
+     below them, and a taskbar that ends before the corners. Plain Plasma panels, both can
+     be changed or removed by hand. Full screen programs still use the whole screen.
+Doing it twice changes nothing more."""
+import glob, os, pwd, re, subprocess, sys
+TOP, SIDE = 46, 40      # KDE's points at scale 1.65: hole 76 pixels deep, corner radius about 120
+JS = """
+var out = [], top = false, all = panels();
+for (var i = 0; i < all.length; i++) {
+  var p = all[i], g = screenGeometry(p.screen);
+  if (g.width >= g.height) { out.push('not the inner screen'); continue; }
+  if (p.location == 'top') top = true;
+  if (p.location == 'bottom') {
+    var w = Math.round(g.width) - 2 * %d;
+    p.alignment = 'center'; p.floating = false;
+    p.minimumLength = Math.min(w, p.maximumLength || w); p.maximumLength = w; p.minimumLength = w;
+    p.lengthMode = 'custom'; out.push('taskbar ' + w + ' of ' + Math.round(g.width));
+  }
+}
+if (!top && out.join().indexOf('taskbar') >= 0) {
+  var s = new Panel; s.location = 'top'; s.height = %d; s.floating = false; s.hiding = 'none';
+  s.addWidget('org.kde.plasma.panelspacer'); out.push('strip at the top ' + s.height);
+}
+print(out.join(', '));
+""" % (SIDE, TOP)
+
+
+def cover_touch_off():
+    for n in glob.glob("/sys/class/input/input*/name"):
+        if open(n).read().strip() == "cyttsp5":
+            with open(os.path.dirname(n) + "/inhibited", "w") as f:
+                f.write("1")
+            return open(os.path.dirname(n) + "/inhibited").read().strip() == "1"
+    return False
+
+
+def shell():
+    for c in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(c).read().strip() == "plasmashell":
+                return pwd.getpwuid(os.stat(os.path.dirname(c)).st_uid)
+        except (OSError, KeyError):
+            pass
+
+
+print("cover touch: " + ("off" if cover_touch_off() else "NOT switched off"))
+u = shell()
+if not u:
+    sys.exit("STOP: log in to the desktop first")
+run = "/run/user/%d" % u.pw_uid
+r = subprocess.run(["runuser", "-u", u.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run,
+                    "busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS],
+                   stdin=subprocess.DEVNULL, capture_output=True, text=True)
+print("desktop: " + (re.sub(r'^s "|\\n"?$|"$', "", r.stdout.strip()) or r.stderr.strip() or "no answer"))
+sys.exit(r.returncode)

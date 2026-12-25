@@ -38,12 +38,14 @@ start)
   echo "Running. Log in, then: try-inner-touch screens" ;;
 screens)
   ready
+  P 'python3 -' < "$D/fit-inner" | tee "$OUT/fit.txt" || echo "NOTE: not everything could be set, recorded"
   S "journalctl -b -o short-monotonic --no-pager | grep -iE 'sddm|kwin|oneli-screens|plasmashell|kscreen|coredump'; coredumpctl --no-pager info plasmashell 2>/dev/null | tail -n 60" > "$OUT/login.txt" || true
   S "python3 /root/oneli-inner/desk-check state; journalctl -b -u oneli-screens -o cat --no-pager; echo Plasma crashes in this start: \$(journalctl -b -o cat --no-pager | grep -cE 'Process [0-9]+ \(plasmashell\).*dumped core')" | grep -E '^(kde|desktop|layout|Plasma)' | tee "$OUT/screens.txt"
   echo "Backlight services, and the inner panel's first start:"
   S "journalctl -b -o short-monotonic --no-pager | grep -iE 'backlight|inner panel|panel-oneli|msm-mdss|cover-wake|dp-up|drm: ' | cut -c1-190" | tee "$OUT/backlight.txt" | head -n 40 || true
   check state | tee "$OUT/touch-state.txt" || true
-  ask "Tap a few things on the inner screen: does it react where you tap? [y/n, or a few words]"
+  ask "Taskbar and window corners all visible, windows start below the camera hole? [y/n, or a few words]"
+  ask "Tap the dark cover: does the inner screen stay quiet? And does it still react where you tap it? [y/n, or a few words]"
   echo "Next: try-inner-touch back" ;;
 taps)
   ready
