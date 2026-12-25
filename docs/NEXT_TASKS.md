@@ -48,6 +48,8 @@
 
 Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
+**New, 25 December, owner, on in2:** the clock on the lock screen runs for three minutes and then keeps showing the same time. Cause not known. Our only three-minute timer, `oneli-rtc-save`, reads the time and never sets it [read in the source]. To tell apart: picture frozen, lock screen program hung, or a graphics reset under it. No reason to hold in3.
+
 ## Way back
 
 From in2 to in1: `install-in2 back`. Remove the fold program first with `fold-install back`, it needs in2. The way to cover3 is described in the [earlier queue](https://github.com/Drzet/razr2022_nuc/blob/5088c6e88c246c00a3c2dd47ec751c4f32afb87f/docs/NEXT_TASKS.md) and starts from in1.
