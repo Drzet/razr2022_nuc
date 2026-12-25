@@ -1,0 +1,16 @@
+[Unit]
+Description=Set the time from the PMIC clock
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=time-set.target systemd-timesyncd.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/oneli-rtc restore
+TimeoutStartSec=15
+StateDirectory=oneli-rtc
+
+[Install]
+WantedBy=sysinit.target

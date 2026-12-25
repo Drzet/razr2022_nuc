@@ -1,0 +1,8 @@
+[Unit]
+Description=Save the offset of the PMIC clock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/oneli-rtc save
+ProtectSystem=strict
+StateDirectory=oneli-rtc

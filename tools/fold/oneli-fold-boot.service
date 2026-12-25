@@ -1,0 +1,11 @@
+[Unit]
+Description=Start with the inner screen, also after switching off closed
+After=local-fs.target oneli-screens.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/oneli-fold boot
+
+[Install]
+WantedBy=graphical.target

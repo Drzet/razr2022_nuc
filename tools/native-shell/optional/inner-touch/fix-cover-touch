@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, installed desktop running. The trial of 24 December left an older oneli-screens on
+# the phone, without the switch for the cover's touch. This looks at what the cover's touch
+# reports, puts the frozen version in place and switches that touch off. No restart.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"; mkdir -p -m 700 "$OUT"
+P() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+P true </dev/null || halt "phone not reachable on cat5 USB"
+[ "$(P 'uname -r' </dev/null)" = "$R4" ] && [ "$(P 'cat /var/lib/oneli-screens/current' </dev/null)" = inner ] || halt "the phone does not run the new desktop. Nothing was changed"
+P 'cat > /run/oneli-screens.new' < "$D/oneli-screens"; h=$(sha256sum < "$D/oneli-screens" | cut -c1-64)
+P 'bash -s' "$h" <<'X' 2>&1 | tee "$OUT/fix-cover-touch.txt"
+set -eu
+python3 - <<'Y' || true
+import fcntl, glob, struct, time
+for n in glob.glob("/sys/class/input/event*/device/name"):
+    if open(n).read().strip() == "cyttsp5":
+        f = open("/dev/input/" + n.split("/")[4], "rb")
+        held = []
+        for _ in range(6):
+            b = bytearray(struct.pack("=17i", 0x39, *[-1] * 16))
+            fcntl.ioctl(f, 0x80000000 | len(b) << 16 | 0x45 << 8 | 0x0a, b)
+            held.append(sum(i >= 0 for i in struct.unpack("=17i", b)[1:]))
+            time.sleep(0.5)
+        print("cover touch before: fingers it reports in 3 seconds:", *held)
+Y
+echo "$1  /run/oneli-screens.new" | sha256sum -c --quiet
+cmp -s /run/oneli-screens.new /usr/local/sbin/oneli-screens && echo "oneli-screens was the right one already" || { [ -e /var/lib/oneli-screens/older-tool ] || cp /usr/local/sbin/oneli-screens /var/lib/oneli-screens/older-tool; install -m 755 /run/oneli-screens.new /usr/local/sbin/oneli-screens; echo "oneli-screens replaced by the frozen version"; }
+/usr/local/sbin/oneli-screens boot; udevadm settle -t 10; sync
+for n in /sys/class/input/input*/name; do if grep -qx cyttsp5 $n; then i=$(cat ${n%name}inhibited); fi; done
+[ "${i:-0}" = 1 ] && echo "RESULT: cover touch is off, also after every restart" || { echo "RESULT: cover touch is still on"; exit 1; }
+X

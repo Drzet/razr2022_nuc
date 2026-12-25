@@ -1,0 +1,97 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone as root, called by fp-desktop.
+#   phone-setup install   from the folder this file is in. The saved identity is only added
+#                         when the phone has none
+#   phone-setup ready     in the test kernel: fprintd offers the sensor and opens it
+#   phone-setup touches   five touches with the saved finger, five with others
+#   phone-setup remove    takes everything out again. The saved finger and the identity stay
+set -euo pipefail
+S=${ROOT:-}; HERE=$(cd "$(dirname "$0")" && pwd); L=$S/usr/local/lib/oneli-fingerprint; D=$S/var/lib/oneli-fingerprint; Q=$S/var/lib/oneli-rpmb
+U=$S/etc/systemd/system; C=$S/etc/modprobe.d/oneli-fingerprint.conf; A=$S/var/lib/oneli-fingerprint-packages; R=$S/etc/pam.d/kde-fingerprint
+halt() { echo "STOP: $1" >&2; exit 1; }
+packages() { dpkg-query -W -f='${db:Status-Abbrev} ${Package}\n' | sed -n 's/^ii  *//p' | LC_ALL=C sort; }
+logs() { journalctl -b -u fprintd -u oneli-rpmb --no-pager | tail -25; }
+case "${1:-}" in
+install)
+  # Login by finger is not released. The login module may be installed, but no service may
+  # use it. KDE's lock screen has one of its own, which is switched off below for the trial.
+  # What the owner switched on with oneli-finger-login is his decision and stays.
+  found=$(grep -rhs '^[^#]*pam_fprintd' "$S/etc/pam.d" "$S/usr/lib/pam.d" -l | while read -r f; do ! grep -q oneli-finger-login "$f" || continue; echo "$f"; done | grep -vx "$S/usr/lib/pam.d/kde-fingerprint") || true
+  [ -z "$found" ] || halt "login by finger is switched on in $(paste -sd' ' <<< "$found"). Nothing was changed. Tell the fingerprint agent"
+  [ ! -e "$R" ] || grep -qE "oneli-fingerprint-trial|oneli-finger-login" "$R" || halt "$R exists and is not ours. Nothing was changed. Tell the fingerprint agent"
+  ( cd "$S/mnt/fw/image" && sha256sum --quiet -c "$HERE/fpctzapp64.sha256" ) || halt "the fingerprint application on the phone is not the known one"
+  if ! dpkg-query -W -f='${db:Status-Abbrev}' fprintd 2>/dev/null | grep -q '^ii'; then
+    packages > "$HERE/before"
+    sim() { apt-get -s -y --no-install-recommends install fprintd > "$HERE/sim" 2>&1; }
+    sim || { apt-get -qq update && sim; } || { tail -3 "$HERE/sim"; halt "fprintd cannot be installed. Is Wi-Fi connected?"; }
+    ! grep -qE '^(Remv|Purg)|^Inst libpam-fprintd' "$HERE/sim" || halt "installing fprintd would change more than it should"
+    get() { DEBIAN_FRONTEND=noninteractive apt-get -y -qq --no-install-recommends install fprintd > "$HERE/apt" 2>&1; }
+    get || { apt-get -qq update && get; } || { tail -5 "$HERE/apt"; halt "fprintd was not installed. Is Wi-Fi connected?"; }
+    packages | LC_ALL=C comm -13 "$HERE/before" - > "$A"
+  fi
+  systemctl stop fprintd oneli-rpmb 2>/dev/null || true
+  # Off until the owner switches it on, also for the lock screen. First this, then the sensor.
+  [ -e "$S/usr/local/sbin/oneli-finger-login" ] || install -m 644 "$HERE/kde-fingerprint.off" "$R"
+  install -d -m 755 "$S/usr/local/sbin"; install -m 755 "$HERE/oneli-finger-login" "$S/usr/local/sbin/"
+  install -d -m 755 "$L" "$U/fprintd.service.d" "$(dirname "$C")"; install -m 755 "$HERE"/{prepare,oneli-rpmb} "$L/"; install -m 644 "$HERE/libfprint-2.so.2" "$L/"
+  install -m 644 "$HERE/oneli-rpmb.service" "$U/"; install -m 644 "$HERE/fprintd-oneli.conf" "$U/fprintd.service.d/oneli.conf"; install -m 644 "$HERE/oneli-fp-modprobe.conf" "$C"
+  install -d -m 700 "$D" "$Q"
+  if [ ! -s "$D/gatekeeper.handle" ]; then
+    [ -s "$HERE/identity.tar" ] || halt "the private identity is missing"
+    X=$HERE/identity; mkdir -m 700 "$X"; tar -C "$X" --no-same-owner -xf "$HERE/identity.tar"
+    [ -s "$X/fp-state/gatekeeper.secret" ] && [ -s "$X/fp-state/gatekeeper.handle" ] && [ -d "$X/qsee" ] || halt "the private identity is incomplete"
+    # The storage files first, the handle last: it says that all is there. The finger
+    # saved in the RAM test is left out, KDE does not know it.
+    cp -r "$X/qsee/." "$Q/"; install -m 600 "$X/fp-state/gatekeeper.secret" "$D/"; install -m 600 "$X/fp-state/gatekeeper.handle" "$D/"
+    echo "identity copied"
+  else echo "identity already on the phone, kept"; fi
+  rm -rf "${HERE:?}/identity" "${HERE:?}/identity.tar"
+  libs=$(LD_LIBRARY_PATH=$L ldd "$S/usr/libexec/fprintd") && case "$libs" in *"not found"*) false ;; esac || halt "the library does not fit this system"
+  systemctl daemon-reload; sync; echo "installed" ;;
+ready)
+  systemctl restart fprintd || { logs; halt "fprintd did not start"; }
+  dev=$(busctl call net.reactivated.Fprint /net/reactivated/Fprint/Manager net.reactivated.Fprint.Manager GetDefaultDevice 2>&1 | sed -n 's/^o "\(.*\)"$/\1/p') || true
+  # Claim opens the reader: application loaded, sensor started, key accepted.
+  [ -n "$dev" ] && busctl --timeout=30 call net.reactivated.Fprint "$dev" net.reactivated.Fprint.Device Claim s root || { logs; halt "the sensor is not offered or does not open"; }
+  echo "sensor ready" ;;
+touches)
+  u=$(find "$S/var/lib/fprint" -mindepth 2 -maxdepth 2 -name fpc_oneli 2>/dev/null | head -n 1) || true; [ -n "$u" ] || halt "no finger was saved in KDE yet"
+  u=$(basename "$(dirname "$u")")
+  one() { # WHAT N  -> sets hit
+    local o; for _ in 1 2 3 4 5 6; do
+      echo ">> $1, touch $2 of 5. Rest it on the power button, do not press"
+      # Without "any" only the first finger in the list is compared.
+      o=$(timeout 60 fprintd-verify -f any "$u" 2>&1) || true
+      case "$o" in
+      *verify-match*) hit=1; echo "   RECOGNISED, lift it"; return ;;
+      *verify-no-match*) hit=0; echo "   not recognised, lift it"; return ;;
+      *verify-retry*|*verify-swipe*|*verify-finger*|*verify-remove*) echo "   not enough of the finger, again" ;;
+      *) echo "$o" | tail -n 3; halt "no answer from the sensor" ;; esac; sleep "${PAUSE:-1}"
+    done; halt "six unusable touches"; }
+  # The library's own log until the next restart, for the numbers at the end.
+  mkdir -p "$S/run/systemd/system/fprintd.service.d"; printf '[Service]\nEnvironment=G_MESSAGES_DEBUG=all\n' > "$S/run/systemd/system/fprintd.service.d/debug.conf"
+  systemctl daemon-reload; systemctl stop fprintd; from=$(date '+%F %T')
+  saved=$(fprintd-list "$u" 2>/dev/null | sed -n 's/^ - #[0-9]*: //p' | paste -sd, | sed 's/,/, /g')
+  echo "Saved in KDE: ${saved:-unknown}"
+  own=0; other=0; for n in 1 2 3 4 5; do one "A finger you SAVED, any of them" $n; own=$((own+hit)); sleep "${PAUSE:-2}"; done
+  # A finger that still rests would be read at once and count as another one.
+  echo; echo "Take the finger off now. In five seconds: fingers that are NOT in the list above, a different one each time."; sleep "${LIFT:-5}"
+  for n in 1 2 3 4 5; do one "ANOTHER finger" $n; other=$((other+hit)); sleep "${PAUSE:-2}"; done
+  echo "saved finger $own of 5, other fingers $other of 5"
+  log=$(journalctl -u fprintd --since "$from" -o cat --no-pager 2>/dev/null) || true; n() { grep -c "$1" <<< "$log" || true; }
+  echo "second pictures $(n 'second image of the same'), finger gone too early $(n 'no second image'), learned $(n 'database stored'), unknown touches thrown away $(n 'is not stored')"
+  [ $other = 0 ] || halt "a finger that was not saved was accepted. No login use. Tell the fingerprint agent"
+  [ $own -ge 4 ] || { echo "RESULT: other fingers are refused, but the saved one is not reliable enough yet"; exit 0; }
+  echo "RESULT: PASS" ;;
+remove)
+  systemctl stop fprintd oneli-rpmb 2>/dev/null || true
+  rm -f "$U/fprintd.service.d/oneli.conf" "$U/oneli-rpmb.service" "$C" "$L"/{prepare,oneli-rpmb,libfprint-2.so.2}
+  rmdir "$U/fprintd.service.d" "$L" 2>/dev/null || true
+  # Last, when no sensor is left.
+  if [ -x "$S/usr/local/sbin/oneli-finger-login" ]; then "$S/usr/local/sbin/oneli-finger-login" off > /dev/null; rm -f "$S/usr/local/sbin/oneli-finger-login"; fi
+  ! grep -qsE 'oneli-fingerprint-trial|oneli-finger-login' "$R" || rm -f "$R"
+  if [ -s "$A" ]; then DEBIAN_FRONTEND=noninteractive xargs -a "$A" apt-get -y -qq remove > /dev/null || halt "packages not removed: $(paste -sd' ' "$A")"; fi
+  rm -f "$A"; systemctl daemon-reload; sync; echo "removed. Saved finger and identity stay in $D" ;;
+*) sed -n '3,10p' "$0"; exit 2 ;;
+esac

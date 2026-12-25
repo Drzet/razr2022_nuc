@@ -1,0 +1,74 @@
+Subject: [PATCH] drm/msm/dpu: leave time in the core clock for command mode
+
+One layer mixer passes one pixel per clock. At 1080x2420x60 the driver asked
+for 165 MHz and got 172: 15.1 ms per picture out of 16.7. The cover screen fell
+to 44 pictures per second at 14.6 ms. Ask for 1.5 times as much for DSI command
+mode: 325 MHz here, 8 ms. The cover alone stays at the lowest step.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
+index e1b276da0..4be33d830 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_core_perf.c
+@@ -95,6 +95,7 @@ static u64 _dpu_core_perf_calc_clk(const struct dpu_perf_cfg *perf_cfg,
+ 	struct drm_plane *plane;
+ 	struct dpu_plane_state *pstate;
+ 	struct drm_display_mode *mode;
++	struct drm_encoder *encoder;
+ 	u64 mode_clk;
+ 
+ 	mode = &state->adjusted_mode;
+@@ -109,6 +110,19 @@ static u64 _dpu_core_perf_calc_clk(const struct dpu_perf_cfg *perf_cfg,
+ 		mode_clk = max(pstate->plane_clk, mode_clk);
+ 	}
+ 
++	/*
++	 * A command mode picture is sent in one go after the panel's TE signal
++	 * and must be out well before the next one. At the plain pixel rate it
++	 * takes the whole refresh period and every other TE is missed. Aim for
++	 * two thirds of the period.
++	 */
++	drm_for_each_encoder_mask(encoder, crtc->dev, state->encoder_mask) {
++		if (dpu_encoder_is_dsi_cmd_mode(encoder)) {
++			mode_clk = mult_frac(mode_clk, 3, 2);
++			break;
++		}
++	}
++
+ 	return dpu_core_perf_adjusted_mode_clk(mode_clk, perf_cfg);
+ }
+ 
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index 4b0fdbd6d..ea1b6b8ac 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -635,6 +635,17 @@ bool dpu_encoder_use_dsc_merge(struct drm_encoder *drm_enc)
+ 	return (num_dsc > 0) && (num_dsc > intf_count);
+ }
+ 
++/**
++ * dpu_encoder_is_dsi_cmd_mode - true for a DSI command mode output
++ * @drm_enc: Pointer to previously created drm encoder structure
++ */
++bool dpu_encoder_is_dsi_cmd_mode(struct drm_encoder *drm_enc)
++{
++	struct dpu_encoder_virt *dpu_enc = to_dpu_encoder_virt(drm_enc);
++
++	return dpu_enc->disp_info.intf_type == INTF_DSI && dpu_enc->disp_info.is_cmd_mode;
++}
++
+ /**
+  * dpu_encoder_get_dsc_config - get DSC config for the DPU encoder
+  *   This helper function is used by physical encoder to get DSC config
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.h b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.h
+index 4942097e7..e2488bc2c 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.h
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.h
+@@ -82,6 +82,8 @@ int dpu_encoder_get_crc(const struct drm_encoder *drm_enc, u32 *crcs, int pos);
+ 
+ bool dpu_encoder_use_dsc_merge(struct drm_encoder *drm_enc);
+ 
++bool dpu_encoder_is_dsi_cmd_mode(struct drm_encoder *drm_enc);
++
+ void dpu_encoder_update_topology(struct drm_encoder *drm_enc,
+ 				 struct msm_display_topology *topology,
+ 				 struct drm_atomic_commit *state,

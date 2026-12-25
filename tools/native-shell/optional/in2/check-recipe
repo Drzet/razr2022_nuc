@@ -1,0 +1,171 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the accepted recipe, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                  every input of the build, by content. Never says PASS
+  check-recipe build IN1.img NEW.img   the same, then the finished image against the installed
+                                       in1: settings, device tree, start files. Says PASS
+in1 is what is on the phone: image 91238e9e, built from aff3d0f7. The list in "accepted" and
+the constants below come from there, not from the scripts of this checkout."""
+import hashlib, importlib.machinery, importlib.util, re, struct, subprocess, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+NS, OPT = D.parents[1], D.parent
+IN1 = "91238e9e61c3ac9a7841e728d098b497e4ba4ac7cda3c23ea9b5c8dc01da4ca9"
+BASE = "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1"
+# Over the hashes of the 66 patches in order, and over the settings text. Astra's values, 25 December
+PATCHES66, CONFIG1 = "fffdb4e381ceea1f7fc70a86bda421023f94da4772c50df29caa138f645560fd", "71eeff54be2bcde3763b9f20916675b4b243ce7fffbf7bebbd0c4afe587f0af0"
+NEW = ["../optional/rtc/0001-oneli-rtc.patch", "../optional/in2/0001-oneli-free-the-fold-line.patch"]
+NAME1, NAME2 = '"-dpdiag-iris3-cover3-camera3-in1"', '"-dpdiag-iris3-cover3-camera3-in2"'
+SETTINGS = " CONFIG_RTC_DRV_PM8XXX=m CONFIG_RTC_HCTOSYS=n"
+CCI, RTC = "/soc@0/cci@ac16000", "/soc@0/spmi@c400000/pmic@0/rtc@6100"
+TLMM = "/soc@0/pinctrl@f100000/"
+
+
+class Wrong(Exception):
+    pass
+
+
+def need(ok, text):
+    if not ok:
+        raise Wrong(text)
+    print("  ok  " + text)
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+def options(which):
+    """What options.sh exports, in an empty environment."""
+    def env(run):
+        o = subprocess.run(["env", "-i", "PATH=/usr/bin:/bin", "HOME=/nonexistent", "bash", "-c", run + "; env -0", "x", str(OPT / which / "options.sh")],
+                           stdin=subprocess.DEVNULL, capture_output=True)
+        if o.returncode:
+            raise Wrong(f"{which}/options.sh stops: {(o.stderr or o.stdout).decode().strip()}")
+        return dict(x.split("=", 1) for x in o.stdout.decode().split("\0") if "=" in x)
+    a, b = env(":"), env('source "$1"')
+    new = {k: v for k, v in b.items() if a.get(k) != v and k != "_"}
+    extra = set(new) - {"EXTRA_PATCHES", "EXTRA_CONFIG"}
+    if extra:
+        raise Wrong(f"{which}/options.sh also sets {sorted(extra)}")
+    return new.get("EXTRA_PATCHES", "").split(), new.get("EXTRA_CONFIG", "")
+
+
+def source():
+    want = {}
+    for l in (D / "accepted").read_text().splitlines():
+        if l and l[0] != "#":
+            h, f = l.split(None, 1)
+            want[f] = h
+    bad = [f for f, h in want.items() if not (NS / f).is_file() or sha((NS / f).read_bytes()) != h]
+    need(want and not bad, f"{len(want)} files are the accepted ones: build scripts, start program, settings, new patches, clock service" + (f". NOT: {', '.join(bad)}" if bad else ""))
+    text = (NS / "build-combined.sh").read_text()
+    need(re.findall(r"^export KCOMMIT=(\S+)$", text, re.M) == [BASE], f"base {BASE[:12]}")
+    first = re.search(r'^export PATCHES="(.*) \$\{EXTRA_PATCHES:-\}"$', text, re.M)[1].split()
+    (p1, c1), (p2, c2) = options("inner-touch"), options("in2")
+    h = [sha((NS / "patches" / p).read_bytes()) for p in first + p1]
+    need(len(h) == 66 and sha("".join(x + "\n" for x in h).encode()) == PATCHES66, "the 66 patches of the installed in1, by content and order")
+    need(sha(c1.encode()) == CONFIG1, "the settings of the installed in1")
+    need(p2 == p1 + NEW, "in2: those, then clock and fold line")
+    need(all(p.replace("../", "", 1) in want for p in NEW), "the two new patches are pinned as well")
+    need(c1.count(NAME1) == 1 and c2 == c1.replace(NAME1, NAME2) + SETTINGS, "in2: name, clock driver, HCTOSYS off, nothing else")
+    r = subprocess.run(["bash", str(OPT / "rtc/test-rtc.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    need(r.returncode == 0 and r.stdout.strip().endswith("RESULT: pass"), "clock service: its own cases pass")
+    return sha("".join(f"{k} {v}\n" for k, v in sorted(want.items())).encode() + "".join(x + "\n" for x in h).encode() + "\n".join(p2).encode() + c2.encode())
+
+
+def at(tree, node, prop):
+    """The nodes that a property points to."""
+    where = {v["phandle"]: n for n, v in tree.items() if "phandle" in v}
+    b = tree[node].get(prop, b"")
+    return [where.get(b[i:i + 4], "?") for i in range(0, len(b), 4)]
+
+
+def trees(x, y):
+    cd = load("cd", OPT / "inner-touch/check-dtb")
+    ci = cd.cs.ci
+    a, b = ci.fdt(x), ci.fdt(y)
+    real = lambda t: {n for n in t if not n.startswith("/__")}
+    need(real(a) == real(b), f"device tree: the same {len(real(a))} nodes" + ("" if real(a) == real(b) else f". NOT: {sorted(real(a) ^ real(b))[:6]}"))
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+    # The patches take references away and shift the numbering. A number may differ only where
+    # both point to the same node
+
+    def same(k, v, w):
+        if v == w:
+            # An equal number that points elsewhere is a change
+            return not (ci.REFERS.search(k) and refs[0].get(v[:4]) != refs[1].get(w[:4]))
+        if v is None or w is None or len(v) != len(w) or len(v) % 4:
+            return False
+        for i in range(0, len(v), 4):
+            g, h = v[i:i + 4], w[i:i + 4]
+            if g != h and not (g in refs[0] and refs[0][g] == refs[1].get(h) and k not in NUMBERS):
+                return False
+        return True
+    diff = sorted((n, k) for n in real(a) for k in a[n].keys() | b[n].keys() if k != "phandle" and not same(k, a[n].get(k), b[n].get(k)))
+    want = [(CCI, "pinctrl-0"), (CCI, "pinctrl-1"), (RTC, "status")]
+    need(diff == want, "device tree: only the pins of cci1 and the clock differ" + ("" if diff == want else f". NOT: {[d for d in diff if d not in want][:6]}, missing {[d for d in want if d not in diff]}"))
+    need(b[CCI].get("pinctrl-names") == b"default\0sleep\0" and at(b, CCI, "pinctrl-0") == [TLMM + "cci3-default-state"] and at(b, CCI, "pinctrl-1") == [TLMM + "cci3-sleep-state"],
+         "cci1: cci3-default-state for default, cci3-sleep-state for sleep")
+    use, _ = cd.cs.pins(b)
+    who = {p: sorted(n for n in use.get(p, ()) if cd.cs.on(b, n)) for p in (114, 115, 208, 209)}
+    need(who == {114: [], 115: [], 208: [CCI], 209: [CCI]}, "GPIO114 and 115 are nobody's, 208 and 209 cci1's")
+    need(b[RTC].get("status") == b"okay\0" and cd.cs.on(b, RTC), "the clock is on")
+    cd.facts(b)
+
+
+# Plain numbers, never references
+NUMBERS = {"reg", "ranges", "dma-ranges", "gpio-reserved-ranges", "clock-frequency", "assigned-clock-rates", "opp-hz", "opp-level", "opp-peak-kBps", "temperature", "hysteresis",
+           "regulator-min-microvolt", "regulator-max-microvolt", "drive-strength", "data-lanes", "link-frequencies", "debounce-interval", "touchscreen-x-mm", "touchscreen-y-mm"}
+BUILT = ("bin/busybox", "bin/dropbearmulti", "lib/libc.so.6", "lib/ld-linux-aarch64.so.1")
+TOOLS = re.compile(r"^CONFIG_(CC_VERSION_TEXT|GCC_VERSION|AS_VERSION|LD_VERSION|PAHOLE_VERSION|RUSTC?_.*|BINDGEN_.*)$")
+
+
+def settings(a, b):
+    d = {k: (a.get(k), b.get(k)) for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+    for k in [k for k in d if TOOLS.match(k)]:
+        print(f"  NOTE another build tool: {k} {d.pop(k)}")
+    want = {"CONFIG_LOCALVERSION": (NAME1, NAME2), "CONFIG_RTC_HCTOSYS": ("y", None), "CONFIG_RTC_HCTOSYS_DEVICE": ('"rtc0"', None)}
+    odd = {k: v for k, v in d.items() if want.get(k) != v}
+    need(d == want and b.get("CONFIG_RTC_DRV_PM8XXX") == "m", "settings inside the image: only the name and HCTOSYS differ" + ("" if d == want else f". NOT: {odd}, missing {sorted(set(want) - set(d))}"))
+
+
+def build(old, new):
+    need(sha(Path(old).read_bytes()) == IN1, "the first image is the installed in1")
+    ci = load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.image(old), ci.image(new)
+    need(a["cmdline"] == b["cmdline"], "same command line")
+    settings(a["config"], b["config"])
+    trees(a["dtb"], b["dtb"])
+    own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
+    d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))
+    # Compiled anew with the date inside, or taken from the build machine. They do not decide anything
+    for n in [n for n in d if n in BUILT]:
+        print(f"  NOTE built again, not byte for byte the same: {n}")
+        need(n in a["files"] and n in b["files"] and a["files"][n][:5] == b["files"][n][:5], f"{n} is there, same rights")
+    d = [n for n in d if n not in BUILT]
+    need(not d, "start files outside the modules are identical" + (f". NOT: {d}" if d else ""))
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 3 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        digest = source()
+        print("RECIPE " + digest)
+        if v[0] == "source":
+            print("The sources are the accepted ones. This says nothing about a finished kernel")
+        else:
+            build(*v[1:])
+            print("RESULT: PASS")
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, struct.error, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

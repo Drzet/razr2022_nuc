@@ -1,0 +1,21 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root: keep the owner's screen and panel settings over the trial.
+#   desk-config save       once, an existing copy is never overwritten
+#   desk-config restore    with the desktop stopped; checks the result
+set -eu
+K=${K:-/root/oneli-inner}; cd "${ROOT:-/}"
+all() { for h in home/* var/lib/sddm; do [ -d "$h" ] || continue
+  for f in kwinoutputconfig.json kwinrc plasmashellrc plasma-org.kde.plasma.desktop-appletsrc; do echo "$h/.config/$f"; done
+  echo "$h/.local/share/kscreen"; done; }
+case "${1:-}" in
+save)
+  [ ! -e "$K/kde.tar" ] || { echo "settings were saved before, that copy stays"; exit 0; }
+  mkdir -p -m 700 "$K"; all | while read -r f; do [ ! -e "$f" ] || echo "$f"; done > "$K/kde.list"
+  tar -cpf "$K/kde.part" -T "$K/kde.list"; mv "$K/kde.part" "$K/kde.tar"; echo "settings saved: $(wc -l < "$K/kde.list") files and folders" ;;
+restore)
+  [ -e "$K/kde.tar" ] || { echo "nothing saved, nothing restored"; exit 0; }
+  all | while read -r f; do rm -rf -- "$f"; done
+  tar -xpf "$K/kde.tar"; tar -df "$K/kde.tar"; sync; echo "settings are as before the trial" ;;
+*) sed -n '3,6p' "$0"; exit 2 ;;
+esac

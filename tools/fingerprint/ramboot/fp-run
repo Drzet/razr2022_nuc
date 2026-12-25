@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Started by rc.fp, or again by fp-session without a restart. First enrolment:
+# firmware, a check that writes nothing, then a stop until the owner typed WRITE on cat5,
+# then the identity, one finger, and whether it tells that finger from others.
+# "T" lines are for the owner and appear on cat5 at once.
+S=${ROOT:-}; FPS=$S/sys/devices/platform/fingerprint; E=${ENROL:-/bin/oneli-fp-enrol}; RPMB=${RPMB:-/bin/oneli-rpmb}
+r() { echo "R $*"; echo "fp-test: $*" > $S/dev/kmsg 2>/dev/null; }
+begin() { r "begin $1"; sleep "${PAUSE:-1}"; }
+state() { for d in $S/sys/class/regulator/*; do [ "$(cat $d/name 2>/dev/null)" = "$1" ] && echo "$(cat $d/state 2>/dev/null) $(cat $d/num_users 2>/dev/null) $(cat $d/microvolts 2>/dev/null)" && return; done; echo missing; }
+# Only what appears during the test counts, not what the start itself logged.
+faults() { dmesg | grep -viE 'kernel command line' | grep -E 'SError|Internal error|Synchronous External Abort|qcom_scm.*(timeout|failed)|rcu.*(detected|self-detected).*stall|blocked for more than|WARNING: |Oops|BUG: '; }
+count() { grep -c .; }
+nofault() { [ "$(faults | count)" -le "$OLD" ] || { r "kernel_fault"; echo "R fault_line $(faults | tail -n 1)" | cut -c1-200; return 1; }; }
+i=0; while [ $i -lt 120 ] && ! dmesg | grep -q 'oneli-up: manual mode'; do sleep 1; i=$((i+1)); done
+[ $i -lt 120 ] && r "start_script ok" || { r "start_script not_finished"; exit 1; }
+# Until cat5 shows the instructions.
+i=0; while [ $i -lt 90 ] && [ ! -e $S/run/fp-go ]; do sleep 1; i=$((i+1)); done
+OLD=$(faults | count);
+r "kernel $(uname -r)"; r "bob $(state oneli-bobc-from-variable-bplus)"
+
+begin firmware
+( cd $S/mnt/fw/image && sha256sum -c $S/etc/fpctzapp64.sha256 ) > $S/run/fp-firmware.out 2>&1
+n=$(grep -c ': OK$' $S/run/fp-firmware.out); r "firmware ${n}_of_9"; [ "$n" = 9 ] || exit 1
+
+begin drivers
+modprobe qcomtee && modprobe qseecomtee && modprobe fpc1264_tee; sleep 1
+[ -e $S/dev/tee0 ] && ls $S/dev/teepriv* > /dev/null 2>&1 && [ -e $S/dev/fpc1020 ] && r "drivers ok" || { r "drivers failed $(cd $S/dev; echo tee*)"; exit 1; }
+
+# The storage service that keymaster64 needs. Read-only it refuses every write.
+serve() { # MODE
+  mkdir -p -m 700 $S/run/qsee; $RPMB $1 --state-dir $S/run/qsee > $S/run/fp-rpmb.log 2>&1 & srv=$!
+  i=0; while [ $i -lt 10 ] && ! grep -q listeners_ready $S/run/fp-rpmb.log; do kill -0 $srv 2>/dev/null || break; sleep 1; i=$((i+1)); done
+  grep -q listeners_ready $S/run/fp-rpmb.log && kill -0 $srv && return 0
+  sed 's/^/storage: /' $S/run/fp-rpmb.log; r "storage_service failed"; kill $srv 2>/dev/null; return 1
+}
+unserve() { kill $srv; wait $srv; sed 's/^/storage: /' $S/run/fp-rpmb.log; r "storage_writes $(grep -c 'command=259 .*reply=0' $S/run/fp-rpmb.log), failed $(grep -c 'command=259 .*reply=-1' $S/run/fp-rpmb.log)"; }
+
+begin storage
+# Awake for the whole test: a storage that slept may ask for attention in the middle of a write.
+for p in $S/sys/devices/platform/soc@0/1d84000.ufs*/power/control $S/sys/class/scsi_device/*:49476/device/power/control; do [ ! -e $p ] || echo on > $p; done
+read_ok() { $RPMB --check-read-transport 2>&1 | sed 's/^/storage: /' > $S/run/fp-read; cat $S/run/fp-read; grep -q 'transport=0 response_type=0x200 device_result=0 nonce_matches=1' $S/run/fp-read; }
+# Only this read may be repeated, never a write.
+read_ok || read_ok && r "storage ok" || { r "storage failed"; exit 1; }
+
+begin check
+serve --serve-read-only || exit 1
+rc=0; $E $S/mnt/fw/image check || rc=$?; unserve
+[ $rc = 0 ] && r "check ok" || { r "check failed $rc"; exit 1; }
+nofault || exit 1
+
+# A finger is saved already: only see how well it is recognised. No write is possible.
+MODE=$(cat $S/run/fp-mode 2>/dev/null)
+if [ "$MODE" != save ] && [ -s $S/run/fp-state/templates.db ] && [ -s $S/run/fp-state/gatekeeper.handle ]; then
+  begin match; serve --serve-read-only || exit 1
+  rc=0; $E $S/mnt/fw/image match $S/run/fp-state || rc=$?; unserve
+  r "match $([ $rc = 0 ] && echo ok || echo "failed $rc")"; nofault || exit 1
+  r "faults none"; exit $rc
+fi
+
+rm -f $S/run/fp-answer; [ -s $S/run/fp-state/gatekeeper.handle ] && r "identity exists" || r "identity none"
+r "waiting_for_write"
+i=0; while [ $i -lt "${WAIT:-900}" ] && [ ! -e $S/run/fp-answer ]; do sleep 1; i=$((i+1)); done
+[ "$(cat $S/run/fp-answer 2>/dev/null)" = WRITE ] || { r "write not_allowed"; exit 1; }
+# "save" uses the identity that exists. Only without one a new record is made.
+DO=enrol; [ "$MODE" = save ] && [ -s $S/run/fp-state/gatekeeper.handle ] && DO=save
+begin $DO
+serve --serve-authenticated || exit 1
+rc=0; $E $S/mnt/fw/image $DO $S/run/fp-state || rc=$?; unserve
+r "$DO $([ $rc = 0 ] && echo ok || echo "failed $rc")"; r "l9c_after $(state oneli-l9c-fingerprint)"
+nofault || exit 1
+r "faults none"

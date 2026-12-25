@@ -1,0 +1,65 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, the frozen desktop running from RAM and logged in, internet on
+# the phone. Astra's one camera check before the installation (2b245282). Flashes nothing.
+#   camera-check        verify image and modules, install the camera software, check, about
+#                       five minutes. A failure removes the software again
+#   camera-check back   remove the camera software (try-inner-touch back does it too)
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); T=$(cd "$D/../.." && pwd); C=$(cd "$T/../oneli-camera" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"
+A=root@172.16.42.1; H=/opt/oneli-camera; V=/var/lib/oneli-camera; Y=$OUT/camera; mkdir -p -m 700 "$OUT" "$Y"
+O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+P() { addr || true; ssh "${O[@]}" $A "$@"; }
+S() { P "$@" </dev/null; }
+# Camera nodes exist already, so the access rule has to be applied to them now. The
+# desktop's media service reads its camera plugin only when it starts.
+apply() { S 'udevadm control --reload; udevadm trigger --action=change --subsystem-match=media --subsystem-match=video4linux --subsystem-match=misc; udevadm settle -t 20
+  u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); [ -z "$u" ] || runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u "$u")/bus systemctl --user restart pipewire wireplumber; sleep 5'; }
+results() { S "tar -C $V -czf - results trial health health-now trial.log 2>/dev/null; true" > "$Y/results-$(date +%H%M%S).tar.gz"; S 'journalctl -k -b -o short-monotonic --no-pager' > "$Y/kernel.log" || true; }
+undo() {
+  S "test -f $V/state" || { S "test ! -e $V" || halt "$V has no record. Paste this, change nothing"; S "rm -rf $H"; echo "camera software: none on the phone"; return 0; }
+  local how=; results
+  if ! S "case \$(cat $V/state) in rolled-back) ;; *) $H/oneli-camera-setup rollback;; esac" > "$Y/rollback.txt" 2>&1; then
+    grep -q "own changes are undone" "$Y/rollback.txt" || { tail -8 "$Y/rollback.txt"; halt "the camera software was not removed completely. Paste this"; }
+    how=--accept; echo "NOTE: something else changed on the phone since then, it stays as it is:"; grep '^[<>]' "$Y/rollback.txt" | head -8 || true; fi
+  S "$H/oneli-camera-setup finish $how && rm -rf $H" > /dev/null || halt "the record was not removed. Paste this"
+  apply || true; echo "camera software: removed, packages and rules as before"
+}
+S true || halt "phone not reachable on cat5 USB"
+case "${1:-check}" in
+back) undo ;;
+check)
+  [ "$(S uname -r)" = "$R4" ] || halt "the phone does not run $NAME"
+  now=$(S 'cat /proc/sys/kernel/random/boot_id'); [ "$(cat "$Y/check.pass" 2>/dev/null)" != "$now" ] || { echo "RESULT: PASS already in this start"; exit 0; }
+  echo "1. Is this the frozen system?"
+  baseline; (cd "$W2" && sha256sum --quiet -c "$NAME.sha256") || halt "the build is not the one that was tested"
+  c=$(cat "$W2/$NAME.built" 2>/dev/null || echo aff3d0f726af3dc1b618bbe6e6679a0a05d2b4ad)
+  "$C/camset" record "$W2" "$W2/build-$NAME.log" "$c" "$c" > "$Y/set.txt" 2>&1 || { tail -3 "$Y/set.txt"; halt "image and modules do not belong together. Nothing was changed"; }
+  SET=$(sed -n 's/^SET //p' "$Y/set.txt"); addr || true
+  "$C/camset" phone "$SET" $A >> "$Y/set.txt" 2>&1 && grep -q 'running kernel is this candidate' "$Y/set.txt" || { tail -3 "$Y/set.txt"; halt "the phone's kernel or modules are not this set. Nothing was changed"; }
+  "$C/camset" installed "$B/$I3" "$SUM" $A >> "$Y/set.txt" 2>&1 || halt "boot_a is not iris3-cover3"
+  sed "s/^/   /" "$W2/$NAME.sha256"; echo "   phone runs exactly this set, boot_a still holds cover3"
+  S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "log in to the desktop first"
+  ls ~/oneli/private/"$NAME"-frozen-*.tar.gz >/dev/null 2>&1 || bash "$D/try-inner-touch" freeze
+  if ! S "test ! -e $V"; then echo "an earlier attempt was not finished, cleaning up"; undo; fi
+  echo "2. Camera software"
+  Z=be391b18344b2413ae0a7b4014c6f55da541be3e877a26718e01723cade307ad; L=~/oneli/camera/libcam-${Z:0:8}
+  if [ ! -s "$L/ok" ]; then rm -rf "$L"; mkdir -p "$L/debs"; gh api repos/Drzet/razr2022_nuc/actions/artifacts/17563782590/zip > "$L/a.zip" || halt "libcamera packages not downloaded"
+    echo "$Z  $L/a.zip" | sha256sum --quiet -c && python3 -m zipfile -e "$L/a.zip" "$L/debs" && echo ok > "$L/ok" || halt "libcamera download is damaged"; fi
+  echo "$Z  $L/a.zip" | sha256sum --quiet -c && (cd "$L/debs" && sha256sum --quiet -c --ignore-missing SHA256SUMS) || halt "the libcamera packages are not the tested ones"
+  S "rm -rf $H; mkdir -p $H"; addr || true
+  scp -q "${O[@]}" "$C"/{oneli-camera,oneli-camera-setup,camcheck.py,rawview.py} $A:$H/ </dev/null && scp -qr "${O[@]}" "$L/debs" $A:$H/ </dev/null || halt "tools not copied"
+  S "$H/oneli-camera-setup save" || halt "the present state could not be recorded, nothing was installed"
+  S "$H/oneli-camera-setup tools && $H/oneli-camera-setup libcamera $H/debs && $H/oneli-camera-setup desktop" 2>&1 | tee "$Y/install.txt" || { undo; halt "not installed. Is the phone logged in to the guest Wi-Fi?"; }
+  apply || { undo; halt "the camera software could not be started"; }
+  S "$H/oneli-camera health save" > "$Y/health.txt" || { undo; halt "no record of the running system"; }
+  echo; echo "3. Prop the phone up so that both rear cameras see something bright. Then do not touch it for two minutes."
+  read -rp "Press Enter when it stands. " _ < "${TTY:-/dev/tty}"
+  rc=0; S "ONELI_CAMERAS='ultrawide main' $H/oneli-camera trial desktop" 2>&1 | tee "$Y/check.txt" || rc=1
+  [ $rc != 0 ] || P 'python3 - --live' < "$T/iris/check.py" || rc=1
+  if [ $rc != 0 ]; then undo; halt "the camera check failed, see above. The desktop goes on as before. Paste the output"; fi
+  results; [ "$(S 'cat /proc/sys/kernel/random/boot_id')" = "$now" ] || halt "the phone restarted during the check"
+  echo "$now" > "$Y/check.pass"; echo "RESULT: PASS. The camera software stays until try-inner-touch back" ;;
+*) sed -n '3,8p' "$0"; exit 2 ;;
+esac

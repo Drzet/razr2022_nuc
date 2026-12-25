@@ -1,0 +1,304 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as the logged-in desktop user, not as root. Asks for sudo once.
+  rotation-button update   build and test the lock, keep the old files, put the new ones in
+                           place and the button into the tray. Works from the next start on
+  rotation-button check    read-only
+  rotation-button undo     the old files and the tray without the button, complete at the next start
+Changes: oneli-orientation, its unit, who may lock, the lock itself, the button. Never
+restarts the service or the phone: KWin would lose the sensor until its next start."""
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+H = Path(__file__).resolve().parent / "rotation"
+R = os.environ.get("ROOT", "")          # only for the test with stand-ins
+PROG = Path(R + "/usr/local/lib/oneli-sensors/oneli-orientation")
+UNIT = Path(R + "/etc/systemd/system/oneli-orientation.service")
+VAR = Path(R + "/var/lib/oneli-sensors")
+USER, LOCK = VAR / "lock-user", VAR / "locked"
+APPLET = Path(R + "/usr/share/plasma/plasmoids/org.oneli.rotation")
+KEEP = Path(R + "/var/lib/oneli-rotation-button")
+ID, SHELL = "org.oneli.rotation", "plasma-plasmashell.service"
+CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "plasma-org.kde.plasma.desktop-appletsrc"
+STATE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "oneli-rotation-button"
+# The unit as installed on 25 December from 5536d7d7. Anything else is somebody's change
+KNOWN = {"0016c22af180bf2bff3845e6b01a874554a0f42e083a189d82c75d58ff848559"}
+AT = ("net.hadess.SensorProxy", "/net/hadess/SensorProxy", "org.oneli.Rotation")
+
+
+def sh(*a, **k):
+    return subprocess.run(a, stdin=subprocess.DEVNULL, capture_output=True, text=True, **k)
+
+
+def stop(m):
+    sys.exit(f"STOP: {m}")
+
+
+def must(*a, **k):
+    r = sh(*a, **k)
+    if r.returncode:
+        raise RuntimeError(f"{' '.join(map(str, a[:4]))}: {(r.stderr or r.stdout).strip()[-600:] or r.returncode}")
+    return r.stdout
+
+
+def sha(p):
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
+
+
+def tree(d):
+    return {str(f.relative_to(d)): sha(f) for f in sorted(d.rglob("*")) if f.is_file()} if d.is_dir() else None
+
+
+def put(src, dst, mode):
+    """Complete or not at all. A running program keeps its old file"""
+    new = dst.with_name(dst.name + ".new")
+    shutil.copyfile(src, new)
+    new.chmod(mode)
+    with open(new, "rb") as f:
+        os.fsync(f.fileno())
+    os.replace(new, dst)
+
+
+def put_applet(src):
+    shutil.rmtree(APPLET, ignore_errors=True)
+    if src:
+        shutil.copytree(src, APPLET, copy_function=shutil.copyfile)
+        for p in [APPLET, *APPLET.rglob("*")]:
+            p.chmod(0o755 if p.is_dir() else 0o644)
+
+
+def present():
+    return {"program": sha(PROG), "unit": sha(UNIT), "button": tree(APPLET)}
+
+
+# As root ---------------------------------------------------------------------------------
+
+def back(note):
+    put(KEEP / "oneli-orientation", PROG, 0o755)
+    put(KEEP / "oneli-orientation.service", UNIT, 0o644)
+    put_applet(KEEP / "button" if (KEEP / "button").is_dir() else None)
+    for name, p in (("lock-user", USER), ("locked", LOCK)):
+        put(KEEP / name, p, 0o600) if (KEEP / name).exists() else p.unlink(missing_ok=True)
+    os.sync()
+    must("systemctl", "daemon-reload")
+    if present() != note["old"]:
+        raise RuntimeError("the old files are not back as they were")
+
+
+def root_update(stage, uid):
+    stage, note = Path(stage), KEEP / "note.json"
+    new = {"program": sha(stage / "oneli-orientation"), "unit": sha(stage / "oneli-orientation.service"), "button": tree(stage / ID)}
+    if not VAR.is_dir() or not PROG.exists():
+        stop("the rotation of 25 December is not installed, nothing was changed")
+    if note.exists():
+        n = json.loads(note.read_text())
+        if present() not in (n["new"], n["old"]):
+            stop(f"the installed files were changed since the last update, nothing was changed. The oldest ones are in {KEEP}")
+    else:
+        if sha(UNIT) not in KNOWN:
+            stop("the installed unit is not the one of 5536d7d7, nothing was changed")
+        part = KEEP.with_name(KEEP.name + ".part")
+        shutil.rmtree(part, ignore_errors=True)
+        part.mkdir(mode=0o755)
+        shutil.copy2(PROG, part)
+        shutil.copy2(UNIT, part)
+        for name, p in (("lock-user", USER), ("locked", LOCK)):
+            if p.exists():
+                shutil.copy2(p, part / name)
+        if APPLET.is_dir():
+            shutil.copytree(APPLET, part / "button")
+        n = {"old": present()}
+        if sha(part / PROG.name) != n["old"]["program"] or sha(part / UNIT.name) != n["old"]["unit"]:
+            stop("the copy of the old files is wrong, nothing was changed")
+        (part / "note.json").write_text(json.dumps({**n, "new": new}))
+        os.sync()
+        part.rename(KEEP)
+    n["new"] = new
+    try:
+        note.with_suffix(".new").write_text(json.dumps(n, indent=1))
+        os.replace(note.with_suffix(".new"), note)
+        put(stage / "oneli-orientation", PROG, 0o755)
+        (stage / "lock-user").write_text(f"ONELI_LOCK_UID={int(uid)}\n")
+        put(stage / "lock-user", USER, 0o600)
+        put(stage / "oneli-orientation.service", UNIT, 0o644)
+        put_applet(stage / ID)
+        os.sync()
+        must("systemctl", "daemon-reload")
+        if present() != new:
+            raise RuntimeError("the new files are not as built")
+    except (OSError, RuntimeError, shutil.Error) as e:
+        try:
+            back(n)
+        except (OSError, RuntimeError, shutil.Error) as e2:
+            stop(f"{e}. The old files are NOT completely back: {e2}. Copies are in {KEEP}, repeat with: rotation-button undo")
+        shutil.rmtree(KEEP)
+        stop(f"{e}. The old files are back")
+    print(f"ok   files in place, the old ones are in {KEEP}")
+
+
+def root_undo():
+    note = KEEP / "note.json"
+    if not note.exists():
+        return print("ok   no files to put back")
+    n = json.loads(note.read_text())
+    if not UNIT.exists():
+        print("ok   the rotation itself was removed since, its files stay away")     # rotation-install back
+        put_applet(None)
+    else:
+        here = present()
+        if any(here[k] not in (n["new"][k], n["old"][k]) for k in here):
+            stop(f"the installed files were changed since the update, nothing was changed. The old ones are in {KEEP}")
+        # A running new service would otherwise stay locked until the next start
+        if sh("busctl", "--system", "--timeout=5", "get-property", *AT, "Locked").stdout.strip() == "b true":
+            must("busctl", "--system", "--timeout=5", "call", *AT, "Lock", "b", "false")
+        back(n)
+        print("ok   old files back")
+    shutil.rmtree(KEEP)
+
+
+# As the desktop user ---------------------------------------------------------------------
+
+def sudo(*a):
+    return subprocess.run(["sudo", *(["env", "ROOT=" + R] if R else []), "python3", "-I", str(Path(__file__).resolve()), *map(str, a)]).returncode == 0
+
+
+def group(text, name):
+    return re.search(r"^%s\n((?:(?!\[).*\n?)*)" % re.escape(name), text, re.M)
+
+
+def tray(text):
+    g = re.findall(r"^(\[Containments\]\[\d+\])\n(?:(?!\[).*\n)*?plugin=org\.kde\.plasma\.private\.systemtray$", text, re.M)
+    if len(g) != 1 or not re.search(r"^extraItems=", (group(text, g[0] + "[General]") or [0, ""])[1], re.M):
+        raise RuntimeError(f"{len(g)} trays found, or one without settings")
+    return g[0]
+
+
+def items(text, want):
+    """The button into the tray's lists or out of them. Nothing else is touched"""
+    t = tray(text)
+    m = group(text, t + "[General]")
+    body = m[1]
+    for key in ("extraItems", "knownItems", "hiddenItems", "shownItems"):
+        v = re.search(r"^%s=(.*)$" % key, body, re.M)
+        now = [i for i in v[1].split(",") if i] if v else []
+        new = [i for i in now if i != ID] + ([ID] if want and key in ("extraItems", "knownItems") else [])
+        if new != now and v:
+            body = body[:v.start()] + f"{key}={','.join(new)}" + body[v.end():]
+        elif new != now:
+            body = f"{key}={','.join(new)}\n" + body
+    text = text[:m.start(1)] + body + text[m.end(1):]
+    if not want:
+        for a in re.findall(r"^(%s\[Applets\]\[\d+\])\n(?:(?!\[).*\n)*?plugin=%s$" % (re.escape(t), re.escape(ID)), text, re.M):
+            text = re.sub(r"^%s(?:\[[^\n]*\])?\n(?:(?!\[).*\n?)*" % re.escape(a), "", text, flags=re.M)
+    return text
+
+
+def in_tray():
+    text = CONF.read_text() if CONF.exists() else ""
+    return ID in ((re.search(r"^extraItems=(.*)$", text, re.M) or [0, ""])[1]).split(","), f"plugin={ID}\n" in text
+
+
+def write(text):
+    new = CONF.with_name(CONF.name + ".new")
+    new.write_text(text)
+    new.chmod(CONF.stat().st_mode & 0o777)
+    os.replace(new, CONF)
+
+
+def panel(want):
+    """Plasma writes its file when it ends, so it is changed in between"""
+    items(CONF.read_text(), want)       # refuses before anything is stopped
+    must("systemctl", "--user", "stop", SHELL)
+    old = CONF.read_text()
+    try:
+        STATE.mkdir(parents=True, mode=0o700, exist_ok=True)
+        (STATE / time.strftime(f"panel-before-{'update' if want else 'undo'}-%Y%m%d-%H%M%S")).write_text(old)
+        write(items(old, want))
+        must("systemctl", "--user", "start", SHELL)
+        for _ in range(40):
+            time.sleep(0.5)
+            if in_tray() == (want, want):
+                break
+        else:
+            raise RuntimeError("Plasma did not " + ("take the button" if want else "let the button go"))
+        if sh("systemctl", "--user", "is-active", SHELL).stdout.strip() != "active":
+            raise RuntimeError("Plasma does not run")
+    except BaseException:
+        sh("systemctl", "--user", "stop", SHELL)
+        write(old)
+        sh("systemctl", "--user", "start", SHELL)
+        raise
+
+
+def update():
+    if not any(f"-camera3-{k}-" in os.uname().release for k in ("in1", "in2", "in3")) and not R:
+        stop("this is not the desktop in1, in2 or in3")
+    tray(CONF.read_text())
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        p = d / "oneli-orientation"
+        flags = must("pkg-config", "--cflags", "--libs", "gio-unix-2.0").split()
+        must("gcc", "-Wall", "-Werror", "-O2", H / "oneli-orientation.c", "-o", p, *flags, "-lm")
+        if (must(p, "--direction", "0.25", "9.19", "3.35"), must(p, "--direction", "-9.8", "0", "0")) != ("normal\n", "left-up\n"):
+            stop("the compiled program is wrong, nothing was changed")
+        print("ok   built. Testing it on a private bus, 20 s", flush=True)
+        must(H / "test-lock", p)
+        shutil.copyfile(H / "oneli-orientation.service", d / "oneli-orientation.service")
+        shutil.copytree(H / ID, d / ID)
+        if not sudo("root-update", d, os.getuid()):
+            stop("not updated")
+    try:
+        if in_tray() != (True, True):
+            panel(True)
+    except (OSError, RuntimeError) as e:
+        print(f"MISS {e}. The tray is as before")
+        stop("not updated, " + ("old files back" if sudo("root-undo") else "and the old files are NOT back. Paste this"))
+    print("RESULT: updated. The button is pale until the next ordinary start, then it works")
+
+
+def check():
+    n = json.loads((KEEP / "note.json").read_text()) if (KEEP / "note.json").exists() else None
+    here, listed = present(), in_tray()
+    good = bool(n) and here == n["new"]
+    print("files: " + ("updated" if good else "not updated" if not n else "as before the update" if here == n["old"] else "CHANGED since the update"))
+    on = sh("systemctl", "is-active", "oneli-orientation.service").stdout.strip()
+    print(f"service: {on}")
+    r = sh("busctl", "--system", "--timeout=5", "get-property", *AT, "Locked").stdout.strip()
+    print("lock: " + {"b true": "locked", "b false": "free"}.get(r, "waits for the next start of the phone" if good else "not there"))
+    print("button in the tray: " + ("yes" if all(listed) else "no" if not any(listed) else "HALF"))
+    ok = good and on == "active" and bool(r) and all(listed)
+    print("RESULT: " + ("all works" if ok else "waits for the next start" if good and on == "active" and all(listed) else "not complete"))
+    sys.exit(0 if ok else 1)
+
+
+def undo():
+    if (KEEP / "note.json").exists() and UNIT.exists():
+        n = json.loads((KEEP / "note.json").read_text())
+        here = present()                # a stopped update may have left some of each
+        if any(here[k] not in (n["new"][k], n["old"][k]) for k in here):
+            stop(f"the installed files were changed since the update, nothing was changed. The old ones are in {KEEP}")
+    if CONF.exists() and any(in_tray()):
+        try:
+            panel(False)
+        except (OSError, RuntimeError) as e:
+            stop(f"{e}. The tray is as before, the files were not touched")
+    print("ok   no button in the tray")
+    if not sudo("root-undo"):
+        stop("the old files are NOT back. Paste this")
+    print("RESULT: undone. The old program runs from the next ordinary start on, rotation goes on meanwhile")
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    root = not os.geteuid() or bool(R)
+    try:
+        if a[:1] == ["root-update"] and len(a) == 3 and root:
+            root_update(*a[1:])
+        elif a == ["root-undo"] and root:
+            root_undo()
+        elif a in (["update"], ["check"], ["undo"]) and os.geteuid():
+            globals()[a[0]]()
+        else:
+            sys.exit(__doc__)
+    except (OSError, RuntimeError, ValueError, KeyError) as e:
+        stop(str(e))

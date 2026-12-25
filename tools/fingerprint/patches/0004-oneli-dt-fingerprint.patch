@@ -1,0 +1,84 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] arm64: dts: qcom: sm8475-motorola-oneli: describe the fingerprint sensor
+
+Optional, not in the default build. Lines from Motorola's
+cape-oneli-fingerprint.dtsi @ 90fa7be1: IRQ GPIO40, reset GPIO42, VDD L9C at
+3.3 V. The L6/L9/L11 parent (BOB) is from the 15 October schematic evidence.
+GPIO36-39 (the TrustZone-owned SPI pins) stay reserved.
+[oneli: compile-tested; not booted. Shared DTS is Boot-owned, so this needs
+ Astra's review before any image uses it.]
+---
+ arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts | 44 ++++++++++++++++++++++
+ 1 file changed, 44 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 68e4025ae..4a150b49e 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -193,6 +193,7 @@ regulators-1 {
+ 
+ 		/* Oneli source: L2/L8 share S1C; L10 is fed by S12B. */
+ 		vdd-l2-l8-supply = <&oneli_s1c>;
++		vdd-l6-l9-l11-supply = <&oneli_bobc>;
+ 		vdd-l10-supply = <&oneli_s12b>;
+ 
+ 		oneli_s1c: smps1 {
+@@ -213,6 +214,17 @@ oneli_bobc: bob {
+ 			 */
+ 		};
+ 
++		/*
++		 * Fingerprint sensor VDD. Range from Motorola's
++		 * cape-oneli-fingerprint.dtsi (3.300 V, max 3.308 V).
++		 */
++		oneli_l9c: ldo9 {
++			regulator-name = "oneli-l9c-fingerprint";
++			regulator-min-microvolt = <3300000>;
++			regulator-max-microvolt = <3308000>;
++			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
++		};
++
+ 		oneli_l10c: ldo10 {
+ 			regulator-name = "oneli-l10c-ufs-pll";
+ 			regulator-min-microvolt = <1200000>;
+@@ -442,6 +454,38 @@ oneli_radio_swctrl: oneli-radio-swctrl-state {
+ 	};
+ };
+ 
++/*
++ * FPC fingerprint sensor in the power button. Linux owns power, reset and the
++ * interrupt only. The sensor's SPI bus belongs to TrustZone: GPIO36-39 stay in
++ * gpio-reserved-ranges and no SPI controller is enabled for it.
++ */
++/ {
++	fingerprint {
++		compatible = "fpc,fpc1020";
++		interrupts-extended = <&tlmm 40 IRQ_TYPE_EDGE_RISING>;
++		reset-gpios = <&tlmm 42 GPIO_ACTIVE_LOW>;
++		vdd-supply = <&oneli_l9c>;
++		pinctrl-0 = <&oneli_fp_irq>, <&oneli_fp_rst>;
++		pinctrl-names = "default";
++	};
++};
++
++&tlmm {
++	oneli_fp_irq: oneli-fp-irq-state {
++		pins = "gpio40";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
++	oneli_fp_rst: oneli-fp-rst-state {
++		pins = "gpio42";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++};
++
+ / {
+ 	oneli_wcn6855: wcn6855-pmu {
+ 		compatible = "qcom,wcn6855-pmu";
+-- 
+oneli fingerprint

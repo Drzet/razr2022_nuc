@@ -1,0 +1,5 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Builds the next installed desktop: iris3-cover3, cover touch, rear cameras.
+# Same steps and checks as build-both, with this directory's recipe. Touches no phone.
+D=$(cd "$(dirname "$0")" && pwd); RECIPE=$D TAG=touch4 exec "$D/../camera-touch/build-both"
