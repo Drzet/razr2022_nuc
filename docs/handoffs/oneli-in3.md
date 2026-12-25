@@ -20,7 +20,7 @@ in3 = the installed in2 (`b1cab736`), unchanged, plus `g01` and `g02` from `clau
 - `build-in3` stops if one of these is in the module set: `apr`, `snd-q6apm`, `q6apm-*`, `q6prm*`, `snd-q6dsp-common`, `snd-soc-sc8280xp`, `soundwire-qcom`. Against in2 only `snd-compress` may be new.
 - Compiled here with clang 18: `sound/` with the two settings, `a6xx_gmu.c` with g01 and g02, the device tree. No warnings. The full build with cat5's gcc is the build itself.
 - The graphics driver is a module, so the image cannot show it. `build-in3` checks its source file in the kernel folder: `a6xx_gmu.c` must be git blob `dcc9b589…`, computed here from base, `0011`, `g01`, `g02`.
-- `test-recipe`: 39 wrong versions refused, among them new ones for each addition, 3 right ones pass. `test-trial`: build, session and installer against a stand-in phone, 71 cases. `test-session`: 19 cases with the real `oneli-gpu`.
+- `test-recipe`: 40 wrong versions refused, among them new ones for each addition, 3 right ones pass. `test-trial`: build, session and installer against a stand-in phone, 73 cases. `test-session`: 19 cases with the real `oneli-gpu`.
 
 ## RAM start, three steps
 
@@ -41,3 +41,9 @@ Cameras, touch panels and decoder are not in the RAM start (nothing about them c
 ## Not checked
 
 The build, the phone, whether the messages on the screen really let the chip sleep between them.
+
+## RAM start, 25 December, about 19:00: NOT passed
+
+- Built on cat5, started once from RAM. in3 ran and answered over USB, the sound step passed (sound core loaded, same cards, no audio driver).
+- **The screen did not come on, so nobody could log in. The phone restarted** (owner). Whether by itself or by hand is not known yet, nor the cause.
+- The one released start is used up. `try-in3 report` saves the logs of that start on cat5, shows the telling lines and goes back to in2. `boot_a` was never written.

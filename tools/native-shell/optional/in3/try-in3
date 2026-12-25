@@ -4,6 +4,7 @@
 # RAM, once, all checks in that one start. boot_a is never written: every restart returns to in2.
 #   try-in3 start    checks, modules, start from RAM, then "checks"
 #   try-in3 checks   login, both screens by the fold line, graphics chip, sound core. Can be repeated in the same start
+#   try-in3 report   after a fault: logs of the in3 start saved on cat5, the telling lines shown, then "back"
 #   try-in3 back     restart to in2, take the modules of in3 off the phone again
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
@@ -60,9 +61,23 @@ back() {
   in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 are not complete. Paste this, do not restart"; }
   addr; "$C/camset" unpush "$SET3" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of in3 were not removed"; }
   echo "RESULT: in2 runs again, nothing of in3 is left on the phone. $([ -s "$OUT/trial.pass" ] && echo "Trial: PASS" || echo "Trial: not passed"). Results: $OUT"; }
+report() { # reads the phone only. No addresses, no serial numbers on the screen
+  local id j=$OUT/journal-in3.log now=$OUT/journal-now.log look='inner panel|panel status|panel does not|panel-oneli|link restarted|msm_dpu|msm_dsi|dsi_|dsi phy|a6xx|gmu|adreno|gpu|hangcheck|drm|watchdog|lockup|stall|oops|panic|BUG|WARNING|Internal error|fault|blocked for|goodix|cyttsp5|snd|asoc|sound|sync_state|SLPI|remoteproc.*(crash|fatal)|sddm|kwin|oneli-fold|plasmashell|power key|Power key|shut|reboot'
+  safe() { grep -vE 'wlan|ath11k|([0-9a-fA-F]{2}:){5}|serial|imei|androidboot|Command line' | cut -c1-230 || true; }
+  short() { safe | sed -E 's/^\[ *([0-9.]+)\] [^ ]+ /\1 /' | awk '{k=$0; sub(/^[0-9.]+ /,"",k); gsub(/[0-9]+/,"N",k); n[k]++; if (n[k] <= 3) print; else if (n[k] == 4) print "      (more of the same left out)"}'; }
+  id=$(tr -d - < "$OUT/boot2" 2>/dev/null) || id=; reach 20 || echo "NOTE: the phone does not answer, only what cat5 has"
+  echo "== starts"; S 'journalctl --list-boots --no-pager | tail -n 4; echo "now: $(uname -r), up $(cut -d. -f1 /proc/uptime) s"; tr " " "\n" < /proc/bootconfig | grep -A2 -E "bootreason|powerup_reason|androidboot.mode" | grep -vE "serial|imei" | xargs' 2>/dev/null || true
+  echo "in3 start: ${id:-not known}, first start id $(cat "$OUT/boot1" 2>/dev/null || true), begun $(cat "$OUT/started" 2>/dev/null || true)"
+  [ -z "$id" ] || S "journalctl -b $id -o short-monotonic --no-pager" > "$j" 2>/dev/null || true; S 'journalctl -b -o short-monotonic --no-pager' > "$now" 2>/dev/null || true
+  echo "== in3, kernel up to the first check ($(wc -l < "$OUT/kernel-start.log" 2>/dev/null || echo 0) lines)"; { grep -E "$look" "$OUT/kernel-start.log" 2>/dev/null || true; } | short | head -n 70
+  echo "== in3, whole start ($(wc -l < "$j" 2>/dev/null || echo 0) lines, $(tail -n 1 "$j" 2>/dev/null | grep -oE '^\[ *[0-9.]+' | tr -d '[ ' || true) s)"; { grep -E "$look" "$j" 2>/dev/null || true; } | short | awk -v t="$(tail -n 1 "$OUT/kernel-start.log" 2>/dev/null | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')" '!/ kernel: /&&!/^[0-9.]+ kernel: / || $1+0 > t+0' | head -n 80
+  echo "== in3, last lines"; tail -n 25 "$j" 2>/dev/null | short
+  echo "== the screens in in2, this start"; { grep -E 'inner panel|panel status|panel does not|link restarted|GMU|hangcheck' "$now" 2>/dev/null || true; } | short | head -n 15
+  echo "== end. Everything is in $OUT"; }
 case "${1:-}" in
 start) start ;;
+report) report; in2_here; in3_here; back ;;
 checks) in2_here; in3_here; reach 3 || halt "phone not reachable on cat5 USB"; checks ;;
 back) in2_here; in3_here; back ;;
-*) sed -n '5,7p' "$0"; exit 2 ;;
+*) sed -n '5,8p' "$0"; exit 2 ;;
 esac
