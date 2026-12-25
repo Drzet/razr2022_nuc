@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as t:
         d = {p["name"]: p["data"] for p in json.loads((t / f).read_text())}
         name = [o["connectorName"] for o in d["outputs"]]
         a, b = d["outputs"][name.index("DSI-1")], d["outputs"][name.index("DSI-2")]
-        assert name.count("DSI-2") == 1 and a["transform"] == "Normal" and "mode" not in a and a["scale"] == 1.65
+        assert name.count("DSI-2") == 1 and a["transform"] == "Normal" and "mode" not in a and a["scale"] == 2
         assert b["transform"] == "Rotated180" and b["mode"]["width"] == 800
         see = [sorted((name[o["outputIndex"]], o["enabled"]) for o in s["outputs"]) for s in d["setups"]]
         assert [("DSI-1", True), ("DSI-2", False)] in see and [("DP-1", True), ("DSI-1", True), ("DSI-2", False)] in see and [("DP-1", True)] in see, see
