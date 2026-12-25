@@ -1,0 +1,167 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""First run of the motion sensors. Runs on the phone, as root, once per start.
+
+Installs nothing. Programs, Motorola's sensor files and this phone's calibration
+are copies in /run, in memory, and gone after a restart. persist and super are
+only read. Started by tools/sensors/try-sensors on cat5.
+"""
+import importlib.machinery, importlib.util, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+_l = importlib.machinery.SourceFileLoader("sensor_check", str(HERE / "sensor-check"))
+c = importlib.util.module_from_spec(importlib.util.spec_from_loader("sensor_check", _l))
+_l.exec_module(c)
+
+TREE = HERE / "tree"
+SOC = Path("/sys/devices/soc0")
+LINE = re.compile(r"measurement: X=(\S+) Y=(\S+) Z=(\S+)")
+
+
+def stop(msg):
+    sys.exit(f"STOP: {msg}")
+
+
+def copy_persist(d):
+    src, dst = d / "sensors/registry", TREE / "sensors/persist"
+    shutil.copytree(src / "registry", dst / "registry")
+    for f in src.iterdir():             # version mark and file list beside the registry
+        if f.is_file() and f.name != "sns_reg_config":
+            shutil.copy(f, dst / f.name)
+
+
+def copy_vendor(d):
+    src = d / "etc/sensors"
+    shutil.copytree(src / "config", TREE / "sensors/config")
+    lines = (src / "sns_reg_config").read_text().splitlines()
+    # Android's file does not exist here. hexagonrpcd shows socinfo/ as /sys/devices/soc0.
+    lines = ["file=panel=/sys/devices/soc0/panel" if l.startswith("file=panel=") else l for l in lines]
+    (TREE / "sensors/sns_reg.conf").write_text("\n".join(lines) + "\n")
+
+
+def join(dev, pieces, out):
+    with open(dev, "rb") as f, open(out, "wb") as o:
+        for off, size in pieces:
+            f.seek(off)
+            while size:
+                b = f.read(min(size, 4 << 20))
+                if not b:
+                    raise OSError("super ends too early")
+                o.seek(len(b), 1) if not any(b) else o.write(b)
+                size -= len(b)
+        o.truncate()
+
+
+def socinfo():
+    d = TREE / "socinfo"
+    d.mkdir(parents=True)
+    for f in ("soc_id", "revision", "family", "machine"):
+        if (SOC / f).is_file():
+            shutil.copy(SOC / f, d / f)
+    soc = (d / "soc_id").read_text().strip() if (d / "soc_id").is_file() else ""
+    if soc not in ("530", "531", "540"):
+        stop(f"unexpected chip number {soc!r}")
+    for k, v in {"hw_platform": "MTP", "platform_subtype": "Unknown", "platform_subtype_id": "0",
+                 "platform_version": "0", "panel": "csot_nt37701A_667_1080x2400_dsc_cmd_v2"}.items():
+        (d / k).write_text(v + "\n")
+
+
+def import_files():
+    (TREE / "sensors/persist").mkdir(parents=True)
+    socinfo()
+    c.look(c.PART + "persist", 0, 0, copy_persist)
+    dev, img = c.PART + "super", Path("/var/tmp/oneli-vendor.img")
+    try:
+        join(dev, c.vendor_pieces(dev), img)
+        c.look(str(img), 0, 0, copy_vendor)
+    finally:
+        img.unlink(missing_ok=True)
+    n = [len(list((TREE / "sensors" / x).iterdir())) for x in ("config", "persist/registry")]
+    c.say(all(n), "sensor files copied", f"{n[0]} settings, {n[1]} registry files")
+
+
+def accel(seconds):
+    """Average raw reading, or None. ssccli runs until it is stopped."""
+    env = {**os.environ, "LD_LIBRARY_PATH": str(HERE / "lib")}
+    p = subprocess.run(["timeout", "-s", "INT", "-k", "3", str(seconds), str(HERE / "ssccli"),
+                        "--sensor", "accelerometer", "--timeout", str(seconds)],
+                       env=env, capture_output=True, text=True, errors="replace")
+    with open(HERE / "ssccli.log", "a") as f:
+        f.write(p.stdout + p.stderr)
+    v = [tuple(map(float, m.groups())) for m in LINE.finditer(p.stdout)][2:]
+    return tuple(sum(a) / len(v) for a in zip(*v)) if v else None
+
+
+def axis(v):
+    """The one axis gravity points along, as a unit vector, or None if tilted."""
+    i = max(range(3), key=lambda k: abs(v[k]))
+    if abs(v[i]) < 8.5 or abs(v[i]) > 11:
+        return None
+    return tuple((1 if v[i] > 0 else -1) if k == i else 0 for k in range(3))
+
+
+def matrix(upright, flat):
+    """Rows for ACCEL_MOUNT_MATRIX: upright must read y = -g, face up z = +g."""
+    y, z = tuple(-a for a in upright), flat
+    if sum(a * b for a, b in zip(y, z)):
+        return None
+    x = (y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0])
+    return "; ".join(", ".join(str(a) for a in r) for r in (x, y, z))
+
+
+def pose(text):
+    for _ in range(3):
+        input(f"\n{text}, hold still, press Enter: ")
+        v = accel(4)
+        print("  raw", " ".join(f"{a:.2f}" for a in v) if v else "nothing")
+        if v and axis(v):
+            return axis(v)
+        print("  not straight enough or no data, once more")
+    return None
+
+
+def dsp():
+    for p in Path("/sys/class/remoteproc").glob("remoteproc*"):
+        if (p / "name").read_text().strip() == "slpi":
+            return (p / "state").read_text().strip()
+    return "missing"
+
+
+def main():
+    if os.geteuid():
+        stop("run as root on the phone")
+    print("kernel", os.uname().release)
+    if TREE.exists():
+        stop("already ran in this start. Restart the phone before another run")
+    if dsp() != "running" or not os.path.exists("/dev/fastrpc-sdsp"):
+        stop("sensor DSP or /dev/fastrpc-sdsp is missing")
+    os.umask(0o077)
+    import_files()
+    t0 = time.monotonic()
+    with open(HERE / "hexagonrpcd.log", "w") as log:
+        d = subprocess.Popen([str(HERE / "hexagonrpcd"), "-f", "/dev/fastrpc-sdsp", "-d", "sdsp", "-s", "-R", str(TREE)],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    print("waiting for the sensor DSP, up to two minutes", flush=True)
+    v = None
+    while not v and time.monotonic() - t0 < 120 and d.poll() is None:
+        v = accel(8)
+    c.say(bool(v), "accelerometer", f"first reading after {time.monotonic() - t0:.0f} s" if v else
+          ("hexagonrpcd ended, see its log" if d.poll() is not None else "no reading"))
+    if v:
+        up = pose("1 of 2: phone unfolded and UPRIGHT, front camera at the top")
+        flat = up and pose("2 of 2: phone unfolded, FLAT on the table, screen up")
+        m = flat and matrix(up, flat)
+        c.say(bool(m), "mount matrix", m or "")
+    c.say(dsp() == "running", "sensor DSP afterwards", dsp())
+    k = c.sh("dmesg").stdout.splitlines()
+    k = [l for l in k if re.search(r"slpi|2400000\.remoteproc|sdsp", l) and float((re.findall(r"\[\s*([\d.]+)\]", l) or [0])[0]) >= t0 - 1]
+    print("kernel messages about it:", *(k[-15:] or ["none"]), sep="\n  ")
+    try:
+        c.fold(c.fold_reader())
+    except OSError as e:
+        c.say(False, "fold line GPIO115", c.why(e))
+
+
+if __name__ == "__main__":
+    main()

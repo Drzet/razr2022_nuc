@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. try-sensors build   builds once, does not need the phone
+#       try-sensors run     copies to the phone's memory, runs sensor-trial, saves the result here
+# Installs nothing. PHONE can be set.
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); PHONE=${PHONE:-root@172.16.42.1}
+K=$HOME/oneli/sensors/$(cat "$H/build-trial" | sha256sum | cut -c1-12); R=$HOME/oneli/private/sensors
+case "${1:-}" in
+build) if [ -d "$K" ]; then echo "RESULT: already built in $K"; else "$H/build-trial" "$K"; fi ;;
+run)
+  [ -d "$K" ] || { echo "STOP: first  try-sensors build" >&2; exit 1; }
+  (cd "$K" && sha256sum -c --quiet SHA256SUMS)
+  D=/run/oneli-sensors
+  if ssh "$PHONE" "[ -e $D/tree ]"; then echo "STOP: already ran in this start of the phone" >&2; exit 1; fi
+  tar -C "$K" -cf - . | ssh "$PHONE" "umount $D 2>/dev/null; rm -rf $D && mkdir $D && mount -t tmpfs -o mode=700 oneli-sensors $D && tar -C $D -xf -"
+  tar -C "$H" -cf - sensor-check sensor-trial | ssh "$PHONE" "tar -C $D -xf -"
+  mkdir -p -m 700 "$R"; F=$R/trial-$(date +%Y%m%d-%H%M%S)
+  ssh -t "$PHONE" "python3 -I $D/sensor-trial" | tee "$F.txt" || true
+  ssh "$PHONE" "cat $D/hexagonrpcd.log" > "$F-hexagonrpcd.log" || true
+  echo "RESULT: saved in $F.txt" ;;
+*) sed -n '3,5p' "$0"; exit 1 ;;
+esac

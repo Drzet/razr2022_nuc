@@ -22,8 +22,8 @@ def sh(*a):
     return subprocess.run(a, capture_output=True, text=True)
 
 
-def vendor_extent(path):
-    """Offset and size of vendor_a in super (AOSP liblp metadata 10.x)."""
+def vendor_pieces(path):
+    """[(offset, bytes)] of vendor_a in super, in order (AOSP liblp metadata 10.x)."""
     with open(path, "rb") as f:
         def at(o, n):
             f.seek(o)
@@ -43,10 +43,14 @@ def vendor_extent(path):
             p = blob[d[0] + i * d[2]:][:52]
             if p[:36].rstrip(b"\0") == b"vendor_a":
                 first, num = struct.unpack_from("<2I", p, 40)
-                sec, kind, start, _ = struct.unpack_from("<QIQI", blob, d[3] + first * d[5])
-                if num != 1 or kind != 0:
-                    raise ValueError(f"vendor_a has {num} pieces")
-                return start * 512, sec * 512
+                out = []
+                for k in range(first, first + num):
+                    sec, kind, start, dev = struct.unpack_from("<QIQI", blob, d[3] + k * d[5])
+                    if kind or dev:
+                        raise ValueError("vendor_a is not plain")
+                    out.append((start * 512, sec * 512))
+                if out:
+                    return out
     raise ValueError("no vendor_a")
 
 
@@ -120,6 +124,11 @@ def fold_reader(line=115, label="f100000.pinctrl"):
     raise OSError("main GPIO chip not found")
 
 
+def why(e):
+    held = " (another driver holds the pin: in kernels with the cameras it is cci1)" if getattr(e, "errno", 0) == 22 else ""
+    return f"{e}{held}"
+
+
 def fold(read, seconds=30, step=0.05):
     level = start = read()
     print(f"\nFOLD TEST: phone open now? Close it, wait 3 s, open it, wait 3 s, and once more. {seconds} s", flush=True)
@@ -153,8 +162,11 @@ def main():
         say(False, "sensor service 400", str(e))
     for name, fn in (("persist", persist), ("super", vendor)):
         try:
-            off, size = vendor_extent(PART + name) if name == "super" else (0, 0)
-            look(PART + name, off, size, fn)
+            pieces = vendor_pieces(PART + name) if name == "super" else [(0, 0)]
+            if len(pieces) > 1:
+                say(True, "Motorola's vendor partition in super", f"{len(pieces)} pieces, not opened here")
+            else:
+                look(PART + name, *pieces[0], fn)
         except (OSError, ValueError, KeyError) as e:
             say(False, name, str(e))
     try:
@@ -170,7 +182,8 @@ def main():
     try:
         fold(fold_reader())
     except OSError as e:
-        say(False, "fold line GPIO115", str(e))
+        say(False, "fold line GPIO115", why(e))
 
 
-main()
+if __name__ == "__main__":
+    main()

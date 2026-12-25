@@ -1,6 +1,6 @@
 # Motion sensors and screen rotation · 25 December 2026
 
-**Result: hardware identified, route clear, nothing run on the phone yet.** The accelerometer hangs on the sensor DSP (SLPI), not on a Linux bus. No device tree pins and, as far as the sources show, no kernel change are needed. What is missing is userspace: the DSP must be given Motorola's sensor files.
+**Result: hardware identified, route clear, read-only check on the phone passed (01:36). No sensor value read yet.** The accelerometer hangs on the sensor DSP (SLPI), not on a Linux bus. No device tree pins and, as far as the sources show, no kernel change are needed. What is missing is userspace: the DSP must be given Motorola's sensor files.
 
 ## Hardware
 
@@ -46,7 +46,7 @@ All builds on cat5.
 
 1. **Two accelerometers are not a problem.** `libssc` asks only for the default one. Motorola's `waipio_default_sensors.json` sets the default to body 0, the display half.
 2. **Files the DSP asks for and Linux does not have:** `hw_platform`, `platform_subtype` and others under `/sys/devices/soc0`, and `/proc/device-tree/chosen/mmi,panel_name`. Serve them from a folder and redirect the panel line in `sns_reg_config`. `hw_platform` must be one the files list: MTP, Surf or RCM. MTP [INFERRED from the PVT overlay's `cape-mtp`].
-3. **Timing:** the DSP starts in the ramdisk, the daemon only in Debian. On another SM8450 a late daemon worked after about 37 s (search extract). If not here, the daemon has to be running first and the DSP started after it. Do not restart the daemon while the DSP runs.
+3. **Timing:** the DSP starts in the ramdisk, the daemon only in Debian. On another SM8450 a late daemon worked after about 37 s (search extract). If not here, the daemon has to be running first and the DSP started after it. Do not restart the daemon while the DSP runs. The borrowed daemon patch answers `ro.revision` with that tablet's "4", `build-trial` changes it to `pvt` as captured on 11 October.
 4. **Direction must be measured.** iio-sensor-proxy calls it "normal" when y is about -9.8. If the DSP already applies the mounting above, upright gives +9.8 and the matrix is `-1, 0, 0; 0, -1, 0; 0, 0, 1` [INFERRED]. On the SM-X800 the mounting entry had no effect, so read raw values first.
 5. **KWin in tablet mode only** is the default and ends as soon as a mouse is connected, hence `Always`. The cover must stay off, as `oneli-screens` does: with both on, KWin turns whichever comes first. `oneli-screens` does not handle this setting yet, and `fit-inner` is made for the upright screen.
 6. **Fold state is independent of the DSP.** GPIO115 is an ordinary Linux line, so closed or open needs neither hexagonrpcd nor libssc. `sensor-check` finds the levels. To use it: a `gpio-keys` switch in the device tree (one node, in a later kernel) or a small user program reading the line. As `SW_LID`, KWin 6.3.6 keeps a separate screen layout for "closed", so inner off and cover on is possible without a script of ours [read in the source]. The **angle** is only known to the DSP.
@@ -56,15 +56,38 @@ All builds on cat5.
 
 On the SM-X800 the DSP crashed 13 s after each start (`I2C_ERROR_TRANSFER_TIMEOUT`) because two rails were off. There the stock DSP node lists these rails, ours does not. If it happens here, look at the rails first.
 
+## Read-only check, 25 December 01:36, kernel in1
+
+| | |
+|---|---|
+| Sensor DSP, `/dev/fastrpc-sdsp`, sensor service 400 | there |
+| Android's registry on persist | 335 files, both motion chips with the mounting of the table above and factory calibration |
+| Qt plugin that KWin needs | there |
+| vendor_a in super | there, in four pieces. The first version of the check could not read that |
+| Panel name in the device tree | not there, as expected: the trial supplies it |
+| **GPIO115** | refused, "Invalid argument" |
+
+**Why GPIO115 is refused: the camera part holds it.** `cci1` is on for the ultrawide, which uses its second bus (GPIO208/209). `sm8450.dtsi` also gives the controller the pins of its first bus, `cci2_default` = GPIO114 **and 115**, and nothing on oneli uses that bus. The kernel then refuses the pin to anyone else [read in the source, the log line "already requested by ac16000.cci" would prove it]. Harmless for the cameras, but it also puts a pull-up on the fold line. In a later kernel, not in the frozen image:
+
+```
+&cci1 {
+	pinctrl-0 = <&cci3_default>;
+	pinctrl-1 = <&cci3_sleep>;
+};
+```
+
+iris3-cover3 has no cameras, `cci1` is off there, so the fold test should work on it without any change.
+
 ## Next
 
-1. **Owner, now, read only:** `tools/sensors/sensor-check` on the phone. No restart, installs nothing. Tells whether the files and calibration are still in `super` and `persist`, and whether DSP, FastRPC and the Qt plugin are there. Then it watches GPIO115 for 30 s while the owner closes and opens the phone twice.
-2. Then: import script, three packages built on cat5, udev rule, one test: upright, left, right, upside down.
-3. Astra reviews the tested result.
+1. **Owner, any time, cat5 only:** `try-sensors build`. Does not need the phone.
+2. **After the camera check of in1 and the return to cover3**, in that same start: `try-sensors run`. Imports the files into memory, starts the DSP's file service, reads the accelerometer in two poses (upright, flat), prints the mount matrix, then the fold test. Installs nothing. No extra restart. Once per start only.
+3. After the frozen desktop is installed: packages, udev rule and KWin setting.
+4. Astra reviews the tested result.
 
 ## Checked
 
-`sensor-check`: table reader, registry reader and fold evaluation against made-up input, GPIO call numbers and sizes against the kernel header. **Not run on the phone.** hexagonrpcd patches: read, not built. Three Actions runs read the stock package, metadata only, no kernel build: [last run](https://github.com/Drzet/razr2022_nuc/actions/runs/51699128119).
+`sensor-check`: table reader, registry reader and fold evaluation against made-up input, GPIO call numbers and sizes against the kernel header. `sensor-trial`: run through with stand-ins, four-piece table, the matrix formula gives the SM-X800's measured matrix from its readings. **Not checked:** `build-trial` (no build here), `sensor-trial` on the phone. Three Actions runs read the stock package, metadata only, no kernel build: [last run](https://github.com/Drzet/razr2022_nuc/actions/runs/51699128119).
 
 ## Sources
 

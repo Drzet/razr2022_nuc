@@ -1,0 +1,46 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Builds the two programs for the first sensor run: OUT/hexagonrpcd, OUT/ssccli, OUT/lib.
+#   build-trial OUT
+# hexagonrpcd: upstream plus the seven SM8450 patches of sm-x800-linux, with oneli's own answers.
+# libssc: Debian's 0.4.4-2 source, unchanged. Installs nothing. GPL-3.0-or-later.
+set -euo pipefail
+halt() { echo "STOP: $*" >&2; exit 1; }
+OUT=$(realpath -m "${1:?usage: build-trial OUT}"); [ ! -e "$OUT" ] || halt "$OUT exists"
+[ "$(dpkg --print-architecture)" = arm64 ] || halt "needs an ARM64 system"
+. /etc/os-release; [ "$ID:$VERSION_CODENAME" = debian:trixie ] || halt "needs Debian 13"
+need=""; for p in git curl meson ninja-build pkgconf gcc dpkg-dev libqmi-glib-dev libprotobuf-c-dev protobuf-c-compiler libglib2.0-dev; do
+  dpkg-query -W -f '${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || need+=" $p"; done
+[ -z "$need" ] || halt "missing on this machine, run:  sudo apt install$need"
+W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
+at() { git init -q "$W/$3"; git -C "$W/$3" fetch -q --depth 1 "https://github.com/$1" "$2"; git -C "$W/$3" checkout -q --detach FETCH_HEAD; }
+at linux-msm/hexagonrpc 598b591ae9da6a6cfe2ca5ea78998019ca6395ea rpc
+at aaronsb/sm-x800-linux 6f32485482581692135eb50867a395a82d5d76fb x800
+for p in "$W"/x800/pmaports-overlay/temp/hexagonrpcd/000[1-7]-*.patch; do git -C "$W/rpc" apply "$p"; done
+F=$W/rpc/hexagonrpcd/sns_registry.c
+# ro.revision as captured on stock Android, 11 October 2026.
+sed -i 's|{ "ro.revision", "4" },|{ "ro.revision", "pvt" },\n\t{ "ro.vendor.hw.revision", "pvt" },|; s|"SM-X800"|"XT2251-1"|; s|"gts8pwifi"|"oneli"|' "$F"
+[ "$(grep -cE '"(ro.revision|ro.vendor.hw.revision)", "pvt"|"XT2251-1"|"oneli"' "$F")" = 4 ] || halt "property table has changed"
+run() { "$@" > "$W/log" 2>&1 || { tail -30 "$W/log" >&2; halt "failed: $1 $2"; }; }
+run meson setup "$W/rb" "$W/rpc" --buildtype=release
+run ninja -C "$W/rb"
+run meson test -C "$W/rb"
+mkdir "$W/ssc"; cd "$W/ssc"; dsc=libssc_0.4.4-2.dsc
+for u in https://deb.debian.org/debian https://snapshot.debian.org/archive/debian/20260929T000000Z; do
+  curl -fsSLO "$u/pool/main/libs/libssc/$dsc" && break; done
+echo "3f79e8cad936a647f2c7773c5fb2fa4fdd3a96d893f70279aa3e7a9b55023fef  $dsc" | sha256sum -c --quiet || halt "$dsc is not the expected file"
+awk '/^Checksums-Sha256:/{f=1;next} /^[^ ]/{f=0} f&&NF==3{print $1"  "$3}' "$dsc" > sums; [ -s sums ] || halt "no checksums in $dsc"
+while read -r _ f; do curl -fsSLO "$u/pool/main/libs/libssc/$f"; done < sums
+sha256sum -c --quiet sums || halt "libssc source is not Debian's"
+run dpkg-source --no-check -x "$dsc" src
+run meson setup "$W/sb" src --buildtype=release
+run ninja -C "$W/sb"
+mkdir -p "$W/out/lib"
+one() { local f; f=$(find "$1" -type f -name "$2" | head -1); [ -n "$f" ] || halt "$2 was not built"; echo "$f"; }
+cp "$(one "$W/rb" hexagonrpcd)" "$(one "$W/sb" ssccli)" "$W/out/"
+L=$(one "$W/sb" 'libssc.so.*.*'); cp "$L" "$W/out/lib/$(objdump -p "$L" | awk '/SONAME/{print $2}')"
+# Only what a Debian desktop may lack. glib and libc come from the phone.
+LD_LIBRARY_PATH=$W/out/lib ldd "$W/out/ssccli" | awk '$3 ~ /lib(qmi|mbim|qrtr|protobuf-c)/{print $3}' | xargs -r cp -Lt "$W/out/lib"
+(cd "$W/out" && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS)
+mkdir -p "$(dirname "$OUT")"; mv "$W/out" "$OUT"
+echo "RESULT: built in $OUT, nothing installed"
