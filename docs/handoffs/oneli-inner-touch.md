@@ -53,16 +53,18 @@ Older scripts on the phone need no change for the two screens: battery monitorin
 | Screen layout, screen keyboard, packages, access rule, battery monitoring | all there |
 | Cameras after a fresh login | both rear ones for the desktop user, media service running, everything off within 1 s |
 | Touchscreens, video decoder | PASS |
-| **Fingerprint** | sensor opens under `in1`, 3 saved fingers, on for screen unlock, sudo and admin windows. **Not yet seen: an unlock by finger** |
+| **Fingerprint** | sensor opens under `in1`, 3 saved fingers, on for screen unlock, sudo and admin windows. unlock seen at 10:09 |
 | Window script | **not known.** My check did not reach KDE's session bus ("Failed to connect"), so its "WRONG" is a fault of the check. Corrected |
 | Differences to the record | network interface `onl` gone, the cover's `systemd-backlight` no longer failed |
 
 **The fingerprint part goes beyond the release at `6faf7d4b`, for Astra to check.** The login after a start keeps asking for the password. `desktop-install back` removes the fingerprint part first.
 
-**Reported by the owner, 25 December 08:54: unlock by finger does not work, and the phone loses its clock when switched off.**
+**Unlock by finger works, seen on 25 December 10:09** (Claude session running on oneli, read-only, report through the owner). Locked at 10:09:27, reader active after the tap at :31, unlocked at :36. The same pattern in the log at 09:14. The owner's report of 08:54 was probably the login window, which takes only the password by design [likely, not proven]: a failed test at 10:07 was a log-out, not a lock. Not tested: wrong finger, reader timeout and retry, lock by the power key, each finger.
 
-- Read in KDE 6.3: the lock screen starts the reader only after the screen was touched. When the reader gives up, it stays off until the next lock. Whether that is the reason is open. `unlock-check` locks the screen once and records where it stops.
-- Clock: the phone's clock chip (`pmk8350_rtc`) is `disabled` in the shared device tree and Oneli's does not switch it on. So Linux has no clock over a power-off and sets it from the network later. The guest Wi-Fi needs a login by hand first. Needs a device tree change in a later kernel, and the difference to the real time kept in a file, because Linux may not set this chip on many phones [INFERRED for Oneli].
+**Clock lost at power-off, cause confirmed on the phone:** `rtc@6100` (`pmk8350_rtc`) is disabled, there is no `/dev/rtc*`. No effect on the finger unlock seen.
+
+- **Do not only enable the node.** Without a stored offset `rtc-pm8xxx` returns the bare counter (read in its source), and with `CONFIG_RTC_HCTOSYS=y` the kernel sets that as the time.
+- Fix written by the session on oneli, **only there so far, not reviewed**: local branch `claude/oneli-rtc` (`dfab150`): device tree, `CONFIG_RTC_HCTOSYS=n`, a service that keeps the offset in a file. By its report not checked: the inner touch patch set, full build, boot, power-off. Needs a new kernel, Astra decides.
 
 **Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for the cover at every brightness change (the cover is off, its link refuses the value with -EINVAL, harmless; the inner screen's failure at the start probably has the same reason [INFERRED]), one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
 
