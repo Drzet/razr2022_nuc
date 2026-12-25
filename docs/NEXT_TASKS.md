@@ -16,6 +16,8 @@
    - Test against stand-ins, among them a wrong "closed" at the start, a DSP crash while closed, and login and lock screen. Off switch and removal included.
    - After the installation of in2: one short owner trial, then Astra reviews the tested result. Low priority, because the cover stays off in the later NUC.
 
+3. **ADSP audio reset · audio agent · NEXT, independent of 1 and 2.** [Task](handoffs/oneli-adsp-probe.md): two small modules, loaded by hand in five steps on the installed kernel, name the step that resets the phone. No image, no flash. Old audio journals are saved first. One run is released once the task's part 1 is done and tested. Do not run it in the same session as an installation or a fold trial.
+
 ## Closed
 
 | Item | Decision |
@@ -30,7 +32,7 @@
 ## On hold
 
 - **Sustained load on the phone.** Builds stay on cat5. The 18 % after the build is explained in the [record](https://github.com/Drzet/razr2022_nuc/blob/ff11fd04c5c91d76973b54996481bac33ea8186e/docs/handoffs/oneli-native-build.md): about 1200 mAh drawn, so roughly 1500 mAh usable of 2788 [INFERRED from logs]. The hold stays: the battery level is not in the records, the charger gave about 7 W while 8 build jobs needed more, and the chip reached 95 °C. No charging changes.
-- Folded use, ultrawide 1080p, OV50A tuning, DP audio, dock and GPU patches: no release.
+- Folded use, ultrawide 1080p, OV50A tuning, dock and GPU patches: no release. DP audio waits for item 3.
 
 ## Watch in normal use, no test sessions
 

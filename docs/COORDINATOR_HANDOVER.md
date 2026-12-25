@@ -8,6 +8,7 @@ On owner relay assume the Astra coordinator role for Drzet/razr2022_nuc. Read [A
 
 - PR 34 is merged, main holds the installed system.
 - in2 `b1cab736` passed its RAM start and is released for `boot_a`. Next for Astra: the installation result, then the status and hardware register, and a PR that brings in2 into main.
+- ADSP audio reset: [task](handoffs/oneli-adsp-probe.md) given on 25 December. Next for Astra: its result, then part 2.
 - in1, rotation and fingerprint unlock are installed and accepted. Never repeat a flash or trial to obtain evidence. cat5 holds the private manifests, KDE archives, cover3 and Iris2 recovery.
 - Nothing else is released: no other build, no cold start, no sustained load on the phone.
 
