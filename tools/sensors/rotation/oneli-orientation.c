@@ -5,9 +5,12 @@
  * iio-sensor-proxy ends when it finds no sensor, and rotation would stay dead until the next
  * login. This one is there at once and says "undefined" until the DSP is ready.
  * ssccli runs only while somebody has claimed the sensor. KWin does so while the screen is on.
- *   oneli-orientation READYFILE PROGRAM [ARGUMENTS]    the program prints "X=.. Y=.. Z=.." */
+ * Lock(true), from the button in the taskbar: the picture stays as it is and the sensor is
+ * not read. Kept over restarts in LOCKFILE, which holds the direction.
+ *   oneli-orientation READYFILE LOCKFILE PROGRAM [ARGUMENTS]    prints "X=.. Y=.. Z=.." */
 #include <gio/gio.h>
 #include <glib-unix.h>
+#include <glib/gstdio.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,12 +32,17 @@ static const char xml[] =
 "<property name='LightLevel' type='d' access='read'/>"
 "<property name='HasProximity' type='b' access='read'/>"
 "<property name='ProximityNear' type='b' access='read'/>"
+"</interface>"
+"<interface name='org.oneli.Rotation'>"
+"<method name='Lock'><arg type='b' direction='in'/></method>"
+"<property name='Locked' type='b' access='read'/>"
 "</interface></node>";
 
 static GMainLoop *loop;
 static GDBusConnection *bus;
 static GHashTable *clients;		/* unique name -> watch */
-static const char *ready;
+static const char *ready, *lockfile;
+static gboolean locked;
 static char **program;
 static GSubprocess *child;
 static gint64 heard, since;
@@ -122,7 +130,7 @@ static void stop(void)
 /* Once a second, and at every claim */
 static gboolean look(gpointer p)
 {
-	gboolean want = g_hash_table_size(clients) && g_file_test(ready, G_FILE_TEST_EXISTS);
+	gboolean want = !locked && g_hash_table_size(clients) && g_file_test(ready, G_FILE_TEST_EXISTS);
 	g_autoptr(GError) e = NULL;
 	GDataInputStream *in;
 
@@ -164,7 +172,19 @@ static void gone(GDBusConnection *c, const char *who, gpointer p)
 static void call(GDBusConnection *c, const char *who, const char *path, const char *iface, const char *method,
 		 GVariant *args, GDBusMethodInvocation *inv, gpointer p)
 {
-	if (!strcmp(method, "ClaimAccelerometer") && !g_hash_table_contains(clients, who)) {
+	g_autoptr(GError) e = NULL;
+	gboolean on;
+
+	if (!strcmp(method, "Lock")) {
+		g_variant_get(args, "(b)", &on);
+		if (on ? !g_file_set_contents(lockfile, now, -1, &e) : (g_file_test(lockfile, G_FILE_TEST_EXISTS) && g_unlink(lockfile))) {
+			g_dbus_method_invocation_return_error(inv, G_IO_ERROR, G_IO_ERROR_FAILED, "not saved: %s", e ? e->message : "cannot remove");
+			return;
+		}
+		locked = on;
+		g_print(on ? "locked\n" : "free\n");
+		look(NULL);
+	} else if (!strcmp(method, "ClaimAccelerometer") && !g_hash_table_contains(clients, who)) {
 		g_hash_table_insert(clients, g_strdup(who), GUINT_TO_POINTER(
 			g_bus_watch_name_on_connection(c, who, 0, NULL, gone, NULL, NULL)));
 		look(NULL);
@@ -175,6 +195,8 @@ static void call(GDBusConnection *c, const char *who, const char *path, const ch
 
 static GVariant *get(GDBusConnection *c, const char *who, const char *path, const char *iface, const char *prop, GError **e, gpointer p)
 {
+	if (!strcmp(prop, "Locked"))
+		return g_variant_new_boolean(locked);
 	if (!strcmp(prop, "HasAccelerometer"))
 		return g_variant_new_boolean(TRUE);
 	if (!strcmp(prop, "AccelerometerOrientation"))
@@ -193,7 +215,8 @@ static const GDBusInterfaceVTable table = { call, get, NULL };
 static void connected(GDBusConnection *c, const char *name, gpointer info)
 {
 	bus = c;
-	g_dbus_connection_register_object(c, "/net/hadess/SensorProxy", ((GDBusNodeInfo *)info)->interfaces[0], &table, NULL, NULL, NULL);
+	for (int i = 0; i < 2; i++)
+		g_dbus_connection_register_object(c, "/net/hadess/SensorProxy", ((GDBusNodeInfo *)info)->interfaces[i], &table, NULL, NULL, NULL);
 }
 
 static void lost(GDBusConnection *c, const char *name, gpointer p)
@@ -212,15 +235,25 @@ static gboolean quit(gpointer p)
 int main(int argc, char **argv)
 {
 	double x, y, z;
+	g_autofree char *was = NULL;
 
 	if (argc == 5 && !strcmp(argv[1], "--direction") && sscanf(argv[2], "%lf", &x) && sscanf(argv[3], "%lf", &y) && sscanf(argv[4], "%lf", &z)) {
 		puts(direction(x, y, z) ?: "no change");
 		return 0;
 	}
-	if (argc < 3)
+	if (argc < 4)
 		return 2;
 	ready = argv[1];
-	program = argv + 2;
+	lockfile = argv[2];
+	program = argv + 3;
+	if (g_file_get_contents(lockfile, &was, NULL, NULL)) {
+		static const char *all[] = { "normal", "bottom-up", "left-up", "right-up" };
+
+		locked = TRUE;
+		for (int i = 0; i < 4; i++)
+			if (!strcmp(was, all[i]))
+				now = next = all[i];
+	}
 	clients = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	loop = g_main_loop_new(NULL, FALSE);
 	g_bus_own_name(G_BUS_TYPE_SYSTEM, NAME, 0, connected, NULL, lost, g_dbus_node_info_new_for_xml(xml, NULL), NULL);

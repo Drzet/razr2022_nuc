@@ -10,7 +10,7 @@ Type=dbus
 BusName=net.hadess.SensorProxy
 Environment=LC_ALL=C LD_LIBRARY_PATH=/usr/local/lib/oneli-sensors/lib
 ExecStartPre=-/usr/local/lib/oneli-sensors/kde-always
-ExecStart=/usr/local/lib/oneli-sensors/oneli-orientation /run/oneli-rotation/ready /usr/bin/stdbuf -oL /usr/local/lib/oneli-sensors/ssccli --sensor accelerometer --timeout 30
+ExecStart=/usr/local/lib/oneli-sensors/oneli-orientation /run/oneli-rotation/ready /var/lib/oneli-sensors/locked /usr/bin/stdbuf -oL /usr/local/lib/oneli-sensors/ssccli --sensor accelerometer --timeout 30
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=15

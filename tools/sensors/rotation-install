@@ -21,7 +21,7 @@ finish() {
 case "${1:-}" in
 go)
   [ -d "$K" ] || "$H/build-trial" "$K"; (cd "$K" && sha256sum -c --quiet SHA256SUMS)
-  T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; cp -r "$K/." "$T"; cp "$H"/sensor-{trial,check} "$H"/rotation/* "$T"; rm "$T/oneli-orientation.c"
+  T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; cp -r "$K/." "$T"; cp -r "$H"/sensor-{trial,check} "$H"/rotation/* "$T"; rm "$T/oneli-orientation.c"
   # shellcheck disable=SC2046
   gcc -Wall -Werror -O2 "$H/rotation/oneli-orientation.c" -o "$T/oneli-orientation" $(pkg-config --cflags --libs gio-unix-2.0) -lm || halt "not compiled"
   [ "$("$T/oneli-orientation" --direction 0.25 9.19 3.35)" = normal ] && [ "$("$T/oneli-orientation" --direction -9.8 0 0)" = left-up ] || halt "the compiled program is wrong"
