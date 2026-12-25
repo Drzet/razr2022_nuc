@@ -6,10 +6,10 @@ On owner relay assume the Astra coordinator role for Drzet/razr2022_nuc. Read [A
 
 [NEXT_TASKS](NEXT_TASKS.md) on this branch is the only current queue. Updated 25 December after 14400315.
 
-- Await the rotation lock delivery (item 1). Require the final commit and private-bus evidence, then the conditional release applies without another decision.
-- Then prepare the single PR that brings the installed in1 system into main (item 2).
+- Owner merges the PR from `astra/in1-to-main` (item 1).
+- in2: check the delivery against item 2 a to d. One cat5 build and one RAM start are released on those conditions, writing `boot_a` is not.
 - in1, rotation and fingerprint unlock are installed and accepted. Never repeat a flash or trial to obtain evidence. cat5 holds the private manifests, KDE archives, cover3 and Iris2 recovery.
-- No build, handset operation, cold start or sustained load is released.
+- Nothing else is released: no other build, no cold start, no sustained load on the phone.
 
 ## Coordination practice
 

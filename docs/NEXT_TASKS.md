@@ -1,22 +1,18 @@
 # Oneli · 25 December 2026, after the in1 installation
 
-**Installed on A: in1, image `91238e9e`, 25 December 02:05, plus automatic rotation, about 12:43.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
+**Installed on A: in1, image `91238e9e`, 25 December 02:05, plus automatic rotation, about 12:43, and its lock button.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
 
 ## Open work, in this order
 
-1. **Taskbar rotation lock · Rotation Button agent · NEXT.** The conditional release of the previous item 5 stands unchanged, no new release needed. Base `claude/sensors-trial-fix` at [455a53eb](https://github.com/Drzet/razr2022_nuc/blob/455a53eb915223a6484cfd8c206bb122607e551a/docs/handoffs/oneli-sensors.md). No delivery is on GitHub yet: `claude/rotation-button` is still `c20fe4e7`, with a draft widget that was never loaded.
-   - Deliver the finished widget, a narrow updater with its way back, and the matching `oneli-orientation` program and unit. Record final commit, checks and both commands in the handoff.
-   - Lock: refuse `Lock(true)` before a valid direction exists, never save "undefined", start unlocked from an invalid state. Only the desktop user and root may lock. The icon follows the real state, also when the service goes and returns.
-   - Prove on a private bus: persistent claim, lock, release, service restart, unlock, failed save, unauthorised caller. Check Plasma packaging and taskbar placement.
-   - Back up the installed program, unit, affected policy, lock state and panel settings. Restore them on failure. Touch nothing else: not `oneli-sensors`, SLPI, sensor files, calibration or KDE rotation defaults. Do not use full `rotation-install go` or `back`. No kernel, image or partition change. If KWin needs a new start, wait for the next ordinary one.
-   - Owner check, once: lock, turn, picture stays. Unlock, picture turns again, icon right.
+1. **Merge the installed system into main · owner.** One PR from `astra/in1-to-main`: in1 at `f929659e`, rotation with the button at `368a00ea`, this queue. in2 is not in it. Default patches and settings are unchanged. Use a merge commit, no squash. Delete no work branch before that.
 
-2. **One merge of the installed system into main · Astra, after item 1.** Main still ends at cover3. The source of in1 exists only on work branches, so none of them may be deleted. Trial merges on 25 December had no conflicts: main with `claude/inner-touch` `f929659e`, and that with `claude/sensors-trial-fix` `455a53eb`. `claude/inner-touch` already contains the camera, cover touch, inner display and fingerprint branches. Default patch list and default build must stay unchanged. Astra prepares one PR, the owner merges.
-
-3. **Next kernel, `in2` · Inner Touch agent · offline recipe only, on relay after item 1. No build released.** Do not build for the clock alone. The recipe is in1 (all 66 patches) plus:
-   - **Clock, ACCEPTED as optional patch.** [Patch](https://github.com/Drzet/razr2022_nuc/blob/e9d98bb2feda1da6b7bd4b4867f973ce00979e19/docs/evidence/oneli-rtc-pr.patch), SHA-256 `a399f6853fe9c3da4cab7532671f5021e7a4fae1022870183fbfbe72c2ed4df1`. Add the patch and `CONFIG_RTC_HCTOSYS=n` to `inner-touch/options.sh`. Do not use its own `options.sh`, which starts from the monitoring build. Enabling the node without both the option and the service is refused.
-   - **Fold line, ACCEPTED as optional patch.** `&cci1` with `pinctrl-0 = <&cci3_default>` and `pinctrl-1 = <&cci3_sleep>`. No longer inferred: at 6ae44419 `cci1` claims GPIO114/115 through `cci2_*`, and the camera patch uses only `cci1_i2c1`, the bus on GPIO208/209. The ultrawide needs its short check again with this change.
-   - These two are the exception to "no shared DTS changes in this round". The inner panel's failed first attempt may join only with a cause, not with a longer wait by guess.
+2. **Next kernel `in2` · Inner Touch agent · write build, RAM session and installer NOW.** [Recipe](https://github.com/Drzet/razr2022_nuc/blob/1a41ec10d353e7480f00e768fb512bf42a509149/docs/handoffs/oneli-in2.md) **ACCEPTED**, its own folder too. **`check-recipe` NOT accepted as a guard:** it passes a recipe with a patch replaced by "garbage". [Review with all cases](evidence/in2-recipe-review-2026-12-25.md). First merge `claude/rotation-button` `368a00ea` into the branch, `sensor-check` is there.
+   - **a. Check.** Pin in1 by content, not by name: base commit, default patches, all 66 patches, settings, and the contents of the two new patches. No PASS without device trees: in1's comes out of the installed image `91238e9e` on cat5, in2's out of the build being checked. `cci1` must point to `cci3-default-state` for "default" and `cci3-sleep-state` for "sleep". Keep the sabotage cases of the review as tests that must fail.
+   - **b. Clock service.** No wait on a kernel without the clock: leave at once if the device tree does not have it switched on. `back` removes the service.
+   - **c. RAM session, one start.** Ultrawide short check, counter runs and one `save` works, system time did not jump, fold line closed and opened twice, inner touch and login as usual. **No power-off test in it**, the phone would come back with in1. That proof comes from the first ordinary power-off after an installation.
+   - **d. Installer** with in1 as the way back: in1's image and modules checked on cat5 and phone before anything is written. `boot_a` only.
+   - **RELEASED once a to d are done and their tests pass, without asking again: one build on cat5 and one RAM start.** Not released: writing `boot_a`. Astra reviews the RAM result for that.
+   - The program that switches screens by the fold line is not part of in2.
 
 ## Closed
 
@@ -24,7 +20,7 @@
 |---|---|
 | in1 installation | **ACCEPTED.** [Handoff](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md): `boot_a`, kernel and all modules are the released set, cover touch off, both rear cameras, touchscreens and decoder PASS. The release is used up, no second flash. cover3 and Iris2 sets, freeze and manifest stay on cat5 |
 | Fingerprint for screen unlock, sudo and admin windows | **ACCEPTED as the owner's decision.** It went beyond release `6faf7d4b`, which is superseded here. Switch reviewed at `89377f4d`: the password stays available, login after a start asks for it. Unlock seen 25 December 10:09. **Limit: 15 wrong-finger touches, none accepted, do not measure how rare a wrong acceptance is.** If one ever unlocks: `sudo oneli-finger-login off`. Passkeys not released |
-| Automatic rotation | ACCEPTED for continued use, `5536d7d7` stays on the phone. The 12:22 SLPI crash is unexplained |
+| Automatic rotation with lock button | **ACCEPTED**, [`368a00ea`](https://github.com/Drzet/razr2022_nuc/blob/368a00ead5692ca55cd1a68c598bcbc697c9f04f/docs/handoffs/oneli-sensors.md), installed by the owner on 25 December: "button is fine". 36 lock tests, another user account refused, backup and undo with stand-ins (reported). `oneli-sensors` is still that of `5536d7d7`. The 12:22 SLPI crash is unexplained |
 | Rear cameras, cover touch | ACCEPTED, installed with in1. Inner camera parked |
 
 ## On hold
@@ -38,6 +34,6 @@ Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-ba
 
 ## Way back to cover3
 
-`desktop-install back` from `claude/inner-touch` at `f929659e` or later, because older versions leave the fingerprint part. It does **not** remove the rotation: that needs `rotation-install back` from `455a53eb` separately. Both are checked with stand-ins only, so use them only if in1 fails.
+`desktop-install back` from `claude/inner-touch` at `f929659e` or later, because older versions leave the fingerprint part. It does **not** remove the rotation: that needs `rotation-install back` from `368a00ea` separately, then `rotation-button undo` for the tray. All are checked with stand-ins only, so use them only if in1 fails.
 
 Owner controls relay, merges, branch deletion and hardware.
