@@ -2,12 +2,22 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Once, before the login window: KDE turns the inner screen always, not only while no mouse
 is connected. KWin overwrites its file while it runs, so this cannot be done in the desktop.
-Only the first time, a later choice in System Settings is kept."""
-import glob, json, os, sys
+Only the first time, a later choice in System Settings is kept.
+  kde-always         does it, and notes what was there before
+  kde-always undo    after a removal, once, also before the login window: what was there before,
+                     where it is still "Always". Then this tool is gone too"""
+import glob, json, os, shutil, sys
 R = os.environ.get("ROOT", "")
 FLAG = R + "/var/lib/oneli-sensors/set-always"
-if not os.path.exists(FLAG):
+UNDO, UNIT = R + "/var/lib/oneli-rotation-undo", R + "/etc/systemd/system/oneli-rotation-undo.service"
+undo = sys.argv[1:] == ["undo"]
+NOTE = UNDO + "/before.json" if undo else R + "/var/lib/oneli-sensors/before.json"
+if not undo and not os.path.exists(FLAG):
     sys.exit()
+try:
+    before = json.load(open(NOTE))
+except (OSError, ValueError):
+    before = {}
 for f in glob.glob(R + "/home/*/.config/kwinoutputconfig.json") + [R + "/var/lib/sddm/.config/kwinoutputconfig.json"]:
     try:
         s = os.stat(f)
@@ -16,7 +26,22 @@ for f in glob.glob(R + "/home/*/.config/kwinoutputconfig.json") + [R + "/var/lib
         for part in doc:
             for o in part["data"] if part["name"] == "outputs" else []:
                 if o.get("connectorName") == "DSI-1" and not o.get("edidHash"):
-                    o["autoRotation"], n = "Always", n + 1
+                    if not undo:
+                        before.setdefault(f[len(R):], o.get("autoRotation"))
+                        o["autoRotation"], n = "Always", n + 1
+                    elif o.get("autoRotation") == "Always":
+                        # Installed on 25 December without a note: KWin's own default
+                        old = before.get(f[len(R):], "InTabletMode")
+                        n += old != "Always"
+                        o.pop("autoRotation") if old is None else o.update(autoRotation=old)
+        if not n:
+            continue
+        if not undo:                    # the note first, then the change
+            with open(NOTE + ".new", "w") as out:
+                json.dump(before, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(NOTE + ".new", NOTE)
         with open(f + ".new", "w") as out:
             json.dump(doc, out, indent=4)
             out.flush()
@@ -24,7 +49,13 @@ for f in glob.glob(R + "/home/*/.config/kwinoutputconfig.json") + [R + "/var/lib
         os.chown(f + ".new", s.st_uid, s.st_gid)
         os.chmod(f + ".new", s.st_mode & 0o777)
         os.replace(f + ".new", f)
-        print(f"{f}: rotation always on, {n} screen")
+        print(f"{f}: " + ("as before the installation" if undo else "rotation always on"))
     except (OSError, ValueError, KeyError, TypeError) as e:
         print(f"{f}: left as it is, {e}")
-os.remove(FLAG)
+if undo:
+    for w in (UNIT, R + "/etc/systemd/system/graphical.target.wants/oneli-rotation-undo.service"):
+        if os.path.lexists(w):
+            os.remove(w)
+    shutil.rmtree(UNDO, ignore_errors=True)
+else:
+    os.remove(FLAG)

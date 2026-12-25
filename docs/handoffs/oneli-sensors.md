@@ -114,6 +114,22 @@ Matrix for iio-sensor-proxy `-1, 0, 0; 0, -1, 0; 0, 0, 1`, as inferred. 627 file
 
 **Checked here:** the service with Ubuntu's real Qt 6.4 sensor plugin (not Debian's 6.8) on a private bus, client started before the sensor was ready; directions with the values of 12:29; supervisor with a stand-in DSP, good and crashing; installer's phone part with stand-ins, good, twice, silent sensor, remove. **On the phone, 25 December, about 12:43, from `5536d7d7`:** installer ended with RESULT: installed, after its one restart and its check. Owner: the picture turns at once and the right way up. Not seen yet: longer use, with a monitor, after many screen timeouts.
 
+## Corrections after Astra's review of `6713d961`, offline, not on the phone
+
+| Found | Now |
+|---|---|
+| `oneli-sensors` said "ready" after 8 s of silence. A DSP that never started, or never asked for a file, is silent too. A refused start was only lost in a thread | Ready only if the DSP runs and has opened files. Otherwise logged after 60 s, three attempts, then it gives up. A refused start is in the log |
+| `back` left KDE at "always rotate" | `kde-always` notes the value before. `back` puts it back once, before the next login window, because KWin overwrites its file while it runs. A choice made later in System Settings is kept |
+| `back` deleted `/etc/dbus-1/system.d/net.hadess.SensorProxy.conf` even if another program's file had been there | that file is kept and put back |
+
+**The installation of 25 December has no note of the old values.** For KDE `back` then uses KWin's default (rotate in tablet mode only). Whether a D-Bus file was there before cannot be told any more.
+
+**The crash of 12:22 stays unexplained.** The start order avoids it, once in the trial and at the owner's start after the installation. That is no proof of the cause.
+
+Checked with stand-ins: good, silent, only failed opens, refused start; removal with an old value, without a note, after a later choice, after a failed installation, and with a second installation before the restart.
+
+These are in `claude/sensors-trial-fix`, not yet in `claude/rotation-button`. Both change `rotation/phone` or the installer, so merge before the next installation.
+
 ## Next
 
 1. Astra reviews the installed result. Installed by the owner before her review.

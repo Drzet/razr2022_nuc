@@ -34,6 +34,6 @@ go)
   finish || halt "paste this. The phone works without rotation, way back: rotation-install back"
   echo "RESULT: installed. Did the picture turn with the phone, and the right way up?" ;;
 check) reach 3 || halt "phone not reachable on cat5 USB"; finish ;;
-back) reach 3 || halt "phone not reachable on cat5 USB"; P "cat > /run/rotation-phone" < "$H/rotation/phone"; S "python3 -I /run/rotation-phone remove; rm -rf $X /run/rotation-phone" ;;
+back) reach 3 || halt "phone not reachable on cat5 USB"; send "$H/rotation"; S "python3 -I $X/phone remove" || halt "paste this"; S "rm -rf $X" ;;
 *) sed -n '4,6p' "$0"; exit 2 ;;
 esac
