@@ -65,8 +65,15 @@ def main(a):
     if not found:
         print("stock: no list of the fitted microphones")
         return
-    ids = re.findall(r'<microphone\b[^>]*?\bdevice_id="([\w.-]+)"', re.sub(r"<!--.*?-->", "", found[-1].read_text(), flags=re.S))
-    print(f"stock lists {len(ids)} microphones: {' '.join(ids)}")
+    text = re.sub(r"<!--.*?-->", "", found[-1].read_text(), flags=re.S)
+    mics = [dict(re.findall(r'([\w-]+)="([^"]*)"', m)) for m in re.findall(r"<microphone\b([^>]*)>", text)]
+    print(f"stock lists {len(mics)} microphones: {' '.join(m.get('device_id', '?') for m in mics)}")
+    seen = {}
+    for m in mics:   # an entry with the place of another one is a copy, not a further microphone
+        place = (m.get("geometric_location"), m.get("orientation"))
+        twin = seen.get(place) if place[0] else None
+        print(f"  {m.get('device_id', '?')}: place {place[0]}, direction {place[1]}" + (f"   SAME PLACE AS {twin}" if twin else ""))
+        seen.setdefault(place, m.get("device_id", "?"))
 
 
 main(sys.argv[1:])

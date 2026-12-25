@@ -6,16 +6,23 @@ Queue `fa52c04a`, then `ca8c35db`, item 6. Branch `claude/own-sound`, on `claude
 
 ## Why both sides of every pair are the same
 
-**Most likely three microphones, one per wire, and no hidden fourth** [INFERRED, `pairs` on cat5 can support or refute it].
+**Each pair delivers one microphone, read twice** [RECORDED, `pairs` on cat5 on the recordings of `mic go`, 25 December 22:38]. All eight inputs together gave three microphones.
 
+| Pair | Identical samples | Likeness of the noise in quiet moments | |
+|---|---|---|---|
+| 0/1 | 33.5 % | 0.999 | one microphone |
+| 2/3 | 25.2 % | 0.999 | one microphone |
+| 4/5 | 5.9 % | 1.000 | one microphone |
+| 6/7 | | | silent |
+
+- Two microphones would have noise of their own. The small differences do not contradict this: in a rough calculation, one bit stream read one clock step apart also gave only 41 % identical samples.
 - **Not our path** [SOURCE]: input selection, clock pins, data pins and the two channels were compared with mainline's SM8450 board and stock's pin tables. Nothing in them copies one side to the other.
-- **The numbering fits:** inputs 0/1, 2/3 and 4/5 share a wire, one side per clock edge. If only one microphone sits on a wire, nobody drives it on the other edge, it keeps its level, and both sides read the same.
-- **Stock's five names do not mean five microphones.** The sister phone eqs names exactly the same five, 1, 2, 3, 5 and 6. Its real microphones are 1, 3 and 5, one per wire. 2 is only in `dmic5` and the ultrasound path, 6 only in a template that no recording uses [SOURCE, LineageOS mixer file of eqs]. For oneli itself this is not checked: its file is only on cat5.
-- Pair 6/7 is silent, and stock does not name it either.
+- **Stock records from 1, 3 and 5**, one per pair: `mic1`, `mic2`, `mic3`. Input 2 is only in `dmic5` and `ultrasound-mic`, input 6 only in `dmic4` [RECORDED, oneli's own mixer file].
+- **Stock's list of microphones has four entries** [RECORDED]. The list of the sister phone eqs has four too, but there the fourth has exactly the place and direction of the second, so it looks like a copy [SOURCE]. For oneli this is open: `pairs` now prints the places, on cat5, no phone.
 
-**`own-sound/pairs`**, on cat5, no phone, a few seconds. It compares the two sides sample by sample in the recordings that exist, and lists which stock paths use inputs 2 and 6 and how many microphones stock's own list has. It prints numbers and path names, nothing of the voice.
+**Why both sides read the same microphone** [INFERRED]: on the edge where no microphone drives the wire, it keeps its level. The other possibility, both sides reading the same edge, would give the same recordings and could hide a microphone on input 2. If the fourth entry has a place of its own, that needs a look on the phone.
 
-**Its limit:** identical samples prove that one signal was read twice. They do not prove which of two reasons it has, one microphone fitted or both sides reading the same edge. Stock's list decides that. If it names more than three, the clock edge needs a look on the phone.
+**For use:** 1, 3 and 5.
 
 ## Corrections to the queue
 
@@ -112,5 +119,5 @@ Phone on cat5 USB, no dock, on in3. About 15 minutes, one restart at the end. No
 
 ## Next
 
-1. Owner, any time, no phone: `pairs` on cat5, paste the output.
+1. Owner, any time, no phone: `pairs` on cat5 once more, for the places of the four listed microphones.
 2. Astra: review of `speaker/`. No run before that.

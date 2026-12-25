@@ -32,11 +32,11 @@ for k, (a, b) in pairs.items():
 etc = t / "oneli/private/stock-audio/etc.x/etc"
 etc.mkdir(parents=True)
 (etc.parent.parent / "facts.json").write_text(json.dumps({"files": {"m.xml": {"microphones": ["DMIC1", "DMIC2"], "microphones_by_path": {"a": ["DMIC1"], "b": ["DMIC1", "DMIC2"]}}}}))
-(etc / "microphone_characteristics.xml").write_text('<x><!-- <microphone device_id="old"/> --><microphone device_id="bottom" port="a">\n<microphone port="b" device_id="back"></x>')
+(etc / "microphone_characteristics.xml").write_text('<x><!-- <microphone device_id="old"/> --><microphone device_id="bottom" geometric_location="1 2 3" orientation="0 0 1"/>\n<microphone geometric_location="1 2 3" orientation="0 0 1" device_id="back"/></x>')
 out = subprocess.run([str(here / "pairs")], env={**os.environ, "HOME": str(t)}, capture_output=True, text=True).stdout
 print(out)
 want = ("inputs-0-1: all 96000 samples identical: ONE SIGNAL", "inputs-2-3: ", "shift of 2: ONE MICROPHONE READ TWICE", "inputs-4-5: ", "TWO MICROPHONES",
-        "inputs-6-7: no sound", "stock DMIC1: a b ", "stock DMIC2: b ", "stock lists 2 microphones: bottom back")
+        "inputs-6-7: no sound", "stock DMIC1: a b ", "stock DMIC2: b ", "stock lists 2 microphones: bottom back", "back: place 1 2 3, direction 0 0 1   SAME PLACE AS bottom")
 at = 0
 for w in want:
     at = out.find(w, at)
