@@ -1,0 +1,9 @@
+[Unit]
+Description=Save the offset of the PMIC clock from time to time
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=30min
+
+[Install]
+WantedBy=timers.target

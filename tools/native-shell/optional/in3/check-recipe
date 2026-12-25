@@ -1,0 +1,119 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the accepted recipe, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                  every input of the build, by content. Never says PASS
+  check-recipe build IN2.img NEW.img   the same, then the finished image against the installed
+                                       in2: settings, device tree, start files. Says PASS
+in2 is what is on the phone: image b1cab736. The graphics driver is a module and not in the
+image: build-in3 checks its source file in the kernel folder."""
+import importlib.machinery, importlib.util, re, struct, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT = D.parent
+IN2 = "b1cab736a82bcacae20668388f05f36004f1d69459e35047e662ade71408e7ef"
+# What check-recipe of in2 gives for the installed in2: its 68 patches in order, its settings,
+# build scripts, start program and clock service, all by content
+RECIPE2 = "89efb0d7b159d044e97f8a3defb2683b198898534b5ab3d305919c9a54f36712"
+NEW = ["../optional/gmu/g01-hfi-irq-keep-answers.patch", "../optional/gmu/g02-mask-hfi-before-boot.patch",
+       "../optional/audio/0001-asoc-topology-and-compress-selectable.patch", "../optional/audio/0002-oneli-dp-sound-card.patch"]
+G = ["a251c498fc0387cbd9809107d931a1b488d38920a1d68e9a7a9c28c58d266300", "a4fd809608b8d9d5c599eafd1e4602840c5be7d40f39252accba399b353d4158",
+     "dfd29a26fd9608f88a96f801819da0309dffefff031b43363258d20ae1ab7cf3", "4f75fd83aed619d9952dd498475310d9ee44b57f3aeae68985e99f69524f494e"]
+SETTINGS = " CONFIG_SND_SOC_TOPOLOGY=y CONFIG_SND_SOC_COMPRESS=y"
+NAME2, NAME3 = '"-dpdiag-iris3-cover3-camera3-in2"', '"-dpdiag-iris3-cover3-camera3-in3"'
+_l = importlib.machinery.SourceFileLoader("in2", str(OPT / "in2/check-recipe"))
+in2 = importlib.util.module_from_spec(importlib.util.spec_from_loader("in2", _l))
+_l.exec_module(in2)
+Wrong, need, sha = in2.Wrong, in2.need, in2.sha
+
+
+def source():
+    need(in2.source() == RECIPE2, "together the recipe of the installed in2")
+    (p2, c2), (p3, c3) = in2.options("in2"), in2.options("in3")
+    need(p3 == p2 + NEW, "in3: those 68 patches, then g01, g02 and the two for sound")
+    h = [sha((OPT / p.split("optional/")[1]).read_bytes()) for p in NEW]
+    want = [l.split(None, 1) for l in (D / "accepted").read_text().splitlines() if l and l[0] != "#"]
+    need(h == G and want == [[x, p.replace("../", "", 1)] for x, p in zip(G, NEW)], "the four new patches are the accepted ones, by content")
+    need(c2.count(NAME2) == 1 and c3 == c2.replace(NAME2, NAME3) + SETTINGS, "settings: name, topology, compressed streams, nothing else")
+    return sha("\n".join([RECIPE2, *h, *p3, c3]).encode())
+
+
+def settings(a, b):
+    d = {k: (a.get(k), b.get(k)) for k in a.keys() | b.keys() if a.get(k) != b.get(k)}
+    for k in [k for k in d if in2.TOOLS.match(k)]:
+        print(f"  NOTE another build tool: {k} {d.pop(k)}")
+    # The two asked for, and the one that they switch on: compressed streams need snd-compress
+    want = {"CONFIG_LOCALVERSION": (NAME2, NAME3), "CONFIG_SND_SOC_TOPOLOGY": (None, "y"), "CONFIG_SND_SOC_COMPRESS": (None, "y"), "CONFIG_SND_COMPRESS_OFFLOAD": (None, "m")}
+    if a.get("CONFIG_SND_COMPRESS_OFFLOAD") == "m" == b.get("CONFIG_SND_COMPRESS_OFFLOAD"):
+        want.pop("CONFIG_SND_COMPRESS_OFFLOAD")
+    need(d == want, "settings inside the image: name, topology, compressed streams and what they switch on, nothing else"
+         + ("" if d == want else f". NOT: {({k: v for k, v in d.items() if want.get(k) != v})}, missing {sorted(set(want) - set(d))}"))
+
+
+# Properties that begin with a pointer to another node, beside those that compare-image names
+POINTS = re.compile(r"^(memory-region|thermal-sensors|sound-dai|operating-points-v2|nvmem-cells|mboxes|dmas|cpu|next-level-cache|cpu-idle-states|domain-idle-states|hwlocks|interrupts-extended|qcom,(rproc|glink-channels|smem-states|bcm-voters|ipc|gmu|mmcx|pmic|.*-regs)|trip|cooling-device|panel|leds|backlight|extcon|usb-role-switch|orientation-switch)$")
+CARD = {"/sound": {"compatible": b"qcom,sm8475-sndcard\0qcom,sm8450-sndcard\0", "model": b"Motorola-oneli\0"},
+        "/sound/dp0-dai-link": {"link-name": b"DP0 Playback\0"}}
+LINK = {"/sound/dp0-dai-link/cpu": ("qcom,q6apm-lpass-dais", 104), "/sound/dp0-dai-link/codec": ("qcom,sm8350-dp", None), "/sound/dp0-dai-link/platform": ("qcom,q6apm", None)}
+
+
+def trees(x, y):
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.fdt(x), ci.fdt(y)
+    real = lambda t: {n for n in t if not n.startswith("/__")}
+    more = {*CARD, *LINK} - {"/sound"}
+    need(real(b) - real(a) == more and not real(a) - real(b), f"device tree: the {len(real(a))} nodes of in2 and the 4 of the sound link"
+         + ("" if real(b) - real(a) == more and not real(a) - real(b) else f". NOT: {sorted(real(a) ^ real(b) ^ more)[:6]}"))
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+
+    # The new node points to others, which shifts the numbering, as in in2
+    def same(k, v, w):
+        if v == w:
+            return not ((ci.REFERS.search(k) or POINTS.search(k)) and refs[0].get(v[:4]) != refs[1].get(w[:4]))
+        if v is None or w is None or len(v) != len(w) or len(v) % 4:
+            return False
+        return all(g == h or (g in refs[0] and refs[0][g] == refs[1].get(h) and k not in in2.NUMBERS)
+                   for g, h in ((v[i:i + 4], w[i:i + 4]) for i in range(0, len(v), 4)))
+    diff = sorted((n, k) for n in real(a) - {"/sound"} for k in a[n].keys() | b[n].keys() if k != "phandle" and not same(k, a[n].get(k), b[n].get(k)))
+    need(not diff, "device tree: outside the sound node every property is that of in2" + (f". NOT: {diff[:6]}" if diff else ""))
+    plain = lambda n: {k: v for k, v in b[n].items() if k != "phandle"}
+    need(not {k for k in a["/sound"] if k != "phandle"} and all(plain(n) == p for n, p in CARD.items()), "sound node: empty in in2, now names, model and one link as accepted")
+    for n, (kind, port) in LINK.items():
+        v = plain(n)
+        to = refs[1].get(v.get("sound-dai", b"")[:4], "?")
+        cells = v.get("sound-dai", b"")[4:]
+        ok = list(v) == ["sound-dai"] and kind.encode() in b.get(to, {}).get("compatible", b"").split(b"\0") and cells == (struct.pack(">I", port) if port is not None else b"")
+        need(ok, f"sound link, {n.rsplit('/', 1)[1]}: {to}" + (f", port {port}" if port else "") + ("" if ok else f". NOT: {v}"))
+
+
+def build(old, new):
+    need(sha(Path(old).read_bytes()) == IN2, "the first image is the installed in2")
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.image(old), ci.image(new)
+    need(a["cmdline"] == b["cmdline"], "same command line")
+    settings(a["config"], b["config"])
+    trees(a["dtb"], b["dtb"])
+    own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
+    d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))
+    # Compiled anew with the date inside, or taken from the build machine. They do not decide anything
+    for n in [n for n in d if n in in2.BUILT]:
+        print(f"  NOTE built again, not byte for byte the same: {n}")
+        need(n in a["files"] and n in b["files"] and a["files"][n][:5] == b["files"][n][:5], f"{n} is there, same rights")
+    d = [n for n in d if n not in in2.BUILT]
+    need(not d, "start files outside the modules are identical" + (f". NOT: {d}" if d else ""))
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 3 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        digest = source()
+        print("RECIPE " + digest)
+        if v[0] == "source":
+            print("The sources are the accepted ones. This says nothing about a finished kernel")
+        else:
+            build(*v[1:])
+            print("RESULT: PASS")
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, struct.error, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

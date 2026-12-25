@@ -1,0 +1,33 @@
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 14:30:00 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8475-motorola-oneli: free the fold line
+
+sm8450.dtsi gives cci1 the pins of both its buses. oneli uses only the
+second, on GPIO208/209, for the lens and sensor of the ultrawide camera.
+GPIO115, clock of the first bus, is the fold line on this board (Motorola's
+key_swap node and hinge_state_gpio), and the kernel refuses it to anyone
+else. Seen on the phone: both pins belong to ac16000.cci, function cci_i2c.
+
+Leave cci1 only the pins of the bus in use. This also takes the pull-up off
+the fold line.
+
+Not tested on hardware. Not submitted upstream.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
+index 7dec5cd..a254faf 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
+@@ -84,7 +84,13 @@
+ 	};
+ };
+ 
++/*
++ * Only the second bus (GPIO208/209) is used. sm8450.dtsi also claims the pins
++ * of the first one, and GPIO115 is the fold line here.
++ */
+ &cci1 {
++	pinctrl-0 = <&cci3_default>;
++	pinctrl-1 = <&cci3_sleep>;
+ 	status = "okay";
+ };
+ 

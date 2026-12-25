@@ -1,0 +1,11 @@
+[Unit]
+Description=The cover's rotation setting as before oneli-fold, once
+After=local-fs.target oneli-screens.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/oneli-fold/oneli-fold finish
+
+[Install]
+WantedBy=graphical.target

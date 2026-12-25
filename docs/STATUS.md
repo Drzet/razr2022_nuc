@@ -1,6 +1,6 @@
 # Oneli lab status · 25 December 2026
 
-**Installed on A: in1, image `91238e9e`, release `7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1-g6ae444199945-dirty`, since 25 December 02:05.** Inner display and touch, both rear cameras, Iris decoding, battery monitoring, fingerprint for unlock, sudo and admin windows, automatic rotation. Cover screen and its touch are off. [Evidence](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md) · [queue](NEXT_TASKS.md). Rollback sets: iris3-cover3, then Iris2 2ccb7fe8. The time is lost at power-off, because the clock chip is disabled in the device tree.
+**Installed on A: in3, image `8ae30eaf`, since 25 December 19:35.** in2 plus the fix against lost graphics answers (g01, g02) and the preparation for sound over DisplayPort, no audio driver. Inner display and touch, both rear cameras, Iris decoding, battery monitoring, fingerprint for unlock, sudo and admin windows, automatic rotation with lock button, screens by the fold line. [in3](https://github.com/Drzet/razr2022_nuc/blob/c316aceb3b39041a367cbf9d15d82d682232aa7b/docs/handoffs/oneli-in3.md) · [queue](NEXT_TASKS.md). Rollback: in2 `b1cab736`. Not yet shown: the clock after a power-off. Next kernel: `margay1`.
 
 ## Record of 23 December
 

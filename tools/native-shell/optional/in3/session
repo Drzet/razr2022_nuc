@@ -1,0 +1,107 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from try-in3, with oneli-gpu and oneli-fold beside it.
+  session screens       did the fold program switch both ways since this start?
+  session sound         snd-soc-core loads without an error, the sound cards are those of in2
+  session gpu SECONDS   small messages on the screen wake the graphics chip again and again.
+                        Meanwhile oneli-gpu --watch counts late interrupts and new messages"""
+import glob, importlib.machinery, importlib.util, json, os, re, subprocess, sys, threading, time
+from pathlib import Path
+H, ROOT = Path(__file__).resolve().parent, os.environ.get("ROOT", "")
+LOST = re.compile(r"Timeout waiting for GMU|timed out waiting for response|on the response queue|hangcheck|gpu lockup", re.I)
+WAKES = 20          # fewer say nothing: in2 had 16 late interrupts in about 8 minutes
+
+
+def load(name):
+    l = importlib.machinery.SourceFileLoader(name, str(H / name))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+def screens():
+    o = subprocess.run(["journalctl", "-b", "-t", "oneli-fold", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+    print("\n".join("      " + l for l in o[-8:]))
+    shut = [i for i, l in enumerate(o) if l.startswith("closed: cover on, inner screen and its touch off")]
+    ok = bool(shut) and any(l.startswith("open: inner screen on, cover off") for l in o[shut[0]:])
+    print("SCREENS: " + ("PASS, both ways" if ok else "FAIL, not seen both ways. Is the fold program switched off?"))
+    return not ok
+
+
+def sound():
+    cards = lambda t: sorted(re.findall(r"^ *\d+ \[(\S+) *\]: (.*)$", t, re.M))
+    kernel = lambda: subprocess.run(["journalctl", "-k", "-b", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+    bad = []
+    m = subprocess.run([os.environ.get("MODPROBE", "/usr/sbin/modprobe"), "snd_soc_core"], capture_output=True, text=True)
+    time.sleep(1)
+    have = {l.split()[0] for l in open(ROOT + "/proc/modules")}
+    if m.returncode or not {"snd_soc_core", "snd_compress"} <= have:
+        bad.append("snd-soc-core is not loaded: " + (m.stderr.strip()[-200:] or "no reason given"))
+    odd = [l for l in kernel() if re.search(r"snd|asoc|sound", l, re.I) and re.search(r"unknown symbol|disagrees|error|fail|bug|warn|oops", l, re.I)]
+    if odd:
+        bad.append("kernel messages about sound")
+        print("\n".join("      " + l for l in odd[-6:]))
+    drivers = sorted(x for x in have if re.fullmatch(r"apr|snd_q6apm|q6apm_.*|q6prm.*|snd_q6dsp_common|snd_soc_sc8280xp", x))
+    if drivers:
+        bad.append("audio drivers are loaded: " + " ".join(drivers))
+    try:
+        now = cards(open(ROOT + "/proc/asound/cards").read())
+    except OSError:
+        now = []
+    old = cards((H / "in2-cards").read_text())
+    print("      sound cards: " + (", ".join(n for n, _ in now) or "none") + "; in in2: " + (", ".join(n for n, _ in old) or "none"))
+    if now != old:
+        bad.append("the sound cards are not those of in2")
+    print("SOUND: " + ("FAIL, " + ", ".join(bad) if bad else "PASS, sound core loaded, the same cards, no audio driver"))
+    return bool(bad)
+
+
+def gpu(seconds):
+    G, d, end, n, last = load("oneli-gpu"), load("oneli-fold").desk(), threading.Event(), 0, None
+    state = glob.glob(ROOT + "/sys/class/devfreq/*.gpu/device/power/runtime_status")
+    if d is None or not state:
+        print("GPU: FAIL, " + ("nobody logged in" if d is None else "no power state of the graphics chip"))
+        return 1
+    if d.locked():
+        print("GPU: FAIL, the phone is locked. Unlock it and repeat")
+        return 1
+
+    def poke():
+        k = 0
+        while not end.wait(2.5):
+            k += 1
+            d.do("busctl", "--user", "--timeout=2", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "SimulateUserActivity")     # the screen must not go dark
+            d.do("busctl", "--user", "--timeout=2", "call", "org.kde.plasmashell", "/org/kde/osdService", "org.kde.osdService", "showText", "ss", "", f"Graphics test {k}")
+    threading.Thread(target=poke, daemon=True).start()
+    p = subprocess.Popen([sys.executable, "-I", str(H / "oneli-gpu"), "--watch", str(seconds), "--json", *(["--root", ROOT] if ROOT else [])], stdout=subprocess.PIPE, text=True)
+    out = []
+    threading.Thread(target=lambda: out.extend(p.stdout), daemon=True).start()
+    while p.poll() is None:
+        s = open(state[0]).read().strip()
+        n += s == "active" and last not in (None, "active")
+        last = s
+        time.sleep(0.01)
+    end.set()
+    time.sleep(0.2)
+    a, b = (json.loads(x) for x in out)
+    print(G.change(a, b, seconds) + f"\n  GPU went on again at least {n} times")
+    hfi, log = (a["irq"].get("hfi"), b["irq"].get("hfi")), b["log"]
+    bad = []
+    if None in hfi or log is None or a["log"] is None:
+        bad.append("interrupt count or kernel log not readable")
+    else:
+        lost = [l for l in log if LOST.search(l)]
+        print(f"  since this start, {b['uptime_s'] / 60:.0f} min: {hfi[1]} late interrupts, {len(lost)} lost answers or hangs" + "".join("\n    " + l for l in lost[:6]))
+        if hfi[1] != hfi[0]:
+            bad.append(f"late interrupts went up by {hfi[1] - hfi[0]}")
+        if len(log) != len(a["log"]) or lost:
+            bad.append("graphics messages in the kernel log")
+    if n < WAKES:
+        bad.append(f"the chip went on only {n} times, that proves nothing")
+    print("GPU: " + ("FAIL, " + ", ".join(bad) if bad else "PASS, no late interrupt, no new message"))
+    return bool(bad)
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    sys.exit(1 if (screens() if v == ["screens"] else sound() if v == ["sound"] else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)) else 0)

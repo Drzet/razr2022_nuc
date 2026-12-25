@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5, phone on cat5 USB, desktop in1 running. No kernel, nothing in the phone's partitions.
+# cat5, phone on cat5 USB, desktop in1, in2 or in3 running. No kernel, nothing in the phone's partitions.
 #   rotation-install go       build what is missing, install, prove it, one restart, check
 #   rotation-install check    the checks again
 #   rotation-install back     everything of it away
@@ -25,7 +25,7 @@ go)
   # shellcheck disable=SC2046
   gcc -Wall -Werror -O2 "$H/rotation/oneli-orientation.c" -o "$T/oneli-orientation" $(pkg-config --cflags --libs gio-unix-2.0) -lm || halt "not compiled"
   [ "$("$T/oneli-orientation" --direction 0.25 9.19 3.35)" = normal ] && [ "$("$T/oneli-orientation" --direction -9.8 0 0)" = left-up ] || halt "the compiled program is wrong"
-  reach 3 || halt "phone not reachable on cat5 USB"; case "$(S uname -r)" in *-camera3-in1-g*) ;; *) halt "the phone does not run the desktop in1" ;; esac
+  reach 3 || halt "phone not reachable on cat5 USB"; case "$(S uname -r)" in *-camera3-in[123]-g*) ;; *) halt "the phone does not run the desktop in1, in2 or in3" ;; esac
   send "$T"; S "$X/phone install" 2>&1 | tee "$OUT/rotation-install.txt" || halt "not installed"
   echo; read -rp "KDE finds the sensor only when it starts. Save open work, then Enter restarts the phone: " _ < "${TTY:-/dev/tty}"
   old=$(S "cat /proc/sys/kernel/random/boot_id"); S "sync; systemctl reboot" || true; sleep "${FIRST:-30}"

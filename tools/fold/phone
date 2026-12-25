@@ -1,0 +1,101 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from tools/fold/fold-install.
+  phone install | update | check | remove     update: also starts the new program at once"""
+import glob, os, shutil, subprocess, sys
+from pathlib import Path
+X, R = Path(__file__).resolve().parent, Path(os.environ.get("ROOT") or "/")
+PROG, UNITS, VAR = R / "usr/local/sbin/oneli-fold", R / "etc/systemd/system", R / "var/lib/oneli-fold"
+S, UNDO = ("oneli-fold-boot.service", "oneli-fold.service"), "oneli-fold-undo.service"
+
+
+def sh(*a):
+    return subprocess.run(a, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def ctl(*a):
+    r = sh("systemctl", *a)
+    if r.returncode:
+        raise RuntimeError(f"systemctl {' '.join(a)}: {r.stderr.strip() or r.returncode}")
+
+
+def put(src, dst, mode):
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, str(dst) + ".new")
+    os.chmod(str(dst) + ".new", mode)
+    os.replace(str(dst) + ".new", dst)
+
+
+def ready():
+    bad = []
+    if str(R) == "/" and not any(f"-camera3-{k}-" in os.uname().release for k in ("in2", "in3")):
+        bad.append("the phone runs neither in2 nor in3, there the line cannot be read")
+    for f in ("usr/local/sbin/oneli-screens", "usr/local/lib/oneli-sensors/oneli-sensors"):
+        if not (R / f).exists():
+            bad.append(f"/{f} is missing")
+    r = sh("python3", "-I", "-c", f"import importlib.machinery as m, importlib.util as u\nl=m.SourceFileLoader('f', {str(X / 'oneli-fold')!r}); f=u.module_from_spec(u.spec_from_loader('f', l)); l.exec_module(f); print(f.line()())")
+    if r.stdout.strip() not in ("0", "1") and sh("systemctl", "is-active", "-q", S[1]).returncode:
+        bad.append("the fold line cannot be read: " + (r.stderr.strip().splitlines() or ["?"])[-1])
+    if bad:
+        sys.exit("STOP: " + "; ".join(bad) + ". Nothing was changed")
+
+
+def install():
+    ready()
+    if (UNITS / UNDO).exists():
+        ctl("disable", UNDO)
+        (UNITS / UNDO).unlink()
+    put(X / "oneli-fold", PROG, 0o755)
+    for s in S:
+        put(X / s, UNITS / s, 0o644)
+    os.sync()
+    ctl("daemon-reload")
+    ctl("enable", *S)
+    print("ok   installed. It works from the next start on")
+
+
+def update():
+    """Only while the phone is open: the restart brings the inner screen on."""
+    install()
+    ctl("restart", S[1])
+    print("ok   the new program runs")
+
+
+def check():
+    bad = [f for f, to in [("oneli-fold", PROG), *((s, UNITS / s) for s in S)] if not to.is_file() or to.read_bytes() != (X / f).read_bytes()]
+    print("ok   files" if not bad else f"MISS files: {' '.join(bad)}")
+    on = sh("systemctl", "is-active", S[1]).stdout.strip()
+    print(f"{'ok  ' if on == 'active' else 'MISS'} service: {on}")
+    i = sh("systemctl", "show", S[1], "-p", "InvocationID", "--value").stdout.strip()     # only what this program did
+    print(sh("journalctl", "-b", "-o", "short-monotonic", "--no-pager", "-t", "oneli-fold", f"_SYSTEMD_INVOCATION_ID={i}").stdout.rstrip())
+    return not bad and on == "active"
+
+
+def remove():
+    try:
+        for s in reversed(S):
+            if (UNITS / s).exists():
+                ctl("disable", "--now", s)
+        if VAR.exists():                # the cover's old setting: before the next login window
+            put(X / "oneli-fold", VAR / "oneli-fold", 0o755)
+            put(X / UNDO, UNITS / UNDO, 0o644)
+            ctl("daemon-reload")
+            ctl("enable", UNDO)
+        for f in [PROG, *(UNITS / s for s in S)]:
+            f.unlink(missing_ok=True)
+        ctl("daemon-reload")
+    except (OSError, RuntimeError) as e:
+        print(f"MISS not complete, nothing else was removed: {e}. It can be repeated")
+        return False
+    print("removed." + (" The cover's rotation setting goes back at the next start" if (UNITS / UNDO).exists() else ""))
+    return True
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["install"], ["update"], ["check"], ["remove"]):
+        sys.exit(__doc__)
+    try:
+        r = globals()[sys.argv[1]]()
+    except RuntimeError as e:
+        sys.exit(f"STOP: {e}")
+    sys.exit(0 if r is None or r else 1)

@@ -1,0 +1,54 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Keep the time over a power-off. The PMIC counter runs on but Linux cannot set it, so the
+# difference between the counter and the real time is kept in a file.
+#   oneli-rtc save      only while the time comes from the network
+#   oneli-rtc restore   at start, only ever moves the clock forward. Leaves at once if the
+#                       device tree of the running kernel does not have the clock switched on
+#   oneli-rtc           show the state, changes nothing
+set -euo pipefail
+S=${ROOT:-}; F=$S/var/lib/oneli-rtc/offset
+num() { [[ $1 =~ ^(0|[1-9][0-9]{0,9})$ ]]; }
+# Installed desktop and next kernel share one Debian, so this also runs where there is no clock
+wanted() {
+  local d
+  for d in "$S"/proc/device-tree/soc@0/spmi@*/pmic@*/rtc@*; do
+    [ -d "$d" ] || continue
+    [ -e "$d/status" ] || return 0      # none means on
+    case "$(tr -d '\0' < "$d/status")" in okay|ok) return 0;; esac
+  done
+  return 1
+}
+counter() {
+  local d v
+  for d in "$S"/sys/class/rtc/rtc*; do
+    [ -e "$d/name" ] && grep -q '^rtc-pm8xxx' "$d/name" || continue
+    v=$(cat "$d/since_epoch") && num "$v" && echo "$v" && return 0
+  done
+  return 1
+}
+offset() { local v; [ -r "$F" ] && v=$(cat "$F") && num "$v" && echo "$v"; }
+case "${1:-status}" in
+save)
+  [ "$(timedatectl show -p NTPSynchronized --value)" = yes ] || { echo "time not from the network, nothing saved"; exit 0; }
+  c=$(counter) || { echo "no PMIC clock, nothing saved"; exit 0; }
+  n=$(($(date +%s) - c)); o=$(offset) || o=
+  num "$n" || { echo "counter is ahead of the time, nothing saved" >&2; exit 1; }
+  # One second of rounding is normal, do not write for it.
+  if [ -n "$o" ] && [ $((n - o)) -ge -1 ] && [ $((n - o)) -le 1 ]; then echo "offset unchanged"; exit 0; fi
+  t=$(mktemp "$F.XXXXXX"); echo "$n" > "$t"; sync "$t"; mv "$t" "$F"; echo "offset saved" ;;
+restore)
+  wanted || { echo "this kernel has no PMIC clock, time not changed"; exit 0; }
+  ${MODPROBE:-/usr/sbin/modprobe} rtc-pm8xxx 2> /dev/null || true
+  i=0; until c=$(counter); do i=$((i+1)); [ $i -lt "${TRIES:-20}" ] || { echo "no PMIC clock, time not changed"; exit 0; }; sleep 0.1; done
+  o=$(offset) || { echo "no saved offset yet, time not changed"; exit 0; }
+  n=$((c + o)); now=$(date +%s)
+  # Also covers a counter that restarted from 0 after an empty battery.
+  [ "$n" -gt "$now" ] || { echo "PMIC time is not later than the system time, not changed"; exit 0; }
+  date -u -s "@$n" > /dev/null; echo "system time moved forward by $((n - now)) s" ;;
+status)
+  c=$(counter) || { echo "PMIC clock: none"; exit 0; }
+  o=$(offset) || { echo "PMIC clock: counter $c, no offset saved"; exit 0; }
+  echo "PMIC clock: $(date -u -d "@$((c + o))" '+%F %T') UTC, system: $(date -u '+%F %T') UTC" ;;
+*) sed -n '5,9p' "$0"; exit 2 ;;
+esac

@@ -1,23 +1,41 @@
-# Oneli · 25 December 2026, after the in1 installation
+# Oneli · 25 December 2026, in3 installed
 
-**Installed on A: in1, image `91238e9e`, 25 December 02:05, plus automatic rotation, about 12:43, and its lock button.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
+**Installed on A: in3, image `8ae30eaf`, since 25 December 19:35, with rotation, its lock button and the fold program.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
 
 ## Open work, in this order
 
-1. **Merge the installed system into main · owner.** One PR from `astra/in1-to-main`: in1 at `f929659e`, rotation with the button at `368a00ea`, this queue. in2 is not in it. Default patches and settings are unchanged. Use a merge commit, no squash. Delete no work branch before that.
+1. **First sound over DisplayPort · owner. RELEASED, one run:** `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
+   - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
-2. **Next kernel `in2` · Inner Touch agent · write build, RAM session and installer NOW.** [Recipe](https://github.com/Drzet/razr2022_nuc/blob/1a41ec10d353e7480f00e768fb512bf42a509149/docs/handoffs/oneli-in2.md) **ACCEPTED**, its own folder too. **`check-recipe` NOT accepted as a guard:** it passes a recipe with a patch replaced by "garbage". [Review with all cases](evidence/in2-recipe-review-2026-12-25.md). First merge `claude/rotation-button` `368a00ea` into the branch, `sensor-check` is there.
-   - **a. Check.** Pin in1 by content, not by name: base commit, default patches, all 66 patches, settings, and the contents of the two new patches. No PASS without device trees: in1's comes out of the installed image `91238e9e` on cat5, in2's out of the build being checked. `cci1` must point to `cci3-default-state` for "default" and `cci3-sleep-state` for "sleep". Keep the sabotage cases of the review as tests that must fail.
-   - **b. Clock service.** No wait on a kernel without the clock: leave at once if the device tree does not have it switched on. `back` removes the service.
-   - **c. RAM session, one start.** Ultrawide short check, counter runs and one `save` works, system time did not jump, fold line closed and opened twice, inner touch and login as usual. **No power-off test in it**, the phone would come back with in1. That proof comes from the first ordinary power-off after an installation.
-   - **d. Installer** with in1 as the way back: in1's image and modules checked on cat5 and phone before anything is written. `boot_a` only.
-   - **RELEASED once a to d are done and their tests pass, without asking again: one build on cat5 and one RAM start.** Not released: writing `boot_a`. Astra reviews the RAM result for that.
-   - The program that switches screens by the fold line is not part of in2.
+2. **Merge in2, in3 and the fold program into main · owner.** One PR from `astra/in3-to-main`, merge commit, no squash. Delete no work branch before that.
+
+3. **`margay1`, first part · Inner Touch agent · write offline now, no build released.** Items 4 and 5, plus:
+   - The panel driver reports when its brightness command fails. The dark first start of in3 is not explained, 1 of 2 RAM starts.
+   - `flashed()` in `in2/common.sh` and `in3/common.sh`: right after a restart the device name of `boot_a` may not exist yet, `head` reads nothing, and the hash of nothing was taken for another content (seen 25 December 19:29 in `try-in3 back`, reproduced). "Nothing read" is not readable, with a test.
+   - The build waits for the result of item 1, so that sound can join.
+
+4. **New kernel name: `margay` · owner's choice, 25 December · with the first kernel after `in3`. Not in `in3`, and no build for the name alone.**
+   - `7.3.0-rc6-margay1`, the number goes up with every kernel that is installed. No commit and no `-dirty` in the name (`CONFIG_LOCALVERSION_AUTO` off). Commit, patch list and hashes stay in the build record.
+   - Tools must no longer read features out of the name. One small file in the kernel's module folder says what the kernel has, written by the build and covered by the module check. in2 and in3 have no such file and go on being known by their names, they are the way back.
+   - To change: `camset` (refuses any name without `iris3-cover3-camera3`), `oneli-camera` (**also the copy on the phone in `/opt/oneli-camera`**), `oneli-camera-setup`, `tools/fold/phone`, `rotation-install`, `rotation-button`, and the scripts for build, RAM start and installation. Search for others, old one-time tools stay as they are.
+   - The installer updates the copy on the phone in a way that works with both names, before it writes `boot_a`.
+
+5. **Graphics recovery patch · goes into `margay1`.** [Cause](evidence/gpu-dead-picture-2026-12-25.md).
+   - When a switch between queues times out, the GPU must be reset and the waiting job looked for in the queue it waits in, also if the old queue is empty. Afterwards the switching state is `PREEMPT_NONE` again and `next_ring` is empty. An ordinary hang behaves as before.
+   - First look once more for a fix upstream or in the ports. Check that a job which finished in time is not thrown away, and that the wake lock for switching is released.
+   - Test on the host with the real functions: old queue empty (the present code must fail), old queue busy, switch finished just in time, second fault after a recovery.
+   - Small, together with it: the service manager of the login window tries `drkonqi-coredump-launcher.socket` again every 10 s and writes 17 lines each time. Switch it off for the user `sddm` only.
 
 ## Closed
 
 | Item | Decision |
 |---|---|
+| in3 | **INSTALLED**, 25 December 19:35, checks passed (owner). [RAM starts](evidence/in3-ram-start-2026-12-25.md): 0 late graphics interrupts, in2 had 88 in 14 min |
+| ADSP probe | **PASSED** 5 of 5 on in2, 25 December 17:48 to 17:54. An audio reset in today's kernel is not shown |
+| Fold program | **ACCEPTED**, correction installed 17:39 (`a3e1d356`). The first request that KDE ignores (1.8 s) stays as it is |
+| in2 installed | **DONE**, owner's report. The fold trial restarted the phone normally into in2 |
+| in2 build and RAM start | **PASSED**, 25 December 16:11 to 16:19, one start |
+| Installed system in main | **DONE.** PR 34, merged as `5ad799e1` |
 | in1 installation | **ACCEPTED.** [Handoff](https://github.com/Drzet/razr2022_nuc/blob/f929659e7474419a115460de96b97a39834044c8/docs/handoffs/oneli-inner-touch.md): `boot_a`, kernel and all modules are the released set, cover touch off, both rear cameras, touchscreens and decoder PASS. The release is used up, no second flash. cover3 and Iris2 sets, freeze and manifest stay on cat5 |
 | Fingerprint for screen unlock, sudo and admin windows | **ACCEPTED as the owner's decision.** It went beyond release `6faf7d4b`, which is superseded here. Switch reviewed at `89377f4d`: the password stays available, login after a start asks for it. Unlock seen 25 December 10:09. **Limit: 15 wrong-finger touches, none accepted, do not measure how rare a wrong acceptance is.** If one ever unlocks: `sudo oneli-finger-login off`. Passkeys not released |
 | Automatic rotation with lock button | **ACCEPTED**, [`368a00ea`](https://github.com/Drzet/razr2022_nuc/blob/368a00ead5692ca55cd1a68c598bcbc697c9f04f/docs/handoffs/oneli-sensors.md), installed by the owner on 25 December: "button is fine". 36 lock tests, another user account refused, backup and undo with stand-ins (reported). `oneli-sensors` is still that of `5536d7d7`. The 12:22 SLPI crash is unexplained |
@@ -26,14 +44,16 @@
 ## On hold
 
 - **Sustained load on the phone.** Builds stay on cat5. The 18 % after the build is explained in the [record](https://github.com/Drzet/razr2022_nuc/blob/ff11fd04c5c91d76973b54996481bac33ea8186e/docs/handoffs/oneli-native-build.md): about 1200 mAh drawn, so roughly 1500 mAh usable of 2788 [INFERRED from logs]. The hold stays: the battery level is not in the records, the charger gave about 7 W while 8 build jobs needed more, and the chip reached 95 °C. No charging changes.
-- Folded use, ultrawide 1080p, OV50A tuning, DP audio, dock and GPU patches: no release.
+- Ultrawide 1080p, OV50A tuning, dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 1.
 
 ## Watch in normal use, no test sessions
 
 Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
-## Way back to cover3
+**Picture that stays, touch goes on (in2, 25 December 18:10): explained,** [record](evidence/gpu-dead-picture-2026-12-25.md). A lost GMU answer and a recovery that gives up. in3 takes away the trigger, item 5 the second half. If it happens again: do not tap, restart by the power button, tell Astra.
 
-`desktop-install back` from `claude/inner-touch` at `f929659e` or later, because older versions leave the fingerprint part. It does **not** remove the rotation: that needs `rotation-install back` from `368a00ea` separately, then `rotation-button undo` for the tray. All are checked with stand-ins only, so use them only if in1 fails.
+## Way back
+
+From in3 to in2: `install-in3 back`. Clock, rotation and fold program stay. From in2 to in1: first `fold-install back`, then `install-in2 back`. Keep image and modules of in2 on cat5 and phone.
 
 Owner controls relay, merges, branch deletion and hardware.

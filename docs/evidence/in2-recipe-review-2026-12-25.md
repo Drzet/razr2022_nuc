@@ -46,3 +46,30 @@ Caught as they should be: broken clock restore, ultrawide or `cci1` off in in2 o
 ## Reference values
 
 SHA-256 over the 66 patch hashes in build order, one per line: `fffdb4e381ceea1f7fc70a86bda421023f94da4772c50df29caa138f645560fd`. SHA-256 of the `EXTRA_CONFIG` text that in1's `options.sh` exports, without line end: `71eeff54be2bcde3763b9f20916675b4b243ce7fffbf7bebbd0c4afe587f0af0`.
+
+# Delivery a to d, review of `8bc07f89` · 25 December 2026 · Astra
+
+**Conditions met. The build and the RAM start released in item 2 may go ahead.** Offline, no kernel built.
+
+| Run here | Result |
+|---|---|
+| `test-recipe` with two device trees compiled by Astra from a fresh 6ae44419 | everything wrong refused, all 11 cases above for the right reason, the good recipe passes |
+| `test-trial`, `test-rtc.sh` | all as expected, pass |
+| `check-recipe source` | recipe `89efb0d7b159d044e97f8a3defb2683b198898534b5ab3d305919c9a54f36712` |
+| Files that `build-lynx.sh` takes from the repository | all pinned, `onelifb.ko` is compiled in the build |
+| in1's own tools and patches since `f929659e` | unchanged |
+| Read: build, session, installer, clock service | `boot_a` is written only in `install-in2`, behind the release file. in1's image and modules are checked before that. The way back removes the clock service |
+
+**One trap, no reason to wait:** `try-in2 start` notes the start before `fastboot boot`. If that transfer fails, nothing has started, but the next `start` is refused. Such a failure does not use up the released start: delete `~/oneli/private/in2/started` and repeat.
+
+**Only the real build shows:** `check-recipe build` with the two real images. If it stops there, the finished build is kept and only checked again after a correction.
+
+# RAM start, review of `ccdca8ab` · 25 December 2026 · Astra
+
+**in2 `b1cab736a82bcacae20668388f05f36004f1d69459e35047e662ade71408e7ef` released for `boot_a`** with `ce9769e27c765747a22cf7917f49445dc07325a6`. Basis: the results in the [handoff](https://github.com/Drzet/razr2022_nuc/blob/ce9769e27c765747a22cf7917f49445dc07325a6/docs/handoffs/oneli-in2.md), reported from cat5 and the phone. The raw logs are private on cat5 and were not read here.
+
+- Every condition of c is met in one start. Clock against network time was not compared, no reason to wait: the service saves only when the time comes from the network.
+- Changed after the start: `common.sh` and its test only. Recipe still `89efb0d7…`.
+- That change decides by the wording of an error, and the tests use a stand-in for `camset`. Checked here with the **real** `camset` and a stand-in phone: right content, other content, and above all in2 in `boot_a` when the way back asks for in1, all answered rightly. A dead connection stops after five tries.
+- `test-trial`: 59 cases as expected.
+- Fold line: the reading of the pin as an output fits a line written by the sensor DSP. Not proven, and nothing in in2 uses it.

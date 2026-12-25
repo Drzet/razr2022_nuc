@@ -1,0 +1,66 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded. in3 on boot_a, with in2 as the way back. Writes boot_a and
+# no other partition. "go" refuses until Astra has released this very image in "released-boot_a".
+#   install-in3 check    read-only: is everything there, above all the way back
+#   install-in3 go       check, modules, boot_a, start, check again. The clock service of in2 stays
+#   install-in3 finish   the checks after "go", again
+#   install-in3 back     in2 again, from any state, also when nothing starts
+#   install-in3 status   what runs, what is installed
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+V=/opt/oneli-camera/oneli-camera; X=/run/in3-clock
+service() { tar -C "$D/../rtc" -cf - clock-service oneli-rtc oneli-rtc.service oneli-rtc-save.service oneli-rtc-save.timer | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -" && S "$X/clock-service $1"; }
+flash() { # image: write boot_a, start, wait
+  fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-in3 back"
+  $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-in3 back"; settle; }
+# First line of released-boot_a: the image's SHA-256, or at least its first 8 digits as in its
+# file name. The recipe and in3.sha256 pin the rest. A line "ram-start-accepted": Astra has read
+# the output of the RAM start and accepts it although the script did not say PASS
+released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I3 == "$r"* ]]; }
+check() {
+  in2_here; in3_here
+  if [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I3" ]; then echo "  ok  passed its RAM start"
+  elif released && grep -qx ram-start-accepted "$D/released-boot_a"; then echo "  ok  its RAM start was read and accepted by Astra"
+  else halt "this image has not passed its RAM start. First: try-in3 start"; fi
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R2" || halt "the phone does not run in2"
+  flashed "$IMG2" "$I2" || halt "boot_a is not in2"; echo "  ok  boot_a holds in2"
+  in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 on the phone are not complete, no way back"; }; echo "  ok  modules of in2 on the phone, every file"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"; packs; }
+finish() {
+  local bad=; login
+  addr; "$C/camset" phone "$SET3" $A > "$OUT/phone-in3.txt" 2>&1 && echo "  ok  runs exactly this kernel, every module file" || { tail -2 "$OUT/phone-in3.txt"; bad="$bad modules"; }
+  service state || bad="$bad clock-service"
+  S 'systemctl -q is-active oneli-rtc.service && journalctl -b -u oneli-rtc -o cat --no-pager | grep -vE "^(Start|Finish)" | tail -1; grep -q ^rtc-pm8xxx /sys/class/rtc/rtc0/name' || bad="$bad clock"
+  S "$V _present && $V _idle" || bad="$bad cameras"; P 'cat > /run/touch-check' < "$D/../inner-touch/touch-check"; S 'python3 -u /run/touch-check state' || bad="$bad touch"
+  P 'python3 - --live' < "$T/iris/check.py" || bad="$bad decoder"; S /usr/local/lib/oneli-packs/monitor-check > "$OUT/monitoring.txt" && echo "  ok  battery monitoring" || bad="$bad monitoring"
+  S 'systemctl -q is-active oneli-sensors oneli-orientation' && echo "  ok  rotation" || bad="$bad rotation"
+  S 'systemctl -q is-active oneli-fold' && echo "  ok  fold program" || bad="$bad fold"
+  S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true' | grep -qx 0 && echo "  ok  no lost graphics answers in this start" || bad="$bad graphics"
+  in2_modules_only || bad="$bad way-back"
+  [ -z "$bad" ] || halt "INSTALLED, but not right:$bad. It stays installed. Paste this. Way back: install-in3 back"
+  echo "$IMG3" > "$W3/installed"; echo "RESULT: in3 is installed and checked"; }
+in2_modules_only() { in2_modules && echo "  ok  modules of in2 still there for the way back"; }
+case "${1:-}" in
+check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by Astra")" ;;
+go)
+  check; released || halt "Astra has not released this image for boot_a. Nothing was changed"
+  read -rp "This writes in3 to boot_a in place of in2. Way back at any time: install-in3 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
+  addr; "$C/camset" push "$SET3" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of in3 were not copied. boot_a is unchanged"; }
+  S sync; flash "$IMG3"
+  runs "$R3" || halt "the phone runs $(S uname -r). Then: install-in3 back"; flashed "$IMG3" "$I3" || halt "boot_a does not hold in3. Then: install-in3 back"; finish ;;
+finish) in2_here; in3_here; reach 5 || halt "phone not reachable on cat5 USB"; runs "$R3" && flashed "$IMG3" "$I3" || halt "in3 is not installed"; finish ;;
+back)
+  in2_here
+  if ! reach 5; then echo "The phone does not answer. If it runs normally: Ctrl+C, check the cable, repeat. Otherwise in2 is written again now."; flash "$IMG2" now
+  elif ! flashed "$IMG2" "$I2"; then in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 are missing on the phone. Do not flash, paste this"; }; flash "$IMG2"
+  elif ! runs "$R2"; then S "systemctl reboot" || true; echo "boot_a holds in2, restarting"; sleep "${FIRST:-40}"; reach 80 || halt "the phone does not come back. Repeat: install-in3 back"; fi
+  runs "$R2" || halt "the phone runs $(S uname -r). Restart it without pressing keys, then repeat"; flashed "$IMG2" "$I2" || halt "boot_a is not in2"
+  in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "in2 runs, but its modules are not complete. Paste this"; }
+  service state || echo "NOTE: the clock service is not as in2 needs it. Everything else is back"
+  if [ -s "$W3/in3.set" ]; then addr; "$C/camset" unpush "$(cat "$W3/in3.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "in2 is back, but the modules of in3 are still there"; }; fi
+  : > "$W3/installed"; echo "RESULT: in2 is back, modules of in3 removed. Clock, rotation and fold program stay" ;;
+status) reach 3 || halt "phone not reachable on cat5 USB"; echo "running: $(S uname -r)"
+  if flashed "$IMG2" "$I2"; then echo "installed: in2"; elif [ -s "$W3/in3.image" ] && flashed "$(cat "$W3/in3.image")" "$(sed -n 's/  oneli-shell.*//p' "$W3/in3.sha256")"; then echo "installed: in3"; else echo "installed: neither of the two"; fi ;;
+*) sed -n '5,9p' "$0"; exit 2 ;;
+esac
