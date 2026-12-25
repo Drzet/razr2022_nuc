@@ -29,7 +29,7 @@ Labels: **[SOURCE]** read in code. **[CHECKED]** compiled or run here on the hos
 
 ## The reset: what holds and what does not
 
-- **It is real.** Three saved starts with the 421 modules end at 9.9 to 10.9 s with a journal and no shutdown [RECORDED]. The [PID 1 race](../notes/init-handoff-race-2026-12-22.md) leaves no journal, so it does not explain them.
+- **Superseded on 25 December.** The probe found no reset in five steps, and the three saved starts do not show one. See `docs/handoffs/oneli-adsp-probe.md` on `claude/adsp-probe`. Steps 1 and 2 below are replaced by that.
 - **Its rate is unknown.** Every audio trial ran before the PID 1 guard, so both faults were mixed. Audio has never been tried with the guard.
 - **A plain kernel oops is unlikely as the direct cause.** `kernel.panic` and `panic_on_oops` both read 0 on 22 December. An oops would not restart the phone. This weakens the oops explanation in the [audio handoff](oneli-adsp-audio-race.md).
 - **Not unclocked LPASS registers.** That is the known cause of silent ADSP resets on other ports ([patch 0249](https://github.com/wahooli/linux-handheld-aarch64/blob/5759cff/patches/el2/0249-local-remoteproc-qcom_q6v5_pas-unbind-q6prm-before-releasing-the-GLINK-edge.patch)). In our compiled DTB all six users of those clocks are disabled [CHECKED]. It becomes a risk once speakers or microphones are enabled.
