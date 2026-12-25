@@ -7,16 +7,14 @@ desktop does not know about a phone screen:
      below them, and a taskbar that ends before the corners. Plain Plasma panels, both can
      be changed or removed by hand. Full screen programs still use the whole screen.
 Doing it twice changes nothing more."""
-import glob, os, pwd, re, subprocess, sys
-TOP, SIDE = 46, 40      # KDE's points at scale 1.65: hole 76 pixels deep, corner radius about 120
-# The width comes from KWin. Plasma's own screenGeometry() did not give the inner
-# screen's on 25 December, so it is only printed.
+import glob, os, pwd, re, subprocess, sys, time
+TOP, SIDE = 76, 66      # pixels of the panel: the hole's depth, and the corners at the taskbar's height
 JS = """
 var out = [], top = false, bar = null, all = panels(), w = %d;
 for (var i = 0; i < all.length; i++) {
   var p = all[i], g = screenGeometry(p.screen);
   out.push('panel ' + p.id + ' ' + p.location + ' screen ' + p.screen + ' (' + g.width + 'x' + g.height + ')');
-  if (p.location == 'top') top = true;
+  if (p.location == 'top') { top = true; p.height = %d; }
   if (p.location == 'bottom') {
     p.alignment = 'center'; p.floating = false;
     p.minimumLength = Math.min(w, p.maximumLength || w); p.maximumLength = w; p.minimumLength = w;
@@ -64,15 +62,27 @@ def user(*cmd):
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
 
-# Name, on or off, and size in KDE's points of every screen
-seen = {}
-for o in re.sub(r"\x1b\[[0-9;]*m", "", user("kscreen-doctor", "-o").stdout).split("Output:")[1:]:
-    g = re.search(r"Geometry: *\S+ +(\d+)x(\d+)", o)
-    if re.search(r"\benabled\b", o) and g:
-        seen[o.split()[1]] = (int(g[1]), int(g[2]))
+def screens():
+    """Name, size in KDE's points and scale of every screen that is on"""
+    seen = {}
+    for o in re.sub(r"\x1b\[[0-9;]*m", "", user("kscreen-doctor", "-o").stdout).split("Output:")[1:]:
+        g, c = re.search(r"Geometry: *\S+ +(\d+)x(\d+)", o), re.search(r"Scale: *([\d.]+)", o)
+        if re.search(r"\benabled\b", o) and g:
+            seen[o.split()[1]] = (int(g[1]), int(g[2]), float(c[1]) if c else 1)
+    return seen
+
+
+seen = screens()
+if list(seen) == ["DSI-1"] and seen["DSI-1"][0] > seen["DSI-1"][1]:
+    # Without KDE's question, whose button is off the screen when upright
+    print("landscape %dx%d, turning it upright" % seen["DSI-1"][:2])
+    user("kscreen-doctor", "output.DSI-1.rotation.none")
+    time.sleep(4)
+    seen = screens()
 print("KDE screens: %s" % seen)
 if list(seen) != ["DSI-1"] or seen["DSI-1"][0] >= seen["DSI-1"][1]:
     sys.exit("STOP: the inner screen must be the only one and upright, desktop not changed")
-r = user("busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS % (seen["DSI-1"][0] - 2 * SIDE, TOP))
+wide, _, scale = seen["DSI-1"]
+r = user("busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS % (wide - 2 * round(SIDE / scale), round(TOP / scale), round(TOP / scale)))
 print("desktop: " + (re.sub(r'^s "|\\n"?$|"$', "", r.stdout.strip()) or r.stderr.strip() or "no answer"))
 sys.exit(r.returncode)
