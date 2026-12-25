@@ -6,6 +6,7 @@
 
 1. **Install `in3` · owner. RELEASED for `boot_a`: image `8ae30eaf`, tools at [`c316aceb`](https://github.com/Drzet/razr2022_nuc/blob/c316aceb3b39041a367cbf9d15d82d682232aa7b/docs/handoffs/oneli-in3.md).** [Review](evidence/in3-ram-start-2026-12-25.md).
    - `try-in3 back`, then `install-in3 go`, once. Way back at any time: `install-in3 back`. Keep in2's image and modules.
+   - 25 December 19:29: `try-in3 back` stopped with "boot_a is not in2" right after the restart, and nothing had written `boot_a`. Reproduced with the real scripts: if the device name of `boot_a` does not exist yet, `head` reads nothing, the hash of nothing is taken for another content. Repeat after a minute. **Fix, Inner Touch agent, with item 4:** `flashed()` in `in2/common.sh` and `in3/common.sh` must treat "nothing read" as not readable, with a test.
    - Watch: a dark inner screen after a start (do not touch it, restart by the power button), any new `GMU` line in the kernel log.
    - Inner Touch agent afterwards: item 4 for `margay1`. There the panel driver also reports when its brightness command fails.
 
