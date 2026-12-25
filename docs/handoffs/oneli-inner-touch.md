@@ -59,6 +59,11 @@ Older scripts on the phone need no change for the two screens: battery monitorin
 
 **The fingerprint part goes beyond the release at `6faf7d4b`, for Astra to check.** The login after a start keeps asking for the password. `desktop-install back` removes the fingerprint part first.
 
+**Reported by the owner, 25 December 08:54: unlock by finger does not work, and the phone loses its clock when switched off.**
+
+- Read in KDE 6.3: the lock screen starts the reader only after the screen was touched. When the reader gives up, it stays off until the next lock. Whether that is the reason is open. `unlock-check` locks the screen once and records where it stops.
+- Clock: the phone's clock chip (`pmk8350_rtc`) is `disabled` in the shared device tree and Oneli's does not switch it on. So Linux has no clock over a power-off and sets it from the network later. The guest Wi-Fi needs a login by hand first. Needs a device tree change in a later kernel, and the difference to the real time kept in a file, because Linux may not set this chip on many phones [INFERRED for Oneli].
+
 **Known faults that go with it, none hidden:** the I2C timeout of the inner touch (once, recovered), the inner panel's first attempt failed in 1 of 2 starts (retry worked), `systemd-backlight` fails for the cover at every brightness change (the cover is off, its link refuses the value with -EINVAL, harmless; the inner screen's failure at the start probably has the same reason [INFERRED]), one Plasma crash in the first start, all causes open. Folded phone and hinge are not handled.
 
 **Result, 24 December 23:37, image built from `aff3d0f7`: inner display and both touchscreens work in the desktop, also in the dock with the monitor. One fault is open: the inner touch did not answer for about two seconds, once.** Not installed. The phone is back on iris3-cover3, `boot_a` unchanged, test parts removed.
