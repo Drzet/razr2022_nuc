@@ -24,7 +24,12 @@ in1_here() {
   [ -s "$SET1" ] || halt "the record of in1 is missing: $SET1"
   "$C/camset" check "$SET1" > "$OUT/in1.txt" 2>&1 || { tail -3 "$OUT/in1.txt"; halt "the set of in1 on cat5 is damaged"; }
   echo "  ok  in1 on cat5: image, modules and record, by content"; }
-flashed() { addr; "$C/camset" installed "$1" "$2" $A >/dev/null 2>&1; }   # image, sha256: is it in boot_a
+# image, sha256: is it in boot_a? Another content is "no". Not being able to read it is neither
+# yes nor no and ends everything: seen on 25 December, the phone had only just started
+flashed() {
+  local o _; for _ in 1 2 3 4 5; do addr; o=$("$C/camset" installed "$1" "$2" $A 2>&1) && return 0
+    ! grep -q 'not true or not possible: phone: boot_a holds this image' <<< "$o" || return 1; sleep "${STEP:-3}"; done
+  tail -1 <<< "$o" >&2; halt "boot_a could not be read. It says nothing about its content. Check the cable, wait a minute after a start, then repeat"; }
 in1_modules() { addr; "$C/camset" phone "$SET1" $A > "$OUT/phone-in1.txt" 2>&1; }   # all files identical
 # The finished in2: which one, unchanged since its check, from the sources of this checkout
 in2_here() {

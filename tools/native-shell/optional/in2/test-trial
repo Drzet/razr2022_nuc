@@ -34,7 +34,7 @@ cat > "$t/r/tools/oneli-camera/camset" <<'P'
 #!/bin/bash
 [ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; case $1 in
 record) echo '{}' > $2/camera-set-new.json; echo "SET $2/camera-set-new.json";;
-installed) cmp -s "$2" $PF/boot_a;; check) [ ! -s $PF/baseline ] || [ $# = 2 ];;
+installed) n=$(cat $PF/unread 2>/dev/null); if [ "${n:-0}" -gt 0 ]; then echo $((n - 1)) > $PF/unread; echo "STOP, not true or not possible: Command returned 255"; exit 1; fi; cmp -s "$2" $PF/boot_a || { echo "STOP, not true or not possible: phone: boot_a holds this image"; exit 1; };; check) [ ! -s $PF/baseline ] || [ $# = 2 ];;
 phone) case $2 in *91238e9e*) [ -s $PF/mods1 ];; *) [ -s $PF/mods2 ] && grep -q in2 $PF/runs;; esac;;
 push) echo push >> $PF/calls; echo 1 > $PF/mods2;; unpush) echo unpush >> $PF/calls; ! grep -q in2 $PF/runs || exit 1; : > $PF/mods2;; esac
 P
@@ -79,6 +79,7 @@ new; try 0 "RESULT: in1 runs again.*Trial: PASS" "all right, and back to in1" tr
 try 1 "started once already" "a second start is refused" try-in2 start; [ "$(grep -c '^boot ' "$PF/calls")" = 1 ] || wrong "starts: $(grep -c '^boot ' "$PF/calls")"
 for x in "nocamera:camera software" "handoff:boot test" "nofreeze:settings could not be saved" "camset-push:not copied" "other:is in fastboot on cat5 already"; do new; on "${x%%:*}"; try 1 "${x#*:}" "refused: ${x%%:*}" try-in2 start; noflash "$x"; ! grep -q '^boot' "$PF/calls" || wrong "started: $x"; [ ! -e "$OUT/started" ] || wrong "the one start is used up: $x"; done
 new; off mods1; try 1 "modules of in1 on the phone are not complete" "in1's modules damaged" try-in2 start; dry mods; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed in1" "something else in boot_a" try-in2 start; dry boot_a
+new; echo 2 > "$PF/unread"; try 0 "Trial: PASS" "boot_a not readable at first" try-in2 start; in1 unread; new; echo 99 > "$PF/unread"; try 1 "could not be read. It says nothing" "boot_a not readable at all" try-in2 start; dry unreadable
 new; echo 300 > "$PF/free"; try 1 "less than 800 MB" "phone is full" try-in2 start; dry full; new; echo 41.0 > "$PF/temp"; try 1 "below 40 C" "battery warm" try-in2 start; dry warm; new; echo "$R2" > "$PF/runs"; try 1 "does not run in1" "wrong kernel" try-in2 start; dry kernel
 new; on newdead; try 1 "does not come up. Restart the phone" "in2 does not start" try-in2 start; noflash dead; off dead; try 0 "Trial: not passed" "  then back" try-in2 back; in1 dead
 for x in badclock:clock badfold:fold badultra:ultrawide badtouch:touchscreens; do n=${x#*:}; new; on "${x%:*}"; try 1 "not right:.*$n" "fault is named, the rest goes on: $n" try-in2 start; [ ! -e "$OUT/trial.pass" ] || wrong "passed: $n"; [ "$(grep -c '^== .*:' "$OUT/session.txt")" = 4 ] || wrong "steps left out: $n"; noflash "$n"; [ "$(cat "$PF/runs")" = "$R2" ] || wrong "in2 did not go on"
@@ -92,6 +93,7 @@ echo 0000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another 
 echo "$I2" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-in2 go; dry no
 pass; try 0 "RESULT: in2 is installed" "install" install-in2 go; [ "$(grep '^flash' "$PF/calls")" = "flash boot_a in2" ] || wrong "flash calls: $(grep flash "$PF/calls")"; try 0 "installed: in2" "  status" install-in2 status
 try 0 "RESULT: in1 is back" "  back" install-in2 back; in1 back; try 0 "installed: in1" "  status" install-in2 status; try 0 "RESULT: in1 is back" "  back twice" install-in2 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote in1 twice"
+pass; echo 99 > "$PF/unread"; try 1 "could not be read" "back, boot_a not readable" install-in2 back; dry unreadable
 for x in camset-check camset-push; do pass; on $x; try 1 "STOP" "refused before writing: $x" install-in2 go; noflash "$x"; done; pass; off mods1; try 1 "no way back" "refused before writing: in1's modules" install-in2 go; dry mods1
 pass; on servicefail; try 1 "boot_a is unchanged" "clock service fails" install-in2 go; off servicefail; try 0 "in1 is back" "  back from there" install-in2 back; in1 service; noflash service
 pass; on flashfail; try 1 "flash failed" "flash fails" install-in2 go; off flashfail; try 0 "in1 is back" "  back from there" install-in2 back; in1 flashfail

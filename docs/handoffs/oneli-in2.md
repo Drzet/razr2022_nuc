@@ -1,6 +1,22 @@
 # Next desktop kernel in2 · 25 December 2026
 
-**Recipe accepted (`89223e17`). Build, RAM session and installer written, a to d of item 2 done, all tests pass. Released: one build on cat5 and one RAM start. Not released: writing `boot_a`. Nothing built, nothing on the phone yet.**
+**Built and RAM start PASSED, 25 December, 16:11 to 16:19, one start. Not installed, `boot_a` holds in1. Next: Astra reviews this result and decides about `in2/released-boot_a`.**
+
+| | |
+|---|---|
+| Image | `b1cab736a82bcacae20668388f05f36004f1d69459e35047e662ade71408e7ef` |
+| Modules | 413, `812e5cc9d9ad33d433d1a0508536623b66a04a49cc304108f4318e07a53c82e7`, id file `4812105d60569009c65396d63849172f3e34b27c094cbf9e14d3b69f4dd27238` |
+| `check-recipe build` with the two real images | PASS |
+| Clock | rtc0, 10 in 10 s, kernel did not set the time, save works. **Without internet**, so not compared with network time |
+| Touchscreens | both, right size, no fault |
+| Ultrawide | 720p, 480 frames, 30.01 per second, longest gap 34.8 ms, both lenses, all off within 3 s |
+| Kernel messages about camera bus, clock, touch | none in the first run |
+| Owner | login, touch, screen keyboard and rotation as usual |
+| Inner panel | second attempt again, the old fault |
+
+**Fold line, GPIO115: changes cleanly, no flicker.** First run: 0 at 3.6 s, 1 at 10.5, 0 at 16.0, 1 at 21.7, 0 at 26.7, five changes instead of four, so the test said FAIL. Second run in the same start, all checks: four changes, `open = 0, closed = 1`, PASS. The test takes the phone's position at the start for "open". The two runs agree only if the phone was closed when the first one began, which was not noted. **The direction is therefore not settled by these runs alone**, a reading with a known position is asked for. The program that uses the line must not rely on it before.
+
+**Changed after the build and the start:** `common.sh` only. The first try of `try-in2 start` stopped with "boot_a is not the installed in1" less than a minute after a start of the phone, although boot_a was right (read again: same hash). The script took "could not be read" for "another content". Now it tries five times and says which of the two it is. The recipe and the image are not touched. `test-trial`: 59 cases.
 
 in2 = the installed in1, all its patches unchanged, plus the clock (`rtc/0001`, `CONFIG_RTC_DRV_PM8XXX=m`, `CONFIG_RTC_HCTOSYS=n`) and the free fold line (`in2/0001`: `cci1` keeps only GPIO208/209). GPIO115 confirmed on in1 on 25 December 14:24: pins 114 and 115 belonged to `ac16000.cci`. Everything in `tools/native-shell/optional/in2`.
 
@@ -29,11 +45,11 @@ in1 on cat5 and phone checked first. Then: time not changed by the kernel, count
 
 Way back in1, checked by content on cat5 and by every module file on the phone before anything is written. `boot_a` only. Needs the passed RAM start of the same image. `back` from any state, refused if in1's modules are missing on the phone.
 
-`test-trial`: build, session and installer against a stand-in phone, 56 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
+`test-trial`: build, session and installer against a stand-in phone, 59 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
 
 ## Not checked
 
-The kernel build, everything on the phone, and `check-recipe build` with the two real images: here only images made up around the two compiled device trees. The clock over a power-off is shown by the first ordinary power-off after an installation.
+The installation and its way back on the phone. The clock over a power-off is shown by the first ordinary power-off after an installation.
 
 ## Afterwards
 
