@@ -14,11 +14,23 @@
 | Owner | login, touch, screen keyboard and rotation as usual |
 | Inner panel | second attempt again, the old fault |
 
-**Fold line, GPIO115: open = 0, closed = 1, but the very first reading was wrong.** Read with a known position in the same start, 16:21: open 0, closed 1. The second run says the same, four clean changes.
+**Fold line, GPIO115: open = 0, closed = 1, but the very first reading was wrong, probably a start value.** Read with a known position in the same start, 16:21: open 0, closed 1. The second run says the same, four clean changes.
 
-**Open fault: in the first run the line said 1 (closed) for at least 3.6 s although the phone was open** (owner: it was open when the run began). Then 0 at 3.6 s, and after that exactly the two closings that were asked for: 1 at 10.5, 0 at 16.0, 1 at 21.7, 0 at 26.7. That was the first time in this start that anything asked for the line. **Cause not known.** Not looked at: pull and direction of the pin before and after the first request, and whether it happens at every start. in2 sets no pull for this pin, so the firmware's setting stays [INFERRED].
+**In the first run the line said 1 (closed) for at least 3.6 s although the phone was open** (owner). Then 0 at 3.6 s, and after that exactly the two closings that were asked for.
 
-For the program that will use it: a "closed" at the start must not switch the inner screen off. Start as open, act only on a change that was seen and lasts. No reason against the kernel itself: nothing uses the line yet.
+**Likely cause: the line is not a switch, the sensor DSP writes it** [INFERRED, from three facts]:
+- In in2, 16:23, phone closed: `gpio115 : out high func0 2mA no pull`, `UNCLAIMED`. The pin is an **output** and holds 1. Our reader asks for the line "as is" and never makes it an output, and it follows the fold.
+- Motorola's file for the DSP names it `hinge_state_gpio = 115`, next to `flip_state_gpio = -1`.
+- Motorola's `key_swap` node reads it with `key_swap,poll`, not with an interrupt.
+
+So it holds a start value until the DSP has worked out the hinge for the first time. When that happens is not known: at the first movement, or after some time.
+
+**What follows for the program that uses it, and for later kernels:**
+- **Never make GPIO115 an input, never give it a pull.** The direction is one shared register bit, that would switch the DSP's output off. So no `gpio-keys` or `SW_LID` node in the device tree, against what [oneli-sensors.md](oneli-sensors.md) suggested, and no edge events of the GPIO device either, because they need an input. Ask "as is" and poll, as Motorola does.
+- A "closed" at the start must not switch the inner screen off. Start as open, act only on a change that was seen and lasts.
+- It works only while the sensor DSP runs with its files (`oneli-sensors.service`) [INFERRED]. After a DSP crash the value may be old: treat the time until the next change as unknown.
+
+To look at after an installation, without a session: the reading right after a start, before the phone is moved. No reason against the kernel itself: nothing uses the line yet.
 
 **Changed after the build and the start:** `common.sh` only. The first try of `try-in2 start` stopped with "boot_a is not the installed in1" less than a minute after a start of the phone, although boot_a was right (read again: same hash). The script took "could not be read" for "another content". Now it tries five times and says which of the two it is. The recipe and the image are not touched. `test-trial`: 59 cases.
 
