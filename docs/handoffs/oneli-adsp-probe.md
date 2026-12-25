@@ -1,5 +1,7 @@
 # ADSP audio reset: find the step · task · 25 December 2026 · Astra
 
+**DONE, 25 December: all five steps pass. [Review](../evidence/adsp-probe-review-2026-12-25.md). Part 2 is replaced by item 2 of the [queue](../NEXT_TASKS.md).**
+
 **Goal: name the one step after which the phone resets, in one run, without a new image.** Sound comes after that.
 
 **Agent:** audio. **Branch:** new `claude/adsp-probe`, from `claude/inner-touch` (it has the cat5 scripts for in1 and in2). Read first: the [roadmap](https://github.com/Drzet/razr2022_nuc/blob/11b18db57195037a03c59f52c38156e8444ee06b/docs/handoffs/oneli-dp-audio-roadmap.md) and the [race handoff](oneli-adsp-audio-race.md).

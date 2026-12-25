@@ -9,7 +9,7 @@
 - It fails to the safe side (inner screen stays on), so it stays installed. The tests miss it because they replace `line()`.
 - First request ignored, about 1.8 s: accepted, no more work on it.
 
-## Graphics reset on in2, g01 and g02 from `a6cbad14`
+## Graphics reset on in2, g01 and g02 from `a6cbad15`
 
 **Both ACCEPTED for the next kernel.**
 
@@ -17,3 +17,5 @@
 - They apply to `a6xx_gmu.c` of 6ae44419 on top of `0011`, the only in2 patch that changes GPU driver files.
 - `hfi` 16 without a firmware fault shows that the handler ran without a reason of its own, which is the condition for the race. 12 timeouts fit that number. **It is not proof that each timeout came from it.**
 - Not taken: `recovery` (KWin survived the reset), `upstream`, `bus` (adds heat). One change at a time.
+
+**Correction of the fault: ACCEPTED** (`a3e1d356`, installed 25 December 17:39). The line is closed before it is asked for again, `test-line` covers it with the real code. An outage was not provoked on the phone.
