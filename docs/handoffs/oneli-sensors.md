@@ -139,6 +139,36 @@ The phone keeps `5536d7d7`. No deployment and no removal is released.
 
 Checked with stand-ins: endless failed opens, a file service that ignores the end, stopping the service meanwhile; each systemctl step failing and then repeated; damaged KDE file and damaged note; old copies, too new copies, none; edited and foreign D-Bus file; later choice; removal under cover3; silent sensor.
 
+## Rotation lock and taskbar button, 25 December, ready for the owner's one update, NOT on the phone
+
+Base `455a53eb`, released conditionally in item 5 of NEXT_TASKS at `00812ce7`. Built and tested on the phone itself, on private buses and invisible desktops. Nothing installed or changed there: the installed program and unit still have the hashes of `5536d7d7`.
+
+**Service.** `Lock(true)` is refused while no direction is known, nothing is saved then. A lock file with anything but one of the four directions counts as not locked and is deleted. Only root and the user in `/var/lib/oneli-sensors/lock-user` may lock, everybody may ask, D-Bus policy unchanged. The state changes only when it is saved, and is announced.
+
+**Button.** Shows what the service says: at once after a tap and when the service goes or returns, otherwise within 3 s (Plasma 6.3 has no D-Bus signals for widgets). Pale without the service. A refused tap says why.
+
+**`tools/sensors/rotation-button`**, on the phone as the desktop user, one sudo:
+
+| | |
+|---|---|
+| `update` | builds, runs `test-lock`, keeps the old program, unit, lock state and panel file, puts the new ones in place, adds the button to the tray. Any failure puts everything back |
+| `check` | read-only |
+| `undo` | old files to the last byte, tray without the button, other tray changes stay |
+
+It refuses a unit that is not the one of `5536d7d7`, and files changed since. It never touches `oneli-sensors`, the sensor files, `kde-always` or KDE's rotation setting. The kept files are in `/var/lib/oneli-rotation-button`, the panel files in `~/.local/state/oneli-rotation-button`.
+
+**Works from the next ordinary start on, on purpose.** Tried with Debian's Qt 6.8.2 sensor plugin: when the service restarts, a client that had claimed the sensor becomes inactive and does not claim again by itself. So the updater never restarts it. Until the next start the old program goes on turning the picture and the button is pale.
+
+| Checked | |
+|---|---|
+| `rotation/test-lock` | 36 cases: kept claim, lock, release, service restart, unlock, failed save both ways, damaged files, caller not allowed |
+| `rotation/test-button` | 14 cases in Plasma 6.3: service absent, gone, back locked, changed by somebody else, refused |
+| `rotation/test-update` | stand-in system folders, real Plasma: good, twice, failed test, failed reload, failed restore and repair, Plasma not starting, changed files, undo while locked |
+
+**Not checked:** the caller test used another allowed user, not a second account. KWin itself with a lock. `rotation-install back` after this update: it removes the button's files, `rotation-button undo` then takes it out of the tray. One tray icon takes 56 points of the taskbar, upright it has room for it.
+
+**Owner check after the next start:** `rotation-button check` says "all works". Lock upright, turn: the picture stays. Unlock: it turns again, the icon follows.
+
 ## Next
 
 1. Astra reviews the installed result. Installed by the owner before her review.

@@ -6,11 +6,14 @@
  * login. This one is there at once and says "undefined" until the DSP is ready.
  * ssccli runs only while somebody has claimed the sensor. KWin does so while the screen is on.
  * Lock(true), from the button in the taskbar: the picture stays as it is and the sensor is
- * not read. Kept over restarts in LOCKFILE, which holds the direction.
+ * not read. Kept over restarts in LOCKFILE, which holds the direction. Without a known
+ * direction it is refused, a file with anything else in it counts as not locked. Only root
+ * and the user in ONELI_LOCK_UID may lock. Everybody may ask, as KWin and the login window do.
  *   oneli-orientation READYFILE LOCKFILE PROGRAM [ARGUMENTS]    prints "X=.. Y=.. Z=.." */
 #include <gio/gio.h>
 #include <glib-unix.h>
 #include <glib/gstdio.h>
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -48,6 +51,7 @@ static GSubprocess *child;
 static gint64 heard, since;
 static const char *now = "undefined", *next = "undefined";
 static int ret;
+static gint64 owner = -1;		/* the desktop user, may lock */
 
 /* Measured on 25 December 2026: upright x 0.3 y 9.2 z 3.4, flat z 9.8. Right-handed, so x
  * points to the right of the screen. NULL: between two directions, or flat. */
@@ -64,10 +68,30 @@ static const char *direction(double x, double y, double z)
 	return NULL;
 }
 
+/* One of the four, or NULL */
+static const char *valid(const char *s)
+{
+	static const char *all[] = { "normal", "bottom-up", "left-up", "right-up" };
+
+	for (int i = 0; i < 4; i++)
+		if (!strcmp(s, all[i]))
+			return all[i];
+	return NULL;
+}
+
+static void changed(const char *iface, const char *prop, GVariant *value)
+{
+	GVariantBuilder b;
+
+	g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
+	g_variant_builder_add(&b, "{sv}", prop, value);
+	g_dbus_connection_emit_signal(bus, NULL, "/net/hadess/SensorProxy", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+				      g_variant_new("(sa{sv}@as)", iface, &b, g_variant_new_strv(NULL, 0)), NULL);
+}
+
 static void reading(double x, double y, double z)
 {
 	const char *d = direction(x, y, z);
-	GVariantBuilder b;
 
 	heard = g_get_monotonic_time();
 	if (!d || !strcmp(d, now)) {
@@ -82,10 +106,7 @@ static void reading(double x, double y, double z)
 		return;
 	now = d;
 	g_print("%s\n", now);
-	g_variant_builder_init(&b, G_VARIANT_TYPE("a{sv}"));
-	g_variant_builder_add(&b, "{sv}", "AccelerometerOrientation", g_variant_new_string(now));
-	g_dbus_connection_emit_signal(bus, NULL, "/net/hadess/SensorProxy", "org.freedesktop.DBus.Properties", "PropertiesChanged",
-				      g_variant_new("(sa{sv}@as)", NAME, &b, g_variant_new_strv(NULL, 0)), NULL);
+	changed(NAME, "AccelerometerOrientation", g_variant_new_string(now));
 }
 
 static void line(GObject *o, GAsyncResult *r, gpointer p)
@@ -169,21 +190,55 @@ static void gone(GDBusConnection *c, const char *who, gpointer p)
 	release(w);
 }
 
+static gboolean may_lock(GDBusConnection *c, const char *who)
+{
+	g_autoptr(GVariant) r = g_dbus_connection_call_sync(c, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+		"GetConnectionUnixUser", g_variant_new("(s)", who), G_VARIANT_TYPE("(u)"), 0, 2000, NULL, NULL);
+	guint32 uid;
+
+	if (!r)
+		return FALSE;
+	g_variant_get(r, "(u)", &uid);
+	return uid == 0 || uid == owner;
+}
+
+/* NULL, or why not. The state changes only when it is saved. */
+static char *lock(gboolean on)
+{
+	g_autoptr(GError) e = NULL;
+
+	if (on == locked)
+		return NULL;
+	if (on && !valid(now))
+		return g_strdup("no direction known yet, hold the phone upright");
+	if (on ? !g_file_set_contents(lockfile, now, -1, &e) : (g_unlink(lockfile) && errno != ENOENT))
+		return g_strdup_printf("not saved: %s", e ? e->message : g_strerror(errno));
+	locked = on;
+	next = now;
+	g_print(on ? "locked %s\n" : "free %s\n", now);
+	changed("org.oneli.Rotation", "Locked", g_variant_new_boolean(locked));
+	look(NULL);
+	return NULL;
+}
+
 static void call(GDBusConnection *c, const char *who, const char *path, const char *iface, const char *method,
 		 GVariant *args, GDBusMethodInvocation *inv, gpointer p)
 {
-	g_autoptr(GError) e = NULL;
 	gboolean on;
 
 	if (!strcmp(method, "Lock")) {
-		g_variant_get(args, "(b)", &on);
-		if (on ? !g_file_set_contents(lockfile, now, -1, &e) : (g_file_test(lockfile, G_FILE_TEST_EXISTS) && g_unlink(lockfile))) {
-			g_dbus_method_invocation_return_error(inv, G_IO_ERROR, G_IO_ERROR_FAILED, "not saved: %s", e ? e->message : "cannot remove");
+		g_autofree char *why = NULL;
+
+		if (!may_lock(c, who)) {
+			g_dbus_method_invocation_return_error(inv, G_DBUS_ERROR, G_DBUS_ERROR_ACCESS_DENIED, "only the desktop user may lock the rotation");
 			return;
 		}
-		locked = on;
-		g_print(on ? "locked\n" : "free\n");
-		look(NULL);
+		g_variant_get(args, "(b)", &on);
+		why = lock(on);
+		if (why) {
+			g_dbus_method_invocation_return_error(inv, G_IO_ERROR, G_IO_ERROR_FAILED, "%s", why);
+			return;
+		}
 	} else if (!strcmp(method, "ClaimAccelerometer") && !g_hash_table_contains(clients, who)) {
 		g_hash_table_insert(clients, g_strdup(who), GUINT_TO_POINTER(
 			g_bus_watch_name_on_connection(c, who, 0, NULL, gone, NULL, NULL)));
@@ -236,6 +291,7 @@ int main(int argc, char **argv)
 {
 	double x, y, z;
 	g_autofree char *was = NULL;
+	const char *uid = g_getenv("ONELI_LOCK_UID");
 
 	if (argc == 5 && !strcmp(argv[1], "--direction") && sscanf(argv[2], "%lf", &x) && sscanf(argv[3], "%lf", &y) && sscanf(argv[4], "%lf", &z)) {
 		puts(direction(x, y, z) ?: "no change");
@@ -246,13 +302,18 @@ int main(int argc, char **argv)
 	ready = argv[1];
 	lockfile = argv[2];
 	program = argv + 3;
+	if (uid && *uid && (!g_ascii_string_to_signed(uid, 10, 1, G_MAXUINT32 - 1, &owner, NULL)))
+		g_printerr("ONELI_LOCK_UID is not a user, only root may lock\n");
 	if (g_file_get_contents(lockfile, &was, NULL, NULL)) {
-		static const char *all[] = { "normal", "bottom-up", "left-up", "right-up" };
+		const char *d = valid(was);
 
-		locked = TRUE;
-		for (int i = 0; i < 4; i++)
-			if (!strcmp(was, all[i]))
-				now = next = all[i];
+		locked = d != NULL;
+		if (d)
+			now = next = d;
+		else {
+			g_printerr("damaged lock file, not locked\n");
+			g_unlink(lockfile);
+		}
 	}
 	clients = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
 	loop = g_main_loop_new(NULL, FALSE);

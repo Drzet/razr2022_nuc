@@ -9,6 +9,8 @@ After=oneli-screens.service
 Type=dbus
 BusName=net.hadess.SensorProxy
 Environment=LC_ALL=C LD_LIBRARY_PATH=/usr/local/lib/oneli-sensors/lib
+# ONELI_LOCK_UID, written by rotation-button: who may lock besides root
+EnvironmentFile=-/var/lib/oneli-sensors/lock-user
 ExecStartPre=-/usr/local/lib/oneli-sensors/kde-always
 ExecStart=/usr/local/lib/oneli-sensors/oneli-orientation /run/oneli-rotation/ready /var/lib/oneli-sensors/locked /usr/bin/stdbuf -oL /usr/local/lib/oneli-sensors/ssccli --sensor accelerometer --timeout 30
 Restart=on-failure
