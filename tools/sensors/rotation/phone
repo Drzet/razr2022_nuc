@@ -1,0 +1,146 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from tools/sensors/rotation-install.
+  phone install   files, services, start, one direction as proof. Taken out again if it fails
+  phone check     read-only
+  phone remove    everything of it away"""
+import importlib.machinery, importlib.util, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+X = Path(__file__).resolve().parent
+LIB, VAR, UNITS = Path("/usr/local/lib/oneli-sensors"), Path("/var/lib/oneli-sensors"), Path("/etc/systemd/system")
+CONF = Path("/etc/dbus-1/system.d/net.hadess.SensorProxy.conf")
+S = ("oneli-sensors.service", "oneli-orientation.service")
+
+
+def sh(*a):
+    return subprocess.run(a, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def stop(m):
+    sys.exit(f"STOP: {m}")
+
+
+def files():
+    """Motorola's files and this phone's calibration, from the phone's own partitions."""
+    if (VAR / "tree").is_dir():
+        return print("ok   sensor files are there already, kept with what the sensor DSP learned")
+    l = importlib.machinery.SourceFileLoader("sensor_trial", str(X / "sensor-trial"))
+    t = importlib.util.module_from_spec(importlib.util.spec_from_loader("sensor_trial", l))
+    l.exec_module(t)
+    t.TREE = VAR / "tree.new"
+    shutil.rmtree(t.TREE, ignore_errors=True)
+    t.import_files()
+    n = [len(list((t.TREE / "sensors" / x).iterdir())) for x in ("config", "persist/registry")]
+    if min(n) < 40:
+        shutil.rmtree(t.TREE)
+        stop(f"too few sensor files: {n}")
+    os.sync()
+    t.TREE.rename(VAR / "tree")
+
+
+def install():
+    if shutil.disk_usage("/").free < 1500 << 20 and not (VAR / "tree").is_dir():
+        stop("less than 1.5 GB free on the phone")
+    for b in ("hexagonrpcd", "ssccli", "oneli-orientation"):
+        r = subprocess.run(["ldd", str(X / b)], env={**os.environ, "LD_LIBRARY_PATH": str(X / "lib")}, capture_output=True, text=True)
+        if r.returncode or "not found" in r.stdout:
+            stop(f"{b} cannot start here: {r.stdout}{r.stderr}")
+    if sh("pgrep", "-x", "hexagonrpcd").returncode == 0 and sh("systemctl", "is-active", "-q", S[0]).returncode:
+        stop("a sensor trial is still running")
+    if os.path.ismount("/run/oneli-sensors"):
+        sh("umount", "/run/oneli-sensors")
+    for s in reversed(S):
+        sh("systemctl", "stop", s)
+    first = not VAR.exists()
+    VAR.mkdir(mode=0o700, exist_ok=True)
+    os.umask(0o077)
+    files()
+    os.umask(0o022)
+    if first:
+        (VAR / "set-always").touch()
+    shutil.rmtree(LIB, ignore_errors=True)
+    (LIB / "lib").mkdir(parents=True)
+    for f in ("hexagonrpcd", "ssccli", "oneli-orientation", "oneli-sensors", "kde-always"):
+        shutil.copyfile(X / f, LIB / f)
+        (LIB / f).chmod(0o755)
+    for f in (X / "lib").iterdir():
+        shutil.copyfile(f, LIB / "lib" / f.name)
+    CONF.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(X / CONF.name, CONF)
+    for s in S:
+        shutil.copyfile(X / s, UNITS / s)
+    os.sync()
+    sh("systemctl", "daemon-reload")
+    sh("systemctl", "reload", "dbus.service")
+    # KDE's file is only changed before the login window, so not by this first start
+    keep = VAR / "set-always"
+    if keep.exists():
+        keep.rename(VAR / "wait")
+    r = sh("systemctl", "enable", *S)
+    r2 = sh("systemctl", "start", *S)
+    if (VAR / "wait").exists():
+        (VAR / "wait").rename(keep)
+    if r.returncode or r2.returncode or not proof():
+        print(r.stderr + r2.stderr + sh("journalctl", "-b", "-o", "cat", "--no-pager", "-n", "60", "-u", S[0], "-u", S[1]).stdout)
+        remove()
+        stop("rotation does not work, everything taken out again. Paste this")
+    print("ok   installed")
+
+
+def proof():
+    """Claim the sensor as KWin does and wait for a direction."""
+    print("the sensor DSP starts anew and reads its files, about 20 s. Hold the phone UPRIGHT, not flat", flush=True)
+    # The claim lasts as long as its connection, so ssccli is asked directly, once ready
+    ready = Path("/run/oneli-rotation/ready")
+    for _ in range(90):
+        if ready.exists():
+            break
+        time.sleep(1)
+    else:
+        return False
+    r = subprocess.run(["timeout", "-s", "INT", "-k", "3", "8", str(LIB / "ssccli"), "--sensor", "accelerometer", "--timeout", "8"],
+                       env={**os.environ, "LD_LIBRARY_PATH": str(LIB / "lib")}, capture_output=True, text=True, errors="replace")
+    m = re.findall(r"X=(\S+) Y=(\S+) Z=(\S+)", r.stdout)
+    if not m:
+        return False
+    d = sh(str(LIB / "oneli-orientation"), "--direction", *m[-1]).stdout.strip()
+    print(f"ok   sensor: {' '.join(m[-1])}, that is {d}")
+    return sh("busctl", "--system", "get-property", "net.hadess.SensorProxy", "/net/hadess/SensorProxy", "net.hadess.SensorProxy", "HasAccelerometer").stdout.strip() == "b true"
+
+
+def check():
+    bad = 0
+    for s in S:
+        on = sh("systemctl", "is-active", s).stdout.strip()
+        print(f"{'ok  ' if on == 'active' else 'MISS'} {s}: {on}")
+        bad |= on != "active"
+    up = Path("/run/oneli-rotation/ready").exists()
+    print(f"{'ok  ' if up else 'MISS'} sensors ready")
+    j = sh("journalctl", "-b", "-o", "cat", "--no-pager", "-u", S[1]).stdout.split("\n")
+    seen = [l for l in j if l in ("normal", "left-up", "right-up", "bottom-up")]
+    print(f"{'ok  ' if seen else 'MISS'} directions sent to the desktop since the start: {' '.join(seen[-8:]) or 'none'}")
+    if bad or not up or not seen:
+        print(sh("journalctl", "-b", "-o", "cat", "--no-pager", "-n", "40", "-u", S[0], "-u", S[1]).stdout)
+    k = [l[:150] for l in sh("dmesg").stdout.splitlines() if "crash detected in slpi" in l]
+    print(f"{'MISS' if k else 'ok  '} sensor DSP crashes in this start: {len(k)}")
+    return not (bad or not up or not seen or k)
+
+
+def remove():
+    for s in reversed(S):
+        sh("systemctl", "disable", "--now", s)
+        (UNITS / s).unlink(missing_ok=True)
+    CONF.unlink(missing_ok=True)
+    shutil.rmtree(LIB, ignore_errors=True)
+    shutil.rmtree(VAR, ignore_errors=True)
+    sh("systemctl", "daemon-reload")
+    sh("systemctl", "reload", "dbus.service")
+    print("rotation: everything of it removed")
+
+
+if __name__ == "__main__":
+    if os.geteuid() or sys.argv[1:] not in (["install"], ["check"], ["remove"]):
+        sys.exit(__doc__)
+    r = globals()[sys.argv[1]]()
+    sys.exit(0 if r is None or r else 1)

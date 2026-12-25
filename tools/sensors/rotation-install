@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, desktop in1 running. No kernel, nothing in the phone's partitions.
+#   rotation-install go       build what is missing, install, prove it, one restart, check
+#   rotation-install check    the checks again
+#   rotation-install back     everything of it away
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); A=root@172.16.42.1; X=/root/oneli-rotation
+K=$HOME/oneli/sensors/$(sha256sum < "$H/build-trial" | cut -c1-12); OUT=$HOME/oneli/private/sensors; mkdir -p -m 700 "$OUT"
+halt() { echo "STOP: $*" >&2; exit 1; }
+P() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A "$@"; }
+S() { P "$@" </dev/null; }
+reach() { local i; for i in $(seq "$1"); do ! S true 2>/dev/null || return 0; sleep "${STEP:-3}"; done; return 1; }
+send() { tar -C "$1" -cf - . | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -"; }
+finish() {
+  local i; for i in $(seq 400); do ! S "ps -o user= -C kwin_wayland | grep -qvw sddm" || break
+    [ "$i" != 1 ] || echo "Log in on the phone. This goes on by itself."; sleep "${STEP:-3}"; done
+  echo "Now turn the phone: upright, on its left side, on its right side. 40 seconds"; sleep "${TURN:-40}"
+  S "$X/phone check" | tee "$OUT/rotation-check.txt"; }
+case "${1:-}" in
+go)
+  [ -d "$K" ] || "$H/build-trial" "$K"; (cd "$K" && sha256sum -c --quiet SHA256SUMS)
+  T=$(mktemp -d); trap 'rm -rf "${T:?}"' EXIT; cp -r "$K/." "$T"; cp "$H"/sensor-{trial,check} "$H"/rotation/* "$T"; rm "$T/oneli-orientation.c"
+  # shellcheck disable=SC2046
+  gcc -Wall -Werror -O2 "$H/rotation/oneli-orientation.c" -o "$T/oneli-orientation" $(pkg-config --cflags --libs gio-unix-2.0) -lm || halt "not compiled"
+  [ "$("$T/oneli-orientation" --direction 0.25 9.19 3.35)" = normal ] && [ "$("$T/oneli-orientation" --direction -9.8 0 0)" = left-up ] || halt "the compiled program is wrong"
+  reach 3 || halt "phone not reachable on cat5 USB"; case "$(S uname -r)" in *-camera3-in1-g*) ;; *) halt "the phone does not run the desktop in1" ;; esac
+  send "$T"; S "$X/phone install" 2>&1 | tee "$OUT/rotation-install.txt" || halt "not installed"
+  echo; read -rp "KDE finds the sensor only when it starts. Save open work, then Enter restarts the phone: " _ < "${TTY:-/dev/tty}"
+  old=$(S "cat /proc/sys/kernel/random/boot_id"); S "sync; systemctl reboot" || true; sleep "${FIRST:-30}"
+  for i in $(seq 80); do new=$(S 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) || new=; [ -z "$new" ] || [ "$new" = "$old" ] || break; sleep "${STEP:-3}"; done
+  [ -n "$new" ] && [ "$new" != "$old" ] || halt "the phone is not back. If it runs: rotation-install check"
+  finish || halt "paste this. The phone works without rotation, way back: rotation-install back"
+  echo "RESULT: installed. Did the picture turn with the phone, and the right way up?" ;;
+check) reach 3 || halt "phone not reachable on cat5 USB"; finish ;;
+back) reach 3 || halt "phone not reachable on cat5 USB"; P "cat > /run/rotation-phone" < "$H/rotation/phone"; S "python3 -I /run/rotation-phone remove; rm -rf $X /run/rotation-phone" ;;
+*) sed -n '4,6p' "$0"; exit 2 ;;
+esac

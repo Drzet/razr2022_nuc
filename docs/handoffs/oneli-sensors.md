@@ -1,6 +1,6 @@
 # Motion sensors and screen rotation · 25 December 2026
 
-**Result: hardware identified, route clear, read-only check on the phone passed (01:36). No sensor value read yet.** The accelerometer hangs on the sensor DSP (SLPI), not on a Linux bus. No device tree pins and, as far as the sources show, no kernel change are needed. What is missing is userspace: the DSP must be given Motorola's sensor files.
+**Result: the accelerometer delivers values on the phone (25 December, 12:29), trial from memory. Automatic rotation is written, `rotation-install go`, not yet installed.** The accelerometer hangs on the sensor DSP (SLPI), not on a Linux bus. No device tree pins and, as far as the sources show, no kernel change are needed. What is missing is userspace: the DSP must be given Motorola's sensor files.
 
 ## Hardware
 
@@ -88,14 +88,37 @@ Files copied (60 settings, 335 registry files), then `hexagonrpcd` ended at once
 
 Different from the SM-X800, where it works: our DSP had been up for hours without files, and `ssccli` asked for values from the first second. **Cause not known.** Rails are the other lead: there two missing ones crashed the DSP, with another message (`I2C_ERROR_TRANSFER_TIMEOUT`). On oneli L2C, L11C and L12C were on during the run.
 
-**Third run, prepared:** the DSP is restarted with the file service waiting for it, nobody asks before it has read its files, at most two crashes, the important log lines in the output. No restart of the phone. Both outcomes checked with stand-ins.
+## Third run, 12:29: works
+
+File service waiting, DSP restarted, no question before it had read its files. No restart of the phone.
+
+| | x | y | z |
+|---|---|---|---|
+| upright, front camera at the top | 0.25 | 9.19 | 3.35 |
+| flat, screen up | 0.11 | 0.08 | 9.81 |
+
+Matrix for iio-sensor-proxy `-1, 0, 0; 0, -1, 0; 0, 0, 1`, as inferred. 627 files opened, 221 registry files written (in the copy), one start, no crash, DSP running afterwards. No extra rails and no kernel change were needed for the accelerometer. The run changed two things at once (order, and no early question), so which of them caused the crash of 12:22 is not known. Compass, light and proximity were not read.
+
+## Automatic rotation, `tools/sensors/rotation-install`
+
+| Part on the phone | What it does |
+|---|---|
+| `oneli-sensors.service` | at every start: DSP off, file service, DSP on. Marks "ready" after 8 s without file requests. Gives up after the third crash |
+| `oneli-orientation.service` | the D-Bus name `net.hadess.SensorProxy` for Qt and KWin, accelerometer only. Runs `ssccli` only while claimed, KWin claims while the screen is on |
+| `kde-always` | once, before the login window: `autoRotation` = `Always` for DSI-1 |
+| `/var/lib/oneli-sensors/tree` | copy of Motorola's files and this phone's calibration, root only. persist and super are only read. Never publish |
+
+**Why not iio-sensor-proxy 3.9:** Qt 6.8.2 registers its rotation backend only if the name is on the bus when the sensors are first asked for, that is when KWin starts [read in the source]. iio-sensor-proxy ends when no sensor answers, and the DSP needs about 20 s after a start. Our service has the name before the login window and says "undefined" until the DSP is ready.
+
+`go`: builds what is missing, installs, reads one direction as proof (otherwise takes everything out again), one restart, check. `back`: everything away. No kernel, no partition written.
+
+**Checked here:** the service with Ubuntu's real Qt 6.4 sensor plugin (not Debian's 6.8) on a private bus, client started before the sensor was ready; directions with the values of 12:29; supervisor with a stand-in DSP, good and crashing; installer's phone part with stand-ins, good, twice, silent sensor, remove. **Not checked:** on the phone, and KWin's turning. Left and right follow from the right-handed axes and KWin's source, the owner's look decides.
 
 ## Next
 
-1. **Owner, any time, cat5 only:** `try-sensors build`. Does not need the phone.
-2. **After `desktop-install go`**, on the installed in1 system: `try-sensors run`. Imports the files into memory, starts the DSP's file service, reads the accelerometer in two poses (upright, flat) and prints the mount matrix. Installs nothing. Not before the installation, so that the phone is untouched for the installer's checks. Once per start only. The fold line at the end is refused as before, expected.
-3. Then: packages, udev rule and KWin setting.
-4. Astra reviews the tested result.
+1. Owner: `rotation-install go`.
+2. Astra reviews the tested result.
+3. Next kernel: `cci1` pins (above) for the fold line.
 
 ## Checked
 
