@@ -58,8 +58,8 @@
 - **Open:** in both logged openings the first request did nothing and KDE reported no error. The cause is not known. It costs about 1.8 s. `test-fold` does not show it, so it needs the phone's real screens or its full desktop.
 - The kernel log of this run was not collected, so this run says nothing about the graphics fault.
 
-## Correction after Astra's review, 25 December, not yet on the phone
+## Correction after Astra's review, 25 December, installed 17:39
 
 After an outage of the sensor service, closing was no longer noticed: the program forgot its request for the line without closing it, and the kernel refuses a second one. Now it closes the request first. `test-line` runs the real `line()` and `watch()` with a chip that refuses a second request: 5 cases pass, the old program fails 4 of them. `test-fold` runs it too, all its cases pass. The program also accepts in3.
 
-On cat5: `fold-install go`, no restart, close and open once.
+**On the phone, `a3e1d356`, no restart: RESULT installed, it switched both ways.** Closing 0.9 s after the lock, opening 2.9 s with the second request, as before. The outage of the sensor service itself was not provoked on the phone.
