@@ -8,7 +8,6 @@ Conflicts=shutdown.target
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStartPre=-/usr/sbin/modprobe rtc-pm8xxx
 ExecStart=/usr/local/sbin/oneli-rtc restore
 TimeoutStartSec=15
 StateDirectory=oneli-rtc

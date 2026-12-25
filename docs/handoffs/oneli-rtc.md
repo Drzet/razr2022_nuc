@@ -1,5 +1,7 @@
 # PMIC clock · 25 December 2026 · optional package, not tested on hardware
 
+**Used by the next desktop kernel, see [oneli-in2.md](oneli-in2.md).** Since then: the service leaves at once on a kernel without the clock, `clock-service` installs and removes it (instead of the command below), 16 test cases instead of 10.
+
 **Problem.** The time is lost at power-off. On the phone (7.3.0-rc6-dpdiag-iris3-cover3-camera3-in1) `rtc@6100` is `disabled`, there is no `/dev/rtc*`, and `timedatectl` shows `RTC time: n/a`. The time comes from the network, `rtc-pm8xxx.ko` is already installed.
 
 **Enabling the node alone makes it worse.** Read in `Drzet/linux` 6ae44419, `rtc-pm8xxx.c` and `rtc/class.c`:

@@ -1,33 +1,40 @@
-# Next desktop kernel in2: recipe · 25 December 2026
+# Next desktop kernel in2 · 25 December 2026
 
-**Recipe only. Not built, not started, no build released.** Item 3 of NEXT_TASKS at `dc76bb04`. `tools/native-shell/optional/in2/options.sh` = the installed in1, all its patches unchanged, plus two changes and two settings. Kernel name `7.3.0-rc6-dpdiag-iris3-cover3-camera3-in2-g6ae444199945-dirty`, 61 of 64 characters.
+**Recipe accepted (`89223e17`). Build, RAM session and installer written, a to d of item 2 done, all tests pass. Released: one build on cat5 and one RAM start. Not released: writing `boot_a`. Nothing built, nothing on the phone yet.**
 
-| Addition | Why |
+in2 = the installed in1, all its patches unchanged, plus the clock (`rtc/0001`, `CONFIG_RTC_DRV_PM8XXX=m`, `CONFIG_RTC_HCTOSYS=n`) and the free fold line (`in2/0001`: `cci1` keeps only GPIO208/209). GPIO115 confirmed on in1 on 25 December 14:24: pins 114 and 115 belonged to `ac16000.cci`. Everything in `tools/native-shell/optional/in2`.
+
+| Command on cat5 | Does |
 |---|---|
-| `optional/rtc/0001-oneli-rtc.patch`, `CONFIG_RTC_DRV_PM8XXX=m`, `CONFIG_RTC_HCTOSYS=n` | clock that survives a power-off. Package imported from the reviewed patch (SHA-256 `a399f685...`). Needs its service on the phone, see [oneli-rtc.md](oneli-rtc.md) |
-| `optional/in2/0001-oneli-free-the-fold-line.patch` | `cci1` keeps only the pins of the bus in use, GPIO208/209. GPIO115 is the fold line |
+| `build-in2` | recipe check, copies in1's kernel folder on cat5 (no download), builds in `~/oneli/in2`, checks the finished image against the installed one |
+| `try-in2 start` | the one RAM start with all checks, then back to in1 after Enter. A second `start` is refused, `checks` can be repeated while in2 runs |
+| `try-in2 back` | in1, modules of in2 off the phone |
+| `install-in2 check, go, finish, back, status` | **`go` refuses until the file `in2/released-boot_a` holds the SHA-256 of this very image.** Astra adds it after the RAM result |
 
-**GPIO115 confirmed on the running in1, 25 December 14:24, read by the owner** in `pinmux-pins`: pins 114 and 115 both belong to `ac16000.cci`, function `cci_i2c`. No longer inferred.
+## a. Check
 
-**Different from the queue's wording:** the additions are in their own folder, not in `inner-touch/options.sh`. The tools there (`desktop-install`, `build-image`) describe the installed in1 and its way back, a changed patch list would break them.
+- `check-recipe source`: 33 build inputs, the 66 patches, base, default list and settings of in1 by content, against `accepted` and Astra's two reference values. `options.sh` may set nothing else. **Never says PASS.**
+- `check-recipe build IN1.img NEW.img`: only this says PASS. in1 is pinned by the hash of its image. Settings and device trees are read out of both images. Exactly three properties may differ, `cci1` must point to `cci3-default-state` and `cci3-sleep-state`. Start files must be identical, only BusyBox, Dropbear and two system libraries may be compiled anew, that is printed.
+- `test-recipe IN1.dtb NEW.dtb`: all 11 cases of the review and 23 more are refused, the good recipe passes.
 
-## Checked, offline
+## b. Clock service
 
-`in2/check-recipe IN1.dtb IN2.dtb`: patch list and settings are those of in1 plus exactly these. Both patches apply on top of all 66. Device tree compiled before and after: three properties differ (`cci1` pinctrl-0 and -1, `rtc@6100` status), GPIO114/115 have no user left, inner touch and fingerprint pins as before. The 10 clock cases pass.
+Leaves at once if the running device tree has no clock switched on. If the driver fails, 2 s instead of 5. `clock-service install, state, remove`. `install-in2 back` removes it. 16 cases. The RAM session does not install it.
 
-**Not checked:** kernel build, start, ultrawide with this change, clock over a power-off, fold line.
+## c. RAM session, one start
 
-## Still to write before a build can be released
+in1 on cat5 and phone checked first. Then: time not changed by the kernel, counter runs, one `save` with the real script and counter (its file only in memory), login, both touchscreens, ultrawide 16 s at 720p with frame rate and kernel log, both lenses, everything off afterwards, decoder, fold line closed and opened twice, the owner's look. A failed step is named and the others still run. **Without internet** the save is told that the time is right, and the output says so: then the comparison with the network is not shown. No power-off.
 
-1. Build and checks for in2 (as `inner-touch/build-image`, count 50), in its own folder.
-2. RAM start with one session for everything: ultrawide short check, clock, fold line. Way back is a restart, in1 stays on `boot_a`.
-3. Installer with **in1** as the way back.
-4. Clock service on the phone.
+## d. Installer
 
-## Fold line, after the first start of in2
+Way back in1, checked by content on cat5 and by every module file on the phone before anything is written. `boot_a` only. Needs the passed RAM start of the same image. `back` from any state, refused if in1's modules are missing on the phone.
 
-`tools/sensors/sensor-check` already has the test: close and open twice, it prints which level means closed. After that a small program of ours can read the line and switch: closed = inner off, cover and its touch on. That needs no further kernel [plan, not written]. Open questions for it: closing must not send the phone to sleep, and `oneli-screens` keeps the cover off today.
+`test-trial`: build, session and installer against a stand-in phone, 52 cases, among them refusals before writing, in2 that does not start, failed flash, dead phone, stuck service.
 
-## Not in the recipe
+## Not checked
 
-The inner panel's failed first attempt (2 of 3 starts): no cause known, so no change.
+The kernel build, everything on the phone, and `check-recipe build` with the two real images: here only images made up around the two compiled device trees. The clock over a power-off is shown by the first ordinary power-off after an installation.
+
+## Afterwards
+
+The program that switches the screens by the fold line is not part of in2. It needs the level that this session finds. The inner panel's failed first attempt has no known cause and is not in the recipe.

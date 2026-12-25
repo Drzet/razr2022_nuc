@@ -1,0 +1,170 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-recipe must refuse every one of these. Works on a copy, builds no kernel.
+  test-recipe IN1.dtb NEW.dtb    both compiled from the recipe. Needs fdtput (device-tree-compiler)
+1 to 11 are the cases of Astra's review of 25 December that the first version let through."""
+import gzip, importlib.machinery, importlib.util, re, shutil, struct, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve()
+TOOLS = HERE.parents[3]
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(f"{'ok  ' if ok else 'FAIL'} {name}{': ' if note else ''}{note}")
+
+
+def sub(path, a, b, n=1):
+    s = path.read_text()
+    assert s.count(a) >= 1, f"{path}: {a!r} is not there, the test itself is out of date"
+    path.write_text(s.replace(a, b, n))
+
+
+def copy(d):
+    skip = shutil.ignore_patterns(".git", "__pycache__")
+    for x in ("native-shell", "fingerprint", "oneli-camera"):
+        shutil.copytree(TOOLS / x, d / x, ignore=skip, symlinks=True)
+    return d / "native-shell"
+
+
+SOURCES = {
+    "1 supply voltage of the inner panel changed": lambda n: sub(n / "optional/inner-display/0004-oneli-inner-display.patch", "3000000", "3300000"),
+    "2 inner touch patch is garbage": lambda n: (n / "optional/inner-touch/0001-oneli-inner-touch.patch").write_text("garbage"),
+    "3 fold line patch is garbage": lambda n: (n / "optional/in2/0001-oneli-free-the-fold-line.patch").write_text("garbage"),
+    "4 fold line patch keeps the wrong bus": lambda n: sub(n / "optional/in2/0001-oneli-free-the-fold-line.patch", "<&cci3_default>", "<&cci2_default>"),
+    "5 inner touch driver off in the in1 recipe": lambda n: sub(n / "optional/inner-touch/options.sh", "CONFIG_TOUCHSCREEN_GOODIX_BERLIN_I2C=m", "CONFIG_TOUCHSCREEN_GOODIX_BERLIN_I2C=n"),
+    "6 one display patch missing, another twice": lambda n: sub(n / "optional/inner-touch/options.sh", "$I/0002-dpu-dsc-on-odd-pingpong.patch", "$I/0001-dpu-single-dsc-encoder-for-one-slice.patch"),
+    "7 a default patch missing": lambda n: sub(n / "build-combined.sh", " 0021-oneli-pwrkey-resin.patch", ""),
+    "8 clock service does nothing": lambda n: sub(n / "optional/rtc/oneli-rtc.service", "/usr/local/sbin/oneli-rtc restore", "/bin/true"),
+    "8b clock script does nothing": lambda n: (n / "optional/rtc/oneli-rtc").write_text("#!/bin/bash\n"),
+    "another base commit": lambda n: sub(n / "build-combined.sh", "KCOMMIT=6ae44419", "KCOMMIT=6ae44410"),
+    "two patches in another order": lambda n: sub(n / "optional/in2/options.sh", "../optional/rtc/0001-oneli-rtc.patch ../optional/in2/0001-oneli-free-the-fold-line.patch", "../optional/in2/0001-oneli-free-the-fold-line.patch ../optional/rtc/0001-oneli-rtc.patch"),
+    "HCTOSYS stays on": lambda n: sub(n / "optional/in2/options.sh", " CONFIG_RTC_HCTOSYS=n", ""),
+    "options.sh turns the module list off": lambda n: (n / "optional/in2/options.sh").open("a").write("export TRIM=0\n"),
+    "options.sh changes the base": lambda n: (n / "optional/inner-touch/options.sh").open("a").write("export KCOMMIT=0\n"),
+    "start program changed": lambda n: (n / "init.c").open("a").write("/* */\n"),
+    "module trimming changed": lambda n: (n / "configs/oneli-trim.config").open("a").write("# CONFIG_VIDEO_QCOM_CAMSS is not set\n"),
+    "list of accepted files empty": lambda n: (n / "optional/in2/accepted").write_text("# nothing\n"),
+}
+
+
+def put(dtb, node, prop, *v, t="x"):
+    subprocess.run(["fdtput", "-t", t, dtb, node, prop, *v], check=True)
+
+
+def main(one, two):
+    print("Sources")
+    with tempfile.TemporaryDirectory() as t:
+        n = copy(Path(t) / "good")
+        r = subprocess.run([n / "optional/in2/check-recipe", "source"], capture_output=True, text=True)
+        verdict("the recipe itself", r.returncode == 0 and "PASS" not in r.stdout, r.stderr.strip())
+        for i, (name, change) in enumerate(SOURCES.items()):
+            n = copy(Path(t) / str(i))
+            change(n)
+            r = subprocess.run([n / "optional/in2/check-recipe", "source"], capture_output=True, text=True)
+            verdict(name, r.returncode != 0 and "RESULT: FAIL" in r.stderr, re.sub(r"^RESULT: FAIL, ", "", r.stderr.strip())[-90:] if r.returncode else "let through")
+            shutil.rmtree(Path(t) / str(i))
+    l = importlib.machinery.SourceFileLoader("cr", str(HERE.with_name("check-recipe")))
+    cr = importlib.util.module_from_spec(importlib.util.spec_from_loader("cr", l))
+    l.exec_module(cr)
+    cr.print = lambda *a: None
+
+    def refused(name, f, *a):
+        try:
+            f(*a)
+        except (cr.Wrong, SystemExit, KeyError, struct.error) as e:
+            return verdict(name, True, str(e)[-90:])
+        verdict(name, False, "let through")
+    print("Device trees")
+    x, y = Path(one).read_bytes(), Path(two).read_bytes()
+    try:
+        cr.trees(x, y)
+        verdict("the two trees of the recipe", True)
+    except (cr.Wrong, SystemExit) as e:
+        verdict("the two trees of the recipe", False, str(e))
+    refused("in1 given twice", cr.trees, x, x)
+    refused("in2 given twice", cr.trees, y, y)
+    ci = cr.load("ci", cr.OPT / "monitoring/compare-image")
+    tree = ci.fdt(y)
+    h = lambda n: "%x" % int.from_bytes(tree[cr.TLMM + n]["phandle"], "big")
+    ACT, SLEEP = h("cci3-default-state"), h("cci3-sleep-state")
+    LENS = cr.CCI + "/i2c-bus@1/actuator@c"
+    CASES = {
+        "9 cci1 active and sleep pins swapped": [(cr.CCI, "pinctrl-0", SLEEP), (cr.CCI, "pinctrl-1", ACT)],
+        "10 cci1 sleep state empty": [(cr.CCI, "pinctrl-1")],
+        "cci1 sleep state twice the active one": [(cr.CCI, "pinctrl-1", ACT)],
+        "cci1 both states in one": [(cr.CCI, "pinctrl-0", ACT, SLEEP)],
+        "a voltage changed": [("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0")],
+        "lens on another supply": [(LENS, "vdd-supply", h("cci3-default-state"))],
+    }
+    with tempfile.TemporaryDirectory() as t:
+        d = str(Path(t) / "t.dtb")
+        for name, edits in CASES.items():
+            Path(d).write_bytes(y)
+            for node, prop, *v in edits:
+                put(d, node, prop, *v)
+            refused(name, cr.trees, x, Path(d).read_bytes())
+        for name, node, prop, v in (("ultrawide off", cr.CCI + "/i2c-bus@1/camera@20", "status", "disabled"), ("cci1 off", cr.CCI, "status", "disabled"),
+                                    ("display off", "/soc@0/display-subsystem@ae00000", "status", "disabled"), ("clock off", cr.RTC, "status", "disabled"),
+                                    ("cci1 state names turned round", cr.CCI, "pinctrl-names", "sleep")):
+            Path(d).write_bytes(y)
+            put(d, node, prop, v, t="s")
+            refused(name, cr.trees, x, Path(d).read_bytes())
+        print("Whole images, made up around the real trees")
+        need = "CONFIG_RTC_DRV_PM8XXX=m\nCONFIG_VIDEO_QCOM_CAMSS=m\n"
+        c1 = f"CONFIG_LOCALVERSION={cr.NAME1}\nCONFIG_RTC_HCTOSYS=y\nCONFIG_RTC_HCTOSYS_DEVICE=\"rtc0\"\n" + need
+        c2 = f"CONFIG_LOCALVERSION={cr.NAME2}\n" + need
+        files = {"init": b"start", "bin/oneli-up": b"up", "lib/modules/a/x.ko": b"1"}
+        old, new = Path(t) / "old.img", Path(t) / "new.img"
+
+        def pair(ca, xa, cb, xb, fb=None):
+            image(old, ca, xa, files)
+            image(new, cb, xb, fb or {**files, "lib/modules/a/x.ko": b"2", "etc/oneli-modules.md5": b"3"})
+        pair(c1, x, c2, y)
+        cr.IN1 = cr.sha(old.read_bytes())
+        try:
+            cr.build(old, new)
+            verdict("in1 and in2 as they should be", True)
+        except (cr.Wrong, SystemExit) as e:
+            verdict("in1 and in2 as they should be", False, str(e))
+        for name, node in (("11 ultrawide off in both", cr.CCI + "/i2c-bus@1/camera@20"), ("11b display off in both", "/soc@0/display-subsystem@ae00000")):
+            both = []
+            for z in (x, y):
+                Path(d).write_bytes(z)
+                put(d, node, "status", "disabled", t="s")
+                both.append(Path(d).read_bytes())
+            pair(c1, both[0], c2, both[1])
+            refused(name, cr.build, old, new)
+        for name, *a in (("in1 instead of in2", c1, x, c1, x), ("HCTOSYS on in the finished kernel", c1, x, c2 + "CONFIG_RTC_HCTOSYS=y\nCONFIG_RTC_HCTOSYS_DEVICE=\"rtc0\"\n", y),
+                         ("clock driver missing in the finished kernel", c1, x, c2.replace("CONFIG_RTC_DRV_PM8XXX=m\n", ""), y), ("camera driver missing in the finished kernel", c1, x, c2.replace("CONFIG_VIDEO_QCOM_CAMSS=m\n", ""), y),
+                         ("start program changed in the finished image", c1, x, c2, y, {**files, "init": b"other"}), ("device tree of in1 in the new image", c1, x, c2, x)):
+            pair(*a)
+            refused(name, cr.build, old, new)
+    r = subprocess.run([HERE.with_name("check-recipe"), "build", one], capture_output=True, text=True)
+    verdict("one tree instead of two images", r.returncode != 0 and "PASS" not in r.stdout + r.stderr.replace("Says PASS", "").replace("says PASS", ""))
+
+
+def image(path, config, dtb, files):
+    kernel = b"MZ" + bytes(4094) + b"IKCFG_ST" + gzip.compress(config.encode()) + b"IKCFG_ED" + bytes(64) + dtb + bytes(64)
+    cpio = b""
+    for n, b in [*files.items(), ("TRAILER!!!", b"")]:
+        f = [1, 0o100755, 0, 0, 1, 0, len(b), 0, 0, 0, 0, len(n) + 1, 0]
+        cpio += b"070701" + b"".join(b"%08X" % v for v in f) + n.encode() + b"\0"
+        cpio += bytes(-len(cpio) % 4) + b
+        cpio += bytes(-len(cpio) % 4)
+    ram = subprocess.run(["lz4", "-l", "-c"], input=cpio, capture_output=True, check=True).stdout
+    head = bytearray(4096)
+    head[:8] = b"ANDROID!"
+    struct.pack_into("<2I", head, 8, len(kernel), len(ram))
+    path.write_bytes(bytes(head) + kernel + bytes(-len(kernel) % 4096) + ram)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])
+    print("RESULT: " + ("FAIL" if bad else "PASS, everything wrong was refused"))
+    sys.exit(bool(bad))
