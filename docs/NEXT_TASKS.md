@@ -62,9 +62,10 @@ Owner controls relay, merges, branch deletion and hardware.
 
 6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
    - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
-   - `mic go`: **RELEASED, one run**, on `in3`, phone on cat5 USB, not in the dock. The owner listens to the recordings, the script's word per input is only a hint.
-   - Loudspeaker: audio agent, only after both results. Second amplifier enable is GPIO88 on this phone, not GPIO87. The earpiece's amplifier stays off. No tone released.
-   - Do both sound runs (this and item 1) before `margay1` is installed: they are made for `in3`.
+   - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. The owner still listens to the recordings.
+   - **Bottom loudspeaker · audio agent · write offline now, no run released.** Only `SpkrRight` (address 2, GPIO88). The top one, `SpkrLeft` (address 1, GPIO1), is defective: its node is not added and its enable pin is held low, checked before any tone. Lowest level first, the level limit checked on the phone before the tone, one tone at a time with the owner's yes. Same step pattern as `mic go`.
+   - Microphones, offline: find out why both sides of every pair are the same, and whether a second microphone is hidden (stock names 1, 2, 3, 5, 6).
+   - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.
 
 7. **Three patches from diting (Xiaomi 12T Pro, same SM8475) · Inner Touch agent · two go into `margay1`, one waits.** Asked by the owner, 25 December 19:47. Not adopted before. Source: `royka1/diting-ubuntu` `e6dca265`, `kernel/patches/`. Keep author and origin lines. Read by Astra, `git apply --check` against `6ae44419`, nothing built or run. **The device tree changes for 0102 (`sm8450.dtsi`) and 0132 (`&pcie0` in the oneli DTS) are allowed**, as separate patches in the `margay1` recipe.
    - **0102 CPU capacities: into `margay1`.** Our base has no `capacity-dmips-mhz`. The values (1024, 2253, 2386) equal those in Motorola's `waipio.dtsi` and `cape.dtsi`. Applies unchanged. It leaves the energy model off, keep it so. After the start: `cpu_capacity` of cpu0, 4 and 7 must differ (diting: 277, 832, 1024). `oneli-thermal trace` reads `cpu_capacity`: check its result with unequal values. Heat: Linux has no limit by case temperature yet, so watch it in ordinary use, no stress test.

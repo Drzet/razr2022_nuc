@@ -23,3 +23,17 @@ One mixer file, `audio/sku_cape/mixer_paths_waipio_mtp.xml`. Its name fits the c
 - Microphone inputs named by stock: 1, 2, 3, 5, 6. Expected in the recordings: `inputs-0-1` right, `inputs-2-3` both, `inputs-4-5` right, `inputs-6-7` left. To be compared with what the owner hears.
 
 This is Motorola's configuration, not a measurement. The first quiet tone has to confirm it by ear.
+
+## Result of `mic go`, owner, 25 December 21:13 to 21:27: PASS
+All 16 steps ok on `in3`, no reset, ADSP running, all four clocks granted, card `Motorolaoneli` up, L6C 1.8 V during the recording and off afterwards.
+
+| Pair | Loudness | |
+|---|---|---|
+| 0/1 | 151 | signal, both sides the same |
+| 2/3 | 215 | signal, both sides the same |
+| 4/5 | 823 | signal, both sides the same |
+| 6/7 | 0 | nothing |
+
+- **Three pairs deliver sound.** That it is the owner's voice is to be confirmed by listening.
+- **Open:** in all three pairs the two sides are the same. Stock names 1, 2, 3, 5 and 6. Either one microphone per pair is fitted, or a second one is hidden (clock edge, sampling). Stock's use of both 2 and 3 speaks for a look at this. Stock's input 6 gave nothing.
+- Also shown for other sound work: service bus, `q6apm`, stream, `q6prm`, clocks, card and topology run on this phone without a reset. Not shown: loading at boot, long use, the DisplayPort path, playback.
