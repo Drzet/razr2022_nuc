@@ -4,11 +4,9 @@
 
 ## Open work, in this order
 
-1. **Next kernel `in3` · Inner Touch agent · add three things, then build.** in3 as written at `f95167aa` (in2 plus g01, g02) plus, from `claude/adsp-probe` `a617c00d`, byte for byte: `audio/0001`, the settings `CONFIG_SND_SOC_TOPOLOGY=y CONFIG_SND_SOC_COMPRESS=y`, and `audio/0002`. [Review](evidence/adsp-probe-review-2026-12-25.md).
-   - Checks by content for all of it: 72 patches, exactly the settings that follow from the two (named one by one), device tree identical to in2 except the `sound` node, compared property by property. A new sabotage case for each addition.
-   - No audio driver may be in the module set: `apr`, `snd-q6apm`, `q6apm-*`, `q6prm*`, `snd-q6dsp-common`, `snd-soc-sc8280xp`. The build stops if one is.
-   - RAM start as written, plus: `snd_soc_core` loaded without an error, the list of sound cards as in in2.
-   - **RELEASED once these tests pass, without asking again: one build on cat5 and one RAM start.** Writing `boot_a` after Astra's look at the RAM result.
+1. **Next kernel `in3` · owner · second RAM start RELEASED**, tools at [`131e3962`](https://github.com/Drzet/razr2022_nuc/blob/131e396262f63f31162b7a9cd611c3a359f1ae9d/docs/handoffs/oneli-in3.md) on `claude/inner-touch`, same image `8ae30eaf`. The first one had a dark screen, [review](evidence/in3-ram-start-2026-12-25.md). No new build.
+   - `try-in3 start`. Do not touch the screen while it is dark. Answer what is really seen.
+   - No third start and no writing of `boot_a` without Astra.
 
 2. **First sound over DisplayPort · audio agent · write now, runs on the installed in3.** One script, one run, nothing in `/lib/modules`.
    - The audio modules built on cat5 against in3, with 0031 to 0035. Compare our 0034 with the upstream text ([kernel-topics 2092](https://github.com/qualcomm-linux/kernel-topics/pull/2092)) and take that one if it fits.
