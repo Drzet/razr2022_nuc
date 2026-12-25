@@ -51,7 +51,7 @@ jobs:
           curl -fsSL --retry 2 --connect-timeout 20 --max-time 1500 --max-filesize 4700000000 -o s.zip "$STOCK_URL"
           echo "$ZIP_SHA256  s.zip" | sha256sum -c - | tee "$GITHUB_WORKSPACE/evidence/package-hash.txt"
           python3 "$GITHUB_WORKSPACE/vpu/scripts/reconstruct-oneli-super.py" --stock-zip s.zip --output super.raw --json-out super.json
-          rm -f s.zip
+          mv s.zip s2.zip
           L=$GITHUB_WORKSPACE/cam/tools/native-shell/camera/lpvendor.py
           python3 "$L" super.raw; python3 "$L" super.raw vendor_a part/vendor_a.img
           sudo mount -o loop,ro,noload part/vendor_a.img vendor
@@ -62,7 +62,24 @@ jobs:
           { stat -f -c 'filesystem %T' "$RUNNER_TEMP/vendor"; head -c 4000 "$RUNNER_TEMP/super.json"; echo
             cd "$RUNNER_TEMP/vendor"; sudo find . -iname '*sensor*' -o -iname '*sns*' -o -iname '*hall*' -o -iname '*fold*' | sort
             sudo grep -rhiE 'persist/sensors|sns_reg|sscrpcd|sensors' etc/init | sort -u
-          } | tee "$GITHUB_WORKSPACE/evidence/sensor-files.txt"
+          } > "$GITHUB_WORKSPACE/evidence/sensor-files.txt"
+          cd "$RUNNER_TEMP"
+          { echo "== files elsewhere that carry a chip's wiring"; sudo grep -rlaE '"dri_irq_num"|"slave_config"|"bus_instance"' vendor || true
+            echo "== chip names in the sensor DSP image"
+            unzip -p s2.zip radio.img > radio.img
+            python3 - "$GITHUB_WORKSPACE/vpu/scripts/inspect-oneli-moto-radio.py" <<'P'
+          import importlib.util, sys
+          from pathlib import Path
+          sp = importlib.util.spec_from_file_location("r", sys.argv[1]); r = importlib.util.module_from_spec(sp); sp.loader.exec_module(r)
+          b = memoryview(Path("radio.img").read_bytes())
+          for n, o, z in r.parse_single_lonely(bytes(b))[1]:
+              if n == "NON-HLOS.bin":
+                  r.decode_android_sparse(b[o:o+z], Path("nonhlos.img"))
+          P
+            mkdir -p hlos; sudo mount -o loop,ro,noload nonhlos.img hlos
+            sudo sh -c 'cat hlos/image/slpi.b*' | strings -n 5 | grep -iE '_0_platform|\.config$|\.json|^(sns_)?(lsm|bmi|icm|bma|lis|stk|tcs|tmd|ltr|akm|ak0|mmc5|qmc|bmm|yas|sx9|hall|mot_|apds|vcnl|cm3|tsl|bmp|lps|bhi|kx)[a-z0-9_.]*$|registry' | sort | uniq -c | sort -rn | head -250 || true
+          } | tee "$GITHUB_WORKSPACE/evidence/chip-search.txt"
+          echo "== facts"; python3 -c 'import json,sys; j=json.load(open(sys.argv[1])); print(json.dumps({k:v for k,v in j.items() if k!="files"}, indent=0))' "$GITHUB_WORKSPACE/evidence/sensor-facts.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
