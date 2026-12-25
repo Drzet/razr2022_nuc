@@ -1,31 +1,26 @@
-# Oneli · 25 December 2026, in2 installed
+# Oneli · 25 December 2026, in3 installed
 
-**Installed on A: in2, image `b1cab736`, since 25 December, with rotation, its lock button and the fold program.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
+**Installed on A: in3, image `8ae30eaf`, since 25 December 19:35, with rotation, its lock button and the fold program.** The phone stays on it. No reinstall, repeat trial, dedicated reboot or cold start. This queue replaces [the one at 14400315](https://github.com/Drzet/razr2022_nuc/blob/14400315d47f45046efd9f0f6ccf32c7d16ad325/docs/NEXT_TASKS.md), which keeps the full release texts and the 22 to 24 December queues. Its decisions stay valid unless changed here.
 
 ## Open work, in this order
 
-1. **Install `in3` · owner. RELEASED for `boot_a`: image `8ae30eaf`, tools at [`c316aceb`](https://github.com/Drzet/razr2022_nuc/blob/c316aceb3b39041a367cbf9d15d82d682232aa7b/docs/handoffs/oneli-in3.md).** [Review](evidence/in3-ram-start-2026-12-25.md).
-   - `try-in3 back`, then `install-in3 go`, once. Way back at any time: `install-in3 back`. Keep in2's image and modules.
-   - 25 December 19:29: `try-in3 back` stopped with "boot_a is not in2" right after the restart, and nothing had written `boot_a`. Reproduced with the real scripts: if the device name of `boot_a` does not exist yet, `head` reads nothing, the hash of nothing is taken for another content. Repeat after a minute. **Fix, Inner Touch agent, with item 4:** `flashed()` in `in2/common.sh` and `in3/common.sh` must treat "nothing read" as not readable, with a test.
-   - Watch: a dark inner screen after a start (do not touch it, restart by the power button), any new `GMU` line in the kernel log.
-   - Inner Touch agent afterwards: item 4 for `margay1`. There the panel driver also reports when its brightness command fails.
+1. **First sound over DisplayPort · owner. RELEASED, one run:** `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
+   - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
-2. **First sound over DisplayPort · audio agent · write now, runs on the installed in3.** One script, one run, nothing in `/lib/modules`.
-   - The audio modules built on cat5 against in3, with 0031 to 0035. Compare our 0034 with the upstream text ([kernel-topics 2092](https://github.com/qualcomm-linux/kernel-topics/pull/2092)) and take that one if it fits.
-   - Loaded by hand one at a time as in the probe, with the same checks and stop rules, the sound card last. A step that fails is named.
-   - The tone needs the monitor, so the run is in the dock, over the dock's network. If cat5 does not reach the phone there, stop before the first step.
-   - Topology only for this run: no lasting change to the firmware path or to Debian. PipeWire must not take the new card during the run, and USB sound must work as before afterwards.
-   - Then one quiet tone, left and right, once. The owner turns the monitor's volume down first. Ordinary restart at the end.
-   - Tests with stand-ins as for the probe, plus: card does not appear, topology refused, tone runs but is not heard.
-   - **RELEASED once in3 is installed and these tests pass, without asking again: this one run.** Loading at boot, the desktop profile and unplugging while playing come after it, with a new decision.
+2. **Merge in2, in3 and the fold program into main · owner.** One PR from `astra/in3-to-main`, merge commit, no squash. Delete no work branch before that.
 
-3. **New kernel name: `margay` · owner's choice, 25 December · with the first kernel after `in3`. Not in `in3`, and no build for the name alone.**
+3. **`margay1`, first part · Inner Touch agent · write offline now, no build released.** Items 4 and 5, plus:
+   - The panel driver reports when its brightness command fails. The dark first start of in3 is not explained, 1 of 2 RAM starts.
+   - `flashed()` in `in2/common.sh` and `in3/common.sh`: right after a restart the device name of `boot_a` may not exist yet, `head` reads nothing, and the hash of nothing was taken for another content (seen 25 December 19:29 in `try-in3 back`, reproduced). "Nothing read" is not readable, with a test.
+   - The build waits for the result of item 1, so that sound can join.
+
+4. **New kernel name: `margay` · owner's choice, 25 December · with the first kernel after `in3`. Not in `in3`, and no build for the name alone.**
    - `7.3.0-rc6-margay1`, the number goes up with every kernel that is installed. No commit and no `-dirty` in the name (`CONFIG_LOCALVERSION_AUTO` off). Commit, patch list and hashes stay in the build record.
    - Tools must no longer read features out of the name. One small file in the kernel's module folder says what the kernel has, written by the build and covered by the module check. in2 and in3 have no such file and go on being known by their names, they are the way back.
    - To change: `camset` (refuses any name without `iris3-cover3-camera3`), `oneli-camera` (**also the copy on the phone in `/opt/oneli-camera`**), `oneli-camera-setup`, `tools/fold/phone`, `rotation-install`, `rotation-button`, and the scripts for build, RAM start and installation. Search for others, old one-time tools stay as they are.
    - The installer updates the copy on the phone in a way that works with both names, before it writes `boot_a`.
 
-4. **Graphics recovery patch · Inner Touch agent · write offline after the RAM start of in3, goes into `margay1`. in3 is not changed or built again for it.** [Cause](evidence/gpu-dead-picture-2026-12-25.md).
+5. **Graphics recovery patch · goes into `margay1`.** [Cause](evidence/gpu-dead-picture-2026-12-25.md).
    - When a switch between queues times out, the GPU must be reset and the waiting job looked for in the queue it waits in, also if the old queue is empty. Afterwards the switching state is `PREEMPT_NONE` again and `next_ring` is empty. An ordinary hang behaves as before.
    - First look once more for a fix upstream or in the ports. Check that a job which finished in time is not thrown away, and that the wake lock for switching is released.
    - Test on the host with the real functions: old queue empty (the present code must fail), old queue busy, switch finished just in time, second fault after a recovery.
@@ -35,6 +30,7 @@
 
 | Item | Decision |
 |---|---|
+| in3 | **INSTALLED**, 25 December 19:35, checks passed (owner). [RAM starts](evidence/in3-ram-start-2026-12-25.md): 0 late graphics interrupts, in2 had 88 in 14 min |
 | ADSP probe | **PASSED** 5 of 5 on in2, 25 December 17:48 to 17:54. An audio reset in today's kernel is not shown |
 | Fold program | **ACCEPTED**, correction installed 17:39 (`a3e1d356`). The first request that KDE ignores (1.8 s) stays as it is |
 | in2 installed | **DONE**, owner's report. The fold trial restarted the phone normally into in2 |
@@ -48,16 +44,16 @@
 ## On hold
 
 - **Sustained load on the phone.** Builds stay on cat5. The 18 % after the build is explained in the [record](https://github.com/Drzet/razr2022_nuc/blob/ff11fd04c5c91d76973b54996481bac33ea8186e/docs/handoffs/oneli-native-build.md): about 1200 mAh drawn, so roughly 1500 mAh usable of 2788 [INFERRED from logs]. The hold stays: the battery level is not in the records, the charger gave about 7 W while 8 build jobs needed more, and the chip reached 95 °C. No charging changes.
-- Ultrawide 1080p, OV50A tuning, dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 2.
+- Ultrawide 1080p, OV50A tuning, dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 1.
 
 ## Watch in normal use, no test sessions
 
 Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-backlight` failures, Plasma crash, SLPI crashes, docking and screen wake. Whether windows still fit after turning in a new session is the one installation check without a result: just notice it. Save logs only when a fault occurs.
 
-**Picture that stays, touch goes on (in2, 25 December 18:10): explained,** [record](evidence/gpu-dead-picture-2026-12-25.md). A lost GMU answer and a recovery that gives up. Until in3 runs it can happen again: do not tap, one press can hit something unseen.
+**Picture that stays, touch goes on (in2, 25 December 18:10): explained,** [record](evidence/gpu-dead-picture-2026-12-25.md). A lost GMU answer and a recovery that gives up. in3 takes away the trigger, item 5 the second half. If it happens again: do not tap, restart by the power button, tell Astra.
 
 ## Way back
 
-From in2 to in1: `install-in2 back`. Remove the fold program first with `fold-install back`, it needs in2. The way to cover3 is described in the [earlier queue](https://github.com/Drzet/razr2022_nuc/blob/5088c6e88c246c00a3c2dd47ec751c4f32afb87f/docs/NEXT_TASKS.md) and starts from in1.
+From in3 to in2: `install-in3 back`. Clock, rotation and fold program stay. From in2 to in1: first `fold-install back`, then `install-in2 back`. Keep image and modules of in2 on cat5 and phone.
 
 Owner controls relay, merges, branch deletion and hardware.

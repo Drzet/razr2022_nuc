@@ -1,6 +1,6 @@
 # Oneli lab status · 25 December 2026
 
-**Installed on A: in2, image `b1cab736`, since 25 December.** in1 plus the clock over a power-off and the free fold line. Inner display and touch, both rear cameras, Iris decoding, battery monitoring, fingerprint for unlock, sudo and admin windows, automatic rotation with lock button, screens by the fold line. [in2](https://github.com/Drzet/razr2022_nuc/blob/bc042a817cca9c6a965f9d26cd767adac0c4da65/docs/handoffs/oneli-in2.md) · [fold](https://github.com/Drzet/razr2022_nuc/blob/bc042a817cca9c6a965f9d26cd767adac0c4da65/docs/handoffs/oneli-fold.md) · [queue](NEXT_TASKS.md). Rollback: in1 `91238e9e`. Not yet shown: the clock after a power-off. Open: graphics resets, fix in in3.
+**Installed on A: in3, image `8ae30eaf`, since 25 December 19:35.** in2 plus the fix against lost graphics answers (g01, g02) and the preparation for sound over DisplayPort, no audio driver. Inner display and touch, both rear cameras, Iris decoding, battery monitoring, fingerprint for unlock, sudo and admin windows, automatic rotation with lock button, screens by the fold line. [in3](https://github.com/Drzet/razr2022_nuc/blob/c316aceb3b39041a367cbf9d15d82d682232aa7b/docs/handoffs/oneli-in3.md) · [queue](NEXT_TASKS.md). Rollback: in2 `b1cab736`. Not yet shown: the clock after a power-off. Next kernel: `margay1`.
 
 ## Record of 23 December
 

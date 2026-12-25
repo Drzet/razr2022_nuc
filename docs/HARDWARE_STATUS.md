@@ -1,6 +1,6 @@
 # Hardware register · 25 December 2026
 
-Installed: in2 `b1cab736`, see [STATUS](STATUS.md). Rows marked **25 Dec** are current, the others date from 23 December or earlier. Sustained load is on hold, see the [queue](NEXT_TASKS.md).
+Installed: in3 `8ae30eaf`, see [STATUS](STATUS.md). Rows marked **25 Dec** are current, the others date from 23 December or earlier. Sustained load is on hold, see the [queue](NEXT_TASKS.md).
 
 Use [STATUS](STATUS.md) for the chronology and [NEXT_TASKS](NEXT_TASKS.md) for authority. “Observed” means reported on the development handset under the stated conditions. “Offline” means source or host work only. “Open” includes hardware whose actual presence or variant is unknown. Package IDs refer to [unassigned work](ASSIGNMENTS.md). Astra retains the backlog until relay.
 
