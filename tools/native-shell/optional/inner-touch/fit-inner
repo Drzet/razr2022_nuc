@@ -9,25 +9,27 @@ desktop does not know about a phone screen:
 Doing it twice changes nothing more."""
 import glob, os, pwd, re, subprocess, sys
 TOP, SIDE = 46, 40      # KDE's points at scale 1.65: hole 76 pixels deep, corner radius about 120
+# The width comes from KWin. Plasma's own screenGeometry() did not give the inner
+# screen's on 25 December, so it is only printed.
 JS = """
-var out = [], top = false, all = panels();
+var out = [], top = false, bar = null, all = panels(), w = %d;
 for (var i = 0; i < all.length; i++) {
   var p = all[i], g = screenGeometry(p.screen);
-  if (g.width >= g.height) { out.push('not the inner screen'); continue; }
+  out.push('panel ' + p.id + ' ' + p.location + ' screen ' + p.screen + ' (' + g.width + 'x' + g.height + ')');
   if (p.location == 'top') top = true;
   if (p.location == 'bottom') {
-    var w = Math.round(g.width) - 2 * %d;
     p.alignment = 'center'; p.floating = false;
     p.minimumLength = Math.min(w, p.maximumLength || w); p.maximumLength = w; p.minimumLength = w;
-    p.lengthMode = 'custom'; out.push('taskbar ' + w + ' of ' + Math.round(g.width));
+    p.lengthMode = 'custom'; bar = p; out.push('taskbar now ' + p.minimumLength + ' to ' + p.maximumLength + ' ' + p.lengthMode);
   }
 }
-if (!top && out.join().indexOf('taskbar') >= 0) {
+if (!bar) out.push('NO TASKBAR FOUND');
+if (!top) {
   var s = new Panel; s.location = 'top'; s.height = %d; s.floating = false; s.hiding = 'none';
-  s.addWidget('org.kde.plasma.panelspacer'); out.push('strip at the top ' + s.height);
+  s.addWidget('org.kde.plasma.panelspacer'); out.push('strip at the top, panel ' + s.id + ' screen ' + s.screen + ' height ' + s.height);
 }
 print(out.join(', '));
-""" % (SIDE, TOP)
+"""
 
 
 def cover_touch_off():
@@ -53,8 +55,24 @@ u = shell()
 if not u:
     sys.exit("STOP: log in to the desktop first")
 run = "/run/user/%d" % u.pw_uid
-r = subprocess.run(["runuser", "-u", u.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run,
-                    "busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS],
-                   stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def user(*cmd):
+    sock = [os.path.basename(p) for p in sorted(glob.glob(run + "/wayland-*")) if not p.endswith(".lock")]
+    return subprocess.run(["runuser", "-u", u.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "HOME=" + u.pw_dir, "QT_QPA_PLATFORM=wayland",
+                           "WAYLAND_DISPLAY=" + (sock or ["wayland-0"])[0], "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run, *cmd],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+# Name, on or off, and size in KDE's points of every screen
+seen = {}
+for o in re.sub(r"\x1b\[[0-9;]*m", "", user("kscreen-doctor", "-o").stdout).split("Output:")[1:]:
+    g = re.search(r"Geometry: *\S+ +(\d+)x(\d+)", o)
+    if re.search(r"\benabled\b", o) and g:
+        seen[o.split()[1]] = (int(g[1]), int(g[2]))
+print("KDE screens: %s" % seen)
+if list(seen) != ["DSI-1"] or seen["DSI-1"][0] >= seen["DSI-1"][1]:
+    sys.exit("STOP: the inner screen must be the only one and upright, desktop not changed")
+r = user("busctl", "--user", "--timeout=30", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", JS % (seen["DSI-1"][0] - 2 * SIDE, TOP))
 print("desktop: " + (re.sub(r'^s "|\\n"?$|"$', "", r.stdout.strip()) or r.stderr.strip() or "no answer"))
 sys.exit(r.returncode)

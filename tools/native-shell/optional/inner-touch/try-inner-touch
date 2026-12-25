@@ -5,6 +5,7 @@
 # installed iris3-cover3.
 #   try-inner-touch start    screen layouts, modules, start from RAM, login window
 #   try-inner-touch screens  logged in: inner screen alone, upright, touch right
+#   try-inner-touch fit      desktop out of the corners and the camera hole, cover touch off
 #   try-inner-touch taps     logged-in desktop: guided taps, then the dock
 #   try-inner-touch dark     no picture at the login window: say why, bring it back
 #   try-inner-touch back     judge everything, return to iris3-cover3, clean up
@@ -36,6 +37,8 @@ start)
   ask "On which screen did it appear? (inner, cover, none)"
   ask "Is the picture on the inner screen upright, camera hole at the top? [y/n, or a few words]"
   echo "Running. Log in, then: try-inner-touch screens" ;;
+fit)
+  ready; P 'python3 -' < "$D/fit-inner" | tee "$OUT/fit.txt" ;;
 screens)
   ready
   P 'python3 -' < "$D/fit-inner" | tee "$OUT/fit.txt" || echo "NOTE: not everything could be set, recorded"
@@ -73,5 +76,5 @@ for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="out
   [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
   bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
   cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
-*) sed -n '6,10p' "$0"; exit 2 ;;
+*) sed -n '6,11p' "$0"; exit 2 ;;
 esac
