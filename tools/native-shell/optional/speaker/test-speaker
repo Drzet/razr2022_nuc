@@ -136,6 +136,7 @@ fi; echo "The run"
 new; try 0 "RESULT: PASS, the bottom loudspeaker plays, heard at tone 1 of 3" "heard at the first tone" go; did "$all" all; tones "tone 1 1" all; [ "$(grep '^part' "$PF/calls" | cut -d' ' -f2 | xargs)" = "parts clocks pins-on va-on wsa-on swr-on" ] || wrong "order of the parts"
 grep -q reboot "$PF/calls" || wrong "no restart at the end"; grep -q "nothing of this is loaded" "$PF/out" || wrong "modules not checked"; grep -q "outputs as before the run" "$PF/out" || wrong "USB sound not compared"; ! grep -rq SECRET "$OUT" "$PF/out" || wrong "serial number saved"
 try 1 "already done" "a second run is refused" go; did "$all" second
+echo "2 runs" > "$X/released-speaker"; fresh; try 0 "RESULT: PASS" "a second run after a new release" go; try 1 "already done" "a third run is refused" go; echo yes > "$X/released-speaker"
 new; says yes yes 0 yes x 0 yes 1; try 0 "RESULT: PASS, .*tone 3 of 3" "heard only at the third, one wrong key" go; did "$(seq 20 | xargs)" third; tones "tone 1 1 tone 1 2 tone 1 3" third
 new; says yes yes 0 yes 0 yes 0; try 0 "RESULT: step 20 .*played without an error, but nothing was heard" "nothing heard" go; tones "tone 1 1 tone 1 2 tone 1 3" nothing; grep -q reboot "$PF/calls" || wrong "no restart"
 new; says yes yes 2; try 0 "RESULT: step 18 .*came from the top" "sound from the top: no louder tone" go; tones "tone 1 1" top

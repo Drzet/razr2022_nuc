@@ -75,7 +75,11 @@ static void path(int ctl, int on, int level)
 	set(ctl, "WSA_RX1 Digital Volume", on ? volume[level] : 0, NULL); set(ctl, "SpkrRight PA Volume", PA_USED, NULL);
 	set(ctl, "SpkrRight COMP Switch", 0, NULL); set(ctl, "SpkrRight BOOST Switch", 0, NULL); set(ctl, "SpkrRight VISENSE Switch", 0, NULL);
 	set(ctl, "WSA_COMP1 Switch", 0, NULL); set(ctl, "WSA_COMP2 Switch", 0, NULL); set(ctl, "WSA_RX0 INP0", 0, "ZERO");
-	/* both channels are taken in, only the right one goes on */
+	/*
+	 * The ADSP delivers both channels and waits until both are collected. So the right side collects the left
+	 * one too, which is silent. Without it nothing moved: first run, 25 December, "play: Input/output error".
+	 */
+	set(ctl, "WSA_RX1 INP1", 0, on ? "RX0" : "ZERO");
 	set(ctl, "WSA RX0 MUX", 0, on ? "AIF1_PB" : "ZERO"); set(ctl, "WSA RX1 MUX", 0, on ? "AIF1_PB" : "ZERO");
 	set(ctl, "WSA_RX1 INP0", 0, on ? "RX1" : "ZERO"); set(ctl, "SpkrRight DAC Switch", on, NULL); set(ctl, "WSA_CODEC_DMA_RX_0 Audio Mixer MultiMedia1", on, NULL);
 }

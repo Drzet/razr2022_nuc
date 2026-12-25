@@ -13,7 +13,7 @@ MOD=("" "" apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm
 TEXT=("" "helper modules of the installed kernel" "apr: channel, service lookup, devices" "snd-q6dsp-common: only functions" "snd-q6apm: asks the ADSP, attaches the memory stream" "q6apm-dai: memory for the sound" "q6apm-lpass-dais: the ports"
   "q6prm: clock service of the ADSP" "q6prm-clocks: its clocks, none asked for yet" "device tree parts: earpiece amplifier held off, everything else still off" "the six audio clocks, each answer checked, on from here" "audio pins on, first use of audio registers" "microphone macro on, it gives the frame clock" "loudspeaker macro on"
   "SoundWire and the bottom amplifier, still silent" "snd-soc-qcom-common: only functions" "snd-soc-qcom-sdw: only functions" "snd-soc-sc8280xp: sound card, topology, level limits" "tone 1 of 3, -40 dB" "tone 2 of 3, -30 dB" "tone 3 of 3, -20 dB")
-OLD=" 1 2 3 4 5 6 7 8 10 11 12 15 16 18 19 20 "   # known from the microphone run, only functions, or a tone that is over: a shorter look
+OLD=" $(seq -s " " 20) "   # known from the microphone run, only functions, or a tone that is over: a shorter look
 trap '[ -z "$LIVE" ] || kill $LIVE 2>/dev/null || true' EXIT
 
 in3_runs() { # everything by content
@@ -106,8 +106,8 @@ case "${1:-}" in go|collect) exec 3< "$TTY" ;; esac
 case "${1:-}" in
 go)
   [ -s "$H/released-speaker" ] || halt "this run is not released yet. Nothing was done"
-  [ ! -s "$OUT/started" ] || halt "the one released run was already done ($(cat "$OUT/started")). Result: $(cat "$OUT/result" 2>/dev/null || echo "unknown, then: speaker collect")"
-  begin; date '+%d %b %H:%M' > "$OUT/started"; WHY=; HEARD=; STOPPED=
+  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(sed -n "1s/^\([0-9][0-9]*\) .*/\1/p" "$H/released-speaker" | grep . || echo 1)" ] || halt "the released runs were already done ($(xargs < "$OUT/started")). Result: $(cat "$OUT/result" 2>/dev/null || echo "unknown, then: speaker collect")"
+  begin; date '+%d %b %H:%M' >> "$OUT/started"; WHY=; HEARD=; STOPPED=
   for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do step $n; [ -z "$WHY" ] || break; done
   [ -n "$WHY" ] || tones
   ending ;;
