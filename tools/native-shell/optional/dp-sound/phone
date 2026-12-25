@@ -1,0 +1,73 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Phone side of dp-sound, from /run. Changes nothing outside /run and the running kernel, a restart removes it all.
+PATH=$PATH:/usr/sbin:/sbin; R=${R:-}; X=$R/run/dp-sound; BUS=$R/sys/bus/aprbus/devices/gprsvc:service:2:1; FW=$R/sys/module/firmware_class/parameters/path
+no() { echo "NO: $1"; exit 1; }
+rproc() { for d in "$R"/sys/class/remoteproc/remoteproc*; do [ "$(cat "$d/name" 2>/dev/null)" = adsp ] && { cat "$d/$1"; return; }; done; echo missing; }
+bat() { v=$(cat "$R/sys/class/power_supply/qcom-battmgr-bat/voltage_now" 2>/dev/null) && c=$(cat "$R/sys/class/power_supply/qcom-battmgr-bat/current_now" 2>/dev/null) && [ -n "$v$c" ] && echo "$v/$c" || echo lost; }
+card() { c=$(ls -d "$R"/sys/devices/platform/sound/sound/card* 2>/dev/null | head -1); [ -n "$c" ] && echo "${c##*/card}"; }   # number of the new card
+since() { dmesg | awk -v m="oneli-dp: $1" 'index($0,m){n=0} {l[n++]=$0} END{for(i=0;i<n;i++)print l[i]}'; }
+wait_for() { i=0; until ls -d $1 >/dev/null 2>&1; do i=$((i + 1)); [ $i -le "${TRIES:-20}" ] || return 1; sleep "${NAP:-1}"; done; }
+holders() { # programs that have the new card open
+  n=$(card) || return 0; find "$R"/proc/[0-9]*/fd -maxdepth 1 \( -lname "/dev/snd/controlC$n" -o -lname "/dev/snd/pcmC${n}D*" \) 2>/dev/null | sed 's|.*/proc/\([0-9]*\)/fd/.*|\1|' | sort -u | while read -r p; do echo "$(cat "$R/proc/$p/comm" 2>/dev/null) ($p)"; done; }
+desktop() { # the names of PipeWire's outputs, without numbers and volume
+  u=$(ps -o user:32= -C kwin_wayland | tr -d ' ' | grep -vx sddm | head -1); [ -n "$u" ] && command -v wpctl >/dev/null || { echo "not readable"; return; }
+  runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" wpctl status 2>/dev/null | awk '/Sinks:/{f=1;next} /Sources:|Sink endpoints:|Filters:|Streams:/{f=0} f' | sed 's/\[vol.*//;s/^[^0-9]*[0-9]*\. *//;s/[^[:print:]]//g;s/ *$//' | grep . | sort; }
+case "$1" in
+ready) # everything that would make the run worthless
+  ! cut -d' ' -f1 "$R/proc/modules" | grep -E '^(apr|oneli_spf|snd_q6|q6|snd_soc_(sc8280xp|sm8250|qcom))' || no "an audio module is loaded already"
+  [ ! -e "$R/sys/bus/aprbus" ] || no "the service bus exists already"
+  [ "$(rproc state)" = running ] || no "ADSP: $(rproc state)"; [ "$(rproc recovery)" = enabled ] || no "ADSP recovery is $(rproc recovery)"
+  [ "$(bat)" != lost ] || no "no battery reading"
+  grep -qw pdr_handle_alloc "$R/proc/kallsyms" || no "the service lookup is not loaded"
+  ls -d "$R"/sys/bus/rpmsg/devices/*adsp_apps* >/dev/null 2>&1 || no "the ADSP has not opened its audio channel"
+  tr '\0' '\n' < "$R/sys/firmware/devicetree/base/sound/compatible" 2>/dev/null | grep -qx qcom,sm8475-sndcard || no "the device tree has no sound card, this is not in3"
+  ls -d "$R"/sys/bus/platform/devices/hdmi-audio-codec* >/dev/null 2>&1 || no "the DisplayPort driver offers no sound"
+  [ -z "$(card)" ] || no "the sound card exists already"; [ -e "$FW" ] || no "the firmware path cannot be read"
+  (cd "$X" && sha256sum --quiet -c sums) || no "the files did not arrive intact"
+  for m in $(cat "$X/needs"); do modprobe -n "$m" 2>/dev/null || no "module $m is not installed"; done; echo ready ;;
+picture) # is there a monitor with sound, and is its picture on? Sound needs a running picture
+  for d in "$R"/sys/class/drm/card*-DP-*; do [ "$(cat "$d/status" 2>/dev/null)" = connected ] || continue
+    [ "$(cat "$d/enabled")" = enabled ] && [ "$(cat "$d/dpms")" = On ] || no "the monitor's picture is off"
+    od -An -v -tu1 -w128 "$d/edid" | awk 'NR > 1 && $1 == 2 && int($4 / 64) % 2 {f = 1} END {exit !f}' || no "the monitor does not report sound"
+    echo "monitor at ${d##*/}, picture on, takes sound"; exit 0; done; no "no monitor connected" ;;
+sounds) # the other sound cards, and what the desktop offers
+  n=$(card); sed -n 's/^ *\([0-9]*\) \[\([^] ]*\) *\]: /\1 \2 /p' "$R/proc/asound/cards" | while read -r i id rest; do [ "$i" = "${n:-none}" ] || echo "card $id $rest"; done | sort; desktop | sed 's/^/output /' ;;
+mark) echo "<4>oneli-dp: $2" > "$R/dev/kmsg"; journalctl --sync; journalctl --flush; sync ;;
+do) m=$3; case "$2" in
+  1) for k in $(cat "$X/needs"); do modprobe "$k" || no "$k"; done; echo "loaded: $(xargs < "$X/needs")" ;;
+  2) insmod "$X/$m.ko" || exit 1; wait_for "$BUS" || no "the audio service was not announced"; echo "service device is there" ;;
+  3|7|8) insmod "$X/$m.ko" || exit 1; echo loaded ;;
+  4) insmod "$X/$m.ko" || exit 1; [ -e "$BUS/driver" ] || no "not bound to the service"; echo "bound to the service" ;;
+  5) insmod "$X/$m.ko" || exit 1; wait_for "$R/sys/bus/platform/drivers/q6apm-dai/*dais" || no "the memory stream has no driver"; echo "bound" ;;
+  6) insmod "$X/$m.ko" || exit 1; wait_for "$R/sys/bus/platform/drivers/q6apm-lpass-dais/*bedais" || no "the ports have no driver"; echo "bound" ;;
+  9) # Keep the desktop and the volume store away from the new card, then card and topology
+    mkdir -p "$R/run/udev/rules.d"; echo 'SUBSYSTEM=="sound", DEVPATH=="/devices/platform/sound/*", ENV{ACP_IGNORE}="1"' > "$R/run/udev/rules.d/00-oneli-dp-sound.rules"; udevadm control --reload || no "udev does not take the rule"
+    if systemctl cat alsa-restore.service >/dev/null 2>&1; then mkdir -p "$R/run/systemd/system/alsa-restore.service.d"; printf '[Service]\nExecStop=\n' > "$R/run/systemd/system/alsa-restore.service.d/oneli-dp.conf"; systemctl daemon-reload; fi
+    old=$(cat "$FW"); mkdir -p "$X/fw"; [ -z "$old" ] || cp -rsL "$R$old/." "$X/fw/" || no "the firmware folder could not be mirrored"
+    mkdir -p "$X/fw/qcom/sm8475" && cp "$X/Motorola-oneli-tplg.bin" "$X/fw/qcom/sm8475/" || no "the topology could not be placed"
+    back() { if [ -n "$old" ]; then printf %s "$old" > "$FW"; else printf '\0' > "$FW"; fi; }; trap back EXIT; trap 'exit 1' HUP INT TERM
+    printf %s /run/dp-sound/fw > "$FW" || no "the firmware path cannot be changed"
+    insmod "$X/$m.ko" || no "the card driver was refused"; r=0; wait_for "$R/sys/devices/platform/sound/sound/card*" || r=1
+    back; trap - EXIT; [ "$(cat "$FW")" = "$old" ] || no "the firmware path is not as before"
+    if [ $r = 1 ]; then since "step 9" | grep -E 'tplg|ASoC|sc8280xp|q6apm' | tail -6; grep -E '^sound' "$R/sys/kernel/debug/devices_deferred" 2>/dev/null
+      since "step 9" | grep -q 'tplg firmware loading' && no "the topology was not found"; since "step 9" | grep -q 'tplg component load failed\|ASoC: topology' && no "the topology was refused"; no "the sound card did not appear"; fi
+    udevadm settle -t 10; n=$(card); echo "card $n: $(cat "$R/proc/asound/card$n/id")"; [ -e "$R/proc/asound/card$n/pcm0p" ] || no "the card has no sound output"
+    udevadm info -q property -p "/devices/platform/sound/sound/card$n" | grep -qx ACP_IGNORE=1 || no "the card is not marked, the desktop could take it" ;;
+  10) n=$(card) || no "the card is gone"; "$X/tone" "$n" > "$X/tone.txt" 2>&1 & p=$!; sleep "${MID:-2}"
+    { echo "== during the tone"; cat "$R/proc/asound/card$n/pcm0p/sub0/status" "$R/proc/asound/card$n/pcm0p/sub0/hw_params"; for f in "$R"/sys/kernel/debug/asoc/Motorola-oneli/*/dapm/*; do case "$f" in *DISPLAY_PORT*|*hdmi*|*HDMI*|*TX*|*display_port*) echo "$(head -1 "$f")";; esac; done; } > "$X/during.txt" 2>&1
+    wait $p; r=$?; cat "$X/tone.txt"; [ $r = 0 ] || no "the tone did not play" ;;
+  esac
+  ! since "step $2" | grep -E 'CMD timeout|DSP returned error|Error \([0-9]+\) Processing' || no "the ADSP refused or did not answer a command" ;;
+health) echo "$(cat "$R/proc/sys/kernel/random/boot_id") $(rproc state) $(bat)" ;;
+holders) holders ;;
+audio) since "run " | grep -E 'oneli-dp|q6apm|qcom-apm|sc8280xp|ASoC|hdmi-audio|aprsvc|gprsvc|tplg|msm_dp|dp_audio' | tail -60; cat "$X/during.txt" 2>/dev/null; cat "$R/proc/asound/cards" "$R/proc/asound/pcm"; cat "$R"/sys/kernel/debug/devices_deferred 2>/dev/null ;;
+faults) # since the start of this run; the sensor and compute DSPs are not meant
+  since "run " | grep -vE 'slpi|cdsp|2400000\.remoteproc|32300000\.remoteproc' |
+    grep -E 'fatal error|crash detected|handling crash|recovering|audio service went away|Unable to handle|Internal error|BUG:|Oops|[Uu]nhandled context fault|arm-smmu.*(fsr|FSR|fault)' | head -12 ;;
+loaded) cut -d' ' -f1 "$R/proc/modules" | grep -E '^(apr|snd_q6|q6|snd_soc_(sc8280xp|qcom))'; [ -z "$(card)" ] || echo card; true ;;
+evidence) echo "== start reason"; tr '\0' '\n' < "$R/proc/bootconfig" | grep -aE 'androidboot\.(bootreason|powerup_reason|mode)'
+  echo "== ramoops and pstore"; journalctl -k -b -o short-monotonic --no-pager | grep -iE 'ramoops|pstore' | grep -v 'command line' || echo "no message"; ls -l "$R/sys/fs/pstore" "$R/var/lib/systemd/pstore" 2>&1 ;;
+pstore) cd "$R/" && tar -czf - $(ls -d sys/fs/pstore var/lib/systemd/pstore 2>/dev/null) ;;
+*) no "unknown: $1" ;;
+esac

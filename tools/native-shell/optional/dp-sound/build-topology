@@ -1,0 +1,8 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Not needed for the run: Motorola-oneli-tplg.bin is in the repository and pinned.
+#   build-topology AUDIOREACH_TOPOLOGY_CHECKOUT OUTPUT    needs m4 and alsatplg (alsa-utils)
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); S=$1; t=$(mktemp -d)
+[ "$(git -C "$S" rev-parse HEAD)" = 592149f12d1606ba905f4a70dfa4d436c3aac160 ] || { echo "STOP: another audioreach-topology" >&2; exit 1; }
+m4 -I "$S" "$H/oneli.m4" > "$t/oneli.conf"; alsatplg -c "$t/oneli.conf" -o "$2"; sha256sum "$2"
