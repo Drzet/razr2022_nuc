@@ -1,0 +1,17 @@
+[Unit]
+Description=Louder loudspeaker (compressor and limiter)
+After=pipewire.service wireplumber.service
+BindsTo=pipewire.service
+ConditionUser=!@system
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Environment=LADSPA_PATH=/usr/lib/ladspa:/usr/lib/aarch64-linux-gnu/ladspa
+ExecStart=/usr/bin/pipewire -c /etc/oneli/louder.conf
+Restart=on-failure
+RestartSec=2
+Slice=session.slice
+
+[Install]
+WantedBy=pipewire.service

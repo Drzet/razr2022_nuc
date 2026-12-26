@@ -1,18 +1,19 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5, phone on the cable, owner logged in. The built-in sound of margay2, for the script of its RAM start or by hand.
+# cat5, phone on the cable, owner logged in. The built-in sound of margay3, for the script of its RAM start or by hand.
 #   try-sound install         topology, desktop profile, and the hold: no audio driver at the next start. Works on any kernel
-#   try-sound first           on margay2, held: loads the drivers on the running desktop, then as check. Releases the hold if all is well
-#   try-sound check           on margay2, loaded at boot: state, loudspeakers, microphones, faults
+#   try-sound first           on a new kernel, held: loads the drivers on the running desktop, then as check. Releases the hold if all is well
+#   try-sound check           on margay3, loaded at boot: state, loudspeakers, microphones, faults
 #   try-sound dp              monitor or display with speakers connected: sound over DisplayPort
-#   try-sound awake on       on margay2, then restart the phone, then check: proves without a new kernel that the bus must not sleep. Undo: awake off
+#   try-sound awake on       only for margay2: on, then restart the phone, then check: proves without a new kernel that the bus must not sleep. Undo: awake off
+#   try-sound louder          compares with your own music: as it is, with compressor, and 3 dB more. Way back: try-sound louder off
 #   try-sound level N | mono on | mono off | awake off | remove
 set -euo pipefail
-H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"; OUT=$HOME/oneli/private/sound; mkdir -p -m 700 "$OUT"; X=/run/oneli-sound; WANT=${WANT:-7.3.0-rc6-margay2}
+H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"; OUT=$HOME/oneli/private/sound; mkdir -p -m 700 "$OUT"; X=/run/oneli-sound; WANT=${WANT:-7.3.0-rc6-margay3}
 hear() { local a; while :; do read -rp "$1 " a <&3 || a=n; case "$a" in y|n) break ;; esac; done; echo "$1 $a" >> "$RUN/heard.txt"; [ "$a" = y ]; }
 send() { # and the tones, if this command has any
   local w=(); [ ! -e "$RUN/t10.wav" ] || w=(-C "$RUN" t10.wav t20.wav t30.wav); reach 3 || halt "no phone on the cable"
-  tar -C "$H" -cf - phone Motorola-oneli-tplg.bin ucm2 "${w[@]}" | P "rm -rf $X; mkdir -m 755 $X && tar -C $X --no-same-owner -xf - && chmod -R a+rX $X" || halt "the files were not copied"; }
+  tar -C "$H" -cf - phone Motorola-oneli-tplg.bin ucm2 louder "${w[@]}" | P "rm -rf $X; mkdir -m 755 $X && tar -C $X --no-same-owner -xf - && chmod -R a+rX $X" || halt "the files were not copied"; }
 # 48 kHz, 16 bit: a tone left, a pause, a higher tone right. The loudness of the file in dB
 tones() { python3 -I - "$1" "$2" <<'P'
 import math, struct, sys, wave
@@ -33,7 +34,7 @@ same() { [ "$(boot_id 2>/dev/null)" = "$BOOT" ] || { sleep "${STEP:-3}"; [ "$(bo
 state() { S "sh $X/phone state" > "$RUN/state.txt" 2>&1 && echo "  ok  card, both amplifiers, desktop devices" || { BAD="$BAD state"; echo "  NOT complete:"; }; sed 's/^/      /' "$RUN/state.txt"; same state; }
 amplifiers() { # do both answer with their real chip ID? "Attached" is not enough, on 26 December they were that and answered nothing. Without it no tone
   local w; for w in "" paused; do S "sh $X/phone amps $w" > "$RUN/amps${w:+-$w}${1:-}.txt" 2>&1 && echo "  ok  both amplifiers answer${w:+, after the bus has slept}" || { echo "  NOT: the amplifiers do not answer${w:+ after the bus has slept}. No tones"; sed 's/^/      /' "$RUN/amps${w:+-$w}${1:-}.txt"; BAD="$BAD amplifiers${w:+-$w}"; same amplifiers; return 1; }; done; same amplifiers; }
-ceiling() { local l; l=$(S "sh $X/phone level" | sed -n 's/^ceiling \([0-9]*\):.*/\1/p'); [ -n "$l" ] && [ "$l" -le 74 ] || { echo "  NOT: the ceiling is ${l:-unknown}, at most 74 before the first tone: try-sound level 74"; BAD="$BAD ceiling"; return 1; }; }
+ceiling() { local l; l=$(S "sh $X/phone level" | sed -n 's/^ceiling \([0-9]*\):.*/\1/p'); [ -n "$l" ] && [ "$l" -le 74 ] && ! S "sh $X/phone state" 2>/dev/null | grep -q '^louder:.*gain 17' || { echo "  NOT: the ceiling is ${l:-unknown}, at most 74 before the first tone, and the amplifiers' gain 15: try-sound level 74, try-sound louder off"; BAD="$BAD ceiling"; return 1; }; }
 speakers() { # loudness of the tones in dB. One defective loudspeaker is only a note: it must not keep sound off the phone
   local d
   echo; echo "Two tones each time, low then higher. Without the mono setting the low one belongs to the top loudspeaker (earpiece), the higher one to the bottom."
@@ -47,7 +48,7 @@ music() {
     S "sh $X/phone level $l" || { BAD="$BAD level"; break; }; echo "Louder by a step. If the music stopped, start it again."; ! hear "Normal and clean now? (y/n)" || { echo "  level $l is kept"; echo "level $l" >> "$RUN/heard.txt"; same music; return 0; }
     [ "$l" != 81 ] || echo "  note: 81 is the limit of the card driver, and it is still not a normal level"; done; echo "level not right" >> "$RUN/heard.txt"; same music; }
 microphone() { # which one it is, is the desktop's choice: by the profile it is 5
-  echo; read -rp "Speak for 5 seconds after Enter. " _ <&3 || true; S "sh $X/phone record 5" > "$RUN/voice.wav" 2> "$RUN/record.txt" || true; same recording
+  echo; read -rp "Speak for 5 seconds after Enter. " _ <&3 || true; echo "Recording, speak now"; S "sh $X/phone record 5" > "$RUN/voice.wav" 2> "$RUN/record.txt" || true; echo "Recorded. Checking, this takes a few seconds"; same recording
   python3 -I - "$RUN/voice.wav" <<'P' || BAD="$BAD microphone"
 import array, sys
 b = open(sys.argv[1], "rb").read(); i = b.find(b"data"); a = array.array("h", b[i + 8:][:(len(b) - i - 8) // 4 * 4] if i > 0 else b"")
@@ -55,10 +56,19 @@ s = len(a) / 96000; r = (sum(v * v for v in a) / len(a)) ** .5 if a else 0; ok =
 print(f"  {'ok ' if ok else 'NOT'} microphone: {s:.1f} s, mean level {r:.0f}, {'sound' if ok else 'too little'}"); sys.exit(not ok)
 P
 }
+compare() { # the owner's music goes on playing, he switches. Whatever ends this script puts 1 back, until something is kept
+  local a now=1 top=2 ok=; trap 'S "sh $X/phone louder try 1" > /dev/null 2>&1 || true' EXIT; trap 'exit 1' INT TERM HUP
+  echo; echo "$(S "sh $X/phone level")"; echo "Play music you know on the phone, slider 100 %, player at 100 %. It goes on while you switch."; echo "  1 as it was    2 compressor and limiter    3 the same, 3 dB more (after 2)    k keep what plays now    q back to 1"
+  while :; do read -rp "Now $now. 1, 2, 3, k or q: " a <&3 || a=q; case "$a" in
+    1|2|3) [ "$a" != 3 ] || [ $top = 3 ] || { [ $now = 2 ] || { echo "First listen to 2"; continue; }; hear "Is 2 clean, no buzzing or crackling? (y/n)" || { echo "Then not louder. Keep 1 or 2"; continue; }; top=3; }
+      S "sh $X/phone louder try $a" > "$RUN/try-$a.txt" 2>&1 || { sed 's/^/      /' "$RUN/try-$a.txt"; BAD=" louder-$a"; break; }; same "louder $a"; now=$a; echo "played $a" >> "$RUN/heard.txt" ;;
+    k) [ $now = 1 ] || hear "Clean at the loudest place of the music? (y/n)" || { echo "Then a lower one"; continue; }; S "sh $X/phone louder keep $now" > "$RUN/keep.txt" 2>&1 || { sed 's/^/      /' "$RUN/keep.txt"; BAD=" keep"; break; }; ok=1; echo "kept $now" | tee -a "$RUN/heard.txt"; break ;;
+    q) S "sh $X/phone louder keep 1" > "$RUN/keep.txt" 2>&1 || { BAD=" back"; break; }; echo "back to 1" | tee -a "$RUN/heard.txt"; break ;; esac; done
+  [ -z "$ok" ] || trap - EXIT; same "the comparison"; }
 ending() { if [ -z "$BAD" ]; then echo; echo "RESULT: PASS $1"; else echo; echo "RESULT: FAIL,$BAD"; fi; echo "Paste this output. Everything is in $RUN"; [ -z "$BAD" ]; }
 begin() { RUN=$OUT/$1-$(date +%m%d-%H%M%S); mkdir -p "$RUN"; BAD=; for d in 10 20 30; do tones "$RUN/t$d.wav" -$d; done; send; }
 new() { runs "$WANT" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not $WANT. Nothing was changed"; S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "nobody is logged in on the phone"; BOOT=$(boot_id); }
-case "${1:-}" in first|check|dp) exec 3< "$TTY" ;; esac
+case "${1:-}" in first|check|dp|louder) exec 3< "$TTY" ;; esac
 case "${1:-}" in
 install) begin install; S "sh $X/phone install && sh $X/phone hold on" || halt "not installed" ;;
 first) begin first; new; [ "$(S "sh $X/phone state" 2>/dev/null | grep -c '^card ')" = 0 ] || halt "the sound card is there already. Then: try-sound check"
@@ -71,6 +81,10 @@ dp) begin dp; new; read -rp "Monitor connected, its picture on, its volume low b
   for d in 20 10; do S "sh $X/phone play HDMI $X/t$d.wav" > "$RUN/dp-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/dp-$d.txt"; BAD=" DisplayPort"; }; same "DisplayPort"; [ -z "$BAD" ] || break; done
   if [ -z "$BAD" ]; then hear "Heard from the monitor: low tone left, then higher tone right? (y/n)" || BAD=" not-heard"; read -rp "Start music on the monitor, unplug it while it plays, wait 10 seconds, plug it in again. Enter when the picture is back " _ <&3 || true; same "unplugging while playing"
     S "sh $X/phone play HDMI $X/t20.wav" > "$RUN/dp-again.txt" 2>&1 && hear "Heard again? (y/n)" || BAD="$BAD after-unplugging"; fi; faults dp; ending "over DisplayPort" ;;
+louder) case "${2:-}" in off) RUN=$(mktemp -d "$OUT/set.XXXXXX"); send; rm -rf "${RUN:?}"; S "sh $X/phone louder off" ;;
+  '') begin louder; new; S "sh $X/phone louder install" > "$RUN/install.txt" 2>&1 || { cat "$RUN/install.txt"; halt "not installed, nothing sounds different"; }; S "sh $X/phone amps" > "$RUN/amps.txt" 2>&1 || { cat "$RUN/amps.txt"; halt "the amplifiers do not answer"; }
+    compare; faults louder; S "sh $X/phone state" > "$RUN/state.txt" 2>&1 || true; grep '^louder:' "$RUN/state.txt" || true; ending "louder compared" ;;
+  *) halt "try-sound louder, or try-sound louder off" ;; esac ;;
 level|mono|awake|remove) RUN=$(mktemp -d "$OUT/set.XXXXXX"); send; rm -rf "${RUN:?}"; S "sh $X/phone $*" ;;
-*) sed -n '4,10p' "$0"; exit 2 ;;
+*) sed -n '4,11p' "$0"; exit 2 ;;
 esac
