@@ -66,3 +66,9 @@ Owner: MP3 and YouTube play after the pauses, "but very quietly, even VLC at 120
 
 - **Cause and cure shown:** without the switch one pause lost both amplifiers, with it they stay. **Decision: `sound/0005` to `0007` go into the next kernel**, with the inner screen's table 3. Until then `awake on` stays set.
 - **Next, on its own: loudness.** Ceiling 74 is -13 dB. Steps 77, 80, 81 within the limit released before, each only if clean.
+
+## Loudness · 18:36
+
+Ceiling set to 81, the most the card driver allows (-6 dB with the amplifiers). Owner, quiet room, VLC at 120 %: "ok-ish, but still too quiet", compared with VLC on his Razr 50 Ultra. No distortion reported. Stock Android on this phone was not compared.
+
+Read in our source: amplifier gain (`PA Volume`) 15, the card driver allows 17, 3 dB more. Compander and boost off. No speaker protection. One of two loudspeakers is defective.
