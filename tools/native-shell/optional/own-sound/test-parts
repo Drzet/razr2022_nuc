@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# test-parts DTC [KERNEL.dtb]: make-parts with damaged device trees, stock-audio with made-up vendor partitions.
+set -uo pipefail
+H=$(cd "$(dirname "$0")" && pwd); DTC=$1; t=$(mktemp -d /tmp/test-parts.XXXXXX); bad=0; export HOME=$t/home; mkdir -p "$HOME"
+try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$("$@" 2>&1); rc=$?; if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else bad=1; echo "WRONG $name ($rc)"; tail -5 <<< "$out"; fi; }
+cat > "$t/a.dts" <<'D'
+/dts-v1/;
+/ { soc@0 { remoteproc@3000000 { glink-edge { gpr { service@1 { phandle = <0x11>; bedais { phandle = <0x12>; }; }; service@2 { clock-controller { phandle = <0x13>; }; }; }; }; };
+  rsc@17a00000 { regulators-1 { qcom,pmic-id = "c"; ldo8 { }; }; regulators-0 { qcom,pmic-id = "b"; ldo6 { }; }; };
+  codec@33f0000 { phandle = <0x14>; status = "disabled"; clocks = <0x13 0x39 1 0x13 0x66 1 0x13 0x67 1 0x13 0x46 1>; };
+  pinctrl@3440000 { status = "disabled"; clocks = <0x13 0x66 1 0x13 0x67 1>; }; };
+ sound { compatible = "qcom,sm8475-sndcard", "qcom,sm8450-sndcard"; }; };
+D
+p() { local want=$1 text=$2 name=$3; mkdir -p "$t/o"; sed -E "$4" "$t/a.dts" > "$t/b.dts"; "$DTC" -q -I dts -O dtb -o "$t/b.dtb" "$t/b.dts"; try "$want" "$text" "$name" "$H/make-parts" "$DTC" "$t/b.dtb" "$H/mic.dtso" "$t/o"; }
+echo "Device tree parts"
+p 0 "" "as in in3" ''; grep -qx '/soc@0/codec@33f0000 00000014' "$t/o/numbers" || { bad=1; echo "WRONG numbers"; }
+"$DTC" -q -I dtb -O dts "$t/o/parts.dtbo" > "$t/o/p.dts"; grep -q 'sound-dai = <0x12 0x6e>' "$t/o/p.dts" && [ "$(grep -c '<0x1b7740>' "$t/o/p.dts")" = 2 ] || { bad=1; echo "WRONG contents of the parts"; }
+p 1 "L6C has an owner" "L6C described already" 's/ldo8/ldo6/'; p 1 "already in use" "macro switched on" 's/(0x14>; status = )"disabled"/\1"okay"/'; p 1 "already in use" "pins switched on" 's/(pinctrl@3440000 \{ status = )"disabled"/\1"okay"/'
+p 1 "four clocks" "a clock from somewhere else" 's/0x13 0x39/0x15 0x39/'; p 1 "two clocks" "pins without a clock" 's/<0x13 0x66 1 0x13 0x67 1>/<0x13 0x66 1>/'
+p 1 "not in this device tree" "no clock service" 's/clock-controller/clocks/'; p 1 "has no number" "no number" 's/phandle = <0x12>;//'; p 1 "not in3's" "another card" 's/sm8475-sndcard/x/'
+[ -z "${2:-}" ] || try 0 "" "the real tree" "$H/make-parts" "$DTC" "$2" "$H/mic.dtso" "$t/o"
+echo "Stock configuration"
+amp() { printf '<ctl name="%s SWR DAC_Port Switch" value="1" />' "$1"; }
+v() { # handset, speaker, extra paths
+  rm -rf "$t/v"; mkdir -p "$t/v/etc/audio/sku_cape"; cat > "$t/v/etc/audio/sku_cape/mixer_paths_waipio_mtp.xml" <<X
+<mixer><ctl name="SpkrLeft SWR DAC_Port Switch" value="0" /><path name="amp-l">$(amp SpkrLeft)</path><path name="amp-r">$(amp SpkrRight)</path>
+<path name="handset">$1</path><path name="speaker">$2</path>
+<path name="dmic1"><ctl name="TX_AIF1_CAP Mixer DEC0" value="1" /><ctl name="TX DMIC MUX0" value="DMIC0" /></path><path name="handset-mic"><path name="dmic1" /><ctl name="TX_AIF1_CAP Mixer DEC1" value="1" /><ctl name="TX DMIC MUX1" value="DMIC3" /><ctl name="TX DMIC MUX2" value="DMIC7" /></path>${3:-}</mixer>
+X
+}
+s() { # pack the folder into a "super" with vendor_a in two pieces
+  rm -f "$t/v.img"; mke2fs -q -t ext4 -d "$t/v" "$t/v.img" 4M > /dev/null 2>&1; python3 - "$t/v.img" "$t/super" "${1:-}" <<'P'
+import hashlib, struct, sys
+v = open(sys.argv[1], "rb").read(); cut = 1 << 20; at = (4096, 9000)
+ext = struct.pack("<QIQI", cut // 512, 0, at[0], 0) + struct.pack("<QIQI", (len(v) - cut) // 512, 0, at[1], 0)
+part = b"system_a".ljust(36, b"\0") + struct.pack("<4I", 0, 0, 0, 0) + b"vendor_a".ljust(36, b"\0") + struct.pack("<4I", 0, 0, 2, 0)
+blob = part + ext; head = bytearray(256); struct.pack_into("<IHHI", head, 0, 0x414C5030, 10, 0, 256); struct.pack_into("<I32s", head, 44, len(blob), hashlib.sha256(blob).digest()); struct.pack_into("<6I", head, 80, 0, 2, 52, len(part), 2, 24)
+o = bytearray(at[1] * 512 + len(v)); o[4096:4100] = struct.pack("<I", 0x616C4467); o[12288:12544] = head; o[12544:12544 + len(blob)] = blob; o[at[0] * 512:at[0] * 512 + cut] = v[:cut]; o[at[1] * 512:at[1] * 512 + len(v) - cut] = v[cut:]
+if sys.argv[3] == "damaged": o[12550] ^= 1
+open(sys.argv[2], "wb").write(o)
+P
+}
+R='<path name="amp-r" />'; L='<path name="amp-l" />'; F=$H/stock-audio
+v "$R" "$L$R"; s; try 0 "loudspeaker  SpkrLeft" "earpiece right, both for loud" "$F" file "$t/super"; try 0 "earpiece     SpkrRight" "  the earpiece" "$F" file "$t/super"; try 0 "microphones  DMIC0 DMIC3$" "  inputs in use, not one whose way is off" "$F" file "$t/super"
+v "$L" "$R"; s; try 0 "loudspeaker  SpkrRight" "the other way round" "$F" file "$t/super"
+v "$L$R" "$L$R"; s; try 0 "loudspeaker  NOT DECIDED" "both for both: not decided" "$F" file "$t/super"; v "" "$L$R"; s; try 0 "earpiece     NOT DECIDED" "no earpiece named: not decided" "$F" file "$t/super"
+v "$L" "$R"; sed 's/amp-l" \/>/amp-x" \/>/;s/amp-r" \/>/amp-l" \/>/;s/amp-x/amp-r/' "$t/v/etc/audio/sku_cape/mixer_paths_waipio_mtp.xml" > "$t/v/etc/mixer_paths_other.xml"; s; try 0 "loudspeaker  NOT DECIDED" "two files disagree: not decided" "$F" file "$t/super"
+v "$L" "$R"; rm "$t"/v/etc/audio/sku_cape/*; s; try 1 "no sound configuration" "no mixer file" "$F" file "$t/super"; v "$L" "$R"; s damaged; try 1 "could not be read" "damaged table" "$F" file "$t/super"; try 1 "no such image" "no image" "$F" file "$t/none"
+[ $bad = 0 ] && echo "ALL AS EXPECTED. Made in $t, can be deleted"; exit $bad

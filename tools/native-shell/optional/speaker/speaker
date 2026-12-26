@@ -1,0 +1,127 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, not in the dock. Both loudspeakers, ordinary stereo, on the installed in3.
+# First a silent test: does the ADSP take sound at all? If not, the other prepared ways, and everything is written down.
+#   speaker go        everything in one run: checks, parts built, switched on one at a time, the silent test, up to three quiet tones, restart
+#   speaker collect   after a run that ended without the phone: fetch what it left behind
+# Everything is in /run on the phone, a restart removes it. boot_a, /lib and /etc stay as they are.
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"
+[ "${ON:-in3}" != margay1 ] || . "$H/../margay1/common.sh"   # the same run on margay1, started from RAM: called by margay1/one-run
+OUT=$HOME/oneli/private/speaker; mkdir -p "$OUT"; chmod 700 "$OUT"; X=/run/oneli-speaker; HOLD=${HOLD:-60}; KNOWN=${KNOWN:-3}; POLL=${POLL:-1}; LEAD=${LEAD:-1}; LIVE=
+Q() { local s=$1; shift; addr; timeout "$s" ssh -o ConnectTimeout=5 -o ServerAliveInterval=4 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A "$@" </dev/null; }
+say() { echo "$(date +%H:%M:%S) $*" | tee -a "$RUN/run.log"; }
+MOD=("" "" apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks oneli-speaker "" "" "" "" soundwire-qcom snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp "" "" "" "")
+TEXT=("" "helper modules of the installed kernel" "apr: channel, service lookup, devices" "snd-q6dsp-common: only functions" "snd-q6apm: asks the ADSP, attaches the memory stream" "q6apm-dai: memory for the sound" "q6apm-lpass-dais: the ports"
+  "q6prm: clock service of the ADSP" "q6prm-clocks: its clocks, none asked for yet" "device tree parts, everything still off" "the six audio clocks, each answer checked, on from here" "audio pins on, first use of audio registers" "microphone macro on, it gives the frame clock" "loudspeaker macro on"
+  "SoundWire and both amplifiers, still silent" "snd-soc-qcom-common: only functions" "snd-soc-qcom-sdw: only functions" "snd-soc-sc8280xp: sound card, topology, level limits" "silent test: does the ADSP take sound" "tone 1 of 3, -40 dB" "tone 2 of 3, -30 dB" "tone 3 of 3, -20 dB")
+OLD=" $(seq -s " " 21) "   # known from the microphone run, only functions, or a tone that is over: a shorter look
+trap '[ -z "$LIVE" ] || kill $LIVE 2>/dev/null || true' EXIT
+
+in3_runs() { # everything by content
+  if [ "${ON:-in3}" = margay1 ]; then margay1_here; K3=$K4; SET3=$SET4; runs "$R4" || halt "the phone runs $(S 'uname -r'), not margay1. Nothing was changed"
+    addr; "$C/camset" phone "$SET3" $A > "$OUT/phone.txt" 2>&1 || { tail -2 "$OUT/phone.txt"; halt "kernel or modules on the phone are not this margay1. Nothing was changed"; }; echo "  ok  margay1 runs, kernel and all modules"; return; fi
+  local f; for f in in3.set in3.image in3.sha256 installed; do [ -s "$W3/$f" ] || halt "in3 is not installed yet (no $W3/$f). Nothing was changed"; done
+  SET3=$(cat "$W3/in3.set"); IMG3=$(cat "$W3/in3.image"); [ "$(cat "$W3/installed")" = "$IMG3" ] || halt "in3 is not installed, or not this one. Nothing was changed"
+  (cd "$W3" && sha256sum --quiet -c in3.sha256) || halt "in3 on cat5 has changed since its check. Nothing was changed"; I3=$(sha256sum < "$IMG3" | cut -c1-64)
+  runs "$R3" || halt "the phone runs $(S 'uname -r'), not in3. Nothing was changed"
+  flashed "$IMG3" "$I3" || halt "in3 runs, but boot_a holds something else. Nothing was changed"
+  addr; "$C/camset" phone "$SET3" $A > "$OUT/phone.txt" 2>&1 || { tail -2 "$OUT/phone.txt"; halt "kernel or modules on the phone are not this in3. Nothing was changed"; }
+  echo "  ok  in3 runs, kernel, all modules and boot_a by content"; }
+send() { tar -C "$H" -cf - phone -C "$OUT/ko" $(cd "$OUT/ko" && ls) | P "rm -rf /run/oneli-speaker; mkdir -m 700 /run/oneli-speaker && tar -C /run/oneli-speaker --no-same-owner -xf -" || halt "the files were not copied. Nothing was changed"; }
+leftovers() { Q 60 "sh $X/phone evidence" > "$RUN/$1.txt" 2>&1 || true; Q 60 "sh $X/phone pstore" > "$RUN/$1-pstore.tar.gz" 2>/dev/null || true; }
+begin() {
+  RUN=$OUT/go-$(date +%m%d-%H%M%S); mkdir -p "$RUN"
+  reach 3 || halt "phone not reachable on cat5 USB. Nothing was changed"
+  in3_runs; "$H/build-parts" "$K3" "$SET3" "$OUT/ko"; send
+  S "sh $X/phone ready" || halt "not ready, see above. Nothing was changed"; echo "  ok  ADSP runs, recovery on, no audio module loaded"
+  leftovers before; Q 30 "sh $X/phone sounds" > "$RUN/sounds-before" || halt "the sound cards cannot be read. Nothing was changed"; sed 's/^/      /' "$RUN/sounds-before"
+  echo; echo "SAVE OPEN WORK ON THE PHONE NOW. It may restart by itself in the next 20 minutes, and it is restarted at the end."
+  local a; [ -n "${ONE:-}" ] || read -rp "Not in the dock, cable on cat5, unfolded, work saved? Type yes: " a <&3; [ "${ONE:+yes}${a:-}" = yes ] || halt "not started, nothing was changed"
+  BOOT=$(boot_id); [ -n "$BOOT" ] || halt "phone lost before the start"; echo "$BOOT" > "$RUN/boot"; echo "$RUN" > "$OUT/last"
+  Q 40 "sh $X/phone mark 'run $(basename "$RUN")'" || halt "the phone's log cannot be written. Nothing was changed"
+  addr; ssh -o ConnectTimeout=5 -o ServerAliveInterval=4 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A 'stdbuf -oL dmesg -w' > "$RUN/live.log" 2>/dev/null </dev/null & LIVE=$!; sleep "${LEAD:-3}"
+  [ -s "$RUN/live.log" ] || halt "the live log does not arrive. No step was done, nothing was changed"; }
+away() { # the phone does not answer: a reset, a lost cable, or gone for good
+  local b; echo "the phone does not answer, waiting for it (up to 4 minutes)"; sleep "${FIRST:-20}"
+  if ! reach "${BACK:-80}"; then WHY=gone; return 0; fi
+  b=$(Q 20 'cat /proc/sys/kernel/random/boot_id' || true); [ "$b" = "$BOOT" ] && WHY="USB link lost, the phone did NOT restart" || WHY="the phone RESET"; }
+step() { # number: WHY stays empty if all is well
+  local n=$1 rc=0 end h b s v hold; LAST=$n; : > "$RUN/bat"; say "step $n starts: ${TEXT[n]}"; echo "$n" > "$RUN/step"
+  Q 40 "sh $X/phone mark 'step $n: ${TEXT[n]}'" || { # not begun, so it belongs to the step before
+    away; [ $n = 1 ] || LAST=$((n - 1)); [ "$WHY" = gone ] || WHY="$WHY, late, before step $n began"; return 0; }
+  sleep "${LEAD:-3}"; [ $n != 18 ] || echo "      up to two minutes, nothing can be heard"
+  Q $([ $n = 18 ] && echo 300 || echo 90) "sh $X/phone do $n ${MOD[n]}" > "$RUN/do-$n.txt" 2>&1 || rc=$?; grep -vE "^(\||state )" "$RUN/do-$n.txt" | sed 's/^/      /' || true
+  [ "${OLD/ $n /}" = "$OLD" ] && hold=$HOLD || hold=$KNOWN; end=$((SECONDS + hold))
+  while :; do
+    h=$(Q 20 "sh $X/phone health" 2>/dev/null) || h=; [ -n "$h" ] || { sleep "$POLL"; h=$(Q 20 "sh $X/phone health" 2>/dev/null) || h=; }
+    [ -n "$h" ] || { away; return 0; }
+    read -r b s v <<< "$h"; [ "$b" = "$BOOT" ] || { WHY="the phone RESET"; return 0; }
+    [ "$s" = running ] || { WHY="ADSP is $s, the phone runs"; return 0; }; [ "$v" != lost ] || { WHY="battery reading lost, the phone runs"; return 0; }; echo "$v" >> "$RUN/bat"
+    [ $rc = 0 ] && [ $SECONDS -lt $end ] || break; sleep "$POLL"; done
+  Q 30 "sh $X/phone faults" > "$RUN/faults-$n.txt" 2>/dev/null || true
+  if [ -s "$RUN/faults-$n.txt" ]; then sed 's/^/      /' "$RUN/faults-$n.txt"; WHY="fault in the kernel log, the phone runs"; return 0; fi
+  [ $rc = 0 ] || { WHY="$(sed -n 's/^NO: //p' "$RUN/do-$n.txt" | tail -1)"; WHY="${WHY:-could not be carried out}, no reset"; return 0; }
+  if [ $n -ge 17 ]; then # the desktop must have left the new card alone, and kept its own
+    h=$(Q 20 "sh $X/phone holders") || h="(not readable)"; [ -z "$h" ] || { WHY="the desktop opened the new card: $(xargs <<< "$h")"; return 0; }
+    Q 30 "sh $X/phone sounds" > "$RUN/sounds-$n" || true; same "$RUN/sounds-$n" || { WHY="the other sound outputs changed"; return 0; }; fi
+  say "step $n: ok for $hold s"; }
+same() { diff <(sort "$RUN/sounds-before") <(sort "$1") > "$RUN/sounds.diff" && return 0; sed 's/^/      /' "$RUN/sounds.diff"; return 1; }
+tones() { # lowest first, each with a yes of its own. Ends with the first one that was heard, or on any doubt
+  local n a
+  echo; echo "The ADSP takes sound. Now up to three short tones of 1.5 seconds, very quiet first, for the bottom loudspeaker. Quiet room, ear about 20 cm from its LOWER edge."
+  for n in 19 20 21; do
+    read -rp "Play ${TEXT[n]}? Type yes, anything else ends the run: " a <&3 || a=; [ "$a" = yes ] || { STOPPED=1; return 0; }
+    step $n; [ -z "$WHY" ] || return 0
+    while :; do read -rp "What did you hear? 0 nothing, 1 clean tone from the BOTTOM, 2 only from the TOP, 3 rattling or distorted: " a <&3 || a=stop; case "$a" in 0|1|2|3|stop) break ;; esac; done
+    say "${TEXT[n]}: owner answers $a"; echo "$n $a" >> "$RUN/heard"
+    case "$a" in 0) ;; 1) HEARD=$n; return 0 ;; 2) WHY="the tone came from the top, left and right are swapped"; return 0 ;; 3) WHY="the tone was not clean"; return 0 ;; *) STOPPED=1; return 0 ;; esac
+  done; WHY="played without an error, but nothing was heard"; }
+diagnosis() { # the part of the silent test that is worth pasting: what the ADSP said, and the registers of two ways to compare
+  [ -s "$RUN/do-18.txt" ] || return 0; echo; echo "diagnosis:"
+  grep '^state .* ADSP: ' "$RUN/do-18.txt" | sed 's/^/      /' || true
+  { grep -E '^state ordinary (va|wsa|swr): ' "$RUN/do-18.txt"; f=$(sed -n 's/^sound moves: //p' "$RUN/do-18.txt"); [ "${f:-ordinary}" = ordinary ] || grep -E "^state $f (va|wsa|swr): " "$RUN/do-18.txt"; } | sed 's/^/      /' || true
+  echo "      all of it: $RUN/do-18.txt"; }
+fetch() { # the log of the start in which the steps ran, by its ID, from whatever start runs now
+  [ -z "$LIVE" ] || kill $LIVE 2>/dev/null || true; LIVE=
+  Q 90 "journalctl -k -o short-monotonic --no-pager _BOOT_ID=$(tr -d - < "$RUN/boot")" > "$RUN/kernel.log" 2>/dev/null || true
+  P "mkdir -p -m 700 $X && cat > $X/phone" < "$H/phone" || true; leftovers after; Q 60 "sh $X/phone audio" > "$RUN/audio.txt" 2>&1 || true
+  grep -E 'androidboot' "$RUN/after.txt" | sed 's/^/      /' || true
+  if [ "${1:-}" = brief ]; then return 0; fi
+  echo "sound messages, live over USB:"; { grep -E 'q6apm|qcom-apm|sc8280xp|ASoC|va_macro|wsa_macro|wsa883x|soundwire|sdw|qcom-prm|oneli-speaker|tplg|[ag]prsvc' "$RUN/live.log" | tail -14; } | cut -c1-180 | sed 's/^/      /' || true
+  echo "last kernel lines, live over USB:"; tail -6 "$RUN/live.log" 2>/dev/null | cut -c1-180 | sed 's/^/      /' || true; }
+again() { # an ordinary restart ends everything
+  [ -z "${ONE:-}" ] || return 0
+  local b; b=$(boot_id || true); echo; read -rp "Enter restarts the phone, that removes everything. " _ <&3 || true; S 'sync; systemctl reboot' || true; echo restarting; sleep "${FIRST:-40}"
+  for _ in $(seq 80); do ! reach 1 || [ "$(boot_id)" = "$b" ] || return 0; sleep "${STEP:-3}"; done; echo "NOTE: the phone has not come back yet. Restart it without pressing keys"; }
+clean() { # nothing left, and the old sound as before
+  [ -z "${ONE:-}" ] || return 0
+  local m; P "mkdir -p -m 700 $X && cat > $X/phone" < "$H/phone" || true
+  m=$(S "sh $X/phone loaded") && [ -z "$m" ] && echo "  ok  the phone runs $(S 'uname -r'), nothing of this is loaded" || { echo "NOTE: could not confirm that the modules are gone. Restart the phone"; return 0; }
+  (login) || { echo "NOTE: the other sound outputs were not compared"; return 0; }
+  for _ in 1 2 3 4; do Q 30 "sh $X/phone sounds" > "$RUN/sounds-after" || true; ! same "$RUN/sounds-after" > /dev/null || break; sleep "$POLL"; done
+  if same "$RUN/sounds-after"; then echo "  ok  sound cards and outputs as before the run"; else echo "NOTE: sound cards or outputs differ from before, see above"; fi; }
+ending() { local n=$LAST f
+  diagnosis
+  if [ -z "$WHY" ] && [ -n "$HEARD" ]; then say "RESULT: PASS, the bottom loudspeaker plays, heard at ${TEXT[HEARD]}."; echo "pass $HEARD" > "$OUT/result"; fetch brief; again; clean
+  elif [ -z "$WHY" ] && [ -n "$STOPPED" ]; then say "RESULT: ended by the owner after step $n, no fault."; echo "$n ended by the owner" > "$OUT/result"; fetch; again; clean
+  else say "RESULT: step $n (${TEXT[n]}): $WHY."; echo "$n $WHY" > "$OUT/result"
+    case "$WHY" in
+    gone) echo "The phone has not come back. Restart it without pressing keys, then: speaker collect"; exit 1 ;;
+    *RESET*) fetch; clean ;;
+    *) fetch; again; clean ;; esac; fi
+  echo "Paste this output. Everything is in $RUN"; }
+case "${1:-}" in go|collect) exec 3< "$TTY" ;; esac
+case "${1:-}" in
+go)
+  [ -s "$H/released-speaker" ] || halt "this run is not released yet. Nothing was done"
+  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(sed -n "1s/^\([0-9][0-9]*\) .*/\1/p" "$H/released-speaker" | grep . || echo 1)" ] || halt "the released runs were already done ($(xargs < "$OUT/started")). Result: $(cat "$OUT/result" 2>/dev/null || echo "unknown, then: speaker collect")"
+  begin; date '+%d %b %H:%M' >> "$OUT/started"; WHY=; HEARD=; STOPPED=
+  for n in $(seq 18); do step $n; [ -z "$WHY" ] || break; done
+  [ -n "$WHY" ] || tones
+  ending ;;
+collect) RUN=$(cat "$OUT/last" 2>/dev/null) && [ -d "$RUN" ] || halt "there was no run"; reach 20 || halt "phone not reachable on cat5 USB"
+  [ "$(boot_id)" != "$(cat "$RUN/boot")" ] || halt "the phone still runs the start of the test. Restart it without pressing keys, then again"
+  BOOT=$(cat "$RUN/boot"); fetch; clean; echo "Last step: $(cat "$RUN/step" 2>/dev/null || echo none). Paste this output. Everything is in $RUN" ;;
+*) sed -n '4,5p' "$0"; exit 2 ;;
+esac

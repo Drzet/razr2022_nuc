@@ -37,7 +37,11 @@ START_AT=40 STOP_AT=45   # C, both batteries. 40: Motorola starts to slow down. 
 LOGS="wl2864c|hi1336|ov32c4c|ov50a|dw97|ak7375|camss|i2c-qcom-cci|csiphy|csid"
 D=/var/lib/oneli-camera; SYS=/sys; BOOT=/proc/sys/kernel/random/boot_id; MODULES=/proc/modules
 PACKS=/usr/local/lib/oneli-packs; DECODE=/root/iris-test
-desk() { [[ $(uname -r) == *-iris3-cover3-camera3-* ]]; }   # the full desktop, not the camera2 fallback
+# What the kernel has. From margay1 on a file in its module folder says it, before that the name
+KMODS=/lib/modules
+has() { local r f; r=$(uname -r); f=$KMODS/$r/oneli-features; grep -qxF "release $r" "$f" 2>/dev/null && grep -qxF "has $1" "$f"; }
+desk() { [[ $(uname -r) == *-iris3-cover3-camera3-* ]] || { has cameras && has cover-screen; }; }   # the full desktop, not the camera2 fallback
+cam_kernel() { [[ $(uname -r) == *-camera[23]-* ]] || has cameras; }
 TMP=; trap '[ -z "$TMP" ] || rm -rf "$TMP"' EXIT
 die() { echo "STOP: $*" >&2; exit 1; }
 root() { [ "$(id -u)" = 0 ] || die "run this step as root"; }
@@ -56,7 +60,7 @@ entity() { local l; l=$(media-ctl -d "$1" -p | sed -n "s/^- entity [0-9]*: \($2 
 up() {
   root
   [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
-  [[ $(uname -r) == *-camera[23]-* ]] || die "not the camera kernel: $(uname -r)"
+  cam_kernel || die "not the camera kernel: $(uname -r)"
   local m c phy drv place mask=0 d found=
   if [ ! -d "$SYS/module/qcom_camss" ]; then
     for c in ultrawide inner main; do read -r _ drv _ < <(facts "$c")
@@ -408,7 +412,7 @@ summary() { # what each camera did
 trial() {
   root; [ -f "$STATUS" ] || die "not prepared: run oneli-camera-setup first"
   [ -f "$D/health" ] || die "run 'health save' on the installed kernel first"
-  [[ $(uname -r) == *-camera[23]-* ]] || die "not the camera kernel: $(uname -r)"
+  cam_kernel || die "not the camera kernel: $(uname -r)"
   grep -qx 'supply BOB 3320000' "$D/health" || die "BOB is not recorded at 3.320 V: $(grep BOB "$D/health" || echo "no reading")"
   local other='qseecomtee|fpc1264_tee'; desk || other="$other|qcom_iris"
   ! grep -E "^($other) " "$MODULES" || die "another experiment is loaded, camera only"

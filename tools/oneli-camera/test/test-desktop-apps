@@ -1,0 +1,59 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# desktop-apps with a stand-in phone and a stand-in build. Touches nothing. Commands about files run
+# for real in $PF/opt. A state or fault is a file in $PF. What setup and deb-wifi-b do inside: test-setup, test-wifi-board
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd); t=$(mktemp -d /tmp/test-apps.XXXXXX); bad=0; no=0
+export HOME=$t/home PF KEEP=$t TTY=$t/tty; echo > "$TTY"; mkdir -p "$t/bin" "$t/r" "$HOME/oneli/camera/libcam-be391b18/debs"; cp -r "$here/oneli-camera" "$here/native-shell" "$t/r/" 2>/dev/null; X=$t/r/oneli-camera; rm -f "$X/desktop-apps.released"
+wrong() { bad=1; echo "WRONG: $*"; }
+mk() { # folder, version: five packages and the list
+  local p; mkdir -p "$1"; for p in libcamera0.4 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera; do rm -rf "$t/p"; mkdir -p "$t/p/DEBIAN"; printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: t <t@t>\nDescription: t\n' "$p" "$2" "${3:-arm64}" > "$t/p/DEBIAN/control"; chmod 755 "$t/p/DEBIAN"; dpkg-deb --root-owner-group -Znone -b "$t/p" "$1/${p}_$2_${3:-arm64}.deb" > /dev/null; done; (cd "$1" && sha256sum ./*.deb > SHA256SUMS); }
+export -f mk; export t
+mk "$HOME/oneli/camera/libcam-be391b18/debs" 0.4.0-7+oneli1; cp -r "$HOME/oneli/camera/libcam-be391b18" "$t/keep1"
+cat > "$X/build-deb.sh" <<'P'
+#!/bin/bash
+echo build >> $PF/calls; [ ! -s $PF/buildfail ] || { echo "dpkg-checkbuilddeps: error"; exit 1; }
+mk "$1" "$(cat $PF/version 2>/dev/null || echo 0.4.0-7+oneli2)" "$(cat $PF/arch 2>/dev/null || echo arm64)"
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+[ ! -s $PF/dead ] || exit 255; a="$*"; a="${a#*root@172.16.42.1 }"; run() { bash -c "${a//\/opt\/oneli-camera/$PF/opt}"; }
+case "$a" in true) ;; *"/state 2>/dev/null"*) [ ! -s $PF/norecord ];; "ps -o user= "*) [ ! -s $PF/nologin ];; *"dpkg-query -W"*) cat $PF/has;;
+ "rm -rf /opt/"*|"cd /opt/oneli-camera"*) if [ -s $PF/cut ] && [[ $a == *sha256sum* ]]; then f=$(ls $PF/opt/new/debs/*.deb | head -1); echo x >> $f; fi; run;;
+ *"/oneli-camera-setup libcamera "*) cmp -s $PF/opt/oneli-camera-setup $KEEP/r/oneli-camera/oneli-camera-setup || { echo "old setup"; exit 1; }
+   echo setup >> $PF/calls; [ ! -s $PF/nosetup ] || { echo "STOP: x"; exit 1; }; dpkg-deb -f "$(ls $PF/opt/debs/libcamera-ipa_*.deb)" Version > $PF/has;;
+ *"board on") echo on >> $PF/calls; [ ! -s $PF/nodivert ] && echo 1 > $PF/div;; *"board off") echo off >> $PF/calls; [ ! -s $PF/nooff ] && : > $PF/div;;
+ *"systemctl --user restart"*) echo restart >> $PF/calls; [ ! -s $PF/noapply ];; *"video 1920x1080 16 ultrawide") echo video >> $PF/calls; [ ! -s $PF/novideo ] && grep -q oneli2 $PF/has && echo "PASS" || { echo REJECT; exit 1; };;
+ *"_present") [ ! -s $PF/nocam ] && ! { [ -s $PF/camlater ] && grep -q video $PF/calls; };; "apt-mark showhold"*) echo "held: x";; *) echo "$a" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/scp" <<'P'
+#!/bin/bash
+[ ! -s $PF/noscp ] || exit 1; f=(); for a; do case $a in -*|*=*) ;; root@*) d=${a#*:};; *) f+=("$a");; esac; done; cp "${f[@]}" "${d/\/opt\/oneli-camera/$PF/opt}"
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/*
+new() { no=$((no + 1)); PF=$t/f$no; mkdir -p "$PF/opt/debs"; echo old > "$PF/opt/oneli-camera-setup"; echo 0.4.0-7+oneli1 > "$PF/has"; : > "$PF/calls"; }
+on() { echo 1 > "$PF/$1"; }
+try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$(PATH="$t/bin:$PATH" timeout 60 bash "$X/desktop-apps" "$@" 2>&1); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -5 <<< "$out"; fi; last=$out; }
+dry() { [ "$(cat "$PF/has")" = 0.4.0-7+oneli1 ] && ! grep -qE 'setup|on|off' "$PF/calls" && grep -qx old "$PF/opt/oneli-camera-setup" || wrong "$1: the phone was changed: $(xargs < "$PF/calls")"; }
+echo "Build"
+new; try 1 "has not released this build" "no release" build; ! grep -q build "$PF/calls" || wrong "compiled"; i=$(sed -n 's/.*this build (\([0-9a-f]*\)).*/\1/p' <<< "$last")
+echo "build ${i/%?/x}" > "$X/desktop-apps.released"; try 1 "has not released this build" "another number is released" build
+echo "build $i" > "$X/desktop-apps.released"; on buildfail; try 1 "apt-get build-dep" "build tools are missing" build
+new; echo 0.4.0-7+oneli1 > "$PF/version"; try 1 "unexpected package" "another version came out" build; new; echo amd64 > "$PF/arch"; try 1 "unexpected package" "for another machine" build
+new; try 1 "no finished packages" "install without packages" go; dry nopackages
+try 0 "RESULT: PASS" "good" build; n=$(sed -n 's/.*number \([0-9a-f]*\)\..*/\1/p' <<< "$last"); [ ${#n} = 64 ] || wrong "number: $n"; try 0 "built already" "good, again" build; [ "$(grep -c build "$PF/calls")" = 1 ] || wrong "compiled twice"
+cp "$X/0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch" "$t/k"; echo >> "$X/0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch"; try 1 "has not released this build" "a patch changed after the release" build; cp "$t/k" "$X/0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch"
+echo "Phone"
+new; try 1 "has not released these packages" "no release of the installation" go; dry unreleased; echo "install $n" >> "$X/desktop-apps.released"
+L=$HOME/oneli/camera/libcam-be391b18; mv "$L" "$t/away"; try 1 "no way back" "the earlier packages are missing" go; dry noway; mv "$t/away" "$L"
+f=$(ls "$L"/debs/libcamera-ipa*); cp "$f" "$t/k"; echo x >> "$f"; try 1 "no way back" "the earlier packages are damaged" go; dry damaged; cp "$t/k" "$f"
+for x in "dead:not reachable" "norecord:no record of the camera installation" "nologin:log in" "nocam:do not work before the change" "noscp:not copied" "cut:copied incompletely"; do new; on "${x%%:*}"; try 1 "${x#*:}" "refused: ${x%%:*}" go; dry "$x"; done
+new; try 0 "RESULT: PASS. 0.4.0-7+oneli2, held" "good" go; [ "$(xargs < "$PF/calls")" = "setup on restart video" ] || wrong "order: $(xargs < "$PF/calls")"; [ -s "$PF/div" ] && cmp -s "$PF/opt/deb-wifi-b" "$t/r/native-shell/deb-wifi-b" || wrong "diversion"
+try 0 "RESULT: PASS" "  the same again" go; try 0 "libcamera: 0.4.0-7+oneli2" "  status" status
+try 0 "RESULT: 0.4.0-7+oneli1 again" "  back" back; [ ! -s "$PF/div" ] || wrong "diversion after back"; try 0 "RESULT: 0.4.0-7+oneli1 again" "  back twice" back
+new; on nooff; try 0 "NOTE: the diversion stays" "  back, the diversion has to stay: said" back
+for x in "nosetup:not installed" "nodivert:diversion was not set" "noapply:did not restart" "novideo:gives no 1920x1080" "camlater:does not see both cameras"; do new; on "${x%%:*}"; try 1 "${x#*:}" "fault: ${x%%:*}" go; ! grep -q "RESULT" <<< "$last" || wrong "success claimed: $x"; rm -f "$PF/${x%%:*}"; try 0 "RESULT: 0.4.0-7+oneli1 again" "  back from there" back; done
+new; echo x >> "$f"; try 1 "is not the tested set" "back with damaged packages is refused" back; [ ! -s "$PF/calls" ] || wrong "changed something"; cp "$t/k" "$f"
+[ ! -s "$t/unknown" ] || { wrong "commands the stand-in does not know"; sort -u "$t/unknown"; }
+[ $bad = 0 ] && echo "ALL AS EXPECTED. Made in $t, can be deleted"; exit $bad

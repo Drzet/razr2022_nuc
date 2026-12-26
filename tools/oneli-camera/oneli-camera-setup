@@ -6,7 +6,9 @@
 #   save                 record packages, marks, groups and /etc; then hold the
 #                        camera drivers back and allow the desktop user access
 #   tools                install v4l-utils and python3-numpy
-#   libcamera DIR        install libcamera with the camera patch (DIR: the .debs)
+#   libcamera DIR        install libcamera with the camera patches (DIR: the .debs) and hold
+#                        its five packages, or an upgrade replaces them. Again with another
+#                        DIR: exchanges them, for a newer build or back to an older one
 #   desktop              for an installed system: the cameras load by themselves, the
 #                        video decoder first, so that it stays /dev/video0
 #   status               what has changed since 'save'
@@ -24,6 +26,8 @@ export LC_ALL=C DEBIAN_FRONTEND=noninteractive
 D=/var/lib/oneli-camera; S=$D/state
 CONF=/etc/modprobe.d/oneli-camera.conf; RULE=/etc/udev/rules.d/60-oneli-camera.rules
 APT=(apt-get -y --no-install-recommends -o Dpkg::Options::=--force-confold)
+# Older versions and held packages: only as far as the simulation before it was accepted
+CHANGE=(--allow-downgrades --allow-change-held-packages)
 LIBCAM='libcamera0.4|libcamera-ipa|libcamera-tools|libcamera-v4l2|gstreamer1.0-libcamera'
 die() { echo "STOP: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run as root"
@@ -67,23 +71,43 @@ save() {
   echo "saved: $(wc -l < "$D/before/packages") packages, $(grep -c '^f' "$D/before/etc") files under /etc"
 }
 
+# Replaced or added by this tool before: the original is saved or there was none, so what is
+# installed now (our earlier build, or what an upgrade put in its place) needs no copy
+known() { grep -qxF "$1" "$D/added" || { grep -qxF "$1" "$D/replaced" && ls "$D/debs/${1}_"* >/dev/null 2>&1; }; }
 # Simulate, allow only new packages plus the ones named in $1, keep originals
 transaction() {
   local allow=$1 plan line p old; shift
   : > "$D/adding"; : > "$D/adding.replaced"
-  plan=$("${APT[@]}" -s install "$@") || { echo "$plan" | tail -5; die "apt cannot do this"; }
+  plan=$("${APT[@]}" -s "${CHANGE[@]}" install "$@") || { echo "$plan" | tail -5; die "apt cannot do this"; }
   ! grep -E '^(Remv|Purg)' <<< "$plan" || die "this would remove packages"
   while read -r line; do
     p=$(awk '{print $2}' <<< "$line"); p=${p%%:*}; old=$(sed -n 's/^Inst [^ ]* \[\([^]]*\)\].*/\1/p' <<< "$line")
     if [ -z "$old" ]; then echo "  new      $p"; echo "$p" >> "$D/adding"; continue; fi
     grep -qxE "$allow" <<< "$p" || die "this would change the installed $p ($old)"
-    echo "  replace  $p $old"; echo "$p" >> "$D/adding.replaced"
+    echo "  replace  $p $old"; ! known "$p" || continue
+    echo "$p" >> "$D/adding.replaced"
     ls "$D/debs/${p}_"* >/dev/null 2>&1 || (cd "$D/debs" && apt-get -q download "$p=$old" 2>&1 | tail -1) || die "cannot fetch the original $p $old for the rollback"
     [ "$(dpkg-deb -f "$(ls "$D/debs/${p}_"*.deb)" Version)" = "$old" ] || die "the saved $p is not version $old"
   done < <(grep '^Inst' <<< "$plan" || true)
   cat "$D/adding" >> "$D/added"; cat "$D/adding.replaced" >> "$D/replaced"     # before the change, so an interruption is covered
-  "${APT[@]}" install "$@" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "installation failed, run rollback"; }
+  "${APT[@]}" "${CHANGE[@]}" install "$@" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "installation failed, run rollback"; }
 }
+is_held() { local h; h=$(apt-mark showhold) && grep -qxE "${1//./\\.}(:.*)?" <<< "$h"; }
+there() { [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
+# Our packages come from no archive, so for apt every version there counts more, also one from
+# backports (seen on 25 December). $D/held: the holds of this tool. Any other hold is the owner's.
+# apt drops a hold when it changes the package, so the owner's are noted before and set again
+theirs() { local p; touch "$D/held" "$D/theirs"; for p in ${LIBCAM//|/ }; do ! is_held "$p" || grep -qxF "$p" "$D/held" "$D/theirs" || echo "$p" >> "$D/theirs"; done; }
+set_hold() { apt-mark hold "$1" >/dev/null || true; is_held "$1" || die "$1 is installed but not held, an upgrade would replace it. Repeat the command"; }
+hold() {
+  local p
+  for p in ${LIBCAM//|/ }; do
+    if grep -qxF "$p" "$D/theirs"; then echo "  $p was held already, not by this tool. That hold stays"
+    else grep -qxF "$p" "$D/held" || echo "$p" >> "$D/held"; fi
+    set_hold "$p"; done; rm "$D/theirs"; }
+unhold() { # this tool's holds, and the owner's back on what is still installed
+  local p; while read -r p; do ! is_held "$p" || apt-mark unhold "$p" >/dev/null; ! is_held "$p" || die "$p is still held"; done < "$D/held"
+  while read -r p; do ! there "$p" || { set_hold "$p"; echo "  $p stays held, not by this tool"; }; done < "$D/theirs"; rm "$D/held" "$D/theirs"; }
 tools() { saved; transaction '-' v4l-utils python3-numpy; echo "tools installed"; }
 libcamera() {
   saved; local dir f files=(); dir=$(realpath "${1:?directory with the .deb files}")
@@ -93,7 +117,7 @@ libcamera() {
     grep -qF "  ./$(basename "$f")" "$dir/SHA256SUMS" || die "$(basename "$f") is not in SHA256SUMS"
     files+=("$f"); done
   [ ${#files[@]} = 5 ] || die "expected 5 libcamera packages, found ${#files[@]}"
-  transaction "$LIBCAM" "${files[@]}" libspa-0.2-libcamera; echo "libcamera installed"
+  theirs; transaction "$LIBCAM" "${files[@]}" libspa-0.2-libcamera; hold; echo "libcamera installed, its five packages are held"
 }
 
 compare() { # quiet unless something differs
@@ -105,7 +129,7 @@ compare() { # quiet unless something differs
 status() { saved; compare && echo "no difference to the record"; }
 
 rollback() {
-  saved; local new f back=()
+  saved; local new f back=(); theirs
   # 1. originals of replaced packages, from the saved files
   for f in "$D"/debs/*.deb; do [ -e "$f" ] || continue
     p=$(dpkg-deb -f "$f" Package); [ "$(dpkg-query -W -f='${Version}' "$p" 2>/dev/null)" = "$(dpkg-deb -f "$f" Version)" ] || back+=("$f"); done
@@ -114,11 +138,12 @@ rollback() {
   mapfile -t new < <(sort -u "$D/added" | while read -r p; do dpkg-query -W -f='${binary:Package}\n' "$p" 2>/dev/null || true; done)
   if [ ${#new[@]} -gt 0 ] || [ ${#back[@]} -gt 0 ]; then
     local plan args=("${back[@]}"); for p in "${new[@]}"; do args+=("$p-"); done
-    plan=$("${APT[@]}" -s --allow-downgrades --purge install "${args[@]}") || die "rollback not possible as planned"
+    plan=$("${APT[@]}" -s "${CHANGE[@]}" --purge install "${args[@]}") || die "rollback not possible as planned"
     while read -r p; do grep -qxF "${p%%:*}" <<< "$(printf '%s\n' "${new[@]%%:*}")" || die "$p needs a package that would be removed. Remove $p first or keep the trial packages"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
-    "${APT[@]}" --allow-downgrades --allow-change-held-packages --purge install "${args[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "package rollback failed"; }
+    "${APT[@]}" "${CHANGE[@]}" --purge install "${args[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "package rollback failed"; }
   fi
-  # 3. marks of the replaced packages
+  # 3. the holds this tool has set, no others. Then the marks of the replaced packages
+  unhold
   sort -u "$D/replaced" | while read -r p; do
     if grep -qxE "$p(:.*)?" "$D/before/manual"; then apt-mark manual "$p"; else apt-mark auto "$p"; fi; done >/dev/null
   # 4. our own two files, unless somebody edited them
@@ -128,9 +153,9 @@ rollback() {
   fi
   if compare; then echo rolled-back > "$S"; echo "PASS: packages, marks, groups and /etc are as recorded"
   else echo rolled-back-differs > "$S"; echo "The trial's own changes are undone. The differences above came from elsewhere since 'save': check them, then 'finish --accept'"; return 1; fi
-  ls -d /lib/modules/*-camera[23]-* 2>/dev/null | sed 's/^/still there (camset unpush removes it): /' || true
+  { ls -d /lib/modules/*-camera[23]-*; grep -lxF "has cameras" /lib/modules/*/oneli-features | sed 's|/oneli-features$||'; } 2>/dev/null | sort -u | sed 's/^/still there (camset unpush removes it): /' || true
 }
 finish() { saved; case "$(cat "$S") ${1:-}" in "rolled-back "*|"rolled-back-differs --accept") ;; rolled-back-differs*) die "differences remain, see 'status'. To accept them: finish --accept";; *) die "roll back first";; esac; rm -rf "$D"; echo "record deleted"; }
 
 case ${1:-} in save|tools|desktop|status|rollback) "$1";; finish) finish "${2:-}";; libcamera) libcamera "${2:-}";;
-  *) sed -n '3,24p' "$0"; exit 2;; esac
+  *) sed -n '3,26p' "$0"; exit 2;; esac

@@ -1,0 +1,90 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""What a finished kernel has, as a small file in its module folder, so that no tool has to read
+it out of the kernel's name. Build host only, builds nothing.
+  kernel-features add MODULES.tar BOARD.dtb    read it from modules and device tree, put it in the archive
+  kernel-features show MODULES.tar
+The file is lib/modules/RELEASE/oneli-features: one line "release RELEASE", then lines "has NAME".
+A tool asks, on the phone:  grep -qx "has NAME" /lib/modules/$(uname -r)/oneli-features
+A feature is there only if all its modules are in the archive and its hardware is on in the device
+tree. in1, in2 and in3 have no such file and go on being known by their names.
+camset checks the file with the modules, on cat5 and on the phone."""
+import importlib.machinery, importlib.util, io, re, subprocess, sys, tarfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+OPT = Path(__file__).resolve().parent / "optional"
+FILE = "oneli-features"
+# feature: modules, compatibles of which one enabled node each must exist
+FEATURES = {
+    "cameras": (("qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov50a", "dw9719"), ("hynix,hi1336", "ovti,ov50a")),
+    "decoder": (("qcom-iris", "videocc-sm8450"), ("qcom,sm8450-iris",)),
+    "inner-screen": (("panel-oneli-inner", "msm"), ("motorola,oneli-csot-nt37701a",)),
+    "cover-screen": (("panel-oneli-cover", "msm"), ("motorola,oneli-boe-269",)),
+    "inner-touch": (("goodix-berlin-i2c",), ("goodix,gt9916",)),
+    "cover-touch": (("cyttsp5",), ("parade,tma525b",)),
+    "fingerprint": (("fpc1264-tee",), ("fpc,fpc1020",)),
+    "fold-line": ((), ()),                  # GPIO115 belongs to no device, a program may read it
+}
+FOLD_GPIO = 115
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+def archive(path):
+    """(release, module names, text of the features file or None)"""
+    rel, mods, text = set(), set(), None
+    with tarfile.open(path) as t:
+        for m in t:
+            q = m.name.removeprefix("./").split("/")
+            if len(q) > 3 and q[:2] == ["lib", "modules"]:
+                rel.add(q[2])
+                if m.isfile() and q[-1].endswith(".ko"):
+                    mods.add(q[-1][:-3].replace("_", "-"))
+                if m.isfile() and q[3:] == [FILE]:
+                    text = t.extractfile(m).read().decode()
+    if len(rel) != 1 or not mods:
+        sys.exit(f"STOP: {path} is not a module archive of one kernel")
+    return rel.pop(), mods, text
+
+
+def derive(rel, mods, dtb):
+    cs = load("cd", OPT / "inner-touch/check-dtb").cs
+    t = cs.ci.fdt(dtb)
+    on = {c.decode() for n, p in t.items() if not n.startswith("/__") and cs.on(t, n) for c in p.get("compatible", b"").split(b"\0") if c}
+    use, _ = cs.pins(t)
+    has = [f for f, (m, c) in FEATURES.items() if not set(m) - mods and not set(c) - on]
+    if [n for n in use.get(FOLD_GPIO, ()) if cs.on(t, n)]:
+        has.remove("fold-line")
+    return f"release {rel}\n" + "".join(f"has {f}\n" for f in sorted(has))
+
+
+def main(v):
+    if len(v) == 2 and v[0] == "show":
+        text = archive(v[1])[2]
+        sys.exit(f"no {FILE} in it") if text is None else print(text, end="")
+        return
+    if len(v) != 3 or v[0] != "add":
+        sys.exit(__doc__)
+    rel, mods, old = archive(v[1])
+    if not re.fullmatch(r"[\w.-]+", rel):
+        sys.exit(f"STOP: strange kernel name {rel!r}")      # also a "+", which nobody asked for
+    text = derive(rel, mods, Path(v[2]).read_bytes())
+    if old != text:
+        if old is not None:
+            subprocess.run(["tar", "--delete", "-f", v[1], f"lib/modules/{rel}/{FILE}"], check=True)
+        with tarfile.open(v[1], "a") as t:
+            i = tarfile.TarInfo(f"lib/modules/{rel}/{FILE}")
+            i.size, i.mode = len(text), 0o644
+            t.addfile(i, io.BytesIO(text.encode()))
+        if archive(v[1])[2] != text:
+            sys.exit("STOP: the file did not get into the archive")
+    print(text, end="")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

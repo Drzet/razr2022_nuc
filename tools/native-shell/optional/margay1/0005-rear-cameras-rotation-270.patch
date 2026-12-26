@@ -1,0 +1,54 @@
+From 5c72afff4f3445d99472ce1f13131bda2ee83a29 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:50:00 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8475-motorola-oneli: Turn both rear
+ cameras by 180 degrees
+
+The owner saw the preview of a rear camera upside down in GNOME Snapshot on
+25 December 2026 (issue 36). The software passes the angle through unchanged:
+libcamera takes it from the sensor, PipeWire hands it to GStreamer, GStreamer
+turns the picture. So 180 degrees more here turn the picture upright.
+
+Motorola gives the ov50a and the hi1336 the same mounting (roll 90, yaw 180).
+Both therefore change. Which of the two was seen was not recorded, and a
+picture with the new value has not been seen yet.
+
+The inner camera is not in this device tree. Its value stays until there is a
+picture.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ .../boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi      | 4 ++--
+ arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi    | 4 ++--
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi
+index f653001..dab0254 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera-main.dtsi
+@@ -92,8 +92,8 @@
+ 
+ 		lens-focus = <&oneli_cam_main_lens>;
+ 		orientation = <1>;
+-		/* Stock roll 90; to be confirmed against a picture */
+-		rotation = <90>;
++		/* Stock roll 90 gives a preview that is upside down in Linux */
++		rotation = <270>;
+ 
+ 		port {
+ 			oneli_cam_main_out: endpoint {
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
+index a254faf..67c90c2 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-camera.dtsi
+@@ -140,8 +140,8 @@
+ 
+ 		lens-focus = <&oneli_cam_uw_lens>;
+ 		orientation = <1>;
+-		/* Stock roll 90; to be confirmed against a picture */
+-		rotation = <90>;
++		/* Stock roll 90 gives a preview that is upside down in Linux */
++		rotation = <270>;
+ 
+ 		port {
+ 			oneli_cam_uw_out: endpoint {

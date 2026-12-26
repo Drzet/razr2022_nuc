@@ -1,0 +1,66 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, touches no phone. Builds margay1 in its own folder and checks it against the installed in3.
+# Run again after a STOP: a finished build from the same recipe is only checked again.
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+LOG=$W4/build-margay1.log; mkdir -p "$W4"
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+"$D/check-recipe" source > "$OUT/source.txt" || { cat "$OUT/source.txt"; halt "not the accepted recipe, nothing was built"; }
+RECIPE=$(sed -n 's/^RECIPE //p' "$OUT/source.txt"); echo "  ok  recipe ${RECIPE:0:16}"
+# Astra writes the recipe's number into this file after her review
+[ -n "$RECIPE" ] && [ "$(head -n 1 "$D/released-build" 2>/dev/null)" = "$RECIPE" ] || halt "Astra has not released this recipe for a build. Nothing was built"
+echo "  ok  released for a build by Astra"; in3_here
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || halt "the producer's settings are missing: ~/oneli/dp-art2"
+for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s "$HOME/oneli/$f" ] || halt "$HOME/oneli/$f is missing, the desktop needs it"; done
+busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0;; esac; done; return 1; }
+finished() { [ "$(cat "$W4/margay1.built" 2>/dev/null)" = "$RECIPE" ] && N=$(sed -n 's/^DONE: //p' "$LOG" 2>/dev/null | tail -1) && [ -s "${N:-/none}" ] && [ "$(sha256sum < "$N" | cut -c1-8)" = "$(basename "$N" .img | sed 's/.*-//')" ]; }
+if finished; then echo "finished build used again, nothing is compiled"; else
+  : > "$W4/margay1.built"
+  [ "$(df --output=avail -m "$HOME/oneli" | tail -1)" -gt "${MIN_FREE_MB:-12000}" ] || halt "less than ${MIN_FREE_MB:-12000} MB free on cat5"
+  for f in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$f" ] || ln -sfn "$HOME/oneli/$f" "$HOME4/oneli/$f"; done
+  # in3's kernel folder and tools, copied on this disk: nothing is downloaded, little is compiled
+  seed=$HOME/oneli/in3/home/oneli/linux-ncm
+  if [ ! -e "$K4" ] && [ -s "$seed/out/.config" ]; then ! busy "$seed" || halt "a build is running in $seed"
+    part=$(mktemp -d "$HOME4/oneli/copy.XXXXXX"); echo "copying in3's kernel folder on this disk ($(du -sh "$seed" | cut -f1)), no download"; cp -a --reflink=auto "$seed/." "$part/"; mv "$part" "$K4"; fi
+  for f in busybox-1.36.1.tar.bz2 busybox-1.36.1 dropbear gen_init_cpio.c; do [ -e "$W4/$f" ] || [ ! -e "$W3/$f" ] || cp -a --reflink=auto "$W3/$f" "$W4/"; done
+  [ ! -d "$K4/.git" ] || git -C "$K4" clean -qfd -e /out     # files that patches added
+  echo "building, log $LOG"; s=$SECONDS
+  ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH NAME LOCALVERSION
+    export HOME="$HOME4" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+  echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W4/margay1.built"; finished || halt "no image"
+fi
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 77 ] || halt "patches applied: $n, not 77"
+grep -qxF "kernel release $R4" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R4"
+# Graphics and panel drivers are modules, so the image does not show them. git blobs of base plus all 77 patches
+while read -r h f; do [ "$(git hash-object "$K4/drivers/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done <<'SOURCES'
+1d24846cd1b1e75510239c9dafeaf07c97bcae54 gpu/drm/msm/msm_gpu.c
+63d7a8872c4e91b084bfdc2b945482319950e303 gpu/drm/msm/msm_gpu.h
+c95e7d3cf34c452e93258ac92c5d4e3144266af6 gpu/drm/msm/adreno/a6xx_gpu.c
+1148292618ef45d80f0afe1d17ec958fb7a74f5a gpu/drm/msm/adreno/a6xx_preempt.c
+dcc9b5895e04afb5fa1a55a787a9bdc7f6afd148 gpu/drm/msm/adreno/a6xx_gmu.c
+bf2fa5913a946a0d9ebe366e6ebd053f5e587d68 gpu/drm/panel/panel-oneli-inner.c
+ec2f57fbe227fbb6cbc2a1b74bf4815c646957f2 pci/controller/dwc/pcie-qcom.c
+SOURCES
+echo "  ok  driver sources, exactly the accepted ones"
+"$D/check-recipe" build "$IMG3" "$N" | tee "$OUT/build.txt" | grep -vE '^  ok  ' || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
+grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"
+dtb=$K4/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; "$T/../fingerprint/check-shared" "$dtb" > "$OUT/shared.txt" || { tail -3 "$OUT/shared.txt"; halt "fingerprint pins"; }
+python3 "$D/../monitoring/module-diff" "$W3/modules-$R3.tar" "$W4/modules-$R4.tar"
+# What the kernel has, from its finished modules and device tree, into the module folder. camset checks it
+has=$("$T/kernel-features" add "$W4/modules-$R4.tar" "$dtb") || halt "the list of what the kernel has was not written"
+[ "$(sed 1d <<< "$has" | xargs)" = "has cameras has cover-screen has cover-touch has decoder has fingerprint has fold-line has inner-screen has inner-touch" ] || halt "something that in3 has is missing: $(xargs <<< "$has")"
+echo "  ok  $(sed 1d <<< "$has" | cut -d" " -f2 | xargs)"
+python3 "$T/iris/check.py" --archive "$W4/modules-$R4.tar"
+have=$(tar -tf "$W4/modules-$R4.tar")
+for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
+# The sound card node is in the device tree, so nothing that could bind to it may be installed
+odd=$(sed -nE 's|.*/([^/]+)\.ko$|\1|p' <<< "$have" | tr _ - | grep -xE 'apr|snd-q6apm|q6apm-.*|q6prm.*|snd-q6dsp-common|snd-soc-sc8280xp|soundwire-qcom' | xargs) || true
+[ -z "$odd" ] || halt "audio drivers are in the module set: $odd"
+new=$(comm -13 <(tar -tf "$W3/modules-$R3.tar" | sed -nE 's|.*/([^/]+\.ko)$|\1|p' | sort) <(sed -nE 's|.*/([^/]+\.ko)$|\1|p' <<< "$have" | sort) | xargs) || true
+[ -z "$new" ] || halt "modules that in3 does not have: $new"; echo "  ok  no audio driver, no module that in3 does not have"
+c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W4" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
+"$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG3" "$I3" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from in3"; }
+echo "$N" > "$W4/margay1.image"; echo "$RECIPE" > "$W4/margay1.recipe"; echo "$c" > "$W4/margay1.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W4/margay1.set"
+(cd "$W4" && sha256sum "$(basename "$N")" "modules-$R4.tar" "modules-$R4.id" | tee margay1.sha256); cp "$LOG" "$W4"/margay1.* "$dtb" "$OUT/"; in3_here
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed. Next: try-margay1 start"

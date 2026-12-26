@@ -1,0 +1,43 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run KERNEL_SOURCE OUT: the eight real modules, the topology and the tone in QEMU, against a simulated ADSP.
+# OUT is a small arm64 kernel: RPMSG, ARM_SMMU_V3, DEBUG_FS, lockdep, no QCOM_APR module loaded, SND, SND_SOC with
+# topology and compress, SOUNDWIRE and SND_SOC_HDMI_CODEC as modules. It has to be a git tree of the base.
+set -euo pipefail
+S=$1; O=$2; here=$(cd "$(dirname "$0")" && pwd); D=$here/..; t=$(mktemp -d); export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE-aarch64-linux-gnu-}
+ln -s "$S" "$t/k"; mkdir "$t/kk"; for f in "$S"/* "$S/.git"; do ln -s "$f" "$t/kk/"; done; ln -sfn "$O" "$t/kk/out"
+printf '{"build_id": "%s", "release": "%s"}' "$(readelf -n "$O/vmlinux" | sed -n 's/.*Build ID: //p')" "$(cat "$O/include/config/kernel.release")" > "$t/set.json"
+"$D/build-modules" "$t/kk" "$t/set.json" "$t/m"
+mkdir "$t/f"; cp "$here/fake-adsp.c" "$t/f/"; printf 'obj-m := fake-adsp.o\nccflags-y := -I%s/drivers/rpmsg\n' "$S" > "$t/f/Makefile"; make -s -C "$S" O="$O" M="$t/f" modules
+"${CROSS_COMPILE}gcc" -static -O2 -Wall -o "$t/init" "$here/init.c"
+Q=(qemu-system-aarch64 -M virt,iommu=smmuv3 -cpu cortex-a72 -smp 2 -m 1024 -nographic -no-reboot -net none)
+"${Q[@]}" -machine dumpdtb="$t/v.dtb" > /dev/null 2>&1; dtc -q -I dtb -O dts "$t/v.dtb" > "$t/v.dts"
+smmu=$(awk '/smmuv3@/{f=1} f && /phandle/{gsub(/[<>;]/,"",$3); print $3; exit}' "$t/v.dts")
+cat >> "$t/v.dts" <<T
+/ { adsp { gpr { compatible = "qcom,gpr"; qcom,domain = <2>; #address-cells = <1>; #size-cells = <0>;
+ q6apm: service@1 { compatible = "qcom,q6apm"; reg = <1>; #sound-dai-cells = <0>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+  dais { compatible = "qcom,q6apm-dais"; iommus = <$smmu 0x1801>; }; q6apmbedai: bedais { compatible = "qcom,q6apm-lpass-dais"; #sound-dai-cells = <1>; }; };
+ service@2 { compatible = "qcom,q6prm"; reg = <2>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd"; }; }; };
+ mdss_dp0: fakedp { compatible = "fake,dp"; #sound-dai-cells = <0>; };
+ sound { $(sed -n '/^+&sound {/,/^+};/p' "$D/../audio/0002-oneli-dp-sound-card.patch" | sed '1d;$d;s/^+//;s/DISPLAY_PORT_RX_0/104/')
+ }; };
+T
+dtc -q -I dts -O dtb -o "$t/v.dtb" "$t/v.dts"; mkdir -p "$t/r"/{proc,sys,dev,fw/qcom/sm8475}; cp "$t"/m/*.ko "$t/m/tone" "$t/init" "$t/f/fake-adsp.ko" "$t/r/"
+deps() { local m=$1 f d; f=$(find "$O" -name "$m.ko" | head -1); [ -n "$f" ] || return 0; for d in $(modinfo -F depends "$f" | tr ',_' ' -'); do deps "$d"; done; grep -qx "$m" "$t/r/needs" || { echo "$m" >> "$t/r/needs"; cp "$f" "$t/r/$m.ko"; }; }
+: > "$t/r/needs"; while read -r m; do [ "$m" = pdr-interface ] || deps "$m"; done < "$t/m/needs"; echo "from the kernel: $(xargs < "$t/r/needs")"; bad=0
+one() { # name, case, options of the simulated ADSP, text that must be there
+  (cd "$t/r" && find . | cpio -o -H newc --quiet | gzip -1) > "$t/rd.gz"
+  timeout 300 "${Q[@]}" -kernel "$O/arch/arm64/boot/Image" -dtb "$t/v.dtb" -initrd "$t/rd.gz" -append "console=ttyAMA0 panic=-1 CASE=$2 FAKE=$3" > "$t/out-$1" 2>&1 || true
+  if grep -q 'T RESULT: PASS' "$t/out-$1" && grep -qE -- "$4" "$t/out-$1" && ! grep -qE 'T .*WRONG|BUG:|WARNING:|Oops|KASAN|possible circular' "$t/out-$1"; then echo "ok    $1"; else bad=1; echo "WRONG $1"; fi; }
+T=$t/r/fw/qcom/sm8475/Motorola-oneli-tplg.bin; cp "$t/m/Motorola-oneli-tplg.bin" "$T"
+one good good "" 'DONE: '
+L=$(tr -d '\r' < "$t/out-good" | sed -n 's/.*T sound .* left \([0-9]*\) right \([0-9]*\)/\1 \2/p' | awk '{s=($1>100?"L":"")($2>100?"R":""); if (s!=p && s!="") printf "%s ", s; p=s}')
+if [ "$L" = "L R L R " ]; then echo "ok    the ADSP is given left, then right, never both, twice"; else bad=1; echo "WRONG order of the sides: $L"; fi
+one buffers-back-early good early=1 'DONE: '
+# The driver goes on after this one: only the kernel log tells, and "phone do 10" reads it
+one open-refused unnoticed refuse=0x01001000 'DSP returned error.1001000'
+one start-refused refused refuse=0x01001002 'FAILED: .*'
+one no-buffer-comes-back refused ignore=0x0400100A 'FAILED: play'
+mv "$T" "$t/keep"; one no-topology nofile "" 'tplg firmware loading .* failed -2'
+head -c 3000 "$t/keep" > "$T"; one cut-topology badfile "" 'tplg component load failed|ASoC: '
+echo "logs in $t"; exit $bad

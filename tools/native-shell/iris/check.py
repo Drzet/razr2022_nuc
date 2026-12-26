@@ -20,7 +20,12 @@ def require(ok, message):
         raise SystemExit("STOP: " + message)
 
 
-def release_check(rel):
+def release_check(rel, features=None):
+    """Up to in3 the name says it, from margay1 on oneli-features in the module folder."""
+    if features is not None:
+        lines = features.splitlines()
+        require(lines[:1] == ["release " + rel] and "has decoder" in lines, "this kernel does not say that it has the decoder")
+        return
     require(re.search(r"-dpdiag-iris\d+-", rel) and "6ae444199945" in rel,
             "expected a separate iris release built from 6ae444199945")
 
@@ -35,16 +40,18 @@ def check_ko(data, rel, iris):
 def archive(path):
     require(path.name.startswith("modules-") and path.suffix == ".tar", "use modules-RELEASE.tar")
     rel = path.stem[len("modules-"):]
-    release_check(rel)
     prefix = "lib/modules/" + rel + "/"
     hashes = {}
     deps = {}
+    features = None
     with tarfile.open(path, "r:") as tar:
         for member in tar:
             if not member.isfile():
                 continue
             require(member.name.startswith(prefix), "unexpected archive path " + member.name)
             name = member.name[len(prefix):]
+            if name == "oneli-features":
+                features = tar.extractfile(member).read().decode()
             if name == "modules.dep":
                 for line in tar.extractfile(member).read().decode().splitlines():
                     key, values = line.split(":", 1)
@@ -56,6 +63,7 @@ def archive(path):
             if name in (IRIS, CLOCK):
                 check_ko(data, rel, name == IRIS)
             hashes[name] = hashlib.md5(data).hexdigest()
+    release_check(rel, features)
     for name in (IRIS, CLOCK):
         require(name in hashes and name in deps, "missing module or dependency entry " + name)
         for dep in deps[name]:
@@ -95,8 +103,9 @@ def checked_firmware(search, fwdir):
 
 def live():
     rel = os.uname().release
-    release_check(rel)
     base = Path("/lib/modules") / rel
+    mine = base / "oneli-features"
+    release_check(rel, mine.read_text() if mine.exists() else None)
     for name in (IRIS, CLOCK):
         check_ko((base / name).read_bytes(), rel, name == IRIS)
     node = Path("/sys/firmware/devicetree/base/soc@0/video-codec@aa00000")
