@@ -1,0 +1,26 @@
+Subject: ASoC: let topology and compressed streams be switched on by themselves
+
+Both options have no prompt: only a driver that needs them can switch them
+on, so an audio driver has to be in the kernel build. They change snd-soc-core
+and struct snd_soc_dai_link. With them on, the ADSP audio modules can be built
+on cat5 against the finished kernel and loaded by hand, and none is installed
+that could load at boot. Lab only, not for upstream.
+---
+diff --git a/sound/soc/Kconfig b/sound/soc/Kconfig
+index edfdcbf73..2f9d5278f 100644
+--- a/sound/soc/Kconfig
++++ b/sound/soc/Kconfig
+@@ -31,11 +31,11 @@ config SND_SOC_GENERIC_DMAENGINE_PCM
+ 	select SND_DMAENGINE_PCM
+ 
+ config SND_SOC_COMPRESS
+-	bool
++	bool "Support for compressed streams"
+ 	select SND_COMPRESS_OFFLOAD
+ 
+ config SND_SOC_TOPOLOGY
+-	bool
++	bool "Support for loading a topology"
+ 	select SND_DYNAMIC_MINORS
+ 
+ config SND_SOC_TOPOLOGY_BUILD

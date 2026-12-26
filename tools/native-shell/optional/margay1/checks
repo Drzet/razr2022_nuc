@@ -1,0 +1,74 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from try-margay1 and install-margay1. Reads only.
+  checks kernel        name, list of features, CPU capacities, PCIe0, camera rotation, brightness, graphics
+  checks gpu SECONDS   that of in3 (file "session" beside this one): small messages on the screen wake
+                       the graphics chip, late interrupts and new messages are counted"""
+import glob, importlib.machinery, importlib.util, os, re, subprocess, sys
+from pathlib import Path
+H, R = Path(__file__).resolve().parent, os.environ.get("ROOT", "")
+NEED = {"cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"}
+bad = []
+
+
+def rd(p, raw=False):
+    try:
+        return Path(R + p).read_bytes() if raw else Path(R + p).read_text(errors="replace").strip("\0\n ")
+    except OSError:
+        return None
+
+
+def say(ok, text):
+    print(("      ok  " if ok else "      NOT ") + text)
+    if not ok:
+        bad.append(text.split(":")[0])
+
+
+def kernel():
+    rel = rd("/proc/sys/kernel/osrelease") or "?"
+    say(re.fullmatch(r"7\.3\.0-rc6-margay1", rel), f"name: {rel}")
+    has = (rd(f"/lib/modules/{rel}/oneli-features") or "").splitlines()
+    say(has[:1] == ["release " + rel] and {l[4:] for l in has[1:]} == NEED, f"features: {len(has[1:])} of {len(NEED)}")
+    cap = [rd(f"/sys/devices/system/cpu/cpu{c}/cpu_capacity") for c in (0, 4, 7)]
+    say(None not in cap and int(cap[0]) < int(cap[1]) < int(cap[2]) == 1024, f"CPU capacity of cpu0, 4, 7: {cap} (diting has 277, 832, 1024)")
+    em = R + "/sys/kernel/debug/energy_model"
+    on = [os.path.basename(p) for p in glob.glob(em + "/cpu*")]
+    say(os.path.isdir(em) and not on, "energy model of the CPUs: " + ("off, as asked" if os.path.isdir(em) and not on else f"ON, {on}" if on else "not readable, nothing known"))
+    say(rd("/proc/device-tree/soc@0/pcie@1c00000/compatible") == "qcom,pcie-sm8475-pcie0", "PCIe0: " + str(rd("/proc/device-tree/soc@0/pcie@1c00000/compatible")))
+    turn = {n: rd(f"/proc/device-tree/soc@0/{p}/rotation", raw=True) for n, p in (("ov50a", "cci@ac15000/i2c-bus@1/camera@10"), ("hi1336", "cci@ac16000/i2c-bus@1/camera@20"))}
+    turn = {n: int.from_bytes(v, "big") if v else None for n, v in turn.items()}
+    say(set(turn.values()) == {270}, f"rotation of the rear cameras: {turn}")
+    wifi = [p for p in glob.glob(R + "/sys/bus/pci/devices/0000:*") if (rd(p[len(R):] + "/class") or "").startswith("0x0280")]
+    if len(wifi) != 1:
+        say(False, f"Wi-Fi chip: {len(wifi)} on PCIe0")
+    else:
+        w = wifi[0][len(R):]
+        l0, l1 = rd(w + "/link/l0s_aspm"), rd(w + "/link/l1_aspm")
+        say(l0 in (None, "0") and l1 == "1", f"Wi-Fi link: L0s {'on' if l0 == '1' else 'off'}, L1 {'on' if l1 == '1' else 'off' if l1 == '0' else 'not there'}")
+        err = re.findall(r"^(\S+) ([1-9]\d*)$", rd(w + "/aer_dev_correctable") or "", re.M)
+        print("      note, corrected errors of the Wi-Fi link: " + (", ".join(f"{a} {b}" for a, b in err) or "none"))
+    log = subprocess.run(["journalctl", "-k", "-b", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+    light = [l for l in log if "inner panel brightness" in l]
+    print("\n".join("      " + l for l in log if "inner panel" in l)[-1500:])
+    say(any(re.search(r"brightness [1-9]\d* sent", l) for l in light) and not any("NOT sent" in l for l in light),
+        "brightness of the inner panel: " + ("a command failed" if any("NOT sent" in l for l in light) else "sent" if light else "nobody asked for light"))
+    odd = [l for l in log if re.search(r"Timeout waiting for GMU|timed out waiting for response|hangcheck|preemption|gpu lockup", l, re.I)]
+    say(bool(log) and not odd, f"graphics: {len(odd)} messages about faults" + ("" if log else ", and no kernel log"))
+    print("\n".join("      " + l for l in odd[:6]), end="\n" if odd else "")
+    print("KERNEL: " + ("FAIL, " + ", ".join(bad) if bad else "PASS"))
+    return bool(bad)
+
+
+def gpu(seconds):
+    l = importlib.machinery.SourceFileLoader("session", str(H / "session"))
+    s = importlib.util.module_from_spec(importlib.util.spec_from_loader("session", l))
+    l.exec_module(s)
+    # 20 was a guess, in3 was accepted with 17. Here each wake-up runs the changed start of the
+    # chip, and ten of them are enough to see that it still works
+    s.WAKES = 10
+    return s.gpu(seconds)
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    sys.exit(bool(kernel() if v == ["kernel"] else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)))

@@ -1,0 +1,24 @@
+# shellcheck shell=bash
+# sourced by run. Levels: 74 is -10 dB, 68 is -16 dB
+V() { echo "volume $1/$1, right path on, left path on, master ports 12, amplifier ports 2, gain step 16, amplifier on"; }
+L="tone left 14637 right 0, (9[0-9]0|1000) Hz, source 1/2, $(V -10).*tone left 0 right 14637, (9[0-9]0|1000) Hz, source 1/2, $(V -10).*levels 74 74 15 15, compander and boost 0 0 0 0"
+one all all 1 - "T jack: DP0 Jack, monitor.*$L.*recording: inputs .*DisplayPort tone left 9000 right 9000.*unplugged: no monitor.*plugged in: monitor.*asleep"
+for i in 2 3 4 5 6 7 8; do one "order-$i" x "$i" - "$L"; done
+one early-buffers all 1 early=2 "started in time.*$L.*DisplayPort tone.*asleep"
+one late-first-buffer x 1 late_ms=35 "$L"
+one mono mono 1 - "tone left 14637 right 0, (9[0-9]0|1000) Hz, source 21/12, $(V -16).*tone left 0 right 14637, (9[0-9]0|1000) Hz, source 21/12, $(V -16)"
+for c in 1 2 0x30c 0x318 0x314 0x315; do one "clock-$c-refused" refused 1 "refuse_clock=$c" "T card: 0.*RESULT"; done
+# As in mainline: without an answer from one amplifier the pair does not play
+one top-amplifier-dead x 1 deaf=1 "T card  *1.*Speaker: Input.output error" "WRONG|FAULT"
+# The ADSP's audio part goes and comes back: DisplayPort plays again, the rest gives an error until the phone restarts, no register without its clock
+one adsp-audio-restarts ssr 1 - "card is back  *1.*DisplayPort tone left 9000 right 9000.*loudspeakers refuse until a restart  *1"
+one adsp-audio-restarts-playing ssr-playing 1 - "card is back  *1.*DisplayPort tone left 9000 right 9000.*loudspeakers refuse until a restart  *1"
+# The bus as on this chip: amplifiers do not come back from clock stop. With 0005 to 0007 the bus never goes there, starts anew and sets them up again
+B="tone left 14637 right 14637, (9[0-9]0|1000) Hz, source 1/2, $(V -10)"
+one bus-forgets bus 1 forget=1 "chip ID after a pause, amplifier 1: 00 00 02 02.*$B.*$B.*$B.*at the end, amplifier 2: 00 00 02 02"
+one bus-forgets-all all 1 forget=1 "$L.*DisplayPort tone.*asleep"
+if [ -n "${DTSI:-}" ]; then	# asked for by hand: a device tree without 0007, as in margay2
+one phone-attached bus 1 forget=1 "chip ID after a pause, amplifier 1: 22 22 22 22.*DOES NOT LISTEN.*status: Attached" "WRONG|FAULT"
+one phone-unattached bus 1 forget=2 "clsh detected.*status: UNATTACHED" "WRONG|FAULT"
+one awake bus-awake 1 forget=1 "chip ID after a pause, amplifier 1: 00 00 02 02.*$B.*$B.*$B.*at the end, amplifier 2: 00 00 02 02"
+fi

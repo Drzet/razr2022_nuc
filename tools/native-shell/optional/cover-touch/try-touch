@@ -6,6 +6,8 @@
 #   try-touch --check    check again
 #   try-touch --watch    show the fingers, 60 seconds
 #   try-touch --desktop  logged-in desktop: what a window on the cover receives
+#   try-touch --record   note taps, screen timeout and dock on the phone, also without cat5
+#   try-touch --result   judge that recording, keep a copy on cat5
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell
 R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty; R4=${R3/iris3-cover3/iris3-touch2}; TAR=$W/modules-$R4.tar
@@ -30,12 +32,23 @@ check() {
   S 'c=$(ls -d /sys/class/drm/card*-DSI-1) && [ "$(cat $c/status)" = connected ] && ls -d /sys/class/drm/card*-DP-1 >/dev/null' || halt "cover display or monitor output missing. Restart the phone"
   echo "cover display and monitor output present"
   S 'dmesg | grep -iE "cyttsp5|a94000|geni_i2c.*(err|fail|timeout)"; grep -l "^cyttsp5$" /sys/class/input/event*/device/name >/dev/null' || halt "no touch device. Paste the lines above"
-  echo "RESULT: the touch controller answers. Next: try-touch --watch"
+  echo "RESULT: the touch controller answers. Next: log in to the desktop, then try-touch --desktop"
 }
 case "${1:-}" in
 --check) check ;;
 --watch) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-watch' < "$D/touch-watch"; S 'python3 -u /run/touch-watch 60' ;;
 --desktop) link || halt "phone not reachable on cat5 USB"; S 'cat > /run/touch-desktop' < "$D/touch-desktop"; S 'python3 -u /run/touch-desktop 60' ;;
+--record)
+  link || halt "phone not reachable on cat5 USB"
+  [ "$(S uname -r)" = "$R4" ] || halt "the phone does not run the touch image"
+  S 'cat > /run/touch-record' < "$D/touch-record"
+  S 'systemctl stop touch-record 2>/dev/null; systemd-run -q --collect --unit=touch-record python3 /run/touch-record run; sleep 3; systemctl is-active touch-record && grep -q "^[0-9.]* touch present" /var/log/oneli-touch/record.log' || halt "the recorder did not start"
+  echo "RESULT: recording on the phone. cat5 can be unplugged now, this script has closed its connection" ;;
+--result)
+  link || halt "phone not reachable on cat5 USB"
+  S 'cat > /run/touch-record' < "$D/touch-record"
+  S 'cat /var/log/oneli-touch/record.log' > "$W/iris3-touch2.record" || halt "no recording on the phone"
+  S 'python3 /run/touch-record result' ;;
 "")
   baseline
   OLD=$B/$image
@@ -65,5 +78,5 @@ case "${1:-}" in
   S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true'
   part_is "$OLD" || halt "boot_a changed, that must not happen"
   check ;;
-*) sed -n '3,9p' "$0"; exit 2 ;;
+*) sed -n '3,11p' "$0"; exit 2 ;;
 esac

@@ -29,6 +29,7 @@ NEW = dict.fromkeys(("VIDEO_HI1336", "VIDEO_OV32C4C", "VIDEO_OV50A", "VIDEO_DW97
                      "V4L2_CCI", "V4L2_CCI_I2C", "VIDEO_QCOM_CAMSS", "I2C_QCOM_CCI", "SM_CAMCC_8450"), "m") | {"UDMABUF": "y"}
 KEEP = {"VIDEO_QCOM_IRIS": "m", "SM_VIDEOCC_8450": "m", "DRM_PANEL_ONELI_COVER": "m", "BACKLIGHT_CLASS_DEVICE": "m",
         "I2C_CHARDEV": "y", "QCOM_SPMI_ADC5": "m", "ARM64_AMU_EXTN": "y"}
+CHIPS = ("hynix,hi1336", "ovti,ov32c4c", "ovti,ov50a", "asahi-kasei,ak7377", "dongwoon,dw9800k", "willsemi,wl2864c")
 SOC, PINS = "/soc@0", "/soc@0/pinctrl@f100000"
 # New nodes: camera pins, supplies, and everything below the four camera buses and the receiver
 ADDED = re.compile(rf"^(/regulator-oneli-cam-(front-avdd|main-avdd|main-dvdd)|{re.escape(PINS)}/oneli-cam-[a-z0-9-]+-state"
@@ -135,7 +136,7 @@ def check_dtb(x, y):
     for n in ON:
         if not on(b, n):
             stop(n + " is off")
-    for c in ("hynix,hi1336", "ovti,ov32c4c", "ovti,ov50a", "asahi-kasei,ak7377", "dongwoon,dw9800k", "willsemi,wl2864c"):
+    for c in CHIPS:
         if sum(v.get("compatible", b"").startswith(c.encode() + b"\0") for v in b.values()) != 1:
             stop("expected one " + c)
     if any(re.search(r"@72$", n) for n in new):

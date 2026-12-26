@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""add-firmware IMAGE OUT ONELI_DIR
+
+Adds the graphics, Bluetooth and Wi-Fi firmware of ONELI_DIR (gpufw, btfw, wififw) to a finished
+desktop image that was built without it, at the places build-lynx.sh uses. Kernel, command line
+and everything in the ramdisk stay as they are: the files follow as a second archive."""
+import pathlib, struct, subprocess, sys
+
+PAGE = 4096
+FILES = {"qcom": ["gpufw/gmu_gen70000.bin"], "qca": ["btfw/hpbtfw21.tlv", "btfw/hpnv21g.bin", "btfw/hpnv21.bin"],
+         "ath11k/WCN6855/hw2.1": ["wififw/amss.bin", "wififw/m3.bin", "wififw/board-2.bin", "wififw/regdb.bin"]}
+NEEDED = {"gmu_gen70000.bin", "hpbtfw21.tlv", "hpnv21g.bin"}
+
+
+def stop(why):
+    sys.exit("STOP: " + why)
+
+
+def entry(name, mode, data, ino):
+    n = name.encode() + b"\0"
+    f = [ino, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(n), 0]
+    head = b"070701" + b"".join(b"%08X" % x for x in f) + n
+    return head + bytes(-len(head) % 4) + data + bytes(-len(data) % 4)
+
+
+def lz4(data, *args):
+    return subprocess.run(["lz4", "-q", "-c", *args], input=data, stdout=subprocess.PIPE, check=True).stdout
+
+
+def split(img):
+    ksize, rsize, _, hsize = struct.unpack_from("<4I", img, 8)
+    if img[:8] != b"ANDROID!" or struct.unpack_from("<I", img, 40)[0] != 4 or hsize != 1584:
+        stop("not an image of ours")
+    r = PAGE + (ksize + PAGE - 1) // PAGE * PAGE
+    return img[PAGE:PAGE + ksize], img[r:r + rsize]
+
+
+def main(image, out, base):
+    img = pathlib.Path(image).read_bytes(); base = pathlib.Path(base)
+    kernel, packed = split(img)
+    ram = lz4(packed, "-d")
+    if ram[:6] != b"070701" or b"TRAILER!!!" not in ram[-1024:]:
+        stop("the ramdisk is not readable")
+    if b"lib/firmware/qca/hpbtfw21.tlv\0" in ram:
+        pathlib.Path(out).write_bytes(img); print("firmware is in the image already"); return
+    dirs, files = {"lib/firmware"}, []
+    for d, names in FILES.items():
+        for f in names:
+            p = base / f
+            if not p.is_file() or not p.stat().st_size:
+                if p.name in NEEDED:
+                    stop(f"{p} is missing")
+                continue
+            parts = d.split("/")
+            dirs |= {"lib/firmware/" + "/".join(parts[:i + 1]) for i in range(len(parts))}
+            files.append((f"lib/firmware/{d}/{p.name}", 0o100644, p.read_bytes()))
+    # The driver looks for this one without the folder as well, see build-lynx.sh.
+    files.append(("lib/firmware/gmu_gen70000.bin", 0o120777, b"qcom/gmu_gen70000.bin"))
+    todo = [(d, 0o040755, b"") for d in sorted(dirs)] + files + [("TRAILER!!!", 0, b"")]
+    extra = b"".join(entry(*e, 900000 + i) for i, e in enumerate(todo))
+    both = ram + bytes(-len(ram) % 512) + extra + bytes(-len(extra) % 512)
+    new = lz4(both, "-l", "-9")
+    head = bytearray(img[:PAGE]); struct.pack_into("<I", head, 12, len(new))
+    pad = lambda b: b + bytes(-len(b) % PAGE)
+    res = bytes(head) + pad(kernel) + pad(new)
+    if len(res) > 100663296:
+        stop("image too large")
+    k2, r2 = split(res)
+    if k2 != kernel or lz4(r2, "-d") != both:
+        stop("the new image does not read back")
+    pathlib.Path(out).write_bytes(res)
+    print("firmware added: " + " ".join(pathlib.Path(n).name for n, m, _ in files if m != 0o120777))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])

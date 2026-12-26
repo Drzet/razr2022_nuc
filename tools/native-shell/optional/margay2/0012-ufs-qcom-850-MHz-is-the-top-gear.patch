@@ -1,0 +1,30 @@
+From de1fb8c43afbeadc10f8be3e0c87ffff7b2d4510 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 07:40:00 +0000
+Subject: [PATCH] scsi: ufs: qcom: 850 MHz is the top gear
+
+Once the storage has clock steps with voltages (next patch), the driver picks
+the speed of the link from the clock. It does not know the 850 MHz of SM8475
+and would write an error at every step up. Treat it as the top gear. The
+result is limited to what the device and the host can do, so the link runs in
+the same gears as before: gear 1 at 75 MHz, the highest common one at 850 MHz.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ drivers/ufs/host/ufs-qcom.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/ufs/host/ufs-qcom.c b/drivers/ufs/host/ufs-qcom.c
+index aedf41b32..9f5c60807 100644
+--- a/drivers/ufs/host/ufs-qcom.c
++++ b/drivers/ufs/host/ufs-qcom.c
+@@ -2508,6 +2508,7 @@ static u32 ufs_qcom_freq_to_gear_speed(struct ufs_hba *hba, unsigned long freq)
+ 
+ 	unipro_freq = ufs_qcom_opp_freq_to_clk_freq(hba, freq, "core_clk_unipro");
+ 	switch (unipro_freq) {
++	case 850000000:	/* SM8475, limited below to what the device can do */
+ 	case 403000000:
+ 		gear = UFS_HS_G5;
+ 		break;
+-- 
+2.47.3

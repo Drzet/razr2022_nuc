@@ -1,0 +1,27 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run KERNEL_SOURCE OUT APR_C: compiles both modules with W=1 for the kernel in OUT (arm64, tiny,
+# RPMSG, ARM_SMMU_V3, lockdep, no QCOM_APR) and does all steps in QEMU, once per kind of answer.
+set -euo pipefail
+S=$1; O=$2; A=$3; here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE-aarch64-linux-gnu-}
+cp "$A" "$t/apr.c"; cp "$here/fake-adsp.c" "$here/../oneli-spf.c" "$t/"; printf 'obj-m := apr.o oneli-spf.o fake-adsp.o\nccflags-y := -I%s/drivers/rpmsg\n' "$S" > "$t/Makefile"
+make -s -C "$S" O="$O" M="$t" W=1 modules 2>&1 | tee "$t/log"; if grep -E '(apr|oneli-spf)\.c:.*(warning|error)' "$t/log"; then exit 1; fi
+"${CROSS_COMPILE}gcc" -static -O2 -Wall -o "$t/init" "$here/init.c"
+Q=(qemu-system-aarch64 -M virt,iommu=smmuv3 -cpu cortex-a72 -smp 2 -m 1024 -nographic -no-reboot -net none)
+"${Q[@]}" -machine dumpdtb="$t/v.dtb" > /dev/null 2>&1; dtc -q -I dtb -O dts "$t/v.dtb" > "$t/v.dts"
+smmu=$(awk '/smmuv3@/{f=1} f && /phandle/{gsub(/[<>;]/,"",$3); print $3; exit}' "$t/v.dts")
+cat >> "$t/v.dts" <<D
+/ { adsp { gpr { compatible = "qcom,gpr"; qcom,domain = <2>; #address-cells = <1>; #size-cells = <0>;
+ service@1 { compatible = "qcom,q6apm"; reg = <1>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+  dais { compatible = "qcom,q6apm-dais"; iommus = <$smmu 0x1801>; }; bedais { compatible = "qcom,q6apm-lpass-dais"; }; };
+ service@2 { compatible = "qcom,q6prm"; reg = <2>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd"; clock-controller { compatible = "qcom,q6prm-lpass-clocks"; }; }; }; }; };
+D
+dtc -q -I dts -O dtb -o "$t/v.dtb" "$t/v.dts"; mkdir "$t/r"; cp "$t"/{init,apr.ko,oneli-spf.ko,fake-adsp.ko} "$t/r/"; mkdir "$t/r"/{proc,sys,dev}
+(cd "$t/r" && find . | cpio -o -H newc --quiet | gzip) > "$t/rd.gz"; bad=0
+for a in ready notready none error empty; do
+  timeout 300 "${Q[@]}" -kernel "$O/arch/arm64/boot/Image" -dtb "$t/v.dtb" -initrd "$t/rd.gz" -append "console=ttyAMA0 panic=-1 ANSWER=$a" > "$t/out" 2>&1 || true
+  if grep -q 'T RESULT: PASS' "$t/out" && ! grep -qE 'WRONG|BUG:|WARNING:|Oops|KASAN|possible circular' "$t/out"; then echo "ok    answer: $a"; else bad=1; echo "WRONG answer: $a"; fi
+  if [ "${SHOW:-}" = "$a" ] || [ $bad = 1 ]; then grep -E 'T |oneli-spf|qcom,apr|gprsvc|dais|pc :|lr :|BUG|WARN|Oops|panic' "$t/out" | tail -45; fi
+done
+exit $bad

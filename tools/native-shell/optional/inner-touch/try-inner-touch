@@ -1,0 +1,127 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded. Inner display and both touchscreens in the desktop,
+# from RAM: all tests in one start. boot_a is never written, a restart returns to the
+# installed iris3-cover3.
+#   try-inner-touch start    screen layouts, modules, start from RAM, login window
+#   try-inner-touch screens  logged in: inner screen alone, upright, touch right
+#   try-inner-touch fit      desktop out of the corners and the camera hole, cover touch off
+#   try-inner-touch taskbar  as fit, but the picture stays the way it is turned
+#   try-inner-touch windows  windows fit the screen after it is turned, until logging out
+#   try-inner-touch keyboard on|off   screen keyboard for the login window, seen after logging out
+#   try-inner-touch bright   dims the inner screen twice, through KDE and directly
+#   try-inner-touch edges    slide along the edges: how far does the chip itself reach
+#   try-inner-touch line     scale 2, circles under the finger, is there a screen keyboard
+#   try-inner-touch taps     logged-in desktop: guided taps, then the dock
+#   try-inner-touch dark     no picture at the login window: say why, bring it back
+#   try-inner-touch freeze   keep the settings of this desktop on cat5, private (back does it too)
+#   try-inner-touch back     judge everything, return to iris3-cover3, clean up
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); K=$D/../inner-display/desktop; . "$D/names.sh"; . "$K/common.sh"; mkdir -p -m 700 "$OUT"
+CONF=/etc/modprobe.d/oneli-intouch.conf
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+P() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=10 -o ServerAliveCountMax=6 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+S() { P "$@" </dev/null; }
+ready() {
+  S true || halt "phone not reachable on cat5 USB"
+  [ "$(S uname -r)" = "$R4" ] || halt "the phone does not run $NAME"
+  P 'cat > /run/touch-check' < "$D/touch-check"
+}
+check() { S "python3 -u /run/touch-check $*"; }
+ask() { local a; read -rp "$1 " a < "${TTY:-/dev/tty}"; echo "$1 $a" >> "$OUT/touch-seen.txt"; }
+# KDE's settings as the owner left them, for the installation. "back" removes them from the phone
+freeze() {
+  local f=~/oneli/private/$NAME-frozen-$(date +%d%b-%H%M).tar.gz
+  (umask 077; S "cd / && ls -d var/lib/sddm/.config/kwinoutputconfig.json home/*/.config/kwinoutputconfig.json home/*/.config/plasma-org.kde.plasma.desktop-appletsrc home/*/.config/plasmashellrc home/*/.config/kwinrc etc/sddm.conf.d/zz-oneli-keyboard.conf 2>/dev/null | tar -czf - -T -" > "$f.part")
+  [ "$(tar -tzf "$f.part" 2>/dev/null | grep -c -E 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ] || halt "settings not saved completely, the phone is unchanged"
+  mv "$f.part" "$f"; echo "settings saved on cat5: $f"; tar -tzf "$f" | sed 's/^/  /'
+}
+case "${1:-}" in
+start)
+  [ -s "$W2/$NAME.image" ] || halt "run build-image first"
+  S true || halt "phone not reachable on cat5 USB"
+  # The results of an earlier start stay as they are
+  [ ! -e "$OUT/summary.txt" ] || { old=$OUT-$(date -r "$OUT/summary.txt" +%d%b-%H%M); mv "$OUT" "$old"; mkdir -p -m 700 "$OUT"; echo "earlier results kept in $old"; }
+  P "umask 077; cat > /run/oneli-screens" < "$D/oneli-screens"; S "[ -e /var/lib/oneli-screens ] || python3 /run/oneli-screens install" || halt "screen layouts not prepared, nothing started"
+  # Only for the trial: the decoder stays /dev/video0, the fingerprint drivers wait to be asked for, as in their trial
+  S "printf '%s\n' 'softdep qcom_camss pre: videocc_sm8450 qcom_iris' 'blacklist fpc1264_tee' 'blacklist qseecomtee' > $CONF"
+  bash "$K/desktop-trial" start; ready; echo; echo "Touch:"
+  check state | tee "$OUT/touch-start.txt" || echo "NOTE: touch is not right, recorded. The displays are tested all the same"
+  : > "$OUT/touch-seen.txt"; echo; echo "Login window: connect the keyboard, do NOT touch the screens, type one letter, delete it again."
+  ask "On which screen did it appear? (inner, cover, none)"
+  ask "Is the picture on the inner screen upright, camera hole at the top? [y/n, or a few words]"
+  echo "Running. Log in, then: try-inner-touch screens" ;;
+fit)
+  ready; P 'python3 -' < "$D/fit-inner" | tee "$OUT/fit.txt" ;;
+screens)
+  ready
+  P 'python3 -' < "$D/fit-inner" | tee "$OUT/fit.txt" || echo "NOTE: not everything could be set, recorded"
+  S "journalctl -b -o short-monotonic --no-pager | grep -iE 'sddm|kwin|oneli-screens|plasmashell|kscreen|coredump'; coredumpctl --no-pager info plasmashell 2>/dev/null | tail -n 60" > "$OUT/login.txt" || true
+  S "python3 /root/oneli-inner/desk-check state; journalctl -b -u oneli-screens -o cat --no-pager; echo Plasma crashes in this start: \$(journalctl -b -o cat --no-pager | grep -cE 'Process [0-9]+ \(plasmashell\).*dumped core')" | grep -E '^(kde|desktop|layout|Plasma)' | tee "$OUT/screens.txt"
+  echo "Backlight services, and the inner panel's first start:"
+  S "journalctl -b -o short-monotonic --no-pager | grep -iE 'backlight|inner panel|panel-oneli|msm-mdss|cover-wake|dp-up|drm: ' | cut -c1-190" | tee "$OUT/backlight.txt" | head -n 40 || true
+  check state | tee "$OUT/touch-state.txt" || true
+  ask "Taskbar and window corners all visible, windows start below the camera hole? [y/n, or a few words]"
+  ask "Tap the dark cover: does the inner screen stay quiet? And does it still react where you tap it? [y/n, or a few words]"
+  echo "Next: try-inner-touch back" ;;
+taskbar)
+  ready; P 'python3 - keep' < "$D/fit-inner" | tee "$OUT/fit.txt" ;;
+windows)
+  ready; P 'cat > /run/fit-windows.js; chmod 644 /run/fit-windows.js' < "$D/fit-windows.js"
+  P 'python3 - windows' < "$D/fit-inner" | tee "$OUT/windows.txt" || echo "NOTE: not loaded, recorded"
+  S "journalctl -b -o cat --no-pager | grep -i 'fit-windows' | tail -n 5" || true
+  sed -n '/^Screen keyboard/,$p' "$OUT/line.txt" 2>/dev/null || true ;;
+keyboard)
+  ready
+  if [ "${2:-on}" = on ] && ! S "command -v maliit-keyboard >/dev/null"; then
+    # A Qt 5 program: it needs Qt 5's Wayland part, which it does not ask for itself
+    N="--no-install-recommends --no-remove -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=0"
+    S "apt-get $N -q update 2>&1 | tail -n 3; apt-get $N install --assume-no maliit-keyboard qtwayland5 2>&1 | tail -n 25" || true
+    ask "Install this on the phone? [y/n]"
+    tail -n 1 "$OUT/touch-seen.txt" | grep -qiE ' y(es)?$' || halt "not installed, nothing changed"
+    S "DEBIAN_FRONTEND=noninteractive apt-get $N -q -y install maliit-keyboard qtwayland5 2>&1 | tail -n 6; command -v maliit-keyboard >/dev/null" || halt "not installed. Is the phone still logged in to the guest Wi-Fi?"
+  fi
+  P "python3 - ${2:-on}" < "$D/login-keyboard" ;;
+bright)
+  ready; P 'python3 -u -' < "$D/bright-check" | tee "$OUT/bright.txt" ;;
+edges)
+  ready; check edges 25 | tee "$OUT/edges.txt" ;;
+line)
+  ready; { P 'python3 - scale 2' < "$D/fit-inner" || true; check circles on || true
+  echo "Screen keyboard:"
+  S "dpkg-query -W -f '  \${Package} \${Version} \${db:Status-Status}\n' maliit-keyboard plasma-keyboard qml6-module-qtquick-virtualkeyboard 2>/dev/null
+     grep -rhE '^ *(CompositorCommand|InputMethod|DisplayServer) *=' /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d 2>/dev/null | sed 's/^ */  login: /'
+     grep -hE '^InputMethod' /home/*/.config/kwinrc 2>/dev/null | sed 's/^/  desktop: /'; true"; } 2>&1 | tee "$OUT/line.txt" ;;
+taps)
+  ready
+  # The login window and Plasma's crash, read later
+  S "journalctl -b -o short-monotonic --no-pager | grep -iE 'sddm|kwin|layershell|bluetooth|input:|plasmashell|kscreen|coredump'; coredumpctl --no-pager info plasmashell 2>/dev/null | tail -n 60; cat /var/lib/sddm/.config/kwinoutputconfig.json" > "$OUT/login.txt" || true
+  check taps 120 | tee "$OUT/touch-taps.txt" || echo "NOTE: recorded, the test goes on"
+  check state | tee "$OUT/touch-state.txt" || echo "NOTE: recorded, the test goes on"
+  check circles on; echo "KDE draws a circle where it places a touch. Tap all over the inner screen, then all over the cover."
+  ask "Is the circle on the screen you tap, right under the finger, on both? [y/n, or a few words]"
+  echo "Now let both screens go dark, wake the phone and tap both again."
+  ask "Still right on both? [y/n, or a few words]"
+  check circles off
+  echo "Last part: move the phone to the dock with the monitor for a minute, tap both screens there. Then back to cat5: try-inner-touch back" ;;
+dark)
+  ready; P 'bash -s' < "$D/login-back" 2>&1 | tee "$OUT/dark-$(date +%H%M%S).txt" ;;
+freeze)
+  ready; freeze ;;
+back)
+  S true || halt "phone not reachable on cat5 USB"
+  # First: its record of /etc still contains the other parts of the trial
+  bash "$D/camera-check" back || halt "the camera software is still there"
+  if [ "$(S uname -r)" = "$R4" ]; then ready; freeze; check state | tee "$OUT/touch-end.txt" || echo "NOTE: touch faults above, they are recorded"
+    S 'cat /home/*/.config/kwinoutputconfig.json' > "$OUT/kde-layout.json" || true
+    python3 -c 'import json,sys
+for o in next(p["data"] for p in json.load(open(sys.argv[1])) if p["name"]=="outputs"): print("KDE", o.get("connectorName"), "rotation", o.get("transform"), "scale", o.get("scale"))' "$OUT/kde-layout.json" 2>/dev/null | tee "$OUT/kde-rotation.txt" || echo "KDE's rotation was not readable, the file is saved"
+    echo "Plasma's crash:"; grep -aE 'Signal:|^ *#[0-9]+ ' "$OUT/login.txt" 2>/dev/null | cut -c1-150 | head -n 16 || echo "  no report"
+  fi
+  S "[ ! -x /usr/local/sbin/oneli-screens ] || /usr/local/sbin/oneli-screens remove" || halt "screen layouts not removed"
+  P 'python3 - off' < "$D/login-keyboard" || true
+  [ -e "$OUT/touch-taps.txt" ] || export SCREENS=inner
+  bash "$K/desktop-trial" back; S "rm -f $CONF" || halt "$CONF not removed"
+  cat "$OUT/touch-taps.txt" "$OUT/touch-seen.txt" 2>/dev/null | grep -E '^RESULT|\?' || true; echo "All results are in $OUT" ;;
+*) sed -n '6,18p' "$0"; exit 2 ;;
+esac

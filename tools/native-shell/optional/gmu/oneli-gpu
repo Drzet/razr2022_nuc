@@ -1,0 +1,288 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Read-only GPU and GMU report for the Oneli phone. Run as root.
+
+  oneli-gpu             one report
+  oneli-gpu --watch N   the report, then what changed after N seconds (2 to 600)
+  oneli-gpu --stall     also the job counters per queue. Only while the picture is
+                        frozen: this wakes the GPU, so it comes last
+  oneli-gpu --json      the same as JSON
+
+Opens files for reading only. Everything unreadable is reported as missing,
+never as zero.
+"""
+import argparse, json, os, re, signal, struct, sys, time
+from pathlib import Path
+
+LOG = re.compile(r"a6xx_|adreno|\bGMU\b|HFI_H2F|HFI queue|gpu fault|hangcheck|gpu lockup|gdsc didn't|preemption timed|offending task|gpu hw init", re.I)
+IRQS = {"hfi": "hfi", "gmu": "gmu", "gpu-irq": "gpu"}
+NODES = ("qnm_gpu", "qns_llcc", "llcc_mc", "ebi")
+
+
+def rd(p, binary=False):
+    try:
+        with open(p, "rb") as f:
+            b = f.read()
+        return b if binary else b.decode("utf-8", "replace").strip()
+    except TimeoutError:
+        raise
+    except OSError:
+        return None
+
+
+def num(p):
+    try:
+        return int(rd(p))
+    except (TypeError, ValueError):
+        return None
+
+
+def one(root, pattern):
+    return next(iter(sorted(root.glob(pattern))), None)
+
+
+def irqs(root):
+    out = {}
+    for l in (rd(root / "proc/interrupts") or "").splitlines()[1:]:
+        f = l.split()
+        if f and f[-1] in IRQS:
+            n = 0
+            for x in f[1:]:
+                if not x.isdigit():
+                    break
+                n += int(x)
+            out[IRQS[f[-1]]] = n
+    return out
+
+
+def kmsg(root):
+    """Matching kernel log lines without consuming anything."""
+    out = []
+    try:
+        fd = os.open(root / "dev/kmsg", os.O_RDONLY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        while True:
+            try:
+                r = os.read(fd, 8192)
+            except BrokenPipeError:
+                continue
+            except OSError:
+                break
+            if not r:
+                break
+            for rec in r.decode("utf-8", "replace").splitlines():
+                m = re.match(r"\d+,\d+,(\d+),[^;]*;(.*)", rec)
+                if m and LOG.search(m.group(2)):
+                    out.append("[%.3f] %s" % (int(m.group(1)) / 1e6, m.group(2)))
+    finally:
+        os.close(fd)
+    return out
+
+
+def cmd_db(root):
+    """{name: bytes} of the entries the GPU votes use."""
+    t = rd(root / "sys/kernel/debug/cmd-db")
+    if t is None:
+        return None
+    out = {}
+    for m in re.finditer(r"^0x[0-9a-f]+: (\S+)(?: \[([0-9a-f ]*)\])?$", t, re.M):
+        if m.group(1) in ("gfx.lvl", "gmxc.lvl", "mx.lvl", "cx.lvl", "SH0", "MC0", "ACV"):
+            out[m.group(1)] = bytes.fromhex(m.group(2) or "")
+    return out
+
+
+def opps(root):
+    out = []
+    d = one(root, "proc/device-tree/soc@*/gpu@*/opp-table")
+    for o in sorted(d.glob("opp-*")) if d else []:
+        hz, lv, bw = rd(o / "opp-hz", True), rd(o / "opp-level", True), rd(o / "opp-peak-kBps", True)
+        if hz and lv:
+            out.append((struct.unpack(">Q", hz)[0] // 1000000, struct.unpack(">I", lv)[0],
+                        struct.unpack(">I", bw[:4])[0] if bw else None))
+    return sorted(out)
+
+
+def rails(db, table):
+    """GPU rail level and memory rail level per step: as the driver picks it now, and with g07."""
+    def lv(n):
+        v = [x[0] for x in struct.iter_unpack("<H", db.get(n, b""))]
+        while v and not v[-1]:
+            v.pop()
+        return v
+    gfx, name = lv("gfx.lvl"), "gmxc.lvl" if lv("gmxc.lvl") else "mx.lvl"
+    sec = lv(name)
+    if not gfx or not sec:
+        return None
+    first = lambda a, want: next((x for x in a if x >= want), a[-1])
+    rows = []
+    for mhz, want, _ in table:
+        if want > gfx[-1]:
+            rows.append({"mhz": mhz, "want": want, "gfx": None})
+            continue
+        g = first(gfx, want)
+        rows.append({"mhz": mhz, "want": want, "gfx": g, "now": first(sec, want), "g07": first(sec, g)})
+    return {"second_rail": name, "gfx": gfx, "second": sec, "steps": rows}
+
+
+def bus(db):
+    """Do the phone's own values give the fixed A730 table? unit, width: struct bcm_db."""
+    out = {}
+    for n, want in (("SH0", 65625.0), ("MC0", 200000.0)):
+        b = db.get(n, b"")
+        if len(b) >= 6:
+            unit, width = struct.unpack("<IH", b[:6])
+            out[n] = {"unit": unit, "width": width, "as_expected": bool(width) and unit / width == want}
+    return out or None
+
+
+def icc(root):
+    t = rd(root / "sys/kernel/debug/interconnect/interconnect_summary")
+    if t is None:
+        return None
+    out = {}
+    cur = None
+    for l in t.splitlines():
+        f = l.split()
+        if len(f) < 3:
+            continue
+        if not l[0].isspace():
+            cur = f[0] if f[0] in NODES else None
+            if cur:
+                out[cur] = {"avg_kBps": f[-2], "peak_kBps": f[-1], "users": []}
+        elif cur and f[-1].isdigit() and int(f[-1]):
+            out[cur]["users"].append("%s %s" % (f[0], f[-1]))
+    return out
+
+
+def report(root):
+    g = one(root, "sys/class/devfreq/*.gpu")
+    r = {"kernel": rd(root / "proc/sys/kernel/osrelease"), "uptime_s": float((rd(root / "proc/uptime") or "0").split()[0])}
+    r["clock"] = {k: num(g / f) if k != "governor" else rd(g / f) for k, f in
+                  (("request", "cur_freq"), ("min", "min_freq"), ("max", "max_freq"), ("governor", "governor"))} if g else None
+    p = g / "device/power" if g else None
+    r["power"] = {k: rd(p / k) for k in ("runtime_status", "runtime_active_time", "runtime_suspended_time", "autosuspend_delay_ms")} if g else None
+    r["preemption"] = rd(root / "sys/module/msm/parameters/enable_preemption")
+    r["irq"] = irqs(root)
+    r["log"] = kmsg(root)
+    table, db = opps(root), cmd_db(root)
+    r["steps"] = [{"mhz": m, "level": l, "kBps": b} for m, l, b in table]
+    r["rails"] = rails(db, table) if db else None
+    r["bus"] = bus(db) if db else None
+    r["icc"] = icc(root)
+    sync = {d.parent.name: rd(d) for d in sorted(root.glob("sys/bus/platform/drivers/qnoc-sm8450/*/state_synced"))}
+    r["icc_waiting"] = sorted(n for n, v in sync.items() if v == "0") if sync else None
+    return r
+
+
+def queues(root):
+    """Submitted and finished job per queue, from the driver's own state dump."""
+    def late(*_):
+        raise TimeoutError
+    for f in sorted(root.glob("sys/kernel/debug/dri/*/gpu")):
+        signal.signal(signal.SIGALRM, late)
+        signal.alarm(15)
+        try:
+            t = rd(f)
+        except TimeoutError:
+            return "blocked"
+        except OSError:
+            t = None
+        finally:
+            signal.alarm(0)
+        if not t:
+            continue
+        q = [(int(i), int(a), int(b)) for i, a, b in re.findall(
+            r"- id: (\d+)\s+iova: \S+\s+last-fence: (\d+)\s+retired-fence: (\d+)", t)]
+        if q:
+            return [{"queue": i, "submitted": a, "finished": b, "stuck": a != b} for i, a, b in q]
+    return None
+
+
+def text(r):
+    o = [f"Kernel {r['kernel']}, up {r['uptime_s'] / 60:.0f} min"]
+    c, p = r["clock"], r["power"]
+    mhz = lambda v: "missing" if v is None else "%d MHz" % (v // 1000000)
+    o.append(f"GPU     request {mhz(c['request'])}, {mhz(c['min'])} to {mhz(c['max'])}, {c['governor']}" if c else "GPU     missing: driver not bound")
+    if p:
+        o.append(f"Power   {p['runtime_status']}, on {p['runtime_active_time']} ms, off {p['runtime_suspended_time']} ms, off after {p['autosuspend_delay_ms']} ms idle")
+    o.append({"-1": "Preempt auto (on for this GPU)", "0": "Preempt off", "1": "Preempt on"}.get(r["preemption"], "Preempt missing"))
+    log = r["log"]
+    faults = sum("GMU firmware fault" in l for l in log or [])
+    h = r["irq"].get("hfi")
+    o.append("HFI irq missing" if h is None else f"HFI irq {h}, reported firmware faults {faults}" + (" -> late interrupts happen here, see g01/g02" if h > faults else ""))
+    if r["steps"]:
+        have = [s for s in r["steps"] if s["kBps"]]
+        o.append(f"Memory  votes for {len(have)} of {len(r['steps'])} GPU steps" + ("" if have else " -> the GPU never asks for memory speed"))
+    if r["bus"]:
+        o.append("        " + ", ".join(f"{n} unit {v['unit']} width {v['width']} {'as expected' if v['as_expected'] else 'DIFFERENT, do not use the bus set'}" for n, v in r["bus"].items()))
+    for n, v in (r["icc"] or {}).items():
+        o.append(f"        {n}: average {v['avg_kBps']}, peak {v['peak_kBps']} kB/s" + (f" ({'; '.join(v['users'])})" if v["users"] else ""))
+    if r["icc_waiting"]:
+        o.append("        held at full speed until all users have loaded: " + ", ".join(r["icc_waiting"]))
+    q = r["rails"]
+    if q:
+        low = [s for s in q["steps"] if s["gfx"] and s["now"] < s["g07"]]
+        o.append(f"Rails   second rail {q['second_rail']}: " + ("; ".join(f"{s['mhz']} MHz gets {s['now']}, needs {s['g07']}" for s in low) + " -> g07 matters here" if low else "right for every step, g07 changes nothing"))
+        bad = [s["mhz"] for s in q["steps"] if s["gfx"] is None]
+        if bad:
+            o.append(f"        no GPU rail level for {bad} MHz")
+    else:
+        o.append("Rails   missing (needs root and debugfs)")
+    o.append("Log     missing (needs root)" if log is None else f"Log     {len(log)} GPU lines" + "".join("\n        " + l for l in log[-15:]))
+    return "\n".join(o)
+
+
+def queue_text(q):
+    if q == "blocked":
+        return "Queues  no answer in 15 s: the driver holds its lock -> GPU recovery is stuck, see g05"
+    if not q:
+        return "Queues  missing (needs root and debugfs)"
+    o = [f"Queue {s['queue']} submitted {s['submitted']}, finished {s['finished']}" + (" STUCK" if s["stuck"] else "") for s in q]
+    stuck = any(s["stuck"] for s in q)
+    return "\n".join(o + ["        -> jobs open. The same numbers in a second run mean the GPU is stuck" if stuck
+                          else "        -> the GPU has finished everything, look at the display side"])
+
+
+def change(a, b, s):
+    d = lambda k: int(b["power"][k]) - int(a["power"][k])
+    o = [f"After {s} s"]
+    if a["power"] and b["power"]:
+        try:
+            o.append(f"  GPU on {d('runtime_active_time')} ms, off {d('runtime_suspended_time')} ms")
+        except (TypeError, ValueError):
+            o.append("  GPU on/off time missing")
+    for k in sorted(b["irq"]):
+        o.append(f"  {k} interrupts +{b['irq'][k] - a['irq'].get(k, 0)}")
+    new = (b["log"] or [])[len(a["log"] or []):]
+    o.append(f"  new GPU log lines: {len(new)}" + "".join("\n    " + l for l in new))
+    return "\n".join(o)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--watch", type=int, metavar="N")
+    ap.add_argument("--stall", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--root", type=Path, default=Path("/"), help=argparse.SUPPRESS)
+    a = ap.parse_args(argv)
+    if a.watch is not None and not 2 <= a.watch <= 600:
+        ap.error("--watch takes 2 to 600 seconds")
+    r = report(a.root)
+    if a.stall:
+        # everything passive is on the screen before the GPU is touched
+        print(json.dumps(r) if a.json else text(r), flush=True)
+        q = queues(a.root)
+        print(json.dumps({"queues": q}) if a.json else queue_text(q))
+        return 0
+    print(json.dumps(r) if a.json else text(r), flush=True)
+    if a.watch:
+        time.sleep(a.watch)
+        n = report(a.root)
+        print(json.dumps(n) if a.json else change(r, n, a.watch))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

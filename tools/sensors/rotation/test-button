@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The taskbar button against oneli-orientation, on an invisible desktop with a private bus. Touches nothing of the phone.
+#   test-button PROGRAM
+set -u; H=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${TB_IN:-}" ]; then
+  P=$(realpath "${1:?usage: test-button PROGRAM}"); D=$(mktemp -d); mkdir -p "$D"/{run,home/.local/share/plasma/plasmoids,state}; chmod 700 "$D/run"
+  env -i TB_IN=1 P="$P" D="$D" HOME="$D/home" USER="$USER" LANG=C.UTF-8 PATH=/usr/bin:/bin XDG_RUNTIME_DIR="$D/run" XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 WAYLAND_DISPLAY=test-1 QT_QPA_PLATFORM=wayland \
+    KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1 QT_LOGGING_RULES='qml.debug=true;js.debug=true' QT_FORCE_STDERR_LOGGING=1 timeout 90 dbus-run-session -- bash "$H/test-button" 2> "$D/noise"; rc=$?
+  mountpoint -q "$D/run/doc" && fusermount3 -uz "$D/run/doc" 2>/dev/null; rm -rf --one-file-system "$D"; exit $rc
+fi
+export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS; cd "$D" || exit 2; bad=0
+W=$HOME/.local/share/plasma/plasmoids/org.oneli.rotation; cp -r "$H/org.oneli.rotation" "$W"
+# The same button, which also says what it shows, and is tapped when the file "tap" appears
+python3 - "$W/contents/ui/main.qml" "$D" <<'Y'
+import sys
+p, d = sys.argv[1:]; s = open(p).read(); a = "    Plasmoid.onActivated: tap()\n"; assert s.count(a) == 1
+s = s.replace("import org.kde.plasma.plasmoid\n", "import org.kde.plasma.plasmoid\nimport org.kde.plasma.plasma5support as P5\n")
+s = s.replace(a, a + '''    readonly property string shown: "SHOWS [" + locked + "] " + Plasmoid.icon + " | " + toolTipSubText
+    onShownChanged: console.log(shown)
+    P5.DataSource { engine: "executable"; interval: 300; connectedSources: ["rm %s/tap && echo go"]; onNewData: (n, x) => { if (String(x.stdout).trim() == "go") Plasmoid.activated() } }
+''' % d); open(p, "w").write(s)
+Y
+echo 'X=0 Y=0 Z=9.8' > xyz; printf '#!/bin/bash\nwhile :; do cat "%s/xyz"; sleep 0.1; done\n' "$D" > sensor; chmod +x sensor; touch ready
+up() { ONELI_LOCK_UID=${U-$(id -u)} "$P" ready state/locked ./sensor >> svc.log 2>&1 & s=$!; }
+at="net.hadess.SensorProxy /net/hadess/SensorProxy org.oneli.Rotation"
+shows() { local i; for i in $(seq 60); do case "$(grep -ao 'SHOWS.*' button.log | tail -n 1)" in *"$2"*) echo "ok   $1"; return;; esac; sleep 0.2; done; echo "FAIL $1: $(grep -ao 'SHOWS.*' button.log | tail -n 1)"; bad=1; }
+is() { local g; g=$(busctl --system get-property $at Locked 2>&1); if [ "$g" = "$2" ]; then echo "ok   $1"; else echo "FAIL $1: $g"; bad=1; fi; }
+env -u WAYLAND_DISPLAY -u QT_QPA_PLATFORM kwin_wayland --virtual --width 540 --height 1200 --socket test-1 --no-lockscreen --no-global-shortcuts > kwin.log 2>&1 & k=$!
+for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/test-1" ] && break; sleep 0.2; done
+plasmawindowed org.oneli.rotation > button.log 2>&1 & b=$!
+trap 'kill $b $s $k 2>/dev/null; pkill -f "$D/sensor"; sleep 0.5' EXIT
+sleep 5; touch tap; sleep 1; up; shows "service appears: free" "[false] rotation-allowed"
+touch tap; shows "tap without a direction explains itself" "no direction known"; is "  and does not lock" "b false"
+sleep 7; shows "  the message goes away" "Tap to lock"
+# Claimed for a moment, as KWin does all the time
+busctl --system --timeout=3 call net.hadess.SensorProxy /net/hadess/SensorProxy net.hadess.SensorProxy ClaimAccelerometer > /dev/null
+kill $s; wait $s 2>/dev/null; shows "service gone" "[] rotation-allowed | Not available"
+printf 'left-up' > state/locked; up; shows "service back, was locked" "[true] rotation-locked-portrait"
+touch tap; shows "tap unlocks" "[false] rotation-allowed"; is "  really" "b false"
+touch tap; shows "tap locks" "[true] rotation-locked-portrait"; is "  really" "b true"
+busctl --system call $at Lock b false; shows "changed by somebody else" "[false] rotation-allowed"
+kill $s; wait $s 2>/dev/null; U=1 up; sleep 1; shows "service back, not allowed to lock" "[false]"; touch tap; shows "  says why" "only the desktop user"; is "  and stays free" "b false"
+grep -aE 'TypeError|ReferenceError|main.qml:[0-9]+' button.log | grep -v SHOWS | sort | uniq -c | head -8
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; tail -n 12 button.log; exit 1; }

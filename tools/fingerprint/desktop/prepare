@@ -1,0 +1,14 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# prepare on|off   before and after the storage service, as root
+S=${ROOT:-}
+power() { for p in $S/sys/devices/platform/soc@0/1d84000.ufs*/power/control $S/sys/class/scsi_device/*:49476/device/power/control; do [ ! -e "$p" ] || echo "$1" > "$p"; done; }
+case "$1" in
+on)
+  modprobe -a qcomtee qseecomtee fpc1264_tee || exit 1
+  i=0; until [ -e "$S/dev/fpc1020" ] && ls "$S"/dev/teepriv* > /dev/null 2>&1; do i=$((i+1)); [ $i -lt 40 ] || { echo "sensor or TrustZone device missing" >&2; exit 1; }; sleep 0.1; done
+  # Secure storage that slept may ask for attention in the middle of a write.
+  power on ;;
+off) power auto ;;
+*) exit 2 ;;
+esac

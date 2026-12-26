@@ -1,0 +1,171 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, not in the dock, unfolded, margay1 running. margay2 in one go: built, started
+# twice from RAM, everything tried, back to margay1. boot_a is never written: every restart returns to margay1.
+#   run-margay2 go        everything. After an interruption again "go": it goes on where it stopped
+#   run-margay2 back      restart to margay1, take the modules of margay2 off the phone again
+#   run-margay2 report    after a fault: logs of both starts saved on cat5, the telling lines shown
+# First start: audio drivers held back, inner screen, graphics, kernel, then the sound loaded by hand. Second
+# start: inner screen again, audio drivers loaded at boot. Debian is held back for 20 s in it: longer than the kernel
+# waits for late drivers, so it is a start as out of charging mode, with cameras and sound. A fault that does not
+# endanger the phone is noted
+# and the run goes on. No temperature.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then (umask 077; mkdir -p "$HOME/oneli/private/margay2"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/margay2/run.txt"; exit "${PIPESTATUS[0]}"; fi
+. "$HERE/common.sh"; set +e
+X=/run/margay2; RES=$OUT/results; PAUSE=/etc/oneli/handoff-delay; WAYBACK="Restart the phone without pressing keys, margay1 comes back. Then: run-margay2 back"
+part() { echo; echo "=== $1"; }
+# One line for the summary: start, what, ok or NOT, text. The last one counts
+res() { local t; t=$(grep -v "^$1|$2|" "$RES" 2>/dev/null); { [ -z "$t" ] || echo "$t"; echo "$1|$2|$3|$4"; } > "$RES"; echo "  $3  $2: $4"; }
+klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" 2>/dev/null; }
+id_of() { sed -n "s/^$1 \([^ ]*\) .*/\1/p" "$OUT/starts" 2>/dev/null; }
+here() { runs "$R4" && [ "$(boot_id 2>/dev/null)" = "$(id_of "$1")" ]; }     # still in this very start?
+held() { [ "$(S "cat $HOLD" 2>/dev/null)" = "blacklist apr" ]; }
+freeze() { # KDE's settings as the owner left them, private, on cat5
+  local f; f=$OUT/settings-$(date +%d%b-%H%M).tar.gz
+  (umask 077; S "cd / && ls -d var/lib/sddm/.config/kwinoutputconfig.json home/*/.config/kwinoutputconfig.json home/*/.config/plasma-org.kde.plasma.desktop-appletsrc home/*/.config/plasmashellrc home/*/.config/kwinrc 2>/dev/null | tar -czf - -T -" > "$f")
+  [ "$(tar -tzf "$f" 2>/dev/null | grep -cE 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ]; }
+
+ready() { # everything that must be true before a start. A STOP here leaves the phone as it is
+  reach 3 || halt "phone not reachable on cat5 USB"
+  runs "$R1" || { [ -s "$OUT/starts" ] && runs "$R4"; } || halt "the phone does not run margay1"
+  flashed "$IMG1" "$I1" || halt "boot_a is not the installed margay1"; echo "  ok  boot_a holds margay1"
+  unpause || halt "the pause of an earlier second start cannot be taken off the phone"
+  if runs "$R1"; then
+    margay1_modules || { tail -2 "$OUT/phone-margay1.txt"; halt "the modules of margay1 on the phone are not complete"; }; echo "  ok  modules of margay1 on the phone, every file"
+    S "test ! -e $PAUSE" || halt "a boot test is still active on the phone"
+    [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"
+    S 'systemctl -q is-active oneli-fold oneli-sensors oneli-orientation' || halt "fold program or rotation does not run on the phone"
+    addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay2 were not copied"; }; echo "  ok  modules of margay2 copied, those of margay1 untouched"
+  fi
+  packs; [ -s "$OUT/starts" ] || { freeze || halt "KDE's settings could not be saved. No start was made"; echo "  ok  KDE's settings saved on cat5"; }; }
+sound_ready() { # files and hold. Without the hold no start: the first one must load no audio driver
+  if "$SND/try-sound" install > "$OUT/sound-install.txt" 2>&1; then res 0 "sound, files" "ok " "topology and desktop profile installed"; : > "$OUT/sound-there"
+  else rm -f "$OUT/sound-there"; tail -4 "$OUT/sound-install.txt"; res 0 "sound, files" NOT "not installed, the sound is left out of this run"; fi
+  held || { P "mkdir -p ${HOLD%/*} && cat > $HOLD && sync" <<< "blacklist apr"; held; } || halt "the audio drivers cannot be held back for the first start. No start was made"
+  echo "  ok  audio drivers held back for the first start"; }
+
+# Clock drivers first. Without it nothing is dangerous, the run goes on, but then Debian is not held back either
+late_ready() { if late install > "$OUT/late-install.txt" 2>&1 && late "state $R4" >> "$OUT/late-install.txt" 2>&1; then res 0 "late start, files" "ok " "clock drivers before cameras and video, for margay1 and margay2"; : > "$OUT/late-there"
+  else rm -f "$OUT/late-there"; tail -2 "$OUT/late-install.txt"; res 0 "late start, files" NOT "not installed, the late start is left out of this run"; fi; }
+pause() { : > "$OUT/paused"; P "cat > $PAUSE && sync" <<< 20 && [ "$(S "cat $PAUSE")" = 20 ]; }
+# The start program answers on the cable as well, long before Debian. Seen on 26 December: during the pause it was taken
+# for the phone's Debian, its modules did not fit, and the pause was "removed" from the wrong system
+debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }
+unpause() { debian 20 || return 1; [ "$(S "cat $PAUSE 2>/dev/null")" = 20 ] || { rm -f "$OUT/paused"; return 0; }; S "rm -f $PAUSE && sync && test ! -e $PAUSE" && rm -f "$OUT/paused"; }     # only our own, 20
+
+boot() { # number of the start. 1: it was not made and can be repeated. 2: made, but margay2 does not run as it should
+  if [ "$1" = 2 ] && [ -e "$OUT/late-there" ] && ! pause; then res 2 "late start" NOT "Debian could not be held back"; fi
+  fb; $FB boot "$IMG4" || { echo "STOP: fastboot did not take the image. The start is not used up. $WAYBACK" >&2; return 1; }
+  echo "started, waiting for the phone"; sleep "${FIRST:-25}"; echo "$1 unknown $(date '+%d %b %H:%M')" >> "$OUT/starts"
+  reach 80 && debian 80 || { res "$1" start NOT "margay2 does not come up. $WAYBACK"; return 2; }
+  settle; unpause || echo "NOTE: $PAUSE is still on the phone, every start takes 20 s longer. It goes with: run-margay2 back"
+  runs "$R4" || { res "$1" start NOT "the phone runs $(S 'uname -r' 2>/dev/null), not margay2"; return 2; }
+  sed -i "s/^$1 unknown /$1 $(boot_id) /" "$OUT/starts"; klog "start$1"
+  addr; if "$C/camset" phone "$SET4" $A > "$OUT/phone-margay2.txt" 2>&1; then res "$1" start "ok " "margay2 from RAM, exactly this build"; else tail -2 "$OUT/phone-margay2.txt"; res "$1" start NOT "kernel or modules are not this margay2"; return 2; fi
+  flashed "$IMG1" "$I1" || halt "boot_a has changed. Paste this, do not restart"
+  tar -C "$D" -cf - checks -C "$D/../in3" session -C "$D/../gmu" oneli-gpu -C "$T/../fold" oneli-fold | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -"; }
+
+# Seen three times: the panel says "awake", the login window runs, nothing is seen, and a finger on the dark
+# glass meets the login window's power-off button. So: ask first, then the two remedies one after the other
+picture() { # number of the start. Fails only if the screen stays dark
+  local r ok=NOT line; echo; echo "Look at the phone, but DO NOT TOUCH ITS SCREEN while it is dark: the login window has a power-off button."
+  if ask "Do you see the login window or your desktop? [y/n]"; then r="picture at once"; ok="ok "; else
+    klog "dark$1"; S 'for b in /sys/class/backlight/*; do echo "$b $(cat $b/brightness) of $(cat $b/max_brightness), shown $(cat $b/actual_brightness), off-state $(cat $b/bl_power)"; done; cat /sys/kernel/debug/dri/*/state; grep -E "dsi|mdss|esc|byte|pclk" /sys/kernel/debug/clk/clk_summary' > "$OUT/dark$1.txt" 2>&1
+    S 'b=/sys/class/backlight/oneli-inner; echo 0 > $b/bl_power; echo 801 > $b/brightness; sleep 0.2; echo 1500 > $b/brightness'
+    if ask "Brightness was set anew. Do you see it now? [y/n]"; then r="DARK, picture only after setting the brightness"; else
+      S 'systemctl stop sddm; sleep 2; for f in /sys/class/graphics/fb*; do case "$(cat $f/name)" in msm*) echo 4 > $f/blank; sleep 1; echo 0 > $f/blank;; esac; done; sleep 1; systemctl start sddm; sleep 12'
+      if ask "The screen was switched off and on. Do you see it now? [y/n]"; then r="DARK, picture only after switching the screen off and on"; else r="DARK, nothing helped"; fi; fi; fi
+  line=$(grep -oE 'inner panel start 1: .*' "$OUT/kernel-start$1.log" | sed 's/^inner panel start 1: //' | tail -1)
+  res "$1" "inner screen" "$ok" "$r (panel: ${line:-no message})"; [ "$r" != "DARK, nothing helped" ]; }
+check() { # start, name in the summary, command on the phone. Its last line in capitals is the result
+  local o; echo; o=$(S "$3" 2>&1); r=$?; echo "$o"; o=$(grep -E '^(KERNEL|GPU|LATE): ' <<< "$o" | tail -1 | sed 's/^[A-Z]*: //')
+  if [ $r = 0 ] && [[ $o == PASS* ]]; then res "$1" "$2" "ok " "$o"; else res "$1" "$2" NOT "${o:-no result}"; fi; }
+sound() { # start, first or check
+  local o=$OUT/sound-$2.txt; echo; WANT=$R4 "$SND/try-sound" "$2" 2>&1 | tee "$o"; r=${PIPESTATUS[0]}; t=$(sed -n 's/^RESULT: //p;s/^STOP: /STOP, /p' "$o" | tail -1)
+  if [ "$r" = 0 ]; then res "$1" sound "ok " "$t"; else res "$1" sound NOT "${t:-no result}"; fi
+  # not at the start of a line: the answer's own line end is not in the output
+  ! grep -q '  note: the low tone' "$o" || res "$1" "sound, note" "   " "low tone not heard, expected with the defective top loudspeaker"
+  t=$(sed -n 's/.*  level \([0-9]*\) is kept$/\1/p' "$o" | tail -1); [ -z "$t" ] || res "$1" "sound, level" "   " "level $t chosen by ear"
+  ! grep -qE 'Too loud: try-sound level|still not a normal level' "$o" || res "$1" "sound, level" "   " "NOT a normal level yet"; return "$r"; }
+lost() { # after the sound: the phone may have restarted by itself, then margay1 runs
+  here "$1" && return 1; reach 60; if runs "$R1"; then res "$1" "sound, phone" NOT "it restarted by itself and runs margay1 again"; else res "$1" "sound, phone" NOT "it does not answer or runs something else"; fi; }
+faults() { local n; n=$(S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true'); if [ "$n" = 0 ]; then res "$1" "graphics, whole start" "ok " "no lost answer"; else res "$1" "graphics, whole start" NOT "${n:-?} messages"; fi; klog "end$1"; }
+
+first() {
+  if picture 1; then
+    login; echo "Leave the phone alone for a minute, small messages appear on its screen."; check 1 "graphics" "python3 -I $X/checks gpu 45"; check 1 "kernel" "python3 -I $X/checks kernel"
+    if [ ! -e "$OUT/sound-there" ]; then echo "The sound is left out, its files are not on the phone"
+    else sound 1 first; if ! lost 1; then "$SND/try-sound" mono on && res 1 "mono" "ok " "on, for the defective top loudspeaker" || res 1 "mono" NOT "not switched on"; fi; fi
+  else check 1 "kernel" "python3 -I $X/checks kernel"; res 1 sound "   " "left out, the screen is dark"; fi
+  here 1 && faults 1; echo finished > "$OUT/done-1"; }
+second() {
+  if [ -e "$OUT/late-there" ]; then check 2 "late start" "python3 -I $X/checks late 20"; else res 2 "late start" "   " "left out"; fi
+  if picture 2; then
+    login; check 2 "kernel" "python3 -I $X/checks kernel"       # again: now with the audio drivers loaded at boot
+    if [ ! -e "$OUT/sound-there" ] || S "test -e $HOLD"; then res 2 sound "   " "left out, the audio drivers are still held back"
+    else sound 2 check; lost 2; fi
+  else check 2 "kernel" "python3 -I $X/checks kernel"; res 2 sound "   " "left out, the screen is dark"; fi
+  here 2 && faults 2; echo finished > "$OUT/done-2"; }
+
+back() {
+  reach 20 || { echo "STOP: phone not reachable on cat5 USB. $WAYBACK" >&2; return 1; }
+  unpause || { echo "STOP: $PAUSE was not taken off the phone" >&2; return 1; }
+  if runs "$R4"; then S "sync; systemctl reboot"; echo "restarting to margay1"; sleep "${FIRST:-40}"; for _ in $(seq 80); do runs "$R4" || ! reach 1 || break; sleep "${STEP:-3}"; done; fi
+  reach 40 && runs "$R1" || { echo "STOP: the phone does not run margay1. $WAYBACK" >&2; return 1; }
+  flashed "$IMG1" "$I1" || halt "boot_a is not margay1. Paste this, do not restart"
+  margay1_modules || { tail -2 "$OUT/phone-margay1.txt"; halt "the modules of margay1 are not complete. Paste this, do not restart"; }
+  addr; "$C/camset" unpush "$SET4" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; echo "STOP: the modules of margay2 were not removed" >&2; return 1; }
+  echo "margay1 runs again, the modules of margay2 are off the phone. Sound files and mono setting stay, they do nothing on margay1. The driver order for late starts stays, it helps margay1 as well"; BACK=1; }
+summary() { # always, also after a STOP in the middle
+  local n k; trap - EXIT; [ -s "$RES" ] || return 0
+  part "SUMMARY"; echo "margay2, image ${I4:0:8}"
+  for k in 0 1 2; do grep "^$k|" "$RES" | while IFS='|' read -r _ a b c; do [ "$k" = 0 ] && echo "              $b $a: $c" || echo "start $k:      $b $a: $c"; done; done
+  n=$(grep -c '|NOT|' "$RES"); for k in 1 2; do grep -qs finished "$OUT/done-$k" || { n=$((n + 1)); echo "start $k:      not finished or not made"; }; done
+  rm -f "$OUT/trial.pass"
+  if [ "$n" = 0 ] && [ "$(grep -cE '^[12]\|inner screen\|ok \|picture at once' "$RES")" = 2 ] && [ "$(grep -cE '^[12]\|sound\|ok \|' "$RES")" = 2 ] && [ "$(grep -cE '^[12]\|kernel\|ok \|' "$RES")" = 2 ] && grep -q '^1|graphics|ok |' "$RES" && grep -q '^2|late start|ok |' "$RES"; then
+    echo "$I4 $(id_of 2)" > "$OUT/trial.pass"; echo "RESULT: PASS, both starts"; else echo "RESULT: not everything is right, Astra decides"; fi
+  [ -n "${BACK:-}" ] || echo "THE PHONE IS NOT BACK YET: run-margay2 back"
+  echo "Paste this output, it is also in $OUT/run.txt"; }
+
+go() {
+  local k m; m=$(head -n 1 "$D/released-starts" 2>/dev/null); [ "$m" = 2 ] || halt "Astra has not released the two RAM starts of margay2. Nothing was changed"
+  part "1 of 5: build margay2, the phone is not needed yet"
+  "$D/build-margay2" || halt "margay2 was not built. The phone was not touched"
+  margay1_here; margay2_here
+  if [ "$(cat "$OUT/image" 2>/dev/null)" != "$I4" ]; then rm -f "$RES" "$OUT/late-there" "$OUT"/starts "$OUT"/done-? "$OUT/trial.pass"; echo "$I4" > "$OUT/image"; fi      # another build, everything anew
+  # "repeat-2" and the image, second line of released-starts: Astra allows the second start once more, without the hold
+  AGAIN=; if [ "$(sed -n 2p "$D/released-starts")" = "repeat-2 ${I4:0:8}" ] && [ ! -e "$OUT/again-2" ] && [ -e "$OUT/done-1" ]; then AGAIN=1; rm -f "$OUT/done-2"; sed -i '/^2 /d' "$OUT/starts"; sed -i '/^2|/d' "$RES"; fi
+  [ ! -e "$OUT/done-1" ] || [ ! -e "$OUT/done-2" ] || halt "both starts of this image are used up. Results: $RES. To repeat something is Astra's decision. If the phone still runs margay2: run-margay2 back"
+  part "2 of 5: now the phone"
+  read -rp "Phone on cat5 USB, not in the dock, unfolded, work saved. Then Enter. " _ < "$TTY"
+  ready; [ -s "$OUT/starts" ] || { sound_ready; late_ready; }
+  [ -z "$AGAIN" ] || { S "rm -f $HOLD && sync && test ! -e $HOLD" || halt "the audio drivers are still held back. No start was made"; : > "$OUT/again-2"; echo "  ok  second start once more, audio drivers load at boot"; }
+  trap summary EXIT
+  for k in 1 2; do
+    [ ! -e "$OUT/done-$k" ] || continue
+    if [ -n "$(id_of $k)" ]; then
+      if here $k; then part "$((k + 2)) of 5: start $k, going on in it"; [ "$k" = 1 ] && first || second; continue; fi
+      res $k start NOT "interrupted, not repeated"; echo interrupted > "$OUT/done-$k"; continue; fi
+    part "$((k + 2)) of 5: start $k from RAM"
+    boot $k; case $? in 1) return 1 ;; 2) echo failed > "$OUT/done-$k"; break ;; esac
+    [ "$k" = 1 ] && first || second; done
+  part "5 of 5: back to margay1"
+  read -rp "Enter restarts the phone to margay1. Save open work first. " _ < "$TTY"; back; }
+
+report() { # reads the phone only. No addresses, no serial numbers on the screen
+  local k i j look='inner panel|panel status|panel does not|panel-oneli|link restarted|msm_dpu|msm_dsi|dsi_|dsi phy|disp_cc|a6xx|gmu|adreno|gpu|hangcheck|drm|watchdog|lockup|stall|oops|panic|BUG|WARNING|Internal error|fault|blocked for|goodix|cyttsp5|ufs|snd|asoc|q6apm|q6prm|gpr|apr|swr|soundwire|wsa|sync_state|SLPI|deferred probe|handoff delay|camcc|videocc|i2c-qcom-cci|camss|remoteproc.*(crash|fatal)|sddm|kwin|plasmashell|power key|Power key|shut|reboot'
+  safe() { grep -vE 'wlan|ath11k|([0-9a-fA-F]{2}:){5}|serial|imei|androidboot|Command line' | cut -c1-230; }
+  short() { safe | sed -E 's/^\[ *([0-9.]+)\] [^ ]+ /\1 /' | awk '{k=$0; sub(/^[0-9.]+ /,"",k); gsub(/[0-9]+/,"N",k); n[k]++; if (n[k] <= 3) print; else if (n[k] == 4) print "      (more of the same left out)"}'; }
+  reach 20 || echo "NOTE: the phone does not answer, only what cat5 has"
+  echo "== starts"; S 'journalctl --list-boots --no-pager | tail -n 5; echo "now: $(uname -r), up $(cut -d. -f1 /proc/uptime) s"; tr -d " \"" < /proc/bootconfig | grep -E "^androidboot.(bootreason|powerup_reason|mode)=" | xargs' 2>/dev/null
+  for k in 1 2; do i=$(id_of $k | tr -d -); j=$OUT/journal-start$k.log; [ -n "$i" ] || continue; [ "$i" = unknown ] || S "journalctl -b $i -o short-monotonic --no-pager" > "$j" 2>/dev/null
+    [ -s "$j" ] || cp "$OUT/kernel-start$k.log" "$j" 2>/dev/null; echo "== start $k ($(wc -l < "$j" 2>/dev/null || echo 0) lines)"; grep -E "$look" "$j" 2>/dev/null | short | head -n 90; echo "== start $k, last lines"; tail -n 20 "$j" 2>/dev/null | short; done
+  echo "== end. Everything is in $OUT"; }
+case "${1:-}" in
+go) go ;;
+back) margay1_here; margay2_here; back ;;
+report) report ;;
+*) sed -n '5,7p' "$0"; exit 2 ;;
+esac

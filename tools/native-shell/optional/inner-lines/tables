@@ -1,0 +1,9 @@
+# Rate control ranges for DSC 1.1, 10 bit at 8 bits per pixel. 15 times "min max offset".
+# 0: VESA, dsc_table=0 in our panel driver
+0  0 4 2  4 8 0  5 9 0  5 10 -2  7 11 -4  7 11 -6  7 11 -8  7 12 -8  7 13 -8  7 14 -10  9 15 -10  9 16 -12  9 17 -12  11 17 -12  17 19 -12
+# 1: what our panel driver has now (dsc_table=1). Motorola's special table for NT37703, NT37705, NT37707
+1  0 8 2  4 8 0  5 9 0  5 10 -2  7 11 -4  7 11 -6  7 11 -8  7 12 -8  7 13 -8  8 14 -10  9 14 -10  9 15 -10  9 15 -12  12 16 -12  16 17 -12
+# 3: Motorola's ordinary table, the one for NT37701A. 0 with 8 in place of the 4
+3  0 8 2  4 8 0  5 9 0  5 10 -2  7 11 -4  7 11 -6  7 11 -8  7 12 -8  7 13 -8  7 14 -10  9 15 -10  9 16 -12  9 17 -12  11 17 -12  17 19 -12
+# 4: Motorola's table for the later revision of DSC 1.1 (SCR 1), for comparison
+4  0 8 2  4 8 0  5 9 0  5 10 -2  7 11 -4  7 11 -6  7 11 -8  7 12 -8  7 13 -8  7 14 -10  9 14 -10  9 15 -12  9 15 -12  13 16 -12  16 17 -12

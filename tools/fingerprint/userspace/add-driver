@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# add-driver LIBFPRINT_SRC OPENDUO TEEC PATCH   write PATCH, which adds fpc_oneli to LIBFPRINT_SRC.
+# OPENDUO and TEEC are the pinned checkouts with our patches applied, kde-enrol.patch included.
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); S=$(realpath "$1"); O=$(realpath "$2")/fingerprint; T=$(realpath "$3"); P=$(realpath -m "$4")
+G=$(mktemp -d); trap 'rm -rf "${G:?}"' EXIT
+mkdir -p "$G/a/libfprint"; cp "$S/meson.build" "$G/a/"; cp "$S/libfprint/meson.build" "$G/a/libfprint/"; cp -r "$G/a" "$G/b"
+patch -s -d "$G/b" -p1 < "$H/meson.diff"
+D=$G/b/libfprint/drivers/fpc_oneli; mkdir -p "$D/ta" "$D/enrol" "$D/libqcomtee/include" "$D/libqcomtee/src/objects" "$D/libqcomtee/src/linux"
+cp "$O/fpc_tee.c" "$O/fpc_tee.h" "$O/libfprint/fpc_oneli.c" "$O"/gatekeeper.[ch] "$D/"; cp "$H"/../ta/transport*.[ch] "$D/ta/"; cp "$H"/../enrol/km.[ch] "$D/enrol/"
+cp "$T/LICENSE.txt" "$D/libqcomtee/"; cp "$T"/libqcomtee/include/*.h "$D/libqcomtee/include/"
+cp "$T"/libqcomtee/src/qcomtee_object{.c,_private.h} "$D/libqcomtee/src/"; cp "$T/libqcomtee/src/linux/tee.h" "$D/libqcomtee/src/linux/"
+cp "$T"/libqcomtee/src/objects/{credentials_obj,mem_obj}.c "$D/libqcomtee/src/objects/"
+{ printf '%s\n' "Description: fpc_oneli, the Motorola Razr 2022's fingerprint reader (match on sensor)" "Forwarded: not-needed" "---"
+  (cd "$G" && diff -urN a b || true) | sed -e '/^diff -urN/d' -e 's/^\(---\|+++\) \([ab]\/[^\t]*\)\t.*/\1 \2/'; } > "$P"

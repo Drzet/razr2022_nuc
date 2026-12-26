@@ -1,0 +1,200 @@
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:00:00 +0000
+Subject: [PATCH] drm/msm: Reset the GPU when a preemption never completed
+
+When a preemption times out, a6xx_preempt_timer() sets PREEMPT_FAULTED and
+queues recover_worker(). That one looks for the hung submit in the current
+ring only. If the current ring is empty, it takes this for a submit that has
+retired meanwhile and returns without a reset. The submit waits in the ring
+that the GPU was switching to. Nothing leaves PREEMPT_FAULTED but a reset, so
+no other ring ever runs again, and the hangcheck watches the empty ring and
+stays silent. Seen on oneli (SM8475, A730v3) on 25 December 2026: "preemption
+timed out", "hangcheck recover!", and a picture that stayed for 16 minutes.
+
+After a failed preemption:
+
+- look in the ring that the GPU was switching to when the current one is empty
+- reset the GPU also when no submit is found there, because it completed late
+- do not clear the following submit when the one found completes meanwhile
+- drop next_ring and the keepalive vote when the GPU is set up again
+- start the hangcheck again, it may have stopped with the empty ring
+
+As for any hang, the submit found is given up and its queue is told. It may
+never have run. Replaying it instead could repeat the failure for ever.
+
+A hang without a failed preemption takes the same way as before. Set up for
+a7xx only.
+
+Linux at a79543c10b20 (24 December 2026, after 7.4) has a hangcheck per ring,
+but recover_worker() still looks in the active ring only and returns without a
+reset when that is empty.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ drivers/gpu/drm/msm/adreno/a6xx_gpu.c     | 13 +++++++++
+ drivers/gpu/drm/msm/adreno/a6xx_preempt.c |  7 +++++
+ drivers/gpu/drm/msm/msm_gpu.c             | 44 ++++++++++++++++++++++++++++---
+ drivers/gpu/drm/msm/msm_gpu.h             |  6 +++++
+ 4 files changed, 66 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+index 081e79ea4..c95e7d3cf 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_gpu.c
+@@ -2301,6 +2301,18 @@ static struct msm_ringbuffer *a6xx_active_ring(struct msm_gpu *gpu)
+ 	return a6xx_gpu->cur_ring;
+ }
+ 
++static struct msm_ringbuffer *a6xx_failed_switch(struct msm_gpu *gpu)
++{
++	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
++	struct a6xx_gpu *a6xx_gpu = to_a6xx_gpu(adreno_gpu);
++
++	/* Only a reset leaves this state, so next_ring does not change under us */
++	if (atomic_read(&a6xx_gpu->preempt_state) != PREEMPT_FAULTED)
++		return NULL;
++
++	return a6xx_gpu->next_ring;
++}
++
+ static void a6xx_destroy(struct msm_gpu *gpu)
+ {
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
+@@ -2874,6 +2886,7 @@ const struct adreno_gpu_funcs a7xx_gpu_funcs = {
+ 		.recover = a6xx_recover,
+ 		.submit = a7xx_submit,
+ 		.active_ring = a6xx_active_ring,
++		.failed_switch = a6xx_failed_switch,
+ 		.irq = a6xx_irq,
+ 		.destroy = a6xx_destroy,
+ #if defined(CONFIG_DRM_MSM_GPU_STATE)
+diff --git a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
+index 1e599d4dd..114829261 100644
+--- a/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
++++ b/drivers/gpu/drm/msm/adreno/a6xx_preempt.c
+@@ -154,6 +154,13 @@ void a6xx_preempt_hw_init(struct msm_gpu *gpu)
+ 	/* Enable the GMEM save/restore feature for preemption */
+ 	gpu_write(gpu, REG_A6XX_RB_CONTEXT_SWITCH_GMEM_SAVE_RESTORE_ENABLE, 0x1);
+ 
++	/*
++	 * A preemption that never completed left its target and its keepalive
++	 * vote behind. The vote survives if the GMU did not lose power.
++	 */
++	a6xx_gpu->next_ring = NULL;
++	a6xx_preempt_keepalive_vote(gpu, false);
++
+ 	/* Reset the preemption state */
+ 	set_preempt_state(a6xx_gpu, PREEMPT_NONE);
+ 
+diff --git a/drivers/gpu/drm/msm/msm_gpu.c b/drivers/gpu/drm/msm/msm_gpu.c
+index 0c2c35636..1d24846cd 100644
+--- a/drivers/gpu/drm/msm/msm_gpu.c
++++ b/drivers/gpu/drm/msm/msm_gpu.c
+@@ -436,6 +436,7 @@ find_submit(struct msm_ringbuffer *ring, uint32_t fence)
+ }
+ 
+ static void retire_submits(struct msm_gpu *gpu);
++static void hangcheck_timer_reset(struct msm_gpu *gpu);
+ 
+ static void get_comm_cmdline(struct msm_gem_submit *submit, char **comm, char **cmd)
+ {
+@@ -468,6 +469,7 @@ static void recover_worker(struct kthread_work *work)
+ 	struct msm_drm_private *priv = dev->dev_private;
+ 	struct msm_gem_submit *submit;
+ 	struct msm_ringbuffer *cur_ring = gpu->funcs->active_ring(gpu);
++	struct msm_ringbuffer *next_ring = NULL;
+ 	char *comm = NULL, *cmd = NULL;
+ 	unsigned int noreclaim_flag;
+ 	struct task_struct *task;
+@@ -479,12 +481,32 @@ static void recover_worker(struct kthread_work *work)
+ 
+ 	submit = find_submit(cur_ring, cur_ring->memptrs->fence + 1);
+ 
++	/*
++	 * If a preemption did not complete, the current ring may be empty and
++	 * the submit waits in the ring that the GPU was switching to.
++	 */
++	if (gpu->funcs->failed_switch)
++		next_ring = gpu->funcs->failed_switch(gpu);
++
++	if (!submit && next_ring) {
++		cur_ring = next_ring;
++		submit = find_submit(cur_ring, cur_ring->memptrs->fence + 1);
++	}
++
+ 	/*
+ 	 * If the submit retired while we were waiting for the worker to run,
+-	 * or waiting to acquire the gpu lock, then nothing more to do.
++	 * or waiting to acquire the gpu lock, then nothing more to do. Unless
++	 * a preemption failed: only a reset makes the next one possible.
+ 	 */
+-	if (!submit)
+-		goto out_unlock;
++	if (!submit) {
++		if (!next_ring)
++			goto out_unlock;
++
++		DRM_DEV_ERROR(dev->dev, "%s: failed preemption to rb %d, no submit waits\n",
++			      gpu->name, next_ring->id);
++		pm_runtime_get_sync(&gpu->pdev->dev);
++		goto reset;
++	}
+ 
+ 	/* Increment the fault counts */
+ 	submit->queue->faults++;
+@@ -534,6 +556,7 @@ static void recover_worker(struct kthread_work *work)
+ 	kfree(cmd);
+ 	kfree(comm);
+ 
++reset:
+ 	/*
+ 	 * Update all the rings with the latest and greatest fence.. this
+ 	 * needs to happen after msm_rd_dump_submit() to ensure that the
+@@ -548,9 +571,18 @@ static void recover_worker(struct kthread_work *work)
+ 		 * For the current (faulting?) ring/submit advance the fence by
+ 		 * one more to clear the faulting submit
+ 		 */
+-		if (ring == cur_ring)
++		if (ring == cur_ring && !next_ring)
+ 			ring->memptrs->fence = ++fence;
+ 
++		/*
++		 * After a failed preemption the GPU may still be running, and
++		 * the submit may have completed by now. Then the next one must
++		 * not be cleared in its place.
++		 */
++		if (ring == cur_ring && next_ring && submit &&
++		    fence_before(fence, submit->seqno))
++			ring->memptrs->fence = fence = submit->seqno;
++
+ 		msm_update_fence(ring->fctx, fence);
+ 	}
+ 
+@@ -582,6 +614,10 @@ static void recover_worker(struct kthread_work *work)
+ 		spin_unlock_irqrestore(&ring->submit_lock, flags);
+ 	}
+ 
++	/* The hangcheck watched the old ring and may have stopped */
++	if (next_ring)
++		hangcheck_timer_reset(gpu);
++
+ 	pm_runtime_put(&gpu->pdev->dev);
+ 
+ out_unlock:
+diff --git a/drivers/gpu/drm/msm/msm_gpu.h b/drivers/gpu/drm/msm/msm_gpu.h
+index d27d54bdb..63d7a8872 100644
+--- a/drivers/gpu/drm/msm/msm_gpu.h
++++ b/drivers/gpu/drm/msm/msm_gpu.h
+@@ -64,6 +64,12 @@ struct msm_gpu_funcs {
+ 	void (*flush)(struct msm_gpu *gpu, struct msm_ringbuffer *ring);
+ 	irqreturn_t (*irq)(struct msm_gpu *irq);
+ 	struct msm_ringbuffer *(*active_ring)(struct msm_gpu *gpu);
++
++	/**
++	 * @failed_switch: Optional, the ring that a failed preemption was
++	 * switching to, or NULL if no preemption has failed
++	 */
++	struct msm_ringbuffer *(*failed_switch)(struct msm_gpu *gpu);
+ 	void (*recover)(struct msm_gpu *gpu);
+ 	void (*destroy)(struct msm_gpu *gpu);
+ #if defined(CONFIG_DEBUG_FS) || defined(CONFIG_DEV_COREDUMP)

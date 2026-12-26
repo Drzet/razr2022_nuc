@@ -1,19 +1,24 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 14:50:24 +0000
-Subject: [PATCH] libcamera: Add Hi1336 and OV32C4C sensor helpers and
+Subject: [PATCH] libcamera: Add Hi1336, OV32C4C and OV50A sensor helpers and
  properties
 
 Black level and gain model from Motorola's GPL drivers and stock camera data
 for the same sensors; pixel pitch from the published phone specifications.
 Delays are the usual two frames and not measured.
+
+OV50A: gain model from Motorola's GPL driver mot_aion_ov50a (register is gain
+times 256), pixel pitch 1.008 um from OmniVision's product brief. Its black
+level is not in either and not measured, 0x40 at 10 bits is what libcamera
+has for OmniVision's other sensors of this kind.
 ---
- src/ipa/libipa/camera_sensor_helper.cpp       | 24 +++++++++++++++++++
- .../sensor/camera_sensor_properties.cpp       | 23 ++++++++++++++++++
- 2 files changed, 47 insertions(+)
+ src/ipa/libipa/camera_sensor_helper.cpp           | 36 +++++++++++++++++++++++
+ src/libcamera/sensor/camera_sensor_properties.cpp | 33 +++++++++++++++++++++
+ 2 files changed, 69 insertions(+)
 
 diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
-index 7c66cd5..b7b976f 100644
+index 7c66cd57..b78632e5 100644
 --- a/src/ipa/libipa/camera_sensor_helper.cpp
 +++ b/src/ipa/libipa/camera_sensor_helper.cpp
 @@ -497,6 +497,18 @@ public:
@@ -54,8 +59,27 @@ index 7c66cd5..b7b976f 100644
  class CameraSensorHelperOv4689 : public CameraSensorHelper
  {
  public:
+@@ -645,6 +669,18 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov4689", CameraSensorHelperOv4689)
+ 
++class CameraSensorHelperOv50a : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv50a()
++	{
++		/* 0x40 at 10 bits; analogue gain in units of 1/256 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 256 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov50a", CameraSensorHelperOv50a)
++
+ class CameraSensorHelperOv5640 : public CameraSensorHelper
+ {
+ public:
 diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
-index bd1fc86..dffe858 100644
+index bd1fc869..f5d89148 100644
 --- a/src/libcamera/sensor/camera_sensor_properties.cpp
 +++ b/src/libcamera/sensor/camera_sensor_properties.cpp
 @@ -132,6 +132,19 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
@@ -94,4 +118,21 @@ index bd1fc86..dffe858 100644
 +		} },
  		{ "ov4689", {
  			.unitCellSize = { 2000, 2000 },
+ 			.testPatternModes = {
+@@ -320,6 +343,16 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = { },
+ 		} },
++		{ "ov50a", {
++			.unitCellSize = { 1008, 1008 },
++			.testPatternModes = { },
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 2,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "ov5640", {
+ 			.unitCellSize = { 1400, 1400 },
  			.testPatternModes = {

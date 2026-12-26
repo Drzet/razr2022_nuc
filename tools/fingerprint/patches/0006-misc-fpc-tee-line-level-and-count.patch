@@ -1,0 +1,211 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] misc: fpc1264_tee: reset pulse, interrupt level and event count
+
+The userspace engine (OpenDuo's fpc_tee) waits for the line to be high, not for
+an edge, and resets the sensor after an I/O error. Same numbers and meaning as
+OpenDuo's own driver, kernel/patches/0150 @ 7be4deca4950. Written for this
+driver, nothing copied but the two ioctl numbers.
+[oneli: compile-tested; not run on the phone. Not used by the first session.]
+---
+diff --git a/Documentation/devicetree/bindings/input/fpc,fpc1264-tee.yaml b/Documentation/devicetree/bindings/input/fpc,fpc1264-tee.yaml
+index 8159b0005..0c85ba4d8 100644
+--- a/Documentation/devicetree/bindings/input/fpc,fpc1264-tee.yaml
++++ b/Documentation/devicetree/bindings/input/fpc,fpc1264-tee.yaml
+@@ -29,6 +29,12 @@ properties:
+     maxItems: 1
+     description: Sensor event interrupt.
+ 
++  irq-gpios:
++    maxItems: 1
++    description:
++      The interrupt line as a GPIO. Needed to read its level, an edge interrupt
++      does not show a finger that is already on the sensor.
++
+   vdd-supply:
+     description: Sensor power supply.
+ 
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index dcf182d40..b4e2001f1 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -552,6 +552,7 @@ / {
+ 	fingerprint {
+ 		compatible = "fpc,fpc1020";
+ 		interrupts-extended = <&tlmm 40 IRQ_TYPE_EDGE_RISING>;
++		irq-gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+ 		reset-gpios = <&tlmm 42 GPIO_ACTIVE_LOW>;
+ 		vdd-supply = <&oneli_l9c>;
+ 		pinctrl-0 = <&oneli_fp_irq>, <&oneli_fp_rst>;
+diff --git a/drivers/misc/fpc1264_tee.c b/drivers/misc/fpc1264_tee.c
+index 9d1edc251..31bc4138a 100644
+--- a/drivers/misc/fpc1264_tee.c
++++ b/drivers/misc/fpc1264_tee.c
+@@ -18,21 +18,24 @@
+ #include <linux/poll.h>
+ #include <linux/regulator/consumer.h>
+ #include <linux/slab.h>
++#include <linux/uaccess.h>
++#include <uapi/misc/fpc1020_tee.h>
+ 
+ struct fpc1264_tee {
+ 	struct kref refcount;
+ 	struct device *dev;
+ 	struct gpio_desc *reset;
++	struct gpio_desc *irq_gpio;	/* optional: the level of the IRQ line */
+ 	struct regulator *vdd;
+ 	struct miscdevice miscdev;
+ 	struct mutex lock;
+ 	wait_queue_head_t irq_wait;
+ 	atomic_t irq_count;
++	atomic_t irq_unread;
+ 	unsigned int users;
+ 	int irq;
+ 	bool powered;
+ 	bool irq_enabled;
+-	bool irq_pending;
+ 	bool removed;
+ };
+ 
+@@ -83,7 +86,8 @@ static int fpc1264_tee_power_on(struct fpc1264_tee *data)
+ 	usleep_range(10000, 12000);
+ 	gpiod_set_value_cansleep(data->reset, 0);
+ 	msleep(20);
+-	WRITE_ONCE(data->irq_pending, false);
++	/* The edge of this reset is nobody's event. */
++	atomic_set(&data->irq_unread, 0);
+ 	if (!data->irq_enabled) {
+ 		enable_irq(data->irq);
+ 		data->irq_enabled = true;
+@@ -96,7 +100,7 @@ static irqreturn_t fpc1264_tee_irq(int irq, void *ptr)
+ 	struct fpc1264_tee *data = ptr;
+ 
+ 	atomic_inc(&data->irq_count);
+-	WRITE_ONCE(data->irq_pending, true);
++	atomic_inc(&data->irq_unread);
+ 	wake_up_interruptible(&data->irq_wait);
+ 	return IRQ_HANDLED;
+ }
+@@ -135,6 +139,55 @@ static int fpc1264_tee_release(struct inode *inode, struct file *file)
+ 	return ret;
+ }
+ 
++/* Number of interrupts since the last read. Waits unless O_NONBLOCK. */
++static ssize_t fpc1264_tee_read(struct file *file, char __user *buf, size_t len,
++				loff_t *ppos)
++{
++	struct fpc1264_tee *data = file->private_data;
++	u32 count;
++	int ret;
++
++	if (len < sizeof(count))
++		return -EINVAL;
++	while (!(count = atomic_xchg(&data->irq_unread, 0))) {
++		if (file->f_flags & O_NONBLOCK)
++			return -EAGAIN;
++		ret = wait_event_interruptible(data->irq_wait,
++					       atomic_read(&data->irq_unread) ||
++					       READ_ONCE(data->removed));
++		if (ret)
++			return ret;
++		if (READ_ONCE(data->removed))
++			return -ENODEV;
++	}
++	return copy_to_user(buf, &count, sizeof(count)) ? -EFAULT : sizeof(count);
++}
++
++static long fpc1264_tee_ioctl(struct file *file, unsigned int cmd,
++			      unsigned long arg)
++{
++	struct fpc1264_tee *data = file->private_data;
++	int level;
++
++	if (cmd != FPC1020_IOC_RESET && cmd != FPC1020_IOC_IRQ_LEVEL)
++		return -ENOTTY;
++	mutex_lock(&data->lock);
++	if (data->removed)
++		level = -ENODEV;
++	else if (!data->powered)
++		level = -EPIPE;
++	else if (!data->irq_gpio)
++		level = -EOPNOTSUPP;
++	else
++		level = cmd == FPC1020_IOC_RESET ? fpc1264_tee_power_on(data) : 0;
++	if (!level)
++		level = gpiod_get_value_cansleep(data->irq_gpio);
++	mutex_unlock(&data->lock);
++	if (level < 0)
++		return level;
++	return put_user((u32)level, (u32 __user *)arg);
++}
++
+ static __poll_t fpc1264_tee_poll(struct file *file, poll_table *wait)
+ {
+ 	struct fpc1264_tee *data = file->private_data;
+@@ -142,16 +195,18 @@ static __poll_t fpc1264_tee_poll(struct file *file, poll_table *wait)
+ 	poll_wait(file, &data->irq_wait, wait);
+ 	if (READ_ONCE(data->removed))
+ 		return EPOLLERR | EPOLLHUP;
+-	if (xchg(&data->irq_pending, false))
+-		return EPOLLIN | EPOLLRDNORM;
+-	return 0;
++	/* Stays readable until read() takes the count. */
++	return atomic_read(&data->irq_unread) ? EPOLLIN | EPOLLRDNORM : 0;
+ }
+ 
+ static const struct file_operations fpc1264_tee_fops = {
+ 	.owner = THIS_MODULE,
+ 	.open = fpc1264_tee_open,
+ 	.release = fpc1264_tee_release,
++	.read = fpc1264_tee_read,
+ 	.poll = fpc1264_tee_poll,
++	.unlocked_ioctl = fpc1264_tee_ioctl,
++	.compat_ioctl = compat_ptr_ioctl,
+ 	.llseek = noop_llseek,
+ };
+ 
+@@ -198,6 +253,7 @@ static int fpc1264_tee_probe(struct platform_device *pdev)
+ 	mutex_init(&data->lock);
+ 	init_waitqueue_head(&data->irq_wait);
+ 	atomic_set(&data->irq_count, 0);
++	atomic_set(&data->irq_unread, 0);
+ 	platform_set_drvdata(pdev, data);
+ 
+ 	data->vdd = devm_regulator_get(dev, "vdd");
+@@ -206,6 +262,9 @@ static int fpc1264_tee_probe(struct platform_device *pdev)
+ 	data->reset = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(data->reset))
+ 		return dev_err_probe(dev, PTR_ERR(data->reset), "Failed to get reset GPIO\n");
++	data->irq_gpio = devm_gpiod_get_optional(dev, "irq", GPIOD_IN);
++	if (IS_ERR(data->irq_gpio))
++		return dev_err_probe(dev, PTR_ERR(data->irq_gpio), "Failed to get IRQ GPIO\n");
+ 	data->irq = platform_get_irq(pdev, 0);
+ 	if (data->irq < 0)
+ 		return data->irq;
+diff --git a/include/uapi/misc/fpc1020_tee.h b/include/uapi/misc/fpc1020_tee.h
+new file mode 100644
+index 000000000..d8fd9ee25
+--- /dev/null
++++ b/include/uapi/misc/fpc1020_tee.h
+@@ -0,0 +1,20 @@
++/* SPDX-License-Identifier: GPL-2.0-only WITH Linux-syscall-note */
++/*
++ * /dev/fpc1020: power, reset and interrupt of a fingerprint sensor whose SPI
++ * bus belongs to a trusted application. Opening it powers the sensor. read()
++ * returns a __u32 with the interrupts since the last read. The two calls below
++ * have the numbers and meaning of OpenDuo's fpc1020_tee driver (patch 0150).
++ */
++#ifndef _UAPI_MISC_FPC1020_TEE_H
++#define _UAPI_MISC_FPC1020_TEE_H
++
++#include <linux/ioctl.h>
++#include <linux/types.h>
++
++#define FPC1020_IOC_MAGIC	0xB9
++/* Reset pulse, returns the level of the interrupt line after it. */
++#define FPC1020_IOC_RESET	_IOR(FPC1020_IOC_MAGIC, 0x01, __u32)
++/* Level of the interrupt line now. */
++#define FPC1020_IOC_IRQ_LEVEL	_IOR(FPC1020_IOC_MAGIC, 0x02, __u32)
++
++#endif
+-- 
+oneli fingerprint

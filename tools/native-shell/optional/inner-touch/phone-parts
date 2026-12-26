@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root: what the installed desktop needs besides kernel, screen layouts,
+# login keyboard and camera software, which have their own tools.
+#   phone-parts state     read-only: is everything of the frozen desktop there
+#   phone-parts add       KWin script for every session, fit-inner by hand, package list
+#   phone-parts remove    all of it away, with the packages of the screen keyboard
+set -euo pipefail
+R=${ROOT:-}; K=$R/var/lib/oneli-inner-desktop; J=$R/usr/share/kwin/scripts/oneli-fit-windows; F=$R/usr/local/sbin/oneli-fit-inner; X=${X:-/run/oneli-parts}
+halt() { echo "STOP: $1" >&2; exit 1; }
+# Exactly the packages that came with the screen keyboard, from apt's own record
+list() { (zcat -f "$R"/var/log/apt/history.log* 2>/dev/null || true) | awk '/^Start-Date/ {w=0} /^Commandline:.* install maliit-keyboard qtwayland5/ {w=1} w && /^Install:/ {print}' | sed 's/^Install: //;s/([^)]*)//g' | tr ',' '\n' | sed 's/:.*//;s/ //g' | grep . | sort -u; }
+case "${1:-}" in
+state)
+  bad=0; is() { if eval "$2" >/dev/null 2>&1; then echo "  ok  $1"; else echo "  MISSING  $1"; bad=1; fi; }
+  is "screen layouts, one per kernel" '[ "$(cat $R/var/lib/oneli-screens/current)" = inner ] && [ -x $R/usr/local/sbin/oneli-screens ] && [ -d $R/var/lib/oneli-screens/cover ]'
+  is "cover touch off with the inner layout" 'grep -q "cover-touch" $R/usr/local/sbin/oneli-screens && { [ -n "$R" ] || [ "$(cat $(grep -lx cyttsp5 /sys/class/input/input*/name | sed s/name$/inhibited/))" = 1 ]; }'
+  is "screen layouts at every start" '[ -n "$R" ] || systemctl -q is-enabled oneli-screens'
+  is "screen keyboard for the login" 'grep -q "inputmethod maliit-keyboard" $R/etc/sddm.conf.d/zz-oneli-keyboard.conf'
+  is "screen keyboard for the session" 'grep -qi "^InputMethod.*maliit" $R/home/*/.config/kwinrc'
+  is "its packages, and their list for the way back" '[ -n "$R" ] || dpkg -s maliit-keyboard qtwayland5; [ -s $K/packages ] || list | grep -qx maliit-keyboard'
+  is "camera software and access rule" 'grep -qx saved $R/var/lib/oneli-camera/state && grep -q uaccess $R/etc/udev/rules.d/60-oneli-camera.rules && grep -q "^softdep qcom_camss" $R/etc/modprobe.d/oneli-camera.conf'
+  is "fingerprint drivers wait to be asked for" 'grep -q "blacklist fpc1264_tee" $R/etc/modprobe.d/oneli-intouch.conf && grep -q "blacklist qseecomtee" $R/etc/modprobe.d/oneli-intouch.conf'
+  is "settings of cover3 for the way back" '[ -s $R/root/oneli-inner/kde.tar ]'
+  is "no boot test left over" '[ ! -e $R/etc/oneli/handoff-delay ]'
+  is "more than 300 MB free" '[ "$(df --output=avail -m $R/ | tail -1)" -gt 300 ]'
+  is "battery above 25 %" 'full=0; for d in $R/sys/class/power_supply/*/; do [ "$(cat $d/scope 2>/dev/null)" = Device ] || { c=$(cat $d/capacity 2>/dev/null || echo 0); [ "$c" -le "$full" ] || full=$c; }; done; [ "$full" -gt 25 ]'
+  exit $bad ;;
+add)
+  umask 022; mkdir -p "$K"; [ -s "$K/packages" ] || list > "$K/packages.new"
+  [ ! -e "$K/packages.new" ] || { grep -qx maliit-keyboard "$K/packages.new" || halt "apt's record of the screen keyboard is gone, no clean way back"; mv "$K/packages.new" "$K/packages"; }
+  rm -rf "$J"; mkdir -p "$J/contents/code" "$(dirname "$F")"; cp "$X/metadata.json" "$J/"; cp "$X/fit-windows.js" "$J/contents/code/main.js"
+  install -m 755 "$X/fit-inner" "$F"
+  # The trial may have installed an older one that does not switch the cover's touch off
+  install -m 755 "$X/oneli-screens" "$R/usr/local/sbin/oneli-screens"; [ -n "$R" ] || "$R/usr/local/sbin/oneli-screens" boot; sync; echo "phone: window script for every session, $(wc -l < "$K/packages") packages noted for the way back" ;;
+remove)
+  rm -rf "$J" "$F"; [ -s "$K/packages" ] || list > /tmp/oneli-packages.$$ || true
+  L=$K/packages; [ -s "$L" ] || L=/tmp/oneli-packages.$$; have=(); while read -r p; do [ "$(dpkg-query -W -f='${db:Status-Status}' "$p" 2>/dev/null)" != installed ] || have+=("$p"); done < "$L" 2>/dev/null || true
+  if [ ${#have[@]} -gt 0 ]; then
+    plan=$(apt-get -s --purge remove "${have[@]}") || halt "the screen keyboard's packages cannot be removed"
+    while read -r p; do grep -qxF "${p%%:*}" "$L" || halt "$p was installed later and needs the screen keyboard's packages. They stay"; done < <(awk '/^(Remv|Purg)/ {print $2}' <<< "$plan")
+    DEBIAN_FRONTEND=noninteractive apt-get -y --purge remove "${have[@]}" > /tmp/oneli-apt.log 2>&1 || { tail -8 /tmp/oneli-apt.log; halt "packages not removed"; }; fi
+  rm -rf "$K" /tmp/oneli-packages.$$; echo "phone: window script and ${#have[@]} packages of the screen keyboard removed" ;;
+*) sed -n '3,8p' "$0"; exit 2 ;;
+esac

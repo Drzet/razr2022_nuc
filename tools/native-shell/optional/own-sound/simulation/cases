@@ -1,0 +1,15 @@
+# shellcheck shell=bash
+# sourced by run. The last word of each line has to be found in the log, in this order
+M='[^\n]*MICROPHONE'; N='[^\n]*NOTHING'
+one three-microphones good fitted=0x07 "input 0 $M.*input 1 $M.*input 2 $M.*input 3 $N.*input 7 $N.*DONE"
+one all-eight good fitted=0xff "input 3 $M.*input 4 $M.*input 6 $M.*input 7 $M.*DONE"
+one none-fitted good fitted=0 "input 0 $N.*input 7 $N.*DONE"
+one one-of-a-pair-repeats good fitted=0x05,copy=1 "input 0 [^\n]*SAME AS.*input 1 [^\n]*SAME AS.*input 2 [^\n]*SAME AS.*input 4 $N"
+# refused clocks: the first vote, the second, each of the two clocks. No register may be used
+for c in 1 2 0x30c 0x318; do one "clock-$c-refused" noclock refuse_clock=$c "clock refused *1"; done
+one parts-before-the-clocks-exist tooearly "" "no clocks yet *1.*pins refused *-22"
+# The driver goes on after this one: only the kernel log tells, and the phone's side reads it
+one open-refused good refuse=0x01001000 "DSP returned error.1001000"
+# loudspeaker: the limit of the card driver on the real controls. With another name for one amplifier it must not hold there
+B=$t/w.dtb; one level-limit limit "" "SpkrLeft PA Volume *17\b.*SpkrRight PA Volume *17\b.*WSA_RX0 Digital Volume *81\b"
+B=$t/x.dtb; one other-name-has-no-limit limit "" "no control SpkrRight PA Volume" "no control|RESULT"; B=

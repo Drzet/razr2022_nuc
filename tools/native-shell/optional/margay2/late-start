@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, from run-margay2 and install-margay2. For margay1 and margay2 alike.
+#   install          the order in which Debian loads the camera and video drivers
+#   state [KERNEL]   ask modprobe for that order. Reads only
+#   remove
+# Ten seconds after the last new driver the kernel stops waiting: a device whose power domain is still missing gets
+# -110 and is never tried again. After charging mode Debian comes minutes later than that. So the clock driver, which
+# brings the power domain, has to be loaded first. modprobe uses only the FIRST softdep line of a module, by file
+# name: this file sorts before oneli-camera.conf and therefore also says what that one says about qcom_camss (video
+# decoder first, so that it stays /dev/video0). build-margay2 checks with check-late that nothing is missing here.
+PATH=$PATH:/usr/sbin:/sbin; R=${R:-}; CONF=$R/etc/modprobe.d/00-oneli-late-start.conf
+no() { echo "NO: $1"; exit 1; }
+want() { cat <<'X'
+# oneli late-start: clock driver first, then the devices in its power domains
+softdep i2c_qcom_cci pre: camcc_sm8450
+softdep qcom_iris pre: videocc_sm8450
+softdep qcom_camss pre: camcc_sm8450 videocc_sm8450 qcom_iris
+X
+}
+state() { # what modprobe would load, in its order
+  k=${1:-$(uname -r)}; r=0; [ -d "$R/lib/modules/$k" ] || no "no modules of $k"
+  want | sed -n 's/^softdep \([^ ]*\) pre: /\1 /p' | { while read -r m need; do
+    o=$(modprobe ${R:+-d "$R" -C "$R/etc/modprobe.d"} -S "$k" --show-depends "$m" 2>/dev/null | sed -nE 's|^[a-z]+ (.*/)?([^/ .]+)(\.ko[.a-z]*)?( .*)?$|\2|p' | tr - _ | xargs)
+    w=; for n in $need $m; do w="$w $n"; done; g=; for n in $o; do case " $w " in *" $n "*) g="$g $n" ;; esac; done
+    [ "$g" = "$w" ] || { echo "NOT: $m is loaded after:${g% $m} instead of: $need"; r=1; }; done; exit $r; } || exit 1
+  echo "late start: clock drivers before cameras and video, $k"; }
+case "${1:-}" in
+install) mkdir -p "${CONF%/*}" && want > "$CONF.new" && mv "$CONF.new" "$CONF" && sync || no "not written"; state ;;
+state) state "${2:-}" ;;
+remove) rm -f "$CONF"; echo removed ;;
+*) sed -n '4,6p' "$0"; exit 2 ;;
+esac

@@ -223,9 +223,60 @@ static void test_mode(struct v4l2_subdev *sd, int s, u32 w, u32 h, u32 rate_khz,
 	CHECK(!alive(s) && !e.mclk[s] && e.reset[s] && (e.ldo[14] & (hi ? 0x05 : s == 2 ? 0x40 : 0x02)) == 0, "powered down, LDO enable %02x", e.ldo[14]);
 }
 
+/*
+ * A: the desktop's media service, keeps the lens open all the time. B: a program
+ * that focuses. Power only while a position is set.
+ */
+static void test_lens(struct v4l2_subdev *l, bool ak)
+{
+	static struct video_device vd;
+	static struct v4l2_subdev_fh a, b;
+	const char *n = ak ? "main lens" : "ultrawide lens";
+	u8 rail = ak ? 0x60 : 0x48;
+	int pos = ak ? 2000 : 500, ret;
+#define POS (ak ? R16(e.ak, 0) >> 4 : R16(e.lens, 3))
+#define OPEN(f) do { (f).vfh.vdev = &vd; list_add(&(f).vfh.list, &vd.fh_list); \
+		if (l->internal_ops->open) l->internal_ops->open(l, &(f)); } while (0)
+#define CLOSE(f) do { l->internal_ops->close(l, &(f)); list_del_init(&(f).vfh.list); } while (0)
+
+	INIT_LIST_HEAD(&vd.fh_list);
+	spin_lock_init(&vd.fh_lock);
+	OPEN(a);
+	msleep(300);
+	CHECK(!e.ldo[14], "%s: open alone does not power it (%02x)", n, e.ldo[14]);
+	OPEN(b);
+	ret = setctl(l, V4L2_CID_FOCUS_ABSOLUTE, pos);
+	if (lens_nack) {
+		CLOSE(b);
+		CLOSE(a);
+		msleep(1500);
+		CHECK((ak ? ret : 1) && !e.ldo[14], "silent %s: ret %d, supplies off (%02x)", n, ret, e.ldo[14]);
+		return;
+	}
+	CHECK(!ret && POS == pos && (e.ldo[14] & rail) == rail, "%s moved to %u, powered (%02x)", n, POS, e.ldo[14]);
+	msleep(1500);
+	CHECK(POS == pos && (e.ldo[14] & rail) == rail, "%s stays there", n);
+	CLOSE(b);
+	msleep(1500);
+	CHECK(POS == pos && (e.ldo[14] & rail) == rail, "%s: one of two closed, still there", n);
+	ret = setctl(l, V4L2_CID_FOCUS_ABSOLUTE, 0);
+	msleep(1500);
+	CHECK(!ret && !POS && !e.ldo[14], "%s: position 0 parks and powers off (%02x)", n, e.ldo[14]);
+	ret = setctl(l, V4L2_CID_FOCUS_ABSOLUTE, pos);
+	CHECK(!ret && POS == pos, "%s: moved again", n);
+	CLOSE(a);
+	msleep(1500);
+	CHECK(!POS && !e.ldo[14] && !ctl(l, V4L2_CID_FOCUS_ABSOLUTE), "%s: last close parks and powers off (%02x)", n, e.ldo[14]);
+	if (ak)
+		CHECK(e.ak[2] == 0x20, "%s asleep", n);
+}
+
 static int run(void *d)
 {
+	int nlens = !!of_find_compatible_node(NULL, NULL, "dongwoon,dw9800k") +
+		    !!of_find_compatible_node(NULL, NULL, "asahi-kasei,ak7377");
 	struct v4l2_subdev_format f;
+	struct v4l2_subdev *l;
 	int i;
 
 	msleep(1500);
@@ -268,28 +319,23 @@ static int run(void *d)
 			test_mode(sd, 2, 4096, 3072, 959595, 30020);
 			CHECK(!setfmt(sd, 2048, 1152, &f) && !setctl(sd, V4L2_CID_VBLANK, 928), "2048x1152 at 60 fps accepted");
 			CHECK(f.format.code == MEDIA_BUS_FMT_SBGGR10_1X10, "code %04x", f.format.code);
-			for (int k = 0; k < nfound; k++) {
-				struct v4l2_subdev *l = found[k];
-				int ret;
-
-				if (strncmp(l->name, "ak7375", 6))
-					continue;
-				ret = l->internal_ops->open(l, NULL);
-				if (lens_nack) {
-					CHECK(ret && !e.ldo[14], "silent main lens: open refused, supplies off (%02x)", e.ldo[14]);
-					continue;
-				}
-				CHECK(!ret && !setctl(l, V4L2_CID_FOCUS_ABSOLUTE, 2000) && R16(e.ak, 0) == 2000 << 4 && !e.ak[2],
-				      "main lens moved to %u", R16(e.ak, 0) >> 4);
-				l->internal_ops->close(l, NULL);
-				msleep(300);
-				CHECK(!R16(e.ak, 0) && e.ak[2] == 0x20 && !e.ldo[14], "main lens parked, asleep, supplies off (%02x)", e.ldo[14]);
-			}
+			/* libcamera changes the mode as soon as it starts */
+			CHECK(!v4l2_subdev_call(sd, video, s_stream, 1) && !v4l2_subdev_call(sd, video, s_stream, 0) && alive(2) &&
+			      !setfmt(sd, 4096, 3072, &f) && !setfmt(sd, 2048, 1152, &f), "mode changes while still powered after a stream");
+			msleep(1500);
 		} else {
 			test_mode(sd, 1, 3264, 2448, 400000, 30004);
 			CHECK(e.sys_writes == 2, "system address written (%u)", e.sys_writes);
 		}
 	}
+	/* Lenses belong to their sensor's notifier, so they are not in found[] */
+	i = 0;
+	list_for_each_entry(l, &vdev.subdevs, list)
+		if (l->entity.function == MEDIA_ENT_F_LENS) {
+			test_lens(l, !strncmp(l->name, "ak7375", 6));
+			i++;
+		}
+	CHECK(i == nlens, "%d lenses tested, %d in the device tree", i, nlens);
 	pr_info("T: lens writes %u, Hi1336 writes %u, OV32C4C writes %u, OV50A writes %u\n", e.lens_writes, e.hi_writes, e.ov_writes, e.om_writes);
 	CHECK(!e.ois, "stabiliser never addressed (%u)", e.ois);
 	pr_info("T: RESULT %s (%d failures)\n", e.fails ? "FAILED" : "PASSED", e.fails);

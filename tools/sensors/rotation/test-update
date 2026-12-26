@@ -1,0 +1,64 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# rotation-button update, check and undo with stand-in system folders and an invisible desktop. Touches nothing of the phone.
+set -u; H=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${TU_IN:-}" ]; then
+  D=$(mktemp -d); mkdir -p "$D"/{run,home/.config,bin,t}; chmod 700 "$D/run"; cp -r "$H" "$H/../rotation-button" "$D/t/"
+  cat > "$D/bin/systemctl" <<'S'
+#!/bin/bash
+fail() { [ -e "$D/fail-$1" ] && { rm "$D/fail-$1"; echo "made to fail" >&2; exit 1; }; return 0; }
+case "$*" in
+daemon-reload) [ ! -e "$D/broken-reload" ] || exit 1; fail reload ;;
+"--user stop "*) kill "$(cat "$D/pid")" 2>/dev/null; for i in $(seq 50); do kill -0 "$(cat "$D/pid")" 2>/dev/null || exit 0; sleep 0.2; done; exit 1 ;;
+"--user start "*) fail shell; setsid plasmashell --no-respawn > "$D/shell.log" 2>&1 < /dev/null & echo $! > "$D/pid" ;;
+"--user is-active "*) kill -0 "$(cat "$D/pid")" && echo active ;;
+"is-active oneli-orientation.service") echo active ;;
+*) echo "not expected: $*" >> "$D/strange"; exit 1 ;;
+esac
+S
+  printf '#!/bin/bash\nexec "$@"\n' > "$D/bin/sudo"; chmod +x "$D"/bin/*
+  env -i TU_IN=1 D="$D" ROOT="$D/root" HOME="$D/home" USER="$USER" LANG=C.UTF-8 PATH="$D/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$D/run" XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 WAYLAND_DISPLAY=test-2 QT_QPA_PLATFORM=wayland \
+    XDG_DATA_DIRS="$D/root/usr/share:/usr/share" XDG_CONFIG_DIRS=/etc/xdg KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1 timeout 280 dbus-run-session -- bash "$D/t/rotation/test-update" 2> "$D/noise"; rc=$?
+  mountpoint -q "$D/run/doc" && fusermount3 -uz "$D/run/doc" 2>/dev/null; rm -rf --one-file-system "$D"; exit $rc
+fi
+export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS; cd "$D" || exit 2; bad=0; B=$D/t/rotation-button
+is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: '$2', not '$3'"; bad=1; fi; }
+has() { case "$2" in *"$3"*) echo "ok   $1";; *) echo "FAIL $1: '$2' lacks '$3'"; bad=1;; esac; }
+L=$ROOT/usr/local/lib/oneli-sensors; U=$ROOT/etc/systemd/system; V=$ROOT/var/lib/oneli-sensors; A=$HOME/.config/plasma-org.kde.plasma.desktop-appletsrc
+mkdir -p "$L" "$U" "$V/tree" "$ROOT/usr/share/plasma/plasmoids"; echo old-program > "$L/oneli-orientation"; echo calibration > "$V/tree/x"; echo other > "$L/kde-always"
+# The unit of 5536d7d7 is the new one without the lock
+sed '/ONELI_LOCK_UID/d; /^EnvironmentFile/d; s# /var/lib/oneli-sensors/locked##' "$D/t/rotation/oneli-orientation.service" > "$U/oneli-orientation.service"
+files() { (cd "$ROOT" && find . -type f -exec sha256sum {} + | sort -k2 | sha256sum); }
+# Tray lists and widgets of the panel configuration, without Plasma's own housekeeping
+conf() { grep -E '^(extraItems|knownItems|hiddenItems|plugin|AppletOrder)=' "$A" | sort; }
+env -u WAYLAND_DISPLAY -u QT_QPA_PLATFORM kwin_wayland --virtual --width 540 --height 1200 --socket test-2 --no-lockscreen --no-global-shortcuts > kwin.log 2>&1 & k=$!
+s=0; trap 'kill $(cat pid) $k 2>/dev/null; [ $s = 0 ] || kill $s 2>/dev/null; sleep 0.5' EXIT
+for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/test-2" ] && break; sleep 0.2; done
+systemctl --user start x; sleep 9; systemctl --user stop x; systemctl --user start x; sleep 4
+[ -s "$A" ] || { echo "RESULT: FAIL, the test desktop did not start"; tail -n 5 kwin.log shell.log; exit 1; }
+f0=$(files); c0=$(conf)
+printf '#!/bin/bash\n' > t/rotation/test-lock       # the real one runs separately
+
+cp "$U/oneli-orientation.service" unit; echo '# mine' >> "$U/oneli-orientation.service"; has "a changed unit is refused" "$("$B" update 2>&1)" "not the one of 5536d7d7"; cat unit > "$U/oneli-orientation.service"
+is "  nothing changed" "$(files)" "$f0"
+printf '#!/bin/bash\nexit 1\n' > t/rotation/test-lock; chmod +x t/rotation/test-lock
+has "failed test of the program stops it" "$("$B" update 2>&1)" "STOP"; is "  nothing changed" "$(files)" "$f0"
+printf '#!/bin/bash\n' > t/rotation/test-lock
+touch fail-reload; has "failure while putting files" "$("$B" update 2>&1)" "The old files are back"; is "  old files" "$(files)" "$f0"; is "  old tray" "$(conf)" "$c0"
+touch broken-reload; has "restoring fails as well" "$("$B" update 2>&1)" "NOT completely back"; rm broken-reload; has "  undo repairs it" "$("$B" undo 2>&1)" "RESULT: undone"; is "  old files" "$(files)" "$f0"
+touch fail-shell; has "Plasma does not start" "$("$B" update 2>&1)" "old files back"; sleep 3; is "  old files" "$(files)" "$f0"; is "  old tray" "$(conf)" "$c0"
+has "update" "$("$B" update 2>&1)" "RESULT: updated"; has "  waits for the next start" "$("$B" check)" "RESULT: waits for the next start"
+is "  who may lock" "$(cat "$V/lock-user")" "ONELI_LOCK_UID=$(id -u)"; is "  sensor files and kde-always alone" "$(cat "$V/tree/x" "$L/kde-always" | tr '\n' ' ')" "calibration other "
+f1=$(files); has "second update" "$("$B" update 2>&1)" "RESULT: updated"; is "  same files" "$(files)" "$f1"
+# The next start: the new program from its place, with the unit's settings
+printf '#!/bin/bash\nwhile :; do echo X=0.2 Y=9.2 Z=3.3; sleep 0.1; done\n' > sensor; chmod +x sensor; touch ready
+env "$(cat "$V/lock-user")" "$L/oneli-orientation" ready "$V/locked" ./sensor > svc.log 2>&1 & s=$!
+printf normal > l; for i in $(seq 40); do busctl --system status net.hadess.SensorProxy > /dev/null 2>&1 && break; sleep 0.1; done
+has "after the start" "$("$B" check)" "RESULT: all works"
+kill $s; wait $s 2>/dev/null; mv l "$V/locked"; env "$(cat "$V/lock-user")" "$L/oneli-orientation" ready "$V/locked" ./sensor >> svc.log 2>&1 & s=$!; sleep 1; has "locked" "$("$B" check)" "lock: locked"
+cp "$U/oneli-orientation.service" u2; echo x >> "$U/oneli-orientation.service"; c1=$(conf); has "undo refuses files changed since" "$("$B" undo 2>&1)" "changed since the update"; is "  button still there" "$(conf)" "$c1"; cat u2 > "$U/oneli-orientation.service"
+has "undo while locked" "$("$B" undo 2>&1)" "RESULT: undone"; is "  old files, lock gone" "$(files)" "$f0"; is "  old tray" "$(conf)" "$c0"
+is "  the running service turns again" "$(busctl --system get-property net.hadess.SensorProxy /net/hadess/SensorProxy org.oneli.Rotation Locked)" "b false"
+has "second undo is harmless" "$("$B" undo 2>&1)" "RESULT: undone"; is "  same files" "$(files)" "$f0"
+is "no other systemctl calls" "$(cat strange 2>/dev/null)" ""
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }

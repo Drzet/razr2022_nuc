@@ -1,0 +1,92 @@
+From 98bf079db38b1ffe2e8c46e993d0852e66450991 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 07:40:00 +0000
+Subject: [PATCH] arm64: dts: qcom: sm8475: core voltage for the storage clock
+
+Nobody in Linux asks for the core voltage (CX) that the storage needs. Read on
+the phone on 26 December 2026 (docs/evidence/votes-2026-12-26.md): 128 (SVS)
+through the display, nothing from the storage at 850 MHz, nothing at all with
+the screens off.
+
+Motorola's clock driver (MotorolaMobilityLLC/kernel-msm 9511d6b2,
+drivers/clk/qcom/gcc-waipio.c and vdd-level.h) asks for LOW_SVS at 75 MHz and
+for TURBO_L1 at 850 MHz on this chip. Give the two steps that we have the same
+levels, in place of the plain table of frequencies. Voltage goes up before the
+clock and down after it.
+
+The request goes through UFS_PHY_GDSC, which only passes it on if the clock
+controller itself hangs on CX. This also keeps CX at least at its lowest level
+all the time. perpetua's 7.4 branch (0b570255) has the same line.
+
+Not included: USB at 200 MHz, for which Motorola asks NOM.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ arch/arm64/boot/dts/qcom/sm8475.dtsi | 44 ++++++++++++++++++++++++++++-------
+ 1 file changed, 35 insertions(+), 9 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475.dtsi b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+index 9d44d44ce..aee3d0115 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+@@ -72,6 +72,7 @@ &dispcc {
+ 
+ &gcc {
+ 	compatible = "qcom,sm8475-gcc";
++	power-domains = <&rpmhpd RPMHPD_CX>;
+ };
+ 
+ &gpucc {
+@@ -94,16 +95,41 @@ &tlmm {
+ 	compatible = "qcom,sm8475-tlmm", "qcom,sm8450-tlmm";
+ };
+ 
++/*
++ * Core voltage for each clock step, levels from Motorola's gcc-waipio.c with its
++ * cape changes. Same two steps as before, in the order of clock-names.
++ */
+ &ufs_mem_hc {
+-	freq-table-hz =
+-		<75000000 850000000>,
+-		<0 0>,
+-		<0 0>,
+-		<75000000 850000000>,
+-		<75000000 850000000>,
+-		<0 0>,
+-		<0 0>,
+-		<0 0>;
++	/delete-property/ freq-table-hz;
++	operating-points-v2 = <&ufs_opp_table>;
++
++	ufs_opp_table: opp-table {
++		compatible = "operating-points-v2";
++
++		opp-75000000 {
++			opp-hz = /bits/ 64 <75000000>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <75000000>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>;
++			required-opps = <&rpmhpd_opp_low_svs>;
++		};
++
++		opp-850000000 {
++			opp-hz = /bits/ 64 <850000000>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <850000000>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>,
++				 /bits/ 64 <0>;
++			required-opps = <&rpmhpd_opp_turbo_l1>;
++		};
++	};
+ };
+ 
+ /* The baseline driver has an SM8475-specific USB3/DP PHY match. */
+-- 
+2.47.3

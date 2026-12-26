@@ -188,9 +188,9 @@ class Image(unittest.TestCase):
 class Modules(unittest.TestCase):
     def test_module_diff(self):
         with tempfile.TemporaryDirectory() as t:
-            def tar(n, mods, adc=b"of:N*T*Cqcom,spmi-adc7 conversion timed out"):
+            def tar(n, mods, adc=b"of:N*T*Cqcom,spmi-adc7 conversion timed out", inside=b""):
                 A = "kernel/drivers/iio/adc/qcom-spmi-adc5.ko"
-                f = {m: b"" for m in mods} | {A: adc, "modules.dep": (A + ": kernel/v.ko\n").encode()}
+                f = {m: b"" for m in mods} | {A: adc, "modules.dep": (A + ": kernel/v.ko\n").encode(), "modules.builtin": inside}
                 with tarfile.open(Path(t, n), "w") as x:
                     for k, v in f.items(): i = tarfile.TarInfo("lib/modules/%s/%s" % (n, k)); i.size = len(v); x.addfile(i, io.BytesIO(v))
                 return str(Path(t, n))
@@ -198,6 +198,7 @@ class Modules(unittest.TestCase):
             a = tar("a", ["kernel/v.ko", "kernel/w.ko"])
             self.assertEqual(run(a, a), 0); self.assertEqual(run(a), 0)
             self.assertNotEqual(run(a, tar("b", ["kernel/v.ko"])), 0); self.assertNotEqual(run(a, tar("c", ["kernel/w.ko", "kernel/x.ko"])), 0)
+            self.assertEqual(run(a, tar("e", ["kernel/v.ko"], inside=b"kernel/w.ko\n")), 0); self.assertNotEqual(run(a, tar("f", ["kernel/v.ko"], inside=b"kernel/ww.ko\n")), 0)
             self.assertNotEqual(run(a, tar("d", ["kernel/v.ko", "kernel/w.ko"], b"of:N*T*Cqcom,spmi-adc7")), 0)
 
 

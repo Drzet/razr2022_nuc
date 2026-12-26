@@ -1,0 +1,42 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, touches no phone. Builds in2 in its own folder and checks it against the installed in1.
+# Run again after a STOP: a finished build from the same recipe is only checked again.
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+LOG=$W2/build-in2.log; mkdir -p "$W2"
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+"$D/check-recipe" source > "$OUT/source.txt" || { cat "$OUT/source.txt"; halt "not the accepted recipe, nothing was built"; }
+RECIPE=$(sed -n 's/^RECIPE //p' "$OUT/source.txt"); echo "  ok  recipe ${RECIPE:0:16}, the accepted one"; in1_here
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || halt "the producer's settings are missing: ~/oneli/dp-art2"
+for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s "$HOME/oneli/$f" ] || halt "$HOME/oneli/$f is missing, the desktop needs it"; done
+busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0;; esac; done; return 1; }
+finished() { [ "$(cat "$W2/in2.built" 2>/dev/null)" = "$RECIPE" ] && N=$(sed -n 's/^DONE: //p' "$LOG" 2>/dev/null | tail -1) && [ -s "${N:-/none}" ] && [ "$(sha256sum < "$N" | cut -c1-8)" = "$(basename "$N" .img | sed 's/.*-//')" ]; }
+if finished; then echo "finished build used again, nothing is compiled"; else
+  : > "$W2/in2.built"
+  [ "$(df --output=avail -m "$HOME/oneli" | tail -1)" -gt "${MIN_FREE_MB:-12000}" ] || halt "less than ${MIN_FREE_MB:-12000} MB free on cat5"
+  for f in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$f" ] || ln -sfn "$HOME/oneli/$f" "$HOME2/oneli/$f"; done
+  # in1's kernel folder and tools, copied on this disk: nothing is downloaded, little is compiled
+  seed=$HOME/oneli/intouch/home/oneli/linux-ncm
+  if [ ! -e "$K2" ] && [ -s "$seed/out/.config" ]; then ! busy "$seed" || halt "a build is running in $seed"
+    part=$(mktemp -d "$HOME2/oneli/copy.XXXXXX"); echo "copying in1's kernel folder on this disk ($(du -sh "$seed" | cut -f1)), no download"; cp -a --reflink=auto "$seed/." "$part/"; mv "$part" "$K2"; fi
+  for f in busybox-1.36.1.tar.bz2 busybox-1.36.1 dropbear gen_init_cpio.c; do [ -e "$W2/$f" ] || [ ! -e "$W1/$f" ] || cp -a --reflink=auto "$W1/$f" "$W2/"; done
+  [ ! -d "$K2/.git" ] || git -C "$K2" clean -qfd -e /out     # files that patches added
+  echo "building, log $LOG"; s=$SECONDS
+  ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH NAME
+    export HOME="$HOME2" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+  echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W2/in2.built"; finished || halt "no image"
+fi
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 68 ] || halt "patches applied: $n, not 68"
+"$D/check-recipe" build "$IMG1" "$N" | tee "$OUT/build.txt" | grep -vE '^  ok  ' || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
+grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"
+dtb=$K2/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; "$T/../fingerprint/check-shared" "$dtb" > "$OUT/shared.txt" || { tail -3 "$OUT/shared.txt"; halt "fingerprint pins"; }
+python3 "$T/iris/check.py" --archive "$W2/modules-$R2.tar"
+python3 "$D/../monitoring/module-diff" "$W1/modules-$R1.tar" "$W2/modules-$R2.tar"
+have=$(tar -tf "$W2/modules-$R2.tar")
+for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
+c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W2" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
+"$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG1" "$I1" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from in1"; }
+echo "$N" > "$W2/in2.image"; echo "$RECIPE" > "$W2/in2.recipe"; echo "$c" > "$W2/in2.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W2/in2.set"
+(cd "$W2" && sha256sum "$(basename "$N")" "modules-$R2.tar" "modules-$R2.id" | tee in2.sha256); cp "$LOG" "$W2"/in2.* "$dtb" "$OUT/"; in1_here
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed. Next: try-in2 start"

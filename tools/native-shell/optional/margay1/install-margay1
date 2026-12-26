@@ -1,0 +1,81 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded. margay1 on boot_a, with in3 as the way back. Writes boot_a and
+# no other partition. "go" refuses until Astra has released this very image in "released-boot_a".
+#   install-margay1 check    read-only: is everything there, above all the way back
+#   install-margay1 go       check, modules, boot_a, start, check again. The clock service of in3 stays
+#   install-margay1 finish   the checks after "go", again
+#   install-margay1 back     in3 again, from any state, also when nothing starts
+#   install-margay1 status   what runs, what is installed
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+H=/opt/oneli-camera; V=$H/oneli-camera; X=/run/margay1-clock
+service() { tar -C "$D/../rtc" -cf - clock-service oneli-rtc oneli-rtc.service oneli-rtc-save.service oneli-rtc-save.timer | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -" && S "$X/clock-service $1"; }
+# The camera program on the phone read the kernel's name. The new one knows in1 to in3 by their
+# names and margay1 by its list of features, so it goes in while in3 still runs, is tried there,
+# and stays after "back". The old files are kept on the phone in before-margay1
+camera_tools() {
+  local f; S "set -e; cd $H; [ -d before-margay1 ] || { rm -rf before-new; mkdir before-new; cp -p oneli-camera oneli-camera-setup before-new/; mv before-new before-margay1; }" || halt "the camera programs on the phone could not be saved. boot_a is unchanged"
+  for f in oneli-camera oneli-camera-setup; do P "cat > $H/$f.new && chmod 755 $H/$f.new && mv $H/$f.new $H/$f" < "$C/$f" || camera_old "not copied: $f"
+    [ "$(S "sha256sum < $H/$f" | cut -c1-64)" = "$(sha256sum < "$C/$f" | cut -c1-64)" ] || camera_old "not copied completely: $f"; done
+  S "$V _present && $V _idle" > "$OUT/cameras.txt" 2>&1 || { tail -3 "$OUT/cameras.txt"; camera_old "the new camera program does not work in in3"; }
+  echo "  ok  camera program on the phone knows both names, tried in in3"; }
+camera_old() { S "cd $H && cp -p before-margay1/oneli-camera before-margay1/oneli-camera-setup ." && halt "$1. The old camera program is back, boot_a is unchanged"; halt "$1, and the old one is NOT back: it is in $H/before-margay1 on the phone. boot_a is unchanged"; }
+quiet() { P 'cat > /run/login-quiet' < "$D/login-quiet" && S "bash /run/login-quiet $1"; }
+flash() { # image: write boot_a, start, wait
+  fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-margay1 back"
+  $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-margay1 back"; settle; }
+# First line of released-boot_a: the image's SHA-256, or at least its first 8 digits as in its
+# file name. The recipe and margay1.sha256 pin the rest. A line "ram-start-accepted": Astra has read
+# the output of the RAM start and accepts it although the script did not say PASS
+released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I4 == "$r"* ]]; }
+check() {
+  in3_here; margay1_here
+  if [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I4" ]; then echo "  ok  passed its RAM start"
+  elif released && grep -qx ram-start-accepted "$D/released-boot_a"; then echo "  ok  its RAM start was read and accepted by Astra"
+  else halt "this image has not passed its RAM start. First: try-margay1 start"; fi
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R3" || halt "the phone does not run in3"
+  flashed "$IMG3" "$I3" || halt "boot_a is not in3"; echo "  ok  boot_a holds in3"
+  in3_modules || { tail -2 "$OUT/phone-in3.txt"; halt "the modules of in3 on the phone are not complete, no way back"; }; echo "  ok  modules of in3 on the phone, every file"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"; packs; }
+finish() {
+  local bad=; login
+  tar -C "$D" -cf - checks | P "rm -rf /run/margay1; mkdir -m 700 /run/margay1 && tar -C /run/margay1 --no-same-owner -xf -"; S 'python3 -I /run/margay1/checks kernel' || bad="$bad kernel"
+  quiet state || bad="$bad login-window-log"
+  addr; "$C/camset" phone "$SET4" $A > "$OUT/phone-margay1.txt" 2>&1 && echo "  ok  runs exactly this kernel, every module file" || { tail -2 "$OUT/phone-margay1.txt"; bad="$bad modules"; }
+  service state || bad="$bad clock-service"
+  S 'systemctl -q is-active oneli-rtc.service && journalctl -b -u oneli-rtc -o cat --no-pager | grep -vE "^(Start|Finish)" | tail -1; grep -q ^rtc-pm8xxx /sys/class/rtc/rtc0/name' || bad="$bad clock"
+  S "$V _present && $V _idle" || bad="$bad cameras"; P 'cat > /run/touch-check' < "$D/../inner-touch/touch-check"; S 'python3 -u /run/touch-check state' || bad="$bad touch"
+  P 'python3 - --live' < "$T/iris/check.py" || bad="$bad decoder"; S /usr/local/lib/oneli-packs/monitor-check > "$OUT/monitoring.txt" && echo "  ok  battery monitoring" || bad="$bad monitoring"
+  S 'systemctl -q is-active oneli-sensors oneli-orientation' && echo "  ok  rotation" || bad="$bad rotation"
+  S 'systemctl -q is-active oneli-fold' && echo "  ok  fold program" || bad="$bad fold"
+  S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true' | grep -qx 0 && echo "  ok  no lost graphics answers in this start" || bad="$bad graphics"
+  in3_modules_only || bad="$bad way-back"
+  [ -z "$bad" ] || halt "INSTALLED, but not right:$bad. It stays installed. Paste this. Way back: install-margay1 back"
+  echo "$IMG4" > "$W4/installed"; echo "RESULT: margay1 is installed and checked"; }
+in3_modules_only() { in3_modules && echo "  ok  modules of in3 still there for the way back"; }
+case "${1:-}" in
+check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by Astra")" ;;
+go)
+  check; released || halt "Astra has not released this image for boot_a. Nothing was changed"
+  read -rp "This writes margay1 to boot_a in place of in3. Way back at any time: install-margay1 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
+  addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay1 were not copied. boot_a is unchanged"; }
+  camera_tools; quiet on || halt "the login window's service was not switched off. boot_a is unchanged"
+  S sync; flash "$IMG4"
+  runs "$R4" || halt "the phone runs $(S uname -r). Then: install-margay1 back"; flashed "$IMG4" "$I4" || halt "boot_a does not hold margay1. Then: install-margay1 back"; finish ;;
+finish) in3_here; margay1_here; reach 5 || halt "phone not reachable on cat5 USB"; runs "$R4" && flashed "$IMG4" "$I4" || halt "margay1 is not installed"; finish ;;
+back)
+  in3_here
+  if ! reach 5; then echo "The phone does not answer. If it runs normally: Ctrl+C, check the cable, repeat. Otherwise in3 is written again now."; flash "$IMG3" now
+  elif ! flashed "$IMG3" "$I3"; then in3_modules || { tail -2 "$OUT/phone-in3.txt"; halt "the modules of in3 are missing on the phone. Do not flash, paste this"; }; flash "$IMG3"
+  elif ! runs "$R3"; then S "systemctl reboot" || true; echo "boot_a holds in3, restarting"; sleep "${FIRST:-40}"; reach 80 || halt "the phone does not come back. Repeat: install-margay1 back"; fi
+  runs "$R3" || halt "the phone runs $(S uname -r). Restart it without pressing keys, then repeat"; flashed "$IMG3" "$I3" || halt "boot_a is not in3"
+  in3_modules || { tail -2 "$OUT/phone-in3.txt"; halt "in3 runs, but its modules are not complete. Paste this"; }
+  quiet off || echo "NOTE: the login window's service is still switched off. Everything else is back"
+  service state || echo "NOTE: the clock service is not as in3 needs it. Everything else is back"
+  if [ -s "$W4/margay1.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay1.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "in3 is back, but the modules of margay1 are still there"; }; fi
+  : > "$W4/installed"; echo "RESULT: in3 is back, modules of margay1 removed. Clock, rotation, fold program and the camera program that knows both names stay" ;;
+status) reach 3 || halt "phone not reachable on cat5 USB"; echo "running: $(S uname -r)"
+  if flashed "$IMG3" "$I3"; then echo "installed: in3"; elif [ -s "$W4/margay1.image" ] && flashed "$(cat "$W4/margay1.image")" "$(sed -n 's/  oneli-shell.*//p' "$W4/margay1.sha256")"; then echo "installed: margay1"; else echo "installed: neither of the two"; fi ;;
+*) sed -n '5,9p' "$0"; exit 2 ;;
+esac

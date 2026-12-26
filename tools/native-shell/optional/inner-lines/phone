@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, from inner-lines. Everything lives in /run and is gone after a restart.
+#   on | off        load or unload the module. off puts back the panel driver's own ranges
+#   table [N]       show the ranges in use, or change them
+#   page            open the test page in the browser of the logged-in user
+PATH=$PATH:/usr/sbin:/sbin; R=${R:-}; H=$(cd "$(dirname "$0")" && pwd); T=$R/sys/module/oneli_dsc_try/parameters/table
+no() { echo "NO: $1"; exit 1; }
+case "${1:-}" in
+on) [ ! -e "$T" ] || rmmod oneli_dsc_try || no "an old copy does not unload"; insmod "$H/oneli-dsc-try.ko" || no "the module does not load: $(dmesg | tail -1)"; cat "$T" ;;
+off) [ ! -e "$T" ] || rmmod oneli_dsc_try || no "it does not unload"; echo off ;;
+table) [ -e "$T" ] || no "the module is not loaded"; [ -z "${2:-}" ] || echo "$2" > "$T" || no "table $2 was not taken"; cat "$T" ;;
+page) u=$(ps -o user:32= -C kwin_wayland | tr -d ' ' | grep -vx sddm | head -1); [ -n "$u" ] || no "nobody is logged in"; i=$(id -u "$u"); s=$(cd "$R/run/user/$i" && for s in wayland-?; do [ ! -S "$s" ] || { echo "$s"; break; }; done)
+  [ -n "$s" ] || no "no desktop of $u found"; chmod 755 "$H"; chmod 644 "$H/page.html"
+  runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$i" WAYLAND_DISPLAY="$s" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$i/bus" xdg-open "$H/page.html" > /dev/null 2>&1 < /dev/null || no "the browser did not start"; echo opened ;;
+*) sed -n '4,6p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,69 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded, in1 running and logged in. in2 from RAM, once, all checks
+# in that one start. boot_a is never written: every restart returns to in1.
+#   try-in2 start    checks, modules, start from RAM, then "checks"
+#   try-in2 checks   ultrawide, clock, fold line, touch and login. Can be repeated in the same start
+#   try-in2 back     restart to in1, take the modules of in2 off the phone again
+# No power-off test: the phone would come back with in1, which has no clock.
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+V=/opt/oneli-camera/oneli-camera; X=/run/in2; LOGF=$OUT/session.txt; WAYBACK="Restart the phone without pressing keys, in1 comes back. Then: try-in2 back"
+klog() { S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel-$1.log" || true; }
+start() {
+  local n
+  in1_here; in2_here
+  [ ! -s "$OUT/started" ] || halt "in2 has been started once already ($(cat "$OUT/started")). Only one start is released. If it still runs: try-in2 checks"
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R1" || halt "the phone does not run in1"
+  flashed "$IMG1" "$I1" || halt "boot_a is not the installed in1"; echo "  ok  boot_a holds in1"
+  in1_modules || { tail -2 "$OUT/phone-in1.txt"; halt "the modules of in1 on the phone are not complete"; }; echo "  ok  modules of in1 on the phone, every file"
+  S 'test ! -e /etc/oneli/handoff-delay' || halt "a boot test is still active on the phone"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"
+  S "test -x $V" || halt "the camera software is not on the phone"; packs
+  bash "$D/../inner-touch/try-inner-touch" freeze > "$OUT/settings.txt" 2>&1 || { tail -2 "$OUT/settings.txt"; halt "KDE's settings could not be saved. Nothing was changed"; }; echo "  ok  KDE's settings saved on cat5"
+  addr; "$C/camset" push "$SET2" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of in2 were not copied"; }; echo "  ok  modules of in2 copied, those of in1 untouched"
+  S 'date +%s' > "$OUT/before"; boot_id > "$OUT/boot1"; fb
+  date '+%d %b %H:%M' > "$OUT/started"; $FB boot "$IMG2" || halt "the image was not started. $WAYBACK"
+  echo "started, waiting for the phone"; sleep "${FIRST:-30}"; reach 80 || { klog none; halt "in2 does not come up. $WAYBACK"; }
+  settle; runs "$R2" || halt "the phone runs $(S uname -r). $WAYBACK"
+  boot_id > "$OUT/boot2"; klog start; addr; "$C/camset" phone "$SET2" $A > "$OUT/phone-in2.txt" 2>&1 || { tail -2 "$OUT/phone-in2.txt"; halt "kernel or modules are not this in2. $WAYBACK"; }
+  flashed "$IMG1" "$I1" || halt "boot_a has changed. Paste this, do not restart"; echo "  ok  in2 runs from RAM, exactly this build. boot_a still holds in1"
+  grep -oE 'inner panel start 1: .*' "$OUT/kernel-start.log" | sed 's/^/      /' || true
+  checks; }
+step() { # name, command: goes on after a failure, so that one start answers everything
+  local name=$1; shift; echo; echo "== $name"; if "$@" 2>&1 | tee -a "$LOGF"; then echo "== $name: ok" >> "$LOGF"; else echo "== $name: NOT OK" | tee -a "$LOGF"; bad="$bad $name"; fi; }
+touchscreens() { P 'cat > /run/touch-check' < "$D/../inner-touch/touch-check"; S 'python3 -u /run/touch-check state'; }
+cameras() { S "mkdir -p /var/lib/oneli-camera/results; $V _present && timeout 150 $V video 1280x720 16 ultrawide && $V _lens && $V _idle" && P 'python3 - --live' < "$T/iris/check.py"; }
+checks() {
+  runs "$R2" || halt "the phone does not run in2"; [ "$(boot_id)" = "$(cat "$OUT/boot2" 2>/dev/null)" ] || halt "this is not the start that try-in2 made"
+  rm -f "$OUT/trial.pass"; : > "$LOGF"; : > "$OUT/seen.txt"; bad=
+  tar -C "$D" -cf - session -C "$D/../rtc" oneli-rtc -C "$SENS" sensor-check | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -"
+  step "clock" S "python3 -I $X/session clock $(cat "$OUT/before") $(date +%s)"
+  login; step "touchscreens" touchscreens
+  echo; read -rp "Prop the phone up so that the rear cameras see something bright. Then Enter, and do not touch it for a minute. " _ < "$TTY"
+  step "ultrawide" cameras
+  echo; echo "Fold line. Have the phone in your hand, open. After Enter you have 30 seconds:"; echo "close it, wait 3 seconds, open it, wait 3 seconds, and the same once more."; read -rp "Enter. " _ < "$TTY"
+  step "fold" S "python3 -I $X/session fold $X/sensor-check"
+  echo; ask "Login, touch, screen keyboard and rotation as usual? [y/n, or a few words]" || bad="$bad seen"
+  klog end; { echo "kernel messages about camera bus, clock and touch:"; grep -iE '(cci|rtc|hi1336|dw97|goodix|cyttsp5|geni_i2c).*(error|fail|timeout|refus|timed out)' "$OUT/kernel-end.log" | tail -8 || echo "  none"; } | tee -a "$LOGF"
+  runs "$R2" && [ "$(boot_id)" = "$(cat "$OUT/boot2")" ] || bad="$bad restarted"
+  flashed "$IMG1" "$I1" || bad="$bad boot_a"
+  echo; grep -E '^(CLOCK|FOLD):' "$LOGF" || true; cat "$OUT/seen.txt"
+  [ -z "$bad" ] || halt "not right:$bad. in2 goes on running, leave it. Paste the output. Everything is in $OUT"
+  echo "$I2 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start"
+  read -rp "Enter restarts the phone to in1. Save open work first. " _ < "$TTY"; back; }
+back() {
+  reach 5 || halt "phone not reachable on cat5 USB"
+  if runs "$R2"; then klog back; S "sync; systemctl reboot" || true; echo "restarting to in1"; sleep "${FIRST:-40}"; for _ in $(seq 80); do runs "$R2" || ! reach 1 || break; sleep "${STEP:-3}"; done; fi
+  reach 40 && runs "$R1" || halt "the phone does not run in1. Restart it without pressing keys, then again: try-in2 back"
+  flashed "$IMG1" "$I1" || halt "boot_a is not in1. Paste this, do not restart"
+  in1_modules || { tail -2 "$OUT/phone-in1.txt"; halt "the modules of in1 are not complete. Paste this, do not restart"; }
+  addr; "$C/camset" unpush "$SET2" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of in2 were not removed"; }
+  S "test ! -e /usr/local/sbin/oneli-rtc && test ! -e /var/lib/oneli-rtc" || echo "NOTE: a clock service is on the phone, it was not put there by this trial"
+  echo "RESULT: in1 runs again, nothing of in2 is left on the phone. $([ -s "$OUT/trial.pass" ] && echo "Trial: PASS" || echo "Trial: not passed"). Results: $OUT"; }
+case "${1:-}" in
+start) start ;;
+checks) in1_here; in2_here; reach 3 || halt "phone not reachable on cat5 USB"; checks ;;
+back) in1_here; in2_here; back ;;
+*) sed -n '5,7p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, from install-margay1. The login window's own service manager tries
+# drkonqi-coredump-launcher.socket again every 10 s (queue, 25 December). A mask in the home of the
+# user sddm switches it off there and nowhere else: root, the system and the desktop user keep it.
+#   login-quiet on | off | state      takes effect at the next start of the login window
+set -euo pipefail
+R=${ROOT:-}; U=drkonqi-coredump-launcher.socket
+home=$(awk -F: '$1 == "sddm" {print $6}' "$R/etc/passwd"); [[ $home == /* && $home != / ]] || { echo "STOP: no user sddm" >&2; exit 1; }
+own=$(awk -F: '$1 == "sddm" {print $3 ":" $4}' "$R/etc/passwd"); D=$R$home/.config/systemd/user; L=$D/$U
+[ -d "$R$home/.config" ] || { echo "STOP: $home/.config is not there" >&2; exit 1; }
+state() { [ -L "$L" ] && [ "$(readlink "$L")" = /dev/null ]; }
+case "${1:-}" in
+on) if state; then echo "already off for sddm"; exit; fi
+  [ ! -e "$L" ] && [ ! -L "$L" ] || { echo "STOP: $L exists and is not ours" >&2; exit 1; }
+  for d in "$R$home/.config/systemd" "$D"; do [ -d "$d" ] || { mkdir -m 755 "$d"; chown "$own" "$d"; }; done
+  ln -s /dev/null "$L"; chown -h "$own" "$L"; echo "$U is off for sddm, from the next start on" ;;
+off) if state; then rm "$L"; rmdir "$D" "$R$home/.config/systemd" 2>/dev/null || true; echo "$U is as before"; else echo "nothing to undo"; fi ;;
+state) state && echo "off for sddm" || { echo "not switched off"; exit 1; } ;;
+*) sed -n '6p' "$0"; exit 2 ;;
+esac

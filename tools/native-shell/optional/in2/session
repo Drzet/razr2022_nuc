@@ -1,0 +1,89 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, under in2. From try-in2.
+  session clock EARLIEST LATEST   counter runs, time is right, one save. Leaves nothing behind
+  session fold SENSOR-CHECK       which level of GPIO115 means closed
+EARLIEST: the phone's time before the restart, LATEST: cat5's time now, both in seconds"""
+import contextlib, glob, importlib.machinery, importlib.util, io, os, re, subprocess, sys, tempfile, time
+from pathlib import Path
+ROOT = os.environ.get("ROOT", "")
+H = Path(__file__).resolve().parent
+
+
+def clock(first, last):
+    bad = 0
+
+    def say(ok, text):
+        nonlocal bad
+        bad += not ok
+        print(("  ok  " if ok else "  WRONG  ") + text)
+    now = time.time()
+    # A phone without internet may be some time behind after any start. A date taken from the
+    # bare counter is years away
+    say(float(first) - 86400 <= now <= float(last) + 90, f"the time did not jump: {time.strftime('%d %b %Y %H:%M:%S', time.localtime(now))}")
+    if now < float(first) - 5:
+        print(f"      NOTE: {float(first) - now:.0f} s earlier than before the restart, as in1 does without internet")
+    subprocess.run([os.environ.get("MODPROBE", "/usr/sbin/modprobe"), "rtc-pm8xxx"], capture_output=True)
+    for _ in range(20):
+        d = [d for d in glob.glob(ROOT + "/sys/class/rtc/rtc*") if Path(d, "name").read_text().startswith("rtc-pm8xxx")]
+        if d:
+            break
+        time.sleep(0.25)
+    if not d:
+        say(False, "no PMIC clock. The kernel says:")
+        print(subprocess.run("journalctl -k -b -o cat --no-pager | grep -i rtc | tail -5", shell=True, capture_output=True, text=True).stdout)
+        return 1
+    say(True, "the PMIC clock is there: " + os.path.basename(d[0]))
+    read = lambda: int(Path(d[0], "since_epoch").read_text())
+    wait = float(os.environ.get("WAIT", "10"))
+    a, t = read(), time.monotonic()
+    time.sleep(wait)
+    b, t = read(), time.monotonic() - t
+    say(abs(b - a - t) <= 1.5, f"the counter runs: {b - a} in {t:.0f} s")
+    k = subprocess.run("journalctl -k -b -o cat --no-pager | grep -iE 'setting system clock'", shell=True, capture_output=True, text=True).stdout.strip()
+    say(not k, "the kernel did not set the time from it" + (f": {k}" if k else ""))
+    # The real script and the real counter, but its file goes into memory. Without internet it
+    # would rightly save nothing, then it is told that the time is right
+    net = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True).stdout.strip() == "yes"
+    with tempfile.TemporaryDirectory(dir=os.environ.get("MEM", "/run")) as x:
+        for p in ("sys", "proc"):
+            os.symlink((ROOT or "") + "/" + p, f"{x}/{p}")
+        os.makedirs(x + "/var/lib/oneli-rtc")
+        env = {**os.environ, "ROOT": x}
+        if not net:
+            os.mkdir(x + "/bin")
+            Path(x, "bin/timedatectl").write_text("#!/bin/sh\necho yes\n")
+            os.chmod(x + "/bin/timedatectl", 0o755)
+            env["PATH"] = x + "/bin:" + os.environ["PATH"]
+        r = subprocess.run(["bash", str(H / "oneli-rtc"), "save"], env=env, capture_output=True, text=True)
+        f = Path(x, "var/lib/oneli-rtc/offset")
+        off = int(f.read_text()) if f.exists() else None
+        ok = r.returncode == 0 and off is not None and abs(off + read() - time.time()) <= 2
+        say(ok, "save works, counter and offset give the present time" + ("" if net else " (no internet: the time was not compared with the network)") + ("" if ok else f": {r.stdout}{r.stderr} offset {off}"))
+        s = subprocess.run(["bash", str(H / "oneli-rtc")], env=env, capture_output=True, text=True).stdout.strip()
+        print("      " + s)
+    print("CLOCK: " + ("PASS" if not bad else "FAIL"))
+    return bad
+
+
+def fold(path):
+    l = importlib.machinery.SourceFileLoader("sensor_check", path)
+    c = importlib.util.module_from_spec(importlib.util.spec_from_loader("sensor_check", l))
+    l.exec_module(c)
+    keep = []
+
+    def say(ok, what, detail=""):
+        keep.append((ok, detail))
+        print(f"{'ok  ' if ok else 'MISS'} {what}: {detail}")
+    c.say = say
+    try:
+        c.fold(c.fold_reader())
+    except OSError as e:
+        say(False, "fold line GPIO115", c.why(e))
+    print("FOLD: " + (keep[-1][1] if keep and keep[-1][0] else "FAIL"))
+    return not (keep and keep[-1][0])
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    sys.exit(1 if (clock(*v[1:]) if v[:1] == ["clock"] and len(v) == 3 else fold(v[1]) if v[:1] == ["fold"] and len(v) == 2 else sys.exit(__doc__)) else 0)

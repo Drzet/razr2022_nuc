@@ -1,0 +1,263 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""oneli-camera-setup with the real apt and dpkg, in a folder of its own with empty stand-in packages.
+Changes nothing on this machine, needs no network and no root.
+  test-setup      needs apt, dpkg-dev and git history (2144cdef)
+The archive has Debian's 0.4.0-7 and, as on the phone, backports with 0.8.0. The script of 2144cdef
+must show the fault of 25 December: an upgrade replaces our packages."""
+import os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parents[1]
+SETUP = (H / "oneli-camera-setup").read_text()
+OLD = subprocess.run(["git", "-C", H, "show", "2144cdef0f0e8e917e4019b0883d556edeb5a2b3:tools/oneli-camera/oneli-camera-setup"], capture_output=True, text=True, check=True).stdout
+FIVE = ["libcamera0.4", "libcamera-ipa", "libcamera-tools", "libcamera-v4l2", "gstreamer1.0-libcamera"]
+DEB, ONE, TWO, BPO = "0.4.0-7", "0.4.0-7+oneli1", "0.4.0-7+oneli2", "0.8.0-1~bpo13+1"
+ARCH = subprocess.run(["dpkg", "--print-architecture"], capture_output=True, text=True).stdout.strip()
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""), flush=True)
+
+
+def deb(d, name, ver, dep=""):
+    r = Path(tempfile.mkdtemp())
+    (r / "DEBIAN").mkdir(mode=0o755)
+    (r / "DEBIAN/control").write_text(f"Package: {name}\nVersion: {ver}\nArchitecture: {ARCH}\nMaintainer: t <t@t>\n{f'Depends: {dep}' + chr(10) if dep else ''}Description: t\n")
+    (r / "usr/share" / name).mkdir(parents=True)
+    (r / "usr/share" / name / "v").write_text(ver + "\n")
+    d.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["dpkg-deb", "--root-owner-group", "-Znone", "-b", r, d / f"{name}_{ver.replace(':', '%3a')}_{ARCH}.deb"], check=True, capture_output=True)
+    shutil.rmtree(r)
+
+
+def five(d, ver):
+    # not tied to one version of its ipa package: on the phone the upgrade replaced only that one
+    deb(d, "libcamera0.4", ver, "libcamera-ipa")
+    deb(d, "libcamera-ipa", ver)
+    deb(d, "libcamera-tools", ver, "libcamera0.4")
+    deb(d, "libcamera-v4l2", ver, "libcamera0.4")
+    deb(d, "gstreamer1.0-libcamera", ver, "libcamera0.4")
+
+
+def ours(d, ver):
+    five(d, ver)
+    subprocess.run("sha256sum ./*.deb > SHA256SUMS", shell=True, cwd=d, check=True)
+
+
+class Phone:
+    base = None
+
+    def __init__(self, t, script=SETUP):
+        self.d = Path(tempfile.mkdtemp(dir=t))
+        shutil.copytree(self.base, self.d / "r", symlinks=True)
+        r = self.d / "r"
+        (self.d / "apt.conf").write_text(f'Dir "{r}";\nDir::State::status "{r}/var/lib/dpkg/status";\nDpkg::Options {{ "--root={r}"; "--force-not-root"; "--force-script-chrootless"; "--log={r}/log"; }};\n'
+                                         f'Dir::Bin::dpkg "/usr/bin/dpkg";\nAcquire::AllowInsecureRepositories "true";\nAPT::Get::AllowUnauthenticated "true";\nAPT::Sandbox::User "root";\nDebug::NoLocking "true";\nDpkg::Use-Pty "false";\n')
+        (self.d / "bin").mkdir()
+        for n in ("udevadm",):
+            (self.d / "bin" / n).write_text("#!/bin/sh\nexit 0\n")
+            (self.d / "bin" / n).chmod(0o755)
+        self.script(script)
+
+    def script(self, text):
+        for a, b in (('[ "$(id -u)" = 0 ] || die "run as root"', ":"), ("/var/lib/oneli-camera", f"{self.d}/r/var/lib/oneli-camera"), ("/etc/modprobe.d", f"{self.d}/r/etc/modprobe.d"), ("/etc/udev", f"{self.d}/r/etc/udev"),
+                     ("find /etc ", f"find {self.d}/r/etc "), ("sort /etc/group", f"sort {self.d}/r/etc/group")):
+            assert a in text, a
+            text = text.replace(a, b)
+        (self.d / "setup").write_text(text)
+        (self.d / "setup").chmod(0o755)
+
+    def run(self, *c):
+        r = self.d / "r"
+        e = {"PATH": f"{self.d}/bin:{os.environ['PATH']}:/usr/sbin:/sbin", "APT_CONFIG": str(self.d / "apt.conf"), "DPKG_ROOT": str(r), "DPKG_ADMINDIR": str(r / "var/lib/dpkg"), "LC_ALL": "C", "HOME": str(self.d)}
+        p = subprocess.run([str(x) for x in c], env=e, capture_output=True, text=True, cwd=self.d)
+        return p.returncode, p.stdout + p.stderr
+
+    def setup(self, *a):
+        return self.run(self.d / "setup", *a)
+
+    def good(self, *a):
+        c, o = self.setup(*a)
+        assert c == 0, f"{a}: {o[-900:]}"
+        return o
+
+    def has(self):
+        c, o = self.run("dpkg-query", "-W", "-f=${Package} ${Version} ${db:Status-Status}\n")
+        return {l.split()[0]: l.split()[1] for l in o.splitlines() if l.endswith(" installed")}
+
+    def held(self):
+        return set(self.run("apt-mark", "showhold")[1].split())
+
+    def hold(self, *p):
+        self.run("apt-mark", "hold", *p)
+        assert set(p) <= self.held()
+
+    def upgrade(self):
+        c, o = self.run("apt-get", "-y", "upgrade")
+        assert c == 0, o
+        return {self.has().get(p) for p in FIVE}
+
+
+def world(t):
+    """Archive, backports and a phone as it was before the first camera installation."""
+    five(t / "main", DEB)
+    for n, dep in (("libspa-0.2-libcamera", "libcamera0.4 (>= 0.4.0)"), ("wireplumber", ""), ("v4l-utils", ""), ("python3-numpy", ""), ("other", "")):
+        deb(t / "main", n, "1.0", dep)
+    for n in FIVE[1:]:     # libcamera0.4 itself keeps its version there, the new one is called differently
+        deb(t / "bpo", n, BPO)
+    for n, x in (("main", ""), ("bpo", "NotAutomatic: yes\nButAutomaticUpgrades: yes\n")):
+        subprocess.run("apt-ftparchive packages . > Packages", shell=True, cwd=t / n, check=True)
+        rel = subprocess.run(["apt-ftparchive", "release", "."], cwd=t / n, capture_output=True, text=True, check=True).stdout
+        (t / n / "Release").write_text(f"Origin: {n}\nSuite: {n}\nCodename: {n}\n{x}" + rel)
+    ours(t / "one", ONE)
+    ours(t / "two", TWO)
+    r = t / "base"
+    for x in ("var/lib/dpkg/updates", "var/lib/dpkg/info", "var/lib/apt/lists/partial", "var/cache/apt/archives/partial", "etc/apt/preferences.d", "etc/apt/apt.conf.d", "etc/apt/trusted.gpg.d", "etc/modprobe.d", "etc/udev/rules.d", "etc/apt/sources.list.d", "var/log/apt"):
+        (r / x).mkdir(parents=True)
+    (r / "var/lib/dpkg/status").write_text("")
+    (r / "var/lib/dpkg/available").write_text("")
+    (r / "etc/group").write_text("root:x:0:\n")
+    (r / "etc/apt/sources.list").write_text(f"deb [trusted=yes] file:{t}/main ./\ndeb [trusted=yes] file:{t}/bpo ./\n")
+    Phone.base = r
+    p = Phone(t)
+    c, o = p.run("apt-get", "update")
+    assert c == 0, o
+    c, o = p.run("apt-get", "-y", "install", "libspa-0.2-libcamera", "libcamera-tools", "wireplumber", "other")
+    assert c == 0, o
+    p.run("apt-mark", "auto", "libcamera-tools")
+    p.hold("wireplumber")
+    assert {k: v for k, v in p.has().items() if k in FIVE} == dict.fromkeys(FIVE[:3], DEB), p.has()
+    shutil.rmtree(r)
+    shutil.copytree(p.d / "r", r, symlinks=True)
+
+
+def fresh(t, script=SETUP):
+    p = Phone(t, script)
+    p.good("save")
+    p.good("tools")
+    p.good("libcamera", t / "one")
+    return p
+
+
+def scenarios(t, script=SETUP):
+    """Everything that must be true, as (text, true, what was seen)."""
+    out = []
+    say = lambda n, ok, note="": out.append((n, ok, note))
+    p = fresh(t, script)
+    before = Phone(t).has()
+    say("first installation: our five packages, all held, the owner's hold untouched", {p.has()[x] for x in FIVE} == {ONE} and p.held() == {*FIVE, "wireplumber"}, p.held())
+    say("  an upgrade leaves them alone", p.upgrade() == {ONE}, p.has())
+    c, o = p.setup("rollback")
+    say("  rollback: packages and holds exactly as before", c == 0 and p.has() == before and p.held() == {"wireplumber"}, o + str(p.held()))
+    c, o = p.setup("rollback")
+    say("  a second rollback changes nothing", c == 0 and p.held() == {"wireplumber"}, o)
+
+    p = fresh(t, script)
+    (p.d / "bin/apt-get").write_text("#!/bin/sh\nh=$(apt-mark showhold)\n/usr/bin/apt-get \"$@\" || exit\ncase \"$*\" in *\" -s \"*) ;; *install*) for i in $h; do dpkg-query -W -f='${db:Status-Status}' $i 2>/dev/null | grep -qx installed && apt-mark hold $i >/dev/null; done;; esac; true\n")
+    (p.d / "bin/apt-get").chmod(0o755)
+    c, o = p.setup("rollback")
+    say("  the same with an apt that keeps holds by itself (Debian's may differ from the one here)", c == 0 and p.has() == before and p.held() == {"wireplumber"}, o + str(p.held()))
+
+    # The phone today: installed by the old script, all held by the owner's hand
+    p = fresh(t, OLD)
+    p.hold(*FIVE)
+    p.script(script)
+    c, o = p.setup("libcamera", t / "two")
+    say("the phone today, new packages: installed although held, the owner's holds are recognised", c == 0 and {p.has()[x] for x in FIVE} == {TWO} and o.count("was held already") == 5 and p.held() == {*FIVE, "wireplumber"}, o)
+    say("  an upgrade leaves them alone", p.upgrade() == {TWO}, p.has())
+    c, o = p.setup("libcamera", t / "one")
+    say("  back to the older build with the same command", c == 0 and {p.has()[x] for x in FIVE} == {ONE} and p.held() == {*FIVE, "wireplumber"}, o)
+    c, o = p.setup("rollback")
+    stay = {x for x in FIVE if x in before}
+    say("  rollback: packages as before, the owner's holds stay and are named", c != 0 and "own changes are undone" in o and "hold differs" in o and p.has() == before and stay <= p.held(), o + str(p.held()))
+
+    p = fresh(t, OLD)
+    p.hold("libcamera-ipa")
+    p.script(script)
+    p.setup("libcamera", t / "one")
+    say("same packages again: only the missing holds are added", p.held() == {*FIVE, "wireplumber"}, p.held())
+    p.setup("rollback")
+    say("  rollback removes those four and leaves the owner's one", p.held() & set(FIVE) == {"libcamera-ipa"}, p.held())
+
+    p = fresh(t, OLD)
+    seen = p.upgrade()
+    p.script(script)
+    c, o = p.setup("libcamera", t / "two")
+    say("after an upgrade that replaced them: repaired by the same command", BPO in seen and c == 0 and {p.has()[x] for x in FIVE} == {TWO} and set(FIVE) <= p.held(), o)
+    c, o = p.setup("rollback")
+    say("  rollback still finds Debian's packages", c == 0 and p.has() == before, o)
+
+    p = fresh(t, OLD)
+    p.hold(*FIVE)
+    p.script(script)
+    shutil.copytree(t / "two", p.d / "z")
+    (p.d / "bin/apt-get").write_text("#!/bin/sh\n/usr/bin/apt-get \"$@\" || exit\ncase \"$*\" in *\" -s \"*) ;; *install*) exit 1;; esac\n")
+    (p.d / "bin/apt-get").chmod(0o755)
+    c, o = p.setup("libcamera", p.d / "z")
+    lost = p.held()
+    (p.d / "bin/apt-get").unlink()
+    c2, o2 = p.setup("libcamera", t / "two")
+    say("interrupted after apt has dropped the owner's holds, then repeated: they are still known as his", c != 0 and not set(FIVE) & lost and c2 == 0 and o2.count("was held already") == 5 and p.held() == {*FIVE, "wireplumber"}, o + o2)
+
+    p = fresh(t, script)
+    (p.d / "bin/apt-mark").write_text("#!/bin/sh\n[ \"$1\" = hold ] && exit 0\nexec /usr/bin/apt-mark \"$@\"\n")
+    (p.d / "bin/apt-mark").chmod(0o755)
+    p.run("/usr/bin/apt-mark", "unhold", *FIVE)
+    c, o = p.setup("libcamera", t / "one")
+    say("a hold that does not stick is an error, not a success", c != 0 and "is installed but not held" in o and "are held" not in o, o)
+
+    p = fresh(t, script)
+    was = p.has()
+    shutil.copytree(t / "two", p.d / "x")
+    with open(p.d / "x" / f"libcamera-ipa_{TWO}_{ARCH}.deb", "ab") as f:
+        f.write(b"x")
+    c, o = p.setup("libcamera", p.d / "x")
+    say("damaged package: refused, nothing changed", c != 0 and "checksums differ" in o and p.has() == was, o)
+    shutil.copytree(t / "two", p.d / "y")
+    deb(p.d / "y", "libcamera-tools", TWO, "libcamera0.4, other (>= 2)")
+    subprocess.run("sha256sum ./*.deb > SHA256SUMS", shell=True, cwd=p.d / "y", check=True)
+    c, o = p.setup("libcamera", p.d / "y")
+    say("a package that needs something else: refused, nothing changed", c != 0 and p.has() == was, o)
+    return out
+
+
+def main():
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        world(t)
+        print("Control, the script of 2144cdef")
+        p = fresh(t, OLD)
+        seen = p.upgrade()
+        verdict("without holds an upgrade brings 0.8.0 from backports, libcamera0.4 stays ours: the fault of 25 December", p.has()["libcamera0.4"] == ONE and p.has()["libcamera-ipa"] == BPO, p.has())
+        p = fresh(t, OLD)
+        c, o = p.setup("libcamera", t / "two")
+        verdict("it cannot exchange our own packages", c != 0 and p.has()["libcamera-ipa"] == ONE, o)
+        print("The new script")
+        for x in scenarios(t):
+            verdict(*x)
+        print("Wrong versions of the script, each must be noticed")
+        for what, a, b in (("no holds", "libspa-0.2-libcamera; hold;", "libspa-0.2-libcamera;"),
+                           ("only four of five", "hold() {\n  local p\n  for p in ${LIBCAM//|/ }; do", "hold() {\n  local p\n  for p in libcamera-ipa libcamera-tools libcamera-v4l2 libcamera0.4; do"),
+                           ("the owner's holds are taken for our own", 'if grep -qxF "$p" "$D/theirs"; then', "if false; then"),
+                           ("the owner's holds are not noted before", "  theirs; transaction", '  touch "$D/held" "$D/theirs"; transaction'),
+                           ("the owner's holds are lost in the rollback", '! there "$p" || {', "true || {"),
+                           ("rollback leaves our holds", '|| apt-mark unhold "$p" >/dev/null; ! is_held "$p" || die', "|| true; true || die"),
+                           ("rollback removes every hold", "  unhold\n", "  unhold; apt-mark unhold $(apt-mark showhold) >/dev/null\n"),
+                           ("the check after holding is missing", '|| true; is_held "$1" || die', "|| true; true || die"),
+                           ("held packages are not exchanged", " --allow-change-held-packages)", ")")):
+            assert SETUP.count(a) == 1, (what, SETUP.count(a))
+            try:
+                wrong = [n for n, ok, _ in scenarios(t, SETUP.replace(a, b)) if not ok]
+            except AssertionError as e:
+                wrong = [str(e)[:80]]
+            verdict(f"noticed: {what}", bool(wrong), "let through")
+
+
+if __name__ == "__main__":
+    main()
+    print("RESULT: " + ("FAIL" if bad else "pass"))
+    sys.exit(bool(bad))

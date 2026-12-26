@@ -1,0 +1,212 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Patches 0004, 0010, 0012 and 0013 on the host, with the drivers' real functions and made-up surroundings.
+  test-parts KERNEL MARGAY2.dtb    KERNEL: a git folder of Drzet/linux that has 6ae44419, the tree as built
+Brightness: a command is asked for at every wait of a start or stop, none may be sent there.
+Early messages: a driver that needs its data must not be called before its probe, and nothing may get lost.
+Storage: the gear for each clock step that is in the device tree."""
+import importlib.machinery, importlib.util, os, re, struct, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+OPT = H.parent
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+s = load("s", H / "test-screen")
+ts, cut, verdict = s.ts, s.ts.cut, s.ts.verdict
+INNER, COVER, GLINK, UFS = s.PANEL, "drivers/gpu/drm/panel/panel-oneli-cover.c", "drivers/rpmsg/qcom_glink_native.c", "drivers/ufs/host/ufs-qcom.c"
+patch = {p.name[:4]: p for p in H.glob("0*.patch")}
+# Everything that touches the panel drivers before 0004
+BEFORE = {INNER: [OPT / "inner-display/0004-oneli-inner-display.patch", OPT / "margay1/0002-panel-oneli-inner-report-brightness.patch", patch["0003"]],
+          COVER: [OPT / "cover-display/0001-oneli-cover-display.patch", OPT / "inner-touch/0002-oneli-cover-touch-size.patch"], GLINK: [], UFS: []}
+MUTEX = r"""
+struct mutex { int held; };
+#define mutex_init(m) ((m)->held = 0)
+static void mutex_lock(struct mutex *m) { if (m->held) { printf("# DEADLOCK\n"); exit(0); } m->held = 1; }
+static void mutex_unlock(struct mutex *m) { m->held = 0; }
+static void unguard(struct mutex **m) { mutex_unlock(*m); }
+#define guard(x) struct mutex *g_ __attribute__((cleanup(unguard))) = GUARDED
+#define GUARDED(m) ({ mutex_lock(m); (m); })
+"""
+LIGHT = r"""
+#define MIPI_DCS_SET_DISPLAY_BRIGHTNESS 0x51
+#define MIPI_DSI_DCS_TEAR_MODE_VBLANK 0
+#define mipi_dsi_dcs_set_tear_on_multi(c, m) ((void)(c), ({ SAY("send 35"); }))
+#define dev_err_ratelimited(d, f, ...) ((void)(d), printf("# " f, ##__VA_ARGS__))
+enum drm_panel_orientation { NORMAL };
+struct backlight_device { void *data; int level; };
+#define bl_get_data(b) ((b)->data)
+#define backlight_get_brightness(b) ((b)->level)
+static void *drvdata; static int sent; static struct mutex *lock_;
+#define mipi_dsi_get_drvdata(d) ((void)(d), drvdata)
+static int light(void) { sent++; printf("LIGHT%s\n", lock_ && !lock_->held ? " unlocked" : ""); return 0; }
+#define mipi_dsi_dcs_set_display_brightness_large(d, l) ((void)(d), (void)(l), light())
+#define mipi_dsi_dcs_write_buffer(d, b, n) ((void)(d), (void)(b), (void)(n), light())
+"""
+MAIN = r"""
+static struct backlight_device bl; static int asked;
+static int ask(struct backlight_device *b);
+/* The desktop asks for light at every wait of the driver */
+static void waits(long us) { static bool inside; now += us; if (!inside && drvdata) { inside = true; asked++; ask(&bl); inside = false; } }
+@REAL@
+static int ask(struct backlight_device *b) { return @BL@(b); }
+int main(void)
+{
+	static struct gpio_desc vio = { "vio", 1 }, vci = { "vci", 1 }, rst = { "reset", 0 }; static struct mipi_dsi_device dsi;
+	static struct @T@ c = { .dsi = &dsi, .vio_en = &vio, .vci_en = &vci, .reset = &rst @LEFT@ };
+	quiet = true; drvdata = &c; bl.data = &dsi; bl.level = 100; @LOCK@
+	for (int i = 0; i < 2; i++) {
+		printf("start\n"); @P@_prepare(&c.panel); printf("on\n"); ask(&bl); ask(&bl);
+		printf("stop\n"); @P@_unprepare(&c.panel); printf("off\n"); ask(&bl);
+	}
+	fail_supply = 1; printf("fails\n"); @P@_prepare(&c.panel); ask(&bl);
+	printf("asked %d\n", asked > 20);
+	return 0;
+}
+"""
+GOOD = ["start", "on", "LIGHT", "LIGHT", "stop", "off"] * 2 + ["fails", "asked 1"]
+
+
+def brightness(t, src, name, bl):
+    st = re.search(rf"^struct {name} \{{.*?^\}};\n", src, re.M | re.S)[0]
+    real = "\n".join(c for c in (cut(src, f"{name}_{n}") for n in ("motorola_dsc", "power_off", "start", "answers", "unprepare", "first_off", "prepare", "bl")) if c)
+    head = s.PANELC.split("@REAL@")[0].replace("static const struct regulator_bulk_data nt37701a_supplies[3];\n#define to_nt37701a(p) container_of(p, struct nt37701a, panel)",
+                                               f"static const struct regulator_bulk_data {name}_supplies[3];\n#define to_{name}(p) container_of(p, struct {name}, panel)")
+    for a, b in (("(now += (a) * 1000L)", "waits((a) * 1000L)"), ("((void)(b), now += (a))", "((void)(b), waits(a))"), ("((void)(c), now += (a) * 1000L)", "((void)(c), waits((a) * 1000L))")):
+        head = head.replace(a, b)
+    head = head.replace("@STRUCT@", MUTEX + LIGHT + "static void waits(long us);\n" + st)
+    code = head + MAIN.replace("@REAL@", real).replace("@BL@", f"{name}_bl").replace("@T@", name).replace("@P@", name).replace("@LEFT@", ", .left_on = true" if "left_on" in st else "").replace("@LOCK@", "lock_ = &c.lock;" if "struct mutex" in st else "")
+    return [l for l in s.run(t, code, "")[""] if l[0] != "#" or "DEADLOCK" in l]
+
+
+GLINKC = s.HEAD + r"""
+#include <errno.h>
+struct list_head { struct list_head *next, *prev; };
+#define INIT_LIST_HEAD(h) ((h)->next = (h)->prev = (h))
+static void list_add_tail(struct list_head *n, struct list_head *h) { n->prev = h->prev; n->next = h; h->prev->next = n; h->prev = n; }
+static void list_del(struct list_head *n) { n->prev->next = n->next; n->next->prev = n->prev; }
+#define list_for_each_entry_safe(p, n, h, m) for (p = container_of((h)->next, __typeof__(*p), m), n = container_of(p->m.next, __typeof__(*p), m); &p->m != (h); p = n, n = container_of(n->m.next, __typeof__(*p), m))
+#define spin_lock_irqsave(l, f) ((void)(l), f = 0)
+#define spin_unlock_irqrestore(l, f) ((void)(l), (void)(f))
+#define idr_for_each_entry(i, e, c) for (c = 0, e = (i)->x[0]; c < 2; c++, e = c < 2 ? (i)->x[c] : NULL)
+#define IS_ERR(p) ((void)(p), false)
+#define RPMSG_ADDR_ANY 0xffffffff
+struct rpmsg_device; typedef int (*rpmsg_rx_cb_t)(struct rpmsg_device *, void *, int, void *, u32);
+struct rpmsg_endpoint { struct rpmsg_device *rpdev; rpmsg_rx_cb_t cb; void *priv; const void *ops; };
+struct rpmsg_device { struct rpmsg_endpoint *ept; void *drvdata; }; struct rpmsg_channel_info { char name[32]; };
+struct idr { struct glink_channel *x[3]; }; struct qcom_glink { int idr_lock; struct idr rcids; bool intentless; };
+struct glink_core_rx_intent { void *data; int offset; struct list_head node; };
+struct glink_channel { struct rpmsg_endpoint ept; struct qcom_glink *glink; const char *name; int recv_lock; struct list_head pending_rx; };
+#define to_glink_channel(e) container_of(e, struct glink_channel, ept)
+static const int glink_endpoint_ops; static int done;
+static struct glink_channel *qcom_glink_create_local(struct qcom_glink *g, const char *n) { (void)g; (void)n; return NULL; }
+static int qcom_glink_create_remote(struct qcom_glink *g, struct glink_channel *c) { (void)g; (void)c; return 0; }
+static void qcom_glink_rx_done(struct qcom_glink *g, struct glink_channel *c, struct glink_core_rx_intent *i) { (void)g; (void)c; (void)i; done++; }
+@REAL@
+static int plain(struct rpmsg_device *r, void *d, int l, void *p, u32 a) { (void)l; (void)p; (void)a; if (!r->drvdata) { puts("CRASH: driver data missing"); exit(0); } printf("got %s\n", (char *)d); return 0; }
+static int qrtr(struct rpmsg_device *r, void *d, int l, void *p, u32 a) { return r->drvdata ? plain(r, d, l, p, a) : -EAGAIN; }
+static int own(struct rpmsg_device *r, void *d, int l, void *p, u32 a) { (void)r; (void)l; (void)a; printf("%s got %s\n", (char *)p, (char *)d); return 0; }
+static void arrives(struct glink_channel *c, char *text)
+{	/* the end of qcom_glink_rx_data() with the patch */
+	struct glink_core_rx_intent *i = calloc(1, sizeof(*i)); i->data = text; list_add_tail(&i->node, &c->pending_rx); qcom_glink_deliver_pending(c->glink, c);
+}
+int main(int argc, char **argv)
+{
+	static struct qcom_glink g; static struct glink_channel a = { .glink = &g, .name = "a" }, b = { .glink = &g, .name = "b" };
+	static struct rpmsg_device r; static int data; char *v = argc > 1 ? argv[1] : "";
+	g.rcids.x[0] = &a; g.rcids.x[1] = &b; INIT_LIST_HEAD(&a.pending_rx); INIT_LIST_HEAD(&b.pending_rx); r.ept = &a.ept;
+	arrives(&a, "one"); arrives(&a, "two");
+	/* rpmsg_dev_probe(): endpoint, probe, announce_create */
+	r.ept = qcom_glink_create_ept(&r, !strcmp(v, "qrtr") ? qrtr : plain, NULL, (struct rpmsg_channel_info){ "a" });
+	if (!strcmp(v, "qrtr")) arrives(&a, "three");
+	puts("probe"); r.drvdata = &data;
+	@ANNOUNCE@
+	if (!strcmp(v, "second")) { arrives(&b, "early"); qcom_glink_create_ept(&r, own, "b", (struct rpmsg_channel_info){ "b" }); }
+	arrives(&a, "last"); printf("returned %d\n", done);
+	return 0;
+}
+"""
+
+
+def glink(t, src):
+    real = "\n".join(cut(src, n) for n in ("qcom_glink_deliver_pending", "qcom_glink_create_ept"))
+    ann = re.search(r"/\* The driver has probed; .*?(\tqcom_glink_deliver_pending\(glink, channel\);\n)", cut(src, "qcom_glink_announce_create"), re.S)
+    code = GLINKC.replace("@REAL@", real).replace("@ANNOUNCE@", "qcom_glink_deliver_pending(&g, &a);" if ann else "")
+    os.environ["ASAN_OPTIONS"] = "detect_leaks=0"      # the messages are made up and never freed
+    return s.run(t, code, "plain", "qrtr", "second")
+
+
+HELD = {"plain": ["probe", "got one", "got two", "got last", "returned 3"], "qrtr": ["probe", "got one", "got two", "got three", "got last", "returned 4"],
+        "second": ["probe", "got one", "got two", "b got early", "got last", "returned 4"]}
+UFSC = s.HEAD + r"""
+#define min_t(t, a, b) ((t)(a) < (t)(b) ? (t)(a) : (t)(b))
+enum { UFS_HS_DONT_CHANGE, UFS_HS_G1, UFS_HS_G2, UFS_HS_G3, UFS_HS_G4, UFS_HS_G5 };
+struct ufs_hba { void *dev; bool use_pm_opp; struct { struct { u32 gear_rx; } info; } max_pwr_info; };
+#define dev_err(d, f, ...) ((void)(d), printf("ERROR "))
+#define ufs_qcom_opp_freq_to_clk_freq(h, f, n) ((void)(h), (f))
+@REAL@
+int main(void) { struct ufs_hba h = { .use_pm_opp = true }; const unsigned long f[] = { @F@ };
+	for (u32 g = 3; g < 6; g++) { h.max_pwr_info.info.gear_rx = g; for (size_t i = 0; i < ARRAY_SIZE(f); i++) printf("%u ", ufs_qcom_freq_to_gear_speed(&h, f[i])); puts(""); }
+	return 0; }
+"""
+
+
+def main(kernel, dtb):
+    with tempfile.TemporaryDirectory() as x:
+        t = Path(x)
+
+        def source(f, *more):
+            (t / f).parent.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(["git", "-C", kernel, "show", f"{ts.BASE}:{f}"], capture_output=True)
+            (t / f).write_bytes(r.stdout) if r.returncode == 0 else (t / f).unlink(missing_ok=True)
+            for p in [*BEFORE[f], *(patch[m] for m in more)]:
+                subprocess.run(["git", "apply", f"--include={f}", p], cwd=t, check=True, env={"PATH": "/usr/bin:/bin", "GIT_CEILING_DIRECTORIES": str(t.parent)})
+            return (t / f).read_text()
+
+        def caught(what, src, pairs, run, good):
+            for n, a, b in pairs:
+                if a not in src:
+                    raise SystemExit(f"FAIL sabotage does not fit: {what}, {n}")
+                verdict(f"  caught: {n}", run(src.replace(a, b)) != good, "let through")
+        for f, name, what in ((INNER, "nt37701a", "Inner screen"), (COVER, "boe269", "Cover screen")):
+            print(what)
+            run = lambda v: brightness(t, v, name, None)
+            o = run(source(f))
+            i = o.index("on")
+            verdict("before: commands go out while the panel is off, started and stopped", o != GOOD and "LIGHT" in o[:i], o[:i + 4])
+            src = source(f, "0004")
+            o = run(src)
+            verdict("now: only while it is on, twice in a row, and none after a failed start", o == GOOD, o)
+            caught(what, src, (("the question whether it is on is missing", "	if (!c->started)\n		return 0;\n", ""), ("sent without the lock", "	guard(mutex)(&c->lock);\n", ""),
+                               ("stopping does not say so", "	c->started = false;\n", ""), ("a failed start counts as on", "	c->started = !ret;\n", "	c->started = true;\n")), run, GOOD)
+        print("Messages that come before the driver")
+        src = source(GLINK, "0010")
+        run = lambda v: glink(t, v)
+        o = run(src)
+        verdict("kept, in order, handed over after the probe, a driver's further endpoint gets its own at once", o == HELD, o)
+        off = src.replace("	if (channel != parent)\n		qcom_glink_deliver_pending", "	qcom_glink_deliver_pending")
+        o = run(off)
+        verdict("control: diting's original crashes a driver that needs its data, qrtr works", off != src and o["plain"] == ["CRASH: driver data missing"] and o["qrtr"] == HELD["qrtr"], o)
+        caught("glink", src, (("nothing after the probe", "/* The driver has probed; ", "/* "), ("a driver that is not ready loses the message", "if (ret == -EAGAIN)", "if (ret == 1)")), run, HELD)
+        print("Storage")
+        tree = load("ci", OPT / "monitoring/compare-image").fdt(Path(dtb).read_bytes())
+        steps = sorted(struct.unpack(">8Q", p["opp-hz"])[3] for n, p in tree.items() if "/ufshc@1d84000/opp-table/opp-" in n)
+        gear = lambda v, f: s.run(t, UFSC.replace("@REAL@", cut(v, "ufs_qcom_freq_to_gear_speed")).replace("@F@", ", ".join(map(str, f))), "")[""]
+        old, new = source(UFS), source(UFS, "0012")
+        verdict("steps in the device tree: 75 and 850 MHz", steps == [75000000, 850000000], steps)
+        verdict("before: 850 MHz is an error", [l.count("ERROR") for l in gear(old, steps)] == [1, 1, 1], gear(old, steps))
+        verdict("now: gear 1 and the highest that device and host share, no error", [l.split() for l in gear(new, steps)] == [["1", "3"], ["1", "4"], ["1", "5"]], gear(new, steps))
+        verdict("an unknown clock is still an error", all("ERROR" in l for l in gear(new, [600000000])), gear(new, [600000000]))
+    print("RESULT: " + ("FAIL" if ts.bad else "pass"))
+    return bool(ts.bad)
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) == 3 else __doc__)

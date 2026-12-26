@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# The secure storage service that keymaster64 needs while a finger is saved. It runs only
+# together with fprintd, which is started on demand, so nothing of this runs at boot.
+[Unit]
+Description=Oneli fingerprint: sensor drivers and secure storage
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+ExecStartPre=/usr/local/lib/oneli-fingerprint/prepare on
+ExecStart=/usr/local/lib/oneli-fingerprint/oneli-rpmb --serve-authenticated --state-dir /var/lib/oneli-rpmb
+ExecStopPost=-/usr/local/lib/oneli-fingerprint/prepare off
+TimeoutStartSec=20
+UMask=0077
+StateDirectory=oneli-rpmb
+StateDirectoryMode=0700
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_UNIX

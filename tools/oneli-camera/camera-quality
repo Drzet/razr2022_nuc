@@ -1,0 +1,81 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, logged in, camera app closed. One build and one run for exposure, focus and colours.
+# In daylight. About 20 minutes without the build. No kernel, no restart. Pictures stay on the phone and on cat5.
+#   camera-quality go                 builds and installs libcamera +oneli4 if needed, then exposure, focus, colour
+#   camera-quality exposure           only: three brightnesses, you choose
+#   camera-quality focus              only: the sharpest lens position at 1 m and at 3 m
+#   camera-quality colour             only: pictures of coloured things, for the colours later
+#   camera-quality off                exposure as before, lenses off. The packages stay (back: desktop-apps back)
+#   camera-quality status | number    what is set | what Astra writes into the file camera-quality.released
+set -uo pipefail
+C=$(cd "$(dirname "$0")" && pwd); A=root@172.16.42.1; Q=/run/oneli-quality; TTY=${TTY:-/dev/tty}
+OUT=$HOME/oneli/private/camera-quality; mkdir -p "$OUT"; chmod 700 "$OUT"
+O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+S() { addr || true; ssh "${O[@]}" $A "$@" </dev/null; }
+note() { tee -a "$OUT/result.txt"; }
+number() { (cd "$C" && cat camera-quality quality-shot) | sha256sum | cut -c1-64; }
+enter() { echo; echo "$1"; read -rp "Enter, when it is so. " _ < "$TTY"; }
+shot() { # camera, name, target, lens (or: installed). The phone's line is in $l
+  l=$(S "python3 $Q/quality-shot shot $1 $2 $3 ${4:-}" 2>&1) || halt "$(tail -1 <<< "$l"). What was set before is unchanged"; }
+fetch() { addr || true; scp -q "${O[@]}" "$A:$Q/$1" "$OUT/" < /dev/null || halt "$1 was not copied to cat5"; }
+values() { # T, LM, LU: what is set, or what libcamera does without it
+  V=$(S "python3 $Q/quality-shot show") || halt "$V"; read -r T LM LU < <(sed -nE 's/^main: .*target ([0-9.]+), lens ([0-9]+|off); ultrawide: .*lens ([0-9]+|off)$/\1 \2 \3/p' <<< "$V")
+  [ -n "${LU:-}" ] || halt "the phone's answer is not understood: $V"; LM=${LM/off/0}; LU=${LU/off/0}; }
+store() { S "python3 $Q/quality-shot set $1 $2 $3" || halt "the values were not written"
+  "$C/desktop-apps" _apply || echo "NOTE: the desktop's media service did not restart. Apps have the values after logging out and in"; }
+has() { S "dpkg-query -W -f='\${Version}\n' libcamera0.4 libcamera-ipa libcamera-tools 2>/dev/null | sort -u | xargs"; }
+ready() {
+  [ "$(head -1 "$C/camera-quality.released" 2>/dev/null)" = "$(number)" ] || halt "not released by Astra. Nothing was done"
+  S true 2>/dev/null || halt "phone not reachable on cat5 USB"; S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "log in to the desktop first"
+  if [[ "$(has)" != 0.4.0-*+oneli4 ]]; then
+    [ "$1" = go ] || halt "libcamera +oneli4 is not installed. First: camera-quality go"
+    "$C/desktop-apps" build || exit 1; "$C/desktop-apps" go || exit 1; [[ "$(has)" == 0.4.0-*+oneli4 ]] || halt "after the installation the phone has: $(has)"; fi
+  S "rm -rf ${Q:?} && mkdir -m 755 ${Q:?}" || halt "no folder on the phone"; trap 'S "rm -rf ${Q:?}" || true' EXIT
+  addr || true; scp -q "${O[@]}" "$C/quality-shot" $A:$Q/ < /dev/null || halt "not copied"; date '+== %d %b %H:%M' >> "$OUT/result.txt"; }
+exposure() {
+  local c x v a p=(); values
+  enter "EXPOSURE. Prop the phone up, rear cameras to a scene with something bright (window, sky) and something dark. Do not touch it for a minute."
+  for c in main ultrawide; do for x in A:2.5 B:2.1 C:1.8; do v=${x#*:}; shot $c "$c-${x%%:*}" "$v" 0; note <<< "$l"
+    [[ $l == *"light ok" ]] || halt "the light does not allow the comparison: ${l##*light }. Repeat with other light: camera-quality exposure"
+    p+=("'$c-${x%%:*}=${x%%:*}  ($c)'"); done; done
+  S "python3 $Q/quality-shot page 'Exposure: A, B or C?' ${p[*]}" || halt "the page could not be made"
+  fetch page.html; mv "$OUT/page.html" "$OUT/exposure.html"
+  S "python3 $Q/quality-shot open" || echo "NOTE: the page did not open on the phone. It is on cat5: $OUT/exposure.html"
+  echo "The page on the phone shows six pictures, A B C of each camera. A is as today, C keeps most of the bright parts."
+  while :; do read -rp "Which do you like best? [a/b/c] " a < "$TTY" || halt "no answer"; case "$a" in a|A) v=2.5; break ;; b|B) v=2.1; break ;; c|C) v=1.8; break ;; esac; done
+  store $v "$LM" "$LU"; echo "chosen: target $v" | note; }
+focus() {
+  local d c i m p top file=$OUT/focus.txt; : > "$file"; values
+  for d in near:1 far:3; do
+    enter "FOCUS, ${d#*:} m. Daylight, no lamp. Point the rear cameras at a bookshelf, or at newspaper on a wall, ${d#*:} m away. It fills the middle of the picture. Do not touch the phone for four minutes."
+    for i in 0 1 2 3 4 5 6 7 8; do for c in main:4095 ultrawide:1023; do shot "${c%%:*}" f "$T" $((${c#*:} * i / 8)); echo "${d%%:*} $l" | tee -a "$file"; done; done
+    ! grep -q "^${d%%:*} .*too-dark" "$file" || halt "too dark for the focus. Repeat in daylight: camera-quality focus"
+    # half a step to both sides of the sharpest
+    for c in main:4095 ultrawide:1023; do m=${c#*:}
+      top=$(grep "^${d%%:*} ${c%%:*} " "$file" | sed -E 's/.* lens ([0-9]+) sharp ([0-9.]+) .*/\2 \1/' | grep -v ' 0$' | sort -rn | head -1 | cut -d' ' -f2)
+      for p in $((top - m / 16)) $((top + m / 16)); do [ $p -gt 0 ] && [ $p -le "$m" ] || continue; shot "${c%%:*}" f "$T" $p; echo "${d%%:*} $l" | tee -a "$file"; done; done; done
+  echo; m=$(python3 "$C/quality-shot" best "$file") || halt "the series was not understood"; note <<< "$m"
+  LM=$(sed -n 's/^main \([0-9]*\) .*/\1/p' <<< "$m"); LU=$(sed -n 's/^ultrawide \([0-9]*\) .*/\1/p' <<< "$m")
+  [ "$LM$LU" != 00 ] || halt "no clear result for either lens. Nothing was set"
+  store "$T" "$LM" "$LU"
+  # as every app gets it now, still at 3 m
+  for c in "main $LM" "ultrawide $LU"; do [ "${c#* }" != 0 ] || continue; shot "${c% *}" "${c% *}-focus" installed; echo "as set: $l" | note; fetch "${c% *}-focus.png"; done; }
+colour() {
+  local c m lens; values
+  enter "COLOURS. Daylight, no lamp. Side by side in the middle, about 1 m away: a sheet of white paper, something grey, and things in strong red, green, blue and yellow. If you have another phone with a good camera, take the same picture with it as well."
+  for c in main:main:$LM ultrawide:binned:$LU; do IFS=: read -r c m lens <<< "$c"
+    shot "$c" "$c-colour" "$T" "$lens"; note <<< "$l"; fetch "$c-colour.png"
+    # right after it: the sensor still has the same exposure and gain. Unprocessed values, for the calculation
+    S "sleep 2; /opt/oneli-camera/oneli-camera raw $m 6 $Q/$c.raw" > "$OUT/$c-raw.txt" 2>&1 || { tail -2 "$OUT/$c-raw.txt"; halt "$c gave no unprocessed picture"; }
+    fetch "$c.raw"; done
+  echo "colour pictures of both cameras are in $OUT" | note; }
+case "${1:-}" in
+go) ready go; exposure; focus; colour; echo; echo "RESULT: finished. Paste this:"; tail -n "+$(grep -n '^== ' "$OUT/result.txt" | tail -1 | cut -d: -f1)" "$OUT/result.txt" ;;
+exposure|focus|colour) ready "$1"; "$1"; echo "RESULT: $1 finished" ;;
+off) ready off; S "python3 $Q/quality-shot unset" || halt "not removed"; "$C/desktop-apps" _apply || true; echo "RESULT: as before, exposure target 2.5, lenses off" ;;
+status) S "cat /etc/libcamera/ipa/simple/ov50a.yaml /etc/libcamera/ipa/simple/hi1336.yaml 2>/dev/null | grep -E 'lensPosition|exposureTarget' | xargs"; has ;;
+number) number ;;
+*) sed -n '5,10p' "$0"; exit 2 ;; esac

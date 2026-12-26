@@ -1,0 +1,294 @@
+diff --git a/fingerprint/fpc_tee.c b/fingerprint/fpc_tee.c
+index 9a54e4e..be293a2 100644
+--- a/fingerprint/fpc_tee.c
++++ b/fingerprint/fpc_tee.c
+@@ -4,8 +4,7 @@
+  * trusted application (TA), here "fpctzapp64". Changed against
+  * github.com/Andy1210/OpenDuo @ 7be4deca4950, fingerprint/fpc_tee.c:
+  *   - the channel to the TA is ta/transport.h (qcomtee or QSEECOM)
+- *   - no Gatekeeper, no Keymaster, no RPMB: enrolment stops before the first
+- *     touch with FPC_ERROR_AUTH_REQUIRED
++ *   - enrolment with Gatekeeper's token, see gatekeeper.c
+  *   - no file service for the TA
+  * fs_dir, root's alone, holds the encrypted template database. Fingerprint data
+  * never leaves the phone and is never logged.
+@@ -28,6 +27,8 @@
+ #include <unistd.h>
+ 
+ #include "ta/transport.h"
++#include "gatekeeper.h"
++#include "km.h"
+ 
+ #define DEV_SENSOR "/dev/fpc1020"
+ #define FS_DIR "/var/lib/oneli-fingerprint"
+@@ -268,6 +269,33 @@ static int32_t build_info(struct fpc_tee *fp) {
+     return st;
+ }
+ 
++/* keymaster64's encapsulated auth-token key, command 0x205 (2), to the TA (3/5). */
++static int32_t hw_auth_init(struct fpc_tee *fp) {
++    static uint8_t cmd[12 + 512];
++    static const uint32_t which = 2;
++    const uint8_t *ans;
++    uint32_t w[3];
++    size_t room;
++    int32_t st;
++
++    if (km_open() || !(room = km_command(0x205, &which, sizeof(which), &ans))) return -EIO;
++    memcpy(w, ans, sizeof(w)); /* status, offset, length */
++    say("auth-token key: keymaster status %d, %u bytes\n", (int32_t)w[0], w[2]);
++    if (w[0] || !w[2] || w[2] > sizeof(cmd) - 12 || w[1] > room || w[2] > room - w[1]) {
++        km_clear();
++        return -EIO;
++    }
++    ((uint32_t *)cmd)[0] = TGT_HW_AUTH;
++    ((uint32_t *)cmd)[1] = 5;
++    ((uint32_t *)cmd)[2] = w[2];
++    memcpy(cmd + 12, ans + w[1], w[2]);
++    km_clear();
++    st = ta_cmd(fp, cmd, 12 + w[2]);
++    explicit_bzero(cmd, sizeof(cmd));
++    say("auth-token key to the TA (3/5): status 0x%08x (%d)\n", (uint32_t)st, fpc_code(st));
++    return st;
++}
++
+ /* The sensor's OTP information (read by the TA): only its status is shown. */
+ static int32_t otp_info(struct fpc_tee *fp) {
+     uint8_t info[104] = { 0 };
+@@ -1241,23 +1269,51 @@ int fpc_tee_identify(struct fpc_tee *fp, int seconds, int touches) {
+ }
+ 
+ /*
+- * The enrolment token comes from Gatekeeper, which writes to RPMB. That needs
+- * its own approval and is not built in: every enrolment is refused here, before
+- * a touch and before any command that prepares one.
++ * The enrolment token: the TA's challenge (3/2), Gatekeeper's signature, the TA's
++ * check (3/3). Only this build has it, see gatekeeper.c for what it writes.
+  */
++static const char *hat_status_text(int32_t st) {
++    switch ((uint32_t)st) {
++        case 0: return "accepted";
++        case 0xe8a34040: return "refused: token version";
++        case 0xe8a3405a: return "refused: HMAC mismatch";
++        case 0xe9134045:
++        case 0xe9134075: return "refused: no auth-token key (3/5)";
++        case 0xe913407a: return "refused: no pre-enrol challenge";
++        case 0xe8a3407f: return "refused: challenge mismatch";
++        case 0xe8c34089: return "refused: the challenge expired (10 min)";
++    }
++    return "refused";
++}
++
+ int fpc_tee_authorize(struct fpc_tee *fp) {
+-    (void)fp;
+-    say("enrolment is not built in: no Gatekeeper, no RPMB\n");
+-    return -1;
++    uint8_t cmd[12 + GK_HAT_LEN];
++    uint32_t chal[4] = { TGT_HW_AUTH, 2, 0, 0 };
++    uint64_t challenge = 0;
++    int32_t st;
++
++    if (fp->dirfd < 0) return -1;
++    st = ta_cmd(fp, chal, sizeof(chal));
++    memcpy(&challenge, chal + 2, sizeof(challenge));
++    say("pre-enrol challenge (3/2): status 0x%08x (%d)%s\n", (uint32_t)st, fpc_code(st),
++        challenge ? "" : ", no challenge");
++    if (st || !challenge) return -1;
++    memset(cmd, 0, sizeof(cmd));
++    if (gk_hat(fp->sensor, fp->dirfd, challenge, cmd + 12)) return -1;
++    ((uint32_t *)cmd)[0] = TGT_HW_AUTH;
++    ((uint32_t *)cmd)[1] = 3;
++    ((uint32_t *)cmd)[2] = GK_HAT_LEN;
++    st = ta_cmd(fp, cmd, sizeof(cmd));
++    memset(cmd, 0, sizeof(cmd));
++    say("authorize enrol (3/3): status 0x%08x: %s\n", (uint32_t)st, hat_status_text(st));
++    return st ? -1 : 0;
+ }
+ 
+ int fpc_tee_gatekeeper_forget(struct fpc_tee *fp) {
+-    (void)fp;
+-    return -1;
++    if (fp->dirfd < 0) return -1;
++    return gk_forget(fp->sensor, fp->dirfd);
+ }
+ 
+-static const char *hat_status_text(int32_t st) { return st ? "refused" : "accepted"; }
+-
+ /*
+  * enrol: the HAL's enrolment order (authorize as above, begin 11/1, a capture
+  * + step 11/2 per touch until the TA says done, end 11/3), then store the
+@@ -1429,6 +1485,7 @@ int fpc_tee_open(struct fpc_tee **out, const char *ta_dir, const char *dir, int
+     if (sensor_cmd(fp, 0, NULL, 0)) goto fail; /* the sensor's init */
+     if (sensor_cmd(fp, 5, NULL, 0)) goto fail; /* to sleep, as the HAL does */
+     if (simple_cmd(fp, TGT_BIO, 0, "bio init") < 0) goto fail;
++    if (hw_auth_init(fp)) goto fail;
+     otp_info(fp);
+     *out = fp;
+     return 0;
+diff --git a/fingerprint/gatekeeper.c b/fingerprint/gatekeeper.c
+index 6c5644e..0e5294e 100644
+--- a/fingerprint/gatekeeper.c
++++ b/fingerprint/gatekeeper.c
+@@ -1,35 +1,15 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ /*
+- * gatekeeper: fpcrel authorises an enrolment with a 69-byte hardware auth
+- * token (HAT) whose HMAC is made with the auth-token key that keymaster64
+- * shares with it, and whose challenge is fpcrel's own pre-enrol challenge.
+- * Gatekeeper inside keymaster64 is what makes such a token: verify(uid,
+- * challenge, handle, password). This file drives it the way the stock HAL
+- * does on Android (commands and CBOR fields as read from its code; see
+- * fingerprint/README.md). keymaster64 is a legacy QSEE application, reached
+- * through the kernel's fpc1020_tee (FPC1020_IOC_GATEKEEPER), which passes
+- * only these three commands for GK_UID and serves TrustZone's RPMB listener
+- * while one runs.
++ * gatekeeper for the Motorola Razr 2022: OpenDuo's client (@ 7be4deca4950) with these
++ * changes: keymaster64 is reached over QSEECOM (km.c); the uid is ours; a new identity
++ * is made only with ONELI_GK_CREATE=1, once, and a refused one is never made again by
++ * itself, because every enroll writes to RPMB.
+  *
+- * OpenDuo's choices (owner's decision, 2026-12-16):
+- * - ONE synthetic gatekeeper uid, GK_UID, far from anything Android uses
+- *   (users 0.., the synthetic-password uids 100000 + user). Never uid 0.
+- * - Only enroll, verify and delete_user are sent, and only for GK_UID. The
+- *   global delete-all-users command is not even defined here.
+- * - The password is a random 32-byte secret made once, root's alone (0600) in
+- *   the fingerprint state directory, next to gatekeeper's handle for it. It
+- *   is not a user's password: in OpenDuo's model adding a fingerprint is
+- *   authorised by the lock screen's PIN, which root checks before it enrols
+- *   (duo-lock-helper fingerprint-enrol; polkit lets the user only verify),
+- *   and the HAT only lets fpcrel save the template it just captured.
+- * - When gatekeeper no longer knows the uid (Android's first boot after a
+- *   factory reset deletes every user), verify is refused: the uid is
+- *   enrolled again with the same secret.
+- * Gatekeeper keeps its record for GK_UID in TrustZone's RPMB storage (the
+- * kernel moves the frames). Nothing secret (password, handle, HAT) is ever
+- * logged.
++ * The TA accepts an enrolment only with a token that Gatekeeper signs. The secret is
++ * random, root's alone, and not a user's password. Nothing secret is ever logged.
+  */
+ #include "gatekeeper.h"
++#include "km.h"
+ 
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -37,13 +17,12 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+-#include <sys/ioctl.h>
+ #include <sys/random.h>
+ #include <sys/stat.h>
+ #include <time.h>
+ #include <unistd.h>
+ 
+-#define GK_UID 0x4f440001u /* "OD" 1: OpenDuo's one gatekeeper uid */
++#define GK_UID 0x4f4e4501u /* "ONE" 1: our one gatekeeper uid, far from Android's */
+ #define GK_SECRET "gatekeeper.secret"
+ #define GK_HANDLE "gatekeeper.handle"
+ #define GK_SECRET_LEN 32
+@@ -51,16 +30,6 @@
+ #define KM_REQ_MAX 508 /* FPC1020_GK_REQ_MAX less the command word */
+ #define KM_RSP_LEN 1024
+ 
+-/* The kernel's uapi/misc/fpc1020_tee.h. */
+-#define FPC1020_IOC_MAGIC 0xB9
+-struct fpc1020_gatekeeper {
+-    uint32_t req_len;
+-    uint32_t reserved;
+-    uint8_t req[4 + KM_REQ_MAX];
+-    uint8_t rsp[KM_RSP_LEN];
+-};
+-#define FPC1020_IOC_GATEKEEPER _IOWR(FPC1020_IOC_MAGIC, 0x04, struct fpc1020_gatekeeper)
+-
+ /* keymaster64's gatekeeper commands (the CBOR set). */
+ enum {
+     GK_ENROLL = 0x21001,
+@@ -219,36 +188,26 @@ static void log_keys(const char *what, const struct cbor_val *v) {
+ #define KM_NO_ANSWER INT32_MIN       /* nothing reached keymaster64, or no answer */
+ #define KM_BAD_ANSWER (INT32_MIN + 1) /* an answer without what it must hold */
+ 
+-/* The one exchange buffer: cleared after every command (km_clear). */
+-static struct fpc1020_gatekeeper km_io;
+-
+-static void km_clear(void) { memset(&km_io, 0, sizeof(km_io)); }
+-
+ /*
+- * One command through the kernel: { u32 command, CBOR } in, { s32 status,
+- * u32 length, CBOR } out. Returns keymaster's status (0 = ok) or
+- * KM_NO_ANSWER; *cbor and *cbor_len point into km_io until km_clear().
++ * One command: { u32 command, CBOR } in, { s32 status, u32 length, CBOR } out.
++ * Returns keymaster's status (0 = ok) or KM_NO_ANSWER; *cbor and *cbor_len are
++ * valid until km_clear().
+  */
+ static int km_call(int sensor, uint32_t cmd, const struct cbor_out *in, const uint8_t **cbor,
+                    size_t *cbor_len) {
++    const uint8_t *ans;
+     uint32_t len;
+     int32_t status;
+-
+-    if (in->err || in->len > KM_REQ_MAX) return KM_NO_ANSWER;
+-    km_clear();
+-    km_io.req_len = 4 + in->len;
+-    memcpy(km_io.req, &cmd, 4);
+-    memcpy(km_io.req + 4, in->p, in->len);
+-    if (ioctl(sensor, FPC1020_IOC_GATEKEEPER, &km_io)) {
+-        log_line("0x%x: %s\n", cmd, strerror(errno));
+-        km_clear();
+-        return KM_NO_ANSWER;
+-    }
+-    memset(km_io.req, 0, sizeof(km_io.req));
+-    memcpy(&status, km_io.rsp, 4);
+-    memcpy(&len, km_io.rsp + 4, 4);
+-    if (len > KM_RSP_LEN - 8) len = 0;
+-    *cbor = km_io.rsp + 8;
++    size_t room;
++
++    (void)sensor;
++    if (in->err || in->len > KM_REQ_MAX || km_open()) return KM_NO_ANSWER;
++    room = km_command(cmd, in->p, in->len, &ans);
++    if (!room) return KM_NO_ANSWER;
++    memcpy(&status, ans, 4);
++    memcpy(&len, ans + 4, 4);
++    if (len > room - 8 || len > KM_RSP_LEN - 8) len = 0;
++    *cbor = ans + 8;
+     *cbor_len = len;
+     return status;
+ }
+@@ -398,30 +357,17 @@ int gk_hat(int sensor, int dirfd, uint64_t challenge, uint8_t hat[GK_HAT_LEN]) {
+     }
+     r = read_file(dirfd, GK_HANDLE, handle, sizeof(handle), &handle_len);
+     if (r == 1) {
++        const char *may = getenv("ONELI_GK_CREATE");
++
++        if (!may || strcmp(may, "1")) {
++            log_line("no identity yet, and making one was not allowed\n");
++            goto out;
++        }
+         if (gk_enroll(sensor, dirfd, secret)) goto out;
+         r = read_file(dirfd, GK_HANDLE, handle, sizeof(handle), &handle_len);
+     }
+     if (r) goto out;
+     st = gk_verify(sensor, handle, handle_len, secret, challenge, hat);
+-    if (st != 0 && st != KM_NO_ANSWER && st != KM_BAD_ANSWER) {
+-        /*
+-         * Gatekeeper refused our own secret: its record of the uid is gone
+-         * or no longer matches the handle (Android's first boot after a
+-         * factory reset deletes every user). The same uid is enrolled
+-         * again with the same secret, once, and verified.
+-         */
+-        log_line("verify refused: enrolling uid 0x%x again\n", GK_UID);
+-        if (gk_enroll(sensor, dirfd, secret)) {
+-            st = -1;
+-            goto out;
+-        }
+-        memset(handle, 0, sizeof(handle));
+-        if (read_file(dirfd, GK_HANDLE, handle, sizeof(handle), &handle_len)) {
+-            st = -1;
+-            goto out;
+-        }
+-        st = gk_verify(sensor, handle, handle_len, secret, challenge, hat);
+-    }
+ out:
+     memset(secret, 0, sizeof(secret));
+     memset(handle, 0, sizeof(handle));

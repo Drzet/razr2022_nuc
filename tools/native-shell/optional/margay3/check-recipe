@@ -1,0 +1,78 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the recipe of margay3, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                      every input of the build, by content. Never says PASS
+  check-recipe build MARGAY2.img NEW.img   the same, then the finished image against margay2:
+                                           name, settings, device tree, start files. Says PASS
+margay2 is image 3492aa87, installed on 26 December. The changed drivers are modules: build-margay3 checks
+their source files in the kernel folder."""
+import importlib.machinery, importlib.util, re, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT = D.parent
+MARGAY2 = "3492aa87c0fa3c44279c16e35cbf219a298717ff5b599fb39703f4ab58109a22"
+RECIPE2 = "099f4d26c0d507c5e12675d9e5473471ce227f90761a46c15295c54c4ad79ab0"
+NEW = {"../optional/sound/0005-soundwire-qcom-no-clock-stop.patch": "eb5cc023e1fac71797fdc4fbd74218399a99341ca5a4e96f9eb3b3022b7bc5be",
+       "../optional/sound/0006-wsa883x-init-on-runtime-resume.patch": "ea630981094905b7783908cae83166563ab3b8f0a460e8fb72934d4986d5d168",
+       "../optional/sound/0007-oneli-loudspeaker-bus-no-clock-stop.patch": "fb2935e17d02d6a2ef803def0a222e3137e1c185a41b5f81ec902d3c8bf9de94",
+       "../optional/inner-lines/0001-inner-panel-own-ranges.patch": "b4c49d196d2ca27bd4b9f49e04e979c3b921dadf6d2dcd9f814b1afc4e29bc4b"}
+NAME2, NAME3, RELEASE = '"-margay2"', '"-margay3"', "7.3.0-rc6-margay3"
+BUS = ("/soc@0/soundwire@3250000", "qcom,no-clock-stop")
+_l = importlib.machinery.SourceFileLoader("m2", str(OPT / "margay2/check-recipe"))
+m2 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m2", _l))
+_l.exec_module(m2)
+in2, Wrong, need, sha = m2.in2, m2.Wrong, m2.need, m2.sha
+
+
+def source():
+    need(m2.source() == RECIPE2, "together the recipe of margay2")
+    (p2, c2), (p3, c3) = m2.options("margay2"), m2.options("margay3")
+    need(p3 == p2 + list(NEW), "margay3: those 99 patches, then three for the loudspeakers' bus and one for the inner screen, in their order")
+    h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
+    need(h == list(NEW.values()), "the 4 new patches are the accepted ones, by content")
+    need(c2.count(NAME2) == 1 and c3 == c2.replace(NAME2, NAME3), "settings: the name, nothing else")
+    return sha("\n".join([RECIPE2, *h, *p3, c3, "LOCALVERSION="]).encode())
+
+
+def trees(a, b):
+    diff = {(n, k) for n in a.keys() | b.keys() for k in a.get(n, {}).keys() | b.get(n, {}).keys() if a.get(n, {}).get(k) != b.get(n, {}).get(k)}
+    need(a.keys() == b.keys() and diff == {BUS} and b[BUS[0]][BUS[1]] == b"", "device tree: one new property, the loudspeakers' bus stays out of clock stop. Everything else as in margay2"
+         + ("" if diff == {BUS} else f". NOT: {sorted(diff - {BUS})[:5]}"))
+
+
+def build(old, new):
+    raw = [Path(p).read_bytes() for p in (old, new)]
+    need(sha(raw[0]) == MARGAY2, "the first image is margay2")
+    names = set(re.findall(rb"Linux version (\S+) ", raw[1]))
+    need(names == {RELEASE.encode()}, f"the kernel's name is {RELEASE}" + ("" if names == {RELEASE.encode()} else f". NOT: {sorted(names)}"))
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.image(old), ci.image(new)
+    need(a["cmdline"] == b["cmdline"], "same command line")
+    c = {k: (a["config"].get(k), b["config"].get(k)) for k in a["config"].keys() | b["config"].keys() if a["config"].get(k) != b["config"].get(k)}
+    for k in [k for k in c if in2.TOOLS.match(k)]:
+        print(f"  NOTE another build tool: {k} {c.pop(k)}")
+    need(c == {"CONFIG_LOCALVERSION": (NAME2, NAME3)}, "settings inside the image: the name, nothing else" + ("" if len(c) == 1 else f". NOT: {c}"))
+    trees(ci.fdt(a["dtb"]), ci.fdt(b["dtb"]))
+    own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
+    d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))
+    for n in [n for n in d if n in in2.BUILT]:
+        print(f"  NOTE built again, not byte for byte the same: {n}")
+        need(n in a["files"] and n in b["files"] and a["files"][n][:5] == b["files"][n][:5], f"{n} is there, same rights")
+    d = [n for n in d if n not in in2.BUILT]
+    need(not d, "start files outside the modules are identical" + (f". NOT: {d}" if d else ""))
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 3 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        print("RECIPE " + source())
+        if v[0] == "source":
+            print("The sources are those of the list. This says nothing about a finished kernel")
+        else:
+            build(*v[1:])
+            print("RESULT: PASS")
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

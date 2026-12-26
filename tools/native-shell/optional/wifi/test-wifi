@@ -1,0 +1,336 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""wifi-test and phone.py with a stand-in phone: iw, ping, ip and the files that it changes. Touches nothing.
+Every cause is simulated once and has to be found, and only that one. Then faults, interruptions and wrong versions.
+Not shown here: what the real Wi-Fi does."""
+import os, re, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""), flush=True)
+
+
+IW = r'''#!/usr/bin/python3
+import os, sys, time
+P = os.environ["PF"]; on = lambda n: os.path.exists(f"{P}/{n}"); a = sys.argv[1:]
+if a == ["dev"]: print("phy#0\n\tInterface wlp1s0\n\t\taddr 02:11:22:33:44:55\n\t\tssid Secretnet")
+elif a[-1] == "dump" and "scan" in a: print("BSS 02:aa:bb:cc:dd:ee(on wlp1s0) -- associated\n\tSSID: Secretnet\n\tHE capabilities:\n\t\tHE MAC Capabilities (0x000000):\n" + ("" if on("notwt") else "\t\t\tTWT Responder\n") + "BSS 02:99:99:99:99:99(on wlp1s0)\n\tSSID: Secretother\n\t\tHE MAC Capabilities (0x00):\n\t\t\tTWT Responder")
+elif a[-1] == "link": print("Not connected." if on("alone") or on("gone") else "Connected to 02:aa:bb:cc:dd:ee (on wlp1s0)\n\tSSID: Secretnet")
+elif a[-1] == "info": print("Interface wlp1s0\n\taddr 02:11:22:33:44:55\n\tssid Secretnet\n\tchannel 64 (5320 MHz), width: 160 MHz, center1: 5250 MHz")
+elif a[-1] == "dump": print("Station 02:aa:bb:cc:dd:ee (on wlp1s0)\n\ttx failed:\t3\n\tbeacon loss:\t0\n\tsignal:  \t-65 [-75, -65] dBm\n\tsignal avg:\t-66 dBm\n\ttx bitrate:\t68.8 MBit/s " + ("MCS 5" if on("no6") else "HE-MCS 2") + "\n\trx bitrate:\t1200.9 MBit/s " + ("MCS 7" if on("no6") else "HE-MCS 11") + "\n\tDTIM period:\t2\n\tbeacon interval:100\n\tconnected time:\t%d seconds" % (time.time() - os.path.getmtime(P + "/joined") if on("joined") else 900))
+elif a[-1] == "power_save": print("Power save: " + open(P + "/ps").read().strip())
+elif "power_save" in a: open(P + "/ps", "w").write(a[-1] + "\n"); open(P + "/did", "a").write("ps " + a[-1] + "\n")
+elif a[0] == "event":
+    if not on("scan"): time.sleep(600)
+    L = os.environ["R"] + "/sys/class/net/wlp1s0/device/link/l1_aspm"
+    while True:                       # every 0.2 s for 0.1 s, on the clock that ping uses too
+        k = (int(time.time() / 0.2) + 1) * 0.2; time.sleep(max(0, k - time.time()))
+        if on("miss") and open(L).read().strip() == "0": continue
+        print(f"{k:.6f}: wlp1s0 (phy #0): scan started"); time.sleep(max(0, k + 0.1 - time.time()))
+        print(f"{k + 0.1:.6f}: wlp1s0 (phy #0): scan finished: 5180, \"\"")
+'''
+PING = r'''#!/usr/bin/python3
+import os, random, sys, time
+P, R = os.environ["PF"], os.environ["R"]; on = lambda n: os.path.exists(f"{P}/{n}"); a = sys.argv; n = int(a[a.index("-c") + 1]); gap = float(a[a.index("-i") + 1])
+open(P + "/did", "a").write(f"ping {gap} l1={open(R + '/sys/class/net/wlp1s0/device/link/l1_aspm').read().strip()}\n")
+if on("cut") and gap < 0.1: time.sleep(30)
+r = random.Random(3); l1 = open(R + "/sys/class/net/wlp1s0/device/link/l1_aspm").read().strip() == "1"
+held = any(os.readlink(f"/proc/{p}/fd/{f}").endswith("cpu_dma_latency") for p in [os.getppid()] for f in os.listdir(f"/proc/{p}/fd") if os.path.exists(f"/proc/{p}/fd/{f}"))
+t0 = time.time(); lost = 0
+for i in range(n):
+    s = t0 + i * 0.01; d = r.uniform(0.003, 0.012); slow = r.uniform(0.052, 0.058) if on("short") else r.uniform(0.06, 0.4)
+    if on("l1") and l1 or on("cpu") and not held or on("other") or on("idle") and gap > 0.1: d = slow if r.random() < 0.7 else d
+    if on("beacon"): x = s + 0.02 + r.random() * 0.1; d = (int(x / 0.1024) + 1) * 0.1024 + r.uniform(0, 0.004) - s
+    if on("scan") and s % 0.2 < 0.1 and (l1 or not on("miss")): d = slow
+    if on("asleep"):                   # held for the beacon until what is named in "cure" has happened after power saving went off
+        did = open(P + "/did").read(); after = did[did.index("ps off"):] if "ps off" in did else ""; cure = open(P + "/cure").read().strip()
+        well = {"off": True, "twice": "ps on\nps off" in after, "anew": "up off" in after, "he": on("no6"), "never": False, "gone": "with6" in did}[cure]
+        if not well:
+            x = s + 0.02 + r.random() * 0.1; d = (int(x / 0.1024) + 1) * 0.1024 + r.uniform(0, 0.004) - s
+            if on("loses") and r.random() < 0.4: lost += 1; continue
+        elif cure == "he" and on("partly"):
+            if i % 4 == 0: d = 0.07
+        elif on("loses2") and r.random() < 0.4: lost += 1; continue
+    if on("dead"): continue
+    if r.random() < 0.02: lost += 1; continue
+    print(f"[{s + d:.6f}] 64 bytes from 192.168.9.1: icmp_seq={i + 1} ttl=64 time={d * 1000:.2f} ms")
+time.sleep(n * 0.01)
+print(f"\n--- 192.168.9.1 ping statistics ---\n{n} packets transmitted, {0 if on('dead') else n - lost} received, x% packet loss, time 1ms")
+'''
+IP = '''#!/bin/sh
+[ ! -e $PF/noroute ] && echo '[{"dst":"default","gateway":"192.168.9.1","dev":"wlp1s0"}]' || echo '[]'
+'''
+NMCLI = r'''#!/bin/bash
+C=$R/etc/NetworkManager/conf.d/oneli-wifi.conf
+case "$*" in *"reload conf") [ -e $PF/deaf ] || { [ -e $C ] && grep -qx "wifi.powersave = 2" $C && touch $PF/nmoff || rm -f $PF/nmoff; }; echo reload >> $PF/did; exit 0;;
+*"connection up"*) [ ! -e $PF/nmoff ] || { echo off > $PF/ps; echo "ps off" >> $PF/did; }; [ -e $PF/nojoin ] || touch $PF/joined;;& *"device show"*) [ -e $PF/nonm ] || echo 0000-uuid;; *"connection up uuid 0000-uuid"*) echo "up $(cat $PF/ps)" >> $PF/did; [ ! -e $PF/setsps ] || echo on > $PF/ps; [ ! -e $PF/nojoin ] || { touch $PF/gone; [ ! -e $PF/byhand ] || (sleep 1; rm $PF/gone; touch $PF/joined) & exit 4; };; *) echo "nmcli $*" >> $PF/did;; esac
+'''
+WPA = r'''#!/bin/bash
+case "$*" in *status) printf 'bssid=02:aa:bb:cc:dd:ee\nssid=Secretnet\nid=0\nwpa_state=COMPLETED\n';;
+*disable_he*) echo FAIL;;
+*"set_network 0 disable_vht "[01]) [ ! -e $PF/nohes ] && echo "${@: -1}" > $PF/vht && echo OK || echo FAIL;;
+*reassociate) if [ -e $PF/ignored ]; then echo same >> $PF/did; elif [ "$(cat $PF/vht)" = 1 ]; then touch $PF/no6; echo without6 >> $PF/did; [ ! -e $PF/lostit ] || touch $PF/gone; else rm -f $PF/no6 $PF/gone; echo with6 >> $PF/did; fi
+  [ -e $PF/stays ] || touch $PF/joined; echo OK;; esac
+'''
+JOURNAL = r'''#!/usr/bin/python3
+import json, sys
+a = sys.argv
+if "--list-boots" in a: print("IDX BOOT ID\n -1 " + "a" * 32 + " Fri\n  0 " + "b" * 32 + " Sat"); sys.exit()
+b = a[a.index("-b") + 1]
+if "-k" in a:
+    e = [("Linux version 7.3.0-rc6-margay%s (x@y)" % ("2" if b == "0" else "1"), 1), ("remoteproc remoteproc2: remote processor slpi is now up", 30)] + ([("qcom_smd_qrtr 2400000.remoteproc: invalid ipcrouter packet", 195)] * 2 if b == "0" else [])
+    for m, t in e: print(json.dumps({"MESSAGE": m, "__MONOTONIC_TIMESTAMP": str(t * 10**6), "__REALTIME_TIMESTAMP": str((1766770000 + t) * 10**6)}))
+else:
+    for i in ("kernel", "sddm-helper", "sddm-helper", "systemd"): print(json.dumps({"MESSAGE": "Secretuser", "SYSLOG_IDENTIFIER": i}))
+'''
+
+
+def main(t):
+    b = t / "bin"
+    b.mkdir()
+    for n, x in (("iw", IW), ("ping", PING), ("ip", IP), ("journalctl", JOURNAL), ("nmcli", NMCLI), ("wpa_cli", WPA), ("bluetoothctl", '#!/bin/sh\n[ "$1" = show ] && printf "\\tPowered: yes\\n\\tDiscovering: no\\n" || echo "Device 02:00:00:00:00:01 Secretkeyboard"\n')):
+        (b / n).write_text(x)
+        (b / n).chmod(0o755)
+    num = [0]
+    names = ("l1_1_aspm", "l1_1_pcipm", "l1_2_aspm", "l1_2_pcipm", "l1_aspm")
+
+    def new(*faults, ps="on", l1="1"):
+        num[0] += 1
+        d = t / f"f{num[0]}"
+        for s in ("root/sys/class/net/wlp1s0/device/link", "root/dev", "root/proc"):
+            (d / s).mkdir(parents=True)
+        for n in names:
+            (d / "root/sys/class/net/wlp1s0/device/link" / n).write_text(l1 + "\n")
+        (d / "root/dev/cpu_dma_latency").touch()
+        (d / "root/proc/interrupts").write_text("  CPU0 CPU1\n 10:  5  0  DWPCI-MSI 14 Edge DP_EXT_IRQ\n 11: 7 0 GIC 1 Level eth0\n")
+        (d / "ps").write_text(ps + "\n")
+        (d / "did").touch()
+        for f in faults:
+            (d / f).touch()
+        return d
+
+    def env(d, quick="0.24"):
+        return {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "PF": str(d), "R": str(d / "root"), "QUICK": quick}
+
+    # The real kernel switches the substates off with L1. The stand-in has plain files, so the phone's part is told to accept that
+    code = (H / "phone.py").read_text()
+    real = 'return all(rd(p) == "0" for p in before)'
+    assert code.count(real) == 1
+    code = code.replace(real, 'return rd(f"{R}/sys/class/net/{dev}/device/link/l1_aspm") == "0"')
+
+    def run(d, c=code, quick="0.24", *arg):
+        r = subprocess.run([sys.executable, "-I", "-u", "-", *arg], input=c, capture_output=True, text=True, env=env(d, quick), timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def whole(d, ps="on", l1="1"):
+        return (d / "ps").read_text().strip() == ps and all((d / "root/sys/class/net/wlp1s0/device/link" / n).read_text().strip() == l1 for n in names)
+    result = lambda o: (re.findall(r"^RESULT: (.*)$", o, re.M) or [""])[0]
+    # Two causes at once, and scans that miss the round with the link awake: each must still be named rightly
+    d = new("l1", "scan", "short")       # short delays, or none would fit between two scans of this quick clock
+    c, o = run(d, quick="0.8")
+    verdict("scans and the PCIe link together: both named", "PCIe link" in result(o) and "scans" in result(o) and "CPU" not in result(o) and whole(d), o[-1500:])
+    PUT = {"l1": "the sleep of the PCIe link", "cpu": "the sleep of the CPU", "scan": "scans for other networks", "beacon": "holds the answers for the beacon", "idle": "goes away with steady traffic", "other": "none of these"}
+    for f, want in PUT.items():
+        d = new(f, *(["miss"] if f == "scan" else []))
+        c, o = run(d)
+        others = [w for k, w in PUT.items() if k != f and w in result(o)]
+        verdict(f"found: {want}", c == 0 and want in result(o) and not others and whole(d), o[-1500:])
+        if f == "l1":
+            verdict("  no name and no address in the output", not re.search(r"Secret|192\.168|02:", o), o)
+            verdict("  power saving off first, back on at the end. The link awake in one round only", (d / "did").read_text().split() [:2] == ["ps", "off"] and (d / "did").read_text().split()[-2:] == ["ps", "on"] and [x.split()[2] for x in (d / "did").read_text().splitlines() if x.startswith("ping")] == ["l1=1", "l1=1", "l1=0", "l1=1", "l1=1"], (d / "did").read_text())
+            verdict("  the sensor message: which kernel, when, and what was beside it", "margay1 (" not in o and "7.3.0-rc6-margay2: 2, damaged packets 0, sensor DSP started at 30 s" in o and "7.3.0-rc6-margay1: 0" in o and "at 195 s, beside it: sddm-helper systemd" in o, o[-700:])
+    d = new()
+    c, o = run(d)
+    verdict("no delay this time: no conclusion", "was not there this time" in result(o) and whole(d), o[-600:])
+    d = new("other", ps="off")
+    c, o = run(d)
+    verdict("power saving was off already: stays off, not touched", "ps" not in (d / "did").read_text().split() and whole(d, ps="off"), o[-600:])
+    d = new("other", l1="0")
+    c, o = run(d)
+    verdict("the link does not sleep: that round is left out", "does not sleep anyway" in o and whole(d, l1="0"), o[-900:])
+    d = new("dead")
+    c, o = run(d)
+    verdict("no answers at all: no conclusion", "nothing follows" in result(o) and whole(d), o[-600:])
+    for f, w in (("alone", "not joined to a Wi-Fi"), ("noroute", "no router")):
+        d = new(f)
+        c, o = run(d)
+        verdict(f"refused, nothing changed: {w}", c != 0 and w in o and not (d / "did").read_text(), o)
+    print("join: which way of switching it off helps")
+    def ill(cure, *f, **k):
+        d = new("asleep", *f, **k)
+        (d / "cure").write_text(cure)
+        return d
+    did = lambda d: [x for x in (d / "did").read_text().splitlines() if not x.startswith("ping")]
+    d = ill("anew")
+    c, o = run(d, code, "0.3", "join")
+    verdict("a new joining with it off helps: named, stops there, power saving stays off", c == 0 and "it goes away: joined anew" in result(o) and did(d) == ["ps off", "ps on", "ps off", "up off"] and whole(d, ps="off"), o + str(did(d)))
+    verdict("  the router offers sleeping times, no names, no addresses", "(TWT): yes" in o and not re.search(r"Secret|192\.168|02:|uuid", o), o)
+    d = ill("twice", "notwt")
+    c, o = run(d, code, "0.3", "join")
+    verdict("on and off again helps: no new joining at all. This router offers none", "on and off again" in result(o) and did(d) == ["ps off", "ps on", "ps off"] and "(TWT): no" in o, o + str(did(d)))
+    d = ill("he")
+    c, o = run(d, code, "0.3", "join")
+    verdict("only without Wi-Fi 6: named, Wi-Fi 6 and power saving put back", "without Wi-Fi 6. So it is Wi-Fi 6" in result(o) and did(d)[-3:] == ["without6", "with6", "ps on"] and whole(d), o + str(did(d)))
+    d = ill("never")
+    c, o = run(d, code, "0.3", "join")
+    verdict("nothing helps: said, all put back", "nothing of this helps" in result(o) and did(d)[-3:] == ["without6", "with6", "ps on"] and whole(d), o + str(did(d)))
+    d = ill("never", "nohes")
+    c, o = run(d, code, "0.3", "join")
+    verdict("Wi-Fi 6 cannot be switched off: left out, and the result says that it is still open", "left out" in o and "still open: joined anew, without Wi-Fi 6" in result(o) and "firmware" not in result(o) and "without6" not in did(d) and whole(d), o)
+    d = ill("off")
+    c, o = run(d, code, "0.3", "join")
+    verdict("no delay to begin with: no conclusion, no new joining", "Nothing follows" in result(o) and did(d) == ["ps off", "ps on"] and whole(d), o + str(did(d)))
+    d = ill("anew", "setsps")
+    c, o = run(d, code, "0.3", "join")
+    verdict("somebody switches power saving on again: that line does not count", "somebody else sets it" in o and "joined anew, off" not in result(o), o)
+    d = ill("anew", "nojoin", "byhand")
+    c, o = run(d, code, "0.3", "join")
+    verdict("the phone does not join by itself: asks, waits, goes on", ">>> The phone does not join" in o and "it goes away: joined anew" in result(o), o)
+    d = ill("anew", "nonm")
+    c, o = run(d, code, "0.3", "join")
+    verdict("without NetworkManager: refused, nothing changed", c != 0 and "Nothing was changed" in o and did(d) == [], o)
+    print("wifi6: with, without, with again")
+    six = lambda d, c=code: run(d, c, "0.3", "wifi6")
+    d = ill("he")
+    c, o = six(d)
+    verdict("goes away without Wi-Fi 6: said, and what is left. All put back, nobody asked to join", c == 0 and "goes away without Wi-Fi 6. Left: its agreed" in result(o) and did(d) == ["ps off", "without6", "with6", "ps on"] and whole(d) and not (d / "no6").exists() and ">>>" not in o, o + str(did(d)))
+    verdict("  no names, no addresses. The first seconds after joining are shown", not re.search(r"Secret|192\.168|02:", o) and len(re.search(r"since joining, in ms: (.*)", o)[1].split()) == 5, o)
+    d = ill("never")
+    c, o = six(d)
+    verdict("the same without Wi-Fi 6: said, firmware next", "the same without" in result(o) and "firmware" in result(o) and did(d) == ["ps off", "without6", "with6", "ps on"] and whole(d), o + str(did(d)))
+    d = ill("he", "partly")
+    c, o = six(d)
+    verdict("better, but not gone: not taken for the whole cause", "More than one cause" in result(o), o)
+    d = ill("off")
+    c, o = six(d)
+    verdict("no fault with Wi-Fi 6 this time: no conclusion", "nothing follows" in result(o) and whole(d), o)
+    d = ill("gone")
+    c, o = six(d)
+    verdict("the fault is gone in the last round too: no conclusion", "nothing follows" in result(o), o)
+    d = ill("never", "ignored")
+    c, o = six(d)
+    verdict("Wi-Fi 6 stayed on although told off: no conclusion", "was not off in the middle" in result(o), o)
+    d = ill("he", "nohes")
+    c, o = six(d)
+    verdict("the setting is refused: not tested, no conclusion", "not tested" in result(o) and did(d) == ["ps off", "ps on"] and whole(d), o)
+    for f, w in (("lostit", "does not come back"), ("stays", "never left, so nothing was tried")):
+        d = ill("he", f)
+        c, o = six(d)
+        verdict(f"the phone {w}: not tested, tried to put back", "did not join again" in o and "not tested" in result(o) and did(d)[-2:] == ["with6", "ps on"] and whole(d) and not (d / "gone").exists() and not (d / "no6").exists(), o + str(did(d)))
+    d = ill("he", "alone")
+    c, o = six(d)
+    verdict("not joined to a Wi-Fi: refused, nothing changed", c != 0 and did(d) == [], o)
+    print("setting: NetworkManager keeps it off")
+    put = lambda d, c=code: run(d, c, "0.3", "setting")
+    conf = lambda d: (d / "root/etc/NetworkManager/conf.d/oneli-wifi.conf")
+    d = ill("anew")
+    c, o = put(d)
+    verdict("helps: said, file stays, power saving off", c == 0 and "repairs it" in result(o) and conf(d).read_text().endswith("[connection]\nwifi.powersave = 2\n") and whole(d, ps="off") and did(d) == ["reload", "ps off", "up off"], o + str(did(d)))
+    verdict("  measured with it on first. No names, no addresses", "Power saving is on" in o and "as it is" in o and o.count("with the setting, ") == 4 and not re.search(r"Secret|192\.168|02:|uuid", o), o)
+    c, o = put(d)
+    verdict("a second time: refused, file untouched", c != 0 and "already" in o and conf(d).exists(), o)
+    d = ill("never")
+    c, o = put(d)
+    verdict("does not help: file taken away, power saving as before", "does not repair" in result(o) and not conf(d).exists() and not (d / "nmoff").exists() and whole(d), o + str(did(d)))
+    d = ill("anew", "loses2")
+    c, o = put(d)
+    verdict("quick but loses packets: not taken for repaired", "does not repair" in result(o) and not conf(d).exists(), o)
+    d = ill("anew", "deaf")
+    c, o = put(d)
+    verdict("NetworkManager does not take it: said, taken away", "on all the same" in result(o) and not conf(d).exists() and whole(d), o)
+    d = ill("off", ps="off")
+    c, o = put(d)
+    verdict("not slow to begin with: no conclusion, taken away", "nothing follows" in result(o) and not conf(d).exists() and whole(d, ps="off"), o)
+    d = ill("anew", "nojoin", "byhand")
+    c, o = put(d)
+    verdict("joined by hand: asks, waits, goes on", ">>> The phone does not join" in o and "repairs it" in result(o), o)
+    d = ill("anew", "nojoin")
+    c, o = put(d, code.replace("range(240)", "range(12)"))
+    verdict("never joined again: not tested, taken away", "not tested" in result(o) and not conf(d).exists(), o)
+    d = ill("never")
+    p = subprocess.Popen([sys.executable, "-I", "-u", "-", "setting"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env(d, "1"))
+    p.stdin.write(code)
+    p.stdin.close()
+    for _ in range(300):
+        if (d / "did").read_text().count("up off"):
+            break
+        time.sleep(0.1)
+    seen = conf(d).exists()
+    p.send_signal(signal.SIGTERM)
+    p.wait(60)
+    verdict("interrupted while it is in: taken away", seen and not conf(d).exists() and whole(d), str(did(d)))
+    print("Interrupted in the round with the PCIe link awake")
+    for how in ("ended", "nobody listens any more"):
+        d = new("other")
+        p = subprocess.Popen([sys.executable, "-I", "-u", "-"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=env(d, "1.5"))
+        p.stdin.write(code)
+        p.stdin.close()
+        for _ in range(400):
+            if "l1=0" in (d / "did").read_text():
+                break
+            time.sleep(0.1)
+        seen = not whole(d)
+        p.send_signal(signal.SIGTERM) if how == "ended" else p.stdout.close()
+        p.wait(60)
+        verdict(f"  {how}: everything put back", seen and whole(d), (d / "did").read_text())
+    for what, a, c, f, want in (("setting: leaves the file although it does not help", "os.remove(CONF)", "pass", ["never"], lambda d, o: not conf(d).exists()),
+                                ("setting: overlooks lost packets", "m[1] < 0.1", "True", ["anew", "loses2"], lambda d, o: "repairs it" not in result(o)),
+                                ("setting: does not look whether it is off", 'if state() != "off"', "if False", ["anew", "deaf"], lambda d, o: "on all the same" in result(o)),
+                                ("setting: writes the wrong value", "wifi.powersave = 2", "wifi.powersave = 3", ["anew"], lambda d, o: "repairs it" in result(o))):
+        d = ill(*f)
+        _, o = put(d, code.replace(a, c))
+        verdict("noticed: " + what, code.count(a) == 1 and not want(d, o), f"{code.count(a)} {o[-500:]}")
+    print("The part on cat5")
+    (b / "ssh").write_text('#!/bin/bash\n[ ! -e $PF/off ] || exit 255; echo "${@: -1}" > $PF/cmd; cat > $PF/sent; echo hello; exit 0\n')
+    (b / "sudo").write_text('#!/bin/sh\necho "$@" >> $PF/sudo\n')
+    for n in ("ssh", "sudo"):
+        (b / n).chmod(0o755)
+    d = new()
+    r = subprocess.run([H / "wifi-test", "wifi6"], capture_output=True, text=True, env={**env(d), "HOME": str(d)})
+    verdict("wifi6 is passed on, with a result of its own", (d / "cmd").read_text().strip() == "python3 -I -u - wifi6" and (d / "oneli/private/wifi/result-wifi6.txt").exists(), r.stdout + r.stderr)
+    r = subprocess.run([H / "wifi-test"], capture_output=True, text=True, env={**env(d), "HOME": str(d)})
+    verdict("address of usb0 first, then the program over standard input", r.returncode == 0 and "172.16.42.2/24 dev usb0" in (d / "sudo").read_text() and (d / "sent").read_text() == (H / "phone.py").read_text() and (d / "oneli/private/wifi/result.txt").read_text() == "hello\n", r.stdout + r.stderr)
+    r = subprocess.run([H / "wifi-test", "join"], capture_output=True, text=True, env={**env(d), "HOME": str(d)})
+    verdict("join is passed on, with a result of its own", (d / "cmd").read_text().strip() == "python3 -I -u - join" and (d / "oneli/private/wifi/result-join.txt").exists(), r.stdout + r.stderr)
+    r = subprocess.run([H / "wifi-test", "x"], capture_output=True, text=True, env={**env(d), "HOME": str(d)})
+    verdict("an unknown word: only the help", r.returncode == 2 and "wifi-test join" in r.stdout, r.stdout)
+    (d / "off").touch()
+    r = subprocess.run([H / "wifi-test"], capture_output=True, text=True, env={**env(d), "HOME": str(d)})
+    verdict("phone not there: said", r.returncode == 255 and "not reachable" in r.stdout, r.stdout)
+    print("Wrong versions")
+    for what, a, c, f, want in (("does not put the link back", 'open(p, "w").write(v)', "pass", "other", lambda d, o: whole(d)),
+                                ("does not switch the link", '"w").write("0")', '"w").write("1")', "l1", lambda d, o: PUT["l1"] in result(o)),
+                                ("does not hold the CPU awake", "f.write(struct.pack(\"i\", 0))", "f.close()", "cpu", lambda d, o: PUT["cpu"] in result(o)),
+                                ("takes the beacon for chance", ">= 0.6", ">= 1.1", "beacon", lambda d, o: PUT["beacon"] in result(o)),
+                                ("sees no scans", "scan (started|finished|aborted)", "scam (started|finished|aborted)", "scan", lambda d, o: PUT["scan"] in result(o)),
+                                ("gives a round without scans the credit", "quiet[name] = sum(m > LATE for m in still) / len(still)", "quiet[name] = res.get(name, sum(m > LATE for m in ms) / len(ms))", "scan", lambda d, o: "PCIe" not in result(o)),
+                                ("prints the network's name", "print(f\"kernel {os.uname().release}, ", "print(info); print(f\"kernel {os.uname().release}, ", "other", lambda d, o: "Secret" not in o)):
+        d = new(f, *(["miss"] if f == "scan" else []))
+        _, o = run(d, code.replace(a, c))
+        verdict("noticed: " + what, code.count(a) == 1 and not want(d, o), f"{code.count(a)} {o[-500:]}")
+    for what, a, c, cure, want in (("join: does not look whether power saving is really off", '"Power save") != "off":', '"Power save") == "x":', "setsps", lambda d, o: "somebody else" in o),
+                                   ("join: leaves Wi-Fi 6 off", 'Undo.todo.append(("Wi-Fi 6", back))', "pass", "he", lambda d, o: did(d)[-2:] == ["with6", "ps on"]),
+                                   ("join: calls it done although a step was left out", "            left = name\n", "", "nohes", lambda d, o: "still open" in result(o)),
+                                   ("join: never calls anything good", "and m[1] < 0.1", "and False", "anew", lambda d, o: "it goes away" in result(o))):
+        d = ill("never" if cure in ("setsps", "nohes") else cure, *([cure] if cure in ("setsps", "nohes") else []))
+        _, o = run(d, code.replace(a, c), "0.3", "join")
+        verdict("noticed: " + what, code.count(a) == 1 and not want(d, o), f"{code.count(a)} {o[-500:]}")
+    for what, a, c, cure, f, want in (("wifi6: uses the setting that Debian lacks", '"disable_vht"', '"disable_he"', "he", [], lambda d, o: "goes away" in result(o)),
+                                      ("wifi6: does not look whether it was really off", "without[2] or not first[2] or not again[2]", "False", "never", ["ignored"], lambda d, o: "was not off" in result(o)),
+                                      ("wifi6: does not notice that the phone never left", "n <= time.time() - t + 1 and connected", "connected", "he", ["stays"], lambda d, o: "not tested" in result(o)),
+                                      ("wifi6: takes better for gone", "m[0] < 0.2", "m[0] < 0.6", "he", ["partly"], lambda d, o: "More than one cause" in result(o))):
+        d = ill(cure, *f)
+        _, o = six(d, code.replace(a, c))
+        verdict("noticed: " + what, code.count(a) == 1 and not want(d, o), f"{code.count(a)} {o[-500:]}")
+
+
+with tempfile.TemporaryDirectory(prefix="test-wifi.") as d:
+    main(Path(d))
+print("RESULT: " + ("FAIL" if bad else "pass"))
+sys.exit(bool(bad))

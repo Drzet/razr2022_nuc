@@ -1,0 +1,18 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB: takes the clock patch that a session on oneli wrote, checks its
+# hash and puts it on a branch of its own. Reads on the phone, changes nothing there.
+set -euo pipefail
+halt() { echo "STOP: $1" >&2; exit 1; }
+{ sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+O=(-o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null); A=root@172.16.42.1
+ssh "${O[@]}" $A true </dev/null || halt "phone not reachable on cat5 USB"
+H=a399f6853fe9c3da4cab7532671f5021e7a4fae1022870183fbfbe72c2ed4df1; B=claude/oneli-rtc-patch; t=$(mktemp -d); cd "$(dirname "$0")"
+f=$(ssh "${O[@]}" $A 'find /home /root -xdev -name oneli-rtc-pr.patch -exec sha256sum {} +' </dev/null | sed -n "s/^$H  //p" | head -1)
+[ -n "$f" ] || halt "the patch with the reported hash is not on the phone"
+ssh "${O[@]}" $A "cat '$f'" </dev/null > "$t/p"; ssh "${O[@]}" $A "cat '${f%.patch}.md' 2>/dev/null || true" </dev/null > "$t/m"
+echo "$H  $t/p" | sha256sum --quiet -c || halt "damaged on the way"
+export GIT_INDEX_FILE=$t/index; git read-tree HEAD
+for x in p:patch m:md; do [ ! -s "$t/${x%%:*}" ] || git update-index --add --cacheinfo "100644,$(git hash-object -w "$t/${x%%:*}"),docs/evidence/oneli-rtc-pr.${x#*:}"; done
+c=$(git -c user.name=cat5 -c user.email=cat5@localhost commit-tree "$(git write-tree)" -p HEAD -m "Clock patch from the session on oneli, not reviewed [skip ci]")
+if git push -q origin "$c:refs/heads/$B"; then echo "RESULT: patch is on GitHub, branch $B"; else cp "$t/p" ~/oneli-rtc-pr.patch; echo "RESULT: fetched, but not pushed. It is in ~/oneli-rtc-pr.patch"; fi

@@ -54,12 +54,13 @@ c, a = os.environ["CASE"], sys.argv[1:]
 if "-l" in a: print("Available cameras:" + ("" if c == "nocam" else "".join(f"\n{i}: x camera (/base/soc@0/{p})" for i, p in enumerate(("cci@ac15000/i2c-bus@0/camera@10", "cci@ac15000/i2c-bus@1/camera@10", "cci@ac16000/i2c-bus@1/camera@20"), 1)))); sys.exit()
 assert "--strict-formats" in a and a[a.index("-c") + 1].startswith("/base/")
 if c == "adjust": print("Adjusting camera configuration disallowed by --strict-formats argument"); sys.exit(1)
+if "ac15000/i2c-bus@1" in " ".join(a): print("\x1b[1;32m[0:04:00.5]\x1b[0m [1]\x1b[1;33m  WARN \x1b[1;37mIPASoft \x1b[1;34msoft_simple.cpp:96 \x1b[0mIPASoft: Failed to create camera sensor helper for ov50a")
 n = int([x for x in a if x.startswith("-C")][0][2:]); out = [x for x in a if x.startswith("--file=")]
 w, h = (int(" ".join(a).split(k)[1].split(",")[0]) for k in ("width=", "height=")); size = w * h * 4; r = np.random.default_rng(2); fps = 21 if c == "slow" else 30; t0 = time.time()
 for i in range(n):
     if c == "lost" and i > n - 9: break
     if c == "vhang" and not out and i > 40: time.sleep(99)
-    if out: (np.full(size, 9, np.uint8) if c == "black" else r.integers(0, 255, size, np.uint8)).tofile(out[0][7:].replace("#", f"cam0-stream0-{i:06d}"))
+    if out: (np.full(size, 9, np.uint8) if c == "black" or i < 2 and "ac15000/i2c-bus@1" in " ".join(a) else r.integers(0, 255, size, np.uint8)).tofile(out[0][7:].replace("#", f"cam0-stream0-{i:06d}"))
     else: time.sleep(max(0, t0 + i / 40 - time.time()))
     q = i + (1 if c == "vgap" and i > 100 else 0)
     print(f"{1000 + q / fps:.6f} ({fps:.2f} fps) cam0-stream0 seq: {q:06d} bytesused: {size if c != 'bytes' else size - 4}", flush=True)
@@ -82,7 +83,7 @@ try 1 "does not match" size "${R[@]}"; try 1 "never written, from row 900" short
 try 1 "complete frames need" cut "${R[@]}"; try 1 "sequence jumps" gap "${R[@]}"; try 1 "flagged" flag "${R[@]}"; try 1 "8 requested" timeout "${R[@]}"
 try 1 "status 1" exit "${R[@]}"; try 1 "kernel log" klog "${R[@]}"; try 1 "within 23 s" hang "${R[@]}"; try 1 "cannot show stale" good raw binned 3 "$t/o.raw"
 V=(video 1280x720 16)
-try 0 "PASS: 480" good "${V[@]}"; try 0 "PASS: 480" good "${V[@]}" main; try 1 "camera: ultrawide inner main" good "${V[@]}" side; try 1 "does not list" nocam "${V[@]}"; try 1 "status 1" adjust "${V[@]}"; try 1 "requested" lost "${V[@]}"; try 1 uniform black "${V[@]}"
+try 0 "PASS: 480" good "${V[@]}"; try 0 "PASS: 480" good "${V[@]}" main; try 1 "camera: ultrawide inner main" good "${V[@]}" side; try 1 "does not list" nocam "${V[@]}"; try 1 "status 1" adjust "${V[@]}"; try 1 "only 4 picture files" lost "${V[@]}"; try 1 uniform black "${V[@]}"
 try 1 "frame sizes" bytes "${V[@]}"; try 1 "below 29" slow "${V[@]}"; try 1 "sequence jumps" vgap "${V[@]}"; try 1 "status 3" vexit "${V[@]}"
 try 1 "libcamera reported" err "${V[@]}"; try 1 "time limit" vhang "${V[@]}"; try 1 "kernel log" klog "${V[@]}"
 [ $bad = 0 ] && echo "ALL CAPTURE CASES AS EXPECTED"; exit $bad
