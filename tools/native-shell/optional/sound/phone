@@ -5,6 +5,7 @@
 #   hold on | off               on: the audio drivers are not loaded at boot. For the first start of a new kernel
 #   start                       load them now, on the running desktop
 #   level [N]                   show or set the ceiling of the loudspeakers, 60 to 81. 84 would be 0 dB, 74 is delivered
+#   louder install | try N | keep N | off     1: as it was. 2: with compressor and limiter. 3: the same, and 3 dB more from the amplifiers
 #   mono on | off               both loudspeakers play left and right together
 #   awake on | off              on: the loudspeakers' bus never sleeps, from the next start on. For a kernel without sound/0005 to 0007
 #   amps [paused]               the chip ID of both amplifiers, from the amplifiers themselves. No sound. paused: after the bus has slept
@@ -21,6 +22,17 @@ blocked() { grep -rsnE '^[[:space:]]*(install|blacklist)[[:space:]]+(apr|q6[a-z_
 node() { # number of the desktop's device: Speaker, HDMI or Mic, by the name PipeWire makes from the profile
   case "$1" in Speaker) n='alsa_output\.platform-sound\.HiFi__(Speaker|hw_Motorolaoneli_0)__sink' ;; HDMI) n='alsa_output\.platform-sound\.HiFi__(HDMI|hw_Motorolaoneli_1)__sink' ;; *) n='alsa_input\.platform-sound\.HiFi__(.*Mic.*|hw_Motorolaoneli_2)__source' ;; esac
   as wpctl status -n | sed -nE "s/^[^0-9]*([0-9]+)\. +$n( .*)?\$/\1/p" | head -1; }
+LC=$R/etc/oneli/louder.conf; LS=$R/etc/systemd/user/oneli-louder.service; LON=$R/etc/systemd/user/pipewire.service.wants/oneli-louder.service
+gain() { sed -n 's/^	Gain "\([0-9]*\)"/\1/p' "$P/HiFi.conf" 2>/dev/null; }
+amp() { n=$(card); [ -n "$n" ] || no "no sound card"; for a in Left Right; do amixer -q -c "$n" cset "name=Spkr$a PA Volume" "$1" > /dev/null || no "the amplifiers' gain was not set"; [ "$(amixer -c "$n" cget "name=Spkr$a PA Volume" | sed -n 's/^ *: values=//p')" = "$1" ] || no "the amplifiers' gain is not $1"; done; }
+filter() { as systemctl --user "$@" oneli-louder.service; }
+filters() { [ "$(filter is-active 2>/dev/null)" = active ]; }
+out() { as wpctl status -n | sed -nE 's/.*[0-9]\. +(alsa_output\.platform-sound\.HiFi__(Speaker|hw_Motorolaoneli_0)__sink)( .*)?$/\1/p' | head -1; }
+path() { # does all sound for the loudspeaker come through the compressor? Others saw it bypassed without a word
+  l=$(as pw-link -l | awk -v p="$(out):playback_" 'index($0, p) == 1 { on = 1; next } !/^ / { on = 0 } on && /<-/ { print $2 }'); echo "$l" | grep -q '^oneli_louder.out:' && ! echo "$l" | grep -qv '^oneli_louder.out:'; }
+louder() { # now, also while music plays. The gain goes down before the compressor ends and up after it runs
+  case "$1" in 1) amp 15; ! filters || filter stop || no "the compressor did not stop" ;;
+  2|3) [ -s "$LC" ] && [ -s "$LS" ] || no "louder is not installed"; [ "$1" = 3 ] || amp 15; filters || { filter reset-failed 2>/dev/null; filter start; }; sleep "${NAP:-1}"; filters || { amp 15; no "the compressor does not run"; }; path || { amp 15; filter stop; no "the sound goes past the compressor"; }; [ "$1" != 3 ] || amp 17 ;; *) no "1, 2 or 3" ;; esac; echo "louder $1"; }
 BUS=$R/sys/bus/platform/devices/3250000.soundwire
 ids() { # one amplifier. A line of this file is 9 characters, one for each address from 0 on: 13313 is 0x3401. Only these four registers are read
   for d in "$R"/sys/bus/soundwire/devices/sdw:*:0217:0202:00:$1; do :; done; [ -e "$d/power/control" ] || { echo "amplifier $1: not there"; return 1; }
@@ -42,7 +54,22 @@ install)
   mkdir -p "${FW%/*}" "$P" "$U/conf.d/sm8475" || no "folders"
   cp "$H/Motorola-oneli-tplg.bin" "$FW.new" && mv "$FW.new" "$FW" && cp "$H"/ucm2/Motorola/oneli/*.conf "$P/" && ln -sfn ../../Motorola/oneli/Motorola-oneli.conf "$U/conf.d/sm8475/Motorola-oneli.conf" || no "the files were not copied"
   cmp -s "$H/Motorola-oneli-tplg.bin" "$FW" && cmp -s "$H/ucm2/Motorola/oneli/HiFi.conf" "$P/HiFi.conf" && [ -s "$U/conf.d/sm8475/Motorola-oneli.conf" ] || no "the files are not as sent"; sync; echo "installed: topology and profile" ;;
-remove) rm -f "$FW" "$P/HiFi.conf" "$P/Motorola-oneli.conf" "$U/conf.d/sm8475/Motorola-oneli.conf" "$HOLD" "$MONO" "$AWAKE"; rmdir "$P" "$U/Motorola" "$U/conf.d/sm8475" "$R/etc/oneli" 2>/dev/null; echo removed ;;
+louder) case "${2:-}" in
+  install) [ -s "$P/HiFi.conf" ] || no "the profile is not installed"; for f in louder/louder.conf louder/oneli-louder.service ucm2/Motorola/oneli/HiFi.conf; do [ -s "$H/$f" ] || no "$f did not arrive"; done
+    plugins() { for f in sc4m_1916 fast_lookahead_limiter_1913; do [ -n "$(ls "$R"/usr/lib/ladspa/$f.so "$R"/usr/lib/aarch64-linux-gnu/ladspa/$f.so 2>/dev/null)" ] || return 1; done; command -v amixer > /dev/null; }
+    plugins || { echo "fetching the packages swh-plugins and alsa-utils from Debian"; apt-get install -y --no-install-recommends swh-plugins alsa-utils < /dev/null > "$R/run/oneli-louder-apt.txt" 2>&1 || { tail -3 "$R/run/oneli-louder-apt.txt"; no "the packages were not installed. Is the phone online?"; }; plugins || no "the packages do not hold what is needed"; }
+    [ -n "$(ls "$R"/usr/lib/*/spa-0.2/filter-graph/libspa-filter-graph-plugin-ladspa.so 2>/dev/null)" ] || no "this PipeWire cannot load the plugins"
+    mkdir -p "${LC%/*}" "${LS%/*}" && o=$(out) && [ -n "$o" ] && sed "s/alsa_output\.platform-sound\.[A-Za-z0-9_]*/$o/" "$H/louder/louder.conf" > "$LC" && grep -q "\"$o\"" "$LC" && cp "$H/louder/oneli-louder.service" "$LS" || no "the files were not copied"
+    if [ -z "$(gain)" ]; then l=$(sed -n 's/^	Level "\([0-9]*\)"/\1/p' "$P/HiFi.conf"); [ -n "$l" ] || no "the profile has no level"   # the profile of margay2: the new one with the level that was set
+      sed "s/^\(	Level \)\"[0-9]*\"/\1\"$l\"/; s/^\(	LevelMono \)\"[0-9]*\"/\1\"$((l - 6))\"/" "$H/ucm2/Motorola/oneli/HiFi.conf" > "$P/HiFi.new" && mv "$P/HiFi.new" "$P/HiFi.conf" || no "the profile was not written"; again; sleep "${NAP:-3}"; fi
+    as systemctl --user daemon-reload; sync; echo "louder is installed, not switched on" ;;
+  try) louder "${3:-}" ;;
+  keep) louder "${3:-}"; g=15; [ "$3" != 3 ] || g=17; sed -i "s/^\(	Gain \)\"[0-9]*\"/\1\"$g\"/" "$P/HiFi.conf"
+    if [ "$3" = 1 ]; then rm -f "$LON"; else mkdir -p "${LON%/*}" && ln -sfn ../oneli-louder.service "$LON" || no "not kept"; fi; as systemctl --user daemon-reload; sync; echo "kept, also after a restart" ;;
+  off) [ ! -e "$LS" ] || filter stop 2>/dev/null; [ -z "$(card)" ] || ! command -v amixer > /dev/null || amp 15
+    rm -f "$LC" "$LS" "$LON"; [ -z "$(gain)" ] || sed -i 's/^\(	Gain \)"[0-9]*"/\1"15"/' "$P/HiFi.conf"; rmdir "$R/etc/oneli" "${LON%/*}" 2>/dev/null; [ -z "$(who)" ] || as systemctl --user daemon-reload; sync; echo "louder is gone, as before" ;;
+  *) no "install, try N, keep N or off" ;; esac ;;
+remove) sh "$0" louder off > /dev/null; rm -f "$FW" "$P/HiFi.conf" "$P/Motorola-oneli.conf" "$U/conf.d/sm8475/Motorola-oneli.conf" "$HOLD" "$MONO" "$AWAKE"; rmdir "$P" "$U/Motorola" "$U/conf.d/sm8475" "$R/etc/oneli" 2>/dev/null; echo removed ;;
 hold) case "${2:-}" in on) mkdir -p "${HOLD%/*}"; echo "blacklist apr" > "$HOLD" && sync || no "not written"; echo "the audio drivers are not loaded at the next start" ;; off) rm -f "$HOLD"; sync; echo "the audio drivers are loaded at boot" ;; *) no "on or off" ;; esac ;;
 awake) case "${2:-}" in on) mkdir -p "${AWAKE%/*}"; # said before the driver is there, so that it cannot sleep even once
     echo 'install soundwire_qcom echo on > /sys/bus/platform/devices/3250000.soundwire/power/control; /sbin/modprobe --ignore-install soundwire_qcom $CMDLINE_OPTS' > "$AWAKE" && sync || no "not written"; echo "the loudspeakers' bus stays awake, from the next start on" ;;
@@ -52,7 +79,7 @@ start) [ -z "$(card)" ] || { echo "the card is there already"; exit 0; }; [ "$(a
 level) [ -s "$P/HiFi.conf" ] || no "the profile is not installed"
   if [ -n "${2:-}" ]; then case "$2" in *[!0-9]*) no "a number" ;; esac; [ "$2" -ge 60 ] && [ "$2" -le 81 ] || no "60 to 81"
     sed -i "s/^\(	Level \)\"[0-9]*\"/\1\"$2\"/; s/^\(	LevelMono \)\"[0-9]*\"/\1\"$(($2 - 6))\"/" "$P/HiFi.conf"; again; fi
-  l=$(sed -n 's/^	Level "\([0-9]*\)"/\1/p' "$P/HiFi.conf"); echo "ceiling $l: $((l - 87)) dB with the amplifiers, mono $(sed -n 's/^	LevelMono "\([0-9]*\)"/\1/p' "$P/HiFi.conf")" ;;
+  l=$(sed -n 's/^	Level "\([0-9]*\)"/\1/p' "$P/HiFi.conf"); g=$(gain); echo "ceiling $l: $((l - 87 + (${g:-15} - 15) * 3 / 2)) dB with the amplifiers, mono $(sed -n 's/^	LevelMono "\([0-9]*\)"/\1/p' "$P/HiFi.conf")" ;;
 mono) case "${2:-}" in on) mkdir -p "${MONO%/*}" && : > "$MONO" || no "not written" ;; off) rm -f "$MONO"; rmdir "$R/etc/oneli" 2>/dev/null ;; *) no "on or off" ;; esac; again; echo "mono $2" ;;
 amps) r=0; if [ "${2:-}" = paused ] && [ "$(cat "$BUS/power/control" 2>/dev/null)" = on ]; then echo "the bus is kept awake"; elif [ "${2:-}" = paused ]; then i=0; while [ "$(cat "$BUS/power/runtime_status" 2>/dev/null)" != suspended ]; do i=$((i + 1)); [ $i -le "${TRIES:-20}" ] || no "the bus does not pause. Something is playing"; sleep "${NAP:-1}"; done; fi
   for a in 1 2; do ids $a || r=1; done; exit $r ;;
@@ -61,11 +88,12 @@ state) r=0; echo "kernel $(cat "$R/proc/sys/kernel/osrelease"), ADSP $(adsp), up
   for d in "$R"/sys/bus/soundwire/devices/sdw:*; do [ ! -e "$d/status" ] || echo "amplifier ${d##*:}: $(cat "$d/status")"; done; [ "$(cat "$R"/sys/bus/soundwire/devices/sdw:*/status 2>/dev/null | grep -c Attached)" = 2 ] || { echo "NOT: two amplifiers"; r=1; }
   for d in Speaker HDMI Mic; do i=$(node $d); echo "desktop, $d: ${i:-not offered}"; [ -n "$i" ] || [ $d = HDMI ] || { r=1; as wpctl status -n | grep -E 'alsa_(in|out)put'; }; done
   m=no; grep -qsx connected "$R"/sys/class/drm/card*-DP-*/status && m=yes; j=$(shown); echo "monitor on the cable: $m, for the desktop: ${j:-not known}"; case "$m $j" in "no yes"|"no unknown"|"no ") echo "note: the desktop does not know that there is no monitor" ;; esac
-  [ ! -e "$HOLD" ] || echo "hold is on"; [ ! -e "$MONO" ] || echo "mono is on"; [ ! -e "$AWAKE" ] || echo "the bus is to stay awake, now: $(cat "$BUS/power/control" 2>/dev/null)"; sh "$0" level; exit $r ;;
+  [ ! -e "$LC" ] || echo "louder: compressor $(filters && echo runs || echo off), gain $(gain)"; [ ! -e "$HOLD" ] || echo "hold is on"; [ ! -e "$MONO" ] || echo "mono is on"; [ ! -e "$AWAKE" ] || echo "the bus is to stay awake, now: $(cat "$BUS/power/control" 2>/dev/null)"; sh "$0" level; exit $r ;;
 faults) journalctl -k -b -o short-monotonic --no-pager | grep -E 'fatal error|crash detected|handling crash|CMD timeout|DSP returned error|Error \([0-9]+\) Processing|tplg .*failed|ASoC error|failed to enable clk|swrm?_.*(err|fail)|bus clsh|Unable to handle|Internal error|BUG:|WARNING:|Oops|arm-smmu.*fault' | grep -vE "slpi|cdsp|WARNING: '?(bootconfig|drivers/clk/qcom/clk-rcg2)" | tail -30; true ;;
 play) i=$(node "$2"); [ -n "$i" ] || { as wpctl status -n; no "the desktop does not offer $2"; }
-  v=$(as wpctl get-volume "$i" | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'); as wpctl set-mute "$i" 0; as wpctl set-volume "$i" 1.0 || no "volume"; as pw-play --target "$i" "$3"; r=$?; [ -z "$v" ] || as wpctl set-volume "$i" "$v"; [ $r = 0 ] || no "not played" ;;
+  f=; [ "$2" != Speaker ] || ! filters || { f=1; filter stop; }   # a test tone goes out as loud as it is in the file
+  v=$(as wpctl get-volume "$i" | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'); as wpctl set-mute "$i" 0; as wpctl set-volume "$i" 1.0 || no "volume"; as pw-play --target "$i" "$3"; r=$?; [ -z "$v" ] || as wpctl set-volume "$i" "$v"; [ -z "$f" ] || filter start; [ $r = 0 ] || no "not played" ;;
 record) i=$(node Mic); [ -n "$i" ] || no "the desktop offers no microphone" >&2; f=$(as mktemp) || no "no file" >&2   # the sound goes to the output
   as timeout -s INT "$2" pw-record --target "$i" --rate 48000 --channels 2 --format s16 "$f" >&2; cat "$f"; rm -f "$f" ;;
-*) sed -n '4,10p' "$0"; exit 2 ;;
+*) sed -n '4,11p' "$0"; exit 2 ;;
 esac

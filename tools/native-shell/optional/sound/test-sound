@@ -32,7 +32,18 @@ while [ "$1" != -- ]; do shift; done; shift; exec "$@"
 S
 w systemctl <<'S'
 #!/bin/sh
-echo "$*" >> "$F/calls"
+echo "$*" >> "$F/calls"; case "$*" in
+*"start oneli-louder"*) [ -e "$F/nostart" ] || touch "$F/runs" ;; *"stop oneli-louder"*) rm -f "$F/runs" ;; *"is-active oneli-louder"*) [ -e "$F/runs" ] && echo active || { echo inactive; exit 3; } ;; esac
+S
+w amixer <<'S'
+#!/bin/bash
+# the card refuses more than 17
+f=$F/gain-${*: -1}; [[ "$*" == *cget* ]] && { echo "  : values=$(cat "$F/gain" 2>/dev/null || echo 15)"; exit 0; }
+echo "gain ${*: -1}$([ -e "$F/runs" ] && echo " limited")" >> "$F/calls"; [ -e "$F/stuck" ] || echo "${*: -1}" > "$F/gain"
+S
+w apt-get <<'S'
+#!/bin/sh
+echo "apt $*" >> "$F/calls"; [ ! -e "$F/offline" ] || { echo "E: no network"; exit 100; }; mkdir -p "$F/usr/lib/ladspa"; touch "$F/usr/lib/ladspa/sc4m_1916.so" "$F/usr/lib/ladspa/fast_lookahead_limiter_1913.so"
 S
 w sync <<'S'
 #!/bin/sh
@@ -69,6 +80,11 @@ w pw-dump <<'S'
 #!/bin/sh
 echo '[{"info":{"props":{"device.name":"alsa_card.platform-sound"},"params":{"EnumRoute":[{"name":"[Out] Speaker","available":"unknown"},{"name":"[Out] HDMI","available":"'"$(cat "$F/avail" 2>/dev/null || echo no)"'"}]}}}]'
 S
+w pw-link <<'S'
+#!/bin/sh
+o=alsa_output.platform-sound.HiFi__Speaker__sink; [ -e "$F/runs" ] && [ ! -e "$F/past" ] && f=oneli_louder.out || f=vlc
+printf '%s:playback_FL\n  |<- %s:output_FL\n%s:playback_FR\n  |<- %s:output_FR\nother:playback_FL\n  |<- mpv:output_FL\n' $o $f $o $f
+S
 w pw-play <<'S'
 #!/bin/sh
 echo "play $2 $3" >> "$F/calls"; [ ! -e "$F/noplay" ]
@@ -87,10 +103,10 @@ open(sys.argv[1], "w").write("".join(f"{i:04x}: {v.get(i, '55')}\n" for i in ran
 P
 }
 new() { # a phone with margay2, held, somebody logged in
-  export F=$t/p$((n += 1)); mkdir -p "$F"/{proc/sys/kernel/random,proc/asound,usr/share/alsa/ucm2,lib/firmware/qcom,etc/modprobe.d,x,home} "$F"/sys/class/remoteproc/remoteproc0 "$F"/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:{1,2}/power "$F"/sys/kernel/debug/regmap/sdw:0:0:0217:0202:00:{1,2} "$F"/sys/bus/platform/devices/3250000.soundwire/power "$F"/sys/class/drm/card0-DP-1
+  export F=$t/p$((n += 1)); mkdir -p "$F"/{proc/sys/kernel/random,proc/asound,usr/share/alsa/ucm2,lib/firmware/qcom,etc/modprobe.d,run,usr/lib/aarch64-linux-gnu/spa-0.2/filter-graph,x,home} "$F"/sys/class/remoteproc/remoteproc0 "$F"/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:{1,2}/power "$F"/sys/kernel/debug/regmap/sdw:0:0:0217:0202:00:{1,2} "$F"/sys/bus/platform/devices/3250000.soundwire/power "$F"/sys/class/drm/card0-DP-1
   echo disconnected > "$F/sys/class/drm/card0-DP-1/status"; echo suspended > "$F/sys/bus/platform/devices/3250000.soundwire/power/runtime_status"; echo auto > "$F/sys/bus/platform/devices/3250000.soundwire/power/control"; for i in 1 2; do echo auto > "$F/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:$i/power/control"; regs $i 01 00 02 02; done
-  echo 7.3.0-rc6-margay2 > "$F/proc/sys/kernel/osrelease"; echo one > "$F/proc/sys/kernel/random/boot_id"; echo "99.0 1" > "$F/proc/uptime"; echo adsp > "$F/sys/class/remoteproc/remoteproc0/name"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"
-  echo owner > "$F/user"; : > "$F/usr/share/alsa/ucm2/ucm.conf"; echo x > "$F/usr/share/alsa/ucm2/ucm.conf"; : > "$F/calls"; : > "$F/proc/asound/cards"; : > "$F/proc/asound/pcm"
+  echo 7.3.0-rc6-margay3 > "$F/proc/sys/kernel/osrelease"; echo one > "$F/proc/sys/kernel/random/boot_id"; echo "99.0 1" > "$F/proc/uptime"; echo adsp > "$F/sys/class/remoteproc/remoteproc0/name"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"
+  touch "$F/usr/lib/aarch64-linux-gnu/spa-0.2/filter-graph/libspa-filter-graph-plugin-ladspa.so"; echo owner > "$F/user"; : > "$F/usr/share/alsa/ucm2/ucm.conf"; echo x > "$F/usr/share/alsa/ucm2/ucm.conf"; : > "$F/calls"; : > "$F/proc/asound/cards"; : > "$F/proc/asound/pcm"
   cat > "$F/card" <<C
 echo ' 1 [Motorolaoneli  ]: sm8475 - Motorola-oneli' > "$F/proc/asound/cards"; printf '01-00: a\n01-01: b\n01-02: c\n' > "$F/proc/asound/pcm"
 for i in 1 2; do echo Attached > "$F/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:\$i/status"; done; [ ! -e "$F/oneamp" ] || echo UNATTACHED > "$F/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:1/status"
@@ -112,7 +128,7 @@ run "mono on" "" "mono on" 0 "mono on"; is "setting is there, desktop told" '[ -
 run remove "" remove 0 removed; is "nothing left" '[ -z "$(find "$F/lib/firmware" "$F/usr/share/alsa" "$F/etc" -name "*oneli*")" ]'
 have() { new; QUIET=1 run i "" install 0 installed; }; card() { sh "$F/card"; rm -f "$F/etc/modprobe.d/oneli-sound-hold.conf"; }
 new; echo "install snd_q6apm /bin/false" > "$F/etc/modprobe.d/old.conf"; run "an old block" "" install 1 "keep an audio driver from loading"; new; rm "$F/usr/share/alsa/ucm2/ucm.conf"; run "no profiles package" "" install 1 "alsa-ucm-conf"
-have; echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"; run "another kernel" "$Y" first 1 "not 7.3.0-rc6-margay2"; is "nothing loaded" '! grep -q modprobe "$F/calls"'
+have; echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"; run "another kernel" "$Y" first 1 "not 7.3.0-rc6-margay3"; is "nothing loaded" '! grep -q modprobe "$F/calls"'
 have; : > "$F/user"; run "nobody logged in" "$Y" first 1 "nobody is logged in"; have; run "not saved" 'n\n' first 1 "nothing was changed"; is "nothing loaded" '! grep -q modprobe "$F/calls"'
 have; echo offline > "$F/sys/class/remoteproc/remoteproc0/state"; run "ADSP is off" "$Y" first 1 "RESULT: FAIL, start"; is "still held" hold
 have; touch "$F/reset"; run "reset while loading" "$Y" first 1 "restarted or is lost at: loading the drivers"; is "still held" hold
@@ -135,17 +151,37 @@ have; card; run "power setting put back" "$K" check 0 "monitor on the cable: no,
 have; card; echo yes > "$F/avail"; run "desktop believes in a monitor" "$K" check 0 "does not know that there is no monitor"
 have; run "awake on" "" "awake on" 0 "from the next start on"; is "one line, for the bus driver" '[ "$(grep -c "^install soundwire_qcom echo on > /sys/bus/platform/devices/3250000.soundwire/power/control; /sbin/modprobe --ignore-install soundwire_qcom" "$F/etc/modprobe.d/oneli-sound-awake.conf")" = 1 ]'; run "installing again is not blocked by it" "" install 0 installed
 card; echo on > "$F/sys/bus/platform/devices/3250000.soundwire/power/control"; echo active > "$F/sys/bus/platform/devices/3250000.soundwire/power/runtime_status"; run "check with the bus awake" "$K" check 0 "RESULT: PASS"; is "said so" 'grep -q "stay awake, now: on" "$F/out"'; run "awake off" "" "awake off" 0 "may sleep"; is "nothing left of it" '[ ! -e "$F/etc/modprobe.d/oneli-sound-awake.conf" ]'
+# louder. The phone as it is today: the profile of margay2 without the gain, ceiling 81
+prof() { echo "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"; }; old() { have; card; sed -i '/^	Gain /d; s/${var:Gain}/15/; s/Level "74"/Level "81"/; s/LevelMono "68"/LevelMono "75"/' "$(prof)"; }
+one() { [ "$(cat "$F/gain" 2>/dev/null || echo 15)" = 15 ] && [ ! -e "$F/runs" ]; }; nolink() { [ ! -L "$F/etc/systemd/user/pipewire.service.wants/oneli-louder.service" ]; }
+old; run "louder: 2, 1, 2, 3, kept" '2\n1\n2\n3\ny\nk\ny\n' louder 0 "RESULT: PASS louder compared"; is "level kept, gain 17, runs at every start" 'grep -q "^	Level \"81\"" "$(prof)" && grep -q "^	LevelMono \"75\"" "$(prof)" && grep -q "^	Gain \"17\"" "$(prof)" && ! nolink && [ -s "$F/etc/systemd/user/pipewire.service.wants/oneli-louder.service" ] && [ -e "$F/runs" ]'
+is "never 17 without the compressor" '! grep -qx "gain 17" "$F/calls" && grep -qx "gain 17 limited" "$F/calls"'
+run "said by level" "" level 0 "ceiling 81: -3 dB"; run "no tones that loud" "$K" check 1 "FAIL, ceiling"; run "nor with the ceiling at 74" "" "level 74" 0 "ceiling 74: -10 dB"; run "because of the gain" "$K" check 1 "FAIL, ceiling"
+run "louder off" "" "louder off" 0 "as before"; is "everything back" 'one && nolink && grep -q "^	Gain \"15\"" "$(prof)" && [ -z "$(find "$F/etc" -name "*louder*")" ]'; run "off again" "" "louder off" 0 "as before"
+old; run "2 is kept, without 17" '2\nk\ny\n' louder 0 "kept 2"; is "gain 15" 'grep -q "^	Gain \"15\"" "$(prof)" && ! grep -q "gain 17" "$F/calls" && ! nolink'; run "tones go out without the compressor" "" "level 74" 0 ceiling; run "check" "$K" check 0 "RESULT: PASS"; is "off for the tone, then on again" '[ -e "$F/runs" ] && [ "$(grep -E "^play|louder.service$" "$F/calls" | grep -A1 "stop oneli" | tail -1 | cut -c1-4)" = play ]'
+old; run "3 before 2 is refused" '3\nq\n' louder 0 "First listen to 2"; is "never 17" '! grep -q "gain 17" "$F/calls" && one && nolink'
+old; run "2 is not clean" '2\n3\nn\nq\n' louder 0 "Then not louder"; is "never 17" '! grep -q "gain 17" "$F/calls" && one && nolink'
+old; run "answers end while 3 plays" '2\n3\ny\n' louder 0 "back to 1"; is "as before" 'one && nolink'
+old; run "3 is not clean" '2\n3\ny\nk\nn\n2\nk\ny\n' louder 0 "kept 2"; is "gain 15" 'grep -q "^	Gain \"15\"" "$(prof)" && [ "$(cat "$F/gain")" = 15 ]'
+old; touch "$F/offline"; run "phone not online" "" louder 1 "Is the phone online"; is "nothing changed" 'one && ! grep -q "Gain" "$(prof)" && [ ! -e "$F/etc/oneli" ]'
+old; touch "$F/nostart"; run "compressor does not run" '2\n' louder 1 "FAIL, louder-2"; is "as before" 'one && nolink'; old; touch "$F/past"; run "music goes past the compressor" '2\n' louder 1 "FAIL, louder-2"; is "as before" 'one && nolink'; old; touch "$F/stuck"; run "gain cannot be set" '2\n3\ny\n' louder 1 "FAIL, louder-3"; is "as before" 'one'
+old; regs 2 22 22 22 22; run "louder with silent amplifiers" '2\n' louder 1 "the amplifiers do not answer"; is "not switched" '! grep -q "start oneli" "$F/calls"'
+old; echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"; run "louder on another kernel" '2\n' louder 1 "not 7.3.0-rc6-margay3"
 is "never reads the pin list" '! grep -v "^ *#" "$H/phone" "$H/try-sound" | grep -q "debug/gpio"'
 # copies with one check removed: the stand-ins above have to notice
 cut() { # name, sed for the copy, how to prepare, command, answers, exit code, text
-  local d=$t/c$((n + 1)); mkdir -p "$d/in3" "$d/sound"; cp "$H/../in3/common.sh" "$d/in3/"; cp -r "$H"/{phone,try-sound,Motorola-oneli-tplg.bin,ucm2} "$d/sound/"; sed -i -E "$2" "$d/sound/phone" "$d/sound/try-sound"
+  local d=$t/c$((n + 1)); mkdir -p "$d/in3" "$d/sound"; cp "$H/../in3/common.sh" "$d/in3/"; cp -r "$H"/{phone,try-sound,Motorola-oneli-tplg.bin,ucm2,louder} "$d/sound/"; sed -i -E "$2" "$d/sound/phone" "$d/sound/try-sound"
   if diff -rq "$H/phone" "$d/sound/phone" > /dev/null && diff -q "$H/try-sound" "$d/sound/try-sound" > /dev/null; then bad=1; echo "WRONG $1: nothing was cut"; return; fi
   have; eval "$3"; if S=$d/sound/try-sound QUIET=1 run "$1" "$5" "$4" "$6" "$7"; then bad=1; echo "WRONG not noticed: $1"; else echo "ok    noticed: $1"; fi; }
-cut "kernel not looked at" 's/^new\(\) \{ runs "\$WANT" \|\| halt [^;]*;/new() {/' 'echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"' first "$Y" 1 "not 7.3.0-rc6-margay2"
+cut "kernel not looked at" 's/^new\(\) \{ runs "\$WANT" \|\| halt [^;]*;/new() {/' 'echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"' first "$Y" 1 "not 7.3.0-rc6-margay3"
 cut "limit of the level" 's/-le 81/-le 99/' : "level 82" "" 1 "NO: "
 cut "restart not noticed" 's/^same\(\) \{.*/same() { :; }/' 'touch "$F/reset"' first "$Y" 1 "restarted or is lost at: loading"
 cut "faults not counted" 's/ BAD="\$BAD faults"//' 'card; echo "CMD timeout" > "$F/log"' check "$K" 1 "FAIL, faults"
 cut "amplifiers not counted" 's/ = 2 \] \|\| \{ echo "NOT: two/ != 9 ] || { echo "NOT: two/' 'touch "$F/oneamp"' first "$Y" 1 "FAIL, state"
 cut "chip ID not looked at" 's/if amplifiers \&\& ceiling; then/if ceiling; then/' 'regs 1 22 22 22 22; regs 2 22 22 22 22' first "$Y" 1 "No tones"
 cut "only read before the bus slept" 's/for w in "" paused; do/for w in ""; do/' 'touch "$F/forget"' first "$Y" 1 "No tones"
+cut "3 without asking about 2" 's/top=2 ok=/top=3 ok=/' 'card' louder '3\nq\n' 0 "First listen to 2"
+cut "compressor not looked at" 's/filters \|\| \{ amp 15; no "the compressor does not run"; \};//' 'card; touch "$F/nostart"' louder '2\nq\n' 1 "FAIL, louder-2"
+cut "path not looked at" 's/path \|\| \{ amp 15; filter stop; [^}]*\};//' 'card; touch "$F/past"' louder '2\nq\n' 1 "FAIL, louder-2"
+cut "gain not read back" 's/\[ "\$\(amixer .* \|\| no "the amplifiers. gain is not \$1"/true/' 'card; touch "$F/stuck"' louder '2\n3\ny\nq\n' 1 "FAIL, louder-3"
 [ $bad = 0 ] && echo "ALL AS EXPECTED ($n phones). Made in $t, can be deleted" || echo "NOT AS EXPECTED, see $t"; exit $bad
