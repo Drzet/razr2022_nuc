@@ -1,0 +1,73 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# late-start with the real modprobe on made-up modules, check-late on a made-up device tree. Touches no phone.
+#   test-late                       needs gcc, dtc, kmod
+#   test-late DTB MODULES.tar       also the real ones of a build
+set -uo pipefail
+PATH=$PATH:/usr/sbin:/sbin; H=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d /tmp/test-late.XXXXXX); bad=0; export R=$t/r; K=$(uname -r); C=$R/etc/modprobe.d
+wrong() { bad=1; echo "WRONG: $*"; }
+for x in gcc dtc depmod modprobe; do command -v $x > /dev/null || { echo "STOP: $x is missing"; exit 1; }; done
+mkdir -p "$R/lib/modules/$K/kernel" "$C" "$t/n/tools/native-shell/optional" "$t/n/tools/oneli-camera"
+mod() { # module, compatible
+  printf 'static const char n[] __attribute__((section(".modinfo"),used)) = "name=%s";\n' "${1//-/_}" > "$t/x.c"; [ -z "${2:-}" ] || printf 'static const char a[] __attribute__((section(".modinfo"),used)) = "alias=of:N*T*C%s";\nstatic const char b[] __attribute__((section(".modinfo"),used)) = "alias=of:N*T*C%sC*";\n' "$2" "$2" >> "$t/x.c"
+  gcc -c -o "$R/lib/modules/$K/kernel/$1.ko" "$t/x.c"; }
+while read -r m c; do mod "$m" "$c"; done <<'X'
+camcc-sm8450 v,camcc
+videocc-sm8450 v,videocc
+gpucc-sm8450 v,gpucc
+dispcc-sm8450 v,dispcc
+i2c-qcom-cci v,cci
+qcom-camss v,camss
+qcom-iris v,iris
+msm v,mdss
+snd-soc-lpass-va-macro v,va
+pinctrl-sm8450-lpass-lpi v,lpi
+other v,other
+X
+index() { depmod -b "$R" "$K" 2> /dev/null; tar -C "$R" -cf "$t/mods.tar" lib; }; index
+last() { modprobe -d "$R" -C "$C" -S "$K" --show-depends "$1" 2> /dev/null | sed 's|.*/||;s|\.ko.*||' | xargs; }
+say() { [ "$2" = "$3" ] && echo "ok    $1" || wrong "$1: $2 instead of $3"; }
+state() { local o rc; o=$(sh "$H/late-start" state 2>&1); rc=$?; if [ $((rc != 0)) = "$1" ] && grep -q -- "$2" <<< "$o"; then echo "ok    $3"; else wrong "$3 (status $rc)"; echo "$o"; fi; }
+echo "late-start, order given by the real modprobe ($(modprobe --version | head -1))"
+CAM='softdep qcom_camss pre: videocc_sm8450 qcom_iris'; echo "$CAM" > "$C/oneli-camera.conf"
+say "without it, 26 December: the camera bus comes without its clock driver" "$(last i2c-qcom-cci)" "i2c-qcom-cci"; say "  and by the name that udev uses" "$(last 'of:NcciT(null)Cv,cci')" "i2c-qcom-cci"
+state 1 "NOT: i2c_qcom_cci" "  state says so"
+sh "$H/late-start" install > "$t/o" 2>&1 && grep -q "^late start: clock drivers before" "$t/o" && echo "ok    installed" || { wrong install; cat "$t/o"; }
+say "camera bus" "$(last i2c-qcom-cci)" "camcc-sm8450 i2c-qcom-cci"; say "  and by the name that udev uses" "$(last 'of:NcciT(null)Cv,cci')" "camcc-sm8450 i2c-qcom-cci"; say "cameras, decoder still before them" "$(last qcom-camss)" "camcc-sm8450 videocc-sm8450 qcom-iris qcom-camss"; say "decoder alone" "$(last qcom-iris)" "videocc-sm8450 qcom-iris"
+state 0 "clock drivers before" "state is content"; sh "$H/late-start" install > /dev/null && [ "$(find "$C" -type f | wc -l)" = 2 ] && [ "$(cat "$C/oneli-camera.conf")" = "$CAM" ] && echo "ok    twice, and the camera's own file is untouched" || wrong "twice"
+rm "$C/oneli-camera.conf"; state 0 "clock drivers before" "also without the camera's own file"; echo "$CAM" > "$C/oneli-camera.conf"
+mv "$C/00-oneli-late-start.conf" "$C/zz.conf"; state 1 "NOT: qcom_camss" "read after the camera's file it is not enough: the first line counts"; mv "$C/zz.conf" "$C/00-oneli-late-start.conf"
+echo 'softdep i2c_qcom_cci pre: other' > "$C/00-a.conf"; state 1 "NOT: i2c_qcom_cci" "somebody else's line before it"; rm "$C/00-a.conf"
+mv "$R/lib/modules/$K/kernel/camcc-sm8450.ko" "$t/k"; index; state 1 "NOT: i2c_qcom_cci" "the clock driver is not in the module folder"; mv "$t/k" "$R/lib/modules/$K/kernel/camcc-sm8450.ko"; index
+o=$(sh "$H/late-start" state 1.2.3 2>&1) && wrong "a kernel that is not there" || { grep -q "no modules of 1.2.3" <<< "$o" && echo "ok    a kernel that is not there"; }
+sh "$H/late-start" remove > /dev/null; say "removed: as before" "$(last i2c-qcom-cci) $(find "$C" -type f | wc -l)" "i2c-qcom-cci 1"
+
+echo "check-late"
+N=$t/n/tools/native-shell; cp -r "$H" "$H/../inner-touch" "$H/../../../oneli-camera/" "$N/optional/" 2> /dev/null; for d in "$H"/../../../*/; do ln -sfn "$(realpath "$d")" "$t/n/tools/$(basename "$d")" 2> /dev/null; done; rm -rf "$t/n/tools/native-shell"; cp -r "$H/../.." "$t/n/tools/native-shell"
+L=$N/optional/margay2/late-start
+tree() { # extra text for the nodes
+  cat > "$t/a.dts" <<X
+/dts-v1/;
+/ { soc@0 {
+ smmu: iommu@1 { compatible = "v,smmu"; #iommu-cells = <2>; }; rpm: power { compatible = "v,rpmhpd"; #power-domain-cells = <1>; };
+ cc: clock-controller@2 { compatible = "v,camcc"; #power-domain-cells = <1>; power-domains = <&rpm 1>, <&rpm 2>; }; vc: clock-controller@3 { compatible = "v,videocc"; #power-domain-cells = <1>; };
+ gc: clock-controller@4 { compatible = "v,gpucc"; #power-domain-cells = <1>; }; dc: clock-controller@5 { compatible = "v,dispcc"; #power-domain-cells = <1>; }; lpi: pinctrl@6 { compatible = "v,lpi"; };
+ cci@7 { compatible = "v,cci"; power-domains = <&cc 0>; }; isp@8 { compatible = "v,camss"; power-domains = <&cc 1>, <&cc 2>; iommus = <&smmu 1 2>; };
+ video@9 { compatible = "v,iris"; power-domains = <&vc 0>, <&rpm 3>; }; iommu@a { compatible = "v,smmu"; power-domains = <&gc 0>; }; display@b { compatible = "v,mdss"; power-domains = <&dc 0>; };
+ codec@c { compatible = "v,va"; clocks = <&cc>; ${1:-} }; off@d { compatible = "v,other"; power-domains = <&cc 0>; status = "disabled"; }; ${2:-}
+}; };
+X
+  dtc -q -I dts -O dtb -o "$t/a.dtb" "$t/a.dts"; }
+look() { local o rc; o=$("$N/optional/margay2/check-late" "$t/a.dtb" "$t/mods.tar" 2>&1); rc=$?; if [ $((rc != 0)) = "$1" ] && grep -qE -- "$2" <<< "$o" && { [ "$1" = 0 ] || ! grep -q "RESULT: PASS" <<< "$o"; }; then echo "ok    $3"; else wrong "$3 (status $rc)"; echo "$o"; fi; }
+tree; look 0 "RESULT: PASS" "tree as on this phone"; look 0 "sound: 2 drivers.*none needs" "  the sound only waits"
+cp "$L" "$t/l"; for x in i2c_qcom_cci qcom_iris qcom_camss; do sed -i "/^softdep $x /d" "$L"; look 1 "NOT .*: $x needs .*NOT COVERED" "line missing: $x"; cp "$t/l" "$L"; done
+sed -i 's/^softdep qcom_camss pre: camcc_sm8450 /softdep qcom_camss pre: /' "$L"; look 1 "NOT isp@8" "clock driver missing in the line of the cameras"; cp "$t/l" "$L"
+tree 'power-domains = <&cc 0>;'; look 1 "AFFECTED: ..snd_soc_lpass_va_macro" "a sound driver in a power domain from a module"
+tree "" 'mail@e { compatible = "v,other"; power-domains = <&cc 0>; };'; look 1 "NOT mail@e: other needs camcc_sm8450" "a new device in the camera's power domain"
+tree "" 'mail@e { compatible = "v,nobody"; power-domains = <&cc 0>; };'; look 1 "NOT mail@e: built in" "a built-in driver cannot be ordered by modprobe"
+tree "" 'mmu: iommu@e { compatible = "v,other"; #iommu-cells = <1>; }; dma@f { compatible = "v,nobody"; iommus = <&mmu 1>; };'; look 1 "NOT dma@f" "an IOMMU from a module"
+tree; cp "$N/dp-up" "$t/dp"; sed -i 's/dispcc-sm8450 ubwc_config/ubwc_config/' "$N/dp-up"; look 1 "NOT display@b" "the start program no longer loads the display clocks first"; cp "$t/dp" "$N/dp-up"
+cp "$N/oneli-up" "$t/up"; sed -i 's/ && modprobe gpucc-sm8450//' "$N/oneli-up"; look 1 "NOT iommu@a" "the start program no longer loads the graphics clocks first"; cp "$t/up" "$N/oneli-up"
+printf '/dts-v1/;\n/ { };\n' | dtc -q -I dts -O dtb -o "$t/a.dtb" -; look 1 "FAIL" "an empty tree is no proof"; tree; tar -C "$t" -cf "$t/mods.tar" l; look 1 "no list of names" "an archive without the list"
+if [ $# = 2 ]; then echo "the real build"; "$H/check-late" "$1" "$2" || wrong "real build"; fi
+rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }
