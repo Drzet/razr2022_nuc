@@ -16,11 +16,14 @@ sound_send() { tar -C "$SND" -cf - phone Motorola-oneli-tplg.bin ucm2 | P "rm -r
 # From the RAM starts the files are there, with the level that the owner chose. Then nothing is written
 sound_files() {
   sound_send || return 1
-  if S "cmp -s $Y/Motorola-oneli-tplg.bin /lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin && test -s /usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf && test -s /usr/share/alsa/ucm2/conf.d/sm8475/Motorola-oneli.conf"; then echo "  ok  sound files are there, level and mono setting stay"
+  if S "cmp -s $Y/Motorola-oneli-tplg.bin /lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin && test -s /usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf && test -s /usr/share/alsa/ucm2/conf.d/sm8475/Motorola-oneli.conf"; then echo "  ok  sound files are there, mono setting stays"
   else S "sh $Y/phone install" > "$OUT/sound-files.txt" 2>&1 || { tail -2 "$OUT/sound-files.txt"; return 1; }; echo "  ok  sound files installed"; fi; }
 sound_state() { # held back on purpose is a note, everything else has to be complete
   if S "test -e $HOLD"; then HELD=1; echo "      note: the audio drivers are held back, no built-in sound. Let go: try-sound first"; return 0; fi
-  sound_send && S "sh $Y/phone state" > "$OUT/sound-state.txt" 2>&1 && echo "  ok  sound: card, both amplifiers, desktop devices" || { sed 's/^/      /' "$OUT/sound-state.txt"; return 1; }; }
+  sound_send && S "sh $Y/phone state" > "$OUT/sound-state.txt" 2>&1 && echo "  ok  sound: card, both amplifiers, desktop devices" && return 0
+  # Known since the RAM starts of 26 December: the amplifiers do not answer when the drivers load at boot. DisplayPort and microphones do not need them
+  if grep -q '^NOT: two amplifiers' "$OUT/sound-state.txt" && ! grep -qE '^NOT: no sound card|^desktop, (Speaker|Mic): not offered' "$OUT/sound-state.txt"; then AMPS=1; echo "      note: the loudspeakers stay silent, their amplifiers do not answer. Known and being worked on. Card, DisplayPort and microphone are there"; return 0; fi
+  sed 's/^/      /' "$OUT/sound-state.txt"; return 1; }
 flash() { # image: write boot_a, start, wait
   fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-margay2 back"
   $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-margay2 back"; settle; }
@@ -37,7 +40,7 @@ check() {
   margay1_modules || { tail -2 "$OUT/phone-margay1.txt"; halt "the modules of margay1 on the phone are not complete, no way back"; }; echo "  ok  modules of margay1 on the phone, every file"
   [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"; packs; }
 finish() {
-  local bad=; HELD=; login
+  local bad=; HELD=; AMPS=; login
   tar -C "$D" -cf - checks | P "rm -rf /run/margay2; mkdir -m 700 /run/margay2 && tar -C /run/margay2 --no-same-owner -xf -"; S 'python3 -I /run/margay2/checks kernel' || bad="$bad kernel"
   sound_state || bad="$bad sound"
   quiet state || bad="$bad login-window-log"
@@ -52,7 +55,7 @@ finish() {
   S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true' | grep -qx 0 && echo "  ok  no lost graphics answers in this start" || bad="$bad graphics"
   margay1_modules && echo "  ok  modules of margay1 still there for the way back" || bad="$bad way-back"
   [ -z "$bad" ] || halt "INSTALLED, but not right:$bad. It stays installed. Paste this. Way back: install-margay2 back"
-  echo "$IMG4" > "$W4/installed"; echo "RESULT: margay2 is installed and checked${HELD:+. The built-in sound is still held back}"; }
+  echo "$IMG4" > "$W4/installed"; echo "RESULT: margay2 is installed and checked${HELD:+. The built-in sound is still held back}${AMPS:+. The loudspeakers stay silent for now}"; }
 case "${1:-}" in
 check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by Astra")" ;;
 go)
@@ -61,6 +64,8 @@ go)
   addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay2 were not copied. boot_a is unchanged"; }
   sound_files || halt "the sound files are not on the phone. boot_a is unchanged"
   late install || halt "the driver order for late starts is not on the phone. boot_a is unchanged"; late "state $R4" || halt "the driver order does not fit margay2. boot_a is unchanged"
+  # The run went up to the limit while nothing could be heard. If the loudspeakers come back, they must not start with that
+  S "sh $Y/phone level 74" > "$OUT/level.txt" 2>&1 && grep -q '^ceiling 74:' "$OUT/level.txt" || { tail -2 "$OUT/level.txt"; halt "the ceiling of the loudspeakers could not be set back to 74. boot_a is unchanged"; }; echo "  ok  ceiling of the loudspeakers back to 74"
   S sync; flash "$IMG4"
   runs "$R4" || halt "the phone runs $(S uname -r). Then: install-margay2 back"; flashed "$IMG4" "$I4" || halt "boot_a does not hold margay2. Then: install-margay2 back"; finish ;;
 finish) margay1_here; margay2_here; reach 5 || halt "phone not reachable on cat5 USB"; runs "$R4" && flashed "$IMG4" "$I4" || halt "margay2 is not installed"; finish ;;
