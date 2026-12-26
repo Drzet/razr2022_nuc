@@ -2,13 +2,11 @@
 
 Coordinator: Astra. The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
 
-**Goal of this round (owner, 26 December): everything that can work, works properly. Whatever does not is documented and parked.** No release work before that.
+**Goal (owner, 26 December): first repair everything on `margay3` that can be repaired. A bit later perhaps cellular and eSIM. The rest waits.** No release work.
 
-| Repair, one after the other | Park, with a line in [STATUS](STATUS.md) |
-|---|---|
-| cameras · outer screen with a monitor (#42) · KWin (#41) · reset when docking (#44) · DisplayPort sound from the desktop · volume keys, vibration, flash | inner camera · modem, SIM, GPS, NFC · speaker protection · `ipcrouter` message (#43) |
-
-Suspend is open: it can probably work, but nobody has found out why the phone does not wake. Last in the row, then repair or park.
+1. **Repair, one after the other:** cameras · outer screen with a monitor (#42) · KWin (#41) · reset when docking (#44) · DisplayPort sound from the desktop · volume keys, vibration, flash. What needs a kernel is collected for one build.
+2. **Then perhaps:** cellular and eSIM.
+3. **Waits,** with a line in [STATUS](STATUS.md): suspend · inner camera · GPS, NFC · speaker protection · `ipcrouter` message (#43).
 
 ## Now
 
@@ -40,5 +38,3 @@ Wi-Fi after days of use, clock after a power-off, inner touch losing its bus, fi
 ## Ideas for later
 
 Speaker protection (first step: the loudspeaker's data in the stock files) · autofocus · 10 bit video · four DisplayPort lanes · 90 to 144 Hz on the inner screen · limit by case temperature (`oneli-skin-limit` is a proposal) · [the NUC](NUC.md)
-
-**Not in this round:** modem, SIM, eSIM (owner, 26 December).
