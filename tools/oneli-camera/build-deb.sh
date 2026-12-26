@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rebuild Debian 13's own libcamera with the Hi1336/OV32C4C sensor support and the choice
+# Rebuild Debian 13's own libcamera with the Hi1336/OV32C4C/OV50A sensor support and the choice
 # of the sensor mode by output size (libcamera 0.6.0, issue 36 point 3).
 # Same upstream version, so PipeWire's plugin and applications stay as they are.
 # Needs a Debian 13 ARM64 build host with deb-src entries; not the phone and not cat5's own system,
@@ -27,8 +27,8 @@ for p in "$here"/0*.patch; do
 done
 # Debian's source with our patches, not only upstream's: which mode for which size?
 "$here/test/test-sizes" "$PWD"
-{ printf 'libcamera (%s+oneli2) trixie; urgency=medium\n\n  * Choose the sensor mode by output size (from 0.6.0).\n  * Add Hi1336 and OV32C4C sensor helpers and properties.\n\n' "$v"
-  printf ' -- Oneli project <oneli@localhost>  Fri, 25 Dec 2026 00:00:00 +0000\n\n'
+{ printf 'libcamera (%s+oneli3) trixie; urgency=medium\n\n  * Choose the sensor mode by output size (from 0.6.0).\n  * Add Hi1336, OV32C4C and OV50A sensor helpers and properties.\n\n' "$v"
+  printf ' -- Oneli project <oneli@localhost>  Sat, 26 Dec 2026 00:00:00 +0000\n\n'
   cat debian/changelog; } > "$work/changelog"
 cp "$work/changelog" debian/changelog
 dpkg-checkbuilddeps

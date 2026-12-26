@@ -1,0 +1,27 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""cat5, from desktop-apps. Does libcamera's exposure control hold still?
+  exposure-steady LOG      the output of "cam" with LIBCAMERA_LOG_LEVELS=IPASoftExposure:DEBUG
+libcamera writes for every picture it judges how bright it is (1 to 5, 2.5 is wanted) and what it asks for next.
+The camera must not move and the light must not change. The first third is the start and does not count."""
+import re, sys
+FEW, STILL = 20, 1.0       # at least so many values; steady: the brightness stays within so much
+
+
+def main(log):
+    v = [(float(a), int(b), float(c)) for a, b, c in re.findall(r"exposureMSV ([\d.]+) exp (\d+) again ([\d.]+)", open(log, errors="replace").read())]
+    if len(v) < FEW:
+        print(f"EXPOSURE: NOTHING TO JUDGE, only {len(v)} values")
+        return 1
+    s = v[len(v) // 3:]
+    r = [(min(x), max(x)) for x in zip(*s)]
+    print(f"brightness {r[0][0]:.2f} to {r[0][1]:.2f} of 1 to 5, exposure {r[1][0]} to {r[1][1]} lines, gain {r[2][0]:g} to {r[2][1]:g}, {len(s)} values")
+    # Every 15th value is enough to see a slow swing
+    print("  " + " ".join(f"{x[0]:.1f}" for x in s[::max(1, len(s) // 24)]))
+    ok = r[0][1] - r[0][0] < STILL
+    print("EXPOSURE: " + ("STEADY" if ok else "SWINGS"))
+    return not ok
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else __doc__)

@@ -1,17 +1,18 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5. Cameras in desktop apps, issue 36: libcamera with the right mode for 1920x1080 on the
-# ultrawide, its packages held, and an upgrade of firmware-atheros that cannot stop Wi-Fi.
+# ultrawide and with the main camera's data, its packages held, and an upgrade of firmware-atheros that cannot stop Wi-Fi.
 # No kernel, no restart. The phone on cat5 USB, logged in, camera app closed.
-#   desktop-apps build    touches no phone: Debian's libcamera source with our two patches, built in a Debian folder
+#   desktop-apps build    touches no phone: Debian's libcamera source with our patches, built in a Debian folder
 #                         of its own (debian-folder). Only debootstrap is installed on cat5, after a question
-#   desktop-apps go       packages, holds and diversion on the phone, then one minute of video
-#   desktop-apps back     the earlier packages (be391b18) and Wi-Fi settings again. Holds stay
+#   desktop-apps look     changes nothing: ten seconds of each rear camera, does the exposure hold still?
+#   desktop-apps go       packages, holds and diversion on the phone, then one minute of video, then "look"
+#   desktop-apps back     the packages before (oneli2) again. Holds and diversion stay
 #   desktop-apps status   what is on the phone
 set -euo pipefail
 C=$(cd "$(dirname "$0")" && pwd); T=$(cd "$C/.." && pwd)
 A=root@172.16.42.1; H=/opt/oneli-camera; V=/var/lib/oneli-camera
-L1=$HOME/oneli/camera/libcam-be391b18; L2=$HOME/oneli/camera/libcam-oneli2; OUT=$HOME/oneli/private/desktop-apps; mkdir -p "$OUT"; chmod 700 "$OUT"
+L1=$HOME/oneli/camera/libcam-oneli2; L2=$HOME/oneli/camera/libcam-oneli3; OUT=$HOME/oneli/private/desktop-apps; mkdir -p "$OUT"; chmod 700 "$OUT"
 O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
@@ -32,6 +33,16 @@ put() { # folder with packages: tools and packages to the phone, in new folders 
   S "cd $H && mv new/oneli-camera-setup new/deb-wifi-b . && rm -rf debs && mv new/debs debs && rmdir new" || halt "the copies could not be put in place. Nothing was installed"; }
 apply() { # the desktop's media service reads its camera plugin only when it starts
   S 'u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); [ -n "$u" ] && runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u "$u")/bus systemctl --user restart pipewire wireplumber; sleep 5'; }
+# Numbers only, no pictures. The camera app must be closed. Places in the device tree as in oneli-camera, facts()
+look() {
+  local c id bad=0; echo "Prop the phone up, rear cameras to a room with light and dark parts. Do not touch it for half a minute."; read -rp "Enter. " _ < "${TTY:-/dev/tty}"
+  for c in ultrawide:cci@ac16000/i2c-bus@1/camera@20 main:cci@ac15000/i2c-bus@1/camera@10; do
+    # The main sensor stays powered for a second after a stream and refuses another format until it is off
+    id=$(S "sleep 2; LIBCAMERA_LOG_NO_COLOR=1 cam -l 2>/dev/null" | sed -n "s|^[0-9]*: .*(\\(/.*${c#*:}\\))\$|\\1|p"); [ -n "$id" ] || { echo "NOT: ${c%%:*} is not in the list of cameras"; bad=1; continue; }
+    S "sleep 2; LIBCAMERA_LOG_NO_COLOR=1 LIBCAMERA_LOG_LEVELS=IPASoftExposure:DEBUG timeout -k 5 40 cam -c '$id' -s width=1920,height=1080,pixelformat=XRGB8888 -C300 2>&1" > "$OUT/exposure-${c%%:*}.log" || { tail -3 "$OUT/exposure-${c%%:*}.log"; echo "NOT: ${c%%:*} gave no pictures"; bad=1; continue; }
+    echo "${c%%:*}: $(sed -nE 's/.*\(([0-9.]+) fps\).*/\1/p' "$OUT/exposure-${c%%:*}.log" | tail -100 | sort -n | sed -n '1p;50p' | xargs | sed 's/ / pictures a second at the slowest, usually /')"
+    "$C/exposure-steady" "$OUT/exposure-${c%%:*}.log" || bad=1; done
+  return $bad; }
 case "${1:-}" in
 build)
   i=$(inputs); released build "$i" || halt "Astra has not released this build ($i). Nothing was built"
@@ -39,13 +50,13 @@ build)
     "$C/debian-folder" tool || exit 1      # its question must be seen, so before the log
     rm -rf "$L2.part"; mkdir -p "$L2.part"; echo "building, log $OUT/build.log"
     "$C/debian-folder" build "$L2.part" > >(tee "$OUT/build.log" | grep --line-buffered -E '^(making|built in) ') 2>&1 || { sleep 1; tail -5 "$OUT/build.log"; halt "not built. Paste this. cat5's own system was not changed"; }
-    for f in "$L2.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 0.4.0-*+oneli2\ arm64|0.4.0-*+oneli2\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
+    for f in "$L2.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 0.4.0-*+oneli3\ arm64|0.4.0-*+oneli3\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
     sums "$L2.part" || halt "the list of packages is not complete"; echo "$i" > "$L2.part/inputs"; rm -rf "$L2"; mv "$L2.part" "$L2"; fi
   echo "RESULT: PASS, packages in $L2, number $(sha256sum < "$L2/SHA256SUMS" | cut -c1-64). Nothing on the phone has changed" ;;
 go)
   sums "$L2" || halt "no finished packages. First: desktop-apps build"
   n=$(sha256sum < "$L2/SHA256SUMS" | cut -c1-64); released install "$n" || released install-build "$(cat "$L2/inputs" 2>/dev/null)" || halt "Astra has not released these packages ($n). Nothing was changed"
-  (cd "$L1/debs" 2>/dev/null && sha256sum --quiet -c --ignore-missing SHA256SUMS) || halt "the earlier packages ($L1) are missing or damaged, there would be no way back"
+  sums "$L1" || halt "the earlier packages ($L1) are missing or damaged, there would be no way back"
   phone; echo "now: $(versions)"; S "$H/oneli-camera _present" > /dev/null || halt "the cameras do not work before the change. Nothing was changed"
   put "$L2"
   S "$H/oneli-camera-setup libcamera $H/debs" 2>&1 | tee "$OUT/install.txt" || halt "not installed. Is the phone on the guest Wi-Fi? Then: desktop-apps back"
@@ -56,13 +67,13 @@ go)
   # --strict-formats inside: a picture of another size than asked for is an error
   S "$H/oneli-camera video 1920x1080 16 ultrawide" 2>&1 | tee "$OUT/ultrawide.txt" || halt "the ultrawide gives no 1920x1080. Paste this. Then: desktop-apps back"
   S "$H/oneli-camera _present" > /dev/null || halt "the desktop user does not see both cameras. Paste this. Then: desktop-apps back"
-  echo "RESULT: PASS. $(versions), held. Now look: camera app, change to the ultrawide. Is there a picture?" ;;
+  look || halt "the exposure of a camera does not hold still. The packages stay. Paste this. Way back: desktop-apps back"
+  echo "RESULT: PASS. $(versions), held. Now look: camera app, both rear cameras. Does the main camera's picture hold still?" ;;
+look) phone; echo "now: $(versions)"; look && echo "RESULT: both hold still" || { echo "RESULT: not steady, see above. Logs in $OUT"; exit 1; } ;;
 back)
-  d=$L1/debs; [ -s "$d/SHA256SUMS" ] || halt "$d is missing"; phone
-  t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; cp "$d"/*.deb "$t/"; (cd "$t" && sha256sum ./*.deb > SHA256SUMS && sed 's|  \./|  |' SHA256SUMS | sort > "$t/a" && sed 's|  \./|  |' "$d/SHA256SUMS" | sort > "$t/b" && [ -z "$(comm -23 "$t/a" "$t/b")" ]) || halt "$d is not the tested set"
-  put "$t"; S "$H/oneli-camera-setup libcamera $H/debs" || halt "not installed. Paste this"
-  S "sh $H/deb-wifi-b board off" || echo "NOTE: the diversion stays, see the line above. It does no harm"
+  sums "$L1" || halt "$L1 is missing or damaged. Nothing was changed"; phone
+  put "$L1"; S "$H/oneli-camera-setup libcamera $H/debs" || halt "not installed. Paste this"
   apply || true; echo "RESULT: $(versions) again, held" ;;
 status) S true 2>/dev/null || halt "phone not reachable on cat5 USB"; echo "libcamera: $(versions)"; S "apt-mark showhold | xargs echo held:; sh $H/deb-wifi-b board state 2>/dev/null || true" ;;
-*) sed -n '6,10p' "$0"; exit 2 ;;
+*) sed -n '6,11p' "$0"; exit 2 ;;
 esac
