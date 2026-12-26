@@ -41,6 +41,8 @@ if [ "${1:-}" = _root ]; then
     inside apt-get -q update; inside apt-get -y -q -o Dpkg::Use-Pty=0 dist-upgrade; inside apt-get -y -q -o Dpkg::Use-Pty=0 build-dep libcamera; inside apt-get clean
     # The reason for this folder: not one package that is not Debian's
     odd=$(inside dpkg-query -W -f='${Package} ${Version}\n' | grep -E '\+rp[it]' | head -3) || true; [ -z "$odd" ] || halt "Raspberry Pi packages in the folder: $odd"
+    # Debian's small build system has no useradd (seen on cat5, 26 December)
+    [ -x "$R/usr/sbin/useradd" ] || inside apt-get -y -q -o Dpkg::Use-Pty=0 install --no-install-recommends passwd
     inside id builder > /dev/null 2>&1 || inside useradd -m -u "$4" -U builder
     find "$R/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system {} +
     rm -rf --one-file-system "$R/home/builder/tools" "$R/home/builder/out"; mkdir -p "$R/home/builder/out"; mv "$in/tools" "$R/home/builder/tools"; rm -rf "$in"
