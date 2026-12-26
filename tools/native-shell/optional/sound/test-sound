@@ -84,7 +84,7 @@ run() { # name, answers, command, exit code, text that must be there, text that 
   if [ $r = "$4" ] && grep -qE -- "$5" "$F/out" && { [ -z "${6:-}" ] || ! grep -qE -- "$6" "$F/out"; }; then [ -n "${QUIET:-}" ] || echo "ok    $1"; return 0; fi
   [ -n "${QUIET:-}" ] || { bad=1; echo "WRONG $1 (exit $r)"; tail -12 "$F/out" | sed 's/^/        /'; }; return 1; }
 is() { if eval "$2"; then echo "ok    $1"; else bad=1; echo "WRONG $1"; fi; }
-Y='y\n\nn\nn\nn\ny\ny\ny\n\n'; K='\nn\nn\nn\ny\ny\ny\n\n'      # first: saved, table, three times not distorted, top, bottom, level, voice. check: the same without the first
+Y='y\n\nn\nn\nn\ny\ny\n\n'; K='\nn\ny\ny\ny\n\n'      # first: saved, table, three times not distorted, higher tone, low tone, voice. check: table, once not distorted, both tones, level, voice
 hold() { [ -e "$F/etc/modprobe.d/oneli-sound-hold.conf" ]; }
 new; run install "" install 0 "installed: topology and profile"; is "files are in place, held" 'hold && cmp -s "$H/Motorola-oneli-tplg.bin" "$F/lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin" && grep -q "Level \"74\"" "$F/usr/share/alsa/ucm2/conf.d/sm8475/Motorola-oneli.conf/../HiFi.conf" 2>/dev/null || { hold && grep -q "Level \"74\"" "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"; }'
 run first "$Y" first 0 "RESULT: PASS with the drivers loaded by hand"; is "hold released, volume put back" '! hold && [ "$(grep -c "set-volume 47 0.40" "$F/calls")" = 3 ] && [ "$(grep -c "play 47" "$F/calls")" = 3 ]'
@@ -101,8 +101,10 @@ have; echo offline > "$F/sys/class/remoteproc/remoteproc0/state"; run "ADSP is o
 have; touch "$F/reset"; run "reset while loading" "$Y" first 1 "restarted or is lost at: loading the drivers"; is "still held" hold
 have; touch "$F/nocard"; TRIES=2 run "no card" "$Y" first 1 "did not appear"; is "still held" hold; have; touch "$F/oneamp"; run "one amplifier silent" "$Y" first 1 "FAIL, state"; is "still held" hold
 have; card; run "first, but loaded already" "$Y" first 1 "there already"; have; card; touch "$F/noprofile"; run "desktop without the profile" "$K" check 1 "FAIL, state play"
-have; card; run "distorted at the second level" '\nn\ny\n\n' check 1 "FAIL, distorted-at-20"; is "not louder after that" '! grep -q "t10.wav" "$F/calls"'
-have; card; run "wrong side" '\nn\nn\nn\nn\ny\ny\n\n' check 1 "FAIL, top"; have; card; run "too quiet is no fault" '\nn\nn\nn\ny\ny\nn\n\n' check 0 "level 77, then 80.*|RESULT: PASS"
+have; run "distorted at the second level" 'y\n\nn\ny\n\n' first 1 "FAIL, distorted-at-20"; is "still held" hold; is "not louder after that" '! grep -q "t10.wav" "$F/calls"'
+have; run "nothing heard" 'y\n\nn\nn\nn\nn\nn\n\n' first 1 "FAIL, not-heard"; is "still held" hold
+have; run "top loudspeaker defective is no fault" 'y\n\nn\nn\nn\ny\nn\n\n' first 0 "RESULT: PASS with"; is "hold released" '! hold'; is "said so" 'grep -q "note: the low tone" "$F/out"'
+have; card; run "too quiet is no fault" '\nn\ny\ny\nn\n\n' check 0 "level 77, then 80.*|RESULT: PASS"
 have; card; touch "$F/quiet"; run "silent microphone" "$K" check 1 "FAIL, microphone"; have; card; echo "[ 1.0] q6apm: CMD timeout for [1001002] opcode" > "$F/log"; run "fault in the log" "$K" check 1 "FAIL, faults"
 have; card; touch "$F/noplay"; run "player fails" "$K" check 1 "FAIL, play"; have; card; run "nothing from the monitor" '\nn\n\ny\n' dp 1 "FAIL, not-heard"; new; touch "$F/lost"; run "no phone" "" check 1 "no phone on the cable"
 is "never reads the pin list" '! grep -v "^ *#" "$H/phone" "$H/try-sound" | grep -q "debug/gpio"'

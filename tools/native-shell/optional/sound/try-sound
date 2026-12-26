@@ -30,14 +30,15 @@ P
 faults() { S "sh $X/phone faults" > "$RUN/faults-$1.txt" || halt "the phone is lost"; [ -s "$RUN/faults-$1.txt" ] || { echo "  ok  no fault in the kernel log"; return 0; }; echo "  NOT faults in the kernel log:"; tail -8 "$RUN/faults-$1.txt" | cut -c1-170 | sed 's/^/      /'; BAD="$BAD faults"; }
 same() { [ "$(boot_id 2>/dev/null)" = "$BOOT" ] || { sleep "${STEP:-3}"; [ "$(boot_id 2>/dev/null)" = "$BOOT" ]; } || { echo "RESULT: FAIL, the phone restarted or is lost at: $1. Paste this output. Everything is in $RUN"; exit 1; }; }
 state() { S "sh $X/phone state" > "$RUN/state.txt" 2>&1 && echo "  ok  card, both amplifiers, desktop devices" || { BAD="$BAD state"; echo "  NOT complete:"; }; sed 's/^/      /' "$RUN/state.txt"; same state; }
-speakers() { local d q=n
-  echo; echo "Three times two tones, low then higher, each time louder. The low one belongs to the top loudspeaker (earpiece), the higher one to the bottom."
+speakers() { # loudness of the tones in dB. One defective loudspeaker is only a note: it must not keep sound off the phone
+  local d
+  echo; echo "Two tones each time, low then higher. Without the mono setting the low one belongs to the top loudspeaker (earpiece), the higher one to the bottom."
   read -rp "Phone on the table, unfolded, nothing else playing. Enter " _ <&3 || true
-  for d in 30 20 10; do echo "-$d dB in the file"; S "sh $X/phone play Speaker $X/t$d.wav" > "$RUN/play-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/play-$d.txt"; BAD="$BAD play"; same "tones at -$d dB"; return 0; }; same "tones at -$d dB"; q=y
+  for d in "$@"; do echo "-$d dB in the file"; S "sh $X/phone play Speaker $X/t$d.wav" > "$RUN/play-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/play-$d.txt"; BAD="$BAD play"; same "tones at -$d dB"; return 0; }; same "tones at -$d dB"
     hear "Distorted, buzzing or uncomfortably loud? (y/n)" && { BAD="$BAD distorted-at-$d"; return 0; }; done
-  [ $q = y ] || return 0
-  hear "Did the low tone come from the top? (y/n)" || BAD="$BAD top"; hear "Did the higher tone come from the bottom? (y/n)" || BAD="$BAD bottom"
-  echo; echo "Now play something you know on the phone, music or a video, with the desktop's slider at 100 %."; hear "Is that a normal, clearly audible level? (y/n)" || { echo "Too quiet: try-sound level 77, then 80 (now 74, one step is 1 dB). Too loud: 71"; echo "level not right" >> "$RUN/heard.txt"; }; same music; }
+  hear "Did you hear the higher tone? (y/n)" || BAD="$BAD not-heard"; hear "And the low one? (y/n)" || echo "  note: the low tone was not heard. Expected if the top loudspeaker is defective, then: try-sound mono on"; }
+music() {
+  echo; echo "Now play something you know on the phone, music or a video, with the desktop's slider at 100 %."; hear "Is that a normal, clearly audible level? (y/n)" || { echo "Too quiet: try-sound level 77, then 80 (one step is 1 dB). Too loud: 71"; echo "level not right" >> "$RUN/heard.txt"; }; same music; }
 microphone() { # which one it is, is the desktop's choice: by the profile it is 5
   echo; read -rp "Speak for 5 seconds after Enter. " _ <&3 || true; S "sh $X/phone record 5" > "$RUN/voice.wav" 2> "$RUN/record.txt" || true; same recording
   python3 -I - "$RUN/voice.wav" <<'P' || BAD="$BAD microphone"
@@ -56,9 +57,9 @@ install) begin install; S "sh $X/phone install && sh $X/phone hold on" || halt "
 first) begin first; new; [ "$(S "sh $X/phone state" 2>/dev/null | grep -c '^card ')" = 0 ] || halt "the sound card is there already. Then: try-sound check"
   echo "SAVE OPEN WORK ON THE PHONE. It may restart by itself."; hear "Saved? (y/n)" || halt "nothing was changed"
   S "sh $X/phone start" > "$RUN/start.txt" 2>&1 || BAD=" start"; sed 's/^/      /' "$RUN/start.txt"; same "loading the drivers"
-  if [ -z "$BAD" ]; then sleep "${STEP:-10}"; state; speakers; microphone; fi; faults first
+  if [ -z "$BAD" ]; then sleep "${STEP:-10}"; state; speakers 30 20 10; microphone; fi; faults first
   if [ -z "$BAD" ]; then S "sh $X/phone hold off"; ending "with the drivers loaded by hand. At the next start they load at boot: then try-sound check"; else echo "The hold stays on: the next start loads no audio driver"; ending; fi ;;
-check) begin check; new; state; speakers; microphone; sleep "${STEP:-8}"; same "the pause after it"; faults check; ending "loaded at boot" ;;
+check) begin check; new; state; speakers 20; music; microphone; sleep "${STEP:-8}"; same "the pause after it"; faults check; ending "loaded at boot" ;;
 dp) begin dp; new; read -rp "Monitor connected, its picture on, its volume low but not zero, its speakers tried with another source. Enter " _ <&3 || true
   for d in 20 10; do S "sh $X/phone play HDMI $X/t$d.wav" > "$RUN/dp-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/dp-$d.txt"; BAD=" DisplayPort"; }; same "DisplayPort"; [ -z "$BAD" ] || break; done
   if [ -z "$BAD" ]; then hear "Heard from the monitor: low tone left, then higher tone right? (y/n)" || BAD=" not-heard"; read -rp "Start music on the monitor, unplug it while it plays, wait 10 seconds, plug it in again. Enter when the picture is back " _ <&3 || true; same "unplugging while playing"
