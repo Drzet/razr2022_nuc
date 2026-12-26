@@ -4,11 +4,16 @@
 
 ## Open work, in this order
 
-**Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. **`margay1` is INSTALLED and checked** (owner, 26 December 07:27, image `37ce90a8`). in3 is the way back: `install-margay1 back`. The owner travels until about 12:00 and takes cat5 with him, no run before that. The dark start is known and the same in in3.
+**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `fbe1bc8a8f57b1af13b4849c8da3923bdecf7365`**.
 
-- **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: diting 0105 and 0106 (display clock and PLL while running), and the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
-- **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
-- **C. Camera agent: build the camera packages on cat5 in a Debian folder of its own** (debootstrap or similar), because cat5 runs Raspberry Pi's packages. Nothing installed in cat5's system beyond the tool that makes the folder.
+- **Owner, RELEASED: camera packages**, on margay1: `desktop-apps build`, then `desktop-apps go`, from `astra/margay2`.
+- **Kernel agent: finish `margay2`, on top of `astra/margay2`** (own branch from there). No new patches.
+  1. `sound/add.sh` into `margay2/options.sh`: 99 patches. Adjust `build-margay2` (exactly the 19 audio modules, the "no audio driver" check goes), `check-recipe` (device tree compared by path), `kernel-features` with `sound` and `NEED` in `checks`, as the sound handoff lists them. The stop on the crypto engine stays.
+  2. **One script for one run, two RAM starts.** Before: `try-sound install`. First start: did the inner screen show a picture at once, `checks kernel`, the short graphics check, `try-sound first`, then `try-sound mono on` (owner's phone, top loudspeaker defective). Second start: inner screen again, `try-sound check`. Then back to margay1. It goes on after a failure that does not endanger the phone, and ends with one summary. No temperature, no waiting that is not needed.
+  3. `install-margay2` with `check`, `go`, `finish`, `back`, `status`. Way back is margay1 as installed. Release files empty, Astra fills them.
+  4. Delete the part of `one-run` that installs build tools into cat5's own system.
+- **Audio agent and camera agent: nothing open** until the owner's results are there.
+- **DisplayPort sound:** `try-sound dp` with `margay2`, on a display with an audio output. `dp-sound go` is WITHDRAWN.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
   - **Graphics recovery:** D0090 (= g05) and D0107 (= g04). Left out of `margay1`, but its new reset now uses exactly this path.
@@ -19,10 +24,7 @@
   - **Not in `margay2`:** M4 (`dma-coherent`), a wrong entry can damage data without a message, so on its own and with a test of large transfers. M5 (Wi-Fi amplifier), the voltage has to be read in Android first. D0119, D0127, D0128 and all "unclear" ones later.
 - **Do not open `/sys/kernel/debug/gpio`** in any script. It reset the phone in December. The loudspeaker script read it several times without harm, the permanent sound must not need it.
 
-1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
-   The phone's own microphones and loudspeaker: item 6.
-   **Not to be used as it is:** its player starts before it fills, which fails (26 December). Command after the correction: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
-   - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
+1. **First sound over DisplayPort: with `margay2`, `try-sound dp`.** `dp-sound go` is withdrawn, never run.
 
 2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
 
