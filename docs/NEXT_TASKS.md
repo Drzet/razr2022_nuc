@@ -15,15 +15,15 @@
 - **Astra: `oneli-fold` keeps the outer screen off when a monitor is connected to the open phone.** [Evidence](evidence/outer-screen-with-monitor-2026-12-26.md). Only when the set of screens changes, so that switching it on by hand stays possible. Goes to the phone with `margay2`, no run of its own.
 - **Wi-Fi: repaired on the phone by a setting, 26 December 21:04**, joined into new installations and the installer, `astra/margay2` `a248c27775e79b5e5197c25aea3c3f0ff21151af`. No kernel change. Still to be seen in daily use: that it holds after a restart, and speed. [Evidence](evidence/wifi-slow-2026-12-26.md).
 - **KWin crashed a second time**, 26 December 15:50, at another place. [First look](evidence/kwin-crash-2-2026-12-26.md). The core is kept on the phone. It is read after the `margay2` run, not before. No backport until then.
-- **Thin lines on the inner screen: cause found, 26 December.** Two runs: lines with table 1, clean with 3, lines with 4 in the second run. `inner-lines/0001-inner-panel-own-ranges.patch` (table 3) goes into the **next kernel**, no build for it alone. No further test. [Result](evidence/inner-screen-lines-2026-12-26.md).
-- **Loudspeakers: cured with the bus kept awake, 26 December.** `sound/0005` to `0007` (`add-bus.sh`) go into the **next kernel** with the inner screen's table 3, then `try-sound awake off`. Until then the switch stays on. Ceiling now 81. [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md).
+- **Thin lines on the inner screen: repaired in `margay3`.** [Result](evidence/inner-screen-lines-2026-12-26.md).
+- **Loudspeakers after a pause: repaired in `margay3`**, makeshift off. Ceiling 81. [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md).
 - **Audio agent, offline: the loudspeaker is too quiet.** At ceiling 81 "ok-ish" in a quiet room, well below another phone. [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md), last section. Only one loudspeaker works, the bottom one.
   1. `PA Volume` 15 to 17, 3 dB more and inside the card driver's limit. What speaks against it?
   2. Louder without a higher peak: a compressor with limiter and a high-pass for the small loudspeaker, in PipeWire, only for this output. Mono as part of it.
   3. Boost and compander: what stock uses on this phone, and what of it is safe without speaker protection. Is protection in the ADSP within reach?
   4. The card driver's limit of 81 and 17 stays. A proposal beyond it comes with the loudspeaker's data and Astra's review first.
   5. One command for the owner to compare before and after with his own music, and one way back.
-- **`margay3` · owner · RAM start PASS 26 December 22:21, installation RELEASED**, `install-margay3 go` from `astra/margay3` `be618b52bb29f6c310d13f4c6af0b17a5c4e02b6`. margay2 with the loudspeakers' bus and the inner screen's ranges. [Review and run](evidence/margay3-2026-12-26.md).
+- **`margay3` is INSTALLED, 26 December 22:25**, image `a5dfb305`, `astra/margay3` `be618b52`. Way back: margay2. [Review and run](evidence/margay3-2026-12-26.md). To do for Astra: pull request into main.
 - **Camera run (white balance, exposure, focus, colours) · owner · RELEASED**, same checkout. Packages: `desktop-apps build` any time. `camera-quality go` in daylight, 27 December.
 - **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
