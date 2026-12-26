@@ -1,6 +1,6 @@
 # Review for `margay2`: kernel, sound, camera packages · 26 December 2026, 13:50
 
-Read by Astra: `claude/margay2` `209532d5`, `claude/sound` `4eea5426`, `claude/camera-packages` `a02d9a9a`. Joined with main on **`astra/margay2` `fbe1bc8a8f57b1af13b4849c8da3923bdecf7365`**.
+Read by Astra: `claude/margay2` `209532d5`, `claude/sound` `4eea5426`, `claude/camera-packages` `a02d9a90`. Joined with main on **`astra/margay2` `fbe1bc8a8f57b1af13b4849c8da3923bdecf7365`**.
 
 ## Accepted
 
