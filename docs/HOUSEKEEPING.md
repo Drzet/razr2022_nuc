@@ -13,7 +13,7 @@ Start: branch `claude/housekeeping` from the head of `astra/cover3-integration` 
 ## What is a mess, counted
 
 - 48 handoffs, 44 history files, about 32 notes, 22 evidence files, 32 more in `docs/`. Three files each claim to be the current status.
-- 79 branches, 64 of them have nothing that main does not have.
+- 79 branches, 60 of them have nothing that main does not have.
 - 16 workflows, although nothing is built on GitHub any more.
 - Two open issues, one from an old round (#15), one with several faults in it (#36).
 - `README.md`, `STATUS.md`, `HARDWARE_STATUS.md`, `native-status.md`, `NEXT_TASKS.md` and `AGENTS.md` are partly outdated and contradict each other.
@@ -37,7 +37,7 @@ Start: branch `claude/housekeeping` from the head of `astra/cover3-integration` 
 3. **Agent chatter goes:** handoffs, reviews, assignments, coordinator notes, old rounds. Before a file goes, facts not written elsewhere move to `HARDWARE.md` or `LESSONS.md`. Git keeps the rest, the last full state is main `0ddc7be`, say so in `README.md`.
 4. **Must survive:** the trap with `crypto@1dfa000`, never read `/sys/kernel/debug/gpio` in a script, the loudspeaker limits and why, recovery, licences and authors of everything taken from others.
 5. **Workflows:** delete those that nobody needs. Check first that nothing else reads their files.
-6. **Branches:** only the owner deletes them. Give him one command that deletes those without own commits, after checking again at that moment. For the 15 others: one line each, keep or not, and what is in them.
+6. **Branches:** only the owner deletes them. Give him one command that deletes those without own commits, after checking again at that moment. For the 19 others (one is the queue, `astra/cover3-integration`): one line each, keep or not, and what is in them.
 7. **Issues:** write what you would do, act after Astra's answer. My proposal: close #15 as outdated, split #36, and have one short issue for each open fault: speaker too quiet, KWin crash, outer screen comes on with a monitor, `invalid ipcrouter packet`, camera colours and focus.
 
 ## Part 2: get rid of "dirty"
