@@ -12,6 +12,7 @@
   1. Main camera's exposure: **DONE**, 26 December 15:50, `+oneli3` installed, both cameras steady. [Result](evidence/camera-packages-2026-12-26.md).
   2. `run-margay2 go`: build, two RAM starts, back to margay1. Not `boot_a`.
 - **Astra: `oneli-fold` keeps the outer screen off when a monitor is connected to the open phone.** [Evidence](evidence/outer-screen-with-monitor-2026-12-26.md). Only when the set of screens changes, so that switching it on by hand stays possible. Goes to the phone with `margay2`, no run of its own.
+- **KWin crashed a second time**, 26 December 15:50, at another place. [First look](evidence/kwin-crash-2-2026-12-26.md). The core is kept on the phone. It is read after the `margay2` run, not before. No backport until then.
 - **Audio agent: nothing open** until the owner's results are there.
 - **Camera agent: picture quality.** Item 0 is delivered and released, both patches. **Next, one build and one run for the owner together:** 1 white balance with the full black level, 2 exposure target (three values to choose from), 3 fixed focus (positions in daylight at 1 m and 3 m), and in the same run the pictures for 4, the colours. Stay on libcamera 0.4.0. Autofocus after that. Base: `astra/margay2`. Wait with the values until the result of item 0 is there.
 - **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
