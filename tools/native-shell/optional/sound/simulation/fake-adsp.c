@@ -30,6 +30,7 @@ module_param(deaf, uint, 0600);	/* 1 the top amplifier does not answer, 2 the bo
 static uint early; module_param(early, uint, 0600);	/* so many are taken before the port runs */
 static uint late_ms; module_param(late_ms, uint, 0600);	/* the port needs this long to begin */
 static bool plugged = true;	/* monitor there */
+static uint forget; module_param(forget, uint, 0600);	/* when the bus wakes from clock stop the amplifiers are lost: 1 still shown as there, 2 shown as gone. Both were seen on the phone. They ignore everything */
 
 /* clocks, as asked for by q6prm */
 static int core[4], clock_30c, clock_318;
@@ -38,7 +39,7 @@ static int clock_314, clock_315;
 static u32 tlmm[0x300000 / 4], swr[0x2000 / 4];
 static u8 amp[3][0x8000];		/* registers of the amplifiers, by address */
 static int num[3], numbers;		/* their number on the bus, 0 if they are not there */
-static u32 answer_word; static int bank;
+static u32 answer_word; static int bank; static bool stopped, lost, clash;
 static int irq;
 static DEFINE_RAW_SPINLOCK(bus);
 
@@ -61,6 +62,7 @@ static void amps_now(bool come)
 		if (on && !num[a] && (swr[0x04 / 4] & 1)) {
 			num[a] = ++numbers; memset(amp[a], 0, sizeof(amp[a]));
 			amp[a][0x3400 + 0x6d] = 0x3e;		/* as after power on: lowest gain */
+			amp[a][0x3403] = amp[a][0x3404] = 2; amp[a][0x3580] = 5;	/* chip ID, WSA8835 second version */
 			amp[a][0x3500 + 0x81] = 0x40; amp[a][0x3500 + 0x83] = 0xc0;	/* the two calibration points */
 			swr[(0x530 + 8 * num[a]) / 4] = 0x02170210 | a; swr[(0x534 + 8 * num[a]) / 4] = 0x0002;
 			swr[0x1090 / 4] |= 1 << (2 * num[a]); pr_info("T amplifier %d answers as number %d\n", a, num[a]); irq_raise(BIT(1));
@@ -92,11 +94,21 @@ static void swr_write(u32 v, u32 r)
 
 	switch (r) {
 	case 0x208: swr[0x200 / 4] &= ~v; return;
+	case 0x08:	/* the controller starts anew and finds the amplifiers again, as after power on */
+		if (v & 1) { lost = stopped = false; num[1] = num[2] = numbers = 0; swr[0x1090 / 4] = 0; memset(&swr[0x530 / 4], 0, 0x60); bank = 0; swr[4 / 4] = 0; pr_info("T bus starts anew\n"); }
+		return;
+	case 0x1044:
+		if (stopped && forget && !lost) { lost = true; pr_info("T amplifiers are lost on waking the bus\n"); clash = true; }
+		stopped = false; break;
 	case 0x300:
-		for (a = 1; a <= 2; a++) if (num[a] && (dev == 15 || dev == num[a])) { amp[a][reg] = v >> 24; if (reg == 0x3410 && (v >> 24 & 1)) amp[a][0x7fff] = 1; }
+		if (dev == 15 && reg == 0x44 && (v >> 24 & 2)) { stopped = true; pr_info("T bus goes to clock stop\n"); }
+		if (lost && clash) { clash = false; irq_raise(BIT(3)); if (forget == 2) { swr[0x1090 / 4] = 0; irq_raise(BIT(2)); } }	/* the first command after it collides */
+		if (lost && dev != 15) return;
+		if (!lost) for (a = 1; a <= 2; a++) if (num[a] && (dev == 15 || dev == num[a])) { amp[a][reg] = v >> 24; if (reg == 0x3410 && (v >> 24 & 1)) amp[a][0x7fff] = 1; }
 		if (dev == 15) { if (reg == 0x60 || reg == 0x70) bank = reg == 0x70; irq_raise(BIT(10)); }
 		return;
-	case 0x304:
+	case 0x304:	/* ignored: the controller gives the byte it still has, and says nothing */
+		if (lost) { swr[0x318 / 4] = 0x22 | id << 8; answer_word = 1; return; }
 		for (a = 1; a <= 2; a++) if (num[a] && dev == num[a]) {
 			if (reg == 0x3400 + 0x22) amp[a][reg] = amp[a][0x7fff] ? (hot ?: 0x60) : 0;	/* a temperature only after the first tone */
 			swr[0x318 / 4] = amp[a][reg] | id << 8; answer_word = 1; return;
@@ -205,7 +217,7 @@ static void sound(u64 iova, u32 size, int dp)
 	for (p = 1; p <= 4; p++) if (amp[2][0x100 * p + (bank ? 0x30 : 0x20)]) own |= BIT(p);
 	if ((top[0] || top[1]) && told++ % 4 == 2)
 		pr_info("T tone left %d right %d, %d Hz, source %x/%x, volume %d/%d, right path %s, left path %s, master ports %x, amplifier ports %x, gain step %d%s, amplifier %s\n", top[0], top[1], ups * 48000 * 4 / (int)size,
-			wsa[0x100 / 4], wsa[0x108 / 4], (s8)wsa[0x414 / 4], (s8)wsa[0x494 / 4], wsa[0x480 / 4] & 0x20 ? "on" : "off", wsa[0x400 / 4] & 0x20 ? "on" : "off", ports, own, amp[2][0x3400 + 0x6d] >> 1 & 31, amp[2][0x3400 + 0x6d] & 1 ? "" : " (dynamic)", amp[2][0x3400 + 0x10] & 1 ? "on" : "off");
+			wsa[0x100 / 4], wsa[0x108 / 4], (s8)wsa[0x414 / 4], (s8)wsa[0x494 / 4], wsa[0x480 / 4] & 0x20 ? "on" : "off", wsa[0x400 / 4] & 0x20 ? "on" : "off", ports, own, amp[2][0x3400 + 0x6d] >> 1 & 31, amp[2][0x3400 + 0x6d] & 1 ? "" : " (dynamic)", lost ? "DOES NOT LISTEN" : amp[2][0x3400 + 0x10] & 1 ? "on" : "off");
 }
 /* parameters after the command header: instance, parameter, size, error, contents. From the list of joints it follows the way */
 static void graph(struct msg *m, u32 op)

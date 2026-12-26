@@ -60,6 +60,19 @@ static int ctl(const char *n, long value, int write)	/* a level, read or written
 	snd_ctl_elem_read(c, v); if (write) { snd_ctl_elem_value_set_integer(v, 0, value); r = snd_ctl_elem_write(c, v); r = r < 0 ? r : 0; } else r = snd_ctl_elem_value_get_integer(v, 0);
 	snd_ctl_close(c); return r;
 }
+/* the chip ID of both amplifiers, from the amplifiers: 1 if it is right */
+static int ids(const char *when)
+{
+	int a, ok = 0, fd, n; char f[200], l[37]; unsigned r[4], id[4];
+	for (a = 1; a <= 2; a++) {	/* a line is 9 characters, one for every address from 0 on: only these four are read, as in ../phone */
+		memset(id, 0, sizeof(id)); memset(l, 0, sizeof(l)); snprintf(f, sizeof(f), "/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:%d/power/control", a); put(f, "on");
+		snprintf(f, sizeof(f), "/sys/kernel/debug/regmap/sdw:0:0:0217:0202:00:%d/registers", a); fd = open(f, O_RDONLY); n = pread(fd, l, 36, 0x3401 * 9L); close(fd);
+		n = sscanf(l, "%x: %x %x: %x %x: %x %x: %x", r, id, r + 1, id + 1, r + 2, id + 2, r + 3, id + 3) == 8 && r[0] == 0x3401 && r[3] == 0x3404;
+		printf("T chip ID %s, amplifier %d: %02x %02x %02x %02x%s\n", when, a, id[0], id[1], id[2], id[3], n ? "" : " UNREADABLE"); ok += n && id[2] == 2 && id[3] == 2;
+		snprintf(f, sizeof(f), "/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:%d/power/control", a); put(f, "auto");
+	}
+	return ok == 2;
+}
 static void pins(void) { char b[4000]; int fd = open("/sys/bus/soundwire/devices", O_RDONLY | O_DIRECTORY); DIR *d = fd < 0 ? NULL : fdopendir(fd); struct dirent *e; while (d && (e = readdir(d))) if (!strncmp(e->d_name, "sdw:", 4)) { snprintf(b, sizeof(b), "/sys/bus/soundwire/devices/%s/status", e->d_name); show(b); } }
 int main(void)
 {
@@ -71,12 +84,19 @@ int main(void)
 	if (is("mono")) { mkdir("/etc", 0755); mkdir("/etc/oneli", 0755); close(open("/etc/oneli/speaker-mono", O_CREAT | O_WRONLY, 0644)); }
 	for (f = fopen("/hw", "r"); fgets(l, sizeof(l), f);) { l[strcspn(l, "\n")] = 0; want(l, load(l, strcmp(l, "fake-adsp") ? "" : a && *a != '-' ? a : ""), 0); }
 	for (f = fopen("/drivers", "r"); fgets(l, sizeof(l), f); n++) { l[strcspn(l, "\n")] = 0; strcpy(drv[n], l); }
+	if (strstr(cs, "awake")) want("bus told to stay awake", put("/sys/bus/platform/devices/3250000.soundwire/power/control", "on"), 0);	/* as ../phone awake, before the driver is there */
 	srand(seed); for (i = n - 1; i > 0; i--) { char t[60]; j = rand() % (i + 1); strcpy(t, drv[i]); strcpy(drv[i], drv[j]); strcpy(drv[j], t); }
 	for (i = 0; i < n; i++) { if (!(p[i] = fork())) _exit(probe(drv[i]) ? 1 : 0); usleep(rand() % 40000); }
 	for (i = 0; i < n; i++) { waitpid(p[i], &s, 0); if (s) want(drv[i], s, 0); }
 	if (is("refused")) { sleep(8); show("/sys/kernel/debug/devices_deferred"); printf("T card: %d\n", card(1)); goto end; }
 	want("card", card(20), 1); show("/proc/asound/cards"); show("/proc/asound/pcm"); sleep(5); pins();
 	want("profile", verb(), 0);
+	if (is("bus")) {	/* the bus has slept since the card came. Every step begins after a pause that lets it sleep again */
+		want("chip IDs after a pause", ids("after a pause"), 1); sleep(6);
+		want("speaker on", dev("Speaker", 1), 0);
+		for (i = 0; i < 3; i++) { want("tone", stream("Speaker", 0, 1024, 1.5, 0, 14637, 14637), 0); pins(); want("chip IDs", ids("after a tone"), 1); sleep(6); }
+		want("chip IDs at the end", ids("at the end"), 1); goto end;
+	}
 	printf("T jack: %s, %s\n", val("JackControl", "HDMI"), jack() == 1 ? "monitor" : "no monitor");
 	if (is("ssr")) {	/* the kernel waits until every program has let go of the card, so the change needs its own process */
 		if (is("ssr-playing")) { want("speaker on", dev("Speaker", 1), 0); if (!(q = fork())) { snd_use_case_mgr_close(uc); _exit(stream("Speaker", 0, 1024, 6, 0, 14637, 0) ? 1 : 0); } sleep(2); }
