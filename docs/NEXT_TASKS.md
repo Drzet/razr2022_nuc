@@ -4,14 +4,14 @@
 
 ## Open work, in this order
 
-**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `234ef041ca1a80711e5d748d97e9e4aaa5bf43a5`**.
+**Now, 26 December 13:50.** **`margay2` is INSTALLED** (17:27, image `3492aa87`), way back margay1. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `234ef041ca1a80711e5d748d97e9e4aaa5bf43a5`**.
 
 - **Camera packages: INSTALLED, passed**, 26 December 14:23, ultrawide seen in the camera app. [Result](evidence/camera-packages-2026-12-26.md). The release is used up.
 - **Kernel agent: `margay2` is finished**, [review](evidence/margay2-release-review-2026-12-26.md). Nothing open until the owner's run is there.
 - **Owner, RELEASED, in this order, one after the other:**
   1. Main camera's exposure: **DONE**, 26 December 15:50, `+oneli3` installed, both cameras steady. [Result](evidence/camera-packages-2026-12-26.md).
   2. `run-margay2 go`: **DONE**, [accepted](evidence/margay2-run-2026-12-26.md).
-  3. **`install-margay2 go`, image `3492aa87`, RELEASED for `boot_a`** from `astra/margay2` `c0ae1f4f6c88e743dd51155260cdf60f56cc525e`. The owner chooses when. The loudspeakers follow later.
+  3. **`margay2` is INSTALLED and checked**, 26 December 17:27, image `3492aa87`. Way back is margay1: `install-margay2 back`.
 - **Astra: `oneli-fold` keeps the outer screen off when a monitor is connected to the open phone.** [Evidence](evidence/outer-screen-with-monitor-2026-12-26.md). Only when the set of screens changes, so that switching it on by hand stays possible. Goes to the phone with `margay2`, no run of its own.
 - **KWin crashed a second time**, 26 December 15:50, at another place. [First look](evidence/kwin-crash-2-2026-12-26.md). The core is kept on the phone. It is read after the `margay2` run, not before. No backport until then.
 - **Kernel agent, offline: thin lines through text on the inner screen.** [Evidence](evidence/inner-screen-lines-2026-12-26.md). Look for the ranges of this very panel in Motorola's other branches and in ports with the same controller (NT37701A). Encode a page of small text with table 1 and decode it with candidates: which mismatch gives lines from the text to the right edge? Then a test page and a choice of tables for the owner, without a new kernel: `dsc_table` can be set on the running phone. Not part of `margay2`, which does not wait.

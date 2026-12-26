@@ -22,3 +22,7 @@ Audio drivers loaded at boot, Debian held back 20 s, image `3492aa87`. **Nothing
 - So the register readings above come from amplifiers that were not on the bus. They do not show that the connection was bad in the earlier runs, and "very quiet" stays unexplained.
 - Two explanations fit, not told apart: they never come up when the drivers load at boot, or they are lost when the bus goes to sleep and wakes again.
 - Microphone recorded in both starts, mean level 122 and 712.
+
+## Installed from flash, 17:27
+
+The installer ended with "margay2 is installed and checked", without its addition "The loudspeakers stay silent for now". It leaves that out only if card, **both amplifiers `Attached`** and desktop devices are there. So they do come up at boot, at least in this start. That speaks for the second explanation, lost when the bus sleeps and wakes, or for chance. [INFERRED]
