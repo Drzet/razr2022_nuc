@@ -15,3 +15,13 @@ Owner's photo of KDE's crash window, 15:51, on `margay1`: thin horizontal lines 
 - **Read in the source:** the display driver hands the ranges to the encoder at every picture (`dpu_encoder_prepare_for_kickoff`), so the trial needs no restart. The helper module checks panel, slice and depth, takes the device's lock, writes 15 ranges and puts the old ones back when it is unloaded. Nothing goes to the panel.
 - `test-lines` run once: pass. Not repeated: his sources in Motorola's trees.
 - **RELEASED: one test**, `inner-lines go` from `astra/margay2` `a0d86f8e`.
+
+## Result on the phone · 17:50
+
+Owner, `inner-lines go`, `margay1` or `margay2` by the script's check: **A, table 1 (today): LINES. B, table 3: clean. C, table 4: clean.** The driver's own ranges were put back.
+
+- **The cause is found:** the lines come from our ranges. They go away with either of the other two, without a new start of the panel.
+- **Decision: table 3.** The eye does not separate 3 from 4. Motorola's sources give 3 for a panel without the NT37703 flag, and 4 only for a later revision of DSC.
+- *Open point:* his model expected faults on this page with 4 if the panel has 3 (42 of 200 slices). The owner saw none. So the model overstates them, or they are too fine to see. It does not change the choice.
+- `0001-inner-panel-own-ranges.patch` applies to the 99 patches of `margay2` (dry run). **It goes into the next kernel, no build for it alone.** Until then the lines stay.
+- The page has no control to close it in full screen. To mend if the test is ever used again.
