@@ -4,8 +4,8 @@ Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. **No build.** Evidence: `wif
 
 | Question | Answer |
 |---|---|
-| Losses | Worse with power saving on (evidence). With it off still about 40 % at 50 pings a second. **The setting alone is not the repair** |
-| Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** The setting is not the cause, see the second run. Open: Wi-Fi 6 with its agreed sleeping times (TWT), or the firmware |
+| Losses | Worse with power saving on (evidence). The 40 % at 50 pings a second may be a limit of the router, see the third run |
+| Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** Much better after a new joining with it off, best without Wi-Fi 6, see the third run |
 | ipcrouter message | By the source not patch 0010. My explanation of it is not confirmed, see the end |
 
 ## First run, 26 December 18:41, margay2
@@ -21,8 +21,8 @@ Signal -62 dBm, DTIM 1, 160 MHz, power saving off for the test.
 | 50 a second | **40 %** | 88 | 73 % | 0 % | 100 % |
 
 - **Out:** scans, CPU, PCIe link (L1). Sending is good: 1297 MBit/s at the end, nothing unacknowledged. That also speaks against a missing amplifier supply.
-- **Losses and delay are very likely one fault** [INFERRED]: about 3 of 5 answers get through per beacon, the rest is dropped. That is what makes pages slow and video stop.
-- **Why "off" is not enough** [REFUTED by the second run]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
+- **Losses and delay are very likely one fault** [REFUTED by the third run]: about 3 of 5 answers get through per beacon, the rest is dropped. That is what makes pages slow and video stop.
+- **Why "off" is not enough** [INFERRED, open again after the third run]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
 - **Second suspect:** the sleeping times of Wi-Fi 6 (TWT). ath11k switches them on whenever the router offers them, independent of power saving (`mac.c`, `BSS_CHANGED_TWT`).
 
 ## Second run (`wifi-test join`), 26 December 19:40, margay2
@@ -36,25 +36,29 @@ The router offers TWT. Power saving was on before.
 | joined anew (by hand), off from the start | 0 % | 36 | 43 % | 62 % | **41 %** |
 | joined anew, without Wi-Fi 6 | not tried | | | | |
 
-- **My explanation is refuted:** that the phone stays asleep because it joined with power saving on. Off from the start, 41 % are lost all the same.
-- The shorter delay in the third line is one round, right after joining. Not to be relied on.
+- I took the 41 % in the third line as refuting my explanation (asleep because it joined with power saving on). The third run puts that column in doubt, so the explanation is **open again**, for the delay.
+- The shorter delay in the third line is one round. The third run shows the same after joining anew.
 - **The printed result "Next is the newer firmware" was wrong:** the last step was left out. Debian's wpa_supplicant is built without `disable_he` (seen in Ubuntu's build of the package, made from Debian's). It has `disable_vht`, and the kernel leaves out Wi-Fi 6 with that too (`mlme.c`, `ASSOC_REQ_DISABLE_VHT`). Corrected in the test.
 
-## Third run, for the owner
+## Third run (`wifi-test wifi6`), 26 December 19:57, margay2
 
-```
-tools/native-shell/optional/wifi/wifi-test wifi6
-```
+Router offers TWT, power saving off for the test, both new joinings with it off.
 
-Under two minutes, no build, no restart. With, without and with Wi-Fi 6 again, power saving off. The phone joins again twice by itself, no password needed. All is put back.
+| | Lost | Median | Over 50 ms | Late answers at the beacon | Lost at 50 a second |
+|---|---|---|---|---|---|
+| with Wi-Fi 6 | 0 % | 78 ms | 60 % | 100 % | 39 % |
+| without, 40 MHz | 1 % | **3** | **7 %** | - | 44 % |
+| with Wi-Fi 6 again | 0 % | **4** | 35 % | 81 % | 42 % |
 
-| It says | Then |
-|---|---|
-| goes away without Wi-Fi 6 | small kernel patch: the phone no longer asks for TWT. Not proven by that alone: without Wi-Fi 6 the channel is also 40 instead of 160 MHz |
-| the same without | TWT and the wide channel are out. Newer firmware `04866.5`, files only |
-| much better, not gone | more than one cause, patch first |
+Median for every 3 s in the last round: 94, 4, 4, 4, 3 ms.
 
-Why TWT is the first suspect [SOURCE]: ath11k switches it on at joining whenever the router offers it, whatever power saving says, and then "TWT is entirely handled by the firmware" (`debugfs.c`). That it does so here is [INFERRED].
+- **The printed result ("the same without Wi-Fi 6 ... next is the newer firmware") does not hold. Do not change the firmware for it.** The test wants delay and loss both gone, and only the loss stayed.
+- **Loss at 50 a second and delay are two things, not one as I assumed.** The loss is there when the answers take 3 ms.
+- **That loss may be no fault at all** [INFERRED]: in all seven rounds of the three runs 28 to 31 answers a second come back, whatever was changed. That looks like a router that answers only about 30 pings a second. Check: the same from cat5. If cat5 loses as much, this column is worthless and so is every conclusion from it.
+- **The delay got better after each new joining with power saving off**, also with Wi-Fi 6 (60 to 73 % late before, 43, 7 and 35 % after). It is best without Wi-Fi 6, but that is one round. Whether the joining, Wi-Fi 6 or the channel width does it is open.
+- The losses in the evidence (47 % at 5 pings a second with power saving on) are a different matter and stand.
+
+Next: the check from cat5, five seconds.
 
 **The router answers another device promptly (26 December, 19:39).** Same router, same area, one ping a second, by hand:
 
@@ -87,7 +91,7 @@ Nobody found describes our exact case: `off` fails **without** a suspend before 
 
 - Same chip elsewhere: high delay and loss with it on ([Lenovo forum](https://forums.lenovo.com/t5/Other-Linux-Discussions/QCNFA765-Linux-ath11k-wifi-crippled-high-latency-packet-loss-frequent-disassociations-T14s-AMD/m-p/5252399), [Red Hat 2262577](https://bugzilla.redhat.com/show_bug.cgi?id=2262577)). The Zeus port (SM8450, same chip) ships with it off (`436bb0b1`).
 - It does more than sleep: mac80211 then also asks the router for "dynamic SMPS", which lets the phone listen on **one** antenna (`__ieee80211_request_smps_mgd()`). Our two differ by 10 dB. That this is where the answers get lost is [INFERRED].
-- **Proposal, still useful but not the repair:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. The evidence had 47 % lost with it on and 1 to 9 % off. Costs some battery. **Not on the phone, for Astra to decide.**
+- **Proposal, useful in any case, and perhaps the repair of the delay:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. The evidence had 47 % lost with it on and 1 to 9 % off. Costs some battery. **Not on the phone, for Astra to decide.**
 
 ## Delay: the candidates before the first run
 
