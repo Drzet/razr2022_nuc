@@ -11,9 +11,7 @@
 
 2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
 
-3. **`margay1` · kernel agent · delivered `2144cdef`, [accepted](evidence/margay1-review-2026-12-25.md). One addition before the build:**
-   - **0005: `rotation = <270>` for both rear cameras** (`ov50a`, `hi1336`) in the oneli DTS, now 90. Allowed as a separate patch of the recipe. [Why](evidence/issue36-review-2026-12-25.md). The inner camera's value stays. Adapt the recipe check, the device tree comparison and the tests, new recipe number. The RAM start asks the owner to look at both rear cameras in the camera app, phone upright.
-   - Then a short review and the release of the build. A RAM start may come before the sound runs. The installation comes after them.
+3. **`margay1` · owner · one build and one RAM start RELEASED** from `claude/margay` `2d8041f8b2e9f37c06c8c41635762ea4addf6c7d`, recipe `6e13ae17`, [review](evidence/margay1-review-2026-12-25.md). After the loudspeaker run, not at the same time. **Not `boot_a`**: the installation waits for the RAM start and the sound runs.
    - What was asked for the first part (all delivered):
    - The panel driver reports when its brightness command fails. The dark first start of in3 is not explained, 1 of 2 RAM starts.
    - `flashed()` in `in2/common.sh` and `in3/common.sh`: right after a restart the device name of `boot_a` may not exist yet, `head` reads nothing, and the hash of nothing was taken for another content (seen 25 December 19:29 in `try-in3 back`, reproduced). "Nothing read" is not readable, with a test.
@@ -66,12 +64,7 @@ Owner controls relay, merges, branch deletion and hardware.
 6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
    - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
    - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. Confirmed by listening: the owner's voice is in all three, mono.
-   - **Loudspeakers · audio agent · offline, no run released.** Two runs of `speaker go` (25 December 23:12 and 23:31) ended at the first tone: card up, no reset, but the ADSP takes no buffer. [Evidence](evidence/own-sound-review-2026-12-25.md). The third run has to answer the question by itself:
-     1. **Use the reference board's ordinary stereo setup, both amplifiers**, original SoundWire node and routes. The owner does not want the top one excluded. Only the enable pins (GPIO1, GPIO88) are ours. This removes every special part of ours as a cause. Keep the level limits and the low start level.
-     2. **First test silent, digital volume 0:** does the ADSP take buffers? No question to the owner until it does. If not, try the prepared variants one after the other in the same run.
-     3. **Save while it hangs:** the ADSP's answer to each buffer (the kernel drops it), sound hardware version, DAPM state, registers of the WSA macro and SoundWire, clocks. Only registers whose clocks are on.
-     4. Leads to check at the source first: the clock names and numbers of the WSA macro against stock (`qcom,default-clk-id`, `wsa_mclk_mode_muxsel`), the register layout for the real hardware version, the order of starting and filling.
-     5. Short looks (15 s) at the known steps.
+   - **Loudspeakers · owner · third run RELEASED:** `speaker go` from `claude/own-sound` `58deea1873d277ac499a45de8385324d7217e5c6`. Ordinary stereo, silent test first with seven ways, state saved. Two runs before took no sound, [evidence](evidence/own-sound-review-2026-12-25.md).
    - Permanent setup, after that (owner, 25 December 23:14 and 23:27): **the release has ordinary stereo with both speakers** as on the reference board, with the card driver's level limits. **The owner's phone gets mono as a local setting:** left and right mixed, so that nothing is lost on the bottom speaker. A setting on the phone, not in the kernel, not on by default, no description in the release notes (owner, 23:29).
    - Microphones: one per pair, use inputs 1, 3 and 5. Closed.
    - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.

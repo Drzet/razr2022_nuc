@@ -59,3 +59,9 @@ Steps 1 to 17 ok, no reset, then again "play: Input/output error" and no buffer 
 
 Known: recording works over the same memory stream, service and clocks. The ADSP accepts all commands of the playback and starts both graphs without an error. It then returns no buffer.
 Blind spots: the kernel drops the ADSP's refusal of a single buffer without a message (`graph_callback()`, `GPR_BASIC_RSP_RESULT`, `default: break`). The simulation pretends to be sound hardware version 2.0, the version of this chip has not been read. The script saves no driver or register state while it hangs.
+
+## Review of the third `speaker go`, 26 December: released, `58deea18`
+- Silent test with the digital volume at its lowest and digital silence. Tones only on the right channel, bottom speaker. Both level limits are tested for both sides before every output. Amplifiers at -3 dB, compander and boost off.
+- Registers are read only after the six clocks are on, SoundWire's only while it is awake. No register that changes by reading.
+- `make-speaker` and both sound links applied to in3's real device tree. `test-make` passes, all normal cases of `test-speaker` pass, the repeat of its copies with one check removed ran out of time here. QEMU simulation not repeated.
+- First way: filled first, then started, as every program does it. Both failed runs had started first, a good candidate for the cause, not proven.

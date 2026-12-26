@@ -13,3 +13,6 @@ Delivery `claude/margay` `2144cdef`, recipe `4e126e4b`. **Accepted as it stands.
 
 ## Not shown
 Whether 0001 repairs a real failed switch on the phone: it cannot be provoked. No image has been built.
+
+## Addition 0005, 26 December: accepted, build released
+`fc73455`, recipe `6e13ae17`. Only the two rear cameras change, 90 to 270. `test-checks`, `test-recipe` (on the real base) and `test-tools` pass, `test-trial` with the new question is the agent's result. **Released in `2d8041f8`: one build on cat5, one RAM start. Not `boot_a`.** The build uses its own folder and only copies in3's.
