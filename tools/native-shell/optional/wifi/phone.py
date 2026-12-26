@@ -3,10 +3,12 @@
 scans, the sleep of the PCIe link, the sleep of the CPU, the beacon of the router (packets held for a sleeping station).
 With "join": the answer of the first run was the beacon. What ends that? Power saving off, on and off again, a new joining
 with power saving off from the start, a new joining without Wi-Fi 6. Stops at the first that helps.
-With "wifi6": only that last question, with, without and with Wi-Fi 6 again."""
+With "wifi6": only that last question, with, without and with Wi-Fi 6 again.
+With "setting": NetworkManager keeps power saving off from before the joining. Does that end it? Then it stays."""
 import glob, json, os, re, shutil, signal, statistics, struct, subprocess, sys, threading, time
 R, QUICK = os.environ.get("R", ""), float(os.environ.get("QUICK", "1"))
 LATE = 50           # ms. More than that on an idle link is a delay
+# Never more than 20 pings a second: this router answers about 30, cat5 loses 42 % of 50 a second just the same (26 December)
 os.environ.update(LC_ALL="C", PATH=os.environ.get("PATH", "") + ":/usr/sbin:/sbin")
 
 
@@ -149,7 +151,7 @@ def main():
     Undo.todo.append(("iw event", scans.p.kill))
     n, res, quiet, inside, outside = int(125 * QUICK), {}, {}, [], []
     print(f"\n{'round':<20}{'lost':>6}{'median':>9}{'average':>9}{'longest':>9}{f'over {LATE} ms':>12}{'scanning':>10}{'at beacon':>11}")
-    for name, change, gap, count in (("as it is", None, 0.2, n), ("CPU awake", cpu_awake, 0.2, n), ("PCIe awake", lambda: pcie_awake(dev), 0.2, n), ("as it is, again", None, 0.2, n), ("50 a second", None, 0.02, int(500 * QUICK))):
+    for name, change, gap, count in (("as it is", None, 0.2, n), ("CPU awake", cpu_awake, 0.2, n), ("PCIe awake", lambda: pcie_awake(dev), 0.2, n), ("as it is, again", None, 0.2, n), ("20 a second", None, 0.05, int(200 * QUICK))):
         mark = len(Undo.todo)
         ok = change() if change else True
         if not ok:
@@ -207,7 +209,7 @@ def judge(res, quiet, inside, outside):
         hits.append("scans for other networks")
     if getattr(main, "lock", 0) >= 0.6:
         hits.append("the router holds the answers for the beacon, as if the phone slept")
-    if rest >= 0.15 and quiet.get("50 a second", 1) < rest / 3:
+    if rest >= 0.15 and quiet.get("20 a second", 1) < rest / 3:
         hits.append("it goes away with steady traffic, so something falls asleep in between")
     print(f"over {LATE} ms while scanning {f(inside):.0%} of {len(inside)}, otherwise {f(outside):.0%} of {len(outside)}")
     if not same:
@@ -262,9 +264,8 @@ def wifi6(dev, on):
 
 
 def measure(dev, g, beat, name):
-    """One line of the table. (share of late answers, share lost at 50 a second, was it Wi-Fi 6, the answers), or None"""
+    """One line of the table. (share of late answers, share lost, was it Wi-Fi 6, the answers), or None"""
     a, lost, sent = ping(dev, g, int(75 * QUICK), 0.2)
-    _, lost2, sent2 = ping(dev, g, int(250 * QUICK), 0.02)
     ms = [(y - x) * 1000 for x, y in a]
     if not ms:
         print(f"{name:<34}{'all':>6}")
@@ -273,15 +274,15 @@ def measure(dev, g, beat, name):
     lock = beacon_lock(late, beat)
     sta = out("iw", "dev", dev, "station", "dump")
     he = "HE-MCS" in field(sta, "tx bitrate") + field(sta, "rx bitrate")
-    print(f"{name:<34}{lost * 100 / sent:>5.0f}%{statistics.median(ms):>9.0f}{len(late) / len(ms):>11.0%}{'-' if lock is None else f'{lock:.0%}':>11}{lost2 * 100 / sent2:>21.0f}%{' HE' if he else ''}")
-    return len(late) / len(ms), lost2 / sent2, he, a
+    print(f"{name:<34}{lost * 100 / sent:>5.0f}%{statistics.median(ms):>9.0f}{len(late) / len(ms):>11.0%}{'-' if lock is None else f'{lock:.0%}':>11}{' HE' if he else ''}")
+    return len(late) / len(ms), lost / sent, he, a
 
 
 def well(m):
-    return m[0] < 0.15 and m[1] < 0.1
+    return m[0] < 0.2 and m[1] < 0.1      # cat5 at the same place: 3 of 24 late, 1 of 25 lost
 
 
-HEAD = f"\n{'':<34}{'lost':>6}{'median':>9}{f'over {LATE} ms':>12}{'at beacon':>11}{'lost at 50 a second':>22}"
+HEAD = f"\n{'':<34}{'lost':>6}{'median':>9}{f'over {LATE} ms':>12}{'at beacon':>11}"
 
 
 def only_wifi6():
@@ -321,10 +322,76 @@ def only_wifi6():
         print("RESULT: the fault was not there all the time with Wi-Fi 6, nothing follows. Repeat where it is slow")
     elif well(without):
         print("RESULT: it goes away without Wi-Fi 6. Left: its agreed sleeping times, Wi-Fi 6 itself, or the wide channel, which goes with it")
-    elif without[0] < min(first[0], again[0]) / 2 and without[1] < min(first[1], again[1]) / 2:
+    elif without[0] < min(first[0], again[0]) / 2:
         print("RESULT: much better without Wi-Fi 6, but not gone. More than one cause")
     else:
         print("RESULT: the same without Wi-Fi 6. So not its sleeping times and not the wide channel. Next is the newer firmware")
+
+
+CONF = R + "/etc/NetworkManager/conf.d/oneli-wifi.conf"
+
+
+def setting():
+    for x in ("iw", "ping", "ip", "nmcli"):
+        shutil.which(x) or stop(f"{x} is not installed on the phone")
+    if os.path.exists(CONF):
+        stop("the setting is on the phone already. Nothing was changed")
+    dev = next((m for m in re.findall(r"Interface (\S+)", out("iw", "dev")) if "Connected" in out("iw", "dev", m, "link")), None) or stop("the phone is not joined to a Wi-Fi. Join it, then repeat")
+    gw = connected(dev, 2) or stop("no router on this Wi-Fi")
+    uuid = out("nmcli", "-g", "GENERAL.CON-UUID", "device", "show", dev).strip() or stop("NetworkManager does not lead this Wi-Fi. Nothing was changed")
+    beat = float(re.sub(r"\D", "", field(out("iw", "dev", dev, "station", "dump"), "beacon interval")) or 100) * 1.024e-3
+    state = lambda: field(out("iw", "dev", dev, "get", "power_save"), "Power save")
+    was = state()
+    print(f"kernel {os.uname().release}. Power saving is {was}\n{HEAD}")
+    before = measure(dev, gw, beat, "as it is")
+    load = lambda: subprocess.run(["nmcli", "general", "reload", "conf"], check=True, capture_output=True)
+
+    def back():
+        os.remove(CONF)
+        load()
+        if was != "off":
+            subprocess.run(["iw", "dev", dev, "set", "power_save", was], check=True)
+    Undo.todo.append(("the setting", back))
+    os.makedirs(os.path.dirname(CONF), exist_ok=True)
+    with open(CONF, "w") as f:
+        f.write("# Power saving of Wi-Fi off from before the joining: answers waited for the router's beacon\n[connection]\nwifi.powersave = 2\n")
+    load()
+    t = time.time()
+    if subprocess.run(["nmcli", "-w", "45", "connection", "up", "uuid", uuid, "ifname", dev], capture_output=True).returncode:
+        print(">>> The phone does not join by itself. Please switch Wi-Fi off and on and join the same Wi-Fi by hand now. Waiting two minutes.")
+    g = None
+    for _ in range(240):
+        n = joined_for(dev)
+        if n is not None and n <= time.time() - t + 1:
+            g = connected(dev, 0.5)
+            if g:
+                break
+        time.sleep(0.5 * QUICK)
+    if g is None:
+        print("\nRESULT: not joined again, not tested. The setting is taken away. Please join by hand")
+        return
+    if state() != "off":
+        print("\nRESULT: joined, but power saving is on all the same. The setting does not work here and is taken away")
+        return
+    time.sleep(5 * QUICK)                       # the first seconds after joining are slow in any case
+    after = [measure(dev, g, beat, f"with the setting, {k * 15} s later") for k in range(4)]
+    if not before or not all(after):
+        print("\nRESULT: a round is missing, nothing follows. The setting is taken away")
+        return
+    late, lost = sum(m[0] for m in after) / 4, sum(m[1] for m in after) / 4
+    print(f"\nover {LATE} ms: before {before[0]:.0%}, with the setting {late:.0%}. Lost: {before[1]:.0%}, {lost:.0%}")
+    if well(before):
+        print("RESULT: it was not slow to begin with, nothing follows. The setting is taken away")
+        return
+    if well((late, lost)):
+        print("RESULT: the setting repairs it. It stays, also after a restart")
+    elif late < before[0] / 2 and lost < 0.1:
+        print("RESULT: much better, but not gone. The setting stays, also after a restart")
+    else:
+        print("RESULT: the setting does not repair it. It is taken away")
+        return
+    Undo.todo[:] = [x for x in Undo.todo if x[0] != "the setting"]
+    print(f"To take it away: delete {CONF[len(R):]} and join again")
 
 
 def join():
@@ -410,6 +477,6 @@ def sensor():
 for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
     signal.signal(s, lambda *_: sys.exit(130))
 try:
-    {"join": join, "wifi6": only_wifi6}.get(" ".join(sys.argv[1:]), main)()
+    {"join": join, "wifi6": only_wifi6, "setting": setting}.get(" ".join(sys.argv[1:]), main)()
 finally:
     Undo.down_to(0)

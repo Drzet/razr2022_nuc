@@ -4,7 +4,7 @@ Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. **No build.** Evidence: `wif
 
 | Question | Answer |
 |---|---|
-| Losses | Worse with power saving on (evidence). The 40 % at 50 pings a second may be a limit of the router, see the third run |
+| Losses | Worse with power saving on (evidence). **The 40 % at 50 pings a second is a limit of the router, no fault: cat5 loses 42 % the same way** |
 | Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** Much better after a new joining with it off, best without Wi-Fi 6, see the third run |
 | ipcrouter message | By the source not patch 0010. My explanation of it is not confirmed, see the end |
 
@@ -54,11 +54,27 @@ Median for every 3 s in the last round: 94, 4, 4, 4, 3 ms.
 
 - **The printed result ("the same without Wi-Fi 6 ... next is the newer firmware") does not hold. Do not change the firmware for it.** The test wants delay and loss both gone, and only the loss stayed.
 - **Loss at 50 a second and delay are two things, not one as I assumed.** The loss is there when the answers take 3 ms.
-- **That loss may be no fault at all** [INFERRED]: in all seven rounds of the three runs 28 to 31 answers a second come back, whatever was changed. That looks like a router that answers only about 30 pings a second. Check: the same from cat5. If cat5 loses as much, this column is worthless and so is every conclusion from it.
+- **That loss is no fault of the phone** [MEASURED, 20:02: cat5, same router, 250 pings at 50 a second, 42 % lost]: in all seven rounds of the three runs 28 to 31 answers a second come back, whatever was changed. The router answers only about 30 pings a second. Every conclusion from that column in all three runs is void. The test no longer sends more than 20 a second.
 - **The delay got better after each new joining with power saving off**, also with Wi-Fi 6 (60 to 73 % late before, 43, 7 and 35 % after). It is best without Wi-Fi 6, but that is one round. Whether the joining, Wi-Fi 6 or the channel width does it is open.
 - The losses in the evidence (47 % at 5 pings a second with power saving on) are a different matter and stand.
 
-Next: the check from cat5, five seconds.
+## Next: first the router, then the setting
+
+1. **The router's own firmware has known Wi-Fi trouble**, and the owner sees it on other devices too since its last update. All figures here were taken with it. He updates the router first. Nothing to do on the phone. Whether that has anything to do with the delay is open: the reports speak of weak signal, not of answers held for the beacon.
+2. Then, for the owner:
+
+```
+tools/native-shell/optional/wifi/wifi-test setting
+```
+
+Two minutes, no build, no restart, one new joining, perhaps by hand. It measures as it is, puts in the setting below, joins anew and measures four times 15 s. **It stays only if it helps**, otherwise it is taken away again.
+
+| It says | Then |
+|---|---|
+| not slow to begin with | the router was it, nothing to do on the phone |
+| repairs it | done. The setting goes into the image |
+| much better, not gone | setting stays, then the patch without TWT |
+| does not repair it | patch without TWT, after that newer firmware |
 
 **The router answers another device promptly (26 December, 19:39).** Same router, same area, one ping a second, by hand:
 
@@ -126,7 +142,7 @@ For the owner, phone on cat5 USB, joined to its Wi-Fi, at a place where it is sl
 | none of these | newer firmware `04866.5`, files only, no build. After that Wi-Fi 6 mode off |
 | delay not there | nothing follows |
 
-`test-wifi` passes for all three runs: every cause and every cure simulated, interruptions, 15 wrong versions noticed. It caught one wrong conclusion in the first version: a round that happened to have no scan got the credit.
+`test-wifi` passes for all three runs: every cause and every cure simulated, interruptions, 19 wrong versions noticed. It caught one wrong conclusion in the first version: a round that happened to have no scan got the credit.
 
 ## `invalid ipcrouter packet`
 
