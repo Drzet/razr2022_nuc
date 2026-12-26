@@ -35,3 +35,17 @@ The installer ended with "margay2 is installed and checked", without its additio
 - `test-sound` run once: as expected, 39 phones. Patches 0005 to 0007 apply to `margay2`. `margay2`'s recipe is unchanged. Not repeated: the simulation.
 - **RELEASED: the proof without a build**, `try-sound awake on`, restart, `try-sound check`, from `astra/margay2` `149afd923bcdec446ca8647078d41f5926953011`.
 - **Not released:** the three patches. They wait for the proof.
+
+## Seen as it happens, 18:12 to 18:18 · plain `margay2`, in the dock, `awake` not set
+
+The owner started an MP3 in VLC: about a minute of silence, then the loudspeakers played. DisplayPort played as well, a monitor was connected. At 18:13 both amplifiers were `Attached`, no collision in this start's kernel log. Then status of bus and amplifiers read five times a second while he paused and played:
+
+| Time | Bus | Amplifiers |
+|---|---|---|
+| 18:14:12 | active, music playing | both `Attached` |
+| 18:16:47 | suspended | both `Attached` |
+| **18:16:54** | **active again** | **both `UNATTACHED`** |
+| 18:17:17 to 18:17:52 | suspended and active twice more | both stay `UNATTACHED` |
+
+- **The loss comes with the bus waking up**, one sleep was enough. That is the agent's cause, now seen on our phone and not only inferred. That keeping the bus awake cures it is still to be shown.
+- **Not explained:** they had been lost at 17:32 and were back by 18:13 without a restart. So the loss is not always permanent, and one good run alone would prove little. The comparison with this table does.
