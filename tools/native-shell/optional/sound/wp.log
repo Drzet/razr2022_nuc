@@ -1,5 +1,0 @@
-N 19:00:49.712680 wp-internal-comp-l ../lib/wp/private/internal-comp-loader.c:945:wp_internal_comp_loader_load: Loading profile 'main'
-W 19:01:07.694497            pw.core ../src/pipewire/core.c:199:destroy_proxy: 0x561d15f98f40: leaked proxy 0x561d1600b940 id:10
-W 19:01:07.694506            pw.core ../src/pipewire/core.c:199:destroy_proxy: 0x561d15f98f40: leaked proxy 0x561d160377c0 id:18
-W 19:01:07.694542        wp-metadata ../lib/wp/metadata.c:261:initial_sync_done: <WpMetadata:0x561d15fe6490> core sync error: core disconnected
-N 19:01:07.694548        wireplumber ../src/main.c:71:on_disconnected: disconnected from pipewire
