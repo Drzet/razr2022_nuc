@@ -26,3 +26,12 @@ Audio drivers loaded at boot, Debian held back 20 s, image `3492aa87`. **Nothing
 ## Installed from flash, 17:27
 
 The installer ended with "margay2 is installed and checked", without its addition "The loudspeakers stay silent for now". It leaves that out only if card, **both amplifiers `Attached`** and desktop devices are there. So they do come up at boot, at least in this start. That speaks for the second explanation, lost when the bus sleeps and wakes, or for chance. [INFERRED]
+
+## Agent's answer, reviewed by Astra · 18:10
+
+`claude/sound-bus` `7e33bac`, [handoff](https://github.com/Drzet/razr2022_nuc/blob/7e33bac9b4a525954f806671f64b4f9c3047312e/docs/handoffs/oneli-sound-bus.md). Cause: after 3 s without sound the bus goes into clock stop, and the amplifiers do not come back from it. The same parts do this on the ASUS Zenfone 9.
+
+- **Read in the source:** the bus driver sleeps after 3000 ms and takes the clock stop path. The chip ID registers are volatile, so the new check reads the amplifiers and not the driver's copy. No tone without the right ID, none with a ceiling above 74.
+- `test-sound` run once: as expected, 39 phones. Patches 0005 to 0007 apply to `margay2`. `margay2`'s recipe is unchanged. Not repeated: the simulation.
+- **RELEASED: the proof without a build**, `try-sound awake on`, restart, `try-sound check`, from `astra/margay2` `149afd923bcdec446ca8647078d41f5926953011`.
+- **Not released:** the three patches. They wait for the proof.
