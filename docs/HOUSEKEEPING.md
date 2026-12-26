@@ -89,3 +89,5 @@ Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work.
 **Branches:** tags `archive/…` for those marked "tag", then a second command for the owner. You delete none.
 
 **Order:** issues and tags, docs, workflows. Part 2, the clean kernel branch, may run beside it. Part 3 last. `tools/oneli-camera` stays locked until the camera run is reported.
+
+**Branches, 22:55:** the owner agreed to delete 61 that are completely in main, `docs/BRANCHES-TO-DELETE.txt`, name and commit. This session is not allowed to delete branches (403), so he does it himself. Remove that file afterwards.
