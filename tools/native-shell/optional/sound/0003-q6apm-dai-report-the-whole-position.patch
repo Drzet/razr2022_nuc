@@ -1,0 +1,27 @@
+Subject: ASoC: qcom: q6apm-dai: report the whole position
+
+The position was one frame short at the end of every buffer, to keep it below
+the buffer size. ALSA then sees less than one period after the first interrupt,
+and if that comes later than half the buffer after the start it takes it for a
+whole buffer more and reports an underrun. A program that wakes at one free
+period also gets its first wake-up a period late.
+
+The position is a number of finished periods: at the end of the buffer it is 0.
+Seen in the simulation, not on oneli. Own, not upstream.
+---
+diff --git a/sound/soc/qcom/qdsp6/q6apm-dai.c b/sound/soc/qcom/qdsp6/q6apm-dai.c
+index baaea85536a6..6dab0e827ea1 100644
+--- a/sound/soc/qcom/qdsp6/q6apm-dai.c
++++ b/sound/soc/qcom/qdsp6/q6apm-dai.c
+@@ -515,10 +515,7 @@ static snd_pcm_uframes_t q6apm_dai_pointer(struct snd_soc_component *component,
+ 		return ptr;
+ 	}
+ 	ptr = q6apm_get_hw_pointer(prtd->graph, substream->stream) * runtime->period_size;
+-	if (ptr)
+-		return ptr - 1;
+-
+-	return 0;
++	return ptr < runtime->buffer_size ? ptr : 0;
+ }
+ 
+ static int q6apm_dai_hw_params(struct snd_soc_component *component,

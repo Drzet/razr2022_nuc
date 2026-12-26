@@ -1,0 +1,119 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# try-sound and phone against stand-in phones, no phone and no cat5 needed.
+set -uo pipefail
+H=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d); bad=0; n=0; mkdir "$t/bin"; export t
+w() { cat > "$t/bin/$1"; chmod +x "$t/bin/$1"; }
+w sudo <<'S'
+#!/bin/sh
+exit 0
+S
+w ssh <<'S'
+#!/bin/bash
+# the last argument is the command. /run/oneli-sound lies in the stand-in's folder
+[ ! -e "$F/lost" ] || exit 255
+c=${*: -1}; c=${c//\/run\/oneli-sound/$F/x}; c=${c//\/proc\/sys/$F/proc/sys}; cd /; exec bash -c "$c"
+S
+w uname <<'S'
+#!/bin/sh
+[ "$1" = -r ] && cat "$F/proc/sys/kernel/osrelease" || exec /usr/bin/uname "$@"
+S
+w ps <<'S'
+#!/bin/sh
+cat "$F/user"
+S
+w id <<'S'
+#!/bin/sh
+[ "$1 $2" = "-u owner" ] && echo 1000 || exec /usr/bin/id "$@"
+S
+w runuser <<'S'
+#!/bin/bash
+while [ "$1" != -- ]; do shift; done; shift; exec "$@"
+S
+w systemctl <<'S'
+#!/bin/sh
+echo "$*" >> "$F/calls"
+S
+w sync <<'S'
+#!/bin/sh
+exit 0
+S
+w sleep <<'S'
+#!/bin/sh
+exit 0
+S
+w modprobe <<'S'
+#!/bin/sh
+echo "modprobe $*" >> "$F/calls"; [ ! -e "$F/refuse" ] || exit 1
+[ ! -e "$F/reset" ] || { echo other > "$F/proc/sys/kernel/random/boot_id"; exit 0; }
+[ -e "$F/nocard" ] || sh "$F/card"
+S
+w journalctl <<'S'
+#!/bin/sh
+cat "$F/log" 2>/dev/null; true
+S
+w wpctl <<'S'
+#!/bin/sh
+case "$1" in
+status) [ -s "$F/proc/asound/cards" ] && [ ! -e "$F/noprofile" ] && printf ' ├─ Sinks:\n │  *   47. alsa_output.platform-sound.HiFi__Speaker__sink [vol: 0.40]\n │      48. alsa_output.platform-sound.HiFi__HDMI__sink [vol: 0.40]\n ├─ Sources:\n │  *   49. alsa_input.platform-sound.HiFi__Mic5__source [vol: 1.00]\n'; true ;;
+get-volume) echo "Volume: 0.40" ;;
+*) echo "wpctl $*" >> "$F/calls" ;; esac
+S
+w pw-play <<'S'
+#!/bin/sh
+echo "play $2 $3" >> "$F/calls"; [ ! -e "$F/noplay" ]
+S
+w pw-record <<'S'
+#!/usr/bin/env python3
+import os, struct, sys, wave
+q = os.path.exists(os.environ["F"] + "/quiet")
+with wave.open(sys.argv[-1], "wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(struct.pack("<hh", 0 if q else 900, 0 if q else 900) * 48000 * 4)
+S
+new() { # a phone with margay2, held, somebody logged in
+  export F=$t/p$((n += 1)); mkdir -p "$F"/{proc/sys/kernel/random,proc/asound,usr/share/alsa/ucm2,lib/firmware/qcom,etc/modprobe.d,x,home} "$F"/sys/class/remoteproc/remoteproc0 "$F"/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:{1,2}
+  echo 7.3.0-rc6-margay2 > "$F/proc/sys/kernel/osrelease"; echo one > "$F/proc/sys/kernel/random/boot_id"; echo "99.0 1" > "$F/proc/uptime"; echo adsp > "$F/sys/class/remoteproc/remoteproc0/name"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"
+  echo owner > "$F/user"; : > "$F/usr/share/alsa/ucm2/ucm.conf"; echo x > "$F/usr/share/alsa/ucm2/ucm.conf"; : > "$F/calls"; : > "$F/proc/asound/cards"; : > "$F/proc/asound/pcm"
+  cat > "$F/card" <<C
+echo ' 1 [Motorolaoneli  ]: sm8475 - Motorola-oneli' > "$F/proc/asound/cards"; printf '01-00: a\n01-01: b\n01-02: c\n' > "$F/proc/asound/pcm"
+for i in 1 2; do echo Attached > "$F/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:\$i/status"; done; [ ! -e "$F/oneamp" ] || echo UNATTACHED > "$F/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:1/status"
+C
+}
+run() { # name, answers, command, exit code, text that must be there, text that must not
+  printf '%b' "$2" > "$F/tty"; HOME=$F/home R=$F PATH="$t/bin:$PATH" TTY="$F/tty" "${S:-$H/try-sound}" $3 > "$F/out" 2>&1; local r=$?
+  if [ $r = "$4" ] && grep -qE -- "$5" "$F/out" && { [ -z "${6:-}" ] || ! grep -qE -- "$6" "$F/out"; }; then [ -n "${QUIET:-}" ] || echo "ok    $1"; return 0; fi
+  [ -n "${QUIET:-}" ] || { bad=1; echo "WRONG $1 (exit $r)"; tail -12 "$F/out" | sed 's/^/        /'; }; return 1; }
+is() { if eval "$2"; then echo "ok    $1"; else bad=1; echo "WRONG $1"; fi; }
+Y='y\n\nn\nn\nn\ny\ny\ny\n\n'; K='\nn\nn\nn\ny\ny\ny\n\n'      # first: saved, table, three times not distorted, top, bottom, level, voice. check: the same without the first
+hold() { [ -e "$F/etc/modprobe.d/oneli-sound-hold.conf" ]; }
+new; run install "" install 0 "installed: topology and profile"; is "files are in place, held" 'hold && cmp -s "$H/Motorola-oneli-tplg.bin" "$F/lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin" && grep -q "Level \"74\"" "$F/usr/share/alsa/ucm2/conf.d/sm8475/Motorola-oneli.conf/../HiFi.conf" 2>/dev/null || { hold && grep -q "Level \"74\"" "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"; }'
+run first "$Y" first 0 "RESULT: PASS with the drivers loaded by hand"; is "hold released, volume put back" '! hold && [ "$(grep -c "set-volume 47 0.40" "$F/calls")" = 3 ] && [ "$(grep -c "play 47" "$F/calls")" = 3 ]'
+run check "$K" check 0 "RESULT: PASS loaded at boot"
+run displayport '\ny\n\ny\n' dp 0 "RESULT: PASS over DisplayPort"; is "to the monitor" '[ "$(grep -c "play 48" "$F/calls")" = 3 ]'
+run level "" "level 77" 0 "ceiling 77: -10 dB with the amplifiers, mono 71"; for x in 82 59 7x; do run "level $x refused" "" "level $x" 1 "NO: "; done; run "level kept" "" level 0 "ceiling 77"
+run "mono on" "" "mono on" 0 "mono on"; is "setting is there, desktop told" '[ -e "$F/etc/oneli/speaker-mono" ] && grep -q "restart wireplumber" "$F/calls"'; run "mono off" "" "mono off" 0 "mono off"; is "setting is gone" '[ ! -e "$F/etc/oneli" ]'
+run remove "" remove 0 removed; is "nothing left" '[ -z "$(find "$F/lib/firmware" "$F/usr/share/alsa" "$F/etc" -name "*oneli*")" ]'
+have() { new; QUIET=1 run i "" install 0 installed; }; card() { sh "$F/card"; rm -f "$F/etc/modprobe.d/oneli-sound-hold.conf"; }
+new; echo "install snd_q6apm /bin/false" > "$F/etc/modprobe.d/old.conf"; run "an old block" "" install 1 "keep an audio driver from loading"; new; rm "$F/usr/share/alsa/ucm2/ucm.conf"; run "no profiles package" "" install 1 "alsa-ucm-conf"
+have; echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"; run "another kernel" "$Y" first 1 "not 7.3.0-rc6-margay2"; is "nothing loaded" '! grep -q modprobe "$F/calls"'
+have; : > "$F/user"; run "nobody logged in" "$Y" first 1 "nobody is logged in"; have; run "not saved" 'n\n' first 1 "nothing was changed"; is "nothing loaded" '! grep -q modprobe "$F/calls"'
+have; echo offline > "$F/sys/class/remoteproc/remoteproc0/state"; run "ADSP is off" "$Y" first 1 "RESULT: FAIL, start"; is "still held" hold
+have; touch "$F/reset"; run "reset while loading" "$Y" first 1 "restarted or is lost at: loading the drivers"; is "still held" hold
+have; touch "$F/nocard"; TRIES=2 run "no card" "$Y" first 1 "did not appear"; is "still held" hold; have; touch "$F/oneamp"; run "one amplifier silent" "$Y" first 1 "FAIL, state"; is "still held" hold
+have; card; run "first, but loaded already" "$Y" first 1 "there already"; have; card; touch "$F/noprofile"; run "desktop without the profile" "$K" check 1 "FAIL, state play"
+have; card; run "distorted at the second level" '\nn\ny\n\n' check 1 "FAIL, distorted-at-20"; is "not louder after that" '! grep -q "t10.wav" "$F/calls"'
+have; card; run "wrong side" '\nn\nn\nn\nn\ny\ny\n\n' check 1 "FAIL, top"; have; card; run "too quiet is no fault" '\nn\nn\nn\ny\ny\nn\n\n' check 0 "level 77, then 80.*|RESULT: PASS"
+have; card; touch "$F/quiet"; run "silent microphone" "$K" check 1 "FAIL, microphone"; have; card; echo "[ 1.0] q6apm: CMD timeout for [1001002] opcode" > "$F/log"; run "fault in the log" "$K" check 1 "FAIL, faults"
+have; card; touch "$F/noplay"; run "player fails" "$K" check 1 "FAIL, play"; have; card; run "nothing from the monitor" '\nn\n\ny\n' dp 1 "FAIL, not-heard"; new; touch "$F/lost"; run "no phone" "" check 1 "no phone on the cable"
+is "never reads the pin list" '! grep -v "^ *#" "$H/phone" "$H/try-sound" | grep -q "debug/gpio"'
+# copies with one check removed: the stand-ins above have to notice
+cut() { # name, sed for the copy, how to prepare, command, answers, exit code, text
+  local d=$t/c$((n + 1)); mkdir -p "$d/in3" "$d/sound"; cp "$H/../in3/common.sh" "$d/in3/"; cp -r "$H"/{phone,try-sound,Motorola-oneli-tplg.bin,ucm2} "$d/sound/"; sed -i -E "$2" "$d/sound/phone" "$d/sound/try-sound"
+  if diff -rq "$H/phone" "$d/sound/phone" > /dev/null && diff -q "$H/try-sound" "$d/sound/try-sound" > /dev/null; then bad=1; echo "WRONG $1: nothing was cut"; return; fi
+  have; eval "$3"; if S=$d/sound/try-sound QUIET=1 run "$1" "$5" "$4" "$6" "$7"; then bad=1; echo "WRONG not noticed: $1"; else echo "ok    noticed: $1"; fi; }
+cut "kernel not looked at" 's/^new\(\) \{ runs "\$WANT" \|\| halt [^;]*;/new() {/' 'echo 7.3.0-rc6-margay1 > "$F/proc/sys/kernel/osrelease"' first "$Y" 1 "not 7.3.0-rc6-margay2"
+cut "limit of the level" 's/-le 81/-le 99/' : "level 82" "" 1 "NO: "
+cut "restart not noticed" 's/^same\(\) \{.*/same() { :; }/' 'touch "$F/reset"' first "$Y" 1 "restarted or is lost at: loading"
+cut "faults not counted" 's/ BAD="\$BAD faults"//' 'card; echo "CMD timeout" > "$F/log"' check "$K" 1 "FAIL, faults"
+cut "amplifiers not counted" 's/ = 2 \] \|\| \{ echo "NOT: two/ != 9 ] || { echo "NOT: two/' 'touch "$F/oneamp"' first "$Y" 1 "FAIL, state"
+[ $bad = 0 ] && echo "ALL AS EXPECTED ($n phones). Made in $t, can be deleted" || echo "NOT AS EXPECTED, see $t"; exit $bad

@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run KERNEL OUT ALSALIB [CASE...]: the built-in sound in QEMU. KERNEL is a tree with all patches of the recipe, OUT its build with the
+# four options and what QEMU needs, ALSALIB a build folder of alsa-lib for arm64 (static, --with-configdir=/alsa).
+# Real: apr, q6apm, q6prm, the card, both macros, SoundWire, amplifier and pin drivers, alsa-lib, topology, profile and
+# sm8475-motorola-oneli-sound.dtsi itself. Simulated: ADSP, registers, amplifiers, display (fake-adsp.c).
+set -euo pipefail
+S=$1; O=$2; A=$3; shift 3; here=$(cd "$(dirname "$0")" && pwd); D=$here/..; t=$(mktemp -d); export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE-aarch64-linux-gnu-}
+Q=(qemu-system-aarch64 -M "virt,iommu=smmuv3" -cpu cortex-a72 -smp 2 -m 1024 -nographic -no-reboot -net none); B=$S/arch/arm64/boot/dts/qcom
+"${Q[@]}" -machine dumpdtb="$t/v.dtb" > /dev/null 2>&1; dtc -q -I dtb -O dts "$t/v.dtb" > "$t/v.dts"
+smmu=$(awk '/smmuv3@/{f=1} f && /phandle/{gsub(/[<>;]/,"",$3); print $3; exit}' "$t/v.dts")
+part() { sed -n "/^\t\t$1 {/,/^\t\t};/p" "$B/sm8450.dtsi"; }
+{ sed 's|^/dts-v1/;||' <(printf '#include <dt-bindings/sound/qcom,q6afe.h>\n#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>\n#include <dt-bindings/gpio/gpio.h>\n#include <dt-bindings/interrupt-controller/arm-gic.h>\n#include <dt-bindings/regulator/qcom,rpmh-regulator.h>\n/dts-v1/;\n'; cat "$t/v.dts") | sed '1i /dts-v1/;'
+cat <<T
+/ { soc@0 { compatible = "simple-bus"; #address-cells = <2>; #size-cells = <2>; ranges;
+ remoteproc@3000000 { glink-edge { gpr { compatible = "qcom,gpr"; qcom,domain = <2>; #address-cells = <1>; #size-cells = <0>;
+  q6apm: service@1 { compatible = "qcom,q6apm"; reg = <1>; #sound-dai-cells = <0>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd";
+   dais { compatible = "qcom,q6apm-dais"; iommus = <$smmu 0x1801>; }; q6apmbedai: bedais { compatible = "qcom,q6apm-lpass-dais"; #sound-dai-cells = <1>; }; };
+  service@2 { compatible = "qcom,q6prm"; reg = <2>; qcom,protection-domain = "avs/audio", "msm/adsp/audio_pd"; q6prmcc: clock-controller { compatible = "qcom,q6prm-lpass-clocks"; #clock-cells = <2>; }; }; }; }; };
+ apps_rsc: rsc@17a00000 { compatible = "simple-bus"; regulators-0 { compatible = "simple-bus"; oneli_s10b: smps10 { compatible = "regulator-fixed"; regulator-name = "s10b"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; }; };
+  regulators-1 { compatible = "simple-bus"; }; };
+ tlmm: pinctrl@f100000 { compatible = "fake,tlmm"; reg = <0 0x0f100000 0 0x300000>; interrupts = <0 208 4>; gpio-controller; #gpio-cells = <2>; gpio-ranges = <&tlmm 0 0 211>; interrupt-controller; #interrupt-cells = <2>; };
+$(part 'vamacro: codec@33f0000')
+$(part 'wsamacro: codec@3240000')
+$(part 'swr0: soundwire@3250000')
+$(part 'lpass_tlmm: pinctrl@3440000')
+ mdss_dp0: fakedp { compatible = "fake,dp"; #sound-dai-cells = <0>; }; };
+ sound: sound { }; };
+T
+sed -n '/^&sound {/,/^};/p' "$B/sm8475-motorola-oneli-dp-display.dtsi"; cat "${DTSI:-$B/sm8475-motorola-oneli-sound.dtsi}"
+echo '&oneli_l6c { compatible = "regulator-fixed"; };'; } > "$t/all.dts"
+cpp -nostdinc -undef -x assembler-with-cpp -I "$S/include" "$t/all.dts" | grep -v '^#' | dtc -q -I dts -O dtb -o "$t/v.dtb" -
+# pin, macro and SoundWire drivers with the guard: every register access without its clocks is reported
+mkdir "$t/f"; cp "$here"/{fake-adsp.c,guard.h} "$S"/drivers/pinctrl/qcom/pinctrl-{lpass-lpi.c,lpass-lpi.h,sm8450-lpass-lpi.c,msm.c,msm.h,sm8450.c} "$S"/sound/soc/codecs/lpass-{va-macro.c,wsa-macro.c,wsa-macro.h,macro-common.c,macro-common.h} "$S"/drivers/soundwire/{qcom.c,bus.h,irq.h} "$t/f/"
+sed -i 's/"qcom,sm8450-tlmm"/"fake,tlmm"/;s/"sm8450-tlmm"/"fake-tlmm"/' "$t/f/pinctrl-sm8450.c"; sed -i '/^EXPORT_SYMBOL/d' "$t/f/pinctrl-msm.c"; cp "$S"/drivers/pinctrl/*.h "$t/"
+cat > "$t/f/Makefile" <<M
+snd-soc-lpass-va-macro-y := lpass-va-macro.o
+snd-soc-lpass-wsa-macro-y := lpass-wsa-macro.o
+snd-soc-lpass-macro-common-y := lpass-macro-common.o
+soundwire-qcom-y := qcom.o
+fake-tlmm-y := pinctrl-sm8450.o pinctrl-msm.o
+obj-m := fake-adsp.o fake-tlmm.o pinctrl-lpass-lpi.o pinctrl-sm8450-lpass-lpi.o snd-soc-lpass-macro-common.o snd-soc-lpass-va-macro.o snd-soc-lpass-wsa-macro.o soundwire-qcom.o
+ccflags-y := -I$S/drivers/rpmsg -I$S/drivers/pinctrl
+$(for x in lpass-va-macro lpass-wsa-macro pinctrl-lpass-lpi pinctrl-msm qcom; do echo "CFLAGS_$x.o := -include $t/f/guard.h"; done)
+M
+make -s -C "$S" O="$O" M="$t/f" modules
+"${CROSS_COMPILE}gcc" -static -O2 -Wall -I "$A/include" -I "$(sed -n 's/^abs_top_srcdir = //p' "$A/Makefile")/include" -o "$t/init" "$here/init.c" "$A/src/.libs/libasound.a" -lm -ldl -lpthread 2> "$t/cc" || { cat "$t/cc"; exit 1; }
+R=$t/r; mkdir -p "$R"/{proc,sys,dev,deps,fw/qcom/sm8475}; cp "$t/init" "$R/"; make -s -C "$A" DESTDIR="$t/a" install > /dev/null 2>&1 || true; cp -r "$t/a/alsa" "$R/alsa"
+cp -r "$D/ucm2" "$R/ucm2"; cp "$(sed -n 's/^abs_top_srcdir = //p' "$A/Makefile")/../ucm-1.2.14/ucm2/ucm.conf" "$R/ucm2/"; mkdir -p "$R/ucm2/lib"; cp "$(sed -n 's/^abs_top_srcdir = //p' "$A/Makefile")/../ucm-1.2.14/ucm2/lib/"*.conf "$R/ucm2/lib/"; cp "$D/Motorola-oneli-tplg.bin" "$R/fw/qcom/sm8475/"
+file() { [ -f "${WITHOUT:-/nowhere}/$1.ko" ] && echo "$WITHOUT/$1.ko" && return; [ -f "$t/f/$1.ko" ] && echo "$t/f/$1.ko" || find "$O" -name "$1.ko" | head -1; }
+deps() { local m=$1 f d; [ "$m" != pdr-interface ] || return 0; f=$(file "$m"); [ -n "$f" ] || return 0; for d in $(modinfo -F depends "$f" | tr ',_' ' -'); do deps "$d"; done; cp "$f" "$R/$m.ko"; grep -qx "$m" "$t/l" || echo "$m" >> "$t/l"; }
+: > "$t/l"; deps fake-adsp; deps fake-tlmm; cp "$t/l" "$R/hw"
+DRV="apr snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks pinctrl-sm8450-lpass-lpi snd-soc-lpass-va-macro snd-soc-lpass-wsa-macro soundwire-qcom snd-soc-wsa883x snd-soc-sc8280xp snd-soc-hdmi-codec"
+for m in $DRV; do : > "$t/l"; deps "$m"; [ -s "$t/l" ] || { echo "STOP: no $m" >&2; exit 1; }; cp "$t/l" "$R/deps/$m"; echo "$m"; done > "$R/drivers"
+(cd "$R" && find . | cpio -o -H newc --quiet | gzip -1) > "$t/rd.gz"; bad=0
+one() { # name, case, order, options of the simulated hardware, texts that must be there in this order, [alarms that are meant]
+  if [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" $1 "* ]]; then return; fi
+  timeout 150 "${Q[@]}" -kernel "${IMAGE:-$O/arch/arm64/boot/Image}" -dtb "$t/v.dtb" -initrd "$t/rd.gz" -append "console=ttyAMA0 panic=-1 CASE=$2 SEED=$3 FAKE=$4 ${KARG:-}" > "$t/out-$1" 2>&1 || true
+  if { grep -q "T RESULT: PASS" "$t/out-$1" || [ -n "${6:-}" ]; } && grep -qzP -- "(?s)$5" <(tr -d '\r' < "$t/out-$1") && ! grep -qE 'T .*WRONG|BUG:|WARNING:|Oops|KASAN|possible circular|RESULT: FAULT' <(grep -vE "${6:-nothing}" "$t/out-$1"); then echo "ok    $1"; else bad=1; echo "WRONG $1"; fi; }
+ONLY="$*"; . "$here/cases"
+echo "logs in $t"; exit $bad

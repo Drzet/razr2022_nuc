@@ -1,0 +1,65 @@
+Only for the diagnosis run of the loudspeakers: shows what the ADSP answers to every buffer.
+Never for an installed kernel. Applied by build-parts after the sources were checked.
+
+diff --git a/sound/soc/qcom/qdsp6/q6apm.c b/sound/soc/qcom/qdsp6/q6apm.c
+index 8a0a503..a780eb4 100644
+--- a/sound/soc/qcom/qdsp6/q6apm.c
++++ b/sound/soc/qcom/qdsp6/q6apm.c
+@@ -87,7 +87,8 @@ static struct audioreach_graph *q6apm_get_audioreach_graph(struct q6apm *apm, ui
+ 
+ 	kref_init(&graph->refcount);
+ 
+-	q6apm_send_cmd_sync(apm, graph->graph, 0);
++	id = q6apm_send_cmd_sync(apm, graph->graph, 0);
++	dev_info(apm->dev, "diag: graph %u opened, joined %x -> %x: %d\n", graph_id, info->src_mod_inst_id, info->dst_mod_inst_id, id);
+ 
+ 	return graph;
+ }
+@@ -469,6 +470,18 @@ int q6apm_graph_media_format_pcm(struct q6apm_graph *graph, struct audioreach_mo
+ }
+ EXPORT_SYMBOL_GPL(q6apm_graph_media_format_pcm);
+ 
++/* only for the diagnosis: the first answers and buffers of each stream, which the driver otherwise passes over in silence */
++static bool q6apm_diag(struct q6apm_graph *graph)
++{
++	static int id, count;
++
++	if (graph->port->id != id) {
++		id = graph->port->id;
++		count = 0;
++	}
++	return count++ < 16;
++}
++
+ int q6apm_write_async(struct q6apm_graph *graph, uint32_t len, uint32_t msw_ts,
+ 		      uint32_t lsw_ts, uint32_t wflags)
+ {
+@@ -502,6 +515,9 @@ int q6apm_write_async(struct q6apm_graph *graph, uint32_t len, uint32_t msw_ts,
+ 
+ 	mutex_unlock(&graph->lock);
+ 
++	if (q6apm_diag(graph))
++		dev_info(graph->dev, "diag: stream %d sends a buffer, %u bytes at %08x%08x, handle %08x, to %08x\n", graph->id, len,
++			 write_buffer->buf_addr_msw, write_buffer->buf_addr_lsw, write_buffer->mem_map_handle, graph->shm_iid);
+ 	return gpr_send_port_pkt(graph->port, pkt);
+ }
+ EXPORT_SYMBOL_GPL(q6apm_write_async);
+@@ -568,6 +584,10 @@ static int graph_callback(const struct gpr_resp_pkt *data, void *priv, int op)
+ 
+ 	result = data->payload;
+ 
++	if (graph->port && q6apm_diag(graph))
++		dev_info(dev, "diag: stream %d got %08x, words %08x %08x %08x %08x\n", graph->id, hdr->opcode,
++			 data->payload_size >= 4 ? ((u32 *)data->payload)[0] : 0, data->payload_size >= 8 ? ((u32 *)data->payload)[1] : 0,
++			 data->payload_size >= 12 ? ((u32 *)data->payload)[2] : 0, data->payload_size >= 16 ? ((u32 *)data->payload)[3] : 0);
+ 	switch (hdr->opcode) {
+ 	case APM_EVENT_MODULE_TO_CLIENT:
+ 		event = data->payload;
+@@ -806,6 +826,7 @@ int q6apm_graph_start(struct q6apm_graph *graph)
+ 
+ 	if (ar_graph->start_count == 0) {
+ 		ret = audioreach_graph_mgmt_cmd(ar_graph, APM_CMD_GRAPH_START);
++		dev_info(ar_graph->apm->dev, "diag: graph %u started: %d\n", ar_graph->id, ret);
+ 		if (ret)
+ 			return ret;
+ 	}
