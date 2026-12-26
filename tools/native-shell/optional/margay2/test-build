@@ -23,6 +23,10 @@ O1=$(old "$W1" margay1 "$R1" margay1); sed -i -e "s/^I1=[0-9a-f]*/I1=$(sha256sum
 "$X1/check-recipe" source | sed -n 's/^RECIPE //p' > "$W1/margay1.recipe"; echo "$W1/oneli-shell-$O1.img" > "$W1/margay1.image"; echo "$W1/camera-set-$O1.json" > "$W1/margay1.set"
 h=$(printf 'src\n' | git hash-object --stdin); n=$(grep -cE '^[0-9a-f]{40} ' "$X/build-margay2"); sed -i -E "s/^[0-9a-f]{40} /$h /" "$X/build-margay2"; [ "$n" = 23 ] || wrong "driver sources in build-margay2: $n"
 printf '#!/bin/bash\n[ ! -s $PF/nolist ] || { echo "STOP: x" >&2; exit 1; }; echo "release $R4"; for f in cameras cover-screen cover-touch decoder fingerprint fold-line inner-screen inner-touch sound; do [ "$f" = "$(cat $PF/nofeature 2>/dev/null)" ] || echo "has $f"; done\n' > "$t/r/tools/native-shell/kernel-features"
+cat > "$X/check-late" <<'P'
+#!/bin/bash
+[ -s "$1" ] && [[ $2 == */modules-$R4.tar ]] && [ -s "$2" ] || { echo "STOP: called with $*"; exit 1; }; [ ! -s $PF/lost ] || { echo "  NOT cci@1: x"; echo "RESULT: FAIL, 1 not covered"; exit 1; }; echo "RESULT: PASS"
+P
 mv "$X/check-recipe" "$X/real"; cat > "$X/check-recipe" <<'P'
 #!/bin/bash
 if [ "$1" = source ]; then [ ! -s $PF/badsource ] || { echo "RESULT: FAIL"; exit 1; }; [ -s $KEEP/source ] || "$(dirname "$0")/real" source > $KEEP/source || exit 1; cat $KEEP/source; exit; fi
@@ -63,6 +67,7 @@ new; echo + > "$PF/plus"; try 1 "the kernel is called 7.3.0-rc6-margay2+, not" "
 for p in sound/0004-oneli-loudspeakers-and-microphones margay2/0013-sm8475-ufs-core-voltage margay2/0010-rpmsg-glink-hold-early-messages margay1/0001-drm-msm-reset-after-a-failed-preemption; do new; echo "../optional/$p.patch" > "$PF/skip"; try 1 "not applied" "not applied: $p"; done
 new; on more; try 1 "patches applied: 100, not 99" "a patch too many"
 for x in $(sed -nE 's/^[0-9a-f]{40} //p' "$X/build-margay2"); do new; echo "$x" > "$PF/oldsrc"; try 1 "not built from the accepted source: $x" "old source: $x"; done
+new; on lost; try 1 "would be lost in a start out of charging mode" "a device that nobody loads in the right order"
 new; on nolist; try 1 "list of what the kernel has was not written" "no list of features"
 for x in decoder sound; do new; echo $x > "$PF/nofeature"; try 1 "something is missing" "feature missing: $x"; done
 new; on shared; try 1 "fingerprint pins" "fingerprint pins"

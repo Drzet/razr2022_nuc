@@ -4,6 +4,8 @@
   checks kernel        name, list of features, CPU capacities, PCIe0, camera rotation, first start of the inner screen,
                        brightness, graphics, memory still asked to run at full speed, core voltage of the storage.
                        Reads the root partition for 3 s, at most 4 GB, to get the storage to its top clock
+  checks late SECONDS  a start in which Debian was held back that long, as out of charging mode: does every camera
+                       and video device have its driver?
   checks gpu SECONDS   that of in3 (file "session" beside this one): small messages on the screen wake
                        the graphics chip, late interrupts and new messages are counted"""
 import glob, importlib.machinery, importlib.util, os, re, subprocess, sys, time
@@ -74,6 +76,31 @@ def memory():
         + ("everything, the start request is still there" if ask is not None and ask >= START else f"ONLY {ask} kB/s, the start request is gone" if ask is not None else "not readable"))
 
 
+# Devices whose power domain comes from a module, and what hangs on them. Without a driver: lost (check-late)
+LATE = {"camera bus 1": "platform/devices/ac15000.cci/driver", "camera bus 2": "platform/devices/ac16000.cci/driver", "camera interface": "platform/devices/acb7000.isp/driver",
+        "video decoder": "platform/devices/aa00000.video-codec/driver", "main camera": "i2c/drivers/ov50a/*-00??", "ultrawide": "i2c/drivers/hi1336/*-00??"}
+
+
+def drivers(log):
+    gone = [n for n, p in LATE.items() if not glob.glob(R + "/sys/bus/" + p)]
+    say(not gone, "camera and video drivers: " + (f"MISSING for {', '.join(gone)}" if gone else f"all {len(LATE)} there"))
+    lost = [l for l in log if "deferred probe timeout, ignoring dependency" in l]
+    say(bool(log) and not lost, f"devices given up: {len(lost)}" + ("" if log else ", and no kernel log"))
+    print("\n".join("      " + l for l in lost[:6]), end="\n" if lost else "")
+
+
+def klog():
+    return subprocess.run(["journalctl", "-k", "-b", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+
+
+def late(seconds):
+    log = klog()
+    say(any(f"handoff delay: {seconds}s, start" in l for l in log) and any("handoff delay: done" in l for l in log), f"late start: Debian held back for {seconds} s")
+    drivers(log)
+    print("LATE: " + ("FAIL, " + ", ".join(bad) if bad else f"PASS, Debian {seconds} s late, cameras and decoder there"))
+    return bool(bad)
+
+
 def kernel():
     rel = rd("/proc/sys/kernel/osrelease") or "?"
     say(re.fullmatch(r"7\.3\.0-rc6-margay2", rel), f"name: {rel}")
@@ -97,7 +124,8 @@ def kernel():
         say(l0 in (None, "0") and l1 == "1", f"Wi-Fi link: L0s {'on' if l0 == '1' else 'off'}, L1 {'on' if l1 == '1' else 'off' if l1 == '0' else 'not there'}")
         err = re.findall(r"^(\S+) ([1-9]\d*)$", rd(w + "/aer_dev_correctable") or "", re.M)
         print("      note, corrected errors of the Wi-Fi link: " + (", ".join(f"{a} {b}" for a, b in err) or "none"))
-    log = subprocess.run(["journalctl", "-k", "-b", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+    log = klog()
+    drivers(log)
     light = [l for l in log if "inner panel brightness" in l]
     # Only what the driver knows. "status 0x9c" was also there on a dark screen: the look decides
     first = [l for l in log if "inner panel start 1:" in l]
@@ -129,4 +157,4 @@ def gpu(seconds):
 
 if __name__ == "__main__":
     v = sys.argv[1:]
-    sys.exit(bool(kernel() if v == ["kernel"] else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)))
+    sys.exit(bool(kernel() if v == ["kernel"] else late(int(v[1])) if v[:1] == ["late"] and len(v) == 2 else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)))

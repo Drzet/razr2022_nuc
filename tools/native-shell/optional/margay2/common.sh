@@ -8,6 +8,8 @@ I1=37ce90a8c617587356c7b67050258748e1a099a2784adcfaad5acc7ce4cf7371; RECIPE1=6e1
 R4=7.3.0-rc6-margay2; HOME4=$HOME/oneli/margay2/home; W4=$HOME4/oneli/shell; K4=$HOME4/oneli/linux-ncm; OUT=$HOME/oneli/private/margay2; mkdir -p -m 700 "$OUT"
 SND=$(cd "$D/../sound" && pwd); HOLD=/etc/modprobe.d/oneli-sound-hold.conf
 unset R3 W3 IMG3 SET3 RECIPE3 I3     # nothing here may take in3 for the installed kernel
+# late-start on the phone. The order holds for margay1 as well, its cameras were lost on 26 December
+late() { P 'cat > /run/late-start' < "$D/late-start" && S "sh /run/late-start $*"; }
 # Image, modules and record of margay1 on cat5, by content. Only read, never written
 margay1_here() {
   [ "$(cat "$W1/margay1.recipe" 2>/dev/null)" = "$RECIPE1" ] || halt "cat5 has no record of the installed margay1 (37ce90a8). Without it there is no way back"

@@ -67,6 +67,8 @@ python3 "$D/../monitoring/module-diff" "$W1/modules-$R1.tar" "$W4/modules-$R4.ta
 has=$("$T/kernel-features" add "$W4/modules-$R4.tar" "$dtb") || halt "the list of what the kernel has was not written"
 [ "$(sed 1d <<< "$has" | xargs)" = "has cameras has cover-screen has cover-touch has decoder has fingerprint has fold-line has inner-screen has inner-touch has sound" ] || halt "something is missing, margay1's list and sound were expected: $(xargs <<< "$has")"
 echo "  ok  $(sed 1d <<< "$has" | cut -d" " -f2 | xargs)"
+# After charging mode the drivers come late. Is every device that would be lost then covered?
+"$D/check-late" "$dtb" "$W4/modules-$R4.tar" > "$OUT/late.txt" || { grep -E 'NOT|RESULT|STOP' "$OUT/late.txt" | tail -4; halt "a device would be lost in a start out of charging mode"; }; echo "  ok  late start: every device in a power domain from a module is covered"
 python3 "$T/iris/check.py" --archive "$W4/modules-$R4.tar"
 have=$(tar -tf "$W4/modules-$R4.tar")
 for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done

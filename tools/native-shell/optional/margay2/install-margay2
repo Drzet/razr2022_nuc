@@ -44,6 +44,7 @@ finish() {
   addr; "$C/camset" phone "$SET4" $A > "$OUT/phone-margay2.txt" 2>&1 && echo "  ok  runs exactly this kernel, every module file" || { tail -2 "$OUT/phone-margay2.txt"; bad="$bad modules"; }
   service state || bad="$bad clock-service"
   S 'systemctl -q is-active oneli-rtc.service && journalctl -b -u oneli-rtc -o cat --no-pager | grep -vE "^(Start|Finish)" | tail -1; grep -q ^rtc-pm8xxx /sys/class/rtc/rtc0/name' || bad="$bad clock"
+  late state | sed 's/^late/  ok  &/' || bad="$bad late-start"
   S "$V _present && $V _idle" || bad="$bad cameras"; P 'cat > /run/touch-check' < "$D/../inner-touch/touch-check"; S 'python3 -u /run/touch-check state' || bad="$bad touch"
   P 'python3 - --live' < "$T/iris/check.py" || bad="$bad decoder"; S /usr/local/lib/oneli-packs/monitor-check > "$OUT/monitoring.txt" && echo "  ok  battery monitoring" || bad="$bad monitoring"
   S 'systemctl -q is-active oneli-sensors oneli-orientation' && echo "  ok  rotation" || bad="$bad rotation"
@@ -59,6 +60,7 @@ go)
   read -rp "This writes margay2 to boot_a in place of margay1. Way back at any time: install-margay2 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
   addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay2 were not copied. boot_a is unchanged"; }
   sound_files || halt "the sound files are not on the phone. boot_a is unchanged"
+  late install || halt "the driver order for late starts is not on the phone. boot_a is unchanged"; late "state $R4" || halt "the driver order does not fit margay2. boot_a is unchanged"
   S sync; flash "$IMG4"
   runs "$R4" || halt "the phone runs $(S uname -r). Then: install-margay2 back"; flashed "$IMG4" "$I4" || halt "boot_a does not hold margay2. Then: install-margay2 back"; finish ;;
 finish) margay1_here; margay2_here; reach 5 || halt "phone not reachable on cat5 USB"; runs "$R4" && flashed "$IMG4" "$I4" || halt "margay2 is not installed"; finish ;;
@@ -72,7 +74,7 @@ back)
   quiet state > /dev/null || echo "NOTE: the login window's service is not switched off as margay1 has it. Everything else is back"
   service state || echo "NOTE: the clock service is not as margay1 needs it. Everything else is back"
   if [ -s "$W4/margay2.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay2.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "margay1 is back, but the modules of margay2 are still there"; }; fi
-  : > "$W4/installed"; echo "RESULT: margay1 is back, modules of margay2 removed. Everything else stays, also the sound files, they do nothing on margay1" ;;
+  : > "$W4/installed"; echo "RESULT: margay1 is back, modules of margay2 removed. Everything else stays, also the sound files, they do nothing on margay1, and the driver order for late starts, it helps margay1 as well" ;;
 status) reach 3 || halt "phone not reachable on cat5 USB"; echo "running: $(S uname -r)"
   if flashed "$IMG1" "$I1"; then echo "installed: margay1"; elif [ -s "$W4/margay2.image" ] && flashed "$(cat "$W4/margay2.image")" "$(sed -n 's/  oneli-shell.*//p' "$W4/margay2.sha256")"; then echo "installed: margay2"; else echo "installed: neither of the two"; fi ;;
 *) sed -n '5,9p' "$0"; exit 2 ;;
