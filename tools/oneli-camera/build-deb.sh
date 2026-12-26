@@ -2,7 +2,8 @@
 # Rebuild Debian 13's own libcamera with the Hi1336/OV32C4C sensor support and the choice
 # of the sensor mode by output size (libcamera 0.6.0, issue 36 point 3).
 # Same upstream version, so PipeWire's plugin and applications stay as they are.
-# Needs a Debian 13 ARM64 build host with deb-src entries; not the phone.
+# Needs a Debian 13 ARM64 build host with deb-src entries; not the phone and not cat5's own system,
+# which has Raspberry Pi's packages. On cat5 it runs inside debian-folder.
 #   build-deb.sh OUTPUT_DIR
 # The temporary build directory is left in place and printed at the end.
 set -euo pipefail

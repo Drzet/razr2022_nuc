@@ -1,0 +1,78 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# debian-folder with stand-ins for sudo, debootstrap, chroot, mount, apt and rm. Every path lies in one new folder
+# under /tmp, and the stand-in for rm refuses anything outside it. Run as an ordinary user, refuses to run as root.
+# A fault is a file in $PF. The real thing: test-debian-folder-real
+set -uo pipefail
+[ "$(id -u)" != 0 ] || { echo "run this as an ordinary user" >&2; exit 1; }
+here=$(cd "$(dirname "$0")/../.." && pwd); t=$(mktemp -d /tmp/test-folder.XXXXXX); bad=0; no=0
+export HOME PF TTY=$t/tty KEEP=$t; mkdir -p "$t/bin" "$t/r"; cp -r "$here/oneli-camera" "$t/r/"; mkdir -p "$t/r/native-shell/patches"; cp -r "$here/native-shell/patches/camera" "$t/r/native-shell/patches/"
+F=$t/r/oneli-camera/debian-folder; echo k > "$t/keys.gpg"; sed -i "s|^\(SUITE=.*\)KEYS=.*|\1KEYS=$t/keys|" "$F"; AWK=$(command -v awk)
+fake() { printf '#!/bin/bash\n%s\n' "$2" > "$t/bin/$1"; chmod +x "$t/bin/$1"; }
+fake rm 'for a; do case $a in -*) ;; "$KEEP"/?*) [[ $a != *..* ]] || { echo "rm $*" >> $KEEP/unknown; exit 1; };; *) echo "rm $*" >> $KEEP/unknown; exit 1;; esac; done; exec /bin/rm "$@"'
+fake id 'case "$1" in -u) if [ -n "${AS_ROOT:-}" ] || [ -e $PF/isroot ]; then echo 0; else echo 1000; fi;; *) exit 1;; esac'
+fake sudo 'echo "sudo $1 $2" >> $PF/calls; AS_ROOT=1 exec "$@"'
+fake unshare '[[ "$*" == *--mount* && "$*" == *--pid* ]] || { echo no namespace >> $KEEP/unknown; exit 1; }; while [[ $1 == --* ]]; do shift; done; NS=1 exec "$@"'
+fake mount '[ -n "${NS:-}" ] || echo "mount outside: $*" >> $KEEP/unknown; echo "mount $*" >> $PF/calls'
+fake dpkg 'cat $PF/arch 2>/dev/null || echo arm64'
+fake findmnt 'echo "rw,relatime$(cat $PF/options 2>/dev/null)"'
+fake df 'echo Avail; cat $PF/free 2>/dev/null || echo 50000'
+fake du 'echo "900M x"'
+fake chown 'exit 0'
+fake awk "if [ \"\${@: -1}\" = /proc/self/mountinfo ]; then echo /; cat \$PF/mounts 2>/dev/null; else exec $AWK \"\$@\"; fi"
+fake dpkg-deb 'cat $PF/depends 2>/dev/null || echo "libc6 (>= 2.38), libgstreamer1.0-0 (>= 1.26.2)"'
+fake apt-get 'echo "HOST apt-get $*" >> $PF/calls; case "$1" in -s) cat $PF/sim 2>/dev/null || printf "Inst debootstrap (1.0.141 Debian [all])\nConf debootstrap (x)\n";; *) [ ! -e $PF/noinstall ] || exit 1; mv $KEEP/bin/debootstrap.off $KEEP/bin/debootstrap;; esac'
+fake debootstrap 'echo "debootstrap $*" >> $PF/calls; r=${@: -2:1}; mkdir -p $r/{etc/apt/sources.list.d,usr/sbin,proc,dev,tmp,var/tmp,home}; mkdir -p "$r$KEEP"; cp $KEEP/keys.gpg "$r$KEEP/"; echo 13.2 > $r/etc/debian_version; [ ! -e $PF/badsign ] || { echo "E: Invalid Release signature"; exit 1; }'
+# In the folder: apt reads all of its input, as a program may do. The build leaves packages
+fake chroot 'u=; [[ $1 != --userspec* ]] || { u=1; shift; }; r=$1; shift; c="$*"; echo "IN ${c##*C.UTF-8 }" >> $PF/calls
+case "$c" in *"apt-get "*) cat > /dev/null; [ ! -e $PF/noapt ] || exit 100;; *"dpkg-query "*) echo "libc6 2.41-12"; cat $PF/foreign 2>/dev/null;; *"id builder") [ -e $r/user ];; *useradd*) touch $r/user;;
+ *build-deb.sh*) [ -n "$u" ] || echo "built as root" >> $KEEP/unknown; [ ! -e $PF/nobuild ] || { echo "dpkg-checkbuilddeps: error"; exit 1; }; (cd $r/home/builder/tools && find . -type f | wc -l) > $PF/files; [ ! -e $r/home/builder/out/old ] || echo "old output" >> $KEEP/unknown; echo deb > $r/home/builder/out/libcamera0.4_x_arm64.deb; (cd $r/home/builder/out && sha256sum ./*.deb > SHA256SUMS); mkdir -p $r/tmp/tmp.x;; esac'
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; : > "$PF/calls"; echo y > "$TTY"; HOME=$t/h$no; mkdir -p "$HOME"; R=$HOME/oneli/camera/debian13; }
+wrong() { bad=1; echo "WRONG: $*"; }
+try() { local want=$1 text=$2 name=$3 rc; shift 3; out=$(PATH="$t/bin:$PATH" timeout 60 bash "$F" "$@" 2>&1 < /dev/null); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -5 <<< "$out"; fi; }
+nothing() { ! grep -qE 'debootstrap --|apt-get -y|^IN|^mount' "$PF/calls" && [ ! -e "$R" ] && [ ! -e "$t/out$no" ] || wrong "$1: something was done"; }
+on() { echo 1 > "$PF/$1"; }
+b() { try "$1" "$2" "$3" build "$t/out$no"; }
+echo "Refused before anything is made"
+new; echo amd64 > "$PF/arch"; b 1 "not a 64-bit ARM" "another machine"; nothing arch
+new; on isroot; b 1 "as the ordinary user" "as root"; nothing root
+new; for o in nodev noexec nosuid; do echo ",$o" > "$PF/options"; b 1 "mounted $o" "disk mounted $o"; nothing $o; done
+new; echo 7000 > "$PF/free"; b 1 "MB free" "too little space"; nothing space
+new; echo "$R/proc" > "$PF/mounts"; b 1 "something is mounted" "something mounted in the folder"; nothing mounts
+new; P=$t/r/native-shell/patches/camera; mv "$P" "$t/away"; b 1 "files for the build are missing: 4 of 6" "files missing"; nothing files; mv "$t/away" "$P"
+echo "debootstrap on cat5"
+# Only the stand-in counts, also on a machine that has a real one
+sed -i "s#command -v debootstrap > /dev/null || \[ -x /usr/sbin/debootstrap \]#[ -x $t/bin/debootstrap ]#" "$F"; grep -q -- "-x $t/bin/debootstrap" "$F" || wrong "the test does not fit the script"
+mv "$t/bin/debootstrap" "$t/bin/debootstrap.off"
+new; printf 'Remv raspi-utils [1]\nInst debootstrap (1)\n' > "$PF/sim"; b 1 "would change more on cat5: Remv raspi-utils" "it would remove something"; nothing remv
+new; printf 'Inst apt [3.0] (3.1)\nInst debootstrap (1)\n' > "$PF/sim"; b 1 "would change more on cat5: Inst apt" "it would upgrade something"; nothing upgrade
+new; printf 'Inst wget [1.24] (1.25)\nInst debootstrap (1)\n' > "$PF/sim"; b 1 "would change more on cat5: Inst wget" "it would upgrade a helper"; nothing helper
+new; : > "$PF/sim"; b 1 "was not found" "cat5 does not find it"; nothing notfound
+new; echo n > "$TTY"; b 1 "not installed, nothing was built" "the owner says no"; nothing no
+new; on noinstall; b 1 "was not installed" "the installation fails"
+new; printf 'Inst wget (1.25)\nInst distro-info-data (1)\nInst debootstrap (1)\n' > "$PF/sim"; try 0 "" "installed after yes, with its small helpers" tool; [ "$(grep '^HOST apt-get -y' "$PF/calls")" = "HOST apt-get -y -q install --no-install-recommends debootstrap" ] || wrong "another installation: $(grep HOST "$PF/calls")"
+: > "$PF/calls"; try 0 "" "  nothing when it is there" tool; [ ! -s "$PF/calls" ] || wrong "did something"
+echo "Making the folder"
+new; on badsign; b 1 "Nothing of it is left" "wrong signature"; [ ! -e "$R" ] && [ ! -e "$R.part" ] && ! grep -q '^IN' "$PF/calls" || wrong "something is left"
+new; mkdir -p "$R.part/usr"; echo half > "$R.part/usr/x"; b 0 "built in Debian 13.2" "half a folder left by a power cut is made anew"; [ ! -e "$R.part" ] && [ ! -e "$R/usr/x" ] || wrong "half-made folder used"
+grep -q "^debootstrap --force-check-gpg --keyring=$t/keys.gpg --arch=arm64 " "$PF/calls" || wrong "the signature is not asked for"
+grep -q '^Types: deb deb-src' "$R/etc/apt/sources.list.d/debian.sources" && grep -q trixie-security "$R/etc/apt/sources.list.d/debian.sources" && [ "$(sh "$R/usr/sbin/policy-rc.d"; echo $?)" = 101 ] || wrong "sources or start lock in the folder"
+[ "$(cat "$PF/files")" = 6 ] || wrong "files in the folder: $(cat "$PF/files")"; [ -s "$t/out$no/SHA256SUMS" ] && [ -s "$t/out$no/libcamera0.4_x_arm64.deb" ] || wrong "no packages"; [ -z "$(ls "$R/tmp")" ] || wrong "build files left"
+! grep -q '^HOST' "$PF/calls" || wrong "cat5's apt was used: $(grep HOST "$PF/calls")"
+echo "Later builds"
+touch "$R/home/builder/out/old"; : > "$PF/calls"; b 0 "built in Debian" "the folder is used again"; ! grep -q '^debootstrap' "$PF/calls" && grep -q '^IN .*apt-get.*dist-upgrade' "$PF/calls" || wrong "made anew or not brought up to date"
+mv "$t/out$no" "$t/first"
+echo "gstreamer1.0-x 1.26.2-1+rpt3" > "$PF/foreign"; b 1 "Raspberry Pi packages in the folder" "a Raspberry Pi package in the folder"; [ ! -e "$t/out$no" ] || wrong "packages came out"; : > "$PF/foreign"
+on noapt; b 1 "not built" "build tools cannot be installed"; mv "$PF/noapt" "$PF/was"; on nobuild; b 1 "not built" "the build fails"; [ ! -e "$t/out$no" ] || wrong "packages came out"; mv "$PF/nobuild" "$PF/was"
+echo "libgstreamer1.0-0 (>= 1.26.2-1+rpt3)" > "$PF/depends"; b 1 "would need Raspberry Pi's" "the packages want Raspberry Pi's versions"
+echo "Taking it away"
+echo keep > "$HOME/oneli/camera/other"; ln -s "$HOME/oneli/camera/other" "$R/tmp/link"
+echo "$R/dev/pts" > "$PF/mounts"; try 1 "Nothing was deleted" "something is mounted in it" remove; [ -d "$R" ] || wrong "deleted all the same"; : > "$PF/mounts"
+try 0 "is gone" "the folder goes" remove; [ ! -e "$R" ] && [ "$(cat "$HOME/oneli/camera/other")" = keep ] || wrong "not only the folder"; try 0 "there is no folder" "  twice" remove
+mkdir "$t/real"; echo keep > "$t/real/x"; ln -s "$t/real" "$R"; try 1 "is a link" "a link in place of the folder" remove; [ -s "$t/real/x" ] || wrong "followed the link"
+# The root part by itself with other folders of this test. All of them hold a file that must stay
+for p in "$t/real" "$HOME/oneli/camera" "$HOME/oneli/camera/debian13/../../camera" "$HOME/oneli/camera/debian13x"; do mkdir -p "$p"; echo keep > "$p/stay"; out=$(PATH="$t/bin:$PATH" AS_ROOT=1 NS=1 bash "$F" _root remove "$p" 2>&1) && wrong "takes $p"
+  grep -q "not the folder of this tool" <<< "$out" && [ -s "$p/stay" ] || wrong "$p: $out"; done; echo "ok    no other folder, four tried"
+[ ! -s "$t/unknown" ] || { wrong "not allowed:"; sort -u "$t/unknown"; }
+[ $bad = 0 ] && echo "ALL AS EXPECTED. Made in $t, can be deleted"; exit $bad
