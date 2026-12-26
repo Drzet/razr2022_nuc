@@ -52,7 +52,7 @@ tools/oneli-camera/desktop-apps go        # installs, then looks again
 
 | | What | Why | Effort |
 |---|---|---|---|
-| 1 | **White balance: subtract the black level fully** | 0.4.0 subtracts a half or a quarter of it. Upstream fixed it in 0.7.0 (`07240afa`). In the model grey is 5 to 9 % too green now, and even afterwards | 3 lines |
+| 1 | **White balance: subtract the black level fully** | 0.4.0 subtracts a half or a quarter of it. Upstream fixed it in 0.7.0 (`07240afa`). In the model grey is 3 to 9 % too green now, and nearly even afterwards | 3 lines |
 | 2 | **Lower exposure target** | Pure white parts fall from 14 to 8 % (target 2.1) or 3 % (1.8). The picture gets darker, the owner has to choose | 1 line, one look |
 | 3 | **Fixed focus** | The lens moves, all five positions worked on 24 December, but **no program sets one**. Sharpest were 3276 of 4095 and 818 of 1023, in a dark room, so not final | small service, one run |
 | 4 | **Colour matrix and saturation** | The likely reason for "washed out" [INFERRED]. 0.4.0 has none, 0.5.0 and later do | medium, needs a colour chart or a comparison picture |
