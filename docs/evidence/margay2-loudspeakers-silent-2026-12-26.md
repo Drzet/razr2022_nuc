@@ -59,3 +59,10 @@ The owner started an MP3 in VLC: about a minute of silence, then the loudspeaker
 - **Music at a normal, clearly audible level** at ceiling 74, no louder step needed. Microphone 5.2 s, mean level 326. No fault in the kernel log.
 - **Still open:** music after two pauses of 20 s, the case that failed at 18:16 without the switch.
 - Small: after Enter the script says nothing while it records and then waits, and looked stuck to the owner.
+
+## After the pauses · 18:31
+
+Owner: MP3 and YouTube play after the pauses, "but very quietly, even VLC at 120 % is not loud".
+
+- **Cause and cure shown:** without the switch one pause lost both amplifiers, with it they stay. **Decision: `sound/0005` to `0007` go into the next kernel**, with the inner screen's table 3. Until then `awake on` stays set.
+- **Next, on its own: loudness.** Ceiling 74 is -13 dB. Steps 77, 80, 81 within the limit released before, each only if clean.
