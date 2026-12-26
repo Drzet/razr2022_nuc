@@ -30,17 +30,20 @@ D0113 is out, as agreed. The 12 changed driver files compile with `W=1` without 
 
 ## Dark inner screen
 
-| First start of the panel | Attempt | Picture |
-|---|---|---|
-| in3, RAM, 25 Dec about 19:00 | 1 | **dark** |
-| `margay1`, RAM, 26 Dec | 1 | **dark** (owner's log line, 26 Dec 13:25: `[    9.739292] ... inner panel start 1: status 0x9c at attempt 1`) |
-| Inner touch, RAM, 24 Dec 23:12 | 1 | "worked at once" in the handoff, noted beside the status. Whether a picture was seen before the login window was restarted is not recorded |
-| Inner touch, RAM, 24 Dec 23:52 | 2 | yes |
-| in1 from flash, 25 Dec | 2 | yes |
-| in3, second RAM start, 25 Dec | 2 | yes |
+**All first starts in the phone's log** (owner, 26 Dec 13:35): 31 since 24 Dec, **9 at attempt 1, 22 at attempt 2.** Times from before the clock worked (in2) can be wrong, and the lines do not name the kernel.
 
-- **Both known dark starts used the first attempt, every second attempt gave a picture.** Only the second attempt has a real power-off before it. With `margay1` a lost brightness command is ruled out: it was sent without an error.
-- **[INFERRED]** The missing power-off is the cause. Six starts are few, and the one of 24 Dec 23:12 may be a first attempt with a picture. Then the missing power-off would make a dark start possible, not certain. The fix is the same.
+| Attempt | Starts (log time) | Picture |
+|---|---|---|
+| 1 | 25 Dec 19:01, in3 from RAM | **dark** |
+| 1 | 26 Dec 06:53 or 06:57, `margay1` from RAM (its own log says attempt 1) | **dark** |
+| 1 | 25 Dec 19:32, in3's first start from flash | no dark screen reported, login and checks passed |
+| 1 | 24 Dec 23:06, inner touch from RAM | "worked at once" in its handoff, noted beside the status |
+| 1 | the 5 others: 25 Dec 14:11, 21:29; 26 Dec 05:20, 07:04 and the other one of 06:53 and 06:57 | not recorded |
+| 2 | 22 starts | none known to be dark |
+
+- **Attempt 1 does not always mean dark.** The start of 25 Dec 19:32 very likely had a picture. So the missing power-off makes a dark start possible, not certain, and something else decides, not known what. All known dark starts came by `fastboot boot`.
+- **The panel's power-off stays the best explanation [INFERRED]:** both dark starts are among the 9 without it, none among the 22 with it. By chance alone that would happen in about 8 of 100 cases, so it is a hint, not proof. With `margay1` a lost brightness command is ruled out.
+- **One good RAM start of `margay2` proves little,** most starts were good before, too. What can be seen in the log at every start: "switched off once" and then attempt 1. Until now attempt 1 failed in 22 of 31. If `margay2` still needs attempt 2, 0003 does not do what it should.
 - The clock patches remove a second fault, which was there in dark and good starts alike.
 - Only a start on the phone can prove the fix. The driver cannot see a dark picture, 0x9c was there too. **The look decides.**
 
@@ -66,4 +69,4 @@ KERNEL is a git folder of Drzet/linux with `6ae44419`. All pass, and each contai
 
 ## Next
 
-Review, then B's part into the same recipe, then RAM start with `checks kernel`: picture on the first start, memory still at its start request, 850 MHz with 416.
+Review, then B's part into the same recipe, then RAM start with `checks kernel`: picture on the first start at attempt 1, memory still at its start request, 850 MHz with 416.
