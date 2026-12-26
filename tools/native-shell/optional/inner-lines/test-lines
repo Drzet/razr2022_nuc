@@ -1,0 +1,283 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""PC, touches no phone. Needs gcc, bash, Pillow and the DejaVu fonts.
+  test-lines      the tables, what each pairing of them would show, the module's logic, and inner-lines with a stand-in phone"""
+import os, random, re, shutil, socket, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""), flush=True)
+
+
+def sh(*a, **k):
+    return subprocess.run([str(x) for x in a], capture_output=True, text=True, **k)
+
+
+def tables():
+    r = [l.split() for l in (H / "tables").read_text().splitlines() if l and l[0] != "#"]
+    return {int(x[0]): [tuple(map(int, x[i:i + 3])) for i in range(1, 46, 3)] for x in r}
+
+
+STUB = r"""
+#include <errno.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef signed char s8; typedef unsigned char u8; typedef unsigned short u16;
+#define DSC_NUM_BUF_RANGES 15
+#define DSC_RANGE_BPG_OFFSET_MASK 0x3f
+#define __init
+#define __exit
+#define ARRAY_SIZE(a) (int)(sizeof(a) / sizeof((a)[0]))
+struct kernel_param; struct kernel_param_ops { int (*set)(const char *, const struct kernel_param *); int (*get)(char *, const struct kernel_param *); };
+#define module_param_cb(n, o, a, p) static const struct kernel_param_ops *ops = o
+#define MODULE_PARM_DESC(a, b)
+#define MODULE_DESCRIPTION(a)
+#define MODULE_LICENSE(a) int unused
+#define module_init(f)
+#define module_exit(f)
+struct drm_dsc_rc_range_parameters { u8 range_min_qp, range_max_qp, range_bpg_offset; };
+struct drm_dsc_config { u16 slice_width, slice_height; u8 bits_per_component, dsc_version_minor; u16 bits_per_pixel; struct drm_dsc_rc_range_parameters rc_range_params[15]; };
+struct device_driver { const char *name; };
+struct device { struct device_driver *driver; };
+struct mipi_dsi_device { struct device dev; struct drm_dsc_config *dsc; };
+#define to_mipi_dsi_device(d) ((struct mipi_dsi_device *)(d))
+static int mipi_dsi_bus_type, locked, refs; static struct mipi_dsi_device dsi; static bool there = true;
+static struct device *bus_find_device_by_name(void *b, void *s, const char *n) { (void)b; (void)s; if (!there || strcmp(n, "ae94000.dsi.0")) return NULL; refs++; return &dsi.dev; }
+static void put_device(struct device *d) { (void)d; refs--; }
+static void device_lock(struct device *d) { (void)d; if (locked++) abort(); }
+static void device_unlock(struct device *d) { (void)d; if (--locked) abort(); }
+static int kstrtoint(const char *s, int b, int *v) { char *e; *v = strtol(s, &e, b); return e == s || (*e && *e != '\n') ? -EINVAL : 0; }
+static int sysfs_emit(char *b, const char *f, int n) { return sprintf(b, f, n); }
+"""
+CASES = r"""
+static struct drm_dsc_config cfg; static struct device_driver drv = { "panel-oneli-inner" }, other = { "panel-oneli-cover" };
+static int now(void) { char b[32] = "x"; int r = ops->get(b, NULL); return r < 0 ? r : atoi(b); }
+#define IS(what, is, want) do { int v_ = (is); if (v_ != (want)) { printf("%s: %d instead of %d\n", what, v_, want); fail = 1; } } while (0)
+int main(void)
+{
+	int fail = 0; struct drm_dsc_config first;
+	dsi.dsc = &cfg; dsi.dev.driver = &drv;
+	cfg = (struct drm_dsc_config){ .slice_width = 1080, .slice_height = 12, .bits_per_component = 10, .bits_per_pixel = 128, .dsc_version_minor = 1 };
+	IS("a number before loading", ops->set("3", NULL), -EINVAL);
+	there = false; IS("no such panel", try_init(), -ENODEV); there = true;
+	dsi.dev.driver = NULL; IS("panel without a driver", try_init(), -ENODEV);
+	dsi.dev.driver = &other; IS("the other panel's driver", try_init(), -ENODEV); dsi.dev.driver = &drv;
+	cfg.slice_width = 540; IS("other slices", try_init(), -ENODEV); cfg.slice_width = 1080;
+	dsi.dsc = NULL; IS("no compression", try_init(), -ENODEV); dsi.dsc = &cfg;
+	IS("nothing held after a refusal", refs, 0);
+	for (int i = 0; i < 15; i++) cfg.rc_range_params[i] = (struct drm_dsc_rc_range_parameters){ tables[1].r[i][0], tables[1].r[i][1], tables[1].r[i][2] & 63 };
+	first = cfg;
+	IS("loads", try_init(), 0); IS("today's table is seen", now(), 1);
+	for (int i = 0; i < ARRAY_SIZE(tables); i++) { char s[8]; sprintf(s, "%d\n", tables[i].no); IS("table taken", ops->set(s, NULL), 0); IS("table read back", now(), tables[i].no); }
+	IS("an unknown number", ops->set("2", NULL), -EINVAL); IS("no number", ops->set("x", NULL), -EINVAL); IS("still the last one", now(), 4);
+	IS("a negative offset is stored in six bits", cfg.rc_range_params[14].range_bpg_offset, 52);
+	cfg.rc_range_params[3].range_max_qp ^= 1; IS("ranges of nobody", now(), -1); ops->set("4", NULL);
+	dsi.dev.driver = NULL; IS("driver gone in between", ops->set("3", NULL), -ENODEV); dsi.dev.driver = &drv; IS("nothing written then", now(), 4);
+	try_exit(); IS("unloading puts everything back", memcmp(&cfg, &first, sizeof(cfg)), 0); IS("nothing held", refs, 0);
+	return fail;
+}
+"""
+
+
+def module(t):
+    code = (H / "oneli-dsc-try.c").read_text()
+    def run(c):
+        (t / "m.c").write_text(STUB + re.sub(r"(?m)^#include.*$", "", c) + CASES)
+        r = sh("gcc", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Wno-unused-variable", "-Wno-sign-compare", "-o", t / "m", t / "m.c")
+        if r.returncode:
+            sys.exit("STOP: the module's code does not compile here\n" + r.stderr[:2000])
+        return sh(t / "m")
+    r = run(code)
+    verdict("module: loads only on this panel, switches, reads back, puts everything back", r.returncode == 0, r.stdout)
+    for what, a, b in (("does not look at the driver", '|| strcmp(panel->driver->name, "panel-oneli-inner")', ""), ("does not look at the slices", "c->slice_width != 1080 ||", ""), ("does not put back", "memcpy(p, before, sizeof(before));", ";"),
+                       ("offset not cut to six bits", "p[i].range_bpg_offset = t->r[i][2] & DSC_RANGE_BPG_OFFSET_MASK;", "p[i].range_bpg_offset = t->r[i][2];"), ("keeps the panel after a refusal", "	put_device(panel);\n	panel = NULL;", "	panel = NULL;")):
+        verdict("  noticed: " + what, code.count(a) == 1 and run(code.replace(a, b)).returncode != 0)
+    got = {int(n): [tuple(map(int, x)) for x in re.findall(r"\{ (-?\d+), (-?\d+), (-?\d+) \}", b)] for n, b in re.findall(r"\{ (\d+), \{(.*?)\n\t\} \},", code, re.S)}
+    verdict("module: the same tables as in the file", got == tables(), got.keys())
+
+
+def picture(t):
+    T = tables()
+    drv = (H.parent / "inner-display/0004-oneli-inner-display.patch").read_text()
+    b = re.search(r"static const s8 rc\[.*?\] = \{(.*?)\n\+\t\};", drv, re.S)[1]
+    verdict("table 1 is that of our panel driver", [tuple(map(int, x)) for x in re.findall(r"\{ (-?\d+), (-?\d+), (-?\d+) \}", b)] == T[1])
+    new = (H / "0001-inner-panel-own-ranges.patch").read_text()
+    b = re.search(r"static const s8 nt37701a\[.*?\] = \{(.*?)\n[ +]\t\};", new, re.S)[1]
+    verdict("the patch for a later kernel brings exactly table 3, and as the default", [tuple(map(int, x)) for x in re.findall(r"\{ (-?\d+), (-?\d+), (-?\d+) \}", b)] == T[3] and "+static uint dsc_table = 3;" in new)
+    verdict("table 3 is table 0 with 8 in place of the 4, nothing else", [i for i in range(15) if T[3][i] != T[0][i]] == [0] and T[3][0] == (0, 8, 2))
+    verdict("table 1 differs from 3 only in the ranges of a nearly full buffer, 9 to 14", [i for i in range(15) if T[1][i] != T[3][i]] == [9, 10, 11, 12, 13, 14])
+    for n, r in T.items():
+        (t / str(n)).write_text("\n".join("%d %d %d" % x for x in r))
+    r = sh("gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-o", t / "model", H / "dsc-model.c")
+    verdict("dsc-model compiles without a warning", r.returncode == 0, r.stderr[:500])
+    r = sh(sys.executable, "-I", H / "make-page", t / "p.html", t / "p.ppm")
+    verdict("the page in the repository is the one that make-page makes", r.returncode == 0 and (t / "p.html").read_bytes() == (H / "page.html").read_bytes(), "other Pillow or font version? " + r.stderr[-300:])
+    # the hardest there is: every pixel black, white or a full colour, by chance
+    r = random.Random(1)
+    (t / "dots.ppm").write_bytes(b"P6 1080 240 255\n" + bytes(r.choice((0, 255)) for _ in range(1080 * 240 * 3)))
+    def wrong(panel, ctl, *first, pic="p.ppm"):
+        o = sh(t / "model", t / pic, t / "o.ppm", t / str(ctl), t / str(panel), *first)
+        return int(re.search(r"(?m)^(\d+) of \d+ slices wrong", o.stdout)[1]) if o.returncode == 0 else -1
+    verdict("equal tables: not one wrong slice", [wrong(n, n) for n in T] == [0] * len(T))
+    verdict("equal tables, dots by chance: not one wrong slice", [wrong(n, n, pic="dots.ppm") for n in T] == [0] * len(T))
+    code, good = (H / "dsc-model.c").read_text(), "CLAMP(quant(v - m, q), -half, half - 1)"
+    for what, a, c in (("rounds beyond the bits at the bright end", good, "MAX(quant(v - m, q), -half)"), ("rounds beyond the bits at the dark end", good, "MIN(quant(v - m, q), half - 1)"), ("decoder forgets the flat areas", "	flat_qp(s);", "	if (s->enc) flat_qp(s);")):
+        (t / "w.c").write_text(code.replace(a, c))
+        sh("gcc", "-O2", "-o", t / "model.w", t / "w.c")
+        os.rename(t / "model", t / "model.good")
+        os.rename(t / "model.w", t / "model")
+        verdict("  noticed, equal tables: " + what, code.count(a) == 1 and wrong(3, 3, pic="dots.ppm") > 0)
+        os.rename(t / "model.good", t / "model")
+    verdict("table 0, as on 24 December: garbled everywhere", wrong(3, 0) > 190)
+    w = {(p, c): wrong(p, c) for p in (1, 3, 4) for c in (1, 3, 4) if p != c}
+    # 35 is the fewest today (3 and 4). Looked at as a picture that is dozens of coloured stripes, nobody overlooks them
+    verdict("test page: every wrong pairing of 1, 3 and 4 spoils at least 30 of 200 slices", min(w.values()) >= 30, w)
+    verdict("  the ranges alone do it: the same with table 2's first line value on both sides", wrong(3, 1, 13, 13) > 66)
+
+
+PHONE = r"""#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255
+case "$a" in true) ;; "uname -r") cat $PF/runs;; "ps -o user= "*) [ ! -s $PF/nologin ];; "od -An"*) cat $PF/notes;;
+ *"tar -C /run/inner-lines"*) [ ! -s $PF/nocopy ] || exit 1; tar -tf - | sort | xargs >> $PF/files; echo copy >> $PF/calls;;
+ *"/phone on") echo on >> $PF/calls; [ ! -s $PF/noload ] || { echo "NO: the module does not load"; exit 1; }; echo 1 > $PF/table; [ ! -s $PF/foreign ] || echo -1 > $PF/table; cat $PF/table;;
+ *"/phone page") echo page >> $PF/calls; [ ! -s $PF/nopage ] || { echo "NO: the browser did not start"; exit 1; };;
+ *"/phone table "*) n=${a##* }; echo "table $n" >> $PF/calls; [ -s $PF/stuck ] || echo $n > $PF/table; cat $PF/table;;
+ *"/phone table") [ "$(cat $PF/dark 2>/dev/null)" != "$(cat $PF/table)" ] || echo 1 > $PF/table; cat $PF/table;;
+ *"/phone off && rm -rf /run/inner-lines") echo off >> $PF/calls; [ ! -s $PF/nooff ];; *) echo "$a" >> $PF/unknown;; esac
+"""
+
+
+def phone(t):
+    b, r = t / "bin", t / "root"
+    b.mkdir()
+    p = r / "sys/module/oneli_dsc_try/parameters/table"
+    (r / "run/user/1000").mkdir(parents=True)
+    for n, x in (("insmod", f'[ ! -e {t}/refuse ] || exit 1; mkdir -p {p.parent}; echo 1 > {p}'), ("rmmod", f'[ ! -e {t}/busy ] || exit 1; rm {p}'), ("dmesg", "echo why"), ("id", "echo 1000"), ("runuser", f'echo "$@" > {t}/opened'),
+                 ("ps", f"echo sddm; [ -e {t}/away ] || echo owner")):
+        (b / n).write_text("#!/bin/sh\n" + x + "\n")
+        (b / n).chmod(0o755)
+    f = t / "f"
+    f.mkdir()
+    for n in ("phone", "page.html"):
+        shutil.copy(H / n, f)
+    code = (f / "phone").read_text().replace("PATH=$PATH:/usr/sbin:/sbin;", "")
+    (f / "phone").write_text(code)
+    def go(*a):
+        x = sh("sh", f / "phone", *a, env={"PATH": f"{b}:/usr/bin:/bin", "R": str(r)})
+        return x.returncode, x.stdout.strip()
+    verdict("phone: a table without the module is refused", go("table", "3")[0] == 1)
+    verdict("phone: on shows today's table, 3 is taken and shown, off unloads", [go("on"), go("table", "3"), go("table"), go("off")] == [(0, "1"), (0, "3"), (0, "3"), (0, "off")] and not p.exists())
+    go("on"); go("table", "4")
+    verdict("phone: on again starts afresh, off twice is no fault", [go("on"), go("off"), go("off")] == [(0, "1"), (0, "off"), (0, "off")])
+    (t / "refuse").touch()
+    verdict("phone: a module that does not load is said, with the kernel's words", go("on") == (1, "NO: the module does not load: why"))
+    (t / "refuse").unlink(); go("on"); (t / "busy").touch()
+    verdict("phone: one that does not unload is said", go("off")[0] == 1)
+    verdict("phone: no desktop, no page", go("page") == (1, "NO: no desktop of owner found") and not (t / "opened").exists())
+    k = socket.socket(socket.AF_UNIX); here = os.getcwd(); os.chdir(r / "run/user/1000"); k.bind("wayland-1"); os.chdir(here)
+    x = go("page"); o = (t / "opened").read_text() if (t / "opened").exists() else ""
+    verdict("phone: the page opens as the owner, on the owner's desktop", x == (0, "opened") and "-u owner " in o and "WAYLAND_DISPLAY=wayland-1 " in o and o.strip().endswith("page.html"), o)
+    (t / "away").touch()
+    verdict("phone: nobody logged in, only sddm: refused", go("page") == (1, "NO: nobody is logged in"))
+
+
+def session(t):
+    r = t / "r/native-shell/optional"
+    r.mkdir(parents=True)
+    for d in ("margay1", "margay2", "inner-lines", "sound"):
+        shutil.copytree(H.parent / d, r / d, ignore=shutil.ignore_patterns("__pycache__"))
+    for d in ("oneli-camera", "sensors"):
+        (t / "r" / d).mkdir()
+    shutil.copy(H.parents[1] / "build-host.sh", t / "r/native-shell/")
+    b = t / "bin"
+    b.mkdir()
+    ID = "ab" * 20
+    for n, x in (("ssh", PHONE), ("sudo", "#!/bin/sh\nexit 0\n"), ("readelf", f"#!/bin/sh\necho '    Build ID: {ID}'\n"),
+                 ("make", '#!/bin/bash\necho make >> $PF/calls; [ ! -s $PF/nomake ] || { echo "error: x"; exit 1; }; for a; do case $a in M=*) echo ko > ${a#M=}/oneli-dsc-try.ko;; O=*) [[ $a = *"$(sed "s/.*-//" $PF/runs)"* ]] || exit 1;; esac; done\n'),
+                 ("modinfo", '#!/bin/bash\necho "$(cat $PF/otherver 2>/dev/null || cat $PF/runs) SMP"\n')):
+        (b / n).write_text(x)
+        (b / n).chmod(0o755)
+    home = t / "home"
+    for m in ("margay1", "margay2"):
+        o = home / f"oneli/{m}/home/oneli/linux-ncm/out"
+        o.mkdir(parents=True)
+        (o / "vmlinux").write_text("x")
+        (o / "Module.symvers").write_text("x")
+    s = r / "inner-lines/inner-lines"
+    # one stream of answers for the whole run
+    s.write_text(s.read_text().replace('< "$TTY"', "<&9"))
+    def release(f):
+        (r / "inner-lines/released").write_text(sh("bash", s, "number", env={**os.environ, "HOME": str(home)}).stdout if f else "0" * 64 + "\n")
+    count = [0]
+    def go(name, want, text, answers="\ny\nn\ny\n", calls=None, runs="7.3.0-rc6-margay1", gone=(), script=None, cmd="go", **faults):
+        count[0] += 1
+        pf = t / f"f{count[0]}"
+        pf.mkdir()
+        for f, v in {"runs": runs, "notes": "00" + ID + "00", **faults}.items():
+            (pf / f).write_text(str(v) + "\n")
+        for f in gone:
+            f.rename(str(f) + ".away")
+        (pf / "in").write_text(answers)
+        x = subprocess.run(["bash", "-c", f'exec 9< "{pf}/in"; exec bash "$0" {cmd}', script or s], capture_output=True, text=True, env={**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(home), "PF": str(pf), "STEP": "0"}, timeout=60)
+        for f in gone:
+            Path(str(f) + ".away").rename(f)
+        out = x.stdout + x.stderr
+        c = (pf / "calls").read_text().split("\n")[:-1] if (pf / "calls").exists() else []
+        ok = (x.returncode == 0) == (want == 0) and text in out and (calls is None or c == calls) and not (pf / "unknown").exists() and ("on" not in c or c[-1] == "off")
+        if script is None:
+            verdict(name, ok, f"status {x.returncode}, calls {c}\n{out[-600:]}" + ((pf / "unknown").read_text() if (pf / "unknown").exists() else ""))
+        return ok
+    ALL = ["make", "copy", "on", "page", "table 1", "table 3", "table 4", "off"]
+    (r / "inner-lines/released").unlink(missing_ok=True)
+    go("refused: not released", 1, "not released by Astra", calls=[])
+    release(False)
+    go("refused: another state was released", 1, "not released by Astra", calls=[])
+    release(True)
+    (r / "inner-lines/phone").write_text((H / "phone").read_text() + "\n")
+    go("refused: a file changed after the release", 1, "not released by Astra", calls=[])
+    shutil.copy(H / "phone", r / "inner-lines/phone")
+    go("table 3 clean, the others not", 0, "RESULT: table 3 is the right one", calls=ALL)
+    go("the same on margay2, with margay2's kernel folder", 0, "RESULT: table 3 is the right one", calls=ALL, runs="7.3.0-rc6-margay2")
+    go("table 4 clean", 0, "RESULT: table 4 is the right one", "\ny\ny\nn\n")
+    go("3 and 4 clean", 0, "3 and 4 are both clean", "\ny\nn\nn\n")
+    go("none clean", 0, "RESULT: none of them", "\ny\ny\ny\n")
+    go("nothing seen with today's table: no conclusion", 0, "nothing follows", "\nn\nn\nn\n")
+    go("an answer that is none is asked again", 0, "RESULT: table 3", "\nq\ny\nn\n\ny\n")
+    go("the module has the right files", 0, "RESULT")
+    verdict("  and no others", (t / f"f{count[0]}/files").read_text().split() == ["oneli-dsc-try.ko", "page.html", "phone"])
+    for name, text, kw in (("phone not there", "not reachable", dict(dead=1)), ("another kernel", "not margay1 or margay2", dict(runs="7.3.0-rc6-in3")), ("nobody logged in", "log in to the desktop", dict(nologin=1)),
+                           ("the folder is another build", "is not the one that runs", dict(notes="00")), ("no finished kernel", "no finished kernel", dict(gone=[home / "oneli/margay1/home/oneli/linux-ncm/out/Module.symvers"]))):
+        go("refused, phone untouched: " + name, 1, text, calls=[], **kw)
+    go("the module does not compile", 1, "does not compile", calls=["make"], nomake=1)
+    go("module for another kernel", 1, "for another kernel", calls=["make"], otherver="7.3.0-rc6-x")
+    go("not copied", 1, "not copied", nocopy=1)
+    go("the module does not load: taken back all the same", 1, "does not load", calls=["make", "copy", "on", "off"], noload=1)
+    go("the panel driver has unknown ranges", 1, "expected table 1", foreign=1)
+    go("no browser", 1, "browser did not start", nopage=1)
+    go("a table is not taken", 1, "table 3 was not taken", stuck=1)
+    go("the screen was off during picture B", 1, "the screen was off in between", dark=3)
+    go("it does not unload: said", 0, "A restart of the phone does it", nooff=1)
+    go("off alone", 0, "own ranges are back", calls=["off"], cmd="off")
+    code = s.read_text()
+    w = s.with_name("wrong")
+    for what, a, c, kw in (("does not compare the kernel's number", "| grep -q \"$id\" ||", "| grep -q . ||", dict(want=1, text="is not the one that runs", notes="00")), ("does not notice a dark screen", '[ "$now" = "$2" ] || halt "the screen', 'true || halt "the screen', dict(want=1, text="the screen was off in between", dark=3)),
+                           ("leaves the module loaded", "trap 'rm -rf \"${M:?}\"; off' EXIT", "trap 'rm -rf \"${M:?}\"' EXIT", dict(want=0, text="RESULT")), ("concludes without having seen lines", "  yny) echo", "  ?ny) echo", dict(want=0, text="nothing follows", answers="\nn\nn\ny\n"))):
+        w.write_text(code.replace(a, c))
+        verdict("  noticed: " + what, code.count(a) == 1 and not go("", script=w, **kw))
+
+
+with tempfile.TemporaryDirectory(prefix="test-lines.") as d:
+    for n, f in (("The tables and the page", picture), ("The module", module), ("phone", phone), ("inner-lines", session)):
+        print(n)
+        (Path(d) / f.__name__).mkdir()
+        f(Path(d) / f.__name__)
+print("RESULT: " + ("FAIL" if bad else "pass"))
+sys.exit(bool(bad))

@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. What Motorola's own sound configuration says: which amplifier drives the loudspeaker, which the earpiece,
+# and which microphone inputs are used. Reads only, changes nothing on the phone.
+#   stock-audio phone        phone on cat5 USB: reads Motorola's vendor partition out of "super", about 1 GB
+#   stock-audio file IMAGE   the same from an unpacked super image on cat5, no phone
+# The copy stays in ~/oneli/private/stock-audio and is never published. facts.json may be.
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); TO=$HOME/oneli/private/stock-audio; A=root@172.16.42.1
+halt() { echo "STOP: $1" >&2; exit 1; }
+command -v debugfs > /dev/null || PATH=$PATH:/usr/sbin:/sbin; command -v debugfs > /dev/null || halt "debugfs is missing on cat5 (package e2fsprogs)"
+mkdir -p "$TO"; chmod 700 "$TO"; V=$TO/vendor.img
+case "${1:-}" in
+phone) [ "$(df --output=avail -m "$TO" | tail -1)" -gt 2500 ] || halt "less than 2.5 GB free on cat5"
+  { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  echo "reading, about a minute"
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A 'python3 -I - /dev/disk/by-partlabel/super' < "$H/vendor-out.py" > "$V.part" || halt "the vendor partition could not be read" ;;
+file) [ -s "${2:-}" ] || halt "no such image"; python3 -I "$H/vendor-out.py" "$2" > "$V.part" || halt "the vendor partition could not be read" ;;
+*) sed -n '5,6p' "$0"; exit 2 ;; esac
+mv "$V.part" "$V"; t=$(mktemp -d "$TO/etc.XXXXXX"); debugfs -R "rdump /etc $t" "$V" > "$t/log" 2>&1 || true
+[ -d "$t/etc" ] || halt "no files found in the vendor partition"
+python3 -I "$H/stock-facts.py" "$t/etc" > "$TO/facts.json" || halt "no sound configuration found in it"
+python3 -I "$H/stock-facts.py" --say "$TO/facts.json"

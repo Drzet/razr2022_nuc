@@ -38,8 +38,9 @@ one all "-DFRONT -DMAIN" ""
 one all-nolens "-DFRONT -DMAIN" "lens_nack=1"
 if [ -n "${DTS:-}" ]; then
   P=$(props "$DTS")
-  cam() { P="$P" python3 -Ic 'import os, sys; print(open(sys.argv[1]).read().replace("CAMSS_PROPS", os.environ["P"]))' "$H/emul.dtsi" > "$W/camss.dtsi"; H2=$H; H=$W/h; mkdir -p "$H"; cp "$W/camss.dtsi" "$H/emul.dtsi"; one "$1" "-DCAMSS -DFRONT -DMAIN" "mem=960M $2"; H=$H2; }
+  cam() { local FR=${3--DFRONT}; P="$P" python3 -Ic 'import os, sys; print(open(sys.argv[1]).read().replace("CAMSS_PROPS", os.environ["P"]))' "$H/emul.dtsi" > "$W/camss.dtsi"; H2=$H; H=$W/h; mkdir -p "$H"; cp "$W/camss.dtsi" "$H/emul.dtsi"; one "$1" "-DCAMSS $FR -DMAIN" "mem=960M $2"; H=$H2; }
   cam camss-all "emul_expect=1:ov50a,2:ov32c4c,4:hi1336"
+  cam camss-rear "emul_expect=1:ov50a,4:hi1336" ""
   cam camss-gone "main_nack=1 emul_expect=none"
   cam camss-mask "main_nack=1 qcom_camss.csiphy_ports=0x14 emul_expect=2:ov32c4c,4:hi1336"
   cam camss-nolens "lens_nack=1 emul_expect=1:ov50a,2:ov32c4c,4:hi1336"

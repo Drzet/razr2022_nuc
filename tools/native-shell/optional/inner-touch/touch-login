@@ -1,0 +1,20 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB at the login window. Read-only: where does touch stop there.
+set -uo pipefail
+D=$(cd "$(dirname "$0")" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"; mkdir -p -m 700 "$OUT"
+P() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+  ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+P true </dev/null || halt "phone not reachable on cat5 USB"
+P 'bash -s' <<'X' 2>&1 | tee "$OUT/touch-login.txt"
+echo "== $(uname -r | cut -c1-60), up $(cut -d. -f1 /proc/uptime) s"
+echo "== touch devices"; E=
+for n in /sys/class/input/input*/name; do d=${n%/name}; x=$(cat $n)
+  case "$x" in *[Gg]oodix*|cyttsp5*) echo "$x inhibited $(cat $d/inhibited) $(ls $d | grep event)"; case "$x" in *[Gg]oodix*) E=$(ls $d | grep event);; esac;; esac; done
+echo "== kernel"; journalctl -k -b -o short-monotonic --no-pager | grep -iE 'goodix|gt9916|0-005d|990000|cyttsp|gpi.*(err|timeout)|inner panel' | cut -c1-170 | tail -n 14
+if [ -n "$E" ]; then echo "== TAP THE INNER SCREEN NOW, for 10 seconds"; b=$(timeout 10 cat /dev/input/$E | wc -c); echo "touch chip sent $((b / 24)) events"
+else echo "NO TOUCH DEVICE of the inner screen"; lsmod | grep -i goodix || echo "driver not loaded"; fi
+echo "== login window"; ps -o user:14=,args= -C sddm,sddm-helper,sddm-greeter,sddm-greeter-qt6,kwin_wayland,maliit-keyboard | cut -c1-190
+echo "layout $(cat /var/lib/oneli-screens/current) $(systemctl is-active oneli-screens)"; cat /etc/sddm.conf.d/zz-oneli-keyboard.conf
+echo "== messages"; journalctl -b -o short-monotonic --no-pager | grep -iE 'maliit|input method|inputmethod|virtual.?key|libinput|no output assigned|greeter.*(error|fail)|oneli-screens|oneli-fit|kwin_scripting' | grep -vi password | cut -c1-200 | tail -n 25
+X

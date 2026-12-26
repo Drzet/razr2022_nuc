@@ -1,0 +1,7 @@
+# What margay1 takes in beside the recipe of in3, sha256. Astra accepted the first
+# four on 25 December 2026 (recipe 4e126e4b), 0005 is NOT reviewed yet. Change only with a new review.
+5fbb98eacfe0ed5b51e3036baf50fbc63d45156ca8c669ccb294553e2d951bc1  optional/margay1/0001-drm-msm-reset-after-a-failed-preemption.patch
+5bec35d191733784731ee4e8acf562600c10a79d40120a70653003a621c32a05  optional/margay1/0002-panel-oneli-inner-report-brightness.patch
+7253a3d300d7bc8589e571c9c9c73f21ac1e8d4ca46991dd602f6b8da357603e  optional/margay1/0003-sm8450-cpu-capacities.patch
+399bb71597944e4410855c7f38e5961fd2a206b65c0dbbb264da62f034a9e450  optional/margay1/0004-pcie0-without-l0s.patch
+c39e4766ff887e07a4465706f22b4de35e260fc9cfc40a556f35a3281c111d86  optional/margay1/0005-rear-cameras-rotation-270.patch

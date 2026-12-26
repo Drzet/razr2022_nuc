@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
+snd-q6dsp-common-y := q6dsp-common.o q6dsp-lpass-ports.o q6dsp-lpass-clocks.o
+snd-q6apm-y := q6apm.o audioreach.o topology.o
+obj-m := snd-q6dsp-common.o snd-q6apm.o q6apm-dai.o q6apm-lpass-dais.o

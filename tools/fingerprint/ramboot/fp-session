@@ -1,0 +1,88 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB without dock. Nothing is flashed or installed.
+#   fp-session         packs the image if needed, starts it from RAM, runs all tests with
+#                      instructions, shows the report. The phone stays in the test image:
+#                      the same command runs the tests again, also corrected ones.
+#   fp-session save    the same, but deletes the saved finger and saves it again
+#   fp-session back    return to iris3-cover3
+# Every run has a folder of its own in ~/oneli/private/fp1.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); W=~/oneli/shell; TOP=${FP:-$HOME/oneli/fp}; ALL=~/oneli/private/fp1; mkdir -p -m 700 "$ALL"
+R3=7.3.0-rc6-dpdiag-iris3-cover3-g6ae444199945-dirty
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+S() { addr || true; ssh -o ConnectTimeout=5 -o ServerAliveInterval=5 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+link() { local i; for i in $(seq "$1"); do S true 2>/dev/null </dev/null && return 0; sleep "${STEP:-3}"; done; halt "phone not reachable on cat5 USB"; }
+running() { S uname -r 2>/dev/null </dev/null || true; }
+set_of() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
+fb() { local c; for c in fastboot "sudo -n fastboot"; do $c devices 2>/dev/null | grep -qw fastboot && { FB=$c; return 0; }; done; return 1; }
+failed() { S 'systemctl --failed --no-legend --plain | cut -d" " -f1 | LC_ALL=C sort' </dev/null; }
+back() {
+  local i sum r now new; [ "$(running)" = $R3 ] || { S reboot </dev/null >/dev/null 2>&1 || true; echo "restarting to iris3-cover3"; sleep "${FIRST:-45}"; }
+  link 100; r=$(running); [ "$r" = $R3 ] || halt "the phone runs $r, not iris3-cover3"
+  i=$(basename "$(cat "$W/iris3-cover3.image")"); sum=$(sed -n "s/  $i\$//p" "$W/iris3-cover3.sha256"); [ -s "$W/$i" ] || W=~/oneli/private/iris/rollback-${sum:0:8}
+  [ "$(S "head -c $(stat -c %s "$W/$i") /dev/disk/by-partlabel/boot_a | sha256sum | cut -c1-64" </dev/null)" = "$sum" ] || halt "boot_a is not iris3-cover3"
+  S 'timeout 90 systemctl is-system-running --wait >/dev/null 2>&1; true' </dev/null; now=$(failed)
+  if [ -e "$ALL/last/failed.before" ]; then new=$(LC_ALL=C comm -13 "$ALL/last/failed.before" <(echo "$now") | grep . | paste -sd' ' || true); echo "newly failed services: ${new:-none}"
+  else echo "failed services, no earlier list to compare: ${now:-none}"; fi
+  echo "RESULT: iris3-cover3 is back, boot_a unchanged. Nothing was installed."
+}
+MODE=test; case "${1:-}" in back) back; exit ;; save) MODE=save ;; "") ;; *) sed -n '3,10p' "$0"; exit 2 ;; esac
+
+# The image and scripts of exactly this checkout.
+OWN=$(git -C "$HERE" rev-parse HEAD); [ -z "$(git -C "$HERE" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+SET=$TOP/${OWN:0:8}/fp-set.json; [ -s "$SET" ] || "$HERE/build-ramboot" "$TOP"
+RT=$(set_of release); D=$(dirname "$SET"); N=$D/$(set_of image)
+[ "$(set_of source)" = "$OWN" ] && [ "$(sha256sum "$N" | cut -c1-64)" = "$(set_of sha256)" ] || halt "the image is not the one built from this checkout"
+OUT=$ALL/$(date +%Y%m%d-%H%M%S); mkdir -m 700 "$OUT"; cp "$SET" "$D/build.log" "$OUT/"
+[ ! -e "$ALL/last/failed.before" ] || cp "$ALL/last/failed.before" "$OUT/"
+ln -sfn "$OUT" "$ALL/last"
+
+if ! fb && [ "$(running)" = $RT ]; then
+  echo "The test image still runs. New scripts, no restart."
+  for f in "$HERE/fp-run" "$HERE/fp-report" "$D/oneli-fp-enrol" "$D/oneli-rpmb"; do b=/bin/$(basename "$f"); S "cat > $b.new && chmod 755 $b.new && mv $b.new $b" < "$f"; done
+  S 'touch /run/stay; killall fp-run oneli-fp-enrol oneli-rpmb 2>/dev/null; rm -f /run/fp.log /run/fp-go; (fp-run; echo "R ended $?") > /run/fp.log 2>&1 < /dev/null &' </dev/null
+else
+  if ! fb; then
+    [ "$(running)" != $R3 ] || failed > "$OUT/failed.before"
+    echo "Restart the phone now and hold Volume Down until fastboot shows. Waiting up to 10 minutes."
+    for _ in $(seq 300); do ! fb || break; sleep "${STEP:-2}"; done
+    [ -n "${FB:-}" ] || halt "no phone in fastboot, nothing started"
+  fi
+  $FB boot "$N" || halt "the image was not started. Restart the phone, it still has iris3-cover3"
+  sleep "${FIRST:-12}"; link 60; r=$(running); [ "$r" = $RT ] || halt "the phone runs $r, not the test image"
+fi
+# One identity only: what an earlier start made goes back first.
+ID=$ALL/identity.tar
+[ ! -s "$ID" ] || S '[ -e /run/fp-state/gatekeeper.handle ] || tar -x -C /run' < "$ID"
+echo "Test runs. Follow the lines with >>."
+# Both logs come over as they are written, so nothing is lost if the phone stops.
+S 'while [ ! -e /run/fp.log ]; do sleep 1; done; tail -n +1 -f /run/fp.log' < /dev/null > "$OUT/fp.log" 2>/dev/null & a=$!
+S 'cat /dev/kmsg' < /dev/null > "$OUT/kernel.log" 2>/dev/null & b=$!
+trap 'pkill -P $a; pkill -P $b; kill $a $b 2>/dev/null; true' EXIT
+S "echo $MODE > /run/fp-mode; touch /run/stay /run/fp-go" </dev/null || true
+end=timeout; seen=0; for _ in $(seq "${TICKS:-1800}"); do
+  n=$(wc -l < "$OUT/fp.log"); [ "$n" = $seen ] || { sed -n "$((seen + 1)),${n}p" "$OUT/fp.log" | sed -n 's/^T //p; s/^S /      = /p; s/^R /      . /p'; seen=$n; }
+  if [ -z "${asked:-}" ] && grep -q '^R waiting_for_write' "$OUT/fp.log"; then
+    asked=1; echo; echo "The check passed and has written nothing."
+    if grep -q '^R identity exists' "$OUT/fp.log"; then echo "The next step uses the permanent record that exists and may update it. It makes no new one."
+    else echo "The next step writes to the phone's secure storage (RPMB). It cannot be backed up or undone."; fi
+    read -r -p "Type WRITE to go on, anything else stops: " a_w < "${TTY:-/dev/tty}" || a_w=
+    [ "$a_w" = WRITE ] || a_w=no; S "echo $a_w > /run/fp-answer" < /dev/null
+  fi
+  if grep -q '^R ended' "$OUT/fp.log"; then end=done; break; fi
+  kill -0 $a 2>/dev/null || { end=lost; break; }
+  sleep "${TICK:-0.5}"
+done
+# The identity and the encrypted template, for later starts and the installed system.
+if grep -q '^R begin \(enrol\|match\|save\)' "$OUT/fp.log"; then
+  ( umask 077; S '[ -e /run/fp-state/gatekeeper.handle ] && tar -c -C /run fp-state qsee' < /dev/null > "$ID.new" 2>/dev/null && [ -s "$ID.new" ] && { [ ! -e "$ID" ] || cp -p "$ID" "$ID.before"; } && mv "$ID.new" "$ID" && echo "private identity saved in $ID. Do not share or delete it" ) || true
+fi
+sh "$HERE/fp-report" "$OUT/fp.log" "$OUT/kernel.log" > "$OUT/report.txt" 2>&1 || true
+echo "---- paste from here"; cat "$OUT/report.txt"; echo "---- to here"
+case $end in
+  done) echo "The phone stays in the test image. Again, without a restart: fp-session. Finished: fp-session back" ;;
+  lost) echo "The phone stopped answering. The last step above is where it happened. Next: fp-session back" ;;
+  *) echo "The test did not finish. Next: fp-session again, or fp-session back" ;;
+esac

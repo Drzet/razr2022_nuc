@@ -1,0 +1,57 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. margay3: built, then started once from RAM and tried. boot_a is never written here.
+#   run-margay3 build     only the build, about 25 minutes, the phone is not needed
+#   run-margay3 go        the build if it is missing, one start from RAM, all checks. Phone on cat5 USB, not in the
+#                         dock, unfolded, margay2 running. Afterwards it stays in margay3 until Astra has read the output
+#   run-margay3 back      restart to margay2, its makeshift for the loudspeakers on again
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then (umask 077; mkdir -p "$HOME/oneli/private/margay3"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/margay3/run.txt"; exit "${PIPESTATUS[0]}"; fi
+. "$HERE/common.sh"; set +e
+BAD=; WAYBACK="Way back to margay2: run-margay3 back"
+no() { BAD="$BAD $1"; echo "  NOT $2"; }
+debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
+build() { [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" = 1 ] || halt "Astra has not released margay3. Nothing was done"; "$D/build-margay3" || halt "margay3 was not built. The phone was not touched"; }
+tries() { # what this kernel is for, by the owner's eyes and ears
+  local a; echo; screen_state || no lines "the inner screen does not use its own compression ranges"
+  if tar -C "$D/../inner-lines" -cf - phone page.html | P "rm -rf /run/inner-lines; mkdir -m 755 /run/inner-lines && tar -C /run/inner-lines --no-same-owner -xf -" && S "sh /run/inner-lines/phone page" > /dev/null; then
+    echo "A page of small coloured text opens on the phone. Tap it, it fills the screen. Turn the phone to landscape and back."
+    if ask "Thin lines or stripes across the page? [y/n]"; then no lines "lines on the inner screen"; else echo "  ok  no lines"; fi; echo "Tap the page again and close it."
+  else no page "the test page did not open"; fi
+  echo; sound_state || no amplifiers "the loudspeakers' amplifiers"
+  echo "Now play your MP3 through the phone's own speaker. Pause it for 20 seconds and play again. Twice."
+  if ask "Did the sound come back at once both times? [y/n]"; then echo "  ok  sound after a pause"; else no sound "no sound after a pause"; fi; }
+go() {
+  build; margay2_here; margay3_here; echo
+  read -rp "Phone on cat5 USB, not in the dock, unfolded, work saved. Then Enter. " _ < "$TTY"
+  reach 3 || halt "phone not reachable on cat5 USB"
+  if ! runs "$R4"; then
+    runs "$R1" || halt "the phone does not run margay2"; flashed "$IMG1" "$I1" || halt "boot_a is not the installed margay2"; echo "  ok  boot_a holds margay2"
+    margay2_modules || { tail -2 "$OUT/phone-margay2.txt"; halt "the modules of margay2 on the phone are not complete"; }; echo "  ok  modules of margay2 on the phone, every file"
+    [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"; packs
+    addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay3 were not copied"; }; echo "  ok  modules of margay3 copied, those of margay2 untouched"
+    late "state $R4" > /dev/null || halt "the driver order on the phone does not fit margay3. No start was made"
+    awake off || halt "the makeshift for the loudspeakers could not be taken off. No start was made"
+    fb; $FB boot "$IMG4" || { awake on; halt "fastboot did not take the image. Restart the phone without pressing keys. $WAYBACK"; }
+    echo "started, waiting for the phone"; sleep "${FIRST:-25}"; reach 80 && debian 80 || halt "margay3 does not come up. Restart the phone without pressing keys, margay2 comes back. Then: run-margay3 back"; settle; fi
+  runs "$R4" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not margay3. $WAYBACK"
+  addr; "$C/camset" phone "$SET4" $A > "$OUT/phone-margay3.txt" 2>&1 && echo "  ok  runs exactly this kernel, every module file" || { tail -2 "$OUT/phone-margay3.txt"; no modules "kernel or modules are not this margay3"; }
+  flashed "$IMG1" "$I1" || halt "boot_a has changed. Paste this, do not restart"
+  ask "Do you see the login window or your desktop on the inner screen? [y/n]" || no dark "the inner screen is dark"
+  login; checks_send; S 'python3 -I /run/margay3/checks kernel' || no kernel "kernel"
+  tries
+  S "sh $Y/phone faults" > "$OUT/faults.txt" 2>&1; [ ! -s "$OUT/faults.txt" ] && echo "  ok  no sound fault in the kernel log" || { no log "sound faults in the kernel log:"; tail -8 "$OUT/faults.txt" | cut -c1-170; }
+  S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true' | grep -qx 0 && echo "  ok  no lost graphics answers" || no graphics "lost graphics answers"
+  S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel.log" 2>/dev/null
+  rm -f "$OUT/trial.pass"; echo
+  if [ -z "$BAD" ]; then echo "$I4 $(boot_id)" > "$OUT/trial.pass"; echo "RESULT: PASS, margay3 ${I4:0:8} from RAM"; else echo "RESULT: not right:$BAD"; fi
+  echo "Paste this output and leave the phone as it is. $WAYBACK"; }
+back() {
+  margay2_here; reach 20 || halt "phone not reachable on cat5 USB. Restart it without pressing keys, margay2 comes back. Then repeat"
+  debian 20 || halt "Debian does not run on the phone yet. Repeat"; flashed "$IMG1" "$I1" || halt "boot_a is not margay2. If margay3 is installed: install-margay3 back"
+  awake on || halt "the makeshift for the loudspeakers was not written"; S "sync; systemctl reboot" || true; echo "restarting to margay2"; sleep "${FIRST:-40}"
+  reach 80 && debian 80 && runs "$R1" || halt "the phone does not run margay2. Restart it without pressing keys"
+  if [ -s "$W4/margay3.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay3.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay3 were not removed"; }; fi
+  echo "RESULT: margay2 runs again, modules of margay3 removed, makeshift for the loudspeakers on"; }
+case "${1:-}" in build) build ;; go) go ;; back) back ;; *) sed -n '4,7p' "$0"; exit 2 ;; esac

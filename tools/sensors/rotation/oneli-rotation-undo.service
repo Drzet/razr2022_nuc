@@ -1,0 +1,11 @@
+[Unit]
+Description=KDE's rotation setting as before the rotation service, once
+After=local-fs.target oneli-screens.service
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/var/lib/oneli-rotation-undo/kde-always undo
+
+[Install]
+WantedBy=graphical.target

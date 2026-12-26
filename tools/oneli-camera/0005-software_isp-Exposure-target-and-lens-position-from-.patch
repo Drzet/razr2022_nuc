@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:30:00 +0000
+Subject: [PATCH] software_isp: Exposure target and lens position from the tuning file
+
+Two optional values, both as before if they are missing:
+
+  lensPosition: 3276            top level, units of the lens driver
+  algorithms:
+    - Agc:
+        exposureTarget: 2.1     1.6 to 3.5, 2.5 without it
+
+The lens is moved when the camera starts and to 0 when it stops, so that its
+driver can switch it off. Not from upstream.
+---
+ .../libcamera/internal/software_isp/software_isp.h |  2 ++
+ src/ipa/simple/algorithms/agc.cpp                  | 28 ++++++++++++++++++----
+ src/ipa/simple/algorithms/agc.h                    |  4 ++++
+ src/libcamera/pipeline/simple/simple.cpp           | 24 +++++++++++++++++++
+ src/libcamera/software_isp/software_isp.cpp        | 17 +++++++++++++
+ 5 files changed, 71 insertions(+), 4 deletions(-)
+
+diff --git a/include/libcamera/internal/software_isp/software_isp.h b/include/libcamera/internal/software_isp/software_isp.h
+index d51b03fd..2498e9c3 100644
+--- a/include/libcamera/internal/software_isp/software_isp.h
++++ b/include/libcamera/internal/software_isp/software_isp.h
+@@ -53,6 +53,7 @@ public:
+ 	int loadConfiguration([[maybe_unused]] const std::string &filename) { return 0; }
+ 
+ 	bool isValid() const;
++	int32_t lensPosition() const { return lensPosition_; }
+ 
+ 	std::vector<PixelFormat> formats(PixelFormat input);
+ 
+@@ -93,6 +94,7 @@ private:
+ 	void outputReady(FrameBuffer *output);
+ 
+ 	std::unique_ptr<DebayerCpu> debayer_;
++	int32_t lensPosition_ = 0;
+ 	Thread ispWorkerThread_;
+ 	SharedMemObject<DebayerParams> sharedParams_;
+ 	DebayerParams debayerParams_;
+diff --git a/src/ipa/simple/algorithms/agc.cpp b/src/ipa/simple/algorithms/agc.cpp
+index 3cd108be..ba429456 100644
+--- a/src/ipa/simple/algorithms/agc.cpp
++++ b/src/ipa/simple/algorithms/agc.cpp
+@@ -25,9 +25,12 @@ static constexpr unsigned int kExposureBinsCount = 5;
+ 
+ /*
+  * The exposure is optimal when the mean sample value of the histogram is
+- * in the middle of the range.
++ * in the middle of the range. The tuning file may ask for another value, lower
++ * ones keep more of the bright parts.
+  */
+-static constexpr float kExposureOptimal = kExposureBinsCount / 2.0;
++static constexpr double kExposureOptimal = kExposureBinsCount / 2.0;
++static constexpr double kExposureTargetMin = 1.6;
++static constexpr double kExposureTargetMax = 3.5;
+ 
+ /*
+  * This implements the hysteresis for the exposure adjustment.
+@@ -49,9 +52,23 @@ static constexpr double kExposureStep = 0.2;
+ static constexpr unsigned int kFramesToSettle = 4;
+ 
+ Agc::Agc()
++	: target_(kExposureOptimal)
+ {
+ }
+ 
++int Agc::init([[maybe_unused]] IPAContext &context, const YamlObject &tuningData)
++{
++	const double target = tuningData["exposureTarget"].get<double>(kExposureOptimal);
++
++	if (target >= kExposureTargetMin && target <= kExposureTargetMax)
++		target_ = target;
++	else
++		LOG(IPASoftExposure, Warning)
++			<< "exposureTarget " << target << " is out of range, using " << target_;
++
++	return 0;
++}
++
+ void Agc::updateExposure(IPAContext &context, IPAFrameContext &frameContext, double exposureMSV)
+ {
+ 	/*
+@@ -59,8 +76,11 @@ void Agc::updateExposure(IPAContext &context, IPAFrameContext &frameContext, dou
+ 	 * Only one in kFramesToSettle + 1 frames is changed, so this is not
+ 	 * faster than 10% in every frame.
+ 	 */
+-	const double error = kExposureOptimal - exposureMSV;
+-	const double factor = 1.0 + kExposureStep * error;
++	const double error = target_ - exposureMSV;
++	double factor = 1.0 + kExposureStep * error;
++	/* The mean cannot be below 1. A lower target must not make a dark start slower */
++	if (error > 0)
++		factor = 1.0 + kExposureStep * error * (kExposureOptimal - 1.0) / (target_ - 1.0);
+ 
+ 	double next;
+ 	int32_t &exposure = frameContext.sensor.exposure;
+diff --git a/src/ipa/simple/algorithms/agc.h b/src/ipa/simple/algorithms/agc.h
+index 112d9f5a..2e831532 100644
+--- a/src/ipa/simple/algorithms/agc.h
++++ b/src/ipa/simple/algorithms/agc.h
+@@ -19,6 +19,8 @@ public:
+ 	Agc();
+ 	~Agc() = default;
+ 
++	int init(IPAContext &context, const YamlObject &tuningData) override;
++
+ 	void process(IPAContext &context, const uint32_t frame,
+ 		     IPAFrameContext &frameContext,
+ 		     const SwIspStats *stats,
+@@ -26,6 +28,8 @@ public:
+ 
+ private:
+ 	void updateExposure(IPAContext &context, IPAFrameContext &frameContext, double exposureMSV);
++
++	double target_;
+ };
+ 
+ } /* namespace ipa::soft::algorithms */
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 21e5401a..9bfbb9b8 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -30,6 +30,7 @@
+ #include <libcamera/stream.h>
+ 
+ #include "libcamera/internal/camera.h"
++#include "libcamera/internal/camera_lens.h"
+ #include "libcamera/internal/camera_sensor.h"
+ #include "libcamera/internal/camera_sensor_properties.h"
+ #include "libcamera/internal/converter.h"
+@@ -223,6 +224,7 @@ public:
+ 
+ 	int init();
+ 	int setupLinks();
++	void setLens(bool on);
+ 	int setupFormats(V4L2SubdeviceFormat *format,
+ 			 V4L2Subdevice::Whence whence,
+ 			 Transform transform = Transform::Identity);
+@@ -915,6 +917,25 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
+ 	sensor_->setControls(&ctrls);
+ }
+ 
++/*
++ * A fixed focus from the tuning file, while the camera runs. A picture without
++ * focus is better than none, so an error is only reported. Position 0 lets the
++ * lens driver switch the lens off.
++ */
++void SimpleCameraData::setLens(bool on)
++{
++	CameraLens *lens = sensor_->focusLens();
++	const int32_t position = swIsp_ ? swIsp_->lensPosition() : 0;
++
++	if (!lens || position <= 0)
++		return;
++
++	if (lens->setFocusPosition(on ? position : 0))
++		LOG(SimplePipeline, Warning) << "Failed to move the lens";
++	else
++		LOG(SimplePipeline, Debug) << "Lens at " << (on ? position : 0);
++}
++
+ /* Retrieve all source pads connected to a sink pad through active routes. */
+ std::vector<const MediaPad *> SimpleCameraData::routedSourcePads(MediaPad *sink)
+ {
+@@ -1369,6 +1390,8 @@ int SimplePipelineHandler::start(Camera *camera, [[maybe_unused]] const ControlL
+ 
+ 	video->bufferReady.connect(data, &SimpleCameraData::imageBufferReady);
+ 
++	data->setLens(true);
++
+ 	ret = video->streamOn();
+ 	if (ret < 0) {
+ 		stop(camera);
+@@ -1409,6 +1432,7 @@ void SimplePipelineHandler::stopDevice(Camera *camera)
+ 	}
+ 
+ 	video->streamOff();
++	data->setLens(false);
+ 	video->releaseBuffers();
+ 
+ 	video->bufferReady.disconnect(data, &SimpleCameraData::imageBufferReady);
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index 2bea64d9..59a0024b 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -13,12 +13,15 @@
+ #include <sys/types.h>
+ #include <unistd.h>
+ 
++#include <libcamera/base/file.h>
++
+ #include <libcamera/controls.h>
+ #include <libcamera/formats.h>
+ #include <libcamera/stream.h>
+ 
+ #include "libcamera/internal/ipa_manager.h"
+ #include "libcamera/internal/software_isp/debayer_params.h"
++#include "libcamera/internal/yaml_parser.h"
+ 
+ #include "debayer_cpu.h"
+ 
+@@ -124,6 +127,14 @@ SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
+ 	std::string ipaTuningFile =
+ 		ipa_->configurationFile(sensor->model() + ".yaml", "uncalibrated.yaml");
+ 
++	/* The lens belongs to the pipeline handler, the IPA has no way to it. */
++	File tuning(ipaTuningFile);
++	if (tuning.open(File::OpenModeFlag::ReadOnly)) {
++		std::unique_ptr<YamlObject> data = YamlParser::parse(tuning);
++		if (data)
++			lensPosition_ = (*data)["lensPosition"].get<int32_t>(0);
++	}
++
+ 	int ret = ipa_->init(IPASettings{ ipaTuningFile, sensor->model() },
+ 			     debayer_->getStatsFD(),
+ 			     sharedParams_.fd(),
+@@ -182,6 +193,12 @@ bool SoftwareIsp::isValid() const
+ 	return !!debayer_;
+ }
+ 
++/**
++ * \fn SoftwareIsp::lensPosition()
++ * \brief The fixed lens position of the tuning file, for lenses without autofocus
++ * \return The position in units of the lens driver, or 0 if the file has none
++ */
++
+ /**
+   * \brief Get the output formats supported for the given input format
+   * \param[in] inputFormat The input format

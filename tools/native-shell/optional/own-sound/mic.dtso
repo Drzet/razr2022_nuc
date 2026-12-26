@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Microphones, added to the running in3 from /run. A restart removes it. make-parts replaces the
+ * names between @ signs by the numbers of in3's own device tree, which carries no labels.
+ * Nothing here switches a part on, that is done by pins-on and va-on, one at a time.
+ */
+/dts-v1/;
+/plugin/;
+/ {
+	/*
+	 * L6C feeds the microphones, exactly 1.8 V: stock's sound card asks for that. Stock's regulator
+	 * itself allows 3.008 V and begins with 2.96 V, so the range must never be taken from there.
+	 */
+	fragment@0 { target-path = "@rsc@"; __overlay__ {
+		regulators-9 { compatible = "qcom,pm8350c-rpmh-regulators"; qcom,pmic-id = "c";
+			mic_l6c: ldo6 { regulator-name = "oneli-l6c-microphones"; regulator-min-microvolt = <1800000>; regulator-max-microvolt = <1800000>; regulator-initial-mode = <3>; };
+		};
+	}; };
+	/* Clock out and data in, one pair per two microphones, as in waipio-lpi.dtsi */
+	fragment@1 { target-path = "@lpi@"; __overlay__ {
+		mic01: oneli-dmic01-state { clk-pins { pins = "gpio6"; function = "dmic1_clk"; drive-strength = <8>; bias-disable; output-high; }; data-pins { pins = "gpio7"; function = "dmic1_data"; bias-disable; input-enable; }; };
+		mic23: oneli-dmic23-state { clk-pins { pins = "gpio8"; function = "dmic2_clk"; drive-strength = <8>; bias-disable; output-high; }; data-pins { pins = "gpio9"; function = "dmic2_data"; bias-disable; input-enable; }; };
+		mic45: oneli-dmic45-state { clk-pins { pins = "gpio12"; function = "dmic3_clk"; drive-strength = <8>; bias-disable; output-high; }; data-pins { pins = "gpio13"; function = "dmic3_data"; bias-disable; input-enable; }; };
+		mic67: oneli-dmic67-state { clk-pins { pins = "gpio17"; function = "dmic4_clk"; drive-strength = <8>; bias-disable; output-high; }; data-pins { pins = "gpio18"; function = "dmic4_data"; bias-disable; input-enable; }; };
+	}; };
+	/* 2.4 MHz is the clock stock records with */
+	fragment@2 { target-path = "@va@"; __overlay__ {
+		pinctrl-0 = <&mic01>, <&mic23>, <&mic45>, <&mic67>; pinctrl-names = "default"; vdd-micb-supply = <&mic_l6c>; qcom,dmic-sample-rate = <2400000>;
+	}; };
+	/* Without these routes a recording runs, but the microphones get no supply */
+	fragment@3 { target-path = "/sound"; __overlay__ {
+		audio-routing = "VA DMIC0", "vdd-micb", "VA DMIC1", "vdd-micb", "VA DMIC2", "vdd-micb", "VA DMIC3", "vdd-micb",
+				"VA DMIC4", "vdd-micb", "VA DMIC5", "vdd-micb", "VA DMIC6", "vdd-micb", "VA DMIC7", "vdd-micb";
+		dp0-dai-link { status = "disabled"; };
+		va-dai-link { link-name = "VA Capture"; cpu { sound-dai = <@bedai@ 110>; }; platform { sound-dai = <@apm@>; }; codec { sound-dai = <@vacodec@ 0>; }; };
+	}; };
+};

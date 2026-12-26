@@ -17,6 +17,12 @@ cat > /etc/NetworkManager/conf.d/10-oneli.conf <<'C'
 [keyfile]
 unmanaged-devices=interface-name:usb0
 C
+# Wi-Fi: power saving off from before the joining, or answers wait for the router's beacon
+# (docs/handoffs/oneli-wifi.md, fourth run). Switching it off later does not help.
+cat > /etc/NetworkManager/conf.d/oneli-wifi.conf <<'C'
+[connection]
+wifi.powersave = 2
+C
 rm -f /etc/systemd/network/20-wired.network
 systemctl enable NetworkManager.service
 # KDE's login screen replaces the temporary sway service.

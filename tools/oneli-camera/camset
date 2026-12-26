@@ -33,6 +33,7 @@ CAMERA = ("qcom-camss", "i2c-qcom-cci", "camcc-sm8450", "hi1336", "ov32c4c", "ov
 FIRMWARE = ("lib/firmware/qcom/gmu_gen70000.bin", "lib/firmware/qca/hpbtfw21.tlv", "lib/firmware/qca/hpnv21g.bin")
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 P = 4096
+LIST = "oneli-features"     # what the kernel has, native-shell/kernel-features
 
 
 class Stop(Exception):
@@ -110,6 +111,24 @@ def modules(path):
     return rels.pop(), mods
 
 
+def features(path, rel):
+    """The names in the archive's features file, None if it has none (all kernels up to in3)."""
+    with tarfile.open(path) as t:
+        text = [t.extractfile(m).read().decode() for m in t if m.isfile() and m.name.lstrip("./") == f"lib/modules/{rel}/{LIST}"]
+    if not text:
+        return None
+    l = text[0].splitlines()
+    if len(text) != 1 or l[:1] != ["release " + rel] or not all(re.fullmatch(r"has [a-z0-9-]+", x) for x in l[1:]):
+        raise Stop(f"{LIST} in the module archive is not readable or of another kernel")
+    return [x[4:] for x in l[1:]]
+
+
+def camera_kernel(s):
+    """Up to in3 the name says it, from margay1 on the features recorded in the set."""
+    return bool(re.fullmatch(r"\d[\w.+-]*", s["release"])
+                and (re.search(r"-(dpdiag-camera2|iris3-cover3-camera3)-", s["release"]) or "cameras" in (s.get("features") or [])))
+
+
 def vermagic(data):
     m = re.search(rb"vermagic=([^ \0]+)", data)
     return m[1].decode() if m else None
@@ -138,6 +157,8 @@ def verify(s, d):
     need(s["stamp"] in stamps(mods), f"module stamp recomputed from {len(mods)} modules")
     bad = [n for n, m in mods.items() if vermagic(m) != rel]
     need(not bad, "every module's vermagic matches" + (f" (not: {bad[:3]})" if bad else ""))
+    has = features(tar, rel)
+    need(has == s.get("features"), "what the kernel has: " + (", ".join(has) if has else "no list, as in every kernel up to in3") + ("" if has == s.get("features") else ". NOT as recorded"))
     names = {os.path.basename(n).split(".ko")[0].replace("_", "-") for n in mods}
     need(not set(CAMERA) - names, "all camera modules present" + (f" (missing {sorted(set(CAMERA) - names)})" if set(CAMERA) - names else ""))
     boot = {n.split(f"lib/modules/{rel}/", 1)[1]: v for n, v in rd.items() if n.startswith(f"lib/modules/{rel}/") and ".ko" in n}
@@ -170,7 +191,7 @@ def phone(s, host, run):
 echo running=$(uname -r)
 echo id=$(od -An -v -tx1 /sys/kernel/notes | tr -d ' \\n')
 echo stamp=$(cat $D/.oneli-build 2>/dev/null)
-[ -d $D ] && (cd $D && find . -type f -name '*.ko*' -exec md5sum {{}} +) | sed 's/^/mod /'
+[ -d $D ] && (cd $D && find . -type f \\( -name '*.ko*' -o -name {LIST} \\) -exec md5sum {{}} +) | sed 's/^/mod /'
 true"""
     o = subprocess.run(SSH + [host, "sh -s"], input=q, text=True, stdout=subprocess.PIPE)
     if o.returncode:
@@ -189,7 +210,10 @@ def installed(s, d, host):
     got, have = phone(s, host, None)
     need(got["stamp"] == s["stamp"], "phone: module directory carries this set's stamp")
     want = {"./" + n: hashlib.md5(v).hexdigest() for n, v in mods.items()}
-    need(have == want, f"phone: all {len(want)} module files identical to the archive")
+    has = features(os.path.join(d, s["modules"]), s["release"])
+    if has is not None:
+        want["./" + LIST] = hashlib.md5(("release " + s["release"] + "\n" + "".join(f"has {x}\n" for x in has)).encode()).hexdigest()
+    need(have == want, f"phone: all {len(mods)} module files" + (" and the list of what the kernel has" if has is not None else "") + " identical to the archive")
     return got
 
 
@@ -211,6 +235,9 @@ def record(d, log, base, cam):
          "kernel_sha256": sha(kernel), "build_id": build_id(os.path.join(d, "../linux-ncm/out/vmlinux")),
          "base_commit": base, "camera_commit": cam, "init_sha256": sha(rd["init"]),
          "firmware": {n: sha(v) for n, v in sorted(rd.items()) if n.startswith("lib/firmware/")}}
+    has = features(os.path.join(d, mods), rel)
+    if has is not None:
+        s["features"] = has
     need(read(os.path.join(d, f"modules-{rel}.id")).decode().strip() == stamp, "stamp file agrees with the log")
     need(img[12:20] == s["image_sha256"][:8], "image name carries its own hash")
     verify(s, d)
@@ -247,8 +274,13 @@ def main(a):
             need(old == new, f"compiled init identical to the one in the image (image {old[:16]}…, compiled {new[:16]}…)")
             return None
         cable(a[3])
-        o = subprocess.run(SSH + [a[3], f"head -c {os.path.getsize(img)} /dev/disk/by-partlabel/boot_a | sha256sum"], text=True, stdout=subprocess.PIPE, check=True).stdout
-        need(o.split()[0] == want.lower(), "phone: boot_a holds this image")
+        # Right after a start the name of boot_a may not exist yet. Then head reads nothing, and the
+        # hash of nothing is no statement about boot_a. So head has to say that it succeeded
+        o = subprocess.run(SSH + [a[3], f"exec 3>&1; {{ head -c {os.path.getsize(img)} /dev/disk/by-partlabel/boot_a; echo \"read $?\" >&3; }} | sha256sum"], text=True, stdout=subprocess.PIPE, check=True).stdout.splitlines()
+        got = [l.split()[0] for l in o if re.fullmatch(r"[0-9a-f]{64} +-", l)]
+        if "read 0" not in o or len(got) != 1 or got[0] == sha(b""):
+            raise Stop("phone: nothing was read from boot_a, that says nothing about its content")
+        need(got[0] == want.lower(), "phone: boot_a holds this image")
         return None
     with open(a[1]) as f:
         s = json.load(f)
@@ -270,7 +302,7 @@ def main(a):
         sys.exit(__doc__)
     host, rel = a[2], s["release"]
     cable(host)
-    if not re.fullmatch(r"[\w.+-]*-(dpdiag-camera2|iris3-cover3-camera3)-[\w.+-]*", rel):
+    if not camera_kernel(s):
         raise Stop("not a camera release")
     if a[0] == "phone":
         got = installed(s, d, host)

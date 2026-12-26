@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, desktop on the inner screen: does brightness work, and if not, where
+does it stop? Dims for 4 seconds the way KDE's slider does, then for 4 seconds directly in the
+panel's driver, and puts back what was there."""
+import glob, json, os, pwd, subprocess, sys, threading, time
+R = os.environ.get("ROOT", "")
+B, WAIT = R + "/sys/class/backlight/oneli-inner/brightness", float(os.environ.get("WAIT", 4))
+
+
+def shell():
+    for c in glob.glob("/proc/[0-9]*/comm"):
+        try:
+            if open(c).read().strip() == "plasmashell":
+                return pwd.getpwuid(os.stat(os.path.dirname(c)).st_uid)
+        except (OSError, KeyError):
+            pass
+    sys.exit("STOP: log in to the desktop first")
+
+
+u = shell()
+
+
+def kde(*a):
+    run = "/run/user/%d" % u.pw_uid
+    r = subprocess.run(["runuser", "-u", u.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "DBUS_SESSION_BUS_ADDRESS=unix:path=%s/bus" % run,
+                        "busctl", "--user", "--timeout=10", *a], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    return r.stdout.strip() or r.stderr.strip()
+
+
+def slider(method, *a):
+    return kde("call", "org.kde.Solid.PowerManagement", "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+               "org.kde.Solid.PowerManagement.Actions.BrightnessControl", method, *a)
+
+
+def now():
+    return int(open(B).read() or 0)
+
+
+def number(s):
+    return int(s.split()[1]) if s.startswith("i ") else None
+
+
+def watch(action):
+    """Every value the panel had, from before the change on"""
+    seen, stop = [now()], threading.Event()
+
+    def look():
+        while not stop.wait(0.01):
+            v = now()
+            if v != seen[-1]:
+                seen.append(v)
+    t = threading.Thread(target=look)
+    t.start()
+    said = action()
+    time.sleep(WAIT)
+    stop.set()
+    t.join()
+    return seen, said
+
+
+def direct():
+    try:
+        with open(B, "w") as f:
+            f.write("500")
+    except OSError as e:
+        return str(e)
+    return ""
+
+
+began, start, old, top = time.time(), now(), number(slider("brightness")), number(slider("brightnessMax"))
+print("panel %d of 3515, KDE's slider %s of %s" % (start, old, top))
+print("screens in KDE's brightness control:")
+for line in kde("tree", "--list", "org.kde.ScreenBrightness").splitlines():
+    if line.startswith("/org/kde/ScreenBrightness/"):
+        print("  " + line.rsplit("/", 1)[1], *(kde("get-property", "org.kde.ScreenBrightness", line, "org.kde.ScreenBrightness.Display", p) for p in ("Label", "IsInternal", "Brightness", "MaxBrightness")))
+for f in glob.glob(R + u.pw_dir + "/.config/kwinoutputconfig.json"):
+    for o in next(p["data"] for p in json.load(open(f)) if p["name"] == "outputs"):
+        print("  KWin %s: brightness %s, by software allowed: %s" % (o.get("connectorName"), o.get("brightness"), o.get("allowSdrSoftwareBrightness")))
+one = None
+if top:
+    print("1. dimming through KDE", flush=True)
+    one, said = watch(lambda: slider("setBrightnessSilent", "i", str(max(1, top * 15 // 100))))
+    print("   panel went: %s %s" % (" > ".join(map(str, one)), said))
+    slider("setBrightnessSilent", "i", str(old))
+    time.sleep(2)
+print("2. dimming directly", flush=True)
+two, err = watch(direct)
+print("   panel went: %s %s" % (" > ".join(map(str, two)), err))
+with open(B, "w") as f:
+    f.write(str(start))
+if not R:
+    print("log:")
+    print(subprocess.run("journalctl --no-pager -o cat --since=@%d | grep -iE 'backlight|bright|powerdevil|dsi|panel' | sort | uniq -c | cut -c1-200 | head -n 25" % began, shell=True, capture_output=True, text=True).stdout)
+kept = lambda s: s and abs(s[-1] - 500) < 150
+print("RESULT: " + ("the driver refuses: " + err if err else "something sets the old value again" if two[-1] != 500 or (one and len(one) > 2 and one[-1] == start) else
+                    "KDE and driver both work" if kept(one) else "the driver takes it, KDE does not reach the panel"))

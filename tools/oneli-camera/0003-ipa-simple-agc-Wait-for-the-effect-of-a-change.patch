@@ -1,0 +1,171 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 15:00:00 +0000
+Subject: [PATCH] ipa: simple: agc: Wait for the effect of a change
+
+In 0.4.0 every frame is judged against the exposure and gain that
+DelayedControls reports for it, and changed by 10%. The simple pipeline
+handler never enables the frame start events and writes the controls at
+once, so the report is right only if a value acts exactly three processed
+frames later. If it acts earlier, as with an application that takes fewer
+frames than the sensor delivers, brightness and value belong to different
+frames, and the picture swings between black and white for ever.
+
+Start from the value asked for last, change it once and wait until the change
+shows. The step follows the size of the error, so that this is not slower.
+
+Newer versions attack the same with frame start events (183bab16, 0.5), which
+our camera driver does not offer, and with a proportional step (6b5c42a9a,
+0.7.2). Not from upstream, written for this phone.
+---
+ src/ipa/simple/algorithms/agc.cpp | 85 +++++++++++++++++++++++++--------------
+ src/ipa/simple/ipa_context.h      |  8 ++++
+ 2 files changed, 63 insertions(+), 30 deletions(-)
+
+diff --git a/src/ipa/simple/algorithms/agc.cpp b/src/ipa/simple/algorithms/agc.cpp
+index 72aade14..3cd108be 100644
+--- a/src/ipa/simple/algorithms/agc.cpp
++++ b/src/ipa/simple/algorithms/agc.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "agc.h"
+ 
++#include <algorithm>
+ #include <stdint.h>
+ 
+ #include <libcamera/base/log.h>
+@@ -35,6 +36,18 @@ static constexpr float kExposureOptimal = kExposureBinsCount / 2.0;
+  */
+ static constexpr float kExposureSatisfactory = 0.2;
+ 
++/*
++ * Relative change for an error of 1. The mean sample value moves by about 2 when
++ * the exposure grows by a factor of e, so this is a good third of the way.
++ */
++static constexpr double kExposureStep = 0.2;
++
++/*
++ * Frames to wait after a change. Up to three frames for the processing and the
++ * sensor, and one to spare.
++ */
++static constexpr unsigned int kFramesToSettle = 4;
++
+ Agc::Agc()
+ {
+ }
+@@ -42,46 +55,33 @@ Agc::Agc()
+ void Agc::updateExposure(IPAContext &context, IPAFrameContext &frameContext, double exposureMSV)
+ {
+ 	/*
+-	 * kExpDenominator of 10 gives ~10% increment/decrement;
+-	 * kExpDenominator of 5 - about ~20%
++	 * Far from the optimum by up to about a half, near it by a few percent.
++	 * Only one in kFramesToSettle + 1 frames is changed, so this is not
++	 * faster than 10% in every frame.
+ 	 */
+-	static constexpr uint8_t kExpDenominator = 10;
+-	static constexpr uint8_t kExpNumeratorUp = kExpDenominator + 1;
+-	static constexpr uint8_t kExpNumeratorDown = kExpDenominator - 1;
++	const double error = kExposureOptimal - exposureMSV;
++	const double factor = 1.0 + kExposureStep * error;
+ 
+ 	double next;
+ 	int32_t &exposure = frameContext.sensor.exposure;
+ 	double &again = frameContext.sensor.gain;
+ 
+-	if (exposureMSV < kExposureOptimal - kExposureSatisfactory) {
+-		next = exposure * kExpNumeratorUp / kExpDenominator;
+-		if (next - exposure < 1)
+-			exposure += 1;
++	if (error > kExposureSatisfactory) {
++		if (exposure < context.configuration.agc.exposureMax)
++			exposure = std::max<int32_t>(exposure * factor, exposure + 2);
+ 		else
+-			exposure = next;
+-		if (exposure >= context.configuration.agc.exposureMax) {
+-			next = again * kExpNumeratorUp / kExpDenominator;
+-			if (next - again < context.configuration.agc.againMinStep)
+-				again += context.configuration.agc.againMinStep;
+-			else
+-				again = next;
+-		}
++			again = std::max(again * factor, again + 0.01);
+ 	}
+ 
+-	if (exposureMSV > kExposureOptimal + kExposureSatisfactory) {
+-		if (exposure == context.configuration.agc.exposureMax &&
+-		    again > context.configuration.agc.againMin) {
+-			next = again * kExpNumeratorDown / kExpDenominator;
+-			if (again - next < context.configuration.agc.againMinStep)
+-				again -= context.configuration.agc.againMinStep;
+-			else
+-				again = next;
++	if (error < -kExposureSatisfactory) {
++		if (again > context.configuration.agc.againMin) {
++			next = again * factor;
++			/* Below the lowest gain the exposure takes the rest */
++			if (next < context.configuration.agc.againMin)
++				exposure *= next / context.configuration.agc.againMin;
++			again = next;
+ 		} else {
+-			next = exposure * kExpNumeratorDown / kExpDenominator;
+-			if (exposure - next < 1)
+-				exposure -= 1;
+-			else
+-				exposure = next;
++			exposure = std::min<int32_t>(exposure * factor, exposure - 2);
+ 		}
+ 	}
+ 
+@@ -129,7 +129,32 @@ void Agc::process(IPAContext &context,
+ 	}
+ 
+ 	float exposureMSV = (denom == 0 ? 0 : static_cast<float>(num) / denom);
++
++	/*
++	 * The values reported for this frame come from bookkeeping that assumes a
++	 * fixed delay. If the sensor acts earlier, or frames are left out, they are
++	 * those of another frame, and the control swings between black and white.
++	 * So start from what was asked for last, and judge it once it shows.
++	 */
++	auto &agc = context.activeState.agc;
++	if (agc.valid) {
++		frameContext.sensor.exposure = agc.exposure;
++		frameContext.sensor.gain = agc.again;
++	}
++
++	if (agc.wait) {
++		agc.wait--;
++		return;
++	}
++
+ 	updateExposure(context, frameContext, exposureMSV);
++
++	if (!agc.valid || agc.exposure != frameContext.sensor.exposure ||
++	    agc.again != frameContext.sensor.gain)
++		agc.wait = kFramesToSettle;
++	agc.exposure = frameContext.sensor.exposure;
++	agc.again = frameContext.sensor.gain;
++	agc.valid = true;
+ }
+ 
+ REGISTER_IPA_ALGORITHM(Agc, "Agc")
+diff --git a/src/ipa/simple/ipa_context.h b/src/ipa/simple/ipa_context.h
+index 4af51306..97e68b9f 100644
+--- a/src/ipa/simple/ipa_context.h
++++ b/src/ipa/simple/ipa_context.h
+@@ -35,6 +35,14 @@ struct IPAActiveState {
+ 		uint8_t level;
+ 	} blc;
+ 
++	/* What was asked for last, and how many frames to wait until it shows */
++	struct {
++		int32_t exposure;
++		double again;
++		unsigned int wait;
++		bool valid;
++	} agc;
++
+ 	struct {
+ 		double red;
+ 		double green;

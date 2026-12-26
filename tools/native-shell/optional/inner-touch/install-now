@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Astra's conditions of 6faf7d4b that desktop-install does not check itself, all
+# read-only, then the released "desktop-install go", unchanged since 17955b99.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"
+S() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@" </dev/null; }
+[ "$(sha256sum < "$D/desktop-install" | cut -c1-64)" = "1e61bc571bd061e6431aba4e1232d5d9fe4c076ade0ba13f1e80140c5c0c7353" ] || halt "desktop-install is not the released one"
+S true || halt "phone not reachable on cat5 USB"
+[ "$(S 'cat /proc/sys/kernel/random/boot_id')" = "$(cat "$OUT/camera/check.pass" 2>/dev/null || echo none)" ] || halt "the phone was restarted since the camera check. Nothing was changed"
+echo "  ok  same start as the camera check"
+for h in 91238e9e61c3ac9a7841e728d098b497e4ba4ac7cda3c23ea9b5c8dc01da4ca9 b7e0f1b4eb9b66a8e797d4bcdbb0822fee1e72f99d1babb405027988d0913b42 d88b45fa005874b085b82e31fa82c06c9ec1b1ba73d12a2032f034770d3519d9; do
+  grep -q "$h" "$OUT/install/manifest.txt" && grep -q "^$h  " "$W2/$NAME.sha256" || halt "the manifest is not the one that was released. Nothing was changed"; done
+echo "  ok  manifest is the released one"
+f=$(ls -t ~/oneli/private/"$NAME"-frozen-*.tar.gz 2>/dev/null | head -1) || true; [ -s "$f" ] || halt "no saved settings. First: try-inner-touch freeze"
+l=$(tar -tzf "$f"); for x in 'var/lib/sddm/.config/kwinoutputconfig.json' 'home/[^/]*/.config/kwinoutputconfig.json' 'home/[^/]*/.config/plasma-org.kde.plasma.desktop-appletsrc' 'home/[^/]*/.config/plasmashellrc' 'home/[^/]*/.config/kwinrc' 'etc/sddm.conf.d/zz-oneli-keyboard.conf'; do
+  grep -qx "$x" <<< "$l" || halt "the saved settings lack $x. First: try-inner-touch freeze"; done
+echo "  ok  saved settings are complete"
+other=$(fastboot devices 2>/dev/null || true; sudo -n fastboot devices 2>/dev/null || true)
+[ -z "$(tr -d "[:space:]" <<< "$other")" ] || halt "another device is in fastboot on cat5. Unplug it first. Nothing was changed"
+echo "  ok  no other device in fastboot. Batteries, half a minute"
+m=$(S /usr/local/lib/oneli-packs/monitor-check) || { echo "$m" | grep '!' || true; halt "battery monitoring does not work. Nothing was changed"; }
+read -r fc fp mc < <(sed -nE 's/^flip ([0-9.]+) C .* ([0-9.]+) %, charger .* \| main ([0-9.]+) C .*/\1 \2 \3/p' <<< "$m") || halt "no battery reading"
+mp=$(S 'for d in /sys/class/power_supply/*/; do [ "$(cat $d/type)" = Battery ] && [ "$(cat $d/scope 2>/dev/null)" != Device ] && cat $d/capacity; done | sort -n | head -1')
+echo "      flip $fc C $fp %, main $mc C $mp %"
+awk -v a="$fc" -v b="$mc" -v c="$fp" -v d="$mp" 'BEGIN {exit !(a != "" && b != "" && c != "" && d != "" && a < 40 && b < 40 && c > 25 && d > 25)}' || halt "both batteries must be below 40 C and above 25 %. Let the phone cool or charge, then the same command again. Nothing was changed"
+echo "  ok  both batteries"; echo
+exec bash "$D/desktop-install" go

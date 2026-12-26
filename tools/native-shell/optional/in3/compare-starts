@@ -1,0 +1,57 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""cat5 only, no phone needed: what the failed in3 start did differently from the in2 start after
+it. Reads the two journals that "try-in3 report" saved. Shows no addresses or serial numbers.
+  compare-starts [FOLDER]"""
+import re, sys
+from pathlib import Path
+F = Path(sys.argv[1]) if len(sys.argv) > 1 else Path.home() / "oneli/private/in3"
+PRIVATE = re.compile(r"wlan|ath11k|([0-9a-fA-F]{2}:){5}|serial|imei|androidboot|ssid|Command line", re.I)
+JUNK = re.compile(r"Unknown symbol|audit|pam_unix|sshd|drkonqi|Adding to iommu|Reading from|Accepted publickey|snd-session|lang=|locale|hunspell")
+STOPS = re.compile(r"(Stopp(ed|ing)|Deactivated|Closed|Unmount|Removed slice|Succeeded|Consumed)")
+SCREEN = re.compile(r"inner panel|panel-oneli|panel status|panel does not|link restarted|\bdsi\b|msm_dsi|dsi_|msm_dpu|\[drm|a6xx|\bgmu\b|adreno|hangcheck|vblank|ae0[0-9]|backlight|dispcc|mdss", re.I)
+ASKED = re.compile(r"power ?key|powerbutton|power off|poweroff|powering|shut ?down|will (power|reboot)|System is|KEY_POWER|logind|charger|reboot|critical|thermal|battery", re.I)
+
+
+def read(name):
+    out = []
+    for l in (F / name).read_text(errors="replace").splitlines():
+        m = re.match(r"\[ *([0-9.]+)\] \S+ (.*)", l)
+        if m and not PRIVATE.search(m[2]) and not JUNK.search(m[2]):
+            out.append((float(m[1]), m[2]))
+    return out
+
+
+def plain(s):
+    return re.sub(r"[0-9]+", "N", re.sub(r"0x[0-9a-fA-F]+", "H", s))
+
+
+def show(title, lines, most):
+    print(f"\n== {title}: {len(lines)}")
+    seen = {}
+    for t, s in lines[:]:
+        k = plain(s)
+        seen[k] = seen.get(k, 0) + 1
+    done, n = {}, 0
+    for t, s in lines:
+        k = plain(s)
+        done[k] = done.get(k, 0) + 1
+        if done[k] <= 2 and n < most:
+            print(f"{t:9.3f} {s[:240]}" + (f"   ({seen[k]} like this)" if done[k] == 2 and seen[k] > 2 else ""))
+            n += 1
+    if n >= most:
+        print("      (cut here)")
+
+
+a, b = read("journal-in3.log"), read("journal-now.log")
+if not a or not b:
+    sys.exit("STOP: one of the two journals is empty")
+print(f"in3: {len(a)} lines, to {a[-1][0]:.0f} s. in2: {len(b)} lines, to {b[-1][0]:.0f} s")
+kernel = lambda x: [l for l in x if l[1].startswith("kernel: ")]
+show("in3, screens and graphics, kernel", [l for l in kernel(a) if SCREEN.search(l[1])], 90)
+show("in2, screens and graphics, kernel", [l for l in kernel(b) if SCREEN.search(l[1])], 60)
+ka, kb = {plain(s) for _, s in kernel(a)}, {plain(s) for _, s in kernel(b)}
+show("kernel lines only in in3", [l for l in kernel(a) if plain(l[1]) not in kb], 90)
+show("kernel lines only in in2, first two minutes", [l for l in kernel(b) if plain(l[1]) not in ka and l[0] < b[0][0] + 120], 50)
+show("in3, who asked for the power-off", [l for l in a if l[0] > 26 and ASKED.search(l[1]) and not STOPS.search(l[1])], 40)
+show("in3, desktop programs", [l for l in a if re.match(r"(kwin|sddm|sddm-helper\S*|sddm-greeter\S*|maliit\S*|plymouth\S*|oneli\S*|systemd-backlight|systemd-coredump|systemd-logind)\[", l[1]) and not STOPS.search(l[1]) and l[0] > 11], 110)

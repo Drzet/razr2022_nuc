@@ -1,0 +1,148 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# mic against a stand-in phone. The phone's side runs for real, on a made-up file tree.
+# With KERNEL=folder (a built arm64 git tree with out/) build-modules is tested too.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-mic.XXXXXX); bad=0; no=0
+export HOME=$t/home STEP=0 FIRST=0 BACK=2 HOLD=1 KNOWN=0 POLL=0.05 LEAD=0.2 TRIES=2 NAP=0 MID=0.2 SETTLE=0 TTY=$t/tty KEEP=$t
+R3=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty
+mkdir -p "$HOME" "$t/bin" "$t/r/tools"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/own-sound; OUT=$HOME/oneli/private/mic; W=$HOME/oneli/in3/home/oneli/shell
+wrong() { bad=1; echo "WRONG: $*"; }
+# what in3 and the phone's image are is tested in test-trial, here only the answers count
+cat >> "$O/in3/common.sh" <<'P'
+flashed() { [ ! -s $PF/other-boot ]; }; packs() { [ ! -s $PF/warm ] || halt "both batteries must be below 40 C"; echo "      flip 30 C"; }
+P
+printf '#!/bin/bash\n[ ! -s $PF/other-modules ] || { echo "module files differ"; exit 1; }\n' > "$t/r/tools/oneli-camera/camset"
+echo yes > "$X/released-mic"; cp "$X/build-parts" "$X/real-build"
+cat > "$X/build-parts" <<'P'
+#!/bin/bash
+[ ! -s $PF/badbuild ] || { echo "STOP: the kernel folder $1 is not the build that runs on the phone" >&2; exit 1; }
+mkdir -p "$3"; cd "$3"; for m in apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks oneli-parts snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp; do echo $m > $m.ko; done
+echo tplg > mic-tplg.bin; printf 'snd-soc-core\nsoundwire-bus\n' > needs; printf 'pinctrl-sm8450-lpass-lpi\nsnd-soc-lpass-va-macro\n' > installed; echo "/soc@0/codec@33f0000 000000bf" > numbers
+cat > record <<'T'
+#!/bin/bash
+f=$(cat $PF/fault); echo "recorded $*" >> $PF/calls; s=$R/sys/class/regulator/regulator.7; [ "$f" = nosupply16 ] || echo enabled > $s/state; sleep 0.4; echo disabled > $s/state
+[ "$f" != record16 ] || { echo "FAILED: record inputs 0 and 1: Input/output error"; exit 1; }
+for i in 0 2 4 6; do echo wav > $3/inputs-$i-$((i+1)).wav; done
+for i in 0 1 2 3 4 5 6 7; do case "$f:$i" in deaf16:*|*:[3-7]) v=NOTHING;; pair16:[01]) v="SAME AS ITS NEIGHBOUR, one microphone of the two";; *) v=MICROPHONE;; esac; echo "input $i  lowest -9 highest 9 loudness 5.0  $v"; done
+case "$f" in unnoticed16) echo "qcom-apm gprsvc:service:2:1: DSP returned error[1001000] 1" >> $R/dev/kmsg;; esac; echo "DONE: four pairs"
+T
+chmod +x record; rm -f sums; sha256sum -- * > ../sums.x; mv ../sums.x sums
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; export R=$PF/root; f=$(cat $PF/fault 2>/dev/null)
+n=$(cat $PF/away 2>/dev/null || echo 0); if [ "$n" -gt 0 ]; then echo $((n - 1)) > $PF/away; exit 255; fi
+back() { echo "boot-$RANDOM$RANDOM" > $R/proc/sys/kernel/random/boot_id; : > $R/proc/modules; rm -rf $R/sys/bus/aprbus $R/sys/devices/platform/sound $R/sys/module/oneli_parts $R/sys/bus/platform/drivers $R/sys/class/regulator/regulator.7 $R/run/own-sound $R/run/udev $R/proc/asound/card1; sed -i '/Motorola/d' $R/proc/asound/cards; echo /etc/oneli/wifi-b > $R/sys/module/firmware_class/parameters/path; : > $R/dev/kmsg; [ ! -s $PF/usb-gone ] || sed -i '/Dock/d' $R/proc/asound/cards; }
+case "$a" in *"systemctl reboot"*) echo reboot >> $PF/calls; back; exit;; "uname -r") cat $PF/runs; exit;; "stdbuf"*) [ -s $PF/nolive ] || { echo live; exec sleep 100; }; exit;; "journalctl -k -o"*) echo "saved log of $a" ; exit;; esac
+echo "$a" >> $PF/calls; a=${a//\/run\/own-sound/$R/run/own-sound}; a=${a//\/proc\//$R/proc/}
+case "$a" in *"phone mark 'step "*) k=${a#*mark \'step }; if [ "$f" = "early${k%%:*}" ]; then back; echo 1 > $PF/away; exit 255; fi;; esac
+PATH=$KEEP/phonebin:$PATH sh -c "$a"; rc=$?
+case "$a" in *"phone do "*) k=${a##*phone do }; k=${k%% *}; [ "$(cat $R/sys/module/firmware_class/parameters/path)" = /etc/oneli/wifi-b ] || echo "firmware path left at step $k" >> $PF/calls; case "$f" in
+ reset$k) back; echo 1 > $PF/away; exit 255;; dead$k) back; echo 9999 > $PF/away; exit 255;; link$k) echo 2 > $PF/away; exit 255;;
+ adsp$k) echo crashed > $R/sys/class/remoteproc/remoteproc1/state;; recovered$k) echo "qcom_q6v5_pas 3000000.remoteproc: fatal error received: x" >> $R/dev/kmsg;;
+ slpi$k) echo "qcom_q6v5_pas 2400000.remoteproc: fatal error received: x" >> $R/dev/kmsg;; oops$k) echo "Unable to handle kernel paging request" >> $R/dev/kmsg;;
+ battery$k) rm $R/sys/class/power_supply/qcom-battmgr-bat/voltage_now;; frozen$k) echo 1 > $PF/frozen;;
+ taken$k) mkdir -p $R/proc/77/fd; echo wireplumber > $R/proc/77/comm; ln -s /dev/snd/controlC1 $R/proc/77/fd/9;; usbloss$k) sed -i '/Dock/d' $R/proc/asound/cards;; esac;; esac
+exit $rc
+P
+mkdir "$t/phonebin"
+cat > "$t/phonebin/insmod" <<'P'
+#!/bin/bash
+m=$(basename $1 .ko); f=$(cat $PF/fault); S=$R/sys/bus/aprbus/devices/gprsvc:service:2; D=$R/sys/bus/platform/drivers; W=$(cat $R/sys/module/firmware_class/parameters/path)
+[ "$f" != "refused-$m" ] || { echo "insmod: ERROR: could not insert module $1: Unknown symbol in module"; exit 1; }
+echo "${m//-/_} 1" >> $R/proc/modules
+case $m in apr) [ "$f" = unannounced ] || mkdir -p $S:1 $S:2;; snd-q6apm) mkdir -p $S:1/driver; [ "$f" != silent ] || echo "qcom-apm gprsvc:service:2:1: CMD timeout for [1001021] opcode" >> $R/dev/kmsg;;
+ q6apm-dai) mkdir -p "$D/q6apm-dai/x:dais";; q6apm-lpass-dais) mkdir -p "$D/q6apm-lpass-dais/x:bedais";; q6prm) [ "$f" = noprm ] || mkdir -p $S:2/driver;; q6prm-clocks) mkdir -p "$D/q6prm-lpass-clock/x:clock-controller";;
+ oneli-parts) mkdir -p $R/sys/module/oneli_parts/parameters;;
+ snd-soc-sc8280xp) [ "$W" = /run/own-sound/fw ] && [ -s $R$W/qcom/sm8475/Motorola-oneli-tplg.bin ] && [ -L $R$W/ath11k/board.bin ] || echo "BAD FIRMWARE FOLDER $W" >> $PF/calls
+  grep -q ACP_IGNORE $R/run/udev/rules.d/*.rules && grep -q reload $PF/udev || echo "NO RULE BEFORE THE CARD" >> $PF/calls
+  case "$f" in nocard) echo "sound: deferred, no codec" >> $R/sys/kernel/debug/devices_deferred; exit;; badtplg) echo "qcom-apm gprsvc:service:2:1: tplg component load failed: -22" >> $R/dev/kmsg; exit;; notplg) echo "qcom-apm gprsvc:service:2:1: tplg firmware loading qcom/x failed -2" >> $R/dev/kmsg; exit;; esac
+  mkdir -p $R/sys/devices/platform/sound/sound/card1 $R/proc/asound/card1; echo Motorolaoneli > $R/proc/asound/card1/id; [ "$f" = noinput ] || echo "01-02: MultiMedia3 Capture (*) :  : capture 1" >> $R/proc/asound/pcm; printf ' 1 [Motorolaoneli  ]: sm8475 - Motorola-oneli\n                      Motorola-oneli\n' >> $R/proc/asound/cards;; esac
+P
+# the switch of the parts module: strict order, and an error as the kernel gives it
+cat > "$t/phonebin/tee" <<'P'
+#!/bin/bash
+f=$(cat $PF/fault); D=$R/sys/bus/platform/drivers; read -r w; echo "part $w" >> $PF/calls; refuse() { echo "tee: $1: Invalid argument" >&2; exit 1; }
+case "$1" in */sys/module/oneli_parts/parameters/add) ;; *) echo "WRITES TO $1" >> $PF/calls; exit 1;; esac
+[ "$(grep -c '^part ' $PF/calls)" = "$(printf 'parts\nclocks\npins-on\nva-on\n' | grep -nx "$w" | cut -d: -f1)" ] || refuse $1
+case "$w" in
+ parts) [ "$f" != noadd ] || refuse $1; [ "$f" = noregulator ] || { r=$R/sys/class/regulator/regulator.7; mkdir -p $r; echo oneli-l6c-microphones > $r/name; echo disabled > $r/state; [ "$f" = volts ] && echo 2960000 > $r/microvolts || echo 1800000 > $r/microvolts; };;
+ clocks) [ "$f" != noclock ] || refuse $1;;
+ pins-on) [ "$f" = nopins ] || mkdir -p $D/qcom-sm8450-lpass-lpi-pinctrl/3440000.pinctrl;; va-on) [ "$f" = nomacro ] || mkdir -p $D/va_macro/33f0000.codec;; esac
+P
+echo '#!/bin/bash
+echo "$*" >> $PF/udev; case "$*" in info*) [ -s $PF/unmarked ] || echo ACP_IGNORE=1;; esac' > "$t/phonebin/udevadm"
+printf '#!/bin/bash\ncat $R/dev/kmsg\n' > "$t/phonebin/dmesg"; printf '#!/bin/bash\nexit 0\n' > "$t/phonebin/journalctl"; for f in sync modprobe systemctl; do cp "$t/phonebin/journalctl" "$t/phonebin/$f"; done
+printf '#!/bin/bash\necho owner\n' > "$t/phonebin/ps"; printf '#!/bin/bash\necho 1000\n' > "$t/phonebin/id"; echo '#!/bin/bash
+shift 5; exec "$@"' > "$t/phonebin/runuser"
+cat > "$t/phonebin/wpctl" <<'P'
+#!/bin/bash
+printf 'Audio\n ├─ Devices:\n │      40. Dock\n ├─ Sinks:\n │  *   5%s. USB Audio Analog Stereo   [vol: 0.%s]\n │\n ├─ Sources:\n │      60. Mic\n' $((RANDOM % 9)) $((RANDOM % 90 + 10))
+P
+cat > "$t/phonebin/cat" <<'P'
+#!/bin/bash
+case "$1" in */current_now) [ -s $PF/frozen ] && [ -e "$1" ] && { echo 5; exit; }; [ -e "$1" ] && echo $RANDOM;; *) exec /bin/cat "$@";; esac
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$t"/phonebin/* "$X/build-parts" "$t/r/tools/oneli-camera/camset"
+says() { printf '%s\n' "$@" "" "" "" "" > "$TTY"; }
+new() { no=$((no + 1)); export PF=$t/f$no; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; fresh; }
+fresh() { local r=$PF/root d; mkdir -p "$r"/{dev,run,etc/oneli/wifi-b/ath11k,proc/asound/card0,proc/sys/kernel/random,sys/class/remoteproc/remoteproc{0,1},sys/class/power_supply/qcom-battmgr-bat,sys/fs/pstore,sys/kernel/debug,sys/module/firmware_class/parameters,var/lib/systemd/pstore,sys/bus/rpmsg/devices/x.adsp_apps.-1.-1,sys/class/regulator/regulator.1,sys/firmware/devicetree/base/sound,sys/firmware/devicetree/base/soc@0/{codec@33f0000,pinctrl@3440000}}
+  for d in other-boot warm other-modules badbuild nolive frozen unmarked usb-gone fault udev calls; do : > "$PF/$d"; done; echo 0 > "$PF/away"; echo x > "$r/etc/oneli/wifi-b/ath11k/board.bin"; echo /etc/oneli/wifi-b > "$r/sys/module/firmware_class/parameters/path"
+  echo slpi > "$r/sys/class/remoteproc/remoteproc0/name"; echo adsp > "$r/sys/class/remoteproc/remoteproc1/name"; echo running > "$r/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$r/sys/class/remoteproc/remoteproc1/recovery"
+  echo 4000000 > "$r/sys/class/power_supply/qcom-battmgr-bat/voltage_now"; echo 1 > "$r/sys/class/power_supply/qcom-battmgr-bat/current_now"; echo boot-1 > "$r/proc/sys/kernel/random/boot_id"; : > "$r/sys/kernel/debug/devices_deferred"
+  printf 'qcom,sm8475-sndcard\0qcom,sm8450-sndcard\0' > "$r/sys/firmware/devicetree/base/sound/compatible"; printf ' 0 [Dock           ]: USB-Audio - Dock Audio\n                      Dock Audio at usb\n' > "$r/proc/asound/cards"; echo 00-00 > "$r/proc/asound/pcm"
+  echo other > "$r/sys/class/regulator/regulator.1/name"; for d in "$r"/sys/firmware/devicetree/base/soc@0/*; do printf 'disabled\0' > "$d/status"; done; printf '\0\0\0\277' > "$r/sys/firmware/devicetree/base/soc@0/codec@33f0000/phandle"
+  echo "0 T pdr_handle_alloc [pdr_interface]" > "$r/proc/kallsyms"; echo "msm 1" > "$r/proc/modules"; printf 'androidboot.bootreason=reboot\0androidboot.serialno=SECRET\0' > "$r/proc/bootconfig"; : > "$r/dev/kmsg"; echo "$R3" > "$PF/runs"
+  mkdir -p "$W"; echo image > "$W/in3.img"; echo "$W/in3.img" > "$W/in3.image"; echo "$W/in3.json" > "$W/in3.set"; (cd "$W" && sha256sum in3.img > in3.sha256); echo "$W/in3.img" > "$W/installed"; says yes; }
+try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/mic" "$@" 2>&1); rc=$?; echo "$out" > "$PF/out"
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -9 <<< "$out"; fi
+  ! grep -E 'BAD FIRMWARE|NO RULE|WRITES TO|firmware path left' "$PF/calls" || wrong "$name: see above"; }
+dry() { ! grep -qE 'phone (do|mark)|reboot' "$PF/calls" || wrong "$1: did something"; [ ! -e "$OUT/started" ] || wrong "$1: the one run is used up"; }
+did() { [ "$(grep -oE 'phone do [0-9]+' "$PF/calls" | cut -d' ' -f3 | xargs)" = "$1" ] || wrong "$2: steps $(grep -oE 'phone do [0-9]+' "$PF/calls" | cut -d' ' -f3 | xargs)"; }
+all="$(seq 16 | xargs)"
+! sed -n '/^TEXT=/,/^OLD=/p' "$X/mic" | grep -q "'" || wrong "an apostrophe in a step text breaks the marker"
+echo "Refused before anything happens"
+new; mv "$X/released-mic" "$t/rel"; try 1 "not released yet" "no release" go; dry release; mv "$t/rel" "$X/released-mic"
+new; echo 9999 > "$PF/away"; try 1 "not reachable" "no phone" go; dry phone
+new; echo 7.1.0-other > "$PF/runs"; try 1 "not in3" "another kernel runs" go; dry kernel
+new; : > "$W/installed"; try 1 "in3 is not installed" "in3 only built, not installed" go; dry installed
+new; rm "$W/in3.set"; try 1 "in3 is not installed yet" "no in3 on cat5" go; dry noset
+new; echo changed > "$W/in3.img"; try 1 "changed since its check" "in3 on cat5 changed" go; dry changed
+for x in "other-boot:boot_a holds something else" "other-modules:are not this in3" "badbuild:not the build that runs" "warm:below 40 C" "nolive:live log does not arrive"; do new; echo 1 > "$PF/${x%%:*}"; try 1 "${x#*:}" "${x%%:*}" go; ! grep -q 'phone do' "$PF/calls" || wrong "$x: did a step"; [ ! -e "$OUT/started" ] || wrong "$x: used up"; done
+new; echo "snd_q6apm 1" >> "$PF/root/proc/modules"; try 1 "audio module is loaded already" "audio module loaded" go; dry audio
+new; echo disabled > "$PF/root/sys/class/remoteproc/remoteproc1/recovery"; try 1 "recovery is disabled" "recovery off" go; dry recovery
+new; rm -r "$PF/root/sys/bus/rpmsg"; try 1 "not opened its audio channel" "no audio channel" go; dry channel
+new; rm -r "$PF/root/sys/firmware/devicetree/base/sound"; try 1 "no sound card, this is not in3" "no sound node" go; dry node
+new; printf 'okay\0' > "$PF/root/sys/firmware/devicetree/base/soc@0/codec@33f0000/status"; try 1 "in use already" "macro already on" go; dry macro
+new; printf '\0\0\0\300' > "$PF/root/sys/firmware/devicetree/base/soc@0/codec@33f0000/phandle"; try 1 "not the one the parts were made for" "another device tree runs" go; dry tree
+new; rm "$PF/root/sys/class/power_supply/qcom-battmgr-bat/voltage_now"; try 1 "no battery reading" "no battery reading" go; dry battery
+new; says no; try 1 "not started, nothing was changed" "the owner says no" go; dry no
+echo "The run"
+new; try 0 "RESULT: PASS, the phone records. Inputs with sound: 3 of 8" "three microphones" go; did "$all" all; [ "$(grep -c '^recorded' "$PF/calls")" = 1 ] || wrong "not recorded exactly once"; grep -q 'recorded 1 2 ' "$PF/calls" || wrong "card or input number"; [ "$(grep '^part' "$PF/calls" | cut -d' ' -f2 | xargs)" = "parts clocks pins-on va-on" ] || wrong "order of the parts"
+[ "$(find "$OUT" -name 'inputs-*.wav' | wc -l)" = 4 ] || wrong "recordings not fetched"; grep -q reboot "$PF/calls" || wrong "no restart at the end"; grep -q "nothing of this is loaded" "$PF/out" || wrong "modules not checked"; grep -q "outputs as before the run" "$PF/out" || wrong "USB sound not compared"; ! grep -rq SECRET "$OUT" "$PF/out" || wrong "serial number saved"
+try 1 "already done" "a second run is refused" go; did "$all" second
+new; echo pair16 > "$PF/fault"; try 0 "RESULT: PASS" "one microphone on a pair" go
+new; echo deaf16 > "$PF/fault"; try 0 "RESULT: step 16: recorded, supply on, but no input had any sound" "nothing heard on any input" go; did "$all" deaf; grep -q reboot "$PF/calls" || wrong "no restart"
+for x in "record16:the recording failed" "nosupply16:the microphones had no supply" "unnoticed16:the ADSP refused"; do new; echo "${x%%:*}" > "$PF/fault"; try 0 "RESULT: step 16 .*${x#*:}" "${x#*:}" go; done
+for x in "nocard:sound card did not appear" "badtplg:topology was refused" "notplg:topology was not found" "noinput:no sound input"; do new; echo "${x%%:*}" > "$PF/fault"; try 0 "RESULT: step 15 .*${x#*:}, no reset" "${x#*:}" go; did "$(seq 15 | xargs)" "$x"; done
+for x in "noadd:9:did not take the parts" "noregulator:9:L6C is not there" "volts:9:not set to 1.8 V" "noclock:10:did not give all four clocks. No audio register" "nopins:11:pins have no driver" "nomacro:12:macro has no driver"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$w" go; did "$(seq "$n" | xargs)" "$f"; done
+new; echo taken15 > "$PF/fault"; try 0 "RESULT: step 15 .*desktop opened the new card: wireplumber" "the desktop takes the card" go
+new; echo 1 > "$PF/unmarked"; try 0 "RESULT: step 15 .*not marked" "udev does not mark the card" go
+new; echo usbloss15 > "$PF/fault"; try 0 "RESULT: step 15 .*other sound outputs changed" "USB sound card goes" go
+new; echo 1 > "$PF/usb-gone"; try 0 "NOTE: sound cards or outputs differ" "USB sound card missing after the restart" go
+for n in $all; do new; echo "reset$n" > "$PF/fault"; try 0 "RESULT: step $n .*the phone RESET" "reset at step $n" go; did "$(seq "$n" | xargs)" "reset $n"; grep -q "nothing of this is loaded" "$PF/out" || wrong "after reset"; ! grep -q "systemctl reboot" "$PF/calls" || wrong "restarted again"; done
+new; echo early5 > "$PF/fault"; try 0 "RESULT: step 4 .*RESET, late, before step 5 began" "late reset belongs to the step before" go; did "1 2 3 4" early
+new; echo dead5 > "$PF/fault"; try 1 "Restart it without pressing keys.*collect" "phone gone" go; echo 0 > "$PF/away"; says ""; try 0 "Last step: 5" "  collect afterwards" collect
+new; echo link3 > "$PF/fault"; try 0 "step 3 .*USB link lost, the phone did NOT restart" "cable, no reset" go; did "1 2 3" link
+for x in "adsp4:ADSP is crashed, the phone runs" "recovered5:fault in the kernel log" "oops1:fault in the kernel log" "battery3:battery reading lost" "frozen2:battery reading frozen"; do f=${x%%:*}; new; echo "$f" > "$PF/fault"; HOLD=$([ "$f" = frozen2 ] && echo 4 || echo 1); KNOWN=$([ "$f" = frozen2 ] && echo 4 || echo 0); try 0 "RESULT: step ${f: -1} .*${x#*:}" "$f" go; did "$(seq "${f: -1}" | xargs)" "$f"; HOLD=1; KNOWN=0; done
+new; echo slpi2 > "$PF/fault"; try 0 "RESULT: PASS" "a crash of the sensor DSP is not ours" go
+for x in "unannounced:2:not announced" "silent:4:did not answer a command" "noprm:7:not bound to the clock service" "refused-snd-soc-qcom-sdw:14:could not be carried out"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
+if [ -n "${KERNEL:-}" ]; then echo "Modules"
+  b=$(readelf -n "$KERNEL/out/vmlinux" | sed -n 's/.*Build ID: //p'); r=$(cat "$KERNEL/out/include/config/kernel.release"); j() { echo "{\"build_id\": \"$1\", \"release\": \"$2\"}" > "$t/set.json"; }
+  m() { local want=$1 text=$2 name=$3 out rc; out=$(bash "$X/real-build" "$KERNEL" "$t/set.json" "$t/ko" 2>&1); rc=$?; if [ $((rc != 0)) = "$want" ] && grep -q "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name"; echo "$out"; fi; }
+  j "$b" "$r"; m 0 "no warning" "eleven modules, parts and recorder"; (cd "$t/ko" && sha256sum --quiet -c sums && [ "$(ls ./*.ko | wc -l)" = 11 ]) || wrong sums
+  j 0000 "$r"; m 1 "not the build that runs" "another build"; j "$b" 7.1; m 1 "not the build that runs" "another release"; j "$b" "$r"
+  cp "$X/mic-tplg.bin" "$t/keep"; echo >> "$X/mic-tplg.bin"; m 1 "topology is not the tested one" "another topology"; cp "$t/keep" "$X/mic-tplg.bin"
+  sed -i 's/ = NULL;/ = 0;/' "$O"/dp-sound/0034-upstream-*; m 1 "not the tested ones" "another patch"; fi
+[ $bad = 0 ] && echo "ALL AS EXPECTED ($no phones). Made in $t, can be deleted"; exit $bad

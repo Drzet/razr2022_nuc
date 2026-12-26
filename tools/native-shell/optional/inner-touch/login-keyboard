@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root: a screen keyboard for the login window.
+Under Wayland KWin itself must start it, so SDDM's command for KWin gets one more option.
+  login-keyboard on     one file of our own in /etc/sddm.conf.d, SDDM reads it at the next logout
+  login-keyboard off    that file away again"""
+import glob, os, re, shutil, sys
+R = os.environ.get("ROOT", "")
+MINE, LAST, ADD = R + "/etc/sddm.conf.d/zz-oneli-keyboard.conf", R + "/etc/sddm.conf", " --inputmethod maliit-keyboard"
+
+
+def command():
+    """SDDM's own order: /usr/lib, /etc/sddm.conf.d, /etc/sddm.conf. The last one counts."""
+    found = (None, None)
+    for f in sorted(glob.glob(R + "/usr/lib/sddm/sddm.conf.d/*")) + sorted(glob.glob(R + "/etc/sddm.conf.d/*")) + [LAST]:
+        if f != MINE and os.path.isfile(f):
+            for line in open(f):
+                m = re.match(r"\s*CompositorCommand\s*=\s*([^#]*)", line)
+                if m:
+                    found = (m[1].strip(), f)
+    return found
+
+
+if sys.argv[1:] == ["off"]:
+    if os.path.exists(MINE):
+        os.remove(MINE)
+    print("login keyboard: off, SDDM's own setting again")
+elif sys.argv[1:] == ["on"]:
+    if not (os.path.exists(R + "/usr/bin/maliit-keyboard") if R else shutil.which("maliit-keyboard")):
+        sys.exit("STOP: maliit-keyboard is not installed, nothing changed")
+    cmd, where = command()
+    if not cmd or "kwin_wayland" not in cmd:
+        sys.exit("STOP: SDDM does not start KWin (%s), nothing changed" % cmd)
+    if "--inputmethod" in cmd:
+        sys.exit("already set in " + where)
+    if where == LAST:
+        sys.exit("STOP: the command is in %s, which overrides our file. Nothing changed" % where)
+    os.makedirs(os.path.dirname(MINE), exist_ok=True)
+    with open(MINE, "w") as f:
+        f.write("[Wayland]\nCompositorCommand=" + cmd + ADD + "\n")
+    os.chmod(MINE, 0o644)
+    print("login keyboard: on from the next logout\n  " + cmd + ADD)
+else:
+    sys.exit(__doc__)

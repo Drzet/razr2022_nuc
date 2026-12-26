@@ -1,0 +1,1742 @@
+{
+ "source": {
+  "note": "Trimmed to fingerprint, TEE and credential services. Names, hashes and matched tokens only.",
+  "package": "XT2251-1_ONELI_RETEU_14_U2SLS34.1-42-14-11 (public, not the handset)",
+  "run": 51074921556,
+  "sha256": "620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c",
+  "tool": "tools/fingerprint/inventory-stock.py"
+ },
+ "trees": {
+  "nonhlos": {
+   "files": 639,
+   "matches": [
+    {
+     "bytes": 568,
+     "elf_class": 64,
+     "path": "image/fingerpr.b00",
+     "sha256": "c086217b8bc439212b1b9c872c818d83bfa48a3090a947d85452ae28516fc1bd",
+     "tokens": []
+    },
+    {
+     "bytes": 6909820,
+     "path": "image/fingerpr.b01",
+     "sha256": "96266fe5e8c4b4853cb97be71e6ce80073809018bdb023285b4b48321da15ed3",
+     "tokens": []
+    },
+    {
+     "bytes": 195,
+     "path": "image/fingerpr.b02",
+     "sha256": "72d9301467dea63d62a51a5cbb33a3e249abd289f1bc1a46ff884d1222663c77",
+     "tokens": []
+    },
+    {
+     "bytes": 281192,
+     "path": "image/fingerpr.b03",
+     "sha256": "9daae444940f1ff031ba51e2d86df672abafa0e5efa0b7cc2add452500f9d6e9",
+     "tokens": []
+    },
+    {
+     "bytes": 3078048,
+     "path": "image/fingerpr.b04",
+     "sha256": "b68a609e5fc9a5b27f854ca87a5245c8165a469d495cd6d14f801554460aa178",
+     "tokens": []
+    },
+    {
+     "bytes": 304,
+     "path": "image/fingerpr.b05",
+     "sha256": "3f4d2933d708cc2cdf96f6f8603780e253c2eb4f3046c7814d540e25f000a16d",
+     "tokens": []
+    },
+    {
+     "bytes": 457166,
+     "path": "image/fingerpr.b06",
+     "sha256": "6cec8aeffd8cb7e85d9864ca694ffa6821ecaec856660884e6099eb7230199e1",
+     "tokens": []
+    },
+    {
+     "bytes": 281192,
+     "path": "image/fingerpr.b07",
+     "sha256": "9daae444940f1ff031ba51e2d86df672abafa0e5efa0b7cc2add452500f9d6e9",
+     "tokens": []
+    },
+    {
+     "bytes": 4184,
+     "path": "image/fingerpr.b08",
+     "sha256": "b780cf38b9a6c7e5cdb83d52a3583d134cdc5d3b9d5fd2dfc9df1f1c6dcabc56",
+     "tokens": []
+    },
+    {
+     "bytes": 4752,
+     "elf_class": 64,
+     "path": "image/fingerpr.mdt",
+     "sha256": "b9049202d76e82feac039a0b43541fd44510537271f7d4b1ab504922cd0bd51d",
+     "tokens": []
+    },
+    {
+     "bytes": 512,
+     "elf_class": 64,
+     "path": "image/fpctzapp64.b00",
+     "sha256": "b7d5dd5adb961ce62cbcd417cdcdbb5528bac3081a10874d519e023fc3de58a5",
+     "tokens": []
+    },
+    {
+     "bytes": 1304408,
+     "path": "image/fpctzapp64.b01",
+     "sha256": "4fd8f2fa951131e2415aef2a60124235d8bec968f2a3504f2720d4943cc6d5f3",
+     "tokens": [
+      "FPC1020",
+      "FPC1021",
+      "FPC1022",
+      "FPC1024",
+      "FPC1025",
+      "FPC1028",
+      "FPC1035",
+      "FPC1075",
+      "FPC1140",
+      "FPC1145",
+      "FPC1228",
+      "FPC1229",
+      "FPC1235",
+      "FPC1245",
+      "FPC1261",
+      "FPC1262",
+      "FPC1263",
+      "FPC1264",
+      "FPC1265",
+      "FPC1266",
+      "FPC1267",
+      "FPC1268",
+      "FPC1272",
+      "FPC1291",
+      "FPC1320",
+      "FPC1321",
+      "FPC1323",
+      "FPC1510",
+      "FPC1511",
+      "FPC1521",
+      "FPC1523",
+      "FPC1525",
+      "FPC1541",
+      "FPC1542",
+      "FPC1542S",
+      "FPC1552",
+      "FPC1552C",
+      "FPC1552D",
+      "FPC1553",
+      "FPC1553T",
+      "FPC1611",
+      "FPC1620",
+      "FPC1630A",
+      "FPC1630B",
+      "FPC1632"
+     ]
+    },
+    {
+     "bytes": 195,
+     "path": "image/fpctzapp64.b02",
+     "sha256": "826c33d1b71e4fcb15f4195e89708b06a22bbd8c8a182730b2bd4787ad07e19b",
+     "tokens": []
+    },
+    {
+     "bytes": 7824,
+     "path": "image/fpctzapp64.b03",
+     "sha256": "036001756c97f522aee4416390a702256c88cd32aad730eb76e270128eeb5f31",
+     "tokens": []
+    },
+    {
+     "bytes": 1055184,
+     "path": "image/fpctzapp64.b04",
+     "sha256": "58d737941429330138996ab85932d9737aec021a687122c3068d789d5a273dfb",
+     "tokens": [
+      "fpctzapp64"
+     ]
+    },
+    {
+     "bytes": 304,
+     "path": "image/fpctzapp64.b05",
+     "sha256": "18dfd1949310fe7fae3d782333f41e17e8b341c21bf48fd2210d9481aa80332f",
+     "tokens": []
+    },
+    {
+     "bytes": 143489,
+     "path": "image/fpctzapp64.b06",
+     "sha256": "e197819a241690fc564a2c85dece1e60da96406c573cea14effebaee6a403288",
+     "tokens": [
+      "fpc1290"
+     ]
+    },
+    {
+     "bytes": 4136,
+     "path": "image/fpctzapp64.b07",
+     "sha256": "8f540b83788f76dd08e8b9b365bcf8f9f36d9715e16551aa6e209b27798c9e4b",
+     "tokens": []
+    },
+    {
+     "bytes": 4648,
+     "elf_class": 64,
+     "path": "image/fpctzapp64.mdt",
+     "sha256": "fd2b4ff116ba0723bfd3b9dcae3a5d3d1d462c8a4707083662d708e9cf40ccf5",
+     "tokens": []
+    },
+    {
+     "bytes": 568,
+     "elf_class": 64,
+     "path": "image/soter64.b00",
+     "sha256": "45b0ed5d19f10c2dc52cd03d2c95b46464df04c7e8b717d1c1dfee97b2ee3d8a"
+    },
+    {
+     "bytes": 56031,
+     "path": "image/soter64.b01",
+     "sha256": "b2ccc90d473d3d7ab77d5e01628c7e41a61b194e907f2e6f3b049cf41bdc5d11",
+     "tokens": []
+    },
+    {
+     "bytes": 194,
+     "path": "image/soter64.b02",
+     "sha256": "42de37bbcfc72d6948c9419ece0ca7e92fcf80d27c499188dbb527b6eb15d063",
+     "tokens": []
+    },
+    {
+     "bytes": 1048,
+     "path": "image/soter64.b03",
+     "sha256": "d28639990528ee262ea6d165ff09bad3b6196a19bd91110ec5261b08720943b7",
+     "tokens": []
+    },
+    {
+     "bytes": 1736,
+     "path": "image/soter64.b04",
+     "sha256": "88d67b494422c071340c57480e86ed33512979b8bf326e739a337ee875dbd2d9",
+     "tokens": []
+    },
+    {
+     "bytes": 304,
+     "path": "image/soter64.b05",
+     "sha256": "3987e9090cd7c2e7e57c8e479b94a6bed28d83e54861e8de803c02456e912295",
+     "tokens": []
+    },
+    {
+     "bytes": 7159,
+     "path": "image/soter64.b06",
+     "sha256": "da9ff732a138fab43e2f08b8d0a20af1f3bdefed840ad6c1d638b5c8992a5e9a",
+     "tokens": []
+    },
+    {
+     "bytes": 1048,
+     "path": "image/soter64.b07",
+     "sha256": "d28639990528ee262ea6d165ff09bad3b6196a19bd91110ec5261b08720943b7",
+     "tokens": []
+    },
+    {
+     "bytes": 4184,
+     "path": "image/soter64.b08",
+     "sha256": "8698f74607136c8b562adf9f48b2b0432c7b67b047999d445a7e331314a40c07",
+     "tokens": []
+    },
+    {
+     "bytes": 4752,
+     "elf_class": 64,
+     "path": "image/soter64.mdt",
+     "sha256": "d2e5799d6374a45c45323eb49113e718d0905cdfc2514c0288cee873f559cc77"
+    }
+   ],
+   "text_matches": [],
+   "trusted_app_and_dsp_images": [
+    "image/CAMERA_ICP.mdt",
+    "image/a730_zap.mdt",
+    "image/adsp.mdt",
+    "image/cdsp.mdt",
+    "image/cpusys_vm.mdt",
+    "image/dxhdcp2.mdt",
+    "image/eid.mbn",
+    "image/eseservice.mdt",
+    "image/evass.mdt",
+    "image/evautil64.mdt",
+    "image/featenabler.mdt",
+    "image/fingerpr.mdt",
+    "image/fpctzapp64.mdt",
+    "image/gpqese.mdt",
+    "image/hdcp1.mdt",
+    "image/hdcp2p2.mdt",
+    "image/hdcpsrm.mdt",
+    "image/ic3.mdt",
+    "image/identity_credential.mdt",
+    "image/ifaa64.mdt",
+    "image/ipa_fws.mdt",
+    "image/loadalgota64.mdt",
+    "image/mldapta.mdt",
+    "image/modem.mdt",
+    "image/rtic.mbn",
+    "image/slpi.mdt",
+    "image/smplap64.mdt",
+    "image/soter64.mdt",
+    "image/sp_license.mdt",
+    "image/spss1p.mbn",
+    "image/spss1p.mdt",
+    "image/spss1t.mbn",
+    "image/spss1t.mdt",
+    "image/tuiauthapp.mbn",
+    "image/vpu20_4v.mbn",
+    "image/vpu20_4v.mdt",
+    "image/widevine.mbn"
+   ]
+  },
+  "vendor_a": {
+   "files": 4002,
+   "matches": [
+    {
+     "bytes": 67104,
+     "elf_class": 64,
+     "path": "bin/fpc_tee_test",
+     "sha256": "776d46d38fdbcda1739432365ebcf8d1acf3dd57211d3de90a79c8a3353a3503",
+     "tokens": [
+      "QSEECom_send_modified_cmd_64",
+      "QSEECom_shutdown_app",
+      "QSEECom_start_app",
+      "fpc1020",
+      "fpctzapp64",
+      "libQSEEComAPI.so"
+     ]
+    },
+    {
+     "bytes": 45504,
+     "elf_class": 64,
+     "path": "bin/qseecom_sample_client",
+     "sha256": "8be28385f28f2511caa46c6880c76eb9eba20208631b84255948bb6b550358de"
+    },
+    {
+     "bytes": 28480,
+     "elf_class": 64,
+     "path": "bin/qseecomd",
+     "sha256": "3fbd2d18c3e3edbe018d58c107557ac431b8347702e64430bb4eb58419c29309"
+    },
+    {
+     "bytes": 484928,
+     "elf_class": 64,
+     "path": "bin/hw/android.hardware.biometrics.fingerprint@2.1-service-fpc",
+     "sha256": "97d88b205e1b4a20ba703ec021b4fcd5a3b10f90a226e837a0cf010a0ce8770f",
+     "tokens": [
+      "/sys/devices/platform/soc/soc:fpc_fpc1020/hw_reset",
+      "/sys/devices/virtual/fingerprint/fpc1020/hw_reset",
+      "QSEECom_send_cmd",
+      "QSEECom_send_modified_cmd_64",
+      "QSEECom_shutdown_app",
+      "QSEECom_start_app",
+      "fpc1020",
+      "fpc1520",
+      "fpctzapp64",
+      "libQSEEComAPI.so"
+     ]
+    },
+    {
+     "bytes": 15392,
+     "elf_class": 64,
+     "path": "bin/hw/android.hardware.gatekeeper@1.0-service-qti",
+     "sha256": "2f0538bf02cf62a0cb66e8351205edbef28b0e77d6d6da2175310becc71df2a6"
+    },
+    {
+     "bytes": 23984,
+     "elf_class": 64,
+     "path": "bin/hw/android.hardware.keymaster@4.0-service-qti",
+     "sha256": "65a829baa60bb0fea77c1b412eeb335df60174dd16c2bff3208dcd690aab524b"
+    },
+    {
+     "bytes": 23992,
+     "elf_class": 64,
+     "path": "bin/hw/android.hardware.keymaster@4.0-strongbox-service-qti",
+     "sha256": "4579a844d110949eb2cfc66d304a17ba3010f53f1e50a326972e8a0d7ca105a6"
+    },
+    {
+     "bytes": 24056,
+     "elf_class": 64,
+     "path": "bin/hw/android.hardware.keymaster@4.1-service-qti",
+     "sha256": "718d9eaf65b29667a59ba32f736d4f08b53530f06b2fb392c801e8bb2c05763a"
+    },
+    {
+     "bytes": 36840,
+     "elf_class": 64,
+     "path": "bin/hw/android.hardware.security.keymint-service-qti",
+     "sha256": "6f759625e8f1463dcc4b282e04503df5c49c0c0835bb7dee7f3f2f46c41ba0e9"
+    },
+    {
+     "bytes": 15264,
+     "elf_class": 64,
+     "path": "bin/hw/vendor.qti.hardware.qseecom@1.0-service",
+     "sha256": "aae2686eb9b692e224bf2c8419dcd6af0f49e80f8b8715c02c09dca974e95be9"
+    },
+    {
+     "bytes": 330,
+     "path": "etc/init/android.hardware.biometrics.fingerprint@2.1-service-fpc.rc",
+     "sha256": "2838fa628d88ca658312be7ae4b1f6729f7494b1aa762478ac243635b2e16e3f",
+     "tokens": []
+    },
+    {
+     "bytes": 135,
+     "path": "etc/init/android.hardware.gatekeeper@1.0-service-qti.rc",
+     "sha256": "7ce6d8a9f91c4493c39087950535164917b66755ed70c94446ab9533bbad1783",
+     "tokens": []
+    },
+    {
+     "bytes": 264,
+     "path": "etc/init/android.hardware.keymaster@4.0-strongbox-service-qti.rc",
+     "sha256": "738c0ec8cf768a3c612ef3cf233cc3f5c61efe982943bbe92a4eed17529eba4d",
+     "tokens": []
+    },
+    {
+     "bytes": 187,
+     "path": "etc/init/android.hardware.keymaster@4.1-service-qti.rc",
+     "sha256": "3da2bc55b1929b6bcfa6daeb0f472dcae34c5804ed259c5746c25a2daf9c46f1",
+     "tokens": []
+    },
+    {
+     "bytes": 320,
+     "path": "etc/init/android.hardware.security.keymint-service-qti.rc",
+     "sha256": "b9e599d625b4fe6573c02939dbebb1b4114762e56e898254632884d9f303b48f",
+     "tokens": []
+    },
+    {
+     "bytes": 317,
+     "path": "etc/init/qseecomd.rc",
+     "sha256": "09a1eaa5077f1ab8833676d2fc352cd9730b763da9823caba8c882a3a1d05baa",
+     "tokens": []
+    },
+    {
+     "bytes": 308,
+     "path": "etc/init/vendor.qti.hardware.qseecom@1.0-service.rc",
+     "sha256": "fe3a6b4c1fbd70e60f8688be4f580f08ab3bb7949189aabea0750db5d001db79",
+     "tokens": []
+    },
+    {
+     "bytes": 834,
+     "path": "etc/permissions/android.hardware.fingerprint.xml",
+     "sha256": "2a71ae806bdc70e7f0f72c1ac010cae49fcb520efc4b10de52aaed57fe365662",
+     "tokens": []
+    },
+    {
+     "bytes": 1913,
+     "path": "etc/vintf/manifest/android.hardware.security.keymint-service-qti.xml",
+     "sha256": "d71ec30051dffe6e260f2787d87f22fa12c5ed4afe3e57c022dc9722efbab605",
+     "tokens": []
+    },
+    {
+     "bytes": 1719,
+     "path": "firmware/csot_goodix_cfg_group.bin",
+     "sha256": "0c769d79411aa682ef3c5b1c2fdeb9ab95ed18f1de0835a28489eedcec15ff64",
+     "tokens": []
+    },
+    {
+     "bytes": 196146,
+     "path": "firmware/csot_goodix_test_limits_255.csv",
+     "sha256": "ae7cf41f3f112659cc50107498049b90f9994ae762b7767bdfe6dc62e3223715",
+     "tokens": []
+    },
+    {
+     "bytes": 199168,
+     "path": "firmware/goodix-csot-gt9916-22071b07-62e220f9-oneli.bin",
+     "sha256": "79a728301ae4c05e469c0391360fd0a53602443d12af8142feb08ee41fcf5ce0",
+     "tokens": []
+    },
+    {
+     "bytes": 73381,
+     "path": "framework/com.fingerprints.extension.jar",
+     "sha256": "2533693b4d41b4f3721ed8c4f50a6d844e319e7f63c77218c4be7d0974e97aed",
+     "tokens": []
+    },
+    {
+     "bytes": 61248,
+     "elf_class": 32,
+     "path": "lib/android.hardware.gatekeeper@1.0.so",
+     "sha256": "7241252628cf04d9bde635ebd5bd9a198298c7c6c4dd328875a00fc6cec3e00f"
+    },
+    {
+     "bytes": 98272,
+     "elf_class": 32,
+     "path": "lib/android.hardware.keymaster@3.0.so",
+     "sha256": "3252304a7325c1e9b035679bfa30b354c43d059427740abf4243ba66cb1de658"
+    },
+    {
+     "bytes": 114572,
+     "elf_class": 32,
+     "path": "lib/android.hardware.keymaster@4.0.so",
+     "sha256": "d713e44de4a1a556a79554222e056fd4e6aa7f1ac64260ef18acdcd313f4e5ae"
+    },
+    {
+     "bytes": 82212,
+     "elf_class": 32,
+     "path": "lib/android.hardware.keymaster@4.1.so",
+     "sha256": "d33c5b2bc7f3e9e83523ca7a9c1ede07c28e325c44353939ebcb2e7a14daf539"
+    },
+    {
+     "bytes": 144800,
+     "elf_class": 32,
+     "path": "lib/com.motorola.hardware.biometric.fingerprint@1.0.so",
+     "sha256": "5e7fccba39a461435edcff383691edc399f406744be9df8363c7cd685735df0c",
+     "tokens": []
+    },
+    {
+     "bytes": 21096,
+     "elf_class": 32,
+     "path": "lib/libQSEEComAPI.so",
+     "sha256": "04e94929de4acbf1529070c69cd2b1ef4ed9f70b228360e60bb5d7fefb10658d"
+    },
+    {
+     "bytes": 28328,
+     "elf_class": 32,
+     "path": "lib/libminkdescriptor.so",
+     "sha256": "59e8df536aa9a0123c367ba6bb249c9b211382db419e3b9368c43793f826f515"
+    },
+    {
+     "bytes": 173900,
+     "elf_class": 32,
+     "path": "lib/libqtikeymint.so",
+     "sha256": "8a05e609e33b4cfa420b3dddbf69d1dd3000a0923ca22bb8d8a72ce234ba3818"
+    },
+    {
+     "bytes": 278872,
+     "elf_class": 32,
+     "path": "lib/vendor.qti.hardware.fingerprint@1.0.so",
+     "sha256": "f66586a9dbce01576ba9201af1990b53d5c166715d0bf41d17f9d5521f7a48da",
+     "tokens": []
+    },
+    {
+     "bytes": 87600,
+     "elf_class": 32,
+     "path": "lib/vendor.qti.hardware.qseecom@1.0.so",
+     "sha256": "f3a3953f69af55c3e19dd3158472d4d6b9aacacf3e9a003dc0fba550f2a8f6ae"
+    },
+    {
+     "bytes": 34032,
+     "elf_class": 32,
+     "path": "lib/hw/android.hardware.gatekeeper@1.0-impl-qti.so",
+     "sha256": "d7f9152921eb378feb6134aef16e2f0712506b84a64e0f417fc1667178b7487b"
+    },
+    {
+     "bytes": 35248,
+     "elf_class": 32,
+     "path": "lib/hw/vendor.qti.hardware.qseecom@1.0-impl.so",
+     "sha256": "3e0b0b00dd852df645ed353e1efb31f9e69eb73933f4e7766cd7b8ffc83a9e5b"
+    },
+    {
+     "bytes": 199568,
+     "elf_class": 64,
+     "path": "lib64/android.hardware.biometrics.fingerprint@2.1.so",
+     "sha256": "07c20de594200817e8cb5dd79621e61d75894957097a5b3fb62ec9c52652d550",
+     "tokens": []
+    },
+    {
+     "bytes": 111072,
+     "elf_class": 64,
+     "path": "lib64/android.hardware.gatekeeper@1.0.so",
+     "sha256": "65afb925e5242ea4090687ab734a8946b9fdd4c482def3d9475a87b43a51a9b1"
+    },
+    {
+     "bytes": 165888,
+     "elf_class": 64,
+     "path": "lib64/android.hardware.keymaster@3.0.so",
+     "sha256": "3586ec8a6e79c9bb082059020615cb573edace5be4a361c59b93fbc1ad047a34"
+    },
+    {
+     "bytes": 193504,
+     "elf_class": 64,
+     "path": "lib64/android.hardware.keymaster@4.0.so",
+     "sha256": "88b43ff4325fc844ef5d7ae764b955f19d2ca352b47d5245534016fc7b39b2d8"
+    },
+    {
+     "bytes": 134752,
+     "elf_class": 64,
+     "path": "lib64/android.hardware.keymaster@4.1.so",
+     "sha256": "55b9c0408c2f6d3b531f14f10f5a369a2e937c82feb06d41c7d9aefb62e84860"
+    },
+    {
+     "bytes": 199392,
+     "elf_class": 64,
+     "path": "lib64/com.motorola.hardware.biometric.fingerprint@1.0.so",
+     "sha256": "c3d8d6e0f71791d04ba4fa1c073bf1c5f7d858483d89fbf59f002a627cf19ba5",
+     "tokens": []
+    },
+    {
+     "bytes": 36264,
+     "elf_class": 64,
+     "path": "lib64/libQSEEComAPI.so",
+     "sha256": "7df6de3cda9b2c2cf839df63c365cd6814877898572a13ef86a5b34e07c79435"
+    },
+    {
+     "bytes": 45864,
+     "elf_class": 64,
+     "path": "lib64/libminkdescriptor.so",
+     "sha256": "2bd1fae3267dc8404c99cb054b007185cf1db9efd883230385b72c531cf87176"
+    },
+    {
+     "bytes": 250328,
+     "elf_class": 64,
+     "path": "lib64/libqtikeymint.so",
+     "sha256": "b04d1b58a3c8aa1561649c0d4d904004e8e3ee9b6b7fa894cbd2417ca7a35aeb"
+    },
+    {
+     "bytes": 484512,
+     "elf_class": 64,
+     "path": "lib64/vendor.qti.hardware.fingerprint@1.0.so",
+     "sha256": "9f29bb4e744d7cba6a2cf1d3ef3c8f7e53634734b0a28188f062f44bd783742c",
+     "tokens": []
+    },
+    {
+     "bytes": 149936,
+     "elf_class": 64,
+     "path": "lib64/vendor.qti.hardware.qseecom@1.0.so",
+     "sha256": "7ea4639dd9ee8090fc34edd0d6a7e0654a0be875ef958b3d3291a700c5bce5d7"
+    },
+    {
+     "bytes": 58320,
+     "elf_class": 64,
+     "path": "lib64/hw/android.hardware.gatekeeper@1.0-impl-qti.so",
+     "sha256": "4e0d3b867a1d9a8db054c7e57fe67dd189f463f0bdd72ead5b68990e669944fd"
+    },
+    {
+     "bytes": 54416,
+     "elf_class": 64,
+     "path": "lib64/hw/vendor.qti.hardware.qseecom@1.0-impl.so",
+     "sha256": "e5729696e246fa3b19b6e5046721e1fd325b96f3cdaee941c0cc7c0b8d4d5373"
+    },
+    {
+     "bytes": 137,
+     "path": "usr/idc/uinput-fpc.idc",
+     "sha256": "425c228765f18b91ad1cd3d98b69c6c7034c403e5a9a468653e54034df0df223",
+     "tokens": [
+      "FPC1020"
+     ]
+    },
+    {
+     "bytes": 161,
+     "path": "usr/keylayout/uinput-fpc.kl",
+     "sha256": "7c88dd11fc02cb9d86719e687fd9c030f1f7a9746ff4e79e3f31fffd87df1c23",
+     "tokens": [
+      "FPC1020",
+      "fpc1020"
+     ]
+    }
+   ],
+   "text_matches": [
+    {
+     "line": 23,
+     "path": "bin/init.qti.keymaster.sh",
+     "text": "setprop vendor.gatekeeper.disable_spu true"
+    },
+    {
+     "line": 33,
+     "path": "etc/gpfspath_oem_config.xml",
+     "text": "D) common/qseecomd.te:"
+    },
+    {
+     "line": 150,
+     "path": "etc/ueventd.rc",
+     "text": "/dev/qseecom              0660   system     drmrpc"
+    },
+    {
+     "line": 152,
+     "path": "etc/ueventd.rc",
+     "text": "/dev/smcinvoke            0660   system     drmrpc"
+    },
+    {
+     "line": 355,
+     "path": "etc/ueventd.rc",
+     "text": "# Fingerprint device"
+    },
+    {
+     "line": 360,
+     "path": "etc/ueventd.rc",
+     "text": "# Goodix fingerprint device"
+    },
+    {
+     "line": 363,
+     "path": "etc/ueventd.rc",
+     "text": "# EgisTech fingerprint device"
+    },
+    {
+     "line": 366,
+     "path": "etc/ueventd.rc",
+     "text": "# Anc fingerprint device"
+    },
+    {
+     "line": 369,
+     "path": "etc/ueventd.rc",
+     "text": "# Change permission for FPC fingerprint"
+    },
+    {
+     "line": 370,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/class/fingerprint/fpc1020 nav        0440     system    system"
+    },
+    {
+     "line": 371,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/class/fingerprint/fpc1020 irq        0440     system    system"
+    },
+    {
+     "line": 372,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/class/fingerprint/fpc1020 irq_cnt    0440     system    system"
+    },
+    {
+     "line": 373,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/class/fingerprint/fpc1020 dev_enable 0220     system    system"
+    },
+    {
+     "line": 374,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/class/fingerprint/fpc1020 vendor     0444     system    system"
+    },
+    {
+     "line": 375,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/class/fingerprint/fpc1020 hw_reset   0220     system    system"
+    },
+    {
+     "line": 377,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/devices/platform/soc/soc\\:fpc_fpc1020 irq          0440     system    system"
+    },
+    {
+     "line": 378,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/devices/platform/soc/soc\\:fpc_fpc1020 irq_cnt      0440     system    system"
+    },
+    {
+     "line": 379,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/devices/platform/soc/soc\\:fpc_fpc1020 dev_enable   0220     system    system"
+    },
+    {
+     "line": 380,
+     "path": "etc/ueventd.rc",
+     "text": "/sys/devices/platform/soc/soc\\:fpc_fpc1020 hw_reset     0220     system    system"
+    },
+    {
+     "line": 24,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 169,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 246,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 383,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 424,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 561,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 594,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 737,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 775,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 932,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 992,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 1134,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 1194,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 1335,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 1373,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 1512,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 1579,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 1693,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 1735,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 1855,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 1984,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 2025,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 2133,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 2167,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 2270,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 2310,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 2415,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 2456,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 2572,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 2596,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 2745,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 2783,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Fingerprint sensor -->"
+    },
+    {
+     "line": 2926,
+     "path": "etc/vhw.xml",
+     "text": "<!-- Variants describe mapping of feature combinations to device fingerprints,"
+    },
+    {
+     "line": 1,
+     "path": "etc/init/android.hardware.biometrics.fingerprint@2.1-service-fpc.rc",
+     "text": "service fps_hal /vendor/bin/hw/android.hardware.biometrics.fingerprint@2.1-service-fpc"
+    },
+    {
+     "line": 1,
+     "path": "etc/init/android.hardware.gatekeeper@1.0-service-qti.rc",
+     "text": "service gatekeeper-1-0 /vendor/bin/hw/android.hardware.gatekeeper@1.0-service-qti"
+    },
+    {
+     "line": 6,
+     "path": "etc/init/android.hardware.security.keymint-service-qti.rc",
+     "text": "start vendor.keymint-qti"
+    },
+    {
+     "line": 8,
+     "path": "etc/init/android.hardware.security.keymint-service-qti.rc",
+     "text": "service vendor.keymint-qti /vendor/bin/hw/android.hardware.security.keymint-service-qti"
+    },
+    {
+     "line": 6,
+     "path": "etc/init/qseecomd.rc",
+     "text": "start vendor.qseecomd"
+    },
+    {
+     "line": 8,
+     "path": "etc/init/qseecomd.rc",
+     "text": "service vendor.qseecomd /vendor/bin/qseecomd"
+    },
+    {
+     "line": 9,
+     "path": "etc/init/vendor.qti.hardware.qseecom@1.0-service.rc",
+     "text": "start qseecom-service"
+    },
+    {
+     "line": 11,
+     "path": "etc/init/vendor.qti.hardware.qseecom@1.0-service.rc",
+     "text": "service qseecom-service /vendor/bin/hw/vendor.qti.hardware.qseecom@1.0-service"
+    },
+    {
+     "line": 17,
+     "path": "etc/init/hw/init.mmi.charge_only.rc",
+     "text": "stop qseecom-service"
+    },
+    {
+     "line": 19,
+     "path": "etc/init/hw/init.mmi.overlay.rc",
+     "text": "insmod /vendor/lib/modules/fpc1020_mmi.ko"
+    },
+    {
+     "line": 293,
+     "path": "etc/init/hw/init.mmi.rc",
+     "text": "# Required by FingerPrint Cards (FPC) via init so we don't need to give qseecomd or fingerprintd permissions to create them"
+    },
+    {
+     "line": 294,
+     "path": "etc/init/hw/init.mmi.rc",
+     "text": "mkdir /data/vendor/fpc 0700 system system"
+    },
+    {
+     "line": 566,
+     "path": "etc/init/hw/init.mmi.rc",
+     "text": "service vendor.ident-fps-sh /vendor/bin/init.oem.fingerprint.sh"
+    },
+    {
+     "line": 573,
+     "path": "etc/init/hw/init.mmi.rc",
+     "text": "service vendor.hal-fps-sh /vendor/bin/init.oem.fingerprint2.sh"
+    },
+    {
+     "line": 579,
+     "path": "etc/init/hw/init.mmi.rc",
+     "text": "service fpc_ident /vendor/bin/hw/fpc_ident"
+    },
+    {
+     "line": 11,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<FPC_IMAGE_QUALITY_ITERATIONS>ITERATIONS=10</FPC_IMAGE_QUALITY_ITERATIONS>"
+    },
+    {
+     "line": 15,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<FPC_CONNECTION_TEST>CAMERA,FPS</FPC_CONNECTION_TEST>"
+    },
+    {
+     "line": 28,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<FPC_IMAGE_QUALITY_ITERATIONS>ITERATIONS=10</FPC_IMAGE_QUALITY_ITERATIONS>"
+    },
+    {
+     "line": 89,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<com.motorola.motocit.fingerprint.FingerPrintTestR/>"
+    },
+    {
+     "line": 177,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<com.motorola.motocit.fingerprint.FingerPrintTestR/>"
+    },
+    {
+     "line": 189,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<com.motorola.motocit.fingerprint.FingerPrintTestR/>"
+    },
+    {
+     "line": 246,
+     "path": "etc/motorola/12m/cqatest_config.xml",
+     "text": "<com.motorola.motocit.fingerprint.FingerPrintTestR/>"
+    },
+    {
+     "line": 17,
+     "path": "etc/permissions/android.hardware.fingerprint.xml",
+     "text": "<!-- This is the standard set of features for a biometric fingerprint sensor. -->"
+    },
+    {
+     "line": 19,
+     "path": "etc/permissions/android.hardware.fingerprint.xml",
+     "text": "<feature name=\"android.hardware.fingerprint\" />"
+    },
+    {
+     "line": 18,
+     "path": "etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml",
+     "text": "independently-trackable multiple-finger multitouch. -->"
+    },
+    {
+     "line": 86,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattributeset app_api_service (batteryproperties_service_31_0 gatekeeper_service_31_0 gpu_service_31_0 credstore_service_31_0 mediatranscoding_service_31_0 surfaceflinger_service_31_0 accessibility_service_31_0 accou"
+    },
+    {
+     "line": 118,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattributeset binderservicedomain (cameraserver_31_0 credstore_31_0 drmserver_31_0 gatekeeperd_31_0 idmap_31_0 inputflinger_31_0 keystore_31_0 mediadrmserver_31_0 mediaextractor_31_0 mediametrics_31_0 mediaserver_31_"
+    },
+    {
+     "line": 199,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattributeset halclientdomain (bootanim_31_0 bufferhubd_31_0 cameraserver_31_0 charger_31_0 dumpstate_31_0 gatekeeperd_31_0 healthd_31_0 mediadrmserver_31_0 mediaextractor_31_0 mediaserver_31_0 mediaswcodec_31_0 radi"
+    },
+    {
+     "line": 346,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_gatekeeper)"
+    },
+    {
+     "line": 347,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(expandtypeattribute (hal_gatekeeper) true)"
+    },
+    {
+     "line": 348,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_gatekeeper_client)"
+    },
+    {
+     "line": 349,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(expandtypeattribute (hal_gatekeeper_client) true)"
+    },
+    {
+     "line": 350,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattributeset hal_gatekeeper_client (gatekeeperd_31_0))"
+    },
+    {
+     "line": 351,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_gatekeeper_server)"
+    },
+    {
+     "line": 352,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(expandtypeattribute (hal_gatekeeper_server) false)"
+    },
+    {
+     "line": 414,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_keymint)"
+    },
+    {
+     "line": 415,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(expandtypeattribute (hal_keymint) true)"
+    },
+    {
+     "line": 416,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_keymint_client)"
+    },
+    {
+     "line": 417,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(expandtypeattribute (hal_keymint_client) true)"
+    },
+    {
+     "line": 418,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_keymint_server)"
+    },
+    {
+     "line": 419,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(expandtypeattribute (hal_keymint_server) false)"
+    },
+    {
+     "line": 709,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute vendor_hal_qseecom)"
+    },
+    {
+     "line": 710,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute vendor_hal_qseecom_client)"
+    },
+    {
+     "line": 711,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute vendor_hal_qseecom_server)"
+    },
+    {
+     "line": 2017,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type gatekeeper_data_file)"
+    },
+    {
+     "line": 2018,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute gatekeeper_data_file_31_0)"
+    },
+    {
+     "line": 2019,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r gatekeeper_data_file_31_0)"
+    },
+    {
+     "line": 2158,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprintd_data_file)"
+    },
+    {
+     "line": 2159,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprintd_data_file_31_0)"
+    },
+    {
+     "line": 2160,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprintd_data_file_31_0)"
+    },
+    {
+     "line": 2161,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprint_vendor_data_file)"
+    },
+    {
+     "line": 2162,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprint_vendor_data_file_31_0)"
+    },
+    {
+     "line": 2163,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprint_vendor_data_file_31_0)"
+    },
+    {
+     "line": 2362,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprintd)"
+    },
+    {
+     "line": 2363,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprintd_31_0)"
+    },
+    {
+     "line": 2364,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprintd_31_0)"
+    },
+    {
+     "line": 2365,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprintd_exec)"
+    },
+    {
+     "line": 2366,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprintd_exec_31_0)"
+    },
+    {
+     "line": 2367,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprintd_exec_31_0)"
+    },
+    {
+     "line": 2383,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type gatekeeperd)"
+    },
+    {
+     "line": 2384,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute gatekeeperd_31_0)"
+    },
+    {
+     "line": 2385,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r gatekeeperd_31_0)"
+    },
+    {
+     "line": 2386,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type gatekeeperd_exec)"
+    },
+    {
+     "line": 2387,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute gatekeeperd_exec_31_0)"
+    },
+    {
+     "line": 2388,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r gatekeeperd_exec_31_0)"
+    },
+    {
+     "line": 2478,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type hal_gatekeeper_hwservice)"
+    },
+    {
+     "line": 2479,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_gatekeeper_hwservice_31_0)"
+    },
+    {
+     "line": 2480,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r hal_gatekeeper_hwservice_31_0)"
+    },
+    {
+     "line": 3021,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprint_prop)"
+    },
+    {
+     "line": 3022,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprint_prop_31_0)"
+    },
+    {
+     "line": 3023,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprint_prop_31_0)"
+    },
+    {
+     "line": 3543,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprintd_service)"
+    },
+    {
+     "line": 3544,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprintd_service_31_0)"
+    },
+    {
+     "line": 3545,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprintd_service_31_0)"
+    },
+    {
+     "line": 3546,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type gatekeeper_service)"
+    },
+    {
+     "line": 3547,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute gatekeeper_service_31_0)"
+    },
+    {
+     "line": 3548,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r gatekeeper_service_31_0)"
+    },
+    {
+     "line": 3852,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type fingerprint_service)"
+    },
+    {
+     "line": 3853,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute fingerprint_service_31_0)"
+    },
+    {
+     "line": 3854,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r fingerprint_service_31_0)"
+    },
+    {
+     "line": 4251,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type hal_keymint_service)"
+    },
+    {
+     "line": 4252,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute hal_keymint_service_31_0)"
+    },
+    {
+     "line": 4253,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r hal_keymint_service_31_0)"
+    },
+    {
+     "line": 4650,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(type vendor_smcinvoke_device)"
+    },
+    {
+     "line": 4651,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(typeattribute vendor_smcinvoke_device_31_0)"
+    },
+    {
+     "line": 4652,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(roletype object_r vendor_smcinvoke_device_31_0)"
+    },
+    {
+     "line": 5723,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow domain fingerprint_prop_31_0 (file (read getattr map open)))"
+    },
+    {
+     "line": 6604,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(dontaudit dumpstate_31_0 gatekeeper_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6828,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow dumpstate_31_0 hal_keymint_server (binder (call transfer)))"
+    },
+    {
+     "line": 6829,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow hal_keymint_server dumpstate_31_0 (binder (transfer)))"
+    },
+    {
+     "line": 6830,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow dumpstate_31_0 hal_keymint_server (fd (use)))"
+    },
+    {
+     "line": 6831,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow hal_keymint_server dumpstate_31_0 (fifo_file (write)))"
+    },
+    {
+     "line": 6832,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow hal_keymint_server dumpstate_31_0 (fd (use)))"
+    },
+    {
+     "line": 6888,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 servicemanager_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6889,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 fingerprintd_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6890,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 fingerprintd_31_0 (dir (search)))"
+    },
+    {
+     "line": 6891,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 fingerprintd_31_0 (file (read open)))"
+    },
+    {
+     "line": 6892,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 fingerprintd_31_0 (process (getattr)))"
+    },
+    {
+     "line": 6893,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 system_file_31_0 (dir (ioctl read getattr lock open watch watch_reads search)))"
+    },
+    {
+     "line": 6894,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 fingerprintd_service_31_0 (service_manager (add find)))"
+    },
+    {
+     "line": 6895,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(neverallow base_typeattr_306_31_0 fingerprintd_service_31_0 (service_manager (add)))"
+    },
+    {
+     "line": 6896,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 fingerprintd_data_file_31_0 (file (ioctl read write create getattr setattr lock append map unlink rename open watch watch_reads)))"
+    },
+    {
+     "line": 6897,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 fingerprintd_data_file_31_0 (dir (ioctl read write getattr lock open watch watch_reads add_name remove_name search)))"
+    },
+    {
+     "line": 6898,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 fingerprintd_31_0 (dir (search)))"
+    },
+    {
+     "line": 6899,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 fingerprintd_31_0 (file (read open)))"
+    },
+    {
+     "line": 6900,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 fingerprintd_31_0 (process (getattr)))"
+    },
+    {
+     "line": 6901,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 apc_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6902,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 keystore_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6903,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 legacykeystore_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6904,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 keystore_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6905,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 fingerprintd_31_0 (binder (transfer)))"
+    },
+    {
+     "line": 6906,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 keystore_31_0 (fd (use)))"
+    },
+    {
+     "line": 6907,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 fingerprintd_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6908,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 keystore_31_0 (binder (transfer)))"
+    },
+    {
+     "line": 6909,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 fingerprintd_31_0 (fd (use)))"
+    },
+    {
+     "line": 6910,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 keystore_31_0 (keystore_key (add_auth)))"
+    },
+    {
+     "line": 6911,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 keystore_31_0 (keystore2 (add_auth)))"
+    },
+    {
+     "line": 6912,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 system_server_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6913,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow system_server_31_0 fingerprintd_31_0 (binder (transfer)))"
+    },
+    {
+     "line": 6914,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 system_server_31_0 (fd (use)))"
+    },
+    {
+     "line": 6915,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 permission_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6916,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow fingerprintd_31_0 ion_device_31_0 (chr_file (ioctl read getattr lock map open watch watch_reads)))"
+    },
+    {
+     "line": 6974,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 servicemanager_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6975,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 gatekeeperd_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6976,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 gatekeeperd_31_0 (dir (search)))"
+    },
+    {
+     "line": 6977,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 gatekeeperd_31_0 (file (read open)))"
+    },
+    {
+     "line": 6978,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow servicemanager_31_0 gatekeeperd_31_0 (process (getattr)))"
+    },
+    {
+     "line": 6979,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 ion_device_31_0 (chr_file (ioctl read getattr lock map open watch watch_reads)))"
+    },
+    {
+     "line": 6980,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 system_file_31_0 (dir (ioctl read getattr lock open watch watch_reads search)))"
+    },
+    {
+     "line": 6981,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 gatekeeper_service_31_0 (service_manager (add find)))"
+    },
+    {
+     "line": 6982,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(neverallow base_typeattr_313_31_0 gatekeeper_service_31_0 (service_manager (add)))"
+    },
+    {
+     "line": 6983,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 gatekeeperd_31_0 (dir (search)))"
+    },
+    {
+     "line": 6984,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 gatekeeperd_31_0 (file (read open)))"
+    },
+    {
+     "line": 6985,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 gatekeeperd_31_0 (process (getattr)))"
+    },
+    {
+     "line": 6986,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 apc_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6987,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 keystore_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6988,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 legacykeystore_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6989,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 keystore_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6990,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 gatekeeperd_31_0 (binder (transfer)))"
+    },
+    {
+     "line": 6991,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 keystore_31_0 (fd (use)))"
+    },
+    {
+     "line": 6992,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 gatekeeperd_31_0 (binder (call transfer)))"
+    },
+    {
+     "line": 6993,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 keystore_31_0 (binder (transfer)))"
+    },
+    {
+     "line": 6994,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow keystore_31_0 gatekeeperd_31_0 (fd (use)))"
+    },
+    {
+     "line": 6995,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 keystore_31_0 (keystore_key (add_auth)))"
+    },
+    {
+     "line": 6996,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 keystore_31_0 (keystore2 (add_auth)))"
+    },
+    {
+     "line": 6997,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 authorization_service_31_0 (service_manager (find)))"
+    },
+    {
+     "line": 6998,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 system_server_31_0 (binder (call)))"
+    },
+    {
+     "line": 6999,
+     "path": "etc/selinux/plat_pub_versioned.cil",
+     "text": "(allow gatekeeperd_31_0 permission_service_31_0 (service_manager (find)))"
+    }
+   ]
+  },
+  "vendor_dlkm_a": {
+   "files": 315,
+   "matches": [
+    {
+     "bytes": 33224,
+     "elf_class": 64,
+     "path": "lib/modules/fpc1020_mmi.ko",
+     "sha256": "9d910666493dd5a8e175e34883d9b8dcbcefa9164381842abff0057b954da01a",
+     "tokens": [
+      "FPC1020",
+      "fpc1020",
+      "fpc1020C"
+     ]
+    },
+    {
+     "bytes": 389136,
+     "elf_class": 64,
+     "path": "lib/modules/goodix_brl_mmi.ko",
+     "sha256": "1c090233da518717e5fa32cf101e9ae8457becf9c99578c22ae8d7a4a6efd1c8",
+     "tokens": []
+    },
+    {
+     "bytes": 51544,
+     "elf_class": 64,
+     "path": "lib/modules/goodix_fod_mmi.ko",
+     "sha256": "ee22c813f1286502c71bc24b570ad3e3c412022059843c38df7e00aa13921fd3",
+     "tokens": []
+    },
+    {
+     "bytes": 63456,
+     "elf_class": 64,
+     "path": "lib/modules/qbt_handler.ko",
+     "sha256": "01d0a366349796ceaaad7e8fd4357a237f7230fa144d82c082579445713509c6",
+     "tokens": []
+    },
+    {
+     "bytes": 736760,
+     "elf_class": 64,
+     "path": "lib/modules/qseecom-mod.ko",
+     "sha256": "7ecdcd8e1c1d9f61eadb45840e6f4e4b81bdb70d46d6504d3c6264eae53fe300"
+    },
+    {
+     "bytes": 287672,
+     "elf_class": 64,
+     "path": "lib/modules/smcinvoke_mod.ko",
+     "sha256": "84b05c8fd67b61ba1ced3952c82c39bfdb85aa2411036088c8bc85d6ee102cda"
+    }
+   ],
+   "text_matches": [
+    {
+     "line": 604,
+     "path": "lib/modules/modules.alias",
+     "text": "alias of:N*T*Cfpc,fpc1020 fpc1020_mmi"
+    },
+    {
+     "line": 605,
+     "path": "lib/modules/modules.alias",
+     "text": "alias of:N*T*Cfpc,fpc1020C* fpc1020_mmi"
+    },
+    {
+     "line": 67,
+     "path": "lib/modules/modules.blocklist",
+     "text": "blocklist fpc1020_mmi"
+    },
+    {
+     "line": 68,
+     "path": "lib/modules/modules.blocklist",
+     "text": "blocklist goodix_fod_mmi"
+    },
+    {
+     "line": 65,
+     "path": "lib/modules/modules.dep",
+     "text": "/vendor/lib/modules/qseecom-mod.ko:"
+    },
+    {
+     "line": 71,
+     "path": "lib/modules/modules.dep",
+     "text": "/vendor/lib/modules/goodix_fod_mmi.ko:"
+    },
+    {
+     "line": 215,
+     "path": "lib/modules/modules.dep",
+     "text": "/vendor/lib/modules/fpc1020_mmi.ko:"
+    },
+    {
+     "line": 216,
+     "path": "lib/modules/modules.dep",
+     "text": "/vendor/lib/modules/smcinvoke_mod.ko: /vendor/lib/modules/qseecom-mod.ko"
+    },
+    {
+     "line": 232,
+     "path": "lib/modules/modules.dep",
+     "text": "/vendor/lib/modules/msm_drm.ko: /vendor/lib/modules/msm-mmrm.ko /vendor/lib/modules/panel_event_notifier.ko /vendor/lib/modules/hdcp.ko /vendor/lib/modules/smcinvoke_mod.ko /vendor/lib/modules/qseecom-mod.ko /vendor/lib/"
+    },
+    {
+     "line": 300,
+     "path": "lib/modules/modules.dep",
+     "text": "/vendor/lib/modules/hdcp.ko: /vendor/lib/modules/smcinvoke_mod.ko /vendor/lib/modules/qseecom-mod.ko"
+    },
+    {
+     "line": 49,
+     "path": "lib/modules/modules.load",
+     "text": "smcinvoke_mod.ko"
+    },
+    {
+     "line": 98,
+     "path": "lib/modules/modules.load",
+     "text": "qseecom-mod.ko"
+    },
+    {
+     "line": 295,
+     "path": "lib/modules/modules.load",
+     "text": "fpc1020_mmi.ko"
+    },
+    {
+     "line": 296,
+     "path": "lib/modules/modules.load",
+     "text": "goodix_fod_mmi.ko"
+    }
+   ]
+  }
+ }
+}

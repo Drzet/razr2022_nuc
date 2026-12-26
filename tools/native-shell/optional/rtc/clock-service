@@ -1,0 +1,54 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from the folder with its files. Harmless on a kernel without the clock.
+  clock-service install | state | remove"""
+import os, shutil, subprocess, sys
+from pathlib import Path
+H, R = Path(__file__).resolve().parent, Path(os.environ.get("ROOT") or "/")
+UNITS = R / "etc/systemd/system"
+FILES = {"oneli-rtc": R / "usr/local/sbin/oneli-rtc", **{u: UNITS / u for u in ("oneli-rtc.service", "oneli-rtc-save.service", "oneli-rtc-save.timer")}}
+START, KEPT = ("oneli-rtc.service", "oneli-rtc-save.timer"), R / "var/lib/oneli-rtc"
+
+
+def ctl(*a):
+    r = subprocess.run(("systemctl", *a), stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"STOP: clock service: systemctl {' '.join(a)}: {r.stderr.strip() or r.returncode}")
+
+
+def install():
+    for f, to in FILES.items():
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(H / f, to)
+        to.chmod(0o755 if f == "oneli-rtc" else 0o644)
+    os.sync()
+    ctl("daemon-reload")
+    ctl("enable", *START)
+    state()
+
+
+def state():
+    bad = [f for f, to in FILES.items() if not to.is_file() or to.read_bytes() != (H / f).read_bytes()]
+    if bad:
+        sys.exit(f"STOP: clock service: missing or different: {' '.join(bad)}")
+    for u in START:
+        ctl("-q", "is-enabled", u)
+    print("clock service: installed, on")
+
+
+def remove():
+    for u in START:
+        if FILES[u].exists():
+            ctl("disable", "--now", u)      # stops here if that fails, everything stays
+    for to in FILES.values():
+        to.unlink(missing_ok=True)
+    if KEPT.is_dir():
+        shutil.rmtree(KEPT)
+    ctl("daemon-reload")
+    print("clock service: removed")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["install"], ["state"], ["remove"]):
+        sys.exit(__doc__)
+    globals()[sys.argv[1]]()

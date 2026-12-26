@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Category": "Hardware",
+        "Description": "Lock the screen's direction or let it turn with the phone",
+        "EnabledByDefault": true,
+        "Icon": "rotation-allowed",
+        "Id": "org.oneli.rotation",
+        "License": "GPL-2.0-only",
+        "Name": "Screen Rotation"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

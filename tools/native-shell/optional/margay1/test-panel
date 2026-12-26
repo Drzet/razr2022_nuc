@@ -1,0 +1,114 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Patch 0002 on the host: the panel driver's real prepare, unprepare and brightness functions with a
+made-up DSI host. The driver of in3 must stay silent when a command fails, the patched one must say
+so, both must send the same commands and return the same values. Sabotaged versions must be caught."""
+import importlib.machinery, importlib.util, re, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+l = importlib.machinery.SourceFileLoader("ts", str(H / "test-switch"))
+ts = importlib.util.module_from_spec(importlib.util.spec_from_loader("ts", l))
+l.exec_module(ts)
+F = "drivers/gpu/drm/panel/panel-oneli-inner.c"
+FRAME = r"""
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef uint16_t u16; typedef uint8_t u8;
+#define container_of(p, t, m) ((t *)((char *)(p) - offsetof(t, m)))
+#define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
+#define MIPI_DSI_MODE_LPM 1
+struct device { int x; }; struct drm_panel { int x; }; struct drm_dsc_config { int x; }; struct regulator_bulk_data; struct gpio_desc;
+struct mipi_dsi_device { struct device dev; unsigned long mode_flags; void *data; };
+struct mipi_dsi_multi_context { struct mipi_dsi_device *dsi; int accum_err; };
+struct backlight_device { struct mipi_dsi_device *dsi; int brightness; };
+#define dev_info(d, f, ...) ((void)(d), printf("info " f, ##__VA_ARGS__))
+#define dev_err_ratelimited(d, f, ...) ((void)(d), printf("err " f, ##__VA_ARGS__))
+#define bl_get_data(b) ((b)->dsi)
+#define mipi_dsi_get_drvdata(d) ((d)->data)
+#define backlight_get_brightness(b) ((b)->brightness)
+#define msleep(x) do { } while (0)
+#define mipi_dsi_dcs_set_display_off_multi(c) ((void)(c))
+#define mipi_dsi_dcs_enter_sleep_mode_multi(c) ((void)(c))
+static bool answers;
+@STRUCT@
+#define to_nt37701a(p) container_of(p, struct nt37701a, panel)
+static bool host_on, panel_answers = true; static int host_error, start_error;
+static int mipi_dsi_dcs_set_display_brightness_large(struct mipi_dsi_device *d, u16 v)
+{ int r = !host_on ? -22 : host_error; printf("sent %u lp=%lu -> %d\n", v, d->mode_flags & 1, r); return r; }
+static int nt37701a_start(struct nt37701a *c) { (void)c; host_on = !start_error; return start_error; }
+static bool nt37701a_answers(struct nt37701a *c) { (void)c; return panel_answers; }
+static void nt37701a_power_off(struct nt37701a *c) { (void)c; }
+@REAL@
+static struct mipi_dsi_device dsi; static struct nt37701a c = { .dsi = &dsi }; static struct backlight_device bl = { &dsi, 0 };
+static void set(int v) { bl.brightness = v; printf("returns %d\n", nt37701a_bl(&bl)); }
+static void on(void) { nt37701a_prepare(&c.panel); }
+static void off(void) { nt37701a_unprepare(&c.panel); host_on = false; }
+int main(int argc, char **argv)
+{
+	const char *n = argc > 1 ? argv[1] : ""; dsi.data = &c;
+	if (!strcmp(n, "ordinary")) { on(); set(801); set(1500); off(); on(); set(1500); set(3); }
+	if (!strcmp(n, "asked for darkness first")) { on(); set(0); set(801); set(0); set(801); }
+	if (!strcmp(n, "command fails")) { on(); host_error = -110; set(801); set(900); host_error = 0; set(1000); set(1100); }
+	if (!strcmp(n, "fails later")) { on(); set(801); off(); on(); host_error = -110; set(801); }
+	if (!strcmp(n, "while off")) { set(801); on(); set(801); off(); set(900); set(0); }
+	if (!strcmp(n, "start fails")) { start_error = -5; on(); set(801); }
+	return 0;
+}
+"""
+E, S = "err inner panel brightness {} NOT sent: -110", "info inner panel brightness {} sent"
+WANT = {"ordinary": [S.format(801)], "asked for darkness first": [S.format(0), S.format(801)],
+        "command fails": [E.format(801), E.format(900), S.format(1000)], "fails later": [S.format(801), E.format(801)],
+        "while off": [S.format(801)], "start fails": []}
+SABOTAGE = (("failure not reported", "	if (ret < 0)\n		dev_err", "	if (0)\n		dev_err", "command fails"),
+            ("reported while the panel is off", "	if (!c->started)\n", "	if (0)\n", "while off"),
+            ("not switched off with the panel", "	c->started = false;\n", "", "while off"),
+            ("never started", "	c->started = !ret;\n", "", "command fails"),
+            ("started although the start failed", "	c->started = !ret;\n", "	c->started = true;\n", "start fails"),
+            ("first brightness not said", "		c->bl_first = true;\n", "		c->bl_first = false;\n", "ordinary"),
+            ("says every brightness", "		c->bl_first = false;\n", "		(void)c;\n", "ordinary"),
+            ("return value lost", "	c->bl_failed = ret < 0;\n", "	c->bl_failed = ret < 0;\n	ret = 0;\n", "command fails"))
+
+
+def program(t, src):
+    parts = [ts.cut(src, "nt37701a_" + n) for n in ("unprepare", "prepare", "bl")]
+    st = re.search(r"^struct nt37701a \{.*?^\};\n", src, re.M | re.S)
+    if not st or not all(parts):
+        raise SystemExit("FAIL functions not found")
+    (t / "p.c").write_text(FRAME.replace("@STRUCT@", st[0]).replace("@REAL@", "\n".join(parts)))
+    r = subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-fsanitize=undefined", str(t / "p.c"), "-o", str(t / "p")], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("FAIL does not compile:\n" + r.stderr[:2000])
+    return lambda c: subprocess.run([t / "p", c], capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+said = lambda o: [l for l in o if "brightness" in l]
+done = lambda o: [l for l in o if l.startswith(("sent", "returns"))]
+ns, OPT = H.parents[1], H.parent
+with tempfile.TemporaryDirectory() as x:
+    t = Path(x)
+    git = lambda p: subprocess.run(["git", "apply", f"--include={F}", p], cwd=t, check=True, env={"PATH": "/usr/bin:/bin", "GIT_CEILING_DIRECTORIES": str(t.parent)})
+    git(OPT / "inner-display/0004-oneli-inner-display.patch")
+    a = (t / F).read_text()
+    git(H / "0002-panel-oneli-inner-report-brightness.patch")
+    b = (t / F).read_text()
+    out = {}
+    old = program(t, a)
+    for c in WANT:
+        out[c] = old(c)
+    ts.verdict("in3 says nothing when a brightness command fails", out["command fails"].count("returns -110") == 2 and not said(out["command fails"]))
+    new = program(t, b)
+    for c, w in WANT.items():
+        o = new(c)
+        ts.verdict(f"{c}: says {len(w)} times something", said(o) == w, "\n       ".join(o))
+        ts.verdict(f"{c}: same commands and return values as in3", done(o) == done(out[c]) and done(o), "\n       ".join(o))
+    for n, x, y, c in SABOTAGE:
+        if b.count(x) != 1:
+            raise SystemExit(f"FAIL sabotage does not fit: {n}, {b.count(x)}")
+        o = program(t, b.replace(x, y))(c)
+        ts.verdict(f"caught: {n}", said(o) != WANT[c] or done(o) != done(out[c]), "let through")
+print("RESULT: " + ("FAIL" if ts.bad else "pass"))
+sys.exit(bool(ts.bad))

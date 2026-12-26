@@ -1,0 +1,95 @@
+name: Oneli fingerprint stock inventory (metadata only)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/oneli-fingerprint]
+    paths:
+      - '.github/workflows/oneli-fingerprint-inventory.yml'
+      - 'tools/fingerprint/inventory-stock.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oneli-fingerprint-inventory-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      STOCK_URL: https://mirrors-obs-1.lolinet.com/firmware/lenomola/2022/oneli/official/RETGB/XT2251-1_ONELI_RETEU_14_U2SLS34.1-42-14-11_subsidy-DEFAULT_regulatory-DEFAULT_cid50_CFC.xml.zip
+      ZIP_SHA256: 620117217b2474411ce8f86c9a0e08d9b9fd82f42098c3ab65b1fcd6d976903c
+      RADIO_SHA256: bcaac550d908ea72f08e9a1782714a46f52d26f20ec11c7e32f97140677769ca
+      VPU_REF: archive/razr/vpu
+      LP_COMMIT: c59b8f3b069c5a8aa438a049fa4a091177172434
+      LP_BLOB: 9671d1d731d28f04f0d65dad0dacb2110da87029
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Reuse the October extraction helpers
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.VPU_REF }}
+          path: vpu
+          persist-credentials: false
+      - name: Cheap checks and pinned lpunpack
+        run: |
+          set -euo pipefail
+          python3 -m py_compile tools/fingerprint/inventory-stock.py
+          mkdir -p evidence lp
+          git -C vpu rev-parse HEAD | tee evidence/vpu-ref.txt
+          curl -fsSL --max-time 60 "https://raw.githubusercontent.com/unix3dgforce/lpunpack/$LP_COMMIT/lpunpack.py" -o lp/lpunpack.py
+          test "$(git hash-object lp/lpunpack.py)" = "$LP_BLOB"
+      - name: Download and verify the pinned package
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/powershell
+          df -h "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --connect-timeout 20 --max-time 1500 --max-filesize 4700000000 -o "$RUNNER_TEMP/s.zip" "$STOCK_URL"
+          echo "$ZIP_SHA256  $RUNNER_TEMP/s.zip" | sha256sum -c - | sed "s|$RUNNER_TEMP/||" | tee evidence/package-hash.txt
+      - name: Unpack NON-HLOS and vendor partitions read-only
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"; mkdir -p part mnt/{nonhlos,vendor,dlkm}
+          unzip -p s.zip radio.img > radio.img
+          echo "$RADIO_SHA256  radio.img" | sha256sum -c -
+          python3 - "$GITHUB_WORKSPACE/vpu/scripts/inspect-oneli-moto-radio.py" <<'P'
+          import importlib.util, sys
+          from pathlib import Path
+          s = importlib.util.spec_from_file_location("r", sys.argv[1]); r = importlib.util.module_from_spec(s); s.loader.exec_module(r)
+          b = memoryview(Path("radio.img").read_bytes())
+          _, e = r.parse_single_lonely(bytes(b))
+          for n, o, z in e:
+              if n == "NON-HLOS.bin":
+                  print(r.decode_android_sparse(b[o:o+z], Path("nonhlos.img")))
+          P
+          sudo mount -o loop,ro,noload nonhlos.img mnt/nonhlos
+          python3 "$GITHUB_WORKSPACE/vpu/scripts/reconstruct-oneli-super.py" --stock-zip s.zip --output super.raw --json-out super.json
+          rm -f s.zip radio.img
+          for p in vendor_a vendor_dlkm_a; do
+            python3 "$GITHUB_WORKSPACE/lp/lpunpack.py" -p "$p" super.raw part
+          done
+          sudo mount -o loop,ro,noload part/vendor_a.img mnt/vendor
+          sudo mount -o loop,ro,noload part/vendor_dlkm_a.img mnt/dlkm
+      - name: Inventory
+        run: |
+          set -euo pipefail
+          sudo python3 tools/fingerprint/inventory-stock.py \
+            --tree nonhlos="$RUNNER_TEMP/mnt/nonhlos" --tree vendor_a="$RUNNER_TEMP/mnt/vendor" \
+            --tree vendor_dlkm_a="$RUNNER_TEMP/mnt/dlkm" --json-out evidence/fingerprint-inventory.json
+          sudo chown -R "$USER" evidence
+      - name: Log the metadata
+        run: cat evidence/fingerprint-inventory.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: oneli-fingerprint-inventory-${{ github.run_id }}
+          path: evidence/
+          retention-days: 90

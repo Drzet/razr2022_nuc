@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""touch-record run|result, on the phone as root. Notes taps, cover and monitor
+on or off, and display or touch faults, also without a cable. Read-only except
+for its log. result: were screen timeout and dock tested, and did they pass."""
+import glob, os, re, select, struct, subprocess, sys, time
+LOG = os.environ.get("TOUCH_LOG", "/var/log/oneli-touch/record.log")
+FAULT = re.compile(r"not enough space in ring|vblank timeout|wait for commit done|frame done timeout|link restarted|no output assigned|Could not touch|"
+                   r"(cyttsp5|geni_i2c|a94000|gpi).*(err|fail|timeout|unsupported)", re.I)
+EV = struct.Struct("llHHi")
+OFF = 5     # seconds: shorter breaks are mode changes, not a timeout
+
+
+def boot():
+    return open("/proc/sys/kernel/random/boot_id").read().strip()
+
+
+def sysfs(name, item):
+    for p in glob.glob("/sys/class/drm/card*-%s/%s" % (name, item)):
+        return open(p).read().strip()
+    return "missing"
+
+
+def run():
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    out = open(LOG, "w")
+
+    def note(kind, text=""):
+        out.write("%.1f %s %s\n" % (time.monotonic(), kind, text))
+        out.flush()
+        os.fsync(out.fileno())
+    note("start", "%s %s" % (boot(), os.uname().release))
+    j = subprocess.Popen(["journalctl", "-f", "-n", "0", "-o", "cat"], stdout=subprocess.PIPE)
+    state, fd, buf = {}, None, b""
+    while True:
+        if fd is None:
+            for n in glob.glob("/sys/class/input/event*/device/name"):
+                if open(n).read().strip() == "cyttsp5":
+                    fd = os.open("/dev/input/" + n.split("/")[4], os.O_RDONLY | os.O_NONBLOCK)
+        now = {"cover": sysfs("DSI-1", "dpms"), "monitor": sysfs("DP-1", "status"), "touch": "present" if fd is not None else "missing"}
+        for k, v in now.items():
+            if state.get(k) != v:
+                note(k, v)
+        state = now
+        for r in select.select([j.stdout] + ([fd] if fd is not None else []), [], [], 0.3)[0]:
+            if r is j.stdout:
+                d = os.read(j.stdout.fileno(), 65536)
+                if not d:
+                    note("fault", "journal ended")
+                    return
+                *lines, buf = (buf + d).split(b"\n")
+                for l in lines:
+                    l = l.decode(errors="replace")
+                    if FAULT.search(l):
+                        note("fault", l[:200])
+            else:
+                try:
+                    for _, _, t, c, v in EV.iter_unpack(os.read(fd, EV.size * 64)):
+                        if t == 3 and c == 0x39 and v >= 0:
+                            note("tap")
+                except OSError:
+                    os.close(fd)
+                    fd = None
+
+
+def result():
+    try:
+        rows = [l.rstrip("\n").split(" ", 2) for l in open(LOG)]
+    except OSError:
+        sys.exit("STOP: nothing recorded. Run try-touch --record first")
+    rows = [(float(r[0]), r[1], r[2] if len(r) > 2 else "") for r in rows if len(r) > 1]
+    began, release = rows[0][2].split(" ", 1)
+    print("recorded on " + release)
+    cover, off, dark, wakes, bytouch, waiting = None, 0, 0, 0, 0, False
+    monitor, plugs, tapped, bad = None, 0, set(), []
+    for t, kind, v in rows:
+        if kind == "cover":
+            if v == "Off" and cover == "On":
+                off, dark = t, 0
+            elif v == "On" and cover == "Off" and off and t - off >= OFF:
+                print("cover dark for %d s, back on%s" % (t - off, ", woken by touch" if dark >= 2 else ""))
+                waiting, bytouch = True, bytouch + (dark >= 2)
+            cover = v
+        elif kind == "monitor":
+            if v == "connected" and monitor != "connected":
+                plugs += 1
+            if monitor is not None:
+                print("monitor " + v)
+            monitor = v
+        elif kind == "tap":
+            if cover == "Off":
+                dark += 1
+            elif cover == "On":
+                wakes, waiting = wakes + waiting, False
+                if monitor == "connected":
+                    tapped.add(plugs)
+        elif kind == "fault" or (kind == "touch" and v == "missing"):
+            bad.append("%.1f %s %s" % (t, kind, v))
+    n = sum(r[1] == "tap" for r in rows)
+    print("%d taps, monitor connected %d times, touch used in %d of them" % (n, plugs, len(tapped)))
+    for b in bad[:12]:
+        print("FAULT: " + b)
+    again = boot() != began
+    if again:
+        print("FAULT: the phone restarted during the recording, last entry at %.1f s" % rows[-1][0])
+    todo = []
+    if not wakes:
+        todo.append("screen timeout: let the cover go dark, wake it, tap it")
+    elif not bytouch:
+        print("note: not woken by touch, that part is open (two quick taps)")
+    if len(tapped) < 2:
+        todo.append("dock: connect the monitor twice and tap the cover each time (%d of 2 done)" % len(tapped))
+    if bad or again:
+        sys.exit("RESULT: FAULT, paste everything above")
+    if todo:
+        sys.exit("RESULT: no fault so far, still open:\n  " + "\n  ".join(todo))
+    print("RESULT: PASS, screen timeout and dock reconnection")
+
+
+{"run": run, "result": result}.get("".join(sys.argv[1:]), lambda: sys.exit(__doc__))()

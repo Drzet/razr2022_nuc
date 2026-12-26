@@ -1,0 +1,153 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-recipe of margay1 must refuse every one of these. Works on a copy, builds no kernel.
+  test-recipe KERNEL IN3.dtb MARGAY1.dtb    KERNEL: a git folder of Drzet/linux with 6ae44419 (only
+      scripts/setlocalversion is used), the trees from make-trees. Needs lz4, fdtput"""
+import importlib.machinery, importlib.util, os, re, shutil, struct, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve()
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+t2 = load("t2", HERE.parents[1] / "in2/test-recipe")
+cr = load("cr", HERE.with_name("check-recipe"))
+verdict, sub = t2.verdict, t2.sub
+O, M = "optional/", "optional/margay1/"
+opt = lambda a, b: lambda n: sub(n / M / "options.sh", a, b)
+P = [" $M/" + n for n in cr.NAMES]
+COVER = "/soc@0/display-subsystem@ae00000/dsi@ae96000/panel@0"
+
+
+def relist(n, name):
+    """The patch and the list changed together: the hashes inside check-recipe must still catch it."""
+    sub(n / M / "accepted", cr.G[cr.NAMES.index(name)], cr.sha((n / M / name).read_bytes()))
+
+
+SOURCES = {
+    **{f"changed: {n}": (lambda f: lambda n: (n / M / f).open("a").write("\n"))(n) for n in cr.NAMES},
+    **{f"missing: {n}": opt(p, "") for n, p in zip(cr.NAMES, P)},
+    "graphics reset changed, and the list with it": lambda n: (sub(n / M / cr.NAMES[0], "next_ring = NULL;", "next_ring = 0;"), relist(n, cr.NAMES[0])),
+    "another CPU capacity, and the list with it": lambda n: (sub(n / M / cr.NAMES[2], "<2386>", "<2387>"), relist(n, cr.NAMES[2])),
+    "rotation changed, and the list with it": lambda n: (sub(n / M / cr.NAMES[4], "+\t\trotation = <270>;\n \n \t\tport {\n \t\t\toneli_cam_uw_out", "+\t\trotation = <180>;\n \n \t\tport {\n \t\t\toneli_cam_uw_out"), relist(n, cr.NAMES[4])),
+    "two patches in another order": opt(P[2] + P[3], P[3] + P[2]),
+    "threaded NAPI taken in as well": opt(P[4], P[4] + " $M/0006-ath11k-threaded-napi.patch"),
+    "LOCALVERSION not set": opt("export LOCALVERSION=\n", ""),
+    "LOCALVERSION not empty": opt("export LOCALVERSION=\n", "export LOCALVERSION=-x\n"),
+    "LOCALVERSION_AUTO stays on": opt(" CONFIG_LOCALVERSION_AUTO=n", ""),
+    "margay2": opt("/-margay1}", "/-margay2}"),
+    "the name of in3": opt("/-margay1}", "/-dpdiag-iris3-cover3-camera3-in3}"),
+    "another setting": opt("CONFIG_LOCALVERSION_AUTO=n", "CONFIG_LOCALVERSION_AUTO=n CONFIG_DEV_COREDUMP=y"),
+    "options.sh turns the module list off": lambda n: (n / M / "options.sh").open("a").write("export TRIM=0\n"),
+    "list of patches empty": lambda n: (n / M / "accepted").write_text("# nothing\n"),
+    "g02 missing in in3": lambda n: sub(n / O / "in3/options.sh", " ../optional/gmu/g02-mask-hfi-before-boot.patch", ""),
+    "a patch of in1 changed": lambda n: sub(n / O / "inner-display/0004-oneli-inner-display.patch", "3000000", "3300000"),
+    "shared build script changed": lambda n: (n / "build-lynx.sh").open("a").write("#\n"),
+    "a default patch missing": lambda n: sub(n / "build-combined.sh", " 0021-oneli-pwrkey-resin.patch", ""),
+}
+
+
+def name(kernel, auto, local):
+    """The kernel's own script with the settings of the recipe, in a changed git folder as at the build."""
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        (t / "include/config").mkdir(parents=True)
+        (t / "include/config/auto.conf").write_text(f"CONFIG_LOCALVERSION={cr.NAME4.strip(chr(34))}\n" + ("CONFIG_LOCALVERSION_AUTO=y\n" if auto else ""))
+        (t / "setlocalversion").write_bytes(subprocess.run(["git", "-C", kernel, "show", cr.in2.BASE + ":scripts/setlocalversion"], capture_output=True, check=True).stdout)
+        git = lambda *a: subprocess.run(["git", "-C", t, "-c", "user.name=t", "-c", "user.email=t@t", *a], capture_output=True, check=True)
+        git("init", "-q")
+        git("add", "setlocalversion")
+        git("commit", "-qm", "t")
+        (t / "setlocalversion").open("a").write("\n")
+        e = {"PATH": os.environ["PATH"], "KERNELVERSION": "7.3.0-rc6", **({} if local is None else {"LOCALVERSION": local})}
+        return subprocess.run(["sh", "setlocalversion", "."], cwd=t, env=e, capture_output=True, text=True).stdout.strip()
+
+
+def main(kernel, one, two):
+    print("Name, by the kernel's own script")
+    verdict("LOCALVERSION_AUTO off and LOCALVERSION empty", name(kernel, False, "") == cr.RELEASE, name(kernel, False, ""))
+    verdict("only LOCALVERSION_AUTO off, as in the queue: gets a plus", name(kernel, False, None) == cr.RELEASE + "+", name(kernel, False, None))
+    verdict("LOCALVERSION_AUTO on: commit and dirty", re.fullmatch(re.escape(cr.RELEASE) + r"-g[0-9a-f]+-dirty", name(kernel, True, "")) is not None, name(kernel, True, ""))
+    print("Sources")
+    with tempfile.TemporaryDirectory() as t:
+        n = t2.copy(Path(t) / "good")
+        r = subprocess.run([n / M / "check-recipe", "source"], capture_output=True, text=True)
+        verdict("the recipe itself", r.returncode == 0 and "PASS" not in r.stdout, r.stderr.strip())
+        for i, (what, change) in enumerate(SOURCES.items()):
+            n = t2.copy(Path(t) / str(i))
+            change(n)
+            r = subprocess.run([n / M / "check-recipe", "source"], capture_output=True, text=True)
+            verdict(what, r.returncode != 0 and "RESULT: FAIL" in r.stderr, re.sub(r"^RESULT: FAIL, ", "", r.stderr.strip())[-90:] if r.returncode else "let through")
+            shutil.rmtree(Path(t) / str(i))
+    in2 = cr.in2
+    cr.print = in2.print = cr.in3.print = lambda *a: None
+
+    def tried(what, good, f, *a):
+        try:
+            f(*a)
+            verdict(what, good, "" if good else "let through")
+        except (cr.Wrong, SystemExit, KeyError, struct.error) as e:
+            verdict(what, not good, str(e)[-100:])
+    print("Whole images, made up around the real trees")
+    x, y = Path(one).read_bytes(), Path(two).read_bytes()
+    base = "CONFIG_RTC_DRV_PM8XXX=m\nCONFIG_VIDEO_QCOM_CAMSS=m\n"
+    c3, c4 = f"CONFIG_LOCALVERSION={cr.NAME3}\nCONFIG_LOCALVERSION_AUTO=y\n" + base, f"CONFIG_LOCALVERSION={cr.NAME4}\n" + base
+    says = lambda r: b"Linux version " + r.encode() + b" (x) #1\0"
+    files = {"init": b"start", "bin/oneli-up": b"up", "bin/busybox": b"b", "lib/modules/a/x.ko": b"1"}
+    new = {**files, "lib/modules/a/x.ko": b"2", "etc/oneli-modules.md5": b"3"}
+    with tempfile.TemporaryDirectory() as t:
+        d, a, b = str(Path(t) / "t.dtb"), Path(t) / "in3.img", Path(t) / "margay1.img"
+        t2.image(a, c3, x + says("7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty"), files)
+        tried("another image in place of the installed in3", False, cr.build, a, a)
+        cr.IN3 = cr.sha(a.read_bytes())[:8]
+
+        def edit(node, prop, *v, t="x"):
+            Path(d).write_bytes(y)
+            t2.put(d, node, prop, *v, t=t)
+            return Path(d).read_bytes()
+
+        def gone(node, prop):
+            Path(d).write_bytes(y)
+            subprocess.run(["fdtput", "-d", d, node, prop], check=True)
+            return Path(d).read_bytes()
+        ref = in2.CCI + "/i2c-bus@1/camera@20"
+        CASES = (("margay1 as it should be", True, cr.RELEASE, c4, y, new), ("BusyBox compiled again", True, cr.RELEASE, c4, y, {**new, "bin/busybox": b"c"}),
+                 ("in3 instead of margay1", False, "7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty", c3, x, files),
+                 ("the name with a plus", False, cr.RELEASE + "+", c4, y, new), ("the name with commit and dirty", False, cr.RELEASE + "-g6ae444199945-dirty", c4, y, new),
+                 ("LOCALVERSION_AUTO still on", False, cr.RELEASE, c4 + "CONFIG_LOCALVERSION_AUTO=y\n", y, new),
+                 ("device tree of in3", False, cr.RELEASE, c4, x, new),
+                 ("one CPU without capacity", False, cr.RELEASE, c4, gone("/cpus/cpu@500", "capacity-dmips-mhz"), new),
+                 ("a wrong CPU capacity", False, cr.RELEASE, c4, edit("/cpus/cpu@700", "capacity-dmips-mhz", "400"), new),
+                 ("energy model switched on", False, cr.RELEASE, c4, edit("/cpus/cpu@0", "dynamic-power-coefficient", "64"), new),
+                 ("PCIe0 under its old name", False, cr.RELEASE, c4, edit(cr.PCIE, "compatible", "qcom,pcie-sm8450-pcie0", t="s"), new),
+                 ("PCIe0 with both names", False, cr.RELEASE, c4, edit(cr.PCIE, "compatible", "qcom,pcie-sm8475-pcie0", "qcom,pcie-sm8450-pcie0", t="s"), new),
+                 ("PCIe0 uses the ITS again", False, cr.RELEASE, c4, edit(cr.PCIE, "msi-map", "0", "1", "5980", "1"), new),
+                 ("main camera still at 90", False, cr.RELEASE, c4, edit(cr.CAMERAS["ov50a"], "rotation", "5a"), new),
+                 ("ultrawide still at 90", False, cr.RELEASE, c4, edit(cr.CAMERAS["hi1336"], "rotation", "5a"), new),
+                 ("ultrawide at 180", False, cr.RELEASE, c4, edit(cr.CAMERAS["hi1336"], "rotation", "b4"), new),
+                 ("a rear camera without rotation", False, cr.RELEASE, c4, gone(cr.CAMERAS["ov50a"], "rotation"), new),
+                 ("cover screen turned as well", False, cr.RELEASE, c4, edit(COVER, "rotation", "0"), new),
+                 ("clock off", False, cr.RELEASE, c4, edit(in2.RTC, "status", "disabled", t="s"), new), ("ultrawide off", False, cr.RELEASE, c4, edit(ref, "status", "disabled", t="s"), new),
+                 ("a voltage changed", False, cr.RELEASE, c4, edit("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0"), new),
+                 ("another card name", False, cr.RELEASE, c4, edit("/sound", "model", "Other", t="s"), new),
+                 ("camera driver missing", False, cr.RELEASE, c4.replace("CONFIG_VIDEO_QCOM_CAMSS=m\n", ""), y, new), ("a setting more", False, cr.RELEASE, c4 + "CONFIG_DEV_COREDUMP=y\n", y, new),
+                 ("start program changed", False, cr.RELEASE, c4, y, {**new, "init": b"other"}), ("a start file missing", False, cr.RELEASE, c4, y, {k: v for k, v in new.items() if k != "bin/oneli-up"}))
+        for what, good, rel, c, z, f in CASES:
+            t2.image(b, c, z + says(rel), f)
+            tried(what, good, cr.build, a, b)
+    r = subprocess.run([HERE.with_name("check-recipe"), "build", two], capture_output=True, text=True)
+    verdict("one tree instead of two images", r.returncode != 0 and "RESULT: PASS" not in r.stdout + r.stderr)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 4:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])
+    print("RESULT: " + ("FAIL" if t2.bad else "PASS, everything wrong was refused"))
+    sys.exit(bool(t2.bad))

@@ -1,0 +1,30 @@
+Subject: [PATCH] drm/msm/dpu: use a single DSC encoder when slice_count is 1
+
+The inner panel takes one 1080 pixel slice. The driver always chose two
+encoders, which halves the slice count to 0 in dpu_hw_dsc_config_1_2().
+Same rule as "drm/msm/dpu: use single DSC encoder when slice_count is 1" by
+Alexandru Andries, tested there on a Xiaomi MIX 4 (SM8350, 1080x2400, one
+slice), in drm-msm-next-2026-12-08 for 7.5. Written again from its description:
+drop this one when the base has the original.
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+index 5c81c218e..4b0fdbd6d 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_encoder.c
+@@ -681,12 +681,15 @@ void dpu_encoder_update_topology(struct drm_encoder *drm_enc,
+ 		 * Use 2 DSC encoders, 2 layer mixers and 1 or 2 interfaces
+ 		 * when Display Stream Compression (DSC) is enabled,
+ 		 * and when enough DSC blocks are available.
++		 * A single slice cannot be split between two encoders: use one
++		 * DSC encoder and one layer mixer for it.
+ 		 * This is power-optimal and can drive up to (including) 4k
+ 		 * screens.
+ 		 */
+ 		WARN(topology->num_intf > 2,
+ 		     "DSC topology cannot support more than 2 interfaces\n");
+-		if (topology->num_intf >= 2 || dpu_kms->catalog->dsc_count >= 2)
++		if (topology->num_intf >= 2 ||
++		    (dpu_kms->catalog->dsc_count >= 2 && dsc->slice_count >= 2))
+ 			topology->num_dsc = 2;
+ 		else
+ 			topology->num_dsc = 1;

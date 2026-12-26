@@ -112,7 +112,8 @@ int main(int argc, char **argv)
 		/* The call without room for modes is the one that probes. */
 		if (io(DRM_IOCTL_MODE_GETCONNECTOR, &probe) || probe.connector_type != DRM_MODE_CONNECTOR_DSI) continue;
 		if (io(DRM_IOCTL_MODE_GETCONNECTOR, &c)) continue;
-		if (c.count_modes && c.count_modes <= 8 && c.count_encoders) { conn = conns[i]; enc = e[0]; }
+		/* 800 wide is the cover: with the inner display in the kernel there are two */
+		if (c.count_modes && c.count_modes <= 8 && c.count_encoders && md[0].hdisplay == 800) { conn = conns[i]; enc = e[0]; }
 	}
 	if (!conn) { errno = ENODEV; return stop("no cover display"); }
 	struct drm_mode_get_encoder g = { .encoder_id = enc };

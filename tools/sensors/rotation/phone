@@ -1,0 +1,248 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from tools/sensors/rotation-install.
+  phone install   files, services, start, one direction as proof. Taken out again if it fails
+  phone check     read-only
+  phone remove    everything of it away, KDE's and D-Bus' settings as they were before"""
+import importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+X = Path(__file__).resolve().parent
+LIB, VAR, UNITS = Path("/usr/local/lib/oneli-sensors"), Path("/var/lib/oneli-sensors"), Path("/etc/systemd/system")
+CONF = Path("/etc/dbus-1/system.d/net.hadess.SensorProxy.conf")
+OLD, NONE = VAR / "dbus-before.conf", VAR / "dbus-before.none"
+UNDO, UNDONE = Path("/var/lib/oneli-rotation-undo"), "oneli-rotation-undo.service"
+KEPT = Path("/var/lib/oneli-rotation-kept")
+APPLET = Path("/usr/share/plasma/plasmoids/org.oneli.rotation")
+S = ("oneli-sensors.service", "oneli-orientation.service")
+
+
+def sh(*a):
+    return subprocess.run(a, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def stop(m):
+    sys.exit(f"STOP: {m}")
+
+
+def files():
+    """Motorola's files and this phone's calibration, from the phone's own partitions."""
+    if (VAR / "tree").is_dir():
+        return print("ok   sensor files are there already, kept with what the sensor DSP learned")
+    l = importlib.machinery.SourceFileLoader("sensor_trial", str(X / "sensor-trial"))
+    t = importlib.util.module_from_spec(importlib.util.spec_from_loader("sensor_trial", l))
+    l.exec_module(t)
+    t.TREE = VAR / "tree.new"
+    shutil.rmtree(t.TREE, ignore_errors=True)
+    t.import_files()
+    n = [len(list((t.TREE / "sensors" / x).iterdir())) for x in ("config", "persist/registry")]
+    if min(n) < 40:
+        shutil.rmtree(t.TREE)
+        stop(f"too few sensor files: {n}")
+    os.sync()
+    t.TREE.rename(VAR / "tree")
+
+
+def install():
+    note = b""
+    if shutil.disk_usage("/").free < 1500 << 20 and not (VAR / "tree").is_dir():
+        stop("less than 1.5 GB free on the phone")
+    for b in ("hexagonrpcd", "ssccli", "oneli-orientation"):
+        r = subprocess.run(["ldd", str(X / b)], env={**os.environ, "LD_LIBRARY_PATH": str(X / "lib")}, capture_output=True, text=True)
+        if r.returncode or "not found" in r.stdout:
+            stop(f"{b} cannot start here: {r.stdout}{r.stderr}")
+    if sh("pgrep", "-x", "hexagonrpcd").returncode == 0 and sh("systemctl", "is-active", "-q", S[0]).returncode:
+        stop("a sensor trial is still running")
+    if os.path.ismount("/run/oneli-sensors"):
+        sh("umount", "/run/oneli-sensors")
+    for s in reversed(S):
+        if (UNITS / s).exists() and sh("systemctl", "stop", s).returncode:
+            stop(f"{s} cannot be stopped, nothing was changed")
+    first = not VAR.exists()
+    if UNDO.exists():                   # a removal whose restart has not come yet
+        if sh("systemctl", "disable", UNDONE).returncode:
+            stop(f"{UNDONE} cannot be switched off")
+        (UNITS / UNDONE).unlink(missing_ok=True)
+        note = (UNDO / "before.json").read_bytes() if (UNDO / "before.json").exists() else b""
+        shutil.rmtree(UNDO)
+    VAR.mkdir(mode=0o700, exist_ok=True)
+    if note:
+        (VAR / "before.json").write_bytes(note)
+    os.umask(0o077)
+    files()
+    os.umask(0o022)
+    if first:
+        (VAR / "set-always").touch()
+    shutil.rmtree(LIB, ignore_errors=True)
+    (LIB / "lib").mkdir(parents=True)
+    for f in ("hexagonrpcd", "ssccli", "oneli-orientation", "oneli-sensors", "kde-always"):
+        shutil.copyfile(X / f, LIB / f)
+        (LIB / f).chmod(0o755)
+    for f in (X / "lib").iterdir():
+        shutil.copyfile(f, LIB / "lib" / f.name)
+    CONF.parent.mkdir(parents=True, exist_ok=True)
+    mine = [f.read_bytes() for f in (VAR / "dbus-mine.conf", X / CONF.name) if f.exists()]
+    if CONF.exists() and CONF.read_bytes() not in mine:
+        shutil.copy2(CONF, OLD)         # somebody else's, for the way back
+        NONE.unlink(missing_ok=True)
+    elif first:
+        NONE.touch()
+    shutil.copyfile(X / CONF.name, VAR / "dbus-mine.conf")
+    shutil.copyfile(X / CONF.name, CONF)
+    for s in S:
+        shutil.copyfile(X / s, UNITS / s)
+    os.sync()
+    sh("systemctl", "daemon-reload")
+    sh("systemctl", "reload", "dbus.service")
+    # KDE's file is only changed before the login window, so not by this first start
+    keep = VAR / "set-always"
+    if keep.exists():
+        keep.rename(VAR / "wait")
+    r = sh("systemctl", "enable", *S)
+    r2 = sh("systemctl", "start", *S)
+    if (VAR / "wait").exists():
+        (VAR / "wait").rename(keep)
+    if r.returncode or r2.returncode or not proof():
+        print(r.stderr + r2.stderr + sh("journalctl", "-b", "-o", "cat", "--no-pager", "-n", "60", "-u", S[0], "-u", S[1]).stdout)
+        stop("rotation does not work, " + ("everything taken out again" if remove() else "and the removal is NOT complete") + ". Paste this")
+    print("ok   installed")
+
+
+def proof():
+    """Claim the sensor as KWin does and wait for a direction."""
+    print("the sensor DSP starts anew and reads its files, about 20 s. Hold the phone UPRIGHT, not flat", flush=True)
+    # The claim lasts as long as its connection, so ssccli is asked directly, once ready
+    ready = Path("/run/oneli-rotation/ready")
+    for _ in range(90):
+        if ready.exists():
+            break
+        time.sleep(1)
+    else:
+        return False
+    r = subprocess.run(["timeout", "-s", "INT", "-k", "3", "8", str(LIB / "ssccli"), "--sensor", "accelerometer", "--timeout", "8"],
+                       env={**os.environ, "LD_LIBRARY_PATH": str(LIB / "lib")}, capture_output=True, text=True, errors="replace")
+    m = re.findall(r"X=(\S+) Y=(\S+) Z=(\S+)", r.stdout)
+    if not m:
+        return False
+    d = sh(str(LIB / "oneli-orientation"), "--direction", *m[-1]).stdout.strip()
+    print(f"ok   sensor: {' '.join(m[-1])}, that is {d}")
+    return sh("busctl", "--system", "get-property", "net.hadess.SensorProxy", "/net/hadess/SensorProxy", "net.hadess.SensorProxy", "HasAccelerometer").stdout.strip() == "b true"
+
+
+def check():
+    bad = 0
+    for s in S:
+        on = sh("systemctl", "is-active", s).stdout.strip()
+        print(f"{'ok  ' if on == 'active' else 'MISS'} {s}: {on}")
+        bad |= on != "active"
+    up = Path("/run/oneli-rotation/ready").exists()
+    print(f"{'ok  ' if up else 'MISS'} sensors ready")
+    j = sh("journalctl", "-b", "-o", "cat", "--no-pager", "-u", S[1]).stdout.split("\n")
+    seen = [l for l in j if l in ("normal", "left-up", "right-up", "bottom-up")]
+    print(f"{'ok  ' if seen else 'MISS'} directions sent to the desktop since the start: {' '.join(seen[-8:]) or 'none'}")
+    if bad or not up or not seen:
+        print(sh("journalctl", "-b", "-o", "cat", "--no-pager", "-n", "40", "-u", S[0], "-u", S[1]).stdout)
+    k = [l[:150] for l in sh("dmesg").stdout.splitlines() if "crash detected in slpi" in l]
+    print(f"{'MISS' if k else 'ok  '} sensor DSP crashes in this start: {len(k)}")
+    return not (bad or not up or not seen or k)
+
+
+def ctl(*a):
+    r = sh("systemctl", *a)
+    if r.returncode:
+        raise RuntimeError(f"systemctl {' '.join(a)}: {r.stderr.strip() or r.returncode}")
+
+
+def earlier():
+    """KDE's values from before the installation. The note, if there is one. For the
+    installation of 25 December, which made none: copies that are older than it."""
+    f = VAR / "before.json"
+    if f.exists():
+        return json.loads(f.read_text())
+    if (VAR / "set-always").exists() or (VAR / "wait").exists():
+        return {}                       # never changed
+    if not (VAR / "tree").is_dir():
+        raise RuntimeError("no date of the installation, KDE's old values cannot be checked")
+    date, found = (VAR / "tree").stat().st_mtime, {}
+    k = importlib.machinery.SourceFileLoader("kde_always", str(X / "kde-always"))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader("kde_always", k))
+    k.exec_module(m)
+    for path in m.users():
+        copies = [Path(f"{d}{path}") for d in (X / "before").glob("*")] + [Path("/var/lib/oneli-screens/inner" + path)]
+        for copy in sorted((c for c in copies if c.exists()), key=lambda c: -c.stat().st_mtime):
+            try:
+                old = m.inner(json.loads(copy.read_text()))
+                if old and copy.stat().st_mtime < date:
+                    found[path] = old[0].get("autoRotation")
+                    print(f"KDE before the installation: {path}: {found[path]}, from {copy}, {time.strftime('%d %b %H:%M', time.localtime(copy.stat().st_mtime))}")
+                    break
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+        else:
+            print(f"UNKNOWN {path}: no copy older than the installation. KDE's rotation setting stays as it is, change it in System Settings if you like")
+    return found
+
+
+def dbus_back():
+    """Only a file that is ours to the last byte is replaced or deleted."""
+    known = [f.read_bytes() for f in (VAR / "dbus-mine.conf", X / CONF.name) if f.exists()]
+    if CONF.exists() and OLD.exists() and CONF.read_bytes() == OLD.read_bytes():
+        return print("D-Bus: the file from before the installation is back")
+    if CONF.exists() and CONF.read_bytes() not in known:
+        if OLD.exists():
+            KEPT.mkdir(mode=0o700, exist_ok=True)
+            shutil.copy2(OLD, KEPT / CONF.name)
+        return print(f"D-Bus: {CONF} was changed later and stays" + (f", the one from before is in {KEPT}" if OLD.exists() else ""))
+    if OLD.exists():
+        shutil.copy2(OLD, CONF)
+        return print("D-Bus: the file from before the installation is back")
+    CONF.unlink(missing_ok=True)
+    print("D-Bus: our file removed" + ("" if NONE.exists() else ". UNKNOWN whether there was one before, the installation did not note it"))
+
+
+def remove():
+    """Every step may be repeated. Records go last, and only when all else is checked."""
+    try:
+        for s in reversed(S):
+            if (UNITS / s).exists():
+                ctl("disable", "--now", s)
+            if sh("systemctl", "is-active", s).stdout.strip() in ("active", "activating", "deactivating", "reloading"):
+                raise RuntimeError(f"{s} still runs")
+        if VAR.exists():
+            old = earlier()
+            if old:
+                UNDO.mkdir(mode=0o700, exist_ok=True)
+                shutil.copyfile(X / "kde-always", UNDO / "kde-always")
+                (UNDO / "kde-always").chmod(0o755)
+                (UNDO / "before.json").write_text(json.dumps(old))
+                shutil.copyfile(X / UNDONE, UNITS / UNDONE)
+                os.sync()
+                ctl("daemon-reload")
+                ctl("enable", UNDONE)
+                if sh("systemctl", "is-enabled", UNDONE).stdout.strip() != "enabled":
+                    raise RuntimeError(f"{UNDONE} is not enabled")
+            dbus_back()
+        for s in S:
+            (UNITS / s).unlink(missing_ok=True)
+        for d in (LIB, APPLET):
+            if d.exists():
+                shutil.rmtree(d)
+        ctl("daemon-reload")
+        ctl("reload", "dbus.service")
+        rest = [str(p) for p in (LIB, APPLET, *(UNITS / s for s in S)) if p.exists()]
+        if rest:
+            raise RuntimeError("still there: " + " ".join(rest))
+        if VAR.exists():
+            shutil.rmtree(VAR)
+    except (OSError, ValueError, RuntimeError, shutil.Error) as e:
+        print(f"MISS removal stopped, NOT complete: {e}. The records are kept, it can be repeated")
+        return False
+    print("services and files removed." + (" KDE's rotation setting is PENDING: it goes back at the next start, before the login window" if UNDO.exists() else ""))
+    return True
+
+
+if __name__ == "__main__":
+    if os.geteuid() or sys.argv[1:] not in (["install"], ["check"], ["remove"]):
+        sys.exit(__doc__)
+    r = globals()[sys.argv[1]]()
+    sys.exit(0 if r is None or r else 1)

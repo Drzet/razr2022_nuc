@@ -1,0 +1,51 @@
+From 96848a113f2292ca8089e799a01859156acfdf47 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 15:12:19 +0000
+Subject: [PATCH] media: i2c: ak7375: wait after waking the AK7377
+
+On Motorola oneli, opening the lens often logs "ak7375_vcm_resume I2C
+failure: -6". Later opens still work, and after a failed resume they could
+not, so the wake command is accepted and the first position right after it
+is not. Positions sent later are accepted.
+
+Wait 5 ms, the gap Motorola's own driver leaves before it tries again.
+
+Assisted-by: Claude:claude-opus-5-6
+---
+ drivers/media/i2c/ak7375.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/media/i2c/ak7375.c b/drivers/media/i2c/ak7375.c
+index 72474e0df..e0a25f03b 100644
+--- a/drivers/media/i2c/ak7375.c
++++ b/drivers/media/i2c/ak7375.c
+@@ -36,6 +36,7 @@ struct ak73xx_chipdef {
+ 	 * I2C messages.
+ 	 */
+ 	u16 power_delay_us;
++	u16 active_delay_us;
+ };
+ 
+ static const struct ak73xx_chipdef ak7345_cdef = {
+@@ -78,6 +79,7 @@ static const struct ak73xx_chipdef ak7377_cdef = {
+ 	.ctrl_steps	= 64,
+ 	.ctrl_delay_us	= 1000,
+ 	.power_delay_us	= 20000,
++	.active_delay_us = 5000,
+ };
+ 
+ static const char * const ak7375_supply_names[] = {
+@@ -329,6 +331,10 @@ static int __maybe_unused ak7375_vcm_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	/* The AK7377 refuses a position right after leaving standby */
++	if (cdef->active_delay_us)
++		usleep_range(cdef->active_delay_us, cdef->active_delay_us + 500);
++
+ 	for (val = ak7375_dev->focus->val % cdef->ctrl_steps;
+ 	     val <= ak7375_dev->focus->val;
+ 	     val += cdef->ctrl_steps) {
+-- 
+2.43.0
+
