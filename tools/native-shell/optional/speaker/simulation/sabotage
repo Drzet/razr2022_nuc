@@ -1,0 +1,6 @@
+# shellcheck shell=bash
+# sourced by run: the device tree parts with one mistake each
+wrong wrong-address 's/reg = <0 2>/reg = <0 3>/' gpio1=1 "amplifiers that answer: .*found: none"
+wrong wrong-enable-pin 's/ 88 1>/ 89 1>/' gpio1=1 "amplifiers that answer: 1"
+wrong ports-swapped 's/<4 5 6 8>/<1 2 3 7>/;s/"SpkrLeft"/"SpkrLeft"/' gpio1=1 "level 1.*master ports 2,|ended with 1"
+wrong another-name 's/"SpkrRight"/"Speaker"/' gpio1=1 "card *0  WRONG.*found: none"
