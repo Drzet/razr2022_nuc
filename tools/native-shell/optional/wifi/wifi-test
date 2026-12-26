@@ -4,10 +4,12 @@
 # Two and a half minutes. Nothing is installed, no restart, Wi-Fi stays connected. What is changed for a moment is
 # put back at the end and after an interruption. Prints no names and no addresses.
 #   wifi-test
+#   wifi-test join      after the answer "beacon": which way of switching power saving off ends it? The phone leaves its
+#                       Wi-Fi and joins again, once or twice. At most three minutes. If it helps, power saving stays off
 set -uo pipefail
 D=$(cd "$(dirname "$0")" && pwd); A=root@172.16.42.1; OUT=$HOME/oneli/private/wifi; mkdir -p "$OUT"; chmod 700 "$OUT"
-[ $# = 0 ] || { sed -n '3,6p' "$0"; exit 2; }
+case "$*" in ''|join) ;; *) sed -n '3,8p' "$0"; exit 2 ;; esac
 { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } < /dev/null > /dev/null 2>&1
-ssh -o ConnectTimeout=8 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A 'python3 -I -u -' < "$D/phone.py" 2>&1 | tee "$OUT/result.txt"
+ssh -o ConnectTimeout=8 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A "python3 -I -u - $*" < "$D/phone.py" 2>&1 | tee "$OUT/result${1:+-$1}.txt"
 r=${PIPESTATUS[0]}; [ "$r" != 255 ] || echo "STOP: phone not reachable on cat5 USB, or the cable was pulled. A restart of Wi-Fi or of the phone puts everything back"
 exit "$r"

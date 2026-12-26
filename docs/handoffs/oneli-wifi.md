@@ -1,20 +1,56 @@
 # Wi-Fi: losses, delay, and the ipcrouter message · 26 December 2026
 
-Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. Sources only, **no build, nothing ran on the phone.** Evidence: `wifi-slow-2026-12-26.md`.
+Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. **No build.** Evidence: `wifi-slow-2026-12-26.md`. The first run on the phone is below.
 
 | Question | Answer |
 |---|---|
 | Losses | **Power saving**, as measured. Repair is a setting, no kernel |
-| Delay over 100 ms | **Not settled by the sources.** Four candidates below, one test separates them |
-| ipcrouter message | **Not patch 0010** [SOURCE]. Most likely our own sensor program being ended |
+| Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** Why it stays asleep: second run |
+| ipcrouter message | By the source not patch 0010. My explanation of it is not confirmed, see the end |
 
-## Losses: switch power saving off for good
+## First run, 26 December 18:41, margay2
+
+Signal -62 dBm, DTIM 1, 160 MHz, power saving off for the test.
+
+| Round | Lost | Median | Over 50 ms | Scanning | Late answers at the beacon |
+|---|---|---|---|---|---|
+| as it is | 0 % | 88 ms | 70 % | 0 % | **100 %** |
+| CPU awake | 0 % | 78 | 66 % | 0 % | 100 % |
+| PCIe awake | 0 % | 82 | 69 % | 0 % | 100 % |
+| as it is, again | 0 % | 78 | 67 % | 0 % | 100 % |
+| 50 a second | **40 %** | 88 | 73 % | 0 % | 100 % |
+
+- **Out:** scans, CPU, PCIe link (L1). Sending is good: 1297 MBit/s at the end, nothing unacknowledged. That also speaks against a missing amplifier supply.
+- **Losses and delay are very likely one fault** [INFERRED]: about 3 of 5 answers get through per beacon, the rest is dropped. That is what makes pages slow and video stop.
+- **Why "off" is not enough** [SOURCE for the order, INFERRED as the cause]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
+- **Second suspect:** the sleeping times of Wi-Fi 6 (TWT). ath11k switches them on whenever the router offers them, independent of power saving (`mac.c`, `BSS_CHANGED_TWT`).
+
+## Second run, for the owner
+
+```
+tools/native-shell/optional/wifi/wifi-test join
+```
+
+At most three minutes, no build, no restart. **The phone leaves its Wi-Fi and joins again.** In this order, and it stops at the first that helps:
+
+| Helps | Then |
+|---|---|
+| on and off again | the setting below, chip or router miss the first "off" |
+| joined anew, off from the start | **the setting below is the whole repair** |
+| only without Wi-Fi 6 | small kernel patch: no TWT for this chip, to be tried first |
+| nothing | newer firmware `04866.5`, files only |
+
+If one of the first two helps, power saving stays off until the next restart. Otherwise all is put back.
+
+## The setting: power saving off for good
 
 - Same chip elsewhere: high delay and loss with it on ([Lenovo forum](https://forums.lenovo.com/t5/Other-Linux-Discussions/QCNFA765-Linux-ath11k-wifi-crippled-high-latency-packet-loss-frequent-disassociations-T14s-AMD/m-p/5252399), [Red Hat 2262577](https://bugzilla.redhat.com/show_bug.cgi?id=2262577)). The Zeus port (SM8450, same chip) ships with it off (`436bb0b1`).
 - It does more than sleep: mac80211 then also asks the router for "dynamic SMPS", which lets the phone listen on **one** antenna (`__ieee80211_request_smps_mgd()`). Our two differ by 10 dB. That this is where the answers get lost is [INFERRED].
 - **Proposal:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. NetworkManager sets it before it joins, so the router never hears of power saving. Costs some battery. **Not on the phone, for Astra to decide.**
 
-## Delay: the candidates
+## Delay: the candidates before the first run
+
+Kept for the record. 1 and 3 are out, 4 is shown, 2 is open.
 
 | Candidate | For | Against |
 |---|---|---|
@@ -29,7 +65,7 @@ Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. Sources only, **no build, no
 - **`tx retries 0` means nothing.** ath11k never fills it in (`rates[0].idx = -1`), it is always 0. Whether the router hears us well is open. The sending rate tells, the test prints it.
 - L0s is off since `margay1`. Threaded NAPI (0089) and the new ath11k queue patches help under load, not on an idle link.
 
-## The one test
+## The first test
 
 ```
 tools/native-shell/optional/wifi/wifi-test
@@ -45,11 +81,11 @@ For the owner, phone on cat5 USB, joined to its Wi-Fi, at a place where it is sl
 | none of these | newer firmware `04866.5`, files only, no build. After that Wi-Fi 6 mode off |
 | delay not there | nothing follows |
 
-`test-wifi` passes, four times in a row: every cause simulated and found alone, two causes together, interruptions, seven wrong versions noticed. It caught one wrong conclusion in the first version: a round that happened to have no scan got the credit.
+`test-wifi` passes, three times in a row, for both runs: every cause and every cure simulated, interruptions, ten wrong versions noticed. It caught one wrong conclusion in the first version: a round that happened to have no scan got the credit.
 
 ## `invalid ipcrouter packet`
 
 - **The text is misleading.** `qrtr_endpoint_post()` returns the same error for a sound packet **whose receiver is gone** or whose queue is full. A damaged one with a wrong version would add `qrtr: Invalid version`.
-- **Who goes away:** `oneli-orientation` runs `ssccli` only while the desktop uses the sensor, and ends it otherwise. Its port is gone at once, the DSP hears of it at the same moment. What is still on the way has no receiver. That fits two messages in one moment, for example when the login window hands over to the desktop [INFERRED].
+- **Who goes away: open.** I had suspected our own rotation program at the change from login window to desktop. The run does not confirm it: at 195 s and 1200 s nothing of that kind was in the log. Six messages in one start of `margay2`, none in four other starts of it, none in three of `margay1`. Too few to blame or clear a kernel by counting.
 - **Why not 0010:** it holds back only what arrives before the driver is ready. At 195 s it is ready, and then the same data goes to the same function at once, as before. Nothing is changed, doubled or delayed.
-- **Harmless**, nothing to repair. Why the older logs have none is open. The test counts them per start and kernel and names what else happened in those seconds.
+- No damage seen: no broken packet in any start. **Left until Wi-Fi is done.**
