@@ -24,6 +24,7 @@
   4. The card driver's limit of 81 and 17 stays. A proposal beyond it comes with the loudspeaker's data and Astra's review first.
   5. One command for the owner to compare before and after with his own music, and one way back.
 - **`margay3` is INSTALLED, 26 December 22:25**, image `a5dfb305`, `astra/margay3` `be618b52`. Way back: margay2. [Review and run](evidence/margay3-2026-12-26.md). In main since PR 39.
+- **New agent, offline: housekeeping** of docs, workflows, branches, issues, and a clean kernel branch in place of "dirty". [Assignment](HOUSEKEEPING.md).
 - **Camera run (white balance, exposure, focus, colours) · owner · RELEASED**, same checkout. Packages: `desktop-apps build` any time. `camera-quality go` in daylight, 27 December.
 - **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
