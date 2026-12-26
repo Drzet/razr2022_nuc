@@ -6,8 +6,8 @@ panel decodes with rate control ranges of its own. Ours come from
 Motorola's code for NT37703 and later, chosen there only by a flag in the
 device tree that no NT37701A has. Use Motorola's ordinary ranges.
 
-NOT in any recipe. Waits for the owner's result with inner-lines.
-Goes on top of inner-display/0004.
+Seen on the phone on 26 December 2026, two runs of inner-lines: lines with the
+old ranges, none with these. Goes on top of inner-display/0004.
 ---
 --- a/drivers/gpu/drm/panel/panel-oneli-inner.c	2026-12-26 16:35:09.346470001 +0000
 +++ b/drivers/gpu/drm/panel/panel-oneli-inner.c	2026-12-26 16:35:09.363484558 +0000

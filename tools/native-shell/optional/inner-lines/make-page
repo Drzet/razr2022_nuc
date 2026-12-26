@@ -14,7 +14,7 @@ HTML = """<!doctype html><meta charset=utf-8><title>oneli lines</title><style>ht
 img{display:block;image-rendering:pixelated}#d{position:absolute;left:0;top:0;width:2px;height:2px;background:#000}</style>
 <img id=i src="data:image/png;base64,%s"><div id=d></div><script>
 var i=document.getElementById('i'),d=document.getElementById('d'),n=0;function fit(){i.style.width=i.naturalWidth/devicePixelRatio+'px';i.style.height=i.naturalHeight/devicePixelRatio+'px'}
-i.onload=fit;onresize=fit;onclick=function(){document.documentElement.requestFullscreen()};
+i.onload=fit;onresize=fit;onclick=function(){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()};
 (function go(){d.style.left=(n=(n+1)%%40)+'px';requestAnimationFrame(go)})()</script>
 """
 

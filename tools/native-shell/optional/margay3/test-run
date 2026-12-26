@@ -1,0 +1,73 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run-margay3 and install-margay3 against a stand-in phone. Builds nothing, knows no phone. Every write is recorded.
+# A state or a fault is a file in $PF: on when it has content.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-run3.XXXXXX); bad=0; no=0
+export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 FIRST=0 SETTLE=0 TTY=$t/tty; unset LOGGED
+wrong() { bad=1; echo "WRONG: $*"; }; on() { echo 1 > "$PF/$1"; }; off() { : > "$PF/$1"; }; s() { sha256sum < "$1" | cut -c1-64; }
+mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors,fold,fingerprint} "$t/r/tools/"
+O=$t/r/tools/native-shell/optional; X=$O/margay3; echo 'print("PASS decoder")' > "$t/r/tools/native-shell/iris/check.py"
+export R1=7.3.0-rc6-margay2 R4=7.3.0-rc6-margay3 AW=/etc/modprobe.d/oneli-sound-awake.conf; W1=$HOME/oneli/margay2/home/oneli/shell; W4=$HOME/oneli/margay3/home/oneli/shell; OUT=$HOME/oneli/private/margay3; mkdir -p "$W1" "$W4"
+grep -q 'AWAKE=$R/etc/modprobe.d/oneli-sound-awake.conf' "$O/sound/phone" || wrong "the makeshift of ../sound/phone is another file"
+old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
+  (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }
+O1=$(old "$W1" margay2 "$R1"); sed -i -e "s/^I1=[0-9a-f]*/I1=$(s "$W1/oneli-shell-$O1.img")/" -e "s/3492aa87/$O1/g" "$X/common.sh"; sed -n 's/.*RECIPE1=\([0-9a-f]*\)$/\1/p' "$X/common.sh" > "$W1/margay2.recipe"
+printf '#!/bin/bash\necho "RECIPE two"\n' > "$X/check-recipe"; printf '#!/bin/bash\n[ ! -s $PF/nobuild ] && echo "RESULT: PASS, built and checked"\n' > "$X/build-margay3"
+O4=$(old "$W4" margay3 "$R4"); echo two > "$W4/margay3.recipe"; I4=$(s "$W4/oneli-shell-$O4.img")
+cat > "$t/r/tools/oneli-camera/camset" <<'P'
+#!/bin/bash
+[ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; case $1 in
+installed) cmp -s "$2" $PF/boot_a || { echo "STOP, not true or not possible: phone: boot_a holds this image"; exit 1; };; check) ;;
+phone) case $2 in */margay2/*) [ -s $PF/mods1 ];; *) [ -s $PF/mods2 ] && grep -q margay3 $PF/runs;; esac;;
+push) echo push >> $PF/calls; ! grep -q margay3 $PF/runs || exit 1; echo 1 > $PF/mods2;; unpush) echo unpush >> $PF/calls; ! grep -q margay3 $PF/runs || exit 1; : > $PF/mods2;; *) echo "camset $*" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255
+boots() { echo $RANDOM$RANDOM > $PF/boot; cp $PF/awake $PF/kept; if grep -q margay3 $PF/boot_a; then echo $R4; else echo $R1; fi > $PF/runs; }
+case "$a" in true|sync|"test -d /run/systemd/system"|"timeout 90"*|"ps -o user="*) ;; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "sync; systemctl reboot"|"systemctl reboot") echo reboot >> $PF/calls; boots;;
+ "df "*) echo 5000;; *power_supply*) echo 70;; *"tar -C "*) cat > /dev/null;; "cat > /run/"*|"python3 - --live") cat > /dev/null;; "rm -rf /run/margay3;"*) cat > $PF/checks;;
+ "sh /run/late-start "*) [ ! -s $PF/lateother ];; "sh /run/oneli-sound/phone awake off") echo awake-off >> $PF/calls; [ ! -s $PF/noawake ] && : > $PF/awake;; "sh /run/oneli-sound/phone awake on") echo awake-on >> $PF/calls; echo 1 > $PF/awake;;
+ "test -e $AW") [ -s $PF/awake ];; "sh /run/oneli-sound/phone state && "*) [ ! -s $PF/kept ] || echo "the bus is kept awake"; [ ! -s $PF/deaf ] || { echo "NOT: amplifier 1 does not answer"; exit 1; };;
+ "cat /sys/module/panel_oneli_inner/parameters/dsc_table") if [ -s $PF/oldtable ]; then echo 1; else echo 3; fi;; "sh /run/inner-lines/phone page") echo page >> $PF/calls;; "sh /run/oneli-sound/phone faults") cat $PF/fault 2>/dev/null;;
+ "python3 -I /run/margay3/checks kernel") grep -q 'rc6-margay3' $PF/checks && ! grep -q 'rc6-margay2' $PF/checks || { echo "checks for another kernel"; exit 1; }; [ ! -s $PF/badkernel ];;
+ *"grep -ciE"*) cat $PF/lost 2>/dev/null || echo 0;; "journalctl"*) echo x;; "cmp -s /run/oneli-sound/"*) [ ! -s $PF/nofiles ];; "sh /run/oneli-sound/phone install") echo soundfiles >> $PF/calls;; "test -s /etc/NetworkManager/"*) ;;
+ "bash /run/login-quiet state"|*"touch-check state"|*"_present"*|*monitor-check*|*"clock-service state"|"systemctl -q is-active"*) ;; *debug/gpio*) echo "READS THE PIN LIST: $a" >> $KEEP/unknown;; *) echo "$a" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/fastboot" <<'P'
+#!/bin/bash
+case $1 in devices) n=$(cat $PF/seen); echo $((n + 1)) > $PF/seen; [ $n = 0 ] || echo "x fastboot";;
+ boot) echo "boot $(cat $PF/awake 2>/dev/null)" >> $PF/calls; [ ! -s $PF/bootfail ] || exit 1; echo 0 > $PF/seen; echo $RANDOM$RANDOM > $PF/boot; cp $PF/awake $PF/kept; [ ! -s $PF/newdead ] || echo 1 > $PF/dead; echo $R4 > $PF/runs;;
+ flash) echo "flash $2 $(cat "$3")" >> $PF/calls; [ ! -s $PF/flashfail ] || exit 1; cp "$3" $PF/boot_a;;
+ reboot) : > $PF/dead; echo 0 > $PF/seen; echo $RANDOM > $PF/boot; cp $PF/awake $PF/kept; if grep -q margay3 $PF/boot_a; then echo $R4 > $PF/runs; [ ! -s $PF/newdead ] || echo 1 > $PF/dead; else echo $R1 > $PF/runs; fi;; esac
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/* "$t/r/tools/oneli-camera/camset"
+says() { printf '%s\n' "$@" y y y y y y y y > "$t/answers"; }
+sed -i 's|< "\$TTY"|<\&9|g' "$X/run-margay3" "$X/install-margay3" "$O/margay1/common.sh"
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; rm -rf "${OUT:?}"; mkdir -p "$OUT"; cp "$W1/oneli-shell-$O1.img" "$PF/boot_a"; echo "$R1" > "$PF/runs"; echo 1 > "$PF/boot"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods1; on awake; on kept; says "" y n y; }
+try() { local want=$1 text=$2 name=$3 rc; shift 3; echo 0 > "$PF/seen"; last=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/$1" "${@:2}" 2>&1 9< "$t/answers"); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$last"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -14 <<< "$last"; fi; }
+calls() { local o; o=$(xargs < "$PF/calls"); [ "$o" = "$2" ] || wrong "$1: $o"; }
+rm -f "$X"/released-*; new; try 1 "has not released margay3" "no release" run-margay3 go; calls norelease ""; echo 1 > "$X/released-starts"
+new; on nobuild; try 1 "phone was not touched" "not built" run-margay3 go; calls nobuild ""; new; try 0 "RESULT: PASS" "build alone" run-margay3 build; calls build ""
+new; try 0 "RESULT: PASS, margay3 $O4 from RAM" "all right" run-margay3 go; calls good "push awake-off boot page"; [ "$(cut -d' ' -f1 "$OUT/trial.pass")" = "$I4" ] || wrong "no record"; grep -q "RESULT: PASS" "$OUT/run.txt" || wrong "output not kept"
+says "" y n y; try 0 "RESULT: PASS" "  go again in the same start" run-margay3 go; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"
+try 1 "has not released this image" "  install without release" install-margay3 go; ! grep -q ^flash "$PF/calls" || wrong "flashed"; echo "$I4" > "$X/released-boot_a"; says yes; try 0 "RESULT: margay3 is installed and checked" "  installed out of the RAM start" install-margay3 go; grep -qx "flash boot_a margay3" "$PF/calls" && [ "$(grep -c ^push "$PF/calls")" = 1 ] || wrong "calls: $(xargs < "$PF/calls")"
+try 0 "installed: margay3" "  status" install-margay3 status; try 0 "RESULT: margay2 is back" "  back" install-margay3 back; [ -s "$PF/awake" ] && [ ! -s "$PF/mods2" ] && grep -qx margay2 "$PF/boot_a" || wrong "back is not complete"
+new; try 0 "PASS" "again" run-margay3 go; try 0 "RESULT: margay2 runs again" "  back without installing" run-margay3 back; [ -s "$PF/awake" ] && [ ! -s "$PF/mods2" ] && ! grep -q ^flash "$PF/calls" || wrong "back"
+rm "$OUT/trial.pass"; says yes; try 1 "has not passed its RAM start" "  no record, no installation" install-margay3 go; ! grep -q ^flash "$PF/calls" || wrong "flashed"
+for x in "deaf:amplifiers" "oldtable:lines" "badkernel:kernel" "fault:log"; do new; on "${x%:*}"; try 0 "RESULT: not right:.*${x#*:}" "fault is named: ${x#*:}" run-margay3 go; [ ! -e "$OUT/trial.pass" ] || wrong "passed"; done
+new; echo 3 > "$PF/lost"; try 0 "not right: graphics" "fault is named: graphics" run-margay3 go
+new; says "" y y y; try 0 "not right: lines" "the owner sees lines" run-margay3 go; new; says "" y n n; try 0 "not right: sound" "silent after a pause" run-margay3 go; new; says "" n n y; try 0 "not right: dark" "dark screen" run-margay3 go
+new; on noawake; try 1 "could not be taken off. No start" "makeshift stays" run-margay3 go; calls noawake "push awake-off"; new; on lateother; try 1 "No start was made" "driver order" run-margay3 go; calls late "push"
+new; off mods1; try 1 "modules of margay2 on the phone are not complete" "way back damaged" run-margay3 go; calls mods ""; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay2" "something else in boot_a" run-margay3 go; calls boot_a ""
+new; on bootfail; try 1 "fastboot did not take the image" "image not taken" run-margay3 go; [ -s "$PF/awake" ] || wrong "makeshift not on again"; new; on newdead; try 1 "does not come up" "does not start" run-margay3 go
+pass() { new; echo "$I4 x" > "$OUT/trial.pass"; says yes; }
+pass; try 0 "installed and checked" "install from margay2" install-margay3 go; calls install "push awake-off flash boot_a margay3"
+pass; says no; try 1 "not installed, nothing" "the owner says no" install-margay3 go; calls no ""; pass; on flashfail; try 1 "flash failed" "flash fails" install-margay3 go
+pass; on newdead; try 1 "does not come back" "the installed one does not start" install-margay3 go; try 0 "margay2 is back" "  back from a dead phone" install-margay3 back
+for x in deaf:sound oldtable:compression-ranges badkernel:kernel; do pass; on "${x%:*}"; try 1 "INSTALLED, but not right:.*${x#*:}" "fault afterwards: ${x#*:}" install-margay3 go; done
+mv "$W1/modules-$R1.tar" "$t/away"; pass; try 1 "Without it there is no way back" "margay2 incomplete on cat5" install-margay3 go; calls way ""; mv "$t/away" "$W1/modules-$R1.tar"
+[ ! -s "$t/unknown" ] || { wrong "commands the stand-in does not know"; sort -u "$t/unknown" | cut -c1-200; }
+rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad
