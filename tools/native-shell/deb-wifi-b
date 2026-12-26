@@ -5,6 +5,7 @@
 #   - linux-firmware NFA765 amss.bin + m3.bin (WLAN.HSP.1.1-04685)
 #   - Motorola board.bin + regdb.bin from the phone itself (never committed)
 #   - the system board-2.bin bundle moved aside at each start (with it, 2.4 GHz only)
+#   - Debian's own copy diverted, so that an upgrade of firmware-atheros can not stop Wi-Fi
 #   - ath11k_pci kept from udev autoload; a oneshot loads it after udev, before
 #     NetworkManager, once the dock is up (max 10 s), long after Bluetooth.
 #
@@ -13,7 +14,47 @@
 #     (Debian 13's firmware-atheros does not ship nfa765; default: the copy kept in the staged tree)
 #   BOARD=<board.bin>  REGDB=<regdb.bin> default: already in the staged tree
 # Idempotent: re-running rewrites the unit and the links, keeps the staged files.
+#
+# Only the diversion, on a phone that has all this already:
+#   deb-wifi-b board on      dpkg puts the package's board-2.bin beside its place from now on
+#                            (….distrib). A hold on firmware-atheros is then released and noted
+#   deb-wifi-b board off     undo both. Refused if Wi-Fi would not start afterwards
+#   deb-wifi-b board state   what is set
 set -e
+PKG=firmware-atheros
+NOTE=/var/lib/oneli-wifi-b.held
+R=
+stop() { echo "STOP: $*" >&2; exit 1; }
+held() { apt-mark showhold | grep -qxE "$PKG(:.*)?"; }
+board() {
+  # The path as the package spells it, /lib or /usr/lib: dpkg compares it letter by letter
+  P=$(dpkg-query -L $PKG 2>/dev/null | grep -E '^/.*/ath11k/WCN6855/hw2\.1/board-2\.bin$' | head -n 1) || true
+  [ -n "$P" ] || stop "$PKG is not installed or has no hw2.1/board-2.bin. Nothing was changed"
+  is=$(dpkg-divert --truename "$P"); by=$(dpkg-divert --listpackage "$P"); B=$R$P.oneli-test-backup
+  [ "$is" = "$P" ] || { [ "$is" = "$P.distrib" ] && [ "$by" = LOCAL ]; } || stop "somebody else diverts $P to $is. Nothing was changed"
+  case "$1" in
+  on)
+    [ "$is" != "$P" ] || dpkg-divert --local --rename --divert "$P.distrib" --add "$P"
+    [ "$(dpkg-divert --truename "$P")" = "$P.distrib" ] || stop "the diversion was not set"
+    if held; then echo $PKG > $R$NOTE; apt-mark unhold $PKG >/dev/null; ! held || stop "$PKG is still held"; echo "$PKG is no longer held"; fi
+    echo "diverted: an upgrade of $PKG writes $P.distrib, which nobody reads" ;;
+  off)
+    if [ "$is" != "$P" ]; then
+      # Without the diversion the package's file is at its place again and the unit compares it
+      [ ! -e "$R$P.distrib" ] || cmp -s "$R$P.distrib" "$B" || stop "$PKG has another board-2.bin now. Without the diversion Wi-Fi would not start. Nothing was changed"
+      if [ -e "$R$P" ] && [ -e "$R$P.distrib" ]; then cmp -s "$R$P" "$B" || stop "$P is not the known file. Nothing was changed"; rm "$R$P"; fi
+      dpkg-divert --local --rename --remove "$P"
+    fi
+    if [ -e $R$NOTE ]; then apt-mark hold $PKG >/dev/null; held || stop "$PKG is not held again"; rm $R$NOTE; echo "$PKG is held again"; fi
+    echo "not diverted" ;;
+  state)
+    if [ "$is" = "$P" ]; then echo "not diverted"; else echo "diverted to $is"; fi
+    if held; then echo "$PKG is held"; else echo "$PKG is not held"; fi ;;
+  *) stop "board on, off or state" ;;
+  esac
+}
+if [ "${1:-}" = board ]; then board "${2:-}"; exit; fi
+[ $# = 0 ] || stop "unknown: $*"
 T=/etc/oneli/wifi-b
 H=$T/ath11k/WCN6855/hw2.1
 SYS=/lib/firmware/ath11k/WCN6855/hw2.1
@@ -47,7 +88,10 @@ echo 'blacklist ath11k_pci' > /etc/modprobe.d/oneli-wifi-b.conf
 # 4. Back up the system bundle once (the start-up check compares against it).
 [ -f $SYS/board-2.bin ] && [ ! -f $SYS/board-2.bin.oneli-test-backup ] && cp $SYS/board-2.bin $SYS/board-2.bin.oneli-test-backup
 
-# 5. The unit. Dock wait: the USB 2 companion hub of the dock (35d6:2510) and
+# 5. From here on Debian's bundle stays out of the way. The ramdisk may still copy one in.
+if dpkg-query -W $PKG >/dev/null 2>&1; then board on; fi
+
+# 6. The unit. Dock wait: the USB 2 companion hub of the dock (35d6:2510) and
 #    any enx* network interface (the dock NIC); not fatal, undocked boots get Wi-Fi.
 cat > /etc/systemd/system/oneli-wifi-b.service <<'EOF'
 [Unit]

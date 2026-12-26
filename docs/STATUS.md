@@ -1,5 +1,7 @@
 # Oneli lab status · 25 December 2026
 
+**26 December 2026, 07:27: `margay1` (`7.3.0-rc6-margay1`, image `37ce90a8`) is installed on `boot_a`, way back in3.** New against in3: graphics reset after a failed switch, CPU capacities, Wi-Fi link without L0s, both rear cameras turned upright (main camera seen upright), brightness report. Known: inner screen dark after 2 of 3 starts from RAM. Built-in loudspeakers and microphones shown to work in tests, not part of the installed system yet.
+
 **Installed on A: in3, image `8ae30eaf`, since 25 December 19:35.** in2 plus the fix against lost graphics answers (g01, g02) and the preparation for sound over DisplayPort, no audio driver. Inner display and touch, both rear cameras, Iris decoding, battery monitoring, fingerprint for unlock, sudo and admin windows, automatic rotation with lock button, screens by the fold line. [in3](https://github.com/Drzet/razr2022_nuc/blob/c316aceb3b39041a367cbf9d15d82d682232aa7b/docs/handoffs/oneli-in3.md) · [queue](NEXT_TASKS.md). Rollback: in2 `b1cab736`. Not yet shown: the clock after a power-off. Next kernel: `margay1`.
 
 ## Record of 23 December

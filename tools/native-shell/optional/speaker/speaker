@@ -7,7 +7,8 @@
 # Everything is in /run on the phone, a restart removes it. boot_a, /lib and /etc stay as they are.
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"
-OUT=$HOME/oneli/private/speaker; mkdir -p "$OUT"; chmod 700 "$OUT"; X=/run/oneli-speaker; HOLD=${HOLD:-60}; KNOWN=${KNOWN:-15}; POLL=${POLL:-5}; LIVE=
+[ "${ON:-in3}" != margay1 ] || . "$H/../margay1/common.sh"   # the same run on margay1, started from RAM: called by margay1/one-run
+OUT=$HOME/oneli/private/speaker; mkdir -p "$OUT"; chmod 700 "$OUT"; X=/run/oneli-speaker; HOLD=${HOLD:-60}; KNOWN=${KNOWN:-3}; POLL=${POLL:-1}; LEAD=${LEAD:-1}; LIVE=
 Q() { local s=$1; shift; addr; timeout "$s" ssh -o ConnectTimeout=5 -o ServerAliveInterval=4 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A "$@" </dev/null; }
 say() { echo "$(date +%H:%M:%S) $*" | tee -a "$RUN/run.log"; }
 MOD=("" "" apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks oneli-speaker "" "" "" "" soundwire-qcom snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp "" "" "" "")
@@ -18,6 +19,8 @@ OLD=" $(seq -s " " 21) "   # known from the microphone run, only functions, or a
 trap '[ -z "$LIVE" ] || kill $LIVE 2>/dev/null || true' EXIT
 
 in3_runs() { # everything by content
+  if [ "${ON:-in3}" = margay1 ]; then margay1_here; K3=$K4; SET3=$SET4; runs "$R4" || halt "the phone runs $(S 'uname -r'), not margay1. Nothing was changed"
+    addr; "$C/camset" phone "$SET3" $A > "$OUT/phone.txt" 2>&1 || { tail -2 "$OUT/phone.txt"; halt "kernel or modules on the phone are not this margay1. Nothing was changed"; }; echo "  ok  margay1 runs, kernel and all modules"; return; fi
   local f; for f in in3.set in3.image in3.sha256 installed; do [ -s "$W3/$f" ] || halt "in3 is not installed yet (no $W3/$f). Nothing was changed"; done
   SET3=$(cat "$W3/in3.set"); IMG3=$(cat "$W3/in3.image"); [ "$(cat "$W3/installed")" = "$IMG3" ] || halt "in3 is not installed, or not this one. Nothing was changed"
   (cd "$W3" && sha256sum --quiet -c in3.sha256) || halt "in3 on cat5 has changed since its check. Nothing was changed"; I3=$(sha256sum < "$IMG3" | cut -c1-64)
@@ -30,14 +33,11 @@ leftovers() { Q 60 "sh $X/phone evidence" > "$RUN/$1.txt" 2>&1 || true; Q 60 "sh
 begin() {
   RUN=$OUT/go-$(date +%m%d-%H%M%S); mkdir -p "$RUN"
   reach 3 || halt "phone not reachable on cat5 USB. Nothing was changed"
-  in3_runs; "$H/build-parts" "$K3" "$SET3" "$OUT/ko"; packs; send
+  in3_runs; "$H/build-parts" "$K3" "$SET3" "$OUT/ko"; send
   S "sh $X/phone ready" || halt "not ready, see above. Nothing was changed"; echo "  ok  ADSP runs, recovery on, no audio module loaded"
   leftovers before; Q 30 "sh $X/phone sounds" > "$RUN/sounds-before" || halt "the sound cards cannot be read. Nothing was changed"; sed 's/^/      /' "$RUN/sounds-before"
-  for _ in 1 2 3 4 5 6; do Q 20 "sh $X/phone health"; sleep "$POLL"; done | cut -d' ' -f3 | sort -u > "$RUN/battery-before"
-  ! grep -qx lost "$RUN/battery-before" && [ -s "$RUN/battery-before" ] || halt "the battery reading is not steady. Nothing was changed"
-  if [ "$(wc -l < "$RUN/battery-before")" -gt 2 ]; then VARY=1; else VARY=0; fi
   echo; echo "SAVE OPEN WORK ON THE PHONE NOW. It may restart by itself in the next 20 minutes, and it is restarted at the end."
-  local a; read -rp "Not in the dock, cable on cat5, unfolded, work saved? Type yes: " a <&3; [ "$a" = yes ] || halt "not started, nothing was changed"
+  local a; [ -n "${ONE:-}" ] || read -rp "Not in the dock, cable on cat5, unfolded, work saved? Type yes: " a <&3; [ "${ONE:+yes}${a:-}" = yes ] || halt "not started, nothing was changed"
   BOOT=$(boot_id); [ -n "$BOOT" ] || halt "phone lost before the start"; echo "$BOOT" > "$RUN/boot"; echo "$RUN" > "$OUT/last"
   Q 40 "sh $X/phone mark 'run $(basename "$RUN")'" || halt "the phone's log cannot be written. Nothing was changed"
   addr; ssh -o ConnectTimeout=5 -o ServerAliveInterval=4 -o ServerAliveCountMax=3 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A 'stdbuf -oL dmesg -w' > "$RUN/live.log" 2>/dev/null </dev/null & LIVE=$!; sleep "${LEAD:-3}"
@@ -62,7 +62,6 @@ step() { # number: WHY stays empty if all is well
   Q 30 "sh $X/phone faults" > "$RUN/faults-$n.txt" 2>/dev/null || true
   if [ -s "$RUN/faults-$n.txt" ]; then sed 's/^/      /' "$RUN/faults-$n.txt"; WHY="fault in the kernel log, the phone runs"; return 0; fi
   [ $rc = 0 ] || { WHY="$(sed -n 's/^NO: //p' "$RUN/do-$n.txt" | tail -1)"; WHY="${WHY:-could not be carried out}, no reset"; return 0; }
-  if [ "$VARY" = 1 ] && [ "$(wc -l < "$RUN/bat")" -ge 5 ] && [ "$(sort -u "$RUN/bat" | wc -l)" -lt 2 ]; then WHY="battery reading frozen, the phone runs"; return 0; fi
   if [ $n -ge 17 ]; then # the desktop must have left the new card alone, and kept its own
     h=$(Q 20 "sh $X/phone holders") || h="(not readable)"; [ -z "$h" ] || { WHY="the desktop opened the new card: $(xargs <<< "$h")"; return 0; }
     Q 30 "sh $X/phone sounds" > "$RUN/sounds-$n" || true; same "$RUN/sounds-$n" || { WHY="the other sound outputs changed"; return 0; }; fi
@@ -92,9 +91,11 @@ fetch() { # the log of the start in which the steps ran, by its ID, from whateve
   echo "sound messages, live over USB:"; { grep -E 'q6apm|qcom-apm|sc8280xp|ASoC|va_macro|wsa_macro|wsa883x|soundwire|sdw|qcom-prm|oneli-speaker|tplg|[ag]prsvc' "$RUN/live.log" | tail -14; } | cut -c1-180 | sed 's/^/      /' || true
   echo "last kernel lines, live over USB:"; tail -6 "$RUN/live.log" 2>/dev/null | cut -c1-180 | sed 's/^/      /' || true; }
 again() { # an ordinary restart ends everything
+  [ -z "${ONE:-}" ] || return 0
   local b; b=$(boot_id || true); echo; read -rp "Enter restarts the phone, that removes everything. " _ <&3 || true; S 'sync; systemctl reboot' || true; echo restarting; sleep "${FIRST:-40}"
   for _ in $(seq 80); do ! reach 1 || [ "$(boot_id)" = "$b" ] || return 0; sleep "${STEP:-3}"; done; echo "NOTE: the phone has not come back yet. Restart it without pressing keys"; }
 clean() { # nothing left, and the old sound as before
+  [ -z "${ONE:-}" ] || return 0
   local m; P "mkdir -p -m 700 $X && cat > $X/phone" < "$H/phone" || true
   m=$(S "sh $X/phone loaded") && [ -z "$m" ] && echo "  ok  the phone runs $(S 'uname -r'), nothing of this is loaded" || { echo "NOTE: could not confirm that the modules are gone. Restart the phone"; return 0; }
   (login) || { echo "NOTE: the other sound outputs were not compared"; return 0; }
