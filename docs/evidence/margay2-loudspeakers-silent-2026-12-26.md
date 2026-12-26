@@ -1,0 +1,28 @@
+# margay2: loudspeakers silent in start 2 · 26 December 2026, 17:03 to 17:16
+
+Audio drivers loaded at boot, Debian held back 20 s, image `3492aa87`. **Nothing heard at all**, music at 98 % of the desktop's slider, ceiling 74, 77, 80, 81, mono on and off. In start 1 (drivers loaded by hand, mono off) tones at -30, -20 and -10 dB were heard, all "very quiet".
+
+**In order, read while the music played:**
+- Desktop's output is Loudspeakers. `pcm0p` RUNNING, position moves.
+- Every widget of the path is on, up to `SpkrLeft SPKR` and `SpkrRight SPKR`.
+- `DAC Switch` on, `PA Volume` 15, `COMP Switch` off, `Digital Volume` 81, on both sides.
+
+**Not in order:**
+- **Every register that has to come from the amplifier itself reads 0x22, on both amplifiers**: chip ID 0x3401 to 0x3404, `PA_FSM_STA` 0x3413, `PA_FSM_ERR_COND` 0x3414, temperature 0x3422 and 0x3423, `INTR_STATUS` 0x3483 and 0x3484, and addresses that do not exist (0x340c to 0x340f). The plausible values beside them come from the driver's copy.
+- `qcom_swrm_irq_handler: SWR bus clsh detected` at 354.2 s and 477.7 s. The driver then switches this message off until the next resume. Not among the faults that start 1 reported.
+- At loading: `din-ports (2) mismatch with controller (3)`, `wsa_macro: using zero-initialized flat cache`.
+
+**Meaning [INFERRED]:** the SoundWire connection does not carry reads, and then probably not writes either. The amplifiers may run with whatever they had, or not at all. That would also explain "very quiet" in the earlier runs, whose level did not follow the settings as expected.
+
+**Not known:** whether these reads ever worked on this phone. Start 1 and the runs of 26 December only checked "Attached". Whether loading at boot, the 20 s, or a suspend and resume of the bus makes the difference.
+
+## Correction from the run's output, 17:21
+
+- **Start 2: both amplifiers were `UNATTACHED` 100 s after the start**, before any sound and before the first collision (354 s). Start 1, drivers loaded by hand and looked at right afterwards: both `Attached`, tones heard.
+- So the register readings above come from amplifiers that were not on the bus. They do not show that the connection was bad in the earlier runs, and "very quiet" stays unexplained.
+- Two explanations fit, not told apart: they never come up when the drivers load at boot, or they are lost when the bus goes to sleep and wakes again.
+- Microphone recorded in both starts, mean level 122 and 712.
+
+## Installed from flash, 17:27
+
+The installer ended with "margay2 is installed and checked", without its addition "The loudspeakers stay silent for now". It leaves that out only if card, **both amplifiers `Attached`** and desktop devices are there. So they do come up at boot, at least in this start. That speaks for the second explanation, lost when the bus sleeps and wakes, or for chance. [INFERRED]
