@@ -108,6 +108,6 @@ cd tools/native-shell/optional/margay2
 ./test-run                                       # run-margay2 and install-margay2 on a stand-in phone
 ```
 
-KERNEL is a git folder of Drzet/linux with `6ae44419`. All pass, and each contains faults that must be caught. In addition run, installer and their common part were damaged in 36 ways: 34 were noticed. The other two were duplicate checks where a second one still stopped the fault.
+KERNEL is a git folder of Drzet/linux with `6ae44419`. All pass, and each contains faults that must be caught. In addition run, installer and their common part were damaged in 33 ways: 31 were noticed. The other two were duplicate checks where a second one still stopped the fault.
 
 **Not shown:** the real build of all 99 patches, and everything on the phone. The changed drivers were compiled singly, without a warning.
