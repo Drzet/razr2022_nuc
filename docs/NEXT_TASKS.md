@@ -4,11 +4,24 @@
 
 ## Open work, in this order
 
-**Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. **`margay1` is INSTALLED and checked** (owner, 26 December 07:27, image `37ce90a8`). in3 is the way back: `install-margay1 back`. The owner travels until about 12:00 and takes cat5 with him, no run before that. The dark start is known and the same in in3.
+**Now, 26 December 13:50.** **`margay2` is INSTALLED** (17:27, image `3492aa87`), way back margay1. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `234ef041ca1a80711e5d748d97e9e4aaa5bf43a5`**.
 
-- **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: diting 0105 and 0106 (display clock and PLL while running), and the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
-- **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
-- **C. Camera agent: build the camera packages on cat5 in a Debian folder of its own** (debootstrap or similar), because cat5 runs Raspberry Pi's packages. Nothing installed in cat5's system beyond the tool that makes the folder.
+- **Camera packages: INSTALLED, passed**, 26 December 14:23, ultrawide seen in the camera app. [Result](evidence/camera-packages-2026-12-26.md). The release is used up.
+- **Kernel agent: `margay2` is finished**, [review](evidence/margay2-release-review-2026-12-26.md). Nothing open until the owner's run is there.
+- **Owner, RELEASED, in this order, one after the other:**
+  1. Main camera's exposure: **DONE**, 26 December 15:50, `+oneli3` installed, both cameras steady. [Result](evidence/camera-packages-2026-12-26.md).
+  2. `run-margay2 go`: **DONE**, [accepted](evidence/margay2-run-2026-12-26.md).
+  3. **`margay2` is INSTALLED and checked**, 26 December 17:27, image `3492aa87`. Way back is margay1: `install-margay2 back`.
+- **Astra: `oneli-fold` keeps the outer screen off when a monitor is connected to the open phone.** [Evidence](evidence/outer-screen-with-monitor-2026-12-26.md). Only when the set of screens changes, so that switching it on by hand stays possible. Goes to the phone with `margay2`, no run of its own.
+- **KWin crashed a second time**, 26 December 15:50, at another place. [First look](evidence/kwin-crash-2-2026-12-26.md). The core is kept on the phone. It is read after the `margay2` run, not before. No backport until then.
+- **Kernel agent, offline: thin lines through text on the inner screen.** [Evidence](evidence/inner-screen-lines-2026-12-26.md). Look for the ranges of this very panel in Motorola's other branches and in ports with the same controller (NT37701A). Encode a page of small text with table 1 and decode it with candidates: which mismatch gives lines from the text to the right edge? Then a test page and a choice of tables for the owner, without a new kernel: `dsc_table` can be set on the running phone. Not part of `margay2`, which does not wait.
+- **Audio agent: loudspeakers, the connection to the amplifiers.** [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md). Loaded by hand both amplifiers were attached and played quietly. Loaded at boot they were `UNATTACHED` after 100 s, before any sound. At boot, or lost when the bus sleeps and wakes? DisplayPort sound and the microphone are not affected as far as known.
+  1. Offline: which version of the SoundWire controller this chip has and what our `soundwire-v1.7.0` setup assumes (ports in and out 3 against 2, frame shape, clock, port table, pin settings and slew rate of the bus, `wsa_swr_active`), against Motorola's files and the sister ports. The bus after suspend and resume. Loading at boot against loading by hand.
+  2. A check that reads a real value from both amplifiers, the chip ID, before any sound, and says so. "Attached" is not enough. The simulation has to be able to show such a bus.
+  3. **`DisplayPort` was offered without a monitor** and stood at 100 %. Look why the jack does not hide it.
+  4. Then one short run for the owner: chip IDs first, tones only if they are right. No louder setting before that. The ceiling on the phone now stands at 81 and has to go back to 74.
+- **Camera agent: picture quality.** Item 0 is delivered and released, both patches. **Next, one build and one run for the owner together:** 1 white balance with the full black level, 2 exposure target (three values to choose from), 3 fixed focus (positions in daylight at 1 m and 3 m), and in the same run the pictures for 4, the colours. Stay on libcamera 0.4.0. Autofocus after that. Base: `astra/margay2`. Wait with the values until the result of item 0 is there.
+- **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
   - **Graphics recovery:** D0090 (= g05) and D0107 (= g04). Left out of `margay1`, but its new reset now uses exactly this path.
@@ -19,10 +32,7 @@
   - **Not in `margay2`:** M4 (`dma-coherent`), a wrong entry can damage data without a message, so on its own and with a test of large transfers. M5 (Wi-Fi amplifier), the voltage has to be read in Android first. D0119, D0127, D0128 and all "unclear" ones later.
 - **Do not open `/sys/kernel/debug/gpio`** in any script. It reset the phone in December. The loudspeaker script read it several times without harm, the permanent sound must not need it.
 
-1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
-   The phone's own microphones and loudspeaker: item 6.
-   **Not to be used as it is:** its player starts before it fills, which fails (26 December). Command after the correction: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
-   - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
+1. **First sound over DisplayPort: PASSED**, 26 December 15:19, on `margay1`, both channels heard. [Result](evidence/dp-sound-2026-12-26.md). The release is used up. Desktop output, loading at boot and unplugging come with `margay2`.
 
 2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
 
@@ -62,7 +72,7 @@
 ## On hold
 
 - **Sustained load on the phone.** Builds stay on cat5. The 18 % after the build is explained in the [record](https://github.com/Drzet/razr2022_nuc/blob/ff11fd04c5c91d76973b54996481bac33ea8186e/docs/handoffs/oneli-native-build.md): about 1200 mAh drawn, so roughly 1500 mAh usable of 2788 [INFERRED from logs]. The hold stays: the battery level is not in the records, the charger gave about 7 W while 8 build jobs needed more, and the chip reached 95 °C. No charging changes.
-- Ultrawide 1080p, OV50A tuning, dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 1.
+- Dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 1.
 
 ## Watch in normal use, no test sessions
 

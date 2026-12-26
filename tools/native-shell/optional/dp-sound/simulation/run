@@ -33,7 +33,7 @@ T=$t/r/fw/qcom/sm8475/Motorola-oneli-tplg.bin; cp "$t/m/Motorola-oneli-tplg.bin"
 one good good "" 'DONE: '
 L=$(tr -d '\r' < "$t/out-good" | sed -n 's/.*T sound .* left \([0-9]*\) right \([0-9]*\)/\1 \2/p' | awk '{s=($1>100?"L":"")($2>100?"R":""); if (s!=p && s!="") printf "%s ", s; p=s}')
 if [ "$L" = "L R L R " ]; then echo "ok    the ADSP is given left, then right, never both, twice"; else bad=1; echo "WRONG order of the sides: $L"; fi
-one buffers-back-early good early=1 'DONE: '
+one buffers-back-early good early=2 'DONE: '
 # The driver goes on after this one: only the kernel log tells, and "phone do 10" reads it
 one open-refused unnoticed refuse=0x01001000 'DSP returned error.1001000'
 one start-refused refused refuse=0x01001002 'FAILED: .*'

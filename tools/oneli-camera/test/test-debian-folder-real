@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# debian-folder and build-deb.sh for real, with Ubuntu 25.04 in place of Debian 13 (the same libcamera 0.4.0), for
+# machines that do not reach Debian. Downloads, compiles and deletes some GB, needs sudo and debootstrap. Not for cat5.
+#   test-debian-folder-real DIR     DIR becomes the home folder of the trial. It must not exist yet
+# Not shown by this: Debian's own package names and versions, ARM64.
+set -euo pipefail
+here=$(cd "$(dirname "$0")/../.." && pwd); h=$(realpath -m "${1:?a folder that does not exist yet}"); [ ! -e "$h" ]; mkdir -p "$h/tools"
+[ "$(dpkg --print-architecture)" = amd64 ] || { echo "written for a PC" >&2; exit 1; }
+cp -r "$here/oneli-camera" "$h/tools/"; mkdir -p "$h/tools/native-shell"; cp -r "$here/native-shell/patches" "$h/tools/native-shell/"
+F=$h/tools/oneli-camera/debian-folder; B=$h/tools/oneli-camera/build-deb.sh
+sed -i -e 's|^SUITE=trixie; MIRROR=.*|SUITE=plucky; MIRROR=http://archive.ubuntu.com/ubuntu; SECURITY=http://archive.ubuntu.com/ubuntu; KEYS=/usr/share/keyrings/ubuntu-archive-keyring|' -e 's/Components: main/& universe/' -e 's/= arm64 \]/= amd64 ]/' -e 's|"\$SUITE" "\$R" "\$MIRROR"$|& /usr/share/debootstrap/scripts/noble|' "$F"
+sed -i -e 's/= arm64 \]/= amd64 ]/' -e 's/= debian:trixie \]/= ubuntu:plucky ]/' "$B"
+n=$({ diff "$here/oneli-camera/debian-folder" "$F"; diff "$here/oneli-camera/build-deb.sh" "$B"; } | grep -c '^>') || true
+[ "$n" = 6 ] || { echo "the changes for the trial do not fit: $n lines, not 6" >&2; exit 1; }
+HOME=$h "$F" build "$h/out"

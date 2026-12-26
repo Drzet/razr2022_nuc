@@ -7,7 +7,7 @@ set -euo pipefail
 K=$1; SET=$2; TO=$3; D=$(cd "$(dirname "$0")" && pwd); Q=$(cd "$D/../../patches" && pwd)
 halt() { echo "STOP: $1" >&2; exit 1; }
 BASE=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
-SRC=6c87f164ac15f26f1e7e038e3a66b51b04abe6b27ba44a98d364e390d16f8ab8   # every source file with the five patches
+SRC=f21e461bf60d839425ba1131c8c7bf9ca52abc7464a6bf724c2aa78128a9096d   # every source file with the seven patches
 TPLG=cef708a01c1d47938f674f8a6a07e446bd93e404a4923daa5043df92589de2d3
 MODS="apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp"
 j() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SET" "$1"; }
@@ -18,7 +18,7 @@ for c in SND_SOC_TOPOLOGY SND_SOC_COMPRESS; do grep -qx "CONFIG_$c=y" "$K/out/.c
 [ "$(sha256sum < "$D/Motorola-oneli-tplg.bin" | cut -c1-64)" = "$TPLG" ] || halt "the topology is not the tested one"
 t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; mkdir "$t/s" "$t/m"
 git -C "$K" archive "$BASE" drivers/soc/qcom/apr.c sound/soc/qcom/qdsp6 sound/soc/qcom/{common,sdw,usb_offload_utils}.{c,h} sound/soc/qcom/sc8280xp.c | tar -C "$t/s" -xf - || halt "the sources of the base are not in $K"
-for p in "$Q"/003[123]-*.patch "$D"/0034-upstream-*.patch "$Q"/optional/0035-*.patch; do git -C "$t/s" apply "$p" || halt "patch failed: ${p##*/}"; done
+for p in "$Q"/003[123]-*.patch "$D"/0034-upstream-*.patch "$Q"/optional/0035-*.patch "$D"/../sound/000[23]-*.patch; do git -C "$t/s" apply "$p" || halt "patch failed: ${p##*/}"; done
 [ "$(cd "$t/s" && find . -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-64)" = $SRC ] || halt "the patched sources are not the tested ones"
 cp -r "$t"/s/sound/soc/qcom/. "$t/s/drivers/soc/qcom/apr.c" "$t/m/"; cp "$D/Makefile" "$t/m/"; cp "$D/Makefile.qdsp6" "$t/m/qdsp6/Makefile"
 . "$D/../../build-host.sh"
