@@ -50,13 +50,16 @@ sound_ready() { # files and hold. Without the hold no start: the first one must 
 late_ready() { if late install > "$OUT/late-install.txt" 2>&1 && late "state $R4" >> "$OUT/late-install.txt" 2>&1; then res 0 "late start, files" "ok " "clock drivers before cameras and video, for margay1 and margay2"; : > "$OUT/late-there"
   else rm -f "$OUT/late-there"; tail -2 "$OUT/late-install.txt"; res 0 "late start, files" NOT "not installed, the late start is left out of this run"; fi; }
 pause() { : > "$OUT/paused"; P "cat > $PAUSE && sync" <<< 20 && [ "$(S "cat $PAUSE")" = 20 ]; }
-unpause() { [ ! -e "$OUT/paused" ] || { S "rm -f $PAUSE && sync && test ! -e $PAUSE" && rm -f "$OUT/paused"; }; }     # only our own
+# The start program answers on the cable as well, long before Debian. Seen on 26 December: during the pause it was taken
+# for the phone's Debian, its modules did not fit, and the pause was "removed" from the wrong system
+debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }
+unpause() { debian 20 || return 1; [ "$(S "cat $PAUSE 2>/dev/null")" = 20 ] || { rm -f "$OUT/paused"; return 0; }; S "rm -f $PAUSE && sync && test ! -e $PAUSE" && rm -f "$OUT/paused"; }     # only our own, 20
 
 boot() { # number of the start. 1: it was not made and can be repeated. 2: made, but margay2 does not run as it should
   if [ "$1" = 2 ] && [ -e "$OUT/late-there" ] && ! pause; then res 2 "late start" NOT "Debian could not be held back"; fi
   fb; $FB boot "$IMG4" || { echo "STOP: fastboot did not take the image. The start is not used up. $WAYBACK" >&2; return 1; }
   echo "started, waiting for the phone"; sleep "${FIRST:-25}"; echo "$1 unknown $(date '+%d %b %H:%M')" >> "$OUT/starts"
-  reach 80 || { res "$1" start NOT "margay2 does not come up. $WAYBACK"; return 2; }
+  reach 80 && debian 80 || { res "$1" start NOT "margay2 does not come up. $WAYBACK"; return 2; }
   settle; unpause || echo "NOTE: $PAUSE is still on the phone, every start takes 20 s longer. It goes with: run-margay2 back"
   runs "$R4" || { res "$1" start NOT "the phone runs $(S 'uname -r' 2>/dev/null), not margay2"; return 2; }
   sed -i "s/^$1 unknown /$1 $(boot_id) /" "$OUT/starts"; klog "start$1"
@@ -82,8 +85,10 @@ check() { # start, name in the summary, command on the phone. Its last line in c
 sound() { # start, first or check
   local o=$OUT/sound-$2.txt; echo; WANT=$R4 "$SND/try-sound" "$2" 2>&1 | tee "$o"; r=${PIPESTATUS[0]}; t=$(sed -n 's/^RESULT: //p;s/^STOP: /STOP, /p' "$o" | tail -1)
   if [ "$r" = 0 ]; then res "$1" sound "ok " "$t"; else res "$1" sound NOT "${t:-no result}"; fi
-  ! grep -q '^  note: the low tone' "$o" || res "$1" "sound, note" "   " "low tone not heard, expected with the defective top loudspeaker"
-  ! grep -q '^Too quiet: try-sound level' "$o" || res "$1" "sound, level" "   " "NOT a normal level. Louder: try-sound level 77, then 80. Quieter: 71"; return "$r"; }
+  # not at the start of a line: the answer's own line end is not in the output
+  ! grep -q '  note: the low tone' "$o" || res "$1" "sound, note" "   " "low tone not heard, expected with the defective top loudspeaker"
+  t=$(sed -n 's/.*  level \([0-9]*\) is kept$/\1/p' "$o" | tail -1); [ -z "$t" ] || res "$1" "sound, level" "   " "level $t chosen by ear"
+  ! grep -qE 'Too loud: try-sound level|still not a normal level' "$o" || res "$1" "sound, level" "   " "NOT a normal level yet"; return "$r"; }
 lost() { # after the sound: the phone may have restarted by itself, then margay1 runs
   here "$1" && return 1; reach 60; if runs "$R1"; then res "$1" "sound, phone" NOT "it restarted by itself and runs margay1 again"; else res "$1" "sound, phone" NOT "it does not answer or runs something else"; fi; }
 faults() { local n; n=$(S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true'); if [ "$n" = 0 ]; then res "$1" "graphics, whole start" "ok " "no lost answer"; else res "$1" "graphics, whole start" NOT "${n:-?} messages"; fi; klog "end$1"; }
@@ -105,7 +110,7 @@ second() {
   here 2 && faults 2; echo finished > "$OUT/done-2"; }
 
 back() {
-  reach 5 || { echo "STOP: phone not reachable on cat5 USB. $WAYBACK" >&2; return 1; }
+  reach 20 || { echo "STOP: phone not reachable on cat5 USB. $WAYBACK" >&2; return 1; }
   unpause || { echo "STOP: $PAUSE was not taken off the phone" >&2; return 1; }
   if runs "$R4"; then S "sync; systemctl reboot"; echo "restarting to margay1"; sleep "${FIRST:-40}"; for _ in $(seq 80); do runs "$R4" || ! reach 1 || break; sleep "${STEP:-3}"; done; fi
   reach 40 && runs "$R1" || { echo "STOP: the phone does not run margay1. $WAYBACK" >&2; return 1; }
@@ -130,10 +135,13 @@ go() {
   "$D/build-margay2" || halt "margay2 was not built. The phone was not touched"
   margay1_here; margay2_here
   if [ "$(cat "$OUT/image" 2>/dev/null)" != "$I4" ]; then rm -f "$RES" "$OUT/late-there" "$OUT"/starts "$OUT"/done-? "$OUT/trial.pass"; echo "$I4" > "$OUT/image"; fi      # another build, everything anew
+  # "repeat-2" and the image, second line of released-starts: Astra allows the second start once more, without the hold
+  AGAIN=; if [ "$(sed -n 2p "$D/released-starts")" = "repeat-2 ${I4:0:8}" ] && [ ! -e "$OUT/again-2" ] && [ -e "$OUT/done-1" ]; then AGAIN=1; rm -f "$OUT/done-2"; sed -i '/^2 /d' "$OUT/starts"; sed -i '/^2|/d' "$RES"; fi
   [ ! -e "$OUT/done-1" ] || [ ! -e "$OUT/done-2" ] || halt "both starts of this image are used up. Results: $RES. To repeat something is Astra's decision. If the phone still runs margay2: run-margay2 back"
   part "2 of 5: now the phone"
   read -rp "Phone on cat5 USB, not in the dock, unfolded, work saved. Then Enter. " _ < "$TTY"
   ready; [ -s "$OUT/starts" ] || { sound_ready; late_ready; }
+  [ -z "$AGAIN" ] || { S "rm -f $HOLD && sync && test ! -e $HOLD" || halt "the audio drivers are still held back. No start was made"; : > "$OUT/again-2"; echo "  ok  second start once more, audio drivers load at boot"; }
   trap summary EXIT
   for k in 1 2; do
     [ ! -e "$OUT/done-$k" ] || continue

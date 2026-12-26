@@ -34,7 +34,7 @@ cx                              on                              {cx}
     100000.clock-controller         unsupported                 0           SW"""
 paths = lambda n: f""" node                                  tag          avg         peak
 --------------------------------------------------------------------
-ebi                                        {n:12} {n:12}
+ebi@19100000.interconnect                  {n:12} {n:12}
   a600000.usb                             0       240000      2500000"""
 FILES |= {VOLT: power(416, 416), MEM: paths(2147483647)}
 B = "sys/bus/platform/devices/"

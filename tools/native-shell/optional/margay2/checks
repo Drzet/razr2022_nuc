@@ -55,7 +55,7 @@ def storage(log):
         time.sleep(0.02)
     load.kill()
     load.wait()
-    top = {x[1:] for x in seen if x[0] == TOP}
+    top = {x[1:] for x in seen if abs(x[0] - TOP) < 1000000}     # the PLL gives 849999902
     good = bool(top) and all(None not in x and min(x) >= TURBO_L1 for x in top)
     say(good, "core voltage of the storage: " + (f"at 850 MHz it asks for {sorted({x[0] for x in top}, key=str)}, CX carries {sorted({x[1] for x in top}, key=str)}" if top else f"850 MHz not seen under load, only {sorted(x[0] for x in seen)}"))
     say(any(re.fullmatch(r"HS_GEAR[3-9]", g or "") for g in gears), f"speed of the storage link under load: {sorted(gears, key=str)}")
@@ -70,7 +70,7 @@ def memory():
     """The trap of docs/evidence/votes-2026-12-26.md: if 1700000 completes, the memory loses its start request
     and becomes slow without any message, because M1 and M2 are not in this kernel."""
     sync = rd("/sys/devices/platform/soc@0/1700000.interconnect/state_synced")
-    m = re.search(r"^ebi +(\d+) +(\d+)$", rd(DBG + "/interconnect/interconnect_summary") or "", re.M)
+    m = re.search(r"^ebi(?:@\S+)? +(\d+) +(\d+)$", rd(DBG + "/interconnect/interconnect_summary") or "", re.M)
     ask = max(map(int, m.groups())) if m else None
     say(sync == "0" and ask is not None and ask >= START, f"memory speed: 1700000.interconnect complete: {({'0': 'no', '1': 'YES'}.get(sync, 'not readable'))}, asked for: "
         + ("everything, the start request is still there" if ask is not None and ask >= START else f"ONLY {ask} kB/s, the start request is gone" if ask is not None else "not readable"))

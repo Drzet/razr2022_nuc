@@ -104,7 +104,7 @@ have; card; run "first, but loaded already" "$Y" first 1 "there already"; have; 
 have; run "distorted at the second level" 'y\n\nn\ny\n\n' first 1 "FAIL, distorted-at-20"; is "still held" hold; is "not louder after that" '! grep -q "t10.wav" "$F/calls"'
 have; run "nothing heard" 'y\n\nn\nn\nn\nn\nn\n\n' first 1 "FAIL, not-heard"; is "still held" hold
 have; run "top loudspeaker defective is no fault" 'y\n\nn\nn\nn\ny\nn\n\n' first 0 "RESULT: PASS with"; is "hold released" '! hold'; is "said so" 'grep -q "note: the low tone" "$F/out"'
-have; card; run "too quiet is no fault" '\nn\ny\ny\nn\n\n' check 0 "level 77, then 80.*|RESULT: PASS"
+have; card; run "too quiet is no fault" '\nn\ny\ny\nn\ny\nn\ny\ny\n\n' check 0 "level 80 is kept"; is "level is set" 'grep -q "Level \"80\"" "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"'; have; card; run "too loud is no fault" '\nn\ny\ny\nn\nn\n\n' check 0 "Too loud"; have; card; echo "[ 9.7] oneli kernel: WARNING: drivers/clk/qcom/clk-rcg2.c:136 at update_config" > "$F/log"; run "known clock message at boot is not the sound's" "$K" check 0 "RESULT: PASS"
 have; card; touch "$F/quiet"; run "silent microphone" "$K" check 1 "FAIL, microphone"; have; card; echo "[ 1.0] q6apm: CMD timeout for [1001002] opcode" > "$F/log"; run "fault in the log" "$K" check 1 "FAIL, faults"
 have; card; touch "$F/noplay"; run "player fails" "$K" check 1 "FAIL, play"; have; card; run "nothing from the monitor" '\nn\n\ny\n' dp 1 "FAIL, not-heard"; new; touch "$F/lost"; run "no phone" "" check 1 "no phone on the cable"
 is "never reads the pin list" '! grep -v "^ *#" "$H/phone" "$H/try-sound" | grep -q "debug/gpio"'
