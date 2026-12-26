@@ -81,3 +81,10 @@ Owner controls relay, merges, branch deletion and hardware.
    - Backport libcamera's choice of the sensor mode by output size (0.6.0) into our `0.4.0-7+oneli1`, new package version. Test: 1920x1080 on `hi1336` gives 1920x1080, the other sizes as before.
    - `board-2.bin`: `dpkg-divert` instead of holding `firmware-atheros`, with a test of an upgrade. `hpbtfw21.tlv` needs nothing.
    - KWin: no backport. If it crashes on rotation again: keep the core, compare the same fields, tell Astra.
+
+9. **Compare the complete patch lists of the sister ports with ours, once · one agent · offline, reading only.** The missing CPU capacities (0102) were found by accident: diting has been known here since 11 October, but was only ever searched by topic (camera, graphics, video), and the CPU counted as "works" since 16 December because all eight cores ran. No speed or placement on the cores was ever checked.
+   - Go through **every** patch of diting `e6dca265` and the SM8475 part of perpetua PR 29. One line each: have it, need it, not for oneli, or unclear, with the reason. Then the same for properties that Motorola's `waipio.dtsi` and `cape.dtsi` set on parts we use and our device tree lacks.
+   - Look above all for faults that make no error message: speed, heat, power use.
+   - Result: one table in `docs/evidence/`. No patches, no build. Astra decides what goes into the version after `margay1`.
+
+**Not in this round: cellular** (modem, SIM, eSIM), decided by the owner, 26 December 06:22. Research on it stays as notes.
