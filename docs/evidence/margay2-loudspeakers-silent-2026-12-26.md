@@ -15,3 +15,10 @@ Audio drivers loaded at boot, Debian held back 20 s, image `3492aa87`. **Nothing
 **Meaning [INFERRED]:** the SoundWire connection does not carry reads, and then probably not writes either. The amplifiers may run with whatever they had, or not at all. That would also explain "very quiet" in the earlier runs, whose level did not follow the settings as expected.
 
 **Not known:** whether these reads ever worked on this phone. Start 1 and the runs of 26 December only checked "Attached". Whether loading at boot, the 20 s, or a suspend and resume of the bus makes the difference.
+
+## Correction from the run's output, 17:21
+
+- **Start 2: both amplifiers were `UNATTACHED` 100 s after the start**, before any sound and before the first collision (354 s). Start 1, drivers loaded by hand and looked at right afterwards: both `Attached`, tones heard.
+- So the register readings above come from amplifiers that were not on the bus. They do not show that the connection was bad in the earlier runs, and "very quiet" stays unexplained.
+- Two explanations fit, not told apart: they never come up when the drivers load at boot, or they are lost when the bus goes to sleep and wakes again.
+- Microphone recorded in both starts, mean level 122 and 712.
