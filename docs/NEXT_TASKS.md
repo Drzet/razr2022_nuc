@@ -20,7 +20,7 @@
   1. Exposure and colours first: what libcamera 0.4.0 uses for these sensors (black level, colour matrix, gamma, exposure target, gain model), what is missing or wrong. What newer versions and the sister ports have. Smallest set of changes to our 0.4.0 packages against moving to a newer version, with the consequences for PipeWire and the apps.
   2. Focus: the lens driver `dw9719` is there. Does the lens move at all, and what is the smallest way to a fixed useful position and then to autofocus.
   3. Proposal with order and effort first. If raw pictures are needed: one short run for the owner, joined with another one. Motorola's tuning files are not published.
-- **DisplayPort sound:** first run now on margay1, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
+- **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
   - **Graphics recovery:** D0090 (= g05) and D0107 (= g04). Left out of `margay1`, but its new reset now uses exactly this path.
@@ -31,7 +31,7 @@
   - **Not in `margay2`:** M4 (`dma-coherent`), a wrong entry can damage data without a message, so on its own and with a test of large transfers. M5 (Wi-Fi amplifier), the voltage has to be read in Android first. D0119, D0127, D0128 and all "unclear" ones later.
 - **Do not open `/sys/kernel/debug/gpio`** in any script. It reset the phone in December. The loudspeaker script read it several times without harm, the permanent sound must not need it.
 
-1. **First sound over DisplayPort · owner · RELEASED, one run on the installed `margay1`** (26 December 14:45), `dp-sound go` from `astra/margay2` `04971eb32c25df13f9ebe99d43e664892e369328`. He is at home, displays with an audio output are there. A fault found now can still be repaired before `margay2` is built. Adapted by Astra: margay1 in place of in3, the phone's address is asked for, 15 s per step in place of 60, no question about USB sound. Modules in `/run` only, a restart removes them. 58 stand-in cases pass, the module build for margay1 itself runs first on cat5.
+1. **First sound over DisplayPort: PASSED**, 26 December 15:19, on `margay1`, both channels heard. [Result](evidence/dp-sound-2026-12-26.md). The release is used up. Desktop output, loading at boot and unplugging come with `margay2`.
 
 2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
 
