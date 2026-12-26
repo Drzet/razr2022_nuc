@@ -28,6 +28,8 @@ Delivered: loudspeakers, microphones 1, 3 and 5 and DisplayPort on one sound car
 - `kernel-features`: `"sound": (("snd-soc-sc8280xp", "q6apm-dai", "q6apm-lpass-dais", "q6prm-clocks", "soundwire-qcom", "snd-soc-wsa883x", "snd-soc-lpass-wsa-macro", "snd-soc-lpass-va-macro"), ("qcom,sm8475-sndcard", "sdw10217020200"))`.
 - `trim.config` keeps its lines, the settings above come after it. Its comment about resets is out of date.
 
+**Memory votes: the sound does not complete `1700000.interconnect`** [checked in the compiled device tree and configuration]. None of its nodes has an `interconnects` entry, and none of the 19 drivers fits a node that waits there. Of the 8 devices that are on and need this interconnect, only `crypto@1dfa000` has no driver: `CONFIG_CRYPTO_DEV_QCE` is off. So that is very likely the part that keeps the start requests alive [INFERRED]. **Do not switch that option on in `margay2`.** `read-votes` in the RAM start stays necessary.
+
 ## On the phone
 
 `try-sound` runs on cat5. It expects the name `7.3.0-rc6-margay2`.
