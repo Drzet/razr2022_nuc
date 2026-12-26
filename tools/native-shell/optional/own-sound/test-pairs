@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""pairs with made-up recordings: noise like a voice, both sides from one or from two microphones."""
+import array
+import json
+import os
+import random
+import subprocess
+import sys
+import tempfile
+import wave
+from pathlib import Path
+
+random.seed(4)
+here = Path(__file__).resolve().parent
+t = Path(tempfile.mkdtemp(prefix="test-pairs."))
+rec = t / "oneli/private/mic/go-1/recordings"
+rec.mkdir(parents=True)
+N = 96000
+voice, v = [], 0.0
+for i in range(N):  # a voice with pauses, mostly low tones
+    v = 0.97 * v + random.gauss(0, 60) * (1 if i // 9600 % 2 else 0)
+    voice.append(v)
+noise = lambda x: [random.gauss(0, x) for _ in range(N)]  # noqa: E731
+one = [int(p + q) for p, q in zip(voice, noise(8))]
+pairs = {"0-1": (one, one), "2-3": (one[2:] + [0, 0], [int(p * 0.7 + random.gauss(0, 0.3)) for p in one]),
+         "4-5": (one, [int(p + q) for p, q in zip(voice, noise(8))]), "6-7": ([0] * N, [1] * N)}
+for k, (a, b) in pairs.items():
+    with wave.open(str(rec / f"inputs-{k}.wav"), "w") as w:
+        w.setparams((2, 2, 48000, N, "NONE", ""))
+        w.writeframes(array.array("h", [x for p in zip(a, b) for x in p]).tobytes())
+etc = t / "oneli/private/stock-audio/etc.x/etc"
+etc.mkdir(parents=True)
+(etc.parent.parent / "facts.json").write_text(json.dumps({"files": {"m.xml": {"microphones": ["DMIC1", "DMIC2"], "microphones_by_path": {"a": ["DMIC1"], "b": ["DMIC1", "DMIC2"]}}}}))
+(etc / "microphone_characteristics.xml").write_text('<x><!-- <microphone device_id="old"/> --><microphone device_id="bottom" geometric_location="1 2 3" orientation="0 0 1"/>\n<microphone geometric_location="1 2 3" orientation="0 0 1" device_id="back"/></x>')
+out = subprocess.run([str(here / "pairs")], env={**os.environ, "HOME": str(t)}, capture_output=True, text=True).stdout
+print(out)
+want = ("inputs-0-1: all 96000 samples identical: ONE SIGNAL", "inputs-2-3: ", "shift of 2: ONE MICROPHONE READ TWICE", "inputs-4-5: ", "TWO MICROPHONES",
+        "inputs-6-7: no sound", "stock DMIC1: a b ", "stock DMIC2: b ", "stock lists 2 microphones: bottom back", "back: place 1 2 3, direction 0 0 1   SAME PLACE AS bottom")
+at = 0
+for w in want:
+    at = out.find(w, at)
+    if at < 0:
+        sys.exit(f"WRONG: missing or out of order: {w}")
+print("ALL AS EXPECTED")

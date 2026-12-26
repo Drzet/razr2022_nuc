@@ -1,0 +1,74 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""make-parts DTC KERNEL.dtb PARTS.dtso OUTPUT_FOLDER
+
+Makes the device tree parts for exactly this kernel's tree: parts.dtbo, and pins-on.dtbo and va-on.dtbo that
+only switch one node on. "numbers" lists every node number used, for the phone to compare with its live tree.
+Refuses if the tree is not as expected: a wrong number would mean a wrong clock or a wrong supply.
+"""
+import re
+import subprocess
+import sys
+
+GPR = "/soc@0/remoteproc@3000000/glink-edge/gpr/service@"
+RSC, LPI, VA = "/soc@0/rsc@17a00000", "/soc@0/pinctrl@3440000", "/soc@0/codec@33f0000"
+NUMBERS = {"bedai": GPR + "1/bedais", "apm": GPR + "1", "vacodec": VA, "clocks": GPR + "2/clock-controller"}
+
+
+def stop(text):
+    sys.exit("STOP: " + text)
+
+
+def tree(dtc, dtb):
+    out = subprocess.run([dtc, "-q", "-I", "dtb", "-O", "dts", dtb], stdout=subprocess.PIPE, check=True, text=True).stdout
+    path, nodes = [], {}
+    for line in out.splitlines():
+        t = line.strip()
+        if m := re.fullmatch(r"([\w,.+@/-]+) \{", t):
+            path.append("" if m[1] == "/" else m[1])
+            nodes["/".join(path) or "/"] = {}
+        elif t == "};":
+            path.pop()
+        elif path and (m := re.fullmatch(r"([\w,.#+?-]+)(?: = (.*))?;", t)):
+            nodes["/".join(path) or "/"][m[1]] = m[2] or ""
+    return nodes
+
+
+def main(a):
+    if len(a) != 4:
+        sys.exit(__doc__)
+    dtc, dtb, src, to = a
+    n = tree(dtc, dtb)
+    for p in (*NUMBERS.values(), RSC, LPI, "/sound"):
+        if p not in n:
+            stop(f"{p} is not in this device tree")
+    for p in (LPI, VA):
+        if n[p].get("status") != '"disabled"':
+            stop(f"{p} is already in use")
+    if "qcom,sm8475-sndcard" not in n["/sound"].get("compatible", ""):
+        stop("the sound card node is not in3's")
+    if RSC + "/regulators-9" in n or any(re.fullmatch(re.escape(RSC) + r"/regulators-\d+/ldo6", p) and n[p.rsplit("/", 1)[0]].get("qcom,pmic-id") == '"c"' for p in n):
+        stop("L6C has an owner in this device tree already")
+    num = {}
+    for k, p in NUMBERS.items():
+        m = re.fullmatch(r"<(0x[0-9a-f]+)>", n[p].get("phandle", ""))
+        if not m:
+            stop(f"{p} has no number")
+        num[k] = m[1]
+    if [c[0] for c in re.findall(r"(0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)", n[VA].get("clocks", ""))] != [num["clocks"]] * 4:
+        stop("the microphone part does not take its four clocks from q6prm")
+    if [c[0] for c in re.findall(r"(0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)", n[LPI].get("clocks", ""))] != [num["clocks"]] * 2:
+        stop("the audio pins do not take their two clocks from q6prm")
+    text = open(src).read()
+    for k, v in {**num, "rsc": RSC, "lpi": LPI, "va": VA}.items():
+        text = text.replace(f"@{k}@", v)
+    if left := re.findall(r"@[a-z]+@", text):
+        stop(f"not replaced: {left}")
+    on = '/dts-v1/;\n/plugin/;\n/ { fragment@0 { target-path = "%s"; __overlay__ { status = "okay"; }; }; };\n'
+    for name, body in (("parts", text), ("pins-on", on % LPI), ("va-on", on % VA)):
+        subprocess.run([dtc, "-q", "-I", "dts", "-O", "dtb", "-o", f"{to}/{name}.dtbo", "-"], input=body, text=True, check=True)
+    with open(f"{to}/numbers", "w") as f:
+        f.writelines(f"{NUMBERS[k]} {int(v, 16):08x}\n" for k, v in num.items())
+
+
+main(sys.argv[1:])
