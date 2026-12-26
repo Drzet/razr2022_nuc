@@ -4,15 +4,33 @@
 
 ## Open work, in this order
 
-1. **First sound over DisplayPort · owner. RELEASED, one run:** `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
+**Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. **`margay1` is INSTALLED and checked** (owner, 26 December 07:27, image `37ce90a8`). in3 is the way back: `install-margay1 back`. The owner travels until about 12:00 and takes cat5 with him, no run before that. The dark start is known and the same in in3.
+
+- **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: diting 0105 and 0106 (display clock and PLL while running), and the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
+- **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
+- **C. Camera agent: build the camera packages on cat5 in a Debian folder of its own** (debootstrap or similar), because cat5 runs Raspberry Pi's packages. Nothing installed in cat5's system beyond the tool that makes the folder.
+- **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
+  - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
+  - **Graphics recovery:** D0090 (= g05) and D0107 (= g04). Left out of `margay1`, but its new reset now uses exactly this path.
+  - **Whole phone at risk:** D0130 (second open of the decoder during an error), D0115 (decoder bridge reset).
+  - **Silent and small:** D0082 (temperature alarm reads the wrong table), D0108 (early DSP messages lost), D0112 (failed display clock ignored).
+  - **M3 (core voltage for storage at 850 MHz): into `margay2`**, the [reading](evidence/votes-2026-12-26.md) confirms the gap. The request has to come from the storage's own clock steps, `power-domains` on GCC alone is not enough.
+  - **M1 and M2 not in `margay2`:** memory still runs on the full start request. **But find out which part keeps `1700000.interconnect` from finishing, and make sure that sound or any other new driver does not complete it.** The RAM start of `margay2` checks this with `read-votes`.
+  - **Not in `margay2`:** M4 (`dma-coherent`), a wrong entry can damage data without a message, so on its own and with a test of large transfers. M5 (Wi-Fi amplifier), the voltage has to be read in Android first. D0119, D0127, D0128 and all "unclear" ones later.
+- **Do not open `/sys/kernel/debug/gpio`** in any script. It reset the phone in December. The loudspeaker script read it several times without harm, the permanent sound must not need it.
+
+1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
+   The phone's own microphones and loudspeaker: item 6.
+   **Not to be used as it is:** its player starts before it fills, which fails (26 December). Command after the correction: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
    - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
-2. **Merge in2, in3 and the fold program into main · owner.** One PR from `astra/in3-to-main`, merge commit, no squash. Delete no work branch before that.
+2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
 
-3. **`margay1`, first part · Inner Touch agent · write offline now, no build released.** Items 4 and 5, plus:
+3. **`margay1` · owner · one build and one RAM start RELEASED** from `claude/margay` `2d8041f8b2e9f37c06c8c41635762ea4addf6c7d`, recipe `6e13ae17`, [review](evidence/margay1-review-2026-12-25.md). After the loudspeaker run, not at the same time. **Not `boot_a`**: the installation waits for the RAM start and the sound runs.
+   - What was asked for the first part (all delivered):
    - The panel driver reports when its brightness command fails. The dark first start of in3 is not explained, 1 of 2 RAM starts.
    - `flashed()` in `in2/common.sh` and `in3/common.sh`: right after a restart the device name of `boot_a` may not exist yet, `head` reads nothing, and the hash of nothing was taken for another content (seen 25 December 19:29 in `try-in3 back`, reproduced). "Nothing read" is not readable, with a test.
-   - The build waits for the result of item 1, so that sound can join.
+   - The build does not wait for sound any more.
 
 4. **New kernel name: `margay` · owner's choice, 25 December · with the first kernel after `in3`. Not in `in3`, and no build for the name alone.**
    - `7.3.0-rc6-margay1`, the number goes up with every kernel that is installed. No commit and no `-dirty` in the name (`CONFIG_LOCALVERSION_AUTO` off). Commit, patch list and hashes stay in the build record.
@@ -57,3 +75,29 @@ Inner touch I2C timeout, inner panel second attempt (2 of 3 starts), `systemd-ba
 From in3 to in2: `install-in3 back`. Clock, rotation and fold program stay. From in2 to in1: first `fold-install back`, then `install-in2 back`. Keep image and modules of in2 on cat5 and phone.
 
 Owner controls relay, merges, branch deletion and hardware.
+
+6. **The phone's own microphones, then its loudspeaker · owner.** Delivered, [reviewed](evidence/own-sound-review-2026-12-25.md). From `claude/own-sound` `a69267745d1d0bf8617ae28917a2251b78646126`, `tools/native-shell/optional/own-sound/`:
+   - `stock-audio phone`: **done, 25 December 21:09.** Earpiece `SpkrLeft` (stays off), loudspeaker `SpkrRight`, stock uses microphone inputs 1, 2, 3, 5 and 6.
+   - `mic go`: **PASS, 25 December 21:27.** Pairs 0/1, 2/3 and 4/5 deliver sound, 6/7 nothing. Confirmed by listening: the owner's voice is in all three, mono.
+   - **Loudspeakers · owner · third run RELEASED:** `speaker go` from `claude/own-sound` `58deea1873d277ac499a45de8385324d7217e5c6`. Ordinary stereo, silent test first with seven ways, state saved. Two runs before took no sound, [evidence](evidence/own-sound-review-2026-12-25.md).
+   - Permanent setup, after that (owner, 25 December 23:14 and 23:27): **the release has ordinary stereo with both speakers** as on the reference board, with the card driver's level limits. **The owner's phone gets mono as a local setting:** left and right mixed, so that nothing is lost on the bottom speaker. A setting on the phone, not in the kernel, not on by default, no description in the release notes (owner, 23:29).
+   - Microphones: one per pair, use inputs 1, 3 and 5. Closed.
+   - Loudspeaker and DisplayPort runs come before `margay1` is installed, or are rebuilt for it.
+
+7. **Three patches from diting (Xiaomi 12T Pro, same SM8475) · Inner Touch agent · two go into `margay1`, one waits.** Asked by the owner, 25 December 19:47. Not adopted before. Source: `royka1/diting-ubuntu` `e6dca265`, `kernel/patches/`. Keep author and origin lines. Read by Astra, `git apply --check` against `6ae44419`, nothing built or run. **The device tree changes for 0102 (`sm8450.dtsi`) and 0132 (`&pcie0` in the oneli DTS) are allowed**, as separate patches in the `margay1` recipe.
+   - **0102 CPU capacities: into `margay1`.** Our base has no `capacity-dmips-mhz`. The values (1024, 2253, 2386) equal those in Motorola's `waipio.dtsi` and `cape.dtsi`. Applies unchanged. It leaves the energy model off, keep it so. After the start: `cpu_capacity` of cpu0, 4 and 7 must differ (diting: 277, 832, 1024). `oneli-thermal trace` reads `cpu_capacity`: check its result with unequal values. Heat: Linux has no limit by case temperature yet, so watch it in ordinary use, no stress test.
+   - **0132 PCIe L0s off: into `margay1`.** Motorola's `waipio-pcie.dtsi` and `cape-pcie.dtsi` have `qcom,no-l0s-supported` for PCIe0; our driver settings for `qcom,pcie-sm8450-pcie0` leave L0s on. Does not apply as it is, because our MSI change is in the oneli DTS (0014), not in `sm8475.dtsi`: the driver part and binding stay, the compatible goes into `&pcie0` of our DTS. Check that no script matches the old compatible. L1 stays on. The errors were seen on diting, we have no record of them on oneli.
+   - **0089 threaded NAPI: not yet.** Applies unchanged and the function exists in our base. The reason given (all Wi-Fi interrupts on cpu0) is likely here too, since 0014 uses the same MSI path, but nobody has measured it. First one large download over the built-in Wi-Fi with `ksoftirqd/0` in view, on `margay1`. Take it only if that core is the limit.
+
+8. **Cameras in desktop apps, issue 36 · agent of the issue 36 review · offline.** New branch `claude/camera-desktop` from `claude/margay` `2144cdef`, because `oneli-camera-setup` was changed there.
+   - `oneli-camera-setup` holds the five oneli1 packages after installing them. `rollback` removes only the holds it set itself. The owner's holds of 25 December already exist on the phone: recognise them.
+   - Backport libcamera's choice of the sensor mode by output size (0.6.0) into our `0.4.0-7+oneli1`, new package version. Test: 1920x1080 on `hi1336` gives 1920x1080, the other sizes as before.
+   - `board-2.bin`: `dpkg-divert` instead of holding `firmware-atheros`, with a test of an upgrade. `hpbtfw21.tlv` needs nothing.
+   - KWin: no backport. If it crashes on rotation again: keep the core, compare the same fields, tell Astra.
+
+9. **Compare the complete patch lists of the sister ports with ours, once · one agent · offline, reading only.** The missing CPU capacities (0102) were found by accident: diting has been known here since 11 October, but was only ever searched by topic (camera, graphics, video), and the CPU counted as "works" since 16 December because all eight cores ran. No speed or placement on the cores was ever checked.
+   - Go through **every** patch of diting `e6dca265` and the SM8475 part of perpetua PR 29. One line each: have it, need it, not for oneli, or unclear, with the reason. Then the same for properties that Motorola's `waipio.dtsi` and `cape.dtsi` set on parts we use and our device tree lacks.
+   - Look above all for faults that make no error message: speed, heat, power use.
+   - Result: one table in `docs/evidence/`. No patches, no build. Astra decides what goes into the version after `margay1`.
+
+**Not in this round: cellular** (modem, SIM, eSIM), decided by the owner, 26 December 06:22. Research on it stays as notes.
