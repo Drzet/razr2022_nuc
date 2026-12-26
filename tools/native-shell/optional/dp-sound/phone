@@ -21,7 +21,7 @@ ready) # everything that would make the run worthless
   [ "$(bat)" != lost ] || no "no battery reading"
   grep -qw pdr_handle_alloc "$R/proc/kallsyms" || no "the service lookup is not loaded"
   ls -d "$R"/sys/bus/rpmsg/devices/*adsp_apps* >/dev/null 2>&1 || no "the ADSP has not opened its audio channel"
-  tr '\0' '\n' < "$R/sys/firmware/devicetree/base/sound/compatible" 2>/dev/null | grep -qx qcom,sm8475-sndcard || no "the device tree has no sound card, this is not in3"
+  tr '\0' '\n' < "$R/sys/firmware/devicetree/base/sound/compatible" 2>/dev/null | grep -qx qcom,sm8475-sndcard || no "the device tree has no sound card, this is not margay1"
   ls -d "$R"/sys/bus/platform/devices/hdmi-audio-codec* >/dev/null 2>&1 || no "the DisplayPort driver offers no sound"
   [ -z "$(card)" ] || no "the sound card exists already"; [ -e "$FW" ] || no "the firmware path cannot be read"
   (cd "$X" && sha256sum --quiet -c sums) || no "the files did not arrive intact"
