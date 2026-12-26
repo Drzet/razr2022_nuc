@@ -1,35 +1,41 @@
-# Razr 2022 NUC
+# Linux on the Motorola Razr 2022
 
-**Native mainline Linux port for the Motorola Razr 2022 (`oneli`, Snapdragon 8+ Gen 1 / SM8475).**
+Debian 13 with KDE Plasma on a folding phone (`oneli`, Snapdragon 8+ Gen 1), with a kernel close to mainline. Android is gone. Later the board shall become a small desktop PC, a "NUC".
 
-**Lab status · 22 December 2026.** Debian 13 runs KDE Plasma with GPU acceleration at 2560×1440 over a USB-C dock. Internal 5 GHz Wi-Fi, dock Ethernet and a Bluetooth keyboard worked together on the development handset. [Hardware results and limitations](docs/STATUS.md).
+**This is one person's phone and a work in progress.** There is no release and no installer for others. Copying it can make a phone unusable.
 
-**Lab build.** Cold starts can loop even without the dock. The [owner evidence check](docs/handoffs/oneli-cold-start-prep-2026-12-22.md#1-evidence) comes first. End active USB network sessions before disconnecting the lab PC and docking. [Dock reliability investigation](docs/NEXT_TASKS.md).
+## What works
 
-## Start here
+Both screens with touch, folding and rotation · monitor, USB and network over a dock · graphics and video decoding · Wi-Fi, Bluetooth keyboard · loudspeaker, microphones · both rear cameras · fingerprint login.
 
-- [Hardware register](docs/HARDWARE_STATUS.md) · [Branch and PR disposition](docs/RECONCILIATION.md) · [Coordinator handover](docs/COORDINATOR_HANDOVER.md)
+**Not:** suspend, inner camera, modem and SIM, a limit by case temperature. All parts in one table: [STATUS](docs/STATUS.md).
 
-- [Current status](docs/STATUS.md) · [Next tasks](docs/NEXT_TASKS.md) · [Agent rules](AGENTS.md)
-- Build: `bash tools/native-shell/build-combined.sh` (see [tools/native-shell/](tools/native-shell/))
-- [Engineering notes](docs/notes/)
-- [Old rounds, reviews and previous status](docs/history/)
-- [Recovery](docs/RECOVERY.md) · [Resume on a different machine](docs/PORTABILITY.md) · [Workflow](docs/WORKFLOW.md) · [Hardware evidence index](docs/README.md)
+**Installed now: kernel `margay3`.** The last full state of everything is main at `0ddc7be`.
 
-## Repository layout
+## The three commands that matter
 
-| Location | Purpose |
-| --- | --- |
-| `docs/` | Hardware evidence, investigations, decisions and project status |
-| `configs/` | Kernel configuration fragments and selected baseline record |
-| `scripts/` | Reproducible build and image preparation tooling, once inputs are verified |
-| `firmware/` | Firmware inventories, hashes, provenance and extraction notes |
-| `tests/` | Validation procedures and recorded build/device results |
+On cat5, the build PC, with the phone on its USB cable. First `cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3`.
 
-Kernel source, drivers, bindings and device trees belong in the [Drzet/linux](https://github.com/Drzet/linux) fork. This repository coordinates that work and records exact inputs and results. Motorola sources remain pinned references.
+| Command | Does |
+|---|---|
+| `./install-margay3 status` | shows what runs and what is installed. Changes nothing |
+| `./install-margay3 back` | the way back to the kernel before, also when nothing starts |
+| `./run-margay3 build` | builds the kernel, about 25 minutes, without the phone |
 
-## Evidence baseline
+## Where is what
 
-The [hardware audit overview](docs/razr2022_linux_audit_readme_2026-10-11.md) summarises the findings. The [machine-readable hardware database](docs/razr2022_native_linux_hardware_database_2026-10-11.json) contains components, upstream driver mappings, device-tree records, board revisions and source links. [Focused investigations](docs/README.md#focused-investigations) may contain newer findings awaiting reconciliation into that database.
+| Place | Content |
+|---|---|
+| [docs/STATUS.md](docs/STATUS.md) | what works, since when |
+| [docs/NEXT_TASKS.md](docs/NEXT_TASKS.md) | open work |
+| [docs/RECOVERY.md](docs/RECOVERY.md) | the phone does not start |
+| [docs/BUILD.md](docs/BUILD.md) | build, try, install |
+| [docs/HARDWARE.md](docs/HARDWARE.md) | chips, pins, voltages, with sources |
+| [docs/LESSONS.md](docs/LESSONS.md) | traps, two lines each |
+| [docs/NUC.md](docs/NUC.md) | cooling and power without batteries |
+| [docs/evidence/](docs/evidence/) | records of open faults |
+| [AGENTS.md](AGENTS.md), [CREDITS.md](CREDITS.md) | rules for agents, authors and origins |
+| [tools/native-shell/](tools/native-shell/) | kernel patches, recipes, installers. `optional/margay3` is the installed one, older folders are still part of its build |
+| [tools/oneli-camera/](tools/oneli-camera/), [oneli-video](tools/oneli-video/), [fingerprint](tools/fingerprint/), [sensors](tools/sensors/), [fold](tools/fold/) | what runs beside the kernel |
 
-The October inventory is historical. Use [current status](docs/STATUS.md) for handset results and [next tasks](docs/NEXT_TASKS.md) for release priorities.
+The kernel source is in [Drzet/linux](https://github.com/Drzet/linux). Its branch `razr/oneli-dp-boot` is the frozen base of every build: never delete it.

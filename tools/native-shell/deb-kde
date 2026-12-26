@@ -18,7 +18,7 @@ cat > /etc/NetworkManager/conf.d/10-oneli.conf <<'C'
 unmanaged-devices=interface-name:usb0
 C
 # Wi-Fi: power saving off from before the joining, or answers wait for the router's beacon
-# (docs/handoffs/oneli-wifi.md, fourth run). Switching it off later does not help.
+# (docs/LESSONS.md, Wi-Fi). Switching it off later does not help.
 cat > /etc/NetworkManager/conf.d/oneli-wifi.conf <<'C'
 [connection]
 wifi.powersave = 2

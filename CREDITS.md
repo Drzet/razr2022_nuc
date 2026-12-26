@@ -1,0 +1,49 @@
+# Where things come from
+
+Every patch names its origin in its own head. Authors stay as they were. This list is the overview.
+
+**This repository has no licence of its own yet, the owner has to choose one.** Files with an `SPDX-License-Identifier` line carry that licence: kernel work GPL-2.0-only, some parts GPL-3.0-or-later, BSD or LGPL. Patches keep the licence of the code they change.
+
+## Kernel patches in the installed kernel
+
+| From | Authors | What |
+|---|---|---|
+| [royka1/linux-diting](https://github.com/royka1/linux-diting), [diting-ubuntu](https://github.com/royka1/diting-ubuntu), also by way of [n3o4po11o/diting-debian](https://github.com/n3o4po11o/diting-debian) | royka1, and the authors named in each patch: yzddmr6, "yp", "f" | decoder, C-PHY cameras, CPU speeds, PCIe, graphics recovery, temperature alarm, early DSP messages |
+| [denialwm/linux-perpetua](https://github.com/denialwm/linux-perpetua) | Simayon, Martin Farias | parts of the outer and inner display, loudspeakers' bus |
+| [aaronsb/sm-x800-linux](https://github.com/aaronsb/sm-x800-linux) | Aaron Bockelie | camera clocks and camera support |
+| [armada-os/armada](https://github.com/armada-os/armada) | gennro, "Armada" | graphics controller's lost answers |
+| [wrobelda/linux](https://github.com/wrobelda/linux) | Dawid Wróbel | QSEECOM |
+| [yzddmr6/linux-sm8450-liuqin](https://github.com/yzddmr6/linux-sm8450-liuqin) | yzddmr6, reisa | loader for the secure application, fingerprint control |
+| [samcday/linux](https://github.com/samcday/linux) | Sam Day | QSEECOM memory |
+| Linux mailing lists | Esteban Urrutia, Vikash Garodia, Mohit Sharma, Ajay Kumar Nandam, yzddMr6, Hongyan Xu, Abel Vesa, Marek Szyprowski, Vsevolod Nevorotov | clocks, decoder, DSP sound, DMA |
+| Motorola: [kernel-devicetree](https://github.com/MotorolaMobilityLLC/kernel-devicetree), [kernel-display-devicetree](https://github.com/MotorolaMobilityLLC/kernel-display-devicetree), [motorola-kernel-modules](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules) | Motorola Mobility | facts about the board, panel start sequences |
+
+All others are written for this phone, by Claude and Drzet.
+
+**Without an author line in the file:** `iris/0002` to `0005` (after royka1), `cover-display/0001` (part by Simayon), `cover-touch/0001` and `0002`, `inner-display/0001` to `0005` (`0005` after Simayon), `inner-touch/0001` and `0002`, `audio/0001` and `0002`, `sound/0002` to `0004` and `0007`. Their text says what is taken from where.
+
+## Kernel base, `6ae44419` in Drzet/linux
+
+All 100 commits carry the name Drzet. These are by others:
+
+| Commits | Author |
+|---|---|
+| `c2e4e1dc` | Sushmit Singh Rathore |
+| `541a69a0` | Esteban Urrutia, PS5169 driver |
+| `b3052e29` | Joonhoe Kim |
+| `e228cf4b`, `cd1fcd6c`, `70e6574a`, `d502fef8` | Simayon, linux-perpetua |
+
+## Programs
+
+| Part | From | Licence |
+|---|---|---|
+| Decoder bridge, `tools/oneli-video` | [sky1-linux/libva-v4l2-stateful](https://github.com/sky1-linux/libva-v4l2-stateful), patches 0001 and 0002 by royka1 | MIT |
+| Camera package, `tools/oneli-camera` | [libcamera](https://libcamera.org) from Debian, patch 0002 by Robert Mader | LGPL-2.1-or-later |
+| Fingerprint, `tools/fingerprint` | [Andy1210/OpenDuo](https://github.com/Andy1210/OpenDuo) | GPL-3.0-or-later |
+| Fingerprint, connection to the secure side | [quic/quic-teec](https://github.com/quic/quic-teec) | BSD-3-Clause |
+| Fingerprint test | [yzddmr6/xiaomipad-6pro-mainline](https://github.com/yzddmr6/xiaomipad-6pro-mainline) | see there |
+| Start image | BusyBox, Dropbear | GPL-2.0, MIT style |
+
+Read but not copied: [fotlim/xiaomi-thor-mainline](https://github.com/fotlim/xiaomi-thor-mainline), it has no licence.
+
+Firmware of Motorola and Qualcomm is not part of this repository.
