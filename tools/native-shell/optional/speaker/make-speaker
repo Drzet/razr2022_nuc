@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """make-speaker DTC KERNEL.dtb SPEAKER.dtso OUTPUT_FOLDER
 
-As own-sound/make-parts, for the bottom loudspeaker: parts.dtbo, four small ones that only switch one node on,
+As own-sound/make-parts, for the loudspeakers: parts.dtbo, four small ones that only switch one node on, two for
+the sound link (both amplifiers, or only the right one),
 and "numbers" for the comparison with the running tree. Refuses if the tree is not as expected.
 """
 import re
@@ -83,7 +84,9 @@ def main(a):
     if left := re.findall(r"@[a-z]\w*@", text):
         stop(f"not replaced: {left}")
     on = '/dts-v1/;\n/plugin/;\n/ { fragment@0 { target-path = "%s"; __overlay__ { status = "okay"; }; }; };\n'
-    for name, body in (("parts", text), ("pins-on", on % LPI), ("va-on", on % VA), ("wsa-on", on % WSA), ("swr-on", on % "/soc@0/soundwire-oneli@3250000")):
+    link = '/dts-v1/;\n/plugin/;\n/ { fragment@0 { target-path = "/sound"; __overlay__ { audio-routing = %s; %s { status = "okay"; }; }; }; };\n'
+    for name, body in (("parts", text), ("pins-on", on % LPI), ("va-on", on % VA), ("wsa-on", on % WSA), ("swr-on", on % "/soc@0/soundwire-oneli@3250000"),
+                       ("link-both", link % ('"SpkrLeft IN", "WSA_SPK1 OUT", "SpkrRight IN", "WSA_SPK2 OUT"', "wsa-dai-link")), ("link-right", link % ('"SpkrRight IN", "WSA_SPK2 OUT"', "wsa-right-dai-link"))):
         subprocess.run([dtc, "-q", "-I", "dts", "-O", "dtb", "-o", f"{to}/{name}.dtbo", "-"], input=body, text=True, check=True)
     with open(f"{to}/numbers", "w") as f:
         f.writelines(f"{NUMBERS[k]} {int(v, 16):08x}\n" for k, v in num.items())

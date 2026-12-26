@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * QEMU only. Stands in for the ADSP, the audio registers, the pins of the phone (TLMM), the SoundWire master
- * v1.7 and the two amplifiers, which answer only while their enable pin is high: address 1 on GPIO1 (the
- * defective earpiece), address 2 on GPIO88. For every buffer of sound it reports what the bottom amplifier
- * makes of it, and it complains when the earpiece gets power.
+ * v1.7 and the two amplifiers, which answer only while their enable pin is high: address 1 on GPIO1,
+ * address 2 on GPIO88. For the sound it reports what the bottom amplifier makes of it. "needs" makes it take
+ * sound only under one condition, to see that the run finds the way.
  */
 #include <linux/device.h>
 #include <linux/interrupt.h>
@@ -24,10 +24,12 @@
 #include "guard.h"
 #undef devm_regmap_init_mmio
 
-static uint refuse, refuse_clock, gpio1 = 1, hot;	/* command or clock answered with an error; state of GPIO1 at the start; temperature code */
+static uint refuse, refuse_clock, gpio1 = 1, hot, deaf;	/* command or clock answered with an error; state of GPIO1 at the start; temperature code */
 module_param(refuse, uint, 0600); module_param(refuse_clock, uint, 0600); module_param(gpio1, uint, 0600); module_param(hot, uint, 0600);
-static bool deaf;			/* the bottom amplifier does not answer */
-module_param(deaf, bool, 0600);
+module_param(deaf, uint, 0600);	/* 1 the top amplifier does not answer, 2 the bottom one */
+static char *needs = "";	/* startfirst, short, recording, clear, older, never, refused */
+module_param(needs, charp, 0600);
+static int cleared, clock_305, clock_306;
 
 /* clocks, as asked for by q6prm */
 static int core[4], clock_30c, clock_318;
@@ -52,7 +54,7 @@ static void amps(void)
 	int a; bool on;
 
 	for (a = 1; a <= 2; a++) {
-		on = pin_high(a == 1 ? 1 : 88) && !(a == 2 && deaf);
+		on = pin_high(a == 1 ? 1 : 88) && !(deaf & a);
 		if (on && !num[a] && (swr[0x04 / 4] & 1)) {
 			num[a] = ++numbers; memset(amp[a], 0, sizeof(amp[a]));
 			amp[a][0x3400 + 0x6d] = 0x3e;		/* as after power on: lowest gain */
@@ -136,9 +138,9 @@ void guard_write(u32 v, volatile void __iomem *a)
 	u32 *r = check(a); bool was; guard(raw_spinlock_irqsave)(&bus);
 
 	if (is_bus(r)) { swr_write(v, (r - swr) * 4); return; }
-	was = pin_high(1); *r = v;
+	was = pin_high(1); *r = v; if (r == &wsa[1] && (v & 2)) cleared = 1;
 	if (r >= tlmm && r < tlmm + ARRAY_SIZE(tlmm)) {
-		if (was != pin_high(1)) pr_info("T GPIO1 goes %s\n", pin_high(1) ? "HIGH, WRONG" : "low");
+		if (was != pin_high(1)) pr_info("T GPIO1 goes %s\n", pin_high(1) ? "high" : "low");
 		amps();
 	}
 }
@@ -161,7 +163,9 @@ static struct rpmsg_device rpdev;
 static struct rpmsg_endpoint ept;
 static struct workqueue_struct *wq;
 static ktime_t next;
-static int started;
+static bool runs[16];	/* subgraphs 0x4001.. that are started: 1 and 5 play, 3 and 8 record */
+static bool early;	/* a buffer came before the output was started */
+static u32 join[64][2]; static int joins;
 static LIST_HEAD(held);
 static void up_fn(struct work_struct *w) { pdr.status(SERVREG_SERVICE_STATE_UP, path, pdr.priv); }
 static DECLARE_DELAYED_WORK(up_work, up_fn);
@@ -172,7 +176,7 @@ EXPORT_SYMBOL(pdr_add_lookup);
 void pdr_handle_release(struct pdr_handle *p) { cancel_delayed_work_sync(&up_work); }
 EXPORT_SYMBOL(pdr_handle_release);
 
-struct msg { struct list_head l; struct work_struct w; struct gpr_hdr h; u32 p[]; };
+struct msg { bool kept; struct list_head l; struct work_struct w; struct gpr_hdr h; u32 p[]; };
 static void answer(const struct gpr_hdr *q, u32 opcode, const u32 *w, int n)
 {
 	struct { struct gpr_hdr h; u32 w[16]; } __packed r = { .h = { .hdr_size = GPR_PKT_HEADER_WORD_SIZE, .pkt_size = 24 + 4 * n,
@@ -191,18 +195,63 @@ static void sound(u64 iova, u32 size)
 		if (!a) { pr_info("T WRONG: address %llx is not mapped\n", iova + i); return; }
 		s = phys_to_virt(a); top[0] = max(top[0], abs(s[0])); top[1] = max(top[1], abs(s[1])); ups += last < 0 && s[1] >= 0; last = s[1];
 	}
-	if (pin_high(1)) pr_info("T WRONG: the earpiece amplifier has power while sound is played\n");
 	for (p = 1; p <= 8; p++) if (swr[(0x1124 + 0x100 * (p - 1) + 0x40 * bank) / 4] >> 24) ports |= BIT(p);
 	for (p = 1; p <= 4; p++) if (amp[2][0x100 * p + (bank ? 0x30 : 0x20)]) own |= BIT(p);
 	if (top[1] && told++ % 4 == 2)
 		pr_info("T tone left %d right %d, %d Hz, source %x/%x, volume %d, right path %s, left path %s, master ports %x, amplifier ports %x, gain step %d%s, amplifier %s\n", top[0], top[1], ups * 48000 * 4 / (int)size,
 			wsa[0x100 / 4], wsa[0x108 / 4], (s8)wsa[0x494 / 4], wsa[0x480 / 4] & 0x20 ? "on" : "off", wsa[0x400 / 4] & 0x20 ? "on" : "off", ports, own, amp[2][0x3400 + 0x6d] >> 1 & 31, amp[2][0x3400 + 0x6d] & 1 ? "" : " (dynamic)", amp[2][0x3400 + 0x10] & 1 ? "on" : "off");
 }
+/* parameters after the command header: instance, parameter, size, error, contents. From the list of joints it follows the way */
+static void graph(struct msg *m, u32 op)
+{
+	u32 *p = m->p + 4, *end = m->p + (m->h.pkt_size - 24) / 4, i, k, n;
+
+	for (; p + 4 <= end; p += 4 + ALIGN(p[2], 8) / 4) {
+		if (op == 0x01001000 && p[1] == 0x08001004) {
+			for (n = p[4], i = 0; i < n && joins < 64; i++, joins++) { join[joins][0] = p[5 + 4 * i]; join[joins][1] = p[7 + 4 * i]; }
+			for (k = 0x6001, i = 0; i < 64 && k != 0x6052; i++) { for (n = joins; n-- > 0 && join[n][0] != k;) ; if ((int)n < 0) break; k = join[n][1]; }
+			pr_info("T way of the sound: %s\n", k == 0x6052 ? "whole, from the memory to the loudspeaker part" : "not whole yet");
+		}
+		if (p[1] == 0x08001005) for (n = p[4], i = 0; i < n; i++) if ((p[5 + i] & ~0xf) == 0x4000) { runs[p[5 + i] & 0xf] = op == 0x01001002; pr_info("T graph %x %s\n", p[5 + i], op == 0x01001002 ? "runs" : "off"); }
+	}
+}
+static bool takes(struct msg *m)
+{
+	if (!runs[1] || !runs[5]) { early = true; return false; }
+	if (!strcmp(needs, "startfirst")) return !early;
+	if (!strcmp(needs, "short")) return m->p[3] == 3840;
+	if (!strcmp(needs, "recording")) return runs[3] && runs[8];
+	if (!strcmp(needs, "clear")) return cleared;
+	if (!strcmp(needs, "older")) return clock_305 && clock_306;
+	return strcmp(needs, "never");
+}
+static bool comes(struct msg *m)	/* a recorded buffer, at the speed of the clock */
+{
+	static ktime_t due; ktime_t t = ktime_get();
+
+	if (!runs[3] || !runs[8]) { due = 0; return false; }
+	if (!due) due = ktime_add_ms(t, 100);
+	if (ktime_before(t, due)) return false;
+	due = ktime_add_us(due, (u64)m->p[3] * 1000000 / 192000); return true;
+}
+static bool waiting(u32 op)	/* one that came earlier is still waiting: keep the order */
+{
+	struct msg *k;
+
+	if (op == 0x0400100A || op == 0x0400100B) list_for_each_entry(k, &held, l) if (k->h.opcode == op) return true;
+	return false;
+}
+static void again(void) { struct msg *k, *n; list_for_each_entry_safe(k, n, &held, l) { list_del(&k->l); queue_work(wq, &k->w); } }
+static void nudge_fn(struct work_struct *w);
+static DECLARE_DELAYED_WORK(nudge, nudge_fn);
+static void nudge_fn(struct work_struct *w) { again(); queue_delayed_work(wq, &nudge, HZ / 20); }
 static void msg_fn(struct work_struct *w)
 {
 	struct msg *m = container_of(w, struct msg, w); u32 op = m->h.opcode, r[16] = {}; int on;
 
-	if (op == 0x0400100A && started < 2) { list_add_tail(&m->l, &held); return; }	/* nothing comes in yet */
+	if (op == 0x0400100A && !strcmp(needs, "refused")) { r[0] = op; r[1] = 2; answer(&m->h, GPR_BASIC_RSP_RESULT, r, 2); goto out; }
+	if ((op == 0x0400100A && !takes(m)) || (op == 0x0400100B && !comes(m)) || (!m->kept && waiting(op))) { m->kept = true; list_add_tail(&m->l, &held); return; }
+	if (op == 0x01001000 || op == 0x01001002 || op == 0x01001003 || op == 0x01001004) graph(m, op);
 	r[0] = op;
 	if (op == refuse || (op == 0x0100100F && refuse_clock && (m->p[5] == 0x0800102C ? m->p[9] : m->p[8]) == refuse_clock)) { r[1] = 1; answer(&m->h, op == 0x0100100F ? 0x02001002 : GPR_BASIC_RSP_RESULT, r, 2); goto out; }
 	switch (op) {
@@ -211,7 +260,7 @@ static void msg_fn(struct work_struct *w)
 	case 0x0100100F: case 0x01001010: /* after the command header: instance, parameter, size, error, then the resource */
 		on = op == 0x0100100F ? 1 : -1;
 		if (m->p[5] == 0x08001032 && m->p[8] < 4) core[m->p[8]] += on;
-		else if (m->p[5] == 0x0800102C) { if (m->p[9] == 0x30c) clock_30c = on > 0; if (m->p[9] == 0x318) clock_318 = on > 0; if (m->p[9] == 0x314) clock_314 = on > 0; if (m->p[9] == 0x315) clock_315 = on > 0; }
+		else if (m->p[5] == 0x0800102C) { if (m->p[9] == 0x30c) clock_30c = on > 0; if (m->p[9] == 0x318) clock_318 = on > 0; if (m->p[9] == 0x314) clock_314 = on > 0; if (m->p[9] == 0x315) clock_315 = on > 0; if (m->p[9] == 0x305) clock_305 = on > 0; if (m->p[9] == 0x306) clock_306 = on > 0; }
 		pr_info("T clocks: macro %d dcodec %d mclk %d npl %d (%x %x)\n", core[1], core[2], clock_30c, clock_318, m->p[5], m->p[9]);
 		answer(&m->h, on > 0 ? 0x02001002 : 0x02001003, r, 2); break;
 	case 0x0400100A:
@@ -221,10 +270,12 @@ static void msg_fn(struct work_struct *w)
 		{ s64 us = ktime_us_delta(next, ktime_get()); if (us > 0) usleep_range(us, us + 200); }
 		sound(m->p[0], m->p[3]);
 		r[0] = m->p[0]; r[1] = m->p[1]; r[2] = m->p[2]; answer(&m->h, 0x05001004, r, 8); break;
-	case 0x01001002: started++; answer(&m->h, GPR_BASIC_RSP_RESULT, r, 2);
-		if (started == 2) { struct msg *k, *n; list_for_each_entry_safe(k, n, &held, l) { list_del(&k->l); queue_work(wq, &k->w); } }
-		break;
-	case 0x01001004: started = 0; answer(&m->h, GPR_BASIC_RSP_RESULT, r, 2); break;
+	case 0x0400100B:
+		r[0] = 0; r[1] = m->p[0]; r[2] = m->p[1]; r[3] = m->p[2]; r[4] = m->p[3]; answer(&m->h, 0x05001005, r, 15); break;
+	case 0x01001003: case 0x01001004: { struct msg *k, *n; /* what waits goes with its graph */
+		list_for_each_entry_safe(k, n, &held, l) if (k->h.opcode == 0x0400100A ? !runs[1] : !runs[3]) { list_del(&k->l); kfree(k); } }
+		if (!runs[1]) { early = false; cleared = 0; }
+		answer(&m->h, GPR_BASIC_RSP_RESULT, r, 2); break;
 	default: answer(&m->h, GPR_BASIC_RSP_RESULT, r, 2);
 	}
 out:	kfree(m);
@@ -245,8 +296,8 @@ static void no_release(struct device *d) { }
 
 static int __init fake_init(void)
 {
-	wq = alloc_ordered_workqueue("fake-adsp", 0);
-	va[0xc0 / 4] = 2; va[0xc4 / 4] = 0xf; va[0xc8 / 4] = 0;	/* version 2.0, has the microphone macro */
+	wq = alloc_ordered_workqueue("fake-adsp", 0); queue_delayed_work(wq, &nudge, HZ);
+	va[0xc0 / 4] = 2; va[0xc4 / 4] = 0xf; va[0xc8 / 4] = 0x50;	/* version 2.5, as Motorola's files say */
 	irq = irq_of_parse_and_map(of_find_node_by_path("/soc@0/soundwire@3250000"), 0); if (!irq) return -EINVAL;
 	if (gpio1) { tlmm[0x400] = BIT(9); tlmm[0x401] = BIT(1); }	/* as a start program could leave it */
 	rpdev.ops = &dev_ops; strscpy(rpdev.id.name, "adsp_apps");

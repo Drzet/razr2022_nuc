@@ -31,7 +31,6 @@ T
 grep -q '= <&q6prmcc 57 1>' <(tr -s ' \t\n' ' ' < "$t/v.dts") || { echo "STOP: clock numbers"; exit 1; }
 dtc -q -I dts -O dtb -o "$t/v.dtb" "$t/v.dts"
 printf '{"build_id": "%s", "release": "%s"}' "$(readelf -n "$O/vmlinux" | sed -n 's/.*Build ID: //p')" "$(cat "$O/include/config/kernel.release")" > "$t/set.json"
-DTB="$t/v.dtb" "$D/build-parts" "$t/kk" "$t/set.json" "$t/m"
 # pin and macro driver of the base, compiled with the guard: every register access without its clocks is reported
 mkdir "$t/f"; cp "$here"/{fake-adsp.c,guard.h} "$S"/drivers/pinctrl/qcom/pinctrl-{lpass-lpi.c,lpass-lpi.h,sm8450-lpass-lpi.c,msm.c,msm.h,sm8450.c} "$S"/sound/soc/codecs/lpass-{va-macro.c,wsa-macro.c,wsa-macro.h,macro-common.c,macro-common.h} "$S"/drivers/soundwire/{qcom.c,bus.h,irq.h} "$t/f/"
 sed -i 's/"qcom,sm8450-tlmm"/"fake,tlmm"/;s/"sm8450-tlmm"/"fake-tlmm"/' "$t/f/pinctrl-sm8450.c"; sed -i '/^EXPORT_SYMBOL/d' "$t/f/pinctrl-msm.c"
@@ -46,7 +45,9 @@ ccflags-y := -I$S/drivers/rpmsg -I$S/drivers/pinctrl
 $(for x in lpass-va-macro lpass-wsa-macro pinctrl-lpass-lpi pinctrl-msm qcom; do echo "CFLAGS_$x.o := -include $t/f/guard.h"; done)
 M
 make -s -C "$S" O="$O" M="$t/f" modules; "${CROSS_COMPILE}gcc" -static -O2 -Wall -o "$t/init" "$here/init.c"
-mkdir -p "$t/r"/{proc,sys,dev,fw/qcom/sm8475}; cp "$t"/m/*.ko "$t/r/"; cp "$t"/f/*.ko "$t/m/level" "$t/init" "$t/r/"
+export GUARD=$t/f/guard.h KBUILD_EXTRA_SYMBOLS=$t/f/Module.symvers
+DTB="$t/v.dtb" "$D/build-parts" "$t/kk" "$t/set.json" "$t/m"
+mkdir -p "$t/r"/{proc,sys,dev,fw/qcom/sm8475}; cp "$t"/m/*.ko "$t/r/"; cp "$t"/f/*.ko "$t/m/play" "$t/m/state" "$t/init" "$t/r/"
 deps() { local m=$1 f d; f=$(find "$O" -name "$m.ko" | head -1); [ -n "$f" ] || return 0; for d in $(modinfo -F depends "$f" | tr ',_' ' -'); do deps "$d"; done; grep -qx "$m" "$t/r/needs" || { echo "$m" >> "$t/r/needs"; cp "$f" "$t/r/$m.ko"; }; }
 : > "$t/r/needs"; while read -r m; do [ "$m" = pdr-interface ] || deps "$m"; done < "$t/m/needs"; deps snd-soc-wsa883x; sed -i '/^snd-soc-wsa883x$/d' "$t/r/needs"; T=$t/r/fw/qcom/sm8475/Motorola-oneli-tplg.bin; cp "$t/m/speaker-tplg.bin" "$T"; bad=0
 one() { # name, case (not used), options of the simulated hardware, text that must be there, [text that is meant to be there although it is an alarm]

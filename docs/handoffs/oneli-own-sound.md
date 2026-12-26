@@ -2,7 +2,7 @@
 
 Queue `fa52c04a`, then `ca8c35db`, item 6. Branch `claude/own-sound`, on `claude/dp-sound` and `claude/inner-touch` `c316acef`. Files: `tools/native-shell/optional/own-sound/` and `speaker/` next to it.
 
-**State, 25 December: `mic go` passed at 21:27, all 16 steps, no reset. The run for the bottom loudspeaker is written and tested offline, not released, not run.** `speaker go` refuses until Astra adds the file `released-speaker` (any text) next to it.
+**State, 26 December: `mic go` passed. `speaker go` ran twice (25 December, 23:12 and 23:31): everything on, no reset, but the ADSP took no sound. The third run, which diagnoses itself, is written and tested offline, not released, not run.** It refuses until Astra adds the file `released-speaker` next to it, **beginning with `3 runs`**: the two done are counted on cat5.
 
 ## Why both sides of every pair are the same
 
@@ -74,36 +74,61 @@ Reads Motorola's own mixer files. `stock-audio phone` takes them from the phone'
 - Earpiece: the one amplifier in stock's path `handset`. Loudspeaker: the other one in `speaker`. If that is not exactly one each, or if files disagree: "NOT DECIDED", and no tone.
 - **Do not guess from the names.** On Motorola's sister phone eqs (LineageOS mixer file) `SpkrLeft` is the earpiece, and `speaker-mono` plays through it too. For oneli this proves nothing.
 
-## Bottom loudspeaker: `speaker go`
+## Loudspeakers: `speaker go`, third run
 
-Phone on cat5 USB, no dock, on in3. About 15 minutes, one restart at the end. No kernel build. If `margay1` is installed first, the script refuses and the run has to be rebuilt for it.
-
-`SpkrRight` = address 2 = GPIO88 as the bottom one comes from stock's configuration, not from a measurement. The first tone, by ear, confirms it.
+**The cause of the hang is not known.** The run has to show it. Phone on cat5 USB, no dock, on in3. About 12 minutes, one restart at the end. No kernel build. If `margay1` is installed first, the script refuses and the run has to be rebuilt.
 
 | Step | |
 |---|---|
-| 1 to 8 | as in `mic go` |
-| 9 | parts. **GPIO1 held low from here to the restart**, checked in the pin controller |
-| 10 | six clocks (the four known ones and the two of the loudspeaker part), each answer checked |
-| 11, 12 | pins, VA macro: it gives the frame clock |
-| 13 | WSA macro |
-| 14 | SoundWire (`soundwire-qcom` from the base, missing in in3) and the amplifier, silent. **Exactly one amplifier may answer, and it must be address 2** |
-| 15 to 17 | card, topology `speaker-tplg.bin`, DisplayPort link off |
-| 18 to 20 | up to three tones, 1 kHz, 1.5 s, each with a yes of its own |
+| 1 to 13 | as before, 15 s look each |
+| 14 | SoundWire and both amplifiers. The bottom one (address 2) must answer. **If the defective top one does not, the sound link is made without it**: linked to a dead amplifier nothing would play at all |
+| 15 to 17 | card, topology with playback and recording |
+| 18 | **silent test**, no question to the owner, up to 2 minutes |
+| 19 to 21 | only if sound moves: up to three tones, right channel, -40, -30, -20 dB, each with a yes of its own |
 
-**Before every tone:** GPIO1 is an output and low, one amplifier answers, its address is 2. The player then checks on the card itself that `PA Volume` ends at 17 and `WSA_RX1 Digital Volume` at 81, that the kernel refuses one step more, and that there is no `SpkrLeft`. Otherwise no tone.
+**Setup: ordinary stereo of the reference board** (owner's decision, 25 December 23:14): both amplifiers, its routes, its mixer settings. What is still ours, and why:
 
-**Levels:** -40, -30, -20 dB of digital full scale. The amplifier stays at its lowest gain, -3 dB, with compander, boost and current sensing off, so nothing else raises the level. Only the right channel carries sound.
+- enable pins GPIO1 and GPIO88
+- a copy of the SoundWire node, every property unchanged: the original carries no number, an overlay cannot give it one, and the sound link has to name it
+- fixed SoundWire ports, the same numbers as on the reference board. It gets them by switching the compander and boost on. We keep both off, because with the compander the gain is no longer fixed at -3 dB
 
-**Ends at once** when the owner hears a clean tone from the bottom (PASS), hears it from the top, hears distortion, does not type yes, or on any fault.
+### Step 18: the ways, in this order, up to the first in which sound moves
 
-**About that temperature:** the driver calculates it with fixed calibration values, not those of the chip, so it is rough. It gives none before the first tone and none outside 5 to 44. It is shown after each tone as a note and decides nothing (Astra, 25 December: at these levels it says nothing about safety, and a missing value would waste the run). It is the amplifier, not the voice coil: **there is no speaker protection**, only short tones and low levels.
+| Way | Question |
+|---|---|
+| `ordinary` | filled first, then started, as every program does it. **Not tried yet:** both runs started first |
+| `startfirst` | as in the two runs, now in stereo |
+| `recordalone` | comparison: does the known recording work on this card, now? |
+| `short` | buffers of 20 ms |
+| `recording` | playback while a recording runs |
+| `clear` | frame counter cleared while it hangs, see below |
+| `older` | the two older clocks of the loudspeaker part (0x305, 0x306) as well |
 
-### Found by the simulation, corrected
+A way that moves is used for the tones. If the ADSP stops answering commands, no further way is tried.
 
-1. The clocks were looked up by a name that never matches. It would have ended the run at step 10, without harm.
-2. **The audio pin controller has a `gpio1` too.** A plain search in the kernel's list can read that one, and the earpiece check would have looked at the wrong pin. It now reads only the phone's own controller, and a test covers it.
-3. Without `qcom,port-mapping` a single amplifier gets the ports of the left side, and the sound goes nowhere.
+### What is saved in each way, one second after the start
+
+In `do-18.txt`, line by line while it happens, so a reset does not take it along. The part worth reading is printed at the end as `diagnosis`.
+
+- **Every answer of the ADSP**, also the refusal of a buffer that the driver drops, plus each buffer sent and whether both graphs were joined. This needs `diag.patch` on `q6apm.c`: only in this run's module, applied after the sources are checked, never for an installed kernel.
+- **Registers of VA macro, WSA macro and SoundWire as the hardware has them**, not from the kernel's memory. `oneli-speaker.ko` gives them only once the six clocks are on, SoundWire's only while it is awake and clocked.
+- **Hardware version**, power state of every audio part (DAPM), clocks, pins, amplifiers, position of the stream.
+
+### Leads checked at the source
+
+| Lead | Result |
+|---|---|
+| Clock numbers and rates | the same as stock: 0x314 for the loudspeaker part, 0x30C for the frame clock, 19.2 MHz [SOURCE] |
+| `wsa_mclk_mode_muxsel` | stock switches it only for the older clock 0x309, not for 0x314 [SOURCE]. Not touched |
+| Register layout | stock's files say version 2.5 (`qcom,lpass-cdc-version = <6>`), the driver has a layout for it and picks it by reading the version. The simulation had 2.0, now 2.5. The run prints the real one |
+| Two defaults | for `FS_UNGATE2` (0x0DC) mainline assumes 0x1F, stock 0x03. The driver never writes it. The run prints the real value |
+| Frame counter | **a real difference:** stock clears it (bit 1 of 0x004) each time the loudspeaker part is switched on, mainline does not. Way `clear` |
+| Joining the graphs | whole in the simulation, from the memory to the loudspeaker part. The old simulation never looked at it |
+| Channel mask, frame clock | nothing found |
+
+**Levels:** amplifiers at their lowest gain, -3 dB, compander, boost and current sensing off. Before any sound the player checks that `PA Volume` ends at 17 and `Digital Volume` at 81 for every amplifier in use, and that one step more is refused. **There is no speaker protection**, only short tones and low levels. The temperature is a note.
+
+**After PASS:** which way it was decides what the permanent setup needs. **Without sound:** the diagnosis tells where it stops: a refused buffer, graphs not joined, a stopped frame counter, or a macro that waits.
 
 ## Tests
 
@@ -112,11 +137,11 @@ Phone on cat5 USB, no dock, on in3. About 15 minutes, one restart at the end. No
 - `test-parts DTC`: 8 damaged device trees refused, 10 checks of `stock-audio` with made-up vendor partitions.
 - `make-parts` accepts the oneli tree of the base with audio/0002. in3's own tree is only on cat5, checked there by the script.
 
-- **Loudspeaker, `speaker/simulation/run`:** the real SoundWire, amplifier, macro and both pin drivers in QEMU, with two simulated amplifiers that answer only while their enable pin is high. 11 cases. In the good ones GPIO1 goes low, and all three tones arrive only on the right channel, only on port 4, at the intended level and lowest gain. Seven deliberate mistakes are noticed, among them pin not held, wrong address, wrong enable pin, name without a limit.
-- `speaker/test-speaker`: 86 stand-in phones, a reset at each of the 20 steps, and six copies with one check removed, all noticed. `speaker/test-make`: damaged device trees. `own-sound/test-pairs`: made-up recordings.
+- **Loudspeakers, `speaker/simulation/run`:** the real SoundWire, amplifier, macro and both pin drivers in QEMU, with player and state program. 19 cases: both amplifiers, one dead, each prepared way being the only one that helps, none, every buffer refused, each clock refused. Four deliberate mistakes are noticed. **The simulated ADSP takes sound by our rules, it does not explain the hang.**
+- `speaker/test-speaker`: 92 stand-in phones, a reset at each of the 21 steps, and seven copies with one check removed, all noticed. `speaker/test-make`: damaged device trees. `own-sound/test-pairs`: made-up recordings.
 
-**Not covered:** the real SoundWire bus and amplifier, how loud -40 dB is on this phone, in3's own tree and configuration (only on cat5, checked there by the script before anything is switched on).
+**Not covered:** the real SoundWire bus and amplifier, how loud -40 dB is on this phone, whether the top amplifier answers, in3's own tree and configuration (only on cat5, checked there by the script before anything is switched on).
 
 ## Next
 
-1. Astra: review of `speaker/`. No run before that.
+1. Astra: review of `speaker/`, then `released-speaker` beginning with `3 runs`. No run before that.

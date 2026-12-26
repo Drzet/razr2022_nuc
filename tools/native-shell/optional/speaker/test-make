@@ -18,8 +18,9 @@ D
 p() { local want=$1 text=$2 name=$3 out rc; sed -E "$4" "$t/a.dts" > "$t/b.dts"; [ -z "$4" ] || ! cmp -s "$t/a.dts" "$t/b.dts" || { bad=1; echo "WRONG $name: nothing changed"; }; "$DTC" -q -I dts -O dtb -o "$t/b.dtb" "$t/b.dts"
   out=$("$H/make-speaker" "$DTC" "$t/b.dtb" "$H/speaker.dtso" "$t/o" 2>&1); rc=$?; if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else bad=1; echo "WRONG $name ($rc)"; tail -5 <<< "$out"; fi; }
 p 0 "" "as in in3" ''; grep -qx '/soc@0/pinctrl@f100000 00000017' "$t/o/numbers" || { bad=1; echo "WRONG numbers"; }
-"$DTC" -q -I dtb -O dts "$t/o/parts.dtbo" > "$t/o/p.dts"; for x in 'gpios = <0x01 0x00>' 'output-low' 'powerdown-gpios = <0x17 0x58 0x01>' 'reg = <0x00 0x02>' 'sound-dai = <0x12 0x69>'; do grep -q "$x" "$t/o/p.dts" || { bad=1; echo "WRONG: no $x"; }; done
-[ "$(grep -c 'sdw10217020200' "$t/o/p.dts")" = 1 ] && ! grep -q SpkrLeft "$t/o/p.dts" || { bad=1; echo "WRONG: another amplifier"; }
+"$DTC" -q -I dtb -O dts "$t/o/parts.dtbo" > "$t/o/p.dts"; for x in 'powerdown-gpios = <0x17 0x01 0x01>' 'powerdown-gpios = <0x17 0x58 0x01>' 'reg = <0x00 0x01>' 'sound-dai = <0x12 0x6e>' 'reg = <0x00 0x02>' 'sound-dai = <0x12 0x69>'; do grep -q "$x" "$t/o/p.dts" || { bad=1; echo "WRONG: no $x"; }; done
+[ "$(grep -c 'sdw10217020200' "$t/o/p.dts")" = 2 ] || { bad=1; echo "WRONG: not two amplifiers"; }
+for x in both:wsa-dai-link:WSA_SPK1 right:wsa-right-dai-link:SpkrRight; do IFS=: read -r n l w <<< "$x"; "$DTC" -q -I dtb -O dts "$t/o/link-$n.dtbo" > "$t/o/l.dts"; grep -q "$l {" "$t/o/l.dts" && grep -q "$w" "$t/o/l.dts" || { bad=1; echo "WRONG link-$n"; }; done; ! grep -q 'SpkrLeft' "$t/o/l.dts" || { bad=1; echo "WRONG: link-right names the left one"; }
 p 1 "used by /soc@0/i2c@980000" "GPIO1 in use" 's/(i2c@980000 \{ status = )"disabled"/\1"okay"/'
 p 1 "used by /soc@0/i2c@980000" "GPIO88 in use" 's/(i2c@980000 \{ status = )"disabled"/\1"okay"/;s/"gpio0", "gpio1"/"gpio88"/'
 p 0 "" "GPIO10 and GPIO188 are other pins" 's/(i2c@980000 \{ status = )"disabled"/\1"okay"/;s/"gpio0", "gpio1"/"gpio10", "gpio188"/'

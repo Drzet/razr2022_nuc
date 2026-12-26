@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-speaker
 export HOME=$t/home STEP=0 FIRST=0 BACK=2 HOLD=1 KNOWN=0 POLL=0.05 LEAD=0.2 TRIES=2 NAP=0 MID=0.2 SETTLE=0 TTY=$t/tty KEEP=$t
 R3=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty
 mkdir -p "$HOME" "$t/bin" "$t/r/tools"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/speaker; OUT=$HOME/oneli/private/speaker; W=$HOME/oneli/in3/home/oneli/shell
-wrong() { bad=1; echo "WRONG: $*"; }
+wrong() { bad=1; echo "WRONG: $*"; [ -z "${INNER:-}" ] || exit 1; }
 # what in3 and the phone's image are is tested in test-trial, here only the answers count
 cat >> "$O/in3/common.sh" <<'P'
 flashed() { [ ! -s $PF/other-boot ]; }; packs() { [ ! -s $PF/warm ] || halt "both batteries must be below 40 C"; echo "      flip 30 C"; }
@@ -19,16 +19,21 @@ cat > "$X/build-parts" <<'P'
 [ ! -s $PF/badbuild ] || { echo "STOP: the kernel folder $1 is not the build that runs on the phone" >&2; exit 1; }
 mkdir -p "$3"; cd "$3"; for m in apr snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks oneli-speaker soundwire-qcom snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp; do echo $m > $m.ko; done
 echo tplg > speaker-tplg.bin; printf 'snd-soc-core\nsoundwire-bus\n' > needs; printf 'pinctrl-sm8450-lpass-lpi\nsnd-soc-lpass-va-macro\nsnd-soc-lpass-wsa-macro\nsnd-soc-wsa883x\n' > installed; echo "/soc@0/codec@33f0000 000000bf" > numbers
-cat > level <<'T'
+cat > play <<'T'
 #!/bin/bash
-f=$(cat $PF/fault); echo "tone $*" >> $PF/calls; k=$(($2 + 17))
-[ "$(sed -n '/f100000/,$s/^ *gpio1 *: //p' $R/sys/kernel/debug/gpio | cut -c1-8)" = "out low " ] || echo "TONE WITH THE EARPIECE ON" >> $PF/calls
-[ "$f" != "nolimit$k" ] || { echo "FAILED: SpkrRight PA Volume goes up to 31, not to 17. No tone"; exit 1; }; [ "$f" != "tone$k" ] || { echo "FAILED: play: Input/output error"; exit 1; }
-[ "$f" = "cold$k" ] || echo 24000 > $R/sys/class/hwmon/hwmon3/temp1_input; [ "$f" != "hot$k" ] || rm $R/sys/class/hwmon/hwmon3/temp1_input
-[ "$f" != "unnoticed$k" ] || echo "qcom-apm gprsvc:service:2:1: DSP returned error[1001000] 1" >> $R/dev/kmsg
-echo "DONE: 1.8 s of sound taken in 1.8 s"
+f=$(cat $PF/fault); w=$(cat $PF/ways); echo "play $*" >> $PF/calls; say() { echo "$1" >> $R/dev/kmsg; }
+[ "$1" = 1 ] && [ "$2" = "$(cat $R/run/oneli-speaker/amps)" ] || echo "WRONG CARD OR AMPLIFIERS" >> $PF/calls
+case "$3" in
+record) echo "MOVES: 1.5 s recorded in 1.5 s";;
+flow) echo "the way $4"; [ "$f" != nolimit18 ] || { echo "FAILED: SpkrRight PA Volume goes up to 31, not to 17. No sound"; exit 1; }
+  $5 1 $4; [ "$f" != quiet18 ] || { say "qcom-apm x: CMD timeout for [1001002] opcode"; exit 3; }
+  case " $w " in *" $4 "*) say "q6apm-dai x: diag: stream 0 got 05001004, words 1 2 3 4"; echo "MOVES: 1.9 s of sound taken in 1.9 s";; *) say "q6apm-dai x: diag: stream 0 got 02001005, words 0400100a 00000002"; echo "STUCK: 0 of 24 buffers taken"; exit 3;; esac;;
+tone) k=$(($5 + 18)); echo "level $5"; [ "$f" != "tone$k" ] || { echo "FAILED: play: Input/output error"; exit 1; }
+  [ "$f" = "cold$k" ] || echo 24000 > $R/sys/class/hwmon/hwmon3/temp1_input; [ "$f" != "unnoticed$k" ] || say "qcom-apm gprsvc:service:2:1: DSP returned error[1001000] 1"
+  [ "$f" != "gone$k" ] || echo UNATTACHED > "$R/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:2/status"; echo "MOVES: 1.9 s of sound taken in 1.9 s";;
+esac
 T
-chmod +x level; rm -f sums; sha256sum -- * > ../sums.x; mv ../sums.x sums
+printf '#!/bin/bash\necho "state $2 va: 000=1 version 2.5.0"; echo "state $2 wsa: 004=1"; echo "state $2 swr: 014=1"; echo "| on: something"\n' > state; chmod +x play state; rm -f sums; sha256sum -- * > ../sums.x; mv ../sums.x sums
 P
 cat > "$t/bin/ssh" <<'P'
 #!/bin/bash
@@ -66,20 +71,20 @@ cat > "$t/phonebin/tee" <<'P'
 #!/bin/bash
 f=$(cat $PF/fault); D=$R/sys/bus/platform/drivers; read -r w; echo "part $w" >> $PF/calls; refuse() { echo "tee: $1: Invalid argument" >&2; exit 1; }
 case "$1" in */sys/module/oneli_speaker/parameters/add) ;; *) echo "WRITES TO $1" >> $PF/calls; exit 1;; esac
-[ "$(grep -c '^part ' $PF/calls)" = "$(printf 'parts\nclocks\npins-on\nva-on\nwsa-on\nswr-on\n' | grep -nx "$w" | cut -d: -f1)" ] || refuse $1
+[ "$(grep -c '^part ' $PF/calls)" = "$(printf 'parts\nclocks\npins-on\nva-on\nwsa-on\nswr-on\nlink\n' | grep -nx "$(sed 's/^link-.*/link/' <<< "$w")" | cut -d: -f1)" ] || refuse $1
 case "$w" in
- parts) [ "$f" != noadd ] || refuse $1; [ "$f" = nohog ] || sed -i "/f100000/,\$s/gpio1 .*/gpio1   : out low  func0 2mA pull down/" $R/sys/kernel/debug/gpio;;
+ parts) [ "$f" != noadd ] || refuse $1;;
  clocks) [ "$f" != noclock ] || refuse $1;;
  pins-on) [ "$f" = nopins ] || mkdir -p $D/qcom-sm8450-lpass-lpi-pinctrl/3440000.pinctrl;; va-on) [ "$f" = nomacro ] || mkdir -p $D/va_macro/33f0000.codec;; wsa-on) [ "$f" = nowsa ] || mkdir -p $D/wsa_macro/3240000.codec;;
- swr-on) [ "$f" = noswr ] || mkdir -p $D/qcom-soundwire/3250000.soundwire-oneli;; esac
+ swr-on) [ "$f" = noswr ] || mkdir -p $D/qcom-soundwire/3250000.soundwire-oneli;;
+ link-*) [ "$f" != nolink ] || refuse $1;; esac
 P
 cat > "$t/phonebin/modprobe" <<'P'
 #!/bin/bash
 [ "$1" = snd-soc-wsa883x ] || exit 0
 f=$(cat $PF/fault); B=$R/sys/bus/soundwire/devices; a() { mkdir -p "$B/sdw:0:0:0217:0202:00:$1"; echo "$2" > "$B/sdw:0:0:0217:0202:00:$1/status"; }
-case "$f" in deaf) a 2 UNATTACHED;; two) a 2 Attached; a 1 Attached;; wrongone) a 1 Attached; a 2 UNATTACHED;; *) a 2 Attached;; esac
+case "$f" in deaf) a 1 Attached; a 2 UNATTACHED;; none) a 1 UNATTACHED; a 2 UNATTACHED;; topdead) a 1 UNATTACHED; a 2 Attached;; *) a 1 Attached; a 2 Attached;; esac
 mkdir -p $R/sys/class/hwmon/hwmon3; echo wsa883x > $R/sys/class/hwmon/hwmon3/name
-[ "$f" != pinback ] || sed -i "/f100000/,\$s/gpio1 .*/gpio1   : out high func0 2mA pull down/" $R/sys/kernel/debug/gpio
 P
 echo '#!/bin/bash
 echo "$*" >> $PF/udev; case "$*" in info*) [ -s $PF/unmarked ] || echo ACP_IGNORE=1;; esac' > "$t/phonebin/udevadm"
@@ -98,7 +103,7 @@ printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$t"/phonebi
 says() { printf '%s\n' "$@" "" "" "" "" > "$TTY"; }
 new() { no=$((no + 1)); export PF=$t/f$no; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; fresh; }
 fresh() { local r=$PF/root d; mkdir -p "$r"/{dev,run,etc/oneli/wifi-b/ath11k,proc/asound/card0,proc/sys/kernel/random,sys/class/remoteproc/remoteproc{0,1},sys/class/power_supply/qcom-battmgr-bat,sys/fs/pstore,sys/kernel/debug,sys/module/firmware_class/parameters,var/lib/systemd/pstore,sys/bus/rpmsg/devices/x.adsp_apps.-1.-1,sys/class/regulator/regulator.{1,7},sys/class/hwmon/hwmon1,sys/firmware/devicetree/base/sound,sys/firmware/devicetree/base/soc@0/{codec@33f0000,pinctrl@3440000,codec@3240000,soundwire@3250000}}
-  for d in other-boot warm other-modules badbuild nolive frozen unmarked usb-gone fault udev calls; do : > "$PF/$d"; done; echo 0 > "$PF/away"; echo x > "$r/etc/oneli/wifi-b/ath11k/board.bin"; echo /etc/oneli/wifi-b > "$r/sys/module/firmware_class/parameters/path"
+  for d in other-boot warm other-modules badbuild nolive frozen unmarked usb-gone fault udev calls ways; do : > "$PF/$d"; done; echo 0 > "$PF/away"; echo ordinary > "$PF/ways"; echo x > "$r/etc/oneli/wifi-b/ath11k/board.bin"; echo /etc/oneli/wifi-b > "$r/sys/module/firmware_class/parameters/path"
   echo slpi > "$r/sys/class/remoteproc/remoteproc0/name"; echo adsp > "$r/sys/class/remoteproc/remoteproc1/name"; echo running > "$r/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$r/sys/class/remoteproc/remoteproc1/recovery"
   echo 4000000 > "$r/sys/class/power_supply/qcom-battmgr-bat/voltage_now"; echo 1 > "$r/sys/class/power_supply/qcom-battmgr-bat/current_now"; echo boot-1 > "$r/proc/sys/kernel/random/boot_id"; : > "$r/sys/kernel/debug/devices_deferred"
   printf 'qcom,sm8475-sndcard\0qcom,sm8450-sndcard\0' > "$r/sys/firmware/devicetree/base/sound/compatible"; printf ' 0 [Dock           ]: USB-Audio - Dock Audio\n                      Dock Audio at usb\n' > "$r/proc/asound/cards"; echo 00-00 > "$r/proc/asound/pcm"
@@ -109,10 +114,10 @@ fresh() { local r=$PF/root d; mkdir -p "$r"/{dev,run,etc/oneli/wifi-b/ath11k,pro
   mkdir -p "$W"; echo image > "$W/in3.img"; echo "$W/in3.img" > "$W/in3.image"; echo "$W/in3.json" > "$W/in3.set"; (cd "$W" && sha256sum in3.img > in3.sha256); echo "$W/in3.img" > "$W/installed"; says yes yes 1; }
 try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/speaker" "$@" 2>&1); rc=$?; echo "$out" > "$PF/out"
   if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -9 <<< "$out"; fi
-  ! grep -E 'BAD FIRMWARE|NO RULE|WRITES TO|EARPIECE ON|firmware path left' "$PF/calls" || wrong "$name: see above"; }
+  ! grep -E 'BAD FIRMWARE|NO RULE|WRITES TO|WRONG CARD|firmware path left' "$PF/calls" || wrong "$name: see above"; }
 dry() { ! grep -qE 'phone (do|mark)|reboot' "$PF/calls" || wrong "$1: did something"; [ ! -e "$OUT/started" ] || wrong "$1: the one run is used up"; }
 did() { [ "$(grep -oE 'phone do [0-9]+' "$PF/calls" | cut -d' ' -f3 | xargs)" = "$1" ] || wrong "$2: steps $(grep -oE 'phone do [0-9]+' "$PF/calls" | cut -d' ' -f3 | xargs)"; }
-all="$(seq 18 | xargs)"; tones() { [ "$(grep "^tone" "$PF/calls" | xargs)" = "$1" ] || wrong "$2: tones $(grep "^tone" "$PF/calls" | xargs)"; }
+all="$(seq 19 | xargs)"; tones() { [ "$(grep "^play .* tone" "$PF/calls" | xargs)" = "$1" ] || wrong "$2: tones $(grep "^play .* tone" "$PF/calls" | xargs)"; }
 ! sed -n '/^TEXT=/,/^OLD=/p' "$X/speaker" | grep -q "'" || wrong "an apostrophe in a step text breaks the marker"
 echo "Refused before anything happens"
 if [ -z "${INNER:-}" ]; then
@@ -133,32 +138,38 @@ new; rm "$PF/root/sys/class/power_supply/qcom-battmgr-bat/voltage_now"; try 1 "n
 new; says no; try 1 "not started, nothing was changed" "the owner says no" go; dry no
 new; rm "$PF/root/sys/kernel/debug/gpio"; try 1 "the pins cannot be read" "pins not readable" go; dry pins
 fi; echo "The run"
-new; try 0 "RESULT: PASS, the bottom loudspeaker plays, heard at tone 1 of 3" "heard at the first tone" go; did "$all" all; tones "tone 1 1" all; [ "$(grep '^part' "$PF/calls" | cut -d' ' -f2 | xargs)" = "parts clocks pins-on va-on wsa-on swr-on" ] || wrong "order of the parts"
+o() { echo "play 1 ${3:-both} tone $1 $2"; }; ways() { [ "$(sed -n 's/^play . [a-z]* \(record\|flow [a-z]*\).*/\1/p' "$PF/calls" | sed 's/flow //' | xargs)" = "$1" ] || wrong "$2: ways $(grep '^play' "$PF/calls" | xargs)"; }
+every="ordinary startfirst record short recording clear older"
+new; try 0 "RESULT: PASS, the bottom loudspeaker plays, heard at tone 1 of 3" "ordinary way, heard at the first tone" go; did "$all" all; ways ordinary all; tones "$(o ordinary 1)" all; [ "$(grep '^part' "$PF/calls" | cut -d' ' -f2 | xargs)" = "parts clocks pins-on va-on wsa-on swr-on link-both" ] || wrong "order of the parts"
 grep -q reboot "$PF/calls" || wrong "no restart at the end"; grep -q "nothing of this is loaded" "$PF/out" || wrong "modules not checked"; grep -q "outputs as before the run" "$PF/out" || wrong "USB sound not compared"; ! grep -rq SECRET "$OUT" "$PF/out" || wrong "serial number saved"
+grep -q "state ordinary ADSP: .*05001004" "$PF/out" && grep -q "state ordinary wsa: 004=1" "$PF/out" && ! grep -q "on: something" "$PF/out" || wrong "diagnosis not shown, or too much of it"; grep -q "on: something" "$OUT"/go-*/do-18.txt || wrong "state not saved"
 try 1 "already done" "a second run is refused" go; did "$all" second
-echo "2 runs" > "$X/released-speaker"; fresh; try 0 "RESULT: PASS" "a second run after a new release" go; try 1 "already done" "a third run is refused" go; echo yes > "$X/released-speaker"
-new; says yes yes 0 yes x 0 yes 1; try 0 "RESULT: PASS, .*tone 3 of 3" "heard only at the third, one wrong key" go; did "$(seq 20 | xargs)" third; tones "tone 1 1 tone 1 2 tone 1 3" third
-new; says yes yes 0 yes 0 yes 0; try 0 "RESULT: step 20 .*played without an error, but nothing was heard" "nothing heard" go; tones "tone 1 1 tone 1 2 tone 1 3" nothing; grep -q reboot "$PF/calls" || wrong "no restart"
-new; says yes yes 2; try 0 "RESULT: step 18 .*came from the top" "sound from the top: no louder tone" go; tones "tone 1 1" top
-new; says yes yes 0 yes 3; try 0 "RESULT: step 19 .*not clean" "distorted: no louder tone" go; tones "tone 1 1 tone 1 2" distorted
-new; says yes no; try 0 "ended by the owner after step 17" "owner wants no tone" go; tones "" no; did "$(seq 17 | xargs)" no; grep -q reboot "$PF/calls" || wrong "no restart"
-new; says yes yes 0 no; try 0 "ended by the owner after step 18" "owner ends after the first" go; tones "tone 1 1" second-no
-for x in "nolimit18:18:the tone failed" "tone18:18:the tone failed" "unnoticed18:18:the ADSP refused" "tone19:19:the tone failed"; do IFS=: read -r f n w <<< "$x"; new; says yes yes 0 yes 0; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
-for f in hot18 cold18; do new; says yes yes 0 yes 1; echo $f > "$PF/fault"; try 0 "RESULT: PASS, .*tone 2 of 3" "$f: no temperature is only a note, the run goes on" go; tones "tone 1 1 tone 1 2" $f; done
-for x in "nocard:sound card did not appear" "badtplg:topology was refused" "notplg:topology was not found" "nooutput:no sound output"; do new; echo "${x%%:*}" > "$PF/fault"; try 0 "RESULT: step 17 .*${x#*:}, no reset" "${x#*:}" go; did "$(seq 17 | xargs)" "$x"; done
-for x in "noadd:9:did not take the parts" "nohog:9:GPIO1, the amplifier of the defective earpiece, is not held low: in low" "noclock:10:did not give all six clocks. No audio register" "nopins:11:pins have no driver" "nomacro:12:frame clock has no driver" "nowsa:13:loudspeaker part has no driver" "noswr:14:SoundWire has no driver" \
-  "deaf:14:no amplifier answers" "two:14:not exactly one amplifier with address 2" "wrongone:14:not exactly one amplifier with address 2" "pinback:14:GPIO1, the amplifier of the defective earpiece, is not held low: out high"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; tones "" "$f"; done
+echo "3 runs" > "$X/released-speaker"; fresh; printf 'a\nb\n' > "$OUT/started"; try 0 "RESULT: PASS" "the third run, released as the third" go; try 1 "already done" "a fourth run is refused" go; echo yes > "$X/released-speaker"
+new; : > "$PF/ways"; try 0 "RESULT: step 18 .*the ADSP took no sound in any of the ways" "no way works: no question about tones" go; did "$(seq 18 | xargs)" none; ways "$every" none; tones "" none; ! grep -q "What did you hear" "$PF/out" || wrong "asked although nothing moved"; for v in $every; do [ $v = record ] || grep -q "state $v wsa" "$OUT"/go-*/do-18.txt || wrong "state of $v not saved"; done; grep -q "state older ADSP: .*0400100a 00000002" "$PF/out" || wrong "refusal of the ADSP not shown"
+for v in startfirst short clear older; do new; echo $v > "$PF/ways"; try 0 "RESULT: PASS" "only $v works" go; tones "$(o $v 1)" $v; grep -q "state $v wsa" "$PF/out" && grep -q "state ordinary wsa" "$PF/out" || wrong "$v: nothing to compare"; done
+new; echo quiet18 > "$PF/fault"; try 0 "RESULT: step 18 .*took no sound" "the ADSP stops answering: no further ways" go; ways ordinary quiet
+new; echo topdead > "$PF/fault"; try 0 "RESULT: PASS" "top amplifier dead: link without it" go; tones "$(o ordinary 1 right)" topdead; grep -q "NOTE: the top amplifier does not answer" "$PF/out" && grep -q '^part link-right' "$PF/calls" || wrong "link not without the top one"
+new; says yes yes 0 yes x 0 yes 1; try 0 "RESULT: PASS, .*tone 3 of 3" "heard only at the third, one wrong key" go; did "$(seq 21 | xargs)" third; tones "$(o ordinary 1) $(o ordinary 2) $(o ordinary 3)" third
+new; says yes yes 0 yes 0 yes 0; try 0 "RESULT: step 21 .*played without an error, but nothing was heard" "nothing heard" go; grep -q reboot "$PF/calls" || wrong "no restart"
+new; says yes yes 2; try 0 "RESULT: step 19 .*left and right are swapped" "sound only from the top: no louder tone" go; tones "$(o ordinary 1)" top
+new; says yes yes 0 yes 3; try 0 "RESULT: step 20 .*not clean" "distorted: no louder tone" go; tones "$(o ordinary 1) $(o ordinary 2)" distorted
+new; says yes no; try 0 "ended by the owner after step 18" "owner wants no tone" go; tones "" no; did "$(seq 18 | xargs)" no; grep -q reboot "$PF/calls" || wrong "no restart"
+for x in "nolimit18:18:took no sound" "tone19:19:the tone failed" "unnoticed19:19:the ADSP refused" "gone19:19:an amplifier has gone" "tone20:20:the tone failed"; do IFS=: read -r f n w <<< "$x"; new; says yes yes 0 yes 0; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
+new; echo cold19 > "$PF/fault"; try 0 "RESULT: PASS" "no temperature is only a note" go
+for x in "nocard:sound card did not appear" "badtplg:topology was refused" "notplg:topology was not found" "nooutput:no sound output" "nolink:sound link could not be switched on"; do new; echo "${x%%:*}" > "$PF/fault"; try 0 "RESULT: step 17 .*${x#*:}, no reset" "${x#*:}" go; did "$(seq 17 | xargs)" "$x"; done
+for x in "noadd:9:did not take the parts" "noclock:10:did not give all six clocks. No audio register" "nopins:11:pins have no driver" "nomacro:12:frame clock has no driver" "nowsa:13:loudspeaker part has no driver" "noswr:14:SoundWire has no driver" \
+  "deaf:14:the bottom amplifier (address 2) does not answer" "none:14:the bottom amplifier (address 2) does not answer"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; tones "" "$f"; done
 [ -z "${INNER:-}" ] || { [ $bad = 0 ]; exit; }   # enough for the copies with a check removed
 new; echo 1200000 > "$PF/root/sys/class/regulator/regulator.7/microvolts"; try 0 "RESULT: step 9 .*S10B is not at 1.8 V" "wrong supply" go
 new; echo taken17 > "$PF/fault"; try 0 "RESULT: step 17 .*desktop opened the new card: wireplumber" "the desktop takes the card" go; tones "" taken
 new; echo 1 > "$PF/unmarked"; try 0 "RESULT: step 17 .*not marked" "udev does not mark the card" go
 new; echo usbloss17 > "$PF/fault"; try 0 "RESULT: step 17 .*other sound outputs changed" "USB sound card goes" go
 new; echo 1 > "$PF/usb-gone"; try 0 "NOTE: sound cards or outputs differ" "USB sound card missing after the restart" go
-for n in $(seq 20); do new; says yes yes 0 yes 0 yes 0; echo "reset$n" > "$PF/fault"; try 0 "RESULT: step $n .*the phone RESET" "reset at step $n" go; did "$(seq "$n" | xargs)" "reset $n"; grep -q "nothing of this is loaded" "$PF/out" || wrong "after reset"; ! grep -q "systemctl reboot" "$PF/calls" || wrong "restarted again"; done
+for n in $(seq 21); do new; says yes yes 0 yes 0 yes 0; echo "reset$n" > "$PF/fault"; try 0 "RESULT: step $n .*the phone RESET" "reset at step $n" go; did "$(seq "$n" | xargs)" "reset $n"; grep -q "nothing of this is loaded" "$PF/out" || wrong "after reset"; ! grep -q "systemctl reboot" "$PF/calls" || wrong "restarted again"; done
 new; echo early14 > "$PF/fault"; try 0 "RESULT: step 13 .*RESET, late, before step 14 began" "late reset belongs to the step before" go; did "$(seq 13 | xargs)" early
 new; echo dead14 > "$PF/fault"; try 1 "Restart it without pressing keys.*collect" "phone gone" go; echo 0 > "$PF/away"; says ""; try 0 "Last step: 14" "  collect afterwards" collect
 new; echo link3 > "$PF/fault"; try 0 "step 3 .*USB link lost, the phone did NOT restart" "cable, no reset" go; did "1 2 3" link
-for x in "adsp4:ADSP is crashed, the phone runs" "recovered5:fault in the kernel log" "oops1:fault in the kernel log" "battery3:battery reading lost" "frozen2:battery reading frozen"; do f=${x%%:*}; new; echo "$f" > "$PF/fault"; HOLD=$([ "$f" = frozen2 ] && echo 4 || echo 1); KNOWN=$([ "$f" = frozen2 ] && echo 4 || echo 0); try 0 "RESULT: step ${f: -1} .*${x#*:}" "$f" go; did "$(seq "${f: -1}" | xargs)" "$f"; HOLD=1; KNOWN=0; done
+for x in "adsp4:ADSP is crashed, the phone runs" "adsp18:ADSP is crashed, the phone runs" "recovered5:fault in the kernel log" "oops1:fault in the kernel log" "battery3:battery reading lost" "frozen2:battery reading frozen"; do f=${x%%:*}; n=${f//[a-z]/}; new; echo "$f" > "$PF/fault"; HOLD=$([ "$f" = frozen2 ] && echo 4 || echo 1); KNOWN=$([ "$f" = frozen2 ] && echo 4 || echo 0); try 0 "RESULT: step $n .*${x#*:}" "$f" go; did "$(seq "$n" | xargs)" "$f"; HOLD=1; KNOWN=0; done
 new; echo slpi2 > "$PF/fault"; try 0 "RESULT: PASS" "a crash of the sensor DSP is not ours" go
 for x in "unannounced:2:not announced" "silent:4:did not answer a command" "noprm:7:not bound to the clock service" "refused-snd-soc-qcom-sdw:16:could not be carried out"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
 if [ -n "${KERNEL:-}" ]; then echo "Modules"
@@ -171,9 +182,11 @@ if [ -n "${KERNEL:-}" ]; then echo "Modules"
 if [ -z "${KERNEL:-}" ] && [ -z "${INNER:-}" ]; then echo "Can the test fail? Copies with one check removed"
   breaks() { local d=$t/s; rm -rf "${d:?}"; mkdir -p "$d/tools"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors} "$d/tools/"; local f=$d/tools/native-shell/optional/speaker/$2; sed -i -E "$3" "$f"; ! cmp -s "$f" "$here/tools/native-shell/optional/speaker/$2" || { wrong "$1: nothing removed"; return; }
     if INNER=1 HOME=$t bash "$d/tools/native-shell/optional/speaker/test-speaker" > "$t/s.log" 2>&1; then wrong "not noticed: $1"; else echo "ok    noticed: $1"; fi; }
-  breaks "earpiece pin not checked" phone 's/^earpiece_off\(\) \{.*/earpiece_off() { :; }/'
-  breaks "number of amplifiers not checked" phone 's/^one_amplifier\(\) \{.*/one_amplifier() { :; }/'
-  breaks "wrong pin controller read" phone 's/f100000/3440000/'
+  breaks "missing top amplifier not noticed" phone 's/if answers 1; then echo both/if true; then echo both/'
+  breaks "missing bottom amplifier not noticed" phone 's/^    answers 2 \|\| no .*$//'
+  breaks "stops after the first way" phone 's/for v in ordinary startfirst .* older; do/for v in ordinary; do/'
+  breaks "tones although nothing moves" phone 's/\[ -n "\$found" \] \|\| no "the ADSP took[^"]*"/true/'
+  breaks "goes on when the ADSP is silent" phone "s/grep -q 'CMD timeout'/grep -q 'NEVER'/"
   breaks "tone without a question" speaker 's/^( *read -rp "Play.*a=;).*$/\1 a=yes/'
   breaks "goes on after sound from the top" speaker 's/ 2\) WHY="the tone came[^;]*; return 0 ;;/ 2) ;;/'
 fi

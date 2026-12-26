@@ -14,11 +14,13 @@ add() { echo "$1" | tee "$ADD" > /dev/null; }   # tee, because its exit code say
 supply() { for q in "$R"/sys/class/regulator/regulator.*; do [ "$(cat "$q/name" 2>/dev/null)" != oneli-s10b-radio-io-usb-dp ] || { echo "$q"; return; }; done; echo "$R/sys/class/regulator/none"; }
 pin() { # of the phone's own pin controller. The audio one has a gpio1 too
   awk -v p="gpio$1" '/^gpiochip/{f=/f100000\.pinctrl/} f && $1==p{sub(/^[^:]*: */,""); gsub(/  +/," "); print; exit}' "$R/sys/kernel/debug/gpio" 2>/dev/null; }
-earpiece_off() { p=$(pin 1); case "$p" in "out low func0 "*) ;; *) no "GPIO1, the amplifier of the defective earpiece, is not held low: ${p:-not readable}. No tone" ;; esac; }
 bus() { for d in "$R"/sys/bus/soundwire/devices/sdw:*; do [ -e "$d/status" ] && echo "${d##*/} $(cat "$d/status")"; done; }
-one_amplifier() { b=$(bus); case "$b" in sdw:*:0217:0202:00:2" Attached") [ "$(echo "$b" | wc -l)" = 1 ] && return; esac; echo "$b"; no "not exactly one amplifier with address 2 answers. No tone"; }
+answers() { bus | grep -q "^sdw:.*:0217:0202:00:$1 Attached$"; }   # does the amplifier with this address answer
+amps() { cat "$X/amps"; }
+there() { ! { [ "$(amps)" = both ] && ! answers 1; } && answers 2 || { bus; no "an amplifier has gone. No sound"; }; }
+answered() { since "variant $1" | grep -o 'diag: .*' | grep -v 'sends a buffer' | cut -c1-110 | sort | uniq -c | sort -rn | head -5 | sed "s/^ */state $1 ADSP: /"; }   # what the ADSP said, each kind once
 warm() { # degrees of the amplifier. The driver gives only 5 to 44, anything else is an error
-  for h in "$R"/sys/class/hwmon/hwmon*; do [ "$(cat "$h/name" 2>/dev/null)" != wsa883x ] || { v=$(cat "$h/temp1_input" 2>/dev/null) && [ -n "$v" ] && echo $((v / 1000)); return; }; done; }
+  for h in "$R"/sys/class/hwmon/hwmon*; do [ "$(cat "$h/name" 2>/dev/null)" != wsa883x ] || { v=$(cat "$h/temp1_input" 2>/dev/null) && [ -n "$v" ] && echo $((v / 1000)); }; done; }
 output() { grep -q "^0*$(card)-00: MultiMedia1 Playback" "$R/proc/asound/pcm"; }
 desktop() { # the names of PipeWire's outputs, without numbers and volume
   u=$(ps -o user:32= -C kwin_wayland | tr -d ' ' | grep -vx sddm | head -1); [ -n "$u" ] && command -v wpctl >/dev/null || { echo "not readable"; return; }
@@ -34,7 +36,7 @@ ready) # everything that would make the run worthless
   tr '\0' '\n' < "$R/sys/firmware/devicetree/base/sound/compatible" 2>/dev/null | grep -qx qcom,sm8475-sndcard || no "the device tree has no sound card, this is not in3"
   for d in codec@33f0000 pinctrl@3440000 codec@3240000 soundwire@3250000; do tr '\0' '\n' < "$R/sys/firmware/devicetree/base/soc@0/$d/status" | grep -qx disabled || no "$d is in use already"; done
   while read -r p n; do [ "$(od -An -v -tx1 "$R/sys/firmware/devicetree/base$p/phandle" 2>/dev/null | tr -d ' \n')" = "$n" ] || no "the running device tree is not the one the parts were made for ($p)"; done < "$X/numbers"
-  [ -n "$(pin 1)" ] && [ -n "$(pin 88)" ] || no "the pins cannot be read"; echo "before: GPIO1 $(pin 1), GPIO88 $(pin 88)"
+  [ -n "$(pin 1)" ] && [ -n "$(pin 88)" ] || no "the pins cannot be read"; echo "before: GPIO1 $(pin 1), GPIO88 $(pin 88)"; rm -f "$X/amps" "$X/variant"
   [ -z "$(card)" ] || no "the sound card exists already"; [ -e "$FW" ] || no "the firmware path cannot be read"
   (cd "$X" && sha256sum --quiet -c sums) || no "the files did not arrive intact"
   for m in $(cat "$X/needs" "$X/installed"); do modprobe -n "$m" 2>/dev/null || no "module $m is not installed"; done; echo ready ;;
@@ -50,16 +52,17 @@ do) m=$3; case "$2" in
   6) insmod "$X/$m.ko" || exit 1; wait_for "$DRV/q6apm-lpass-dais/*bedais" || no "the ports have no driver"; echo bound ;;
   7) insmod "$X/$m.ko" || exit 1; [ -e "$BUS:2/driver" ] || no "not bound to the clock service"; echo "bound to the clock service" ;;
   8) insmod "$X/$m.ko" || exit 1; wait_for "$DRV/q6prm-lpass-clock/*clock-controller" || no "the clocks have no driver"; echo bound ;;
-  9) insmod "$X/$m.ko" || exit 1; add parts || no "the device tree did not take the parts"; earpiece_off; echo "GPIO1: $(pin 1)"; s=$(supply); echo "S10B: $(cat "$s/microvolts") uV"
+  9) insmod "$X/$m.ko" || exit 1; add parts || no "the device tree did not take the parts"; s=$(supply); echo "S10B: $(cat "$s/microvolts") uV"
     [ "$(cat "$s/microvolts")" = 1800000 ] || no "S10B is not at 1.8 V" ;;
   10) add clocks || no "the ADSP did not give all six clocks. No audio register was used"; echo "all six clocks are on and stay on" ;;
   11) add pins-on || no "the pins could not be switched on"; modprobe pinctrl-sm8450-lpass-lpi; wait_for "$DRV/qcom-sm8450-lpass-lpi-pinctrl/3440000.pinctrl" || no "the pins have no driver"; echo bound ;;
   12) add va-on || no "the frame clock could not be switched on"; modprobe snd-soc-lpass-va-macro; wait_for "$DRV/va_macro/33f0000.codec" || no "the frame clock has no driver"; echo bound ;;
   13) add wsa-on || no "the loudspeaker part could not be switched on"; modprobe snd-soc-lpass-wsa-macro; wait_for "$DRV/wsa_macro/3240000.codec" || no "the loudspeaker part has no driver"; echo bound ;;
-  14) earpiece_off; insmod "$X/$m.ko" || exit 1; add swr-on || no "SoundWire could not be switched on"; wait_for "$DRV/qcom-soundwire/3250000.soundwire*" || no "SoundWire has no driver"
-    modprobe snd-soc-wsa883x; i=0; until bus | grep -q Attached; do i=$((i + 1)); [ $i -le "${TRIES:-20}" ] || no "no amplifier answers"; sleep "${NAP:-1}"; done; sleep "${NAP:-1}"
-    one_amplifier; earpiece_off; bus; echo "GPIO1: $(pin 1), GPIO88: $(pin 88), amplifier: $(warm || echo "no temperature before the first tone")" ;;
-  17) # Keep the desktop and the volume store away from the new card, then card and topology
+  14) insmod "$X/$m.ko" || exit 1; add swr-on || no "SoundWire could not be switched on"; wait_for "$DRV/qcom-soundwire/3250000.soundwire*" || no "SoundWire has no driver"
+    modprobe snd-soc-wsa883x; i=0; until answers 1 && answers 2; do i=$((i + 1)); [ $i -le "${AMPS:-8}" ] || break; sleep "${NAP:-1}"; done; bus; echo "GPIO1: $(pin 1), GPIO88: $(pin 88)"
+    answers 2 || no "the bottom amplifier (address 2) does not answer"
+    if answers 1; then echo both > "$X/amps"; echo "both amplifiers answer"; else echo right > "$X/amps"; echo "NOTE: the top amplifier does not answer, the link is made without it"; fi ;;
+  17) there; add "link-$(amps)" || no "the sound link could not be switched on"   # Keep the desktop and the volume store away from the new card, then card and topology
     mkdir -p "$R/run/udev/rules.d"; echo 'SUBSYSTEM=="sound", DEVPATH=="/devices/platform/sound/*", ENV{ACP_IGNORE}="1"' > "$R/run/udev/rules.d/00-oneli-speaker.rules"; udevadm control --reload || no "udev does not take the rule"
     if systemctl cat alsa-restore.service >/dev/null 2>&1; then mkdir -p "$R/run/systemd/system/alsa-restore.service.d"; printf '[Service]\nExecStop=\n' > "$R/run/systemd/system/alsa-restore.service.d/oneli-speaker.conf"; systemctl daemon-reload; fi
     old=$(cat "$FW"); mkdir -p "$X/fw"; [ -z "$old" ] || cp -rsL "$R$old/." "$X/fw/" || no "the firmware folder could not be mirrored"
@@ -72,10 +75,20 @@ do) m=$3; case "$2" in
       since "step 17" | grep -q 'tplg firmware loading' && no "the topology was not found"; since "step 17" | grep -q 'tplg component load failed\|ASoC: topology' && no "the topology was refused"; no "the sound card did not appear"; fi
     udevadm settle -t 10; n=$(card); echo "card $n: $(cat "$R/proc/asound/card$n/id")"; output || no "the card has no sound output"
     udevadm info -q property -p "/devices/platform/sound/sound/card$n" | grep -qx ACP_IGNORE=1 || no "the card is not marked, the desktop could take it" ;;
-  18|19|20) l=$(($2 - 17)); n=$(card); [ -n "$n" ] && output || no "the card is gone"; earpiece_off; one_amplifier
-    "$X/level" "$n" $l || no "the tone failed"; earpiece_off; one_amplifier; sleep "${NAP:-1}"; t=$(warm) || t=; echo "amplifier after the tone: ${t:-no temperature} degrees" ;;
+  18) # Silence only. The first way in which the ADSP takes sound ends it. Every line "state" and "|" is for the diagnosis
+    n=$(card); [ -n "$n" ] && output || no "the card is gone"; there; found=
+    for v in ordinary startfirst recordalone short recording clear older; do
+      echo "<4>oneli-speaker: variant $v" > "$R/dev/kmsg"; a="flow $v $X/state"; [ $v != recordalone ] || a=record
+      { "$X/play" "$n" "$(amps)" $a 2>&1; echo $? > "$X/rc"; } | sed -u "/^state /b;/^|/b;s/^/$v: /"; r=$(cat "$X/rc"); answered $v   # line by line, a reset must not take it along
+      since "variant $v" | sed "s/^/| $v log: /"
+      [ $v != recordalone ] || continue
+      [ $r != 0 ] || { found=$v; break; }
+      ! since "variant $v" | grep -q 'CMD timeout' || { echo "NOTE: the ADSP stopped answering, the other ways were not tried"; break; }; done
+    [ -n "$found" ] || no "the ADSP took no sound in any of the ways"; echo $found > "$X/variant"; echo "sound moves: $found" ;;
+  19|20|21) l=$(($2 - 18)); n=$(card); [ -n "$n" ] && output || no "the card is gone"; there
+    "$X/play" "$n" "$(amps)" tone "$(cat "$X/variant")" $l || no "the tone failed"; there; sleep "${NAP:-1}"; t=$(warm | xargs) || t=; echo "amplifiers after the tone: ${t:-no temperature} degrees" ;;
   esac
-  ! since "step $2" | grep -E 'CMD timeout|DSP returned error|Error \([0-9]+\) Processing' || no "the ADSP refused or did not answer a command" ;;
+  [ "$2" = 18 ] || ! since "step $2" | grep -E 'CMD timeout|DSP returned error|Error \([0-9]+\) Processing' || no "the ADSP refused or did not answer a command" ;;
 health) echo "$(cat "$R/proc/sys/kernel/random/boot_id") $(rproc state) $(bat)" ;;
 holders) holders ;;
 audio) since "run " | grep -E 'oneli-speaker|q6apm|qcom-apm|sc8280xp|ASoC|hdmi-audio|aprsvc|gprsvc|tplg|va_macro|wsa_macro|wsa883x|soundwire|sdw|lpass-lpi|qcom-prm' | tail -60; cat "$R/proc/asound/cards" "$R/proc/asound/pcm"; cat "$R"/sys/kernel/debug/devices_deferred 2>/dev/null ;;
