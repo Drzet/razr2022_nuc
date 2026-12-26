@@ -42,6 +42,21 @@ At most three minutes, no build, no restart. **The phone leaves its Wi-Fi and jo
 
 If one of the first two helps, power saving stays off until the next restart. Otherwise all is put back.
 
+**Not excluded: the router itself.** All rounds went to one router. If another phone or a laptop in the same Wi-Fi at the same place also sees about 80 ms to it, the fault is not ours.
+
+## Searched for, 26 December: existing solutions
+
+| Found | Means for us |
+|---|---|
+| Lenovo forum, same chip: `off` alone failed after suspend, **on and then off again** brought normal times back | Same picture, there after suspend. It is step 1 of the second run |
+| Setting `wifi.powersave = 2` is the common published remedy | Same as the proposal below |
+| Red Hat 2262577, same chip: stable and fast only with power saving off | supports the setting |
+| ath12k, the sister driver: power saving [taken out in October 2025](https://lkml.org/lkml/2025/10/28/246) for poor performance, [back in 2026](https://github.com/qualcomm-linux/ubuntu-qcom-kernel/pull/167) with a DTIM correction | Other driver, a hint only |
+| iwlwifi [no longer offers TWT](https://lkml.iu.edu/hypermail/linux/kernel/2203.1/02604.html), because some routers mishandle it | Precedent for the small patch, there because of crashes, not delay |
+| ath11k upstream since August 2026, by commit titles | No fix for this |
+
+Nobody found describes our exact case: `off` fails **without** a suspend before it. That part stays open until the second run.
+
 ## The setting: power saving off for good
 
 - Same chip elsewhere: high delay and loss with it on ([Lenovo forum](https://forums.lenovo.com/t5/Other-Linux-Discussions/QCNFA765-Linux-ath11k-wifi-crippled-high-latency-packet-loss-frequent-disassociations-T14s-AMD/m-p/5252399), [Red Hat 2262577](https://bugzilla.redhat.com/show_bug.cgi?id=2262577)). The Zeus port (SM8450, same chip) ships with it off (`436bb0b1`).
