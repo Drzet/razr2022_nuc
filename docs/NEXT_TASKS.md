@@ -6,11 +6,11 @@
 
 **Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. **`margay1` is RELEASED for `boot_a`** (owner, 07:15: nothing else was unusual): `install-margay1 go` from `astra/one-run` `d3ca1272cbab06445586d8bdc94e20b257d9cb2e`. The dark start is known and the same in in3.
 
-- **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: first diting 0105 and 0106 (display clock and PLL while running), 0113, then the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
+- **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: diting 0105 and 0106 (display clock and PLL while running), and the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
 - **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
 - **C. Camera agent: build the camera packages on cat5 in a Debian folder of its own** (debootstrap or similar), because cat5 runs Raspberry Pi's packages. Nothing installed in cat5's system beyond the tool that makes the folder.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
-  - **Dark screen first:** D0105, D0106, D0113, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers.
+  - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
   - **Graphics recovery:** D0090 (= g05) and D0107 (= g04). Left out of `margay1`, but its new reset now uses exactly this path.
   - **Whole phone at risk:** D0130 (second open of the decoder during an error), D0115 (decoder bridge reset).
   - **Silent and small:** D0082 (temperature alarm reads the wrong table), D0108 (early DSP messages lost), D0112 (failed display clock ignored).

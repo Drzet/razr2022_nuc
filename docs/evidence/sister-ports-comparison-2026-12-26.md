@@ -142,7 +142,7 @@ D = diting patch, P = perpetua commit, M = Motorola's device tree. "Have" with a
 | D0110 | Charger does not wake the system | unclear | Only with suspend, as 0085 |
 | D0111 | Decoder voltage | have | iris/0003 has the higher levels |
 | D0112 | DSI clock errors passed on | **need** | Today a failed clock is ignored and the registers are written all the same. Low urgency |
-| D0113 | Display voltage before clock on wake | **need** | **Silent.** Clock starts before the voltage is asked for. Hung the whole chip on SM8750, on SM8475 only the same gap is shown |
+| D0113 | Display voltage before clock on wake | not for oneli | **Corrected 26 December:** our 7.3 base has no such gap. `dpu_core_perf_crtc_update()` returns at rate 0 ("going offline"), so the vote stays and genpd restores it. diting runs 7.2 |
 | D0114 | Decoder power-off order | have | Our source has the right order |
 | D0115 | Decoder bridge reset | **need** | Upstream fix, our function lacks it |
 | D0116 | Decoder interrupts | have | iris/0004, identical |
