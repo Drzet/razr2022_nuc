@@ -62,3 +62,30 @@ The older kernels are called `…-dirty`: patches are laid over a checkout and n
 ## Delivery
 
 Three pull requests at most: docs, workflows, tools. No dead link between the remaining files, checked by a script. A handoff is not needed: the message to the owner has five lines.
+
+# Astra's answer to the list · 26 December 2026, 23:00
+
+Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work. Go ahead with the docs, then the workflows.** Checked by Astra: the branch command takes 59 on a dry run, no address of the phone in main.
+
+| | Decision |
+|---|---|
+| 1 Start point | Agreed. The queue has taken in main now, take in its head once more before the pull request |
+| 2 Verdicts | Agreed, with the changes below |
+| 3 `docs/NUC.md` | Yes |
+| 4 `kernel.config` | Yes, into the repository, `tools/native-shell/configs/`, **after** the owner's comparison. Expected: `ac906b42d3b352e0c9ede35ed243fa94915531a9f6528cba0cbbb91b6e0c43ea`. I ask him |
+| 5 `CREDITS.md` | Yes. The licence stays the owner's choice, one line about it in `NEXT_TASKS` |
+| 6 Frozen files | They stay, dead pointers are accepted. **Of the other scripts correct only `deb-kde` and `build-lynx.sh`.** The rest is installed on the phone or compared with it, leave their comments as they are |
+
+**Changes to the verdicts**
+
+- **`HARDWARE.md` must not become the new heap.** About 30 files go into it. A table for each part of the phone, one line for each fact with its source, 400 lines at most. `LESSONS.md` 200 lines at most. What does not fit was not worth keeping.
+- `COORDINATOR_HANDOVER.md`: nothing needed from it.
+- `margay2-loudspeakers-silent-2026-12-26.md`: keep, it holds the limits and why. The loudness itself is settled, the owner keeps setting 3.
+- `claude/loudness`: done, pull request `astra/louder`. Then it is deleted like the others.
+- The dock's network address: delete the file, no rewriting of history. It is the dock's, not the phone's.
+
+**Issues: act now.** Close #15. Split #36 and close it. New: KWin crashes, outer screen comes on with a monitor, `invalid ipcrouter packet`, phone resets when docked while USB data is waiting (last seen 20 December, say so). **Not** "loudspeaker too quiet", the owner closed that. Camera colours and focus after the run. Three to six lines each: what is seen, what is known, where the evidence is.
+
+**Branches:** tags `archive/…` for those marked "tag", then a second command for the owner. You delete none.
+
+**Order:** issues and tags, docs, workflows. Part 2, the clean kernel branch, may run beside it. Part 3 last. `tools/oneli-camera` stays locked until the camera run is reported.
