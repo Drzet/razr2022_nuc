@@ -1,0 +1,173 @@
+From 8f2d9ece561dcfe34186a799080146a102d444a5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 07:40:00 +0000
+Subject: [PATCH] drm/panel: oneli: send brightness only while the panel is on
+
+Both drivers sent a brightness command whenever the desktop asked for one,
+also while the panel was off or being started or stopped. On the Xiaomi 12T
+Pro (diting, same chip) such a command kept the clocks of the link in use
+while the display host switched off, and the next start failed.
+
+Send nothing unless the panel is on, and let stopping wait for a command that
+is on its way. Nothing gets lost: when the panel is on, the DRM core sends the
+brightness that is set by then.
+
+The idea is diting-ubuntu e6dca265, kernel/patches/0133 (from diting-debian
+0139), written anew for our two drivers. Not seen on oneli so far.
+
+Signed-off-by: Claude <noreply@anthropic.com>
+---
+ drivers/gpu/drm/panel/panel-oneli-cover.c | 20 +++++++++++++++++++-
+ drivers/gpu/drm/panel/panel-oneli-inner.c | 22 ++++++++++++++++++----
+ 2 files changed, 37 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-oneli-cover.c b/drivers/gpu/drm/panel/panel-oneli-cover.c
+index f2def720a..87b78f885 100644
+--- a/drivers/gpu/drm/panel/panel-oneli-cover.c
++++ b/drivers/gpu/drm/panel/panel-oneli-cover.c
+@@ -9,6 +9,7 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/regulator/consumer.h>
+ #include <video/mipi_display.h>
+@@ -31,6 +32,8 @@ struct boe269 {
+ 	struct regulator_bulk_data *supplies;
+ 	struct gpio_desc *vio_en, *vci_en, *reset;
+ 	enum drm_panel_orientation orientation;
++	struct mutex lock;	/* brightness against start and stop */
++	bool started;	/* takes brightness commands */
+ };
+ 
+ static const struct regulator_bulk_data boe269_supplies[] = {
+@@ -115,6 +118,9 @@ static int boe269_prepare(struct drm_panel *panel)
+ 	int ret = boe269_start(c);
+ 
+ 	answers = !ret && boe269_answers(c);
++	mutex_lock(&c->lock);
++	c->started = !ret;
++	mutex_unlock(&c->lock);
+ 	return ret;
+ }
+ 
+@@ -123,6 +129,10 @@ static int boe269_unprepare(struct drm_panel *panel)
+ 	struct boe269 *c = to_boe269(panel);
+ 	struct mipi_dsi_multi_context dctx = { .dsi = c->dsi };
+ 
++	/* Waits for a brightness command on its way and lets no further one through */
++	mutex_lock(&c->lock);
++	c->started = false;
++	mutex_unlock(&c->lock);
+ 	mipi_dsi_dcs_set_display_off_multi(&dctx);
+ 	mipi_dsi_msleep(&dctx, 35);
+ 	mipi_dsi_dcs_enter_sleep_mode_multi(&dctx);
+@@ -172,10 +182,17 @@ static const struct drm_panel_funcs boe269_funcs = {
+ 
+ static int boe269_bl(struct backlight_device *bl)
+ {
++	struct mipi_dsi_device *dsi = bl_get_data(bl);
++	struct boe269 *c = mipi_dsi_get_drvdata(dsi);
+ 	const u8 level = backlight_get_brightness(bl);
+ 	const u8 cmd[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level };	/* 8 bit on this panel */
+-	ssize_t ret = mipi_dsi_dcs_write_buffer(bl_get_data(bl), cmd, sizeof(cmd));
++	ssize_t ret;
+ 
++	/* As in the inner panel's driver: nothing is sent while the panel is off */
++	guard(mutex)(&c->lock);
++	if (!c->started)
++		return 0;
++	ret = mipi_dsi_dcs_write_buffer(dsi, cmd, sizeof(cmd));
+ 	return ret < 0 ? ret : 0;
+ }
+ 
+@@ -204,6 +221,7 @@ static int boe269_probe(struct mipi_dsi_device *dsi)
+ 	ret = drm_of_get_panel_orientation(dev->of_node, &c->orientation);
+ 	if (ret)
+ 		return ret;
++	mutex_init(&c->lock);
+ 	c->dsi = dsi;
+ 	mipi_dsi_set_drvdata(dsi, c);
+ 	dsi->lanes = 2;
+diff --git a/drivers/gpu/drm/panel/panel-oneli-inner.c b/drivers/gpu/drm/panel/panel-oneli-inner.c
+index f2f71f123..998fd5966 100644
+--- a/drivers/gpu/drm/panel/panel-oneli-inner.c
++++ b/drivers/gpu/drm/panel/panel-oneli-inner.c
+@@ -10,6 +10,7 @@
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/regulator/consumer.h>
+ #include <video/mipi_display.h>
+@@ -44,6 +45,7 @@ struct nt37701a {
+ 	struct gpio_desc *vio_en, *vci_en, *reset;
+ 	unsigned int starts;
+ 	bool left_on;	/* lit and powered by the bootloader, not yet switched off */
++	struct mutex lock;	/* brightness against start and stop */
+ 	bool started;	/* takes brightness commands */
+ 	bool bl_failed;
+ 	bool bl_first;	/* first start: no brightness above 0 so far */
+@@ -179,7 +181,10 @@ static int nt37701a_unprepare(struct drm_panel *panel)
+ 	struct nt37701a *c = to_nt37701a(panel);
+ 	struct mipi_dsi_multi_context dctx = { .dsi = c->dsi };
+ 
++	/* Waits for a brightness command on its way and lets no further one through */
++	mutex_lock(&c->lock);
+ 	c->started = false;
++	mutex_unlock(&c->lock);
+ 	c->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+ 	mipi_dsi_dcs_set_display_off_multi(&dctx);
+ 	mipi_dsi_dcs_enter_sleep_mode_multi(&dctx);
+@@ -232,9 +237,11 @@ static int nt37701a_prepare(struct drm_panel *panel)
+ 			break;
+ 		nt37701a_unprepare(panel);
+ 	}
++	mutex_lock(&c->lock);
+ 	c->started = !ret;
+ 	if (!c->starts)
+ 		c->bl_first = true;
++	mutex_unlock(&c->lock);
+ 	/* The first start is the difficult one, and a failure must not go unseen */
+ 	if (!c->starts++ || try > 1 || !answers)
+ 		dev_info(&c->dsi->dev, "inner panel start %u: %s at attempt %d\n", c->starts,
+@@ -273,6 +280,16 @@ static int nt37701a_bl(struct backlight_device *bl)
+ 	u16 level = backlight_get_brightness(bl);
+ 	int ret;
+ 
++	/*
++	 * Nothing is sent while the panel is off or being started or stopped. A
++	 * command at that moment keeps the clocks of the link in use, and the next
++	 * start can fail (seen on diting). When the panel is on, the DRM core sends
++	 * the brightness that is set by then.
++	 */
++	guard(mutex)(&c->lock);
++	if (!c->started)
++		return 0;
++
+ 	/* Motorola's lowest level is 9. 0 stays 0 = black. */
+ 	if (level)
+ 		level = max_t(u16, level, 9);
+@@ -280,10 +297,6 @@ static int nt37701a_bl(struct backlight_device *bl)
+ 	ret = mipi_dsi_dcs_set_display_brightness_large(dsi, level);
+ 	dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+ 
+-	/* While the panel is off the DSI host refuses, and nobody misses the light */
+-	if (!c->started)
+-		return ret < 0 ? ret : 0;
+-
+ 	/*
+ 	 * The panel starts with brightness 0. If this command is lost, it is
+ 	 * black and still answers "on". Only errors that the DSI host sees are
+@@ -328,6 +341,7 @@ static int nt37701a_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(c->reset))
+ 		return dev_err_probe(dev, PTR_ERR(c->reset), "reset\n");
+ 	c->left_on = true;
++	mutex_init(&c->lock);
+ 	c->dsi = dsi;
+ 	mipi_dsi_set_drvdata(dsi, c);
+ 
+-- 
+2.47.3

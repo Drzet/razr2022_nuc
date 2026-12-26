@@ -1,0 +1,78 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# build-margay2 against a stand-in cat5 and a stand-in kernel build. Compiles nothing, knows no phone.
+# The recipe check for the sources is the real one. A fault is a file in $PF: on when it has content.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-margay2.XXXXXX); bad=0; no=0
+export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 JOBS=1 MIN_FREE_MB=1
+wrong() { bad=1; echo "WRONG: $*"; }
+on() { echo 1 > "$PF/$1"; }
+mkdir -p "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,fingerprint,oneli-camera,sensors,fold} "$t/r/tools/"
+O=$t/r/tools/native-shell/optional; X=$O/margay2; X1=$O/margay1; rm -f "$X/released-build"
+echo 'print("PASS decoder")' > "$t/r/tools/native-shell/iris/check.py"; printf '#!/bin/bash\n[ ! -s $PF/shared ]\n' > "$t/r/tools/fingerprint/check-shared"; echo 'print("PASS modules")' > "$O/monitoring/module-diff"
+export R3=7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty R1=7.3.0-rc6-margay1 R4=7.3.0-rc6-margay2
+W3=$HOME/oneli/in3/home/oneli/shell; H1=$HOME/oneli/margay1/home/oneli; W1=$H1/shell; W4=$HOME/oneli/margay2/home/oneli/shell
+mkdir -p "$W3" "$W1" "$H1/linux-ncm/out" "$HOME"/oneli/{dp-art2,gpufw,btfw}; echo x > "$HOME/oneli/gpufw/gmu_gen70000.bin"; echo x > "$HOME/oneli/btfw/hpbtfw21.tlv"; echo c > "$H1/linux-ncm/out/.config"
+MODS="rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress"; export MODS
+# in3 and margay1 on cat5 as their builds leave them. Their numbers stand in for 8ae30eaf and 37ce90a8
+old() { # folder, name, kernel, what the image holds
+  local n m; echo "$4" > "$1/i"; n=$(sha256sum < "$1/i" | cut -c1-8); mv "$1/i" "$1/oneli-shell-$n.img"; m=$(mktemp -d "$t/m.XXXXXX"); mkdir -p "$m/lib/modules/$3"; for x in $MODS; do echo "$x" > "$m/lib/modules/$3/$x.ko"; done
+  tar -C "$m" -cf "$1/modules-$3.tar" lib; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"; (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$n"; }
+O3=$(old "$W3" in3 "$R3" in3); O1=$(old "$W1" margay1 "$R1" margay1); sed -i "s/8ae30eaf/$O3/g" "$X1/common.sh"; sed -i "s/37ce90a8/$O1/g" "$X/common.sh"
+sed -n 's/^RECIPE3=//p' "$X1/common.sh" > "$W3/in3.recipe"; "$X1/check-recipe" source | sed -n 's/^RECIPE //p' > "$W1/margay1.recipe"; echo "$W1/oneli-shell-$O1.img" > "$W1/margay1.image"; echo "$W1/camera-set-$O1.json" > "$W1/margay1.set"
+h=$(printf 'src\n' | git hash-object --stdin); n=$(grep -cE '^[0-9a-f]{40} ' "$X/build-margay2"); sed -i -E "s/^[0-9a-f]{40} /$h /" "$X/build-margay2"; [ "$n" = 17 ] || wrong "driver sources in build-margay2: $n"
+printf '#!/bin/bash\n[ ! -s $PF/nolist ] || { echo "STOP: x" >&2; exit 1; }; echo "release $R4"; for f in cameras cover-screen cover-touch decoder fingerprint fold-line inner-screen inner-touch; do [ "$f" = "$(cat $PF/nofeature 2>/dev/null)" ] || echo "has $f"; done\n' > "$t/r/tools/native-shell/kernel-features"
+mv "$X/check-recipe" "$X/real"; cat > "$X/check-recipe" <<'P'
+#!/bin/bash
+if [ "$1" = source ]; then [ ! -s $PF/badsource ] || { echo "RESULT: FAIL"; exit 1; }; [ -s $KEEP/source ] || "$(dirname "$0")/real" source > $KEEP/source || exit 1; cat $KEEP/source; exit; fi
+grep -qx margay1 "$2" && grep -qx margay2 "$3" || { echo "RESULT: FAIL, compared the wrong images"; exit 1; }
+[ ! -s $PF/badimage ] || { echo "RESULT: FAIL, not true"; exit 1; }; echo "RECIPE x"; echo "RESULT: PASS"
+P
+cat > "$t/r/tools/native-shell/build-combined.sh.fake" <<'P'
+#!/bin/bash
+echo build >> $PF/calls; [ ! -s $PF/buildfail ] || { echo "error: broken"; exit 1; }
+[ "${LOCALVERSION-unset}" = "" ] || { echo "LOCALVERSION is ${LOCALVERSION-unset}"; exit 1; }
+[ "$(cat $HOME/oneli/linux-ncm/out/.config)" = c ] || { echo "not margay1's kernel folder"; exit 1; }
+W=$HOME/oneli/shell; mkdir -p $W; cd $W; echo "kernel release $R4$(cat $PF/plus 2>/dev/null)"; for i in $(seq 18); do echo "applying default$i"; done; for p in $EXTRA_PATCHES; do [ "$p" = "$(cat $PF/skip 2>/dev/null)" ] || echo "applying $p"; done; [ ! -s $PF/more ] || echo "applying another"
+d=$(mktemp -d $KEEP/m.XXXXXX); mkdir -p $d/lib/modules/$R4; for m in $MODS $(cat $PF/extra 2>/dev/null); do [ $m = "$(cat $PF/lack 2>/dev/null)" ] || echo $m > $d/lib/modules/$R4/$m.ko; done
+tar -C $d -cf modules-$R4.tar lib; echo id2 > modules-$R4.id; echo margay2 > i; h=$(sha256sum i | cut -c1-8); mv i oneli-shell-$h.img; k=$HOME/oneli/linux-ncm; mkdir -p $k/out/arch/arm64/boot/dts/qcom; echo d > $k/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+for f in $(sed -nE 's/^[0-9a-f]{40} //p' $KEEP/r/tools/native-shell/optional/margay2/build-margay2); do mkdir -p $k/drivers/${f%/*}; echo src > $k/drivers/$f; done; [ ! -s $PF/oldsrc ] || echo old > $k/drivers/$(cat $PF/oldsrc); echo "DONE: $W/oneli-shell-$h.img"
+P
+sed -i 's|bash "\$T/build-combined.sh"|bash "$T/build-combined.sh.fake"|' "$X/build-margay2"
+printf '#!/bin/bash\n[ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; case $1 in record) echo "{}" > $2/camera-set-new.json; echo "SET $2/camera-set-new.json";; check) [[ $2 != *new.json ]] || [ ! -s $PF/baseline ];; *) echo "$*" >> $KEEP/unknown;; esac\n' > "$t/r/tools/oneli-camera/camset"
+chmod +x "$X"/* "$t/r/tools/oneli-camera/camset" "$t/r/tools/fingerprint/check-shared" "$t/r/tools/native-shell/kernel-features"
+git -C "$t/r" init -q; git -C "$t/r" add -A; git -C "$t/r" -c user.name=t -c user.email=t@t commit -qm t
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; : > "$PF/calls"; }
+try() { local want=$1 text=$2 name=$3 out rc; out=$(cd "$t" && timeout 100 bash "$X/build-margay2" 2>&1); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -7 <<< "$out"; fi; [ "$want" = 0 ] || again; }
+again() { [ ! -d "$W4" ] || : > "$W4/margay2.built"; }
+nobuild() { ! grep -q '^build' "$PF/calls" || wrong "$1: compiled"; }
+moved() { mv "$1" "$t/away"; }; back() { mv "$t/away" "$1"; }
+new; try 1 "Astra has not released this recipe" "no release of the build"; nobuild unreleased
+printf '%064d\n' 0 > "$X/released-build"; new; try 1 "Astra has not released this recipe" "another recipe was released"; nobuild other
+cp "$W1/margay1.recipe" "$X/released-build"; new; try 1 "Astra has not released this recipe" "the number of margay1 is no release"; nobuild margay1
+"$X/real" source 2>/dev/null | sed -n 's/^RECIPE //p' > "$X/released-build"
+new; on badsource; try 1 "not the accepted recipe, nothing was built" "wrong recipe"; nobuild recipe
+echo >> "$X/options.sh"; new; try 1 "this checkout has local changes" "a changed file in the checkout"; nobuild dirty; git -C "$t/r" checkout -q -- "$X/options.sh"
+for f in "$W1/margay1.set:no finished margay1" "$W1/modules-$R1.tar:margay1 has changed since its check" "$W3/modules-$R3.tar:not complete on cat5"; do moved "${f%%:*}"; new; try 1 "${f#*:}" "missing on cat5: $(basename "${f%%:*}")"; nobuild "$f"; back "${f%%:*}"; done
+cp "$W1/margay1.recipe" "$t/away"; echo x > "$W1/margay1.recipe"; new; try 1 "built from another recipe" "margay1 of another recipe"; nobuild recipe1; back "$W1/margay1.recipe"
+sed -i.k "s/$O1/00000000/" "$X/common.sh"; git -C "$t/r" -c user.name=t -c user.email=t@t commit -qam k; new; try 1 "another margay1 than the one that ran" "margay1 with another number"; nobuild number; mv "$X/common.sh.k" "$X/common.sh"; git -C "$t/r" -c user.name=t -c user.email=t@t commit -qam k
+new; on buildfail; try 1 "build failed" "build fails"
+new; echo + > "$PF/plus"; try 1 "the kernel is called 7.3.0-rc6-margay2+, not" "a plus in the name"
+for p in margay2/0013-sm8475-ufs-core-voltage margay2/0010-rpmsg-glink-hold-early-messages margay1/0001-drm-msm-reset-after-a-failed-preemption; do new; echo "../optional/$p.patch" > "$PF/skip"; try 1 "not applied" "not applied: $p"; done
+new; on more; try 1 "patches applied: 91, not 90" "a patch too many"
+for x in $(sed -nE 's/^[0-9a-f]{40} //p' "$X/build-margay2"); do new; echo "$x" > "$PF/oldsrc"; try 1 "not built from the accepted source: $x" "old source: $x"; done
+new; on nolist; try 1 "list of what the kernel has was not written" "no list of features"
+new; echo decoder > "$PF/nofeature"; try 1 "something that margay1 has is missing" "feature missing"
+new; on shared; try 1 "fingerprint pins" "fingerprint pins"
+for m in snd-q6apm soundwire-qcom; do new; echo $m > "$PF/extra"; try 1 "audio drivers are in the module set" "audio driver in the set: $m"; done
+new; echo qcrypto > "$PF/extra"; try 1 "modules that margay1 does not have: qcrypto.ko" "driver of the crypto engine: the trap"
+new; echo msm > "$PF/lack"; try 1 "msm is not in the module set" "a module is missing"
+new; on badimage; try 1 "not the accepted recipe" "the finished image is another one"
+new; on baseline; try 1 "differ from in3" "another start program"
+s1=$(cd "$W1" && cat margay1.* ./*.img | sha256sum); new; try 0 "RESULT: PASS, built" "good build"; [ "$(grep -c build "$PF/calls")" = 1 ] || wrong "good build: not compiled once"
+new; try 0 "RESULT: PASS, built" "good, finished build used again"; nobuild again
+[ "$(cd "$W1" && cat margay1.* ./*.img | sha256sum)" = "$s1" ] && [ "$(cat "$H1/linux-ncm/out/.config")" = c ] && [ ! -e "$H1/linux-ncm/drivers" ] || wrong "margay1's folder was changed"
+[ -s "$W4/margay2.sha256" ] && [ "$(cat "$W4/margay2.recipe")" = "$(cat "$X/released-build")" ] || wrong "records of the finished build"
+[ ! -s "$t/unknown" ] || { wrong "unknown calls"; sort -u "$t/unknown" | head; }
+rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }

@@ -1,0 +1,146 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the recipe of margay2, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                      every input of the build, by content. Never says PASS
+  check-recipe build MARGAY1.img NEW.img   the same, then the finished image against margay1:
+                                           name, settings, device tree, start files. Says PASS
+margay1 is image 37ce90a8, started from RAM on 26 December. The changed drivers are not all visible in
+the image: build-margay2 checks their source files in the kernel folder."""
+import importlib.machinery, importlib.util, re, struct, subprocess, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT = D.parent
+MARGAY1 = "37ce90a8"      # its file name. The full hash is only on cat5
+RECIPE1 = "6e13ae17e6568b7e2af1df0ea33e7c73c475671ff2d24531cd1d2109c107e11d"
+NAMES = ["0001-clk-qcom-dispcc-sm8450-Fix-disp_cc_mdss_mdp_clk_src-.patch",
+         "0002-clk-qcom-alpha-pll-Check-Lucid-Ole-PLL-status-before.patch",
+         "0003-panel-oneli-inner-power-off-before-the-first-start.patch",
+         "0004-panels-oneli-brightness-only-while-on.patch",
+         "0005-drm-msm-a6xx-cold-boot-after-a-hang.patch",
+         "0006-drm-msm-a6xx-bound-coredump-wait.patch",
+         "0007-media-iris-keep-the-error-state.patch",
+         "0008-media-iris-reset-AHB-bridge.patch",
+         "0009-thermal-qcom-spmi-temp-alarm-map-indexing.patch",
+         "0010-rpmsg-glink-hold-early-messages.patch",
+         "0011-drm-msm-dsi-propagate-clock-failures.patch",
+         "0012-ufs-qcom-850-MHz-is-the-top-gear.patch",
+         "0013-sm8475-ufs-core-voltage.patch"]
+NEW = ["../optional/margay2/" + n for n in NAMES]
+G = ["8b2bb0f93b50e681b39bc6c4aa64476eff32d4f2e869889dafd0a1f45cd80529",
+     "45ff42420cda3abd484c645c1d7d129de784592cebd1cabd6e89f2d7c930bb2a",
+     "2cad35766898e7689d65f840e3b02998cac1ddfe19a0b6a055cb947ee6fe6a2d",
+     "a7220f367f7348751b1f9d3155261591e0b141ba03efc5fdbb0810bdcbe9d906",
+     "15c50ef0cbdf1e89b6ffe51d282bb72abbd0d3557d7af460698093cfe808e670",
+     "316afb452ab52b58d101d28f5684deab289ad3ec8cdb4350ceb99d37dd0fa9b8",
+     "cd41c618b284d56c2962903b6e4bee183d0e764f81483c5cc1484e9a807668b4",
+     "9c5dcb15e20a826a6e50c5fdfc8074aca252f7a07e0540171bdfb6fce254d6ab",
+     "4d85d3bebb2ca3900a7b912ed66d1e044fd106fcb76b7ecb72a931239275f687",
+     "74b53042a82b0b745c8a15fc283f296301abb05a11e63d0b38dd6dc455b372aa",
+     "adc140f6b194c0d813c1a59f3cf33368d139edd4839382d2cc7d1d96db79d04a",
+     "5770c34aab95938eef2eddb614b0e0bf1ac924260aa895a61873b4708148fcee",
+     "dd34d3b7d7c34b1fa4898aa5d3ffa60ecd2524bbf61d99ef186d7961ed2015cf"]
+NAME1, NAME2, RELEASE = '"-margay1"', '"-margay2"', "7.3.0-rc6-margay2"
+_l = importlib.machinery.SourceFileLoader("m1", str(OPT / "margay1/check-recipe"))
+m1 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m1", _l))
+_l.exec_module(m1)
+in2 = m1.in2
+Wrong, need, sha = in2.Wrong, in2.need, in2.sha
+
+
+def options(which):
+    """Everything that an options.sh exports, in an empty environment. LOCALVERSION must be set and empty."""
+    m1.D = OPT / which
+    return m1.options()
+
+
+def source():
+    m1.D = OPT / "margay1"
+    need(m1.source() == RECIPE1, "together the recipe of margay1")
+    (p1, c1), (p2, c2) = options("margay1"), options("margay2")
+    need(p2 == p1 + NEW, "margay2: those 77 patches, then the 13 of this folder in their order")
+    h = [sha((D / n).read_bytes()) for n in NAMES]
+    want = [l.split(None, 1) for l in (D / "accepted").read_text().splitlines() if l and l[0] != "#"]
+    need(h == G and want == [[x, p.replace("../", "", 1)] for x, p in zip(G, NEW)], "the 13 new patches are those of the list, by content")
+    need(c1.count(NAME1) == 1 and c2 == c1.replace(NAME1, NAME2), "settings: the name, nothing else")
+    return sha("\n".join([RECIPE1, *h, *p2, c2, "LOCALVERSION="]).encode())
+
+
+UFS, GCC, CRYPTO = "/soc@0/ufshc@1d84000", "/soc@0/clock-controller@100000", "/soc@0/crypto@1dfa000"
+AGGRE2, POWER = "/soc@0/interconnect@1700000", "/soc@0/rsc@17a00000/power-controller"
+STEPS = {75000000: "opp4", 850000000: "opp14"}      # LOW_SVS and TURBO_L1 in the controller's own table
+LEVEL = {"opp4": 0x40, "opp14": 0x1a0}
+
+
+def trees(x, y):
+    """New nodes get numbers, so references are compared by the node they name."""
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.fdt(x), ci.fdt(y)
+    refs = [{v["phandle"]: k for k, v in t.items() if "phandle" in v} for t in (a, b)]
+    table = UFS + "/opp-table"
+    want = {table, *(f"{table}/opp-{hz}" for hz in STEPS)}
+    need(b.keys() - a.keys() == want and not a.keys() - b.keys(), "device tree: the storage's table with two steps is new, nothing else"
+         + ("" if b.keys() - a.keys() == want and not a.keys() - b.keys() else f". NOT: {sorted((a.keys() ^ b.keys()) - want)[:5]}, missing {sorted(want - b.keys())[:5]}"))
+
+    def same(v, w):
+        if v is None or w is None or len(v) != len(w):
+            return False
+        return v == w or len(v) % 4 == 0 and all(p == q or refs[0].get(p) and refs[0].get(p) == refs[1].get(q) for p, q in ((v[i:i + 4], w[i:i + 4]) for i in range(0, len(v), 4)))
+    diff = {(n, k) for n in a for k in a[n].keys() | b[n].keys() if k != "phandle" and not same(a[n].get(k), b[n].get(k))}
+    three = {(GCC, "power-domains"), (UFS, "freq-table-hz"), (UFS, "operating-points-v2")}
+    need(diff == three, "device tree: core voltage at the clock controller, the table in place of the frequencies, every other property as in margay1"
+         + ("" if diff == three else f". NOT: {sorted(diff - three)[:5]}, missing {sorted(three - diff)}"))
+    name = lambda v: refs[1].get(v[:4])
+    pd = b[GCC]["power-domains"]
+    need(len(pd) == 8 and name(pd) == POWER and pd[4:] == bytes(4), "the clock controller hangs on CX")
+    need("freq-table-hz" not in b[UFS] and name(b[UFS]["operating-points-v2"]) == table and b[table].keys() - {"phandle"} == {"compatible"}, "the storage uses the table and no frequencies beside it")
+    names = b[UFS]["clock-names"].split(b"\0")[:-1]
+    for hz, level in STEPS.items():
+        step, node = b[f"{table}/opp-{hz}"], f"{POWER}/opp-table/{level}"
+        clocks = dict(zip(names, struct.unpack(f">{len(step['opp-hz']) // 8}Q", step["opp-hz"])))
+        need(step.keys() - {"phandle"} == {"opp-hz", "required-opps"} and len(step["opp-hz"]) == 8 * len(names) and {k: v for k, v in clocks.items() if v} == {b"core_clk": hz, b"core_clk_unipro": hz}
+             and name(step["required-opps"]) == node and int.from_bytes(b[node]["opp-level"], "big") == LEVEL[level], f"storage at {hz // 1000000} MHz: both clocks, and CX at level {LEVEL[level]}")
+    # The trap of docs/evidence/votes-2026-12-26.md. icc_sync_state() drops the start requests of the whole memory
+    # path once every provider is complete. 1700000 is not, as long as this user of it is on and has no driver
+    c = b[CRYPTO]
+    need(c.get("status", b"okay\0") in (b"okay\0", b"ok\0") and name(c["interconnects"]) == AGGRE2, "the crypto engine is on and keeps 1700000.interconnect waiting")
+
+
+def build(old, new):
+    raw = [Path(p).read_bytes() for p in (old, new)]
+    need(sha(raw[0]).startswith(MARGAY1), "the first image is margay1")
+    names = set(re.findall(rb"Linux version (\S+) ", raw[1]))
+    need(names == {RELEASE.encode()}, f"the kernel's name is {RELEASE}" + ("" if names == {RELEASE.encode()} else f". NOT: {sorted(names)}"))
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.image(old), ci.image(new)
+    need(a["cmdline"] == b["cmdline"], "same command line")
+    c = {k: (a["config"].get(k), b["config"].get(k)) for k in a["config"].keys() | b["config"].keys() if a["config"].get(k) != b["config"].get(k)}
+    for k in [k for k in c if in2.TOOLS.match(k)]:
+        print(f"  NOTE another build tool: {k} {c.pop(k)}")
+    need(c == {"CONFIG_LOCALVERSION": (NAME1, NAME2)}, "settings inside the image: only the name differs" + ("" if c == {"CONFIG_LOCALVERSION": (NAME1, NAME2)} else f". NOT: {c}"))
+    trees(a["dtb"], b["dtb"])
+    # Driver of the crypto engine: see trees()
+    need("CONFIG_CRYPTO_DEV_QCE" not in b["config"], "no driver for the crypto engine, so the memory keeps its start request")
+    own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
+    d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))
+    for n in [n for n in d if n in in2.BUILT]:
+        print(f"  NOTE built again, not byte for byte the same: {n}")
+        need(n in a["files"] and n in b["files"] and a["files"][n][:5] == b["files"][n][:5], f"{n} is there, same rights")
+    d = [n for n in d if n not in in2.BUILT]
+    need(not d, "start files outside the modules are identical" + (f". NOT: {d}" if d else ""))
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 3 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        digest = source()
+        print("RECIPE " + digest)
+        if v[0] == "source":
+            print("The sources are those of the list. This says nothing about a finished kernel")
+        else:
+            build(*v[1:])
+            print("RESULT: PASS")
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, struct.error, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

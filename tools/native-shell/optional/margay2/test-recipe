@@ -1,0 +1,126 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""check-recipe of margay2 must refuse every one of these. Works on a copy, builds no kernel.
+  test-recipe MARGAY1.dtb MARGAY2.dtb    the trees from make-trees. Needs lz4, fdtput"""
+import importlib.machinery, importlib.util, re, shutil, struct, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve()
+
+
+def load(name, path):
+    l = importlib.machinery.SourceFileLoader(name, str(path))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, l))
+    l.exec_module(m)
+    return m
+
+
+t2 = load("t2", HERE.parents[1] / "in2/test-recipe")
+cr = load("cr", HERE.with_name("check-recipe"))
+verdict, sub = t2.verdict, t2.sub
+O, M = "optional/", "optional/margay2/"
+opt = lambda a, b: lambda n: sub(n / M / "options.sh", a, b)
+SHORT = [n[:-6] for n in cr.NAMES]
+
+
+def forged(i, a, b):
+    """The patch and the list changed together: the hashes inside check-recipe must still catch it."""
+    def f(n):
+        sub(n / M / cr.NAMES[i], a, b)
+        sub(n / M / "accepted", cr.G[i], cr.sha((n / M / cr.NAMES[i]).read_bytes()))
+    return f
+
+
+SOURCES = {
+    **{f"changed: {n}": (lambda f: lambda n: (n / M / f).open("a").write("\n"))(n) for n in cr.NAMES},
+    **{f"missing: {s}": opt(s + ("; do" if i == 12 else " \\\n"), "; do" if i == 12 else "") for i, s in enumerate(SHORT)},
+    "voltage at 850 MHz changed, and the list with it": forged(12, "+			required-opps = <&rpmhpd_opp_turbo_l1>;", "+			required-opps = <&rpmhpd_opp_nom>;"),
+    "early messages as in diting's original, and the list with it": forged(9, "+	if (channel != parent)", "+	if (channel)"),
+    "two patches in another order": opt(f"{SHORT[11]} \\\n  {SHORT[12]}", f"{SHORT[12]} \\\n  {SHORT[11]}"),
+    "the name of margay1": opt("/-margay1/-margay2}", "/-margay1/-margay1}"),
+    "driver for the crypto engine switched on: the trap": opt("/-margay1/-margay2}\"", "/-margay1/-margay2} CONFIG_CRYPTO_DEV_QCE=m\""),
+    "options.sh turns the module list off": lambda n: (n / M / "options.sh").open("a").write("export TRIM=0\n"),
+    "list of patches empty": lambda n: (n / M / "accepted").write_text("# nothing\n"),
+    "a patch of margay1 changed": lambda n: (n / O / "margay1/0004-pcie0-without-l0s.patch").open("a").write("\n"),
+    "a patch of margay1 missing": lambda n: sub(n / O / "margay1/options.sh", " $M/0002-panel-oneli-inner-report-brightness.patch", ""),
+    "shared build script changed": lambda n: (n / "build-lynx.sh").open("a").write("#\n"),
+}
+
+
+def main(one, two):
+    print("Sources")
+    with tempfile.TemporaryDirectory() as t:
+        n = t2.copy(Path(t) / "good")
+        r = subprocess.run([n / M / "check-recipe", "source"], capture_output=True, text=True)
+        verdict("the recipe itself", r.returncode == 0 and "PASS" not in r.stdout, r.stderr.strip())
+        for i, (what, change) in enumerate(SOURCES.items()):
+            n = t2.copy(Path(t) / str(i))
+            change(n)
+            r = subprocess.run([n / M / "check-recipe", "source"], capture_output=True, text=True)
+            verdict(what, r.returncode != 0 and "RESULT: FAIL" in r.stderr, re.sub(r"^RESULT: FAIL, ", "", r.stderr.strip())[-90:] if r.returncode else "let through")
+            shutil.rmtree(Path(t) / str(i))
+    cr.print = cr.in2.print = lambda *a: None
+
+    def tried(what, good, f, *a):
+        try:
+            f(*a)
+            verdict(what, good, "" if good else "let through")
+        except (cr.Wrong, SystemExit, KeyError, TypeError, struct.error) as e:
+            verdict(what, not good, str(e)[-100:])
+    print("Whole images, made up around the real trees")
+    x, y = Path(one).read_bytes(), Path(two).read_bytes()
+    base = "CONFIG_RTC_DRV_PM8XXX=m\nCONFIG_VIDEO_QCOM_CAMSS=m\n"
+    c1, c2 = f"CONFIG_LOCALVERSION={cr.NAME1}\n" + base, f"CONFIG_LOCALVERSION={cr.NAME2}\n" + base
+    says = lambda r: b"Linux version " + r.encode() + b" (x) #1\0"
+    files = {"init": b"start", "bin/oneli-up": b"up", "bin/busybox": b"b", "lib/modules/a/x.ko": b"1", "etc/oneli-modules.md5": b"1"}
+    new = {**files, "lib/modules/a/x.ko": b"2", "etc/oneli-modules.md5": b"3"}
+    with tempfile.TemporaryDirectory() as t:
+        d, a, b = str(Path(t) / "t.dtb"), Path(t) / "margay1.img", Path(t) / "margay2.img"
+        t2.image(a, c1, x + says("7.3.0-rc6-margay1"), files)
+        tried("another image in place of margay1", False, cr.build, a, a)
+        cr.MARGAY1 = cr.sha(a.read_bytes())[:8]
+
+        def edit(node, prop, *v, t="x"):
+            Path(d).write_bytes(y)
+            t2.put(d, node, prop, *v, t=t)
+            return Path(d).read_bytes()
+
+        def gone(node, prop):
+            Path(d).write_bytes(y)
+            subprocess.run(["fdtput", *(["-d", d, node, prop] if prop else ["-r", d, node])], check=True)
+            return Path(d).read_bytes()
+        tree = cr.in2.load("ci", cr.OPT / "monitoring/compare-image").fdt(y)
+        number = lambda n: tree[n]["phandle"].hex()
+        R, top, low = cr.RELEASE, cr.UFS + "/opp-table/opp-850000000", cr.UFS + "/opp-table/opp-75000000"
+        level = lambda k: number(f"{cr.POWER}/opp-table/{k}")
+        CASES = (("margay2 as it should be", True, R, c2, y, new), ("BusyBox compiled again", True, R, c2, y, {**new, "bin/busybox": b"c"}),
+                 ("margay1 instead of margay2", False, "7.3.0-rc6-margay1", c1, x, files), ("the name with a plus", False, R + "+", c2, y, new),
+                 ("device tree of margay1", False, R, c2, x, new),
+                 ("clock controller not on CX", False, R, c2, gone(cr.GCC, "power-domains"), new),
+                 ("clock controller on another rail", False, R, c2, edit(cr.GCC, "power-domains", number(cr.POWER), "8"), new),
+                 ("frequencies left beside the table: the storage would not start", False, R, c2, edit(cr.UFS, "freq-table-hz", "1"), new),
+                 ("storage without its table", False, R, c2, gone(cr.UFS, "operating-points-v2"), new),
+                 ("no step at 75 MHz", False, R, c2, gone(low, None), new),
+                 ("only NOM at 850 MHz", False, R, c2, edit(top, "required-opps", level("opp10")), new),
+                 ("levels swapped", False, R, c2, edit(low, "required-opps", level("opp14")), new),
+                 ("850 MHz without a level", False, R, c2, gone(top, "required-opps"), new),
+                 ("another frequency", False, R, c2, edit(top, "opp-hz", "0", "32a9f880", *["0"] * 5, "300c0000", *["0"] * 8), new),
+                 ("one clock too few", False, R, c2, edit(top, "opp-hz", "0", "32a9f880", *["0"] * 5, "32a9f880", *["0"] * 6), new),
+                 ("the controller's level changed", False, R, c2, edit(f"{cr.POWER}/opp-table/opp14", "opp-level", "180"), new),
+                 ("crypto engine off: the trap", False, R, c2, edit(cr.CRYPTO, "status", "disabled", t="s"), new),
+                 ("driver for the crypto engine: the trap", False, R, c2 + "CONFIG_CRYPTO_DEV_QCE=m\n", y, new),
+                 ("a voltage changed", False, R, c2, edit("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0"), new),
+                 ("main camera at 90 again", False, R, c2, edit("/soc@0/cci@ac15000/i2c-bus@1/camera@10", "rotation", "5a"), new),
+                 ("a setting more", False, R, c2 + "CONFIG_DEV_COREDUMP=y\n", y, new), ("camera driver missing", False, R, c2.replace("CONFIG_VIDEO_QCOM_CAMSS=m\n", ""), y, new),
+                 ("start program changed", False, R, c2, y, {**new, "init": b"other"}), ("a start file missing", False, R, c2, y, {k: v for k, v in new.items() if k != "bin/oneli-up"}))
+        for what, good, rel, c, z, f in CASES:
+            t2.image(b, c, z + says(rel), f)
+            tried(what, good, cr.build, a, b)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit(__doc__)
+    main(*sys.argv[1:])
+    print("RESULT: " + ("FAIL" if t2.bad else "PASS, everything wrong was refused"))
+    sys.exit(bool(t2.bad))

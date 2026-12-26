@@ -1,0 +1,14 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Device trees of margay1 and margay2 as input for test-recipe and test-parts, with cpp and dtc alone. Not a kernel build.
+#   make-trees KERNEL OUT      KERNEL: a git folder of Drzet/linux with 6ae44419, OUT: gets margay1.dtb and margay2.dtb
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); NS=$(cd "$D/../.." && pwd); K=$(realpath "$1"); mkdir -p "$2"; O=$(realpath "$2")
+t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; base=6ae444199945eae07c5e3dccec9b9e6ed33e8dd1
+dts=arch/arm64/boot/dts/qcom; git -C "$K" archive "$base" "$dts" include/dt-bindings include/uapi/linux/input-event-codes.h scripts/dtc/include-prefixes | tar -xf - -C "$t"
+list() { ( unset EXTRA_PATCHES EXTRA_CONFIG; . "$NS/optional/$1/options.sh"; eval "$(sed -n 's/^export PATCHES=/P=/p' "$NS/build-combined.sh")"; echo "$P" ); }
+compile() { # name. -@ as the kernel makes it for boards with overlays is not used for this board
+  (cd "$t" && cpp -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I "$dts" -I include -I scripts/dtc/include-prefixes "$dts/sm8475-motorola-oneli.dts" | dtc -q -I dts -O dtb -i "$dts" -o "$O/$1.dtb" -); }
+last=; for r in margay1 margay2; do
+  for p in $(list "$r"); do case " $last " in *" $p "*) continue;; esac; (cd "$t" && GIT_CEILING_DIRECTORIES=$(dirname "$t") git apply --include="$dts/*" --include='include/dt-bindings/*' "$NS/patches/$p"); last="$last $p"; done
+  compile "$r"; echo "$r.dtb $(sha256sum < "$O/$r.dtb" | cut -c1-16)"; done

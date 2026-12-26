@@ -1,0 +1,161 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+""""checks kernel" on a made-up phone, and "oneli-thermal trace" with unequal CPU capacities.
+Touches nothing."""
+import json, os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+bad, REL = 0, "7.3.0-rc6-margay2"
+ALL = ["cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"]
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""))
+
+
+W = "sys/bus/pci/devices/0000:01:00.0"
+MAIN, WIDE = (f"proc/device-tree/soc@0/cci@{c}/i2c-bus@1/camera@{a}/rotation" for c, a in (("ac15000", 10), ("ac16000", 20)))
+FILES = {"proc/sys/kernel/osrelease": REL, f"lib/modules/{REL}/oneli-features": f"release {REL}\n" + "".join(f"has {x}\n" for x in ALL),
+         **{f"sys/devices/system/cpu/cpu{c}/cpu_capacity": v for c, v in ((0, "277"), (4, "832"), (7, "1024"))}, "sys/kernel/debug/energy_model/3d00000.gpu/x": "",
+         "proc/device-tree/soc@0/pcie@1c00000/compatible": "qcom,pcie-sm8475-pcie0\0", MAIN: b"\0\0\x01\x0e", WIDE: b"\0\0\x01\x0e", W + "/class": "0x028000", W + "/link/l1_aspm": "1", W + "/aer_dev_correctable": "RxErr 0\nBadTLP 0\nTOTAL_ERR_COR 0",
+         "sys/bus/pci/devices/0000:00:00.0/class": "0x060400",
+         "sys/devices/platform/soc@0/1700000.interconnect/state_synced": "0", "sys/bus/platform/devices/1d84000.ufshc/power_info/gear": "HS_GEAR4", "sys/kernel/debug/clk/gcc_ufs_phy_axi_clk/clk_rate": "850000000"}
+SYNC, GEAR, RATE = list(FILES)[-3:]
+VOLT, MEM = "sys/kernel/debug/pm_genpd/pm_genpd_summary", "sys/kernel/debug/interconnect/interconnect_summary"
+power = lambda ufs, cx: f"""domain                          status          children        performance
+------------------------------------------------------------------------------
+ufs_phy_gdsc                    on                              {ufs}
+    1d84000.ufshc                   active                      {ufs}           SW
+cx                              on                              {cx}
+                                                ufs_phy_gdsc, usb30_prim_gdsc
+    100000.clock-controller         unsupported                 0           SW"""
+paths = lambda n: f""" node                                  tag          avg         peak
+--------------------------------------------------------------------
+ebi                                        {n:12} {n:12}
+  a600000.usb                             0       240000      2500000"""
+FILES |= {VOLT: power(416, 416), MEM: paths(2147483647)}
+LOG = ["inner panel was on from the bootloader, switched off once", "inner panel start 1: status 0x9c at attempt 1", "inner panel brightness 800 sent"]
+
+
+def case(name, want, change=None, log=LOG, gone=()):
+    with tempfile.TemporaryDirectory() as t:
+        t = Path(t)
+        for f, v in {**FILES, **(change or {})}.items():
+            if f not in gone:
+                (t / "r" / f).parent.mkdir(parents=True, exist_ok=True)
+                (t / "r" / f).write_bytes(v if isinstance(v, bytes) else (v + "\n").encode())
+        j = t / "journalctl"
+        j.write_text("#!/bin/sh\ncat <<'X'\n" + "\n".join(["Booting", *log] if log is not None else []) + "\nX\n" if log is not None else "#!/bin/sh\nexit 1\n")
+        j.chmod(0o755)
+        for n, what in (("findmnt", "echo /dev/x"), ("dd", '[ "$1" = if=/dev/x ] && exec sleep 5')):
+            (t / n).write_text("#!/bin/sh\n" + what + "\n")
+            (t / n).chmod(0o755)
+        r = subprocess.run([sys.executable, "-I", H / "checks", "kernel"], env={"ROOT": str(t / "r"), "SECS": "0.1", "PATH": f"{t}:{os.environ['PATH']}"}, capture_output=True, text=True)
+        ok = (r.returncode == 0) == (want is None) and ("KERNEL: PASS" in r.stdout) == (want is None) and "Traceback" not in r.stderr
+        if want:
+            ok = ok and re.search(r"^KERNEL: FAIL, (.*)$", r.stdout, re.M)[1] == want
+        verdict(name, ok, r.stdout + r.stderr)
+
+
+C = "sys/devices/system/cpu/cpu"
+print("checks kernel")
+case("as it should be", None)
+case("L0s attribute there and 0", None, {W + "/link/l0s_aspm": "0"})
+case("corrected errors are a note, not a fault", None, {W + "/aer_dev_correctable": "BadTLP 3\nTOTAL_ERR_COR 3"})
+case("a brightness command failed once, the next one worked", "brightness of the inner panel", log=[*LOG, "inner panel brightness 900 NOT sent: -110", "inner panel brightness 1000 sent"])
+case("only darkness was asked for", "brightness of the inner panel", log=[*LOG[:2], "inner panel brightness 0 sent"])
+case("nobody asked for light", "brightness of the inner panel", log=LOG[:2])
+case("the name of in3", "name, features", {"proc/sys/kernel/osrelease": "7.3.0-rc6-dpdiag-iris3-cover3-camera3-in3-g6ae444199945-dirty"})
+case("the name with a plus", "name, features", {"proc/sys/kernel/osrelease": REL + "+"})
+case("no list", "features", gone=(f"lib/modules/{REL}/oneli-features",))
+case("the list lacks something", "features", {f"lib/modules/{REL}/oneli-features": f"release {REL}\nhas cameras"})
+case("all CPUs equal, as in in3", "CPU capacity of cpu0, 4, 7", {C + "0/cpu_capacity": "1024", C + "4/cpu_capacity": "1024"})
+case("CPU capacity not readable", "CPU capacity of cpu0, 4, 7", gone=(C + "4/cpu_capacity",))
+case("energy model of the CPUs on", "energy model of the CPUs", {"sys/kernel/debug/energy_model/cpu0/x": ""})
+case("energy model not readable is not off", "energy model of the CPUs", gone=("sys/kernel/debug/energy_model/3d00000.gpu/x",))
+case("PCIe0 under its old name", "PCIe0", {"proc/device-tree/soc@0/pcie@1c00000/compatible": "qcom,pcie-sm8450-pcie0\0"})
+case("main camera still at 90", "rotation of the rear cameras", {MAIN: b"\0\0\0\x5a"})
+case("ultrawide still at 90", "rotation of the rear cameras", {WIDE: b"\0\0\0\x5a"})
+case("a rear camera missing", "rotation of the rear cameras", gone=(WIDE,))
+case("L0s on", "Wi-Fi link", {W + "/link/l0s_aspm": "1"})
+case("L1 off", "Wi-Fi link", {W + "/link/l1_aspm": "0"})
+case("no Wi-Fi chip", "Wi-Fi chip", gone=(W + "/class",))
+case("a failed preemption", "graphics", log=[*LOG, "msm_dpu ae01000.display-controller: gpu: preemption timed out"])
+case("kernel log not readable", "inner screen, first start, display clock, brightness of the inner panel, graphics, storage in the kernel log", log=None)
+case("no power-off before the first start, as in margay1", "inner screen, first start", log=LOG[1:])
+case("powered off twice", "inner screen, first start", log=[LOG[0], *LOG])
+case("only the second attempt worked", "inner screen, first start", log=[LOG[0], "inner panel start 1: status 0x9c at attempt 2", LOG[2]])
+case("no answer", "inner screen, first start", log=[LOG[0], "inner panel start 1: NO ANSWER at attempt 2", LOG[2]])
+case("later starts do not count", None, log=[*LOG, "inner panel start 7: status 0x9c at attempt 2"])
+case("display clock stuck, as up to margay1", "display clock", log=[*LOG, "disp_cc_mdss_mdp_clk_src: rcg didn't update its configuration."])
+case("another clock is not this fault", None, log=[*LOG, "gcc_usb_x_clk_src: rcg didn't update its configuration."])
+V, S, L, M = "core voltage of the storage", "speed of the storage link under load", "storage in the kernel log", "memory speed"
+case("the storage asks for nothing, as up to margay1", V, {VOLT: power(0, 128)})
+case("it asks, but CX does not carry it", V, {VOLT: power(416, 128)})
+case("one level too low", V, {VOLT: power(384, 416)})
+case("another part asks CX for more", None, {VOLT: power(416, 432)})
+case("voltages not readable", V, gone=(VOLT,))
+case("850 MHz never reached", V, {RATE: "75000000", VOLT: power(64, 64)})
+case("storage clock not readable", V, gone=(RATE,))
+case("link stuck in gear 1", S, {GEAR: "HS_GEAR1"})
+case("gear not readable", S, gone=(GEAR,))
+case("0012 missing: the driver does not know 850 MHz", L, log=[*LOG, "ufshcd-qcom 1d84000.ufshc: ufs_qcom_freq_to_gear_speed: Unsupported clock freq : 850000000"])
+case("the voltage was refused", L, log=[*LOG, "ufshcd-qcom 1d84000.ufshc: Failed to set performance state 416 (-22)"])
+case("ordinary storage messages are no fault", None, log=[*LOG, "ufshcd-qcom 1d84000.ufshc: Resource ufs_mem not provided"])
+case("the trap: 1700000 completed, memory down to what USB asks for", M, {SYNC: "1", MEM: paths(2500000)})
+case("the start request is gone, whatever the reason", M, {MEM: paths(2500000)})
+case("1700000 complete although the request is still there", M, {SYNC: "1"})
+case("memory requests not readable", M, gone=(MEM,))
+
+print("oneli-thermal trace with the capacities that diting measured")
+T = H.parent / "thermal/oneli-thermal"
+MAX, CAP = {0: 2016000, 4: 2745600, 7: 3187200}, {0: 277, 4: 832, 7: 1024}
+
+
+def pressure(c, capped, cap):
+    """topology_update_hw_pressure() of our kernel: mult_frac(capacity, capped, max), whole numbers"""
+    return cap - cap * capped // MAX[c]
+
+
+def trace(capped, requested, cap, given):
+    with tempfile.TemporaryDirectory() as t:
+        f = Path(t) / "trace"
+        f.write_text("".join(f" k-1 [000] d.. 10.000000: cpu_frequency: state={requested[c]} cpu_id={c}\n k-1 [000] d.. 10.000000: hw_pressure_update: cpu={c} hw_pressure={pressure(c, capped[c], cap[c])}\n" for c in MAX)
+                     + "".join(f" k-1 [000] d.. 20.000000: cpu_frequency: state={requested[c]} cpu_id={c}\n" for c in MAX))
+        r = subprocess.run([sys.executable, T, "trace", f, "--max-khz", *map(str, MAX.values()), "--capacity", *map(str, given.values())], capture_output=True, text=True)
+        return json.loads(r.stdout)["cpu"]
+
+
+half = {c: v // 2 for c, v in MAX.items()}
+o = trace(half, MAX, CAP, CAP)
+verdict("held at half the clock: every cluster 50 % lost, 10 s", all(abs(o[f"cpu{c}"]["clock_lost_percent"] - 50) < 0.5 and o[f"cpu{c}"]["below_request_s"] == 10 for c in MAX), o)
+o = trace(half, MAX, CAP, dict.fromkeys(MAX, 1024))
+verdict("control: with 1024 for all, as before margay2, the small cores come out wrong", abs(o["cpu0"]["clock_lost_percent"] - 50) > 20, o)
+wrong = []
+for c in MAX:
+    for f in range(300000, MAX[c], 19200):
+        same = dict(MAX)
+        same[c] = f
+        # the limit is exactly the request: rounding with small capacities must not look like throttling
+        p = pressure(c, f, CAP[c])
+        if MAX[c] * (1 - p / CAP[c]) < f * 0.97:
+            wrong.append((c, f))
+verdict("limit equal to the request is never called throttling, 300 MHz to the top in 19.2 MHz steps", not wrong, wrong[:5])
+same = {0: 307200, 4: 633600, 7: 787200}
+o = trace(same, same, CAP, CAP)
+verdict("  the same through the program at low clocks", all(o[f"cpu{c}"]["below_request_s"] == 0 for c in MAX), o)
+with tempfile.TemporaryDirectory() as t:
+    for c in MAX:
+        d = Path(t) / f"sys/devices/system/cpu/cpu{c}"
+        (d / "cpufreq").mkdir(parents=True)
+        (d / "cpufreq/cpuinfo_max_freq").write_text(str(MAX[c]))
+        (d / "cpu_capacity").write_text(str(CAP[c]))
+    f = Path(t) / "trace"
+    f.write_text(f" k-1 [0] d.. 1.0: cpu_frequency: state={MAX[0]} cpu_id=0\n k-1 [0] d.. 1.0: hw_pressure_update: cpu=0 hw_pressure={pressure(0, half[0], 277)}\n k-1 [0] d.. 3.0: cpu_frequency: state={MAX[0]} cpu_id=0\n")
+    r = subprocess.run([sys.executable, T, "--root", t, "trace", f], capture_output=True, text=True)
+    verdict("  the capacity is read from the phone, not assumed", abs(json.loads(r.stdout)["cpu"]["cpu0"]["clock_lost_percent"] - 50) < 0.5, r.stdout + r.stderr)
+print("RESULT: " + ("FAIL" if bad else "pass"))
+sys.exit(bool(bad))

@@ -1,0 +1,132 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, from try-margay2 and install-margay2. Reads only.
+  checks kernel        name, list of features, CPU capacities, PCIe0, camera rotation, first start of the inner screen,
+                       brightness, graphics, memory still asked to run at full speed, core voltage of the storage.
+                       Reads the root partition for 3 s, at most 4 GB, to get the storage to its top clock
+  checks gpu SECONDS   that of in3 (file "session" beside this one): small messages on the screen wake
+                       the graphics chip, late interrupts and new messages are counted"""
+import glob, importlib.machinery, importlib.util, os, re, subprocess, sys, time
+from pathlib import Path
+H, R = Path(__file__).resolve().parent, os.environ.get("ROOT", "")
+NEED = {"cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"}
+bad = []
+
+
+def rd(p, raw=False):
+    try:
+        return Path(R + p).read_bytes() if raw else Path(R + p).read_text(errors="replace").strip("\0\n ")
+    except OSError:
+        return None
+
+
+def say(ok, text):
+    print(("      ok  " if ok else "      NOT ") + text)
+    if not ok:
+        bad.append(text.split(":")[0])
+
+
+DBG = "/sys/kernel/debug"
+TOP, TURBO_L1, START = 850000000, 416, 2147483647
+
+
+def level(name):
+    """What a power domain is asked for. "ufs_phy_gdsc   on   416", then its children and devices, indented"""
+    m = re.search(rf"^{name} +(on|off-\d+) +(\d+)$", rd(DBG + "/pm_genpd/pm_genpd_summary") or "", re.M)
+    return int(m[2]) if m else None
+
+
+def storage(log):
+    """0013: at 850 MHz the storage itself must ask for TURBO_L1, and CX must carry it. The clock is read before
+    and after the level: voltage goes up before the clock and down after it, so there is no moment with too little."""
+    rate = lambda: int(rd(DBG + "/clk/gcc_ufs_phy_axi_clk/clk_rate") or 0)
+    secs, seen, gears = float(os.environ.get("SECS", 3)), set(), set()
+    root = subprocess.run(["findmnt", "-no", "SOURCE", "/"], capture_output=True, text=True).stdout.strip()
+    load = subprocess.Popen(["dd", "if=" + (root or "/nothing"), "of=/dev/null", "bs=4M", "count=1024", "iflag=direct"], stderr=subprocess.DEVNULL)
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        r = rate()
+        now = (r, level("ufs_phy_gdsc"), level("cx"))
+        if r and r == rate():
+            seen.add(now)
+        gears.add(rd("/sys/bus/platform/devices/1d84000.ufshc/power_info/gear"))
+        time.sleep(0.02)
+    load.kill()
+    load.wait()
+    top = {x[1:] for x in seen if x[0] == TOP}
+    good = bool(top) and all(None not in x and min(x) >= TURBO_L1 for x in top)
+    say(good, "core voltage of the storage: " + (f"at 850 MHz it asks for {sorted({x[0] for x in top}, key=str)}, CX carries {sorted({x[1] for x in top}, key=str)}" if top else f"850 MHz not seen under load, only {sorted(x[0] for x in seen)}"))
+    say(any(re.fullmatch(r"HS_GEAR[3-9]", g or "") for g in gears), f"speed of the storage link under load: {sorted(gears, key=str)}")
+    odd = [l for l in log if re.search(r"Unsupported clock freq|ufshcd.*(clk set rate|[Ff]ailed to (set|add|find)|incompatible)|Failed to set (performance state|required opps)", l)]
+    say(bool(log) and not odd, f"storage in the kernel log: {len(odd)} messages about its steps")
+    print("\n".join("      " + l for l in odd[:4]), end="\n" if odd else "")
+    time.sleep(secs)
+    print(f"      note, {secs:g} s later at rest: clock {rate() // 1000000} MHz, storage asks for {level('ufs_phy_gdsc')}, CX carries {level('cx')}")
+
+
+def memory():
+    """The trap of docs/evidence/votes-2026-12-26.md: if 1700000 completes, the memory loses its start request
+    and becomes slow without any message, because M1 and M2 are not in this kernel."""
+    sync = rd("/sys/devices/platform/soc@0/1700000.interconnect/state_synced")
+    m = re.search(r"^ebi +(\d+) +(\d+)$", rd(DBG + "/interconnect/interconnect_summary") or "", re.M)
+    ask = max(map(int, m.groups())) if m else None
+    say(sync == "0" and ask is not None and ask >= START, f"memory speed: 1700000.interconnect complete: {({'0': 'no', '1': 'YES'}.get(sync, 'not readable'))}, asked for: "
+        + ("everything, the start request is still there" if ask is not None and ask >= START else f"ONLY {ask} kB/s, the start request is gone" if ask is not None else "not readable"))
+
+
+def kernel():
+    rel = rd("/proc/sys/kernel/osrelease") or "?"
+    say(re.fullmatch(r"7\.3\.0-rc6-margay2", rel), f"name: {rel}")
+    has = (rd(f"/lib/modules/{rel}/oneli-features") or "").splitlines()
+    say(has[:1] == ["release " + rel] and {l[4:] for l in has[1:]} == NEED, f"features: {len(has[1:])} of {len(NEED)}")
+    cap = [rd(f"/sys/devices/system/cpu/cpu{c}/cpu_capacity") for c in (0, 4, 7)]
+    say(None not in cap and int(cap[0]) < int(cap[1]) < int(cap[2]) == 1024, f"CPU capacity of cpu0, 4, 7: {cap} (diting has 277, 832, 1024)")
+    em = R + "/sys/kernel/debug/energy_model"
+    on = [os.path.basename(p) for p in glob.glob(em + "/cpu*")]
+    say(os.path.isdir(em) and not on, "energy model of the CPUs: " + ("off, as asked" if os.path.isdir(em) and not on else f"ON, {on}" if on else "not readable, nothing known"))
+    say(rd("/proc/device-tree/soc@0/pcie@1c00000/compatible") == "qcom,pcie-sm8475-pcie0", "PCIe0: " + str(rd("/proc/device-tree/soc@0/pcie@1c00000/compatible")))
+    turn = {n: rd(f"/proc/device-tree/soc@0/{p}/rotation", raw=True) for n, p in (("ov50a", "cci@ac15000/i2c-bus@1/camera@10"), ("hi1336", "cci@ac16000/i2c-bus@1/camera@20"))}
+    turn = {n: int.from_bytes(v, "big") if v else None for n, v in turn.items()}
+    say(set(turn.values()) == {270}, f"rotation of the rear cameras: {turn}")
+    wifi = [p for p in glob.glob(R + "/sys/bus/pci/devices/0000:*") if (rd(p[len(R):] + "/class") or "").startswith("0x0280")]
+    if len(wifi) != 1:
+        say(False, f"Wi-Fi chip: {len(wifi)} on PCIe0")
+    else:
+        w = wifi[0][len(R):]
+        l0, l1 = rd(w + "/link/l0s_aspm"), rd(w + "/link/l1_aspm")
+        say(l0 in (None, "0") and l1 == "1", f"Wi-Fi link: L0s {'on' if l0 == '1' else 'off'}, L1 {'on' if l1 == '1' else 'off' if l1 == '0' else 'not there'}")
+        err = re.findall(r"^(\S+) ([1-9]\d*)$", rd(w + "/aer_dev_correctable") or "", re.M)
+        print("      note, corrected errors of the Wi-Fi link: " + (", ".join(f"{a} {b}" for a, b in err) or "none"))
+    log = subprocess.run(["journalctl", "-k", "-b", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.splitlines()
+    light = [l for l in log if "inner panel brightness" in l]
+    # Only what the driver knows. "status 0x9c" was also there on a dark screen: the look decides
+    first = [l for l in log if "inner panel start 1:" in l]
+    cold = sum("switched off once" in l for l in log)
+    say(cold == 1 and len(first) == 1 and "status 0x9c at attempt 1" in first[0], f"inner screen, first start: powered off before it {cold} times, " + (first[0].split("start 1: ")[1] if first else "no start"))
+    clock = [l for l in log if re.search(r"disp_cc_\S+: (rcg didn't update|RCG did not turn on)|Lucid PLL latch failed", l)]
+    say(bool(log) and not clock, "display clock: " + ("nothing stuck" if log and not clock else f"STUCK, {len(clock)} messages" if clock else "no kernel log"))
+    print("\n".join("      " + l for l in log if "inner panel" in l)[-1500:])
+    say(any(re.search(r"brightness [1-9]\d* sent", l) for l in light) and not any("NOT sent" in l for l in light),
+        "brightness of the inner panel: " + ("a command failed" if any("NOT sent" in l for l in light) else "sent" if light else "nobody asked for light"))
+    odd = [l for l in log if re.search(r"Timeout waiting for GMU|timed out waiting for response|hangcheck|preemption|gpu lockup", l, re.I)]
+    say(bool(log) and not odd, f"graphics: {len(odd)} messages about faults" + ("" if log else ", and no kernel log"))
+    print("\n".join("      " + l for l in odd[:6]), end="\n" if odd else "")
+    memory()
+    storage(log)
+    print("KERNEL: " + ("FAIL, " + ", ".join(bad) if bad else "PASS"))
+    return bool(bad)
+
+
+def gpu(seconds):
+    l = importlib.machinery.SourceFileLoader("session", str(H / "session"))
+    s = importlib.util.module_from_spec(importlib.util.spec_from_loader("session", l))
+    l.exec_module(s)
+    # 20 was a guess, in3 was accepted with 17. Here each wake-up runs the changed start of the
+    # chip, and ten of them are enough to see that it still works
+    s.WAKES = 10
+    return s.gpu(seconds)
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    sys.exit(bool(kernel() if v == ["kernel"] else gpu(int(v[1])) if v[:1] == ["gpu"] and len(v) == 2 else sys.exit(__doc__)))

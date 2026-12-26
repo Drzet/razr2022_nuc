@@ -1,0 +1,14 @@
+# What margay2 takes in beside the recipe of margay1, sha256. NOT reviewed yet. Change only with a new review.
+8b2bb0f93b50e681b39bc6c4aa64476eff32d4f2e869889dafd0a1f45cd80529  optional/margay2/0001-clk-qcom-dispcc-sm8450-Fix-disp_cc_mdss_mdp_clk_src-.patch
+45ff42420cda3abd484c645c1d7d129de784592cebd1cabd6e89f2d7c930bb2a  optional/margay2/0002-clk-qcom-alpha-pll-Check-Lucid-Ole-PLL-status-before.patch
+2cad35766898e7689d65f840e3b02998cac1ddfe19a0b6a055cb947ee6fe6a2d  optional/margay2/0003-panel-oneli-inner-power-off-before-the-first-start.patch
+a7220f367f7348751b1f9d3155261591e0b141ba03efc5fdbb0810bdcbe9d906  optional/margay2/0004-panels-oneli-brightness-only-while-on.patch
+15c50ef0cbdf1e89b6ffe51d282bb72abbd0d3557d7af460698093cfe808e670  optional/margay2/0005-drm-msm-a6xx-cold-boot-after-a-hang.patch
+316afb452ab52b58d101d28f5684deab289ad3ec8cdb4350ceb99d37dd0fa9b8  optional/margay2/0006-drm-msm-a6xx-bound-coredump-wait.patch
+cd41c618b284d56c2962903b6e4bee183d0e764f81483c5cc1484e9a807668b4  optional/margay2/0007-media-iris-keep-the-error-state.patch
+9c5dcb15e20a826a6e50c5fdfc8074aca252f7a07e0540171bdfb6fce254d6ab  optional/margay2/0008-media-iris-reset-AHB-bridge.patch
+4d85d3bebb2ca3900a7b912ed66d1e044fd106fcb76b7ecb72a931239275f687  optional/margay2/0009-thermal-qcom-spmi-temp-alarm-map-indexing.patch
+74b53042a82b0b745c8a15fc283f296301abb05a11e63d0b38dd6dc455b372aa  optional/margay2/0010-rpmsg-glink-hold-early-messages.patch
+adc140f6b194c0d813c1a59f3cf33368d139edd4839382d2cc7d1d96db79d04a  optional/margay2/0011-drm-msm-dsi-propagate-clock-failures.patch
+5770c34aab95938eef2eddb614b0e0bf1ac924260aa895a61873b4708148fcee  optional/margay2/0012-ufs-qcom-850-MHz-is-the-top-gear.patch
+dd34d3b7d7c34b1fa4898aa5d3ffa60ecd2524bbf61d99ef186d7961ed2015cf  optional/margay2/0013-sm8475-ufs-core-voltage.patch

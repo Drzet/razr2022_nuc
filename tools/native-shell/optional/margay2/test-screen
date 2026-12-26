@@ -1,0 +1,261 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""The three patches on the host, with the drivers' real functions and made-up hardware.
+  test-screen KERNEL    KERNEL: a git folder of Drzet/linux that has 6ae44419
+Clock (0001, 0002): what the bootloader left running, then probe and the one power cycle of the display
+block. The code of margay1 must stop the running clock and give the message seen on the phone.
+Panel (0003): every line, supply and command with its time. The first start must be the same as
+margay1's second attempt, the one that gave a picture. Sabotaged versions must be caught.
+What the hardware does here is an assumption: a clock switch needs its old source running."""
+import importlib.machinery, importlib.util, re, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+l = importlib.machinery.SourceFileLoader("ts", str(H.parent / "margay1/test-switch"))
+ts = importlib.util.module_from_spec(importlib.util.spec_from_loader("ts", l))
+l.exec_module(ts)
+PLL, RCG, CC, PANEL = "drivers/clk/qcom/clk-alpha-pll.c", "drivers/clk/qcom/clk-rcg2.c", "drivers/clk/qcom/dispcc-sm8450.c", "drivers/gpu/drm/panel/panel-oneli-inner.c"
+P1, P2, P3 = sorted(H.glob("000[123]-*.patch"))
+HEAD = r"""
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef uint8_t u8; typedef uint16_t u16; typedef uint32_t u32; typedef uint64_t u64; typedef int8_t s8;
+#define BIT(n) (1u << (n))
+#define GENMASK(h, l) ((~0u << (l)) & (~0u >> (31 - (h))))
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define container_of(p, t, m) ((t *)((char *)(p) - offsetof(t, m)))
+"""
+CLOCK = HEAD + r"""
+#define pr_debug(...) do { } while (0)
+#define mb() do { } while (0)
+#define EBUSY 16
+#define ETIMEDOUT 110
+#define EINVAL 22
+static int complaints; static const char *who = "";
+#define WARN(c, f, n) (complaints++, printf("%s: " f "\n", who, n))
+#define pr_err(f, n) (complaints++, printf("%s: " f, who, n))
+struct regmap { int x; }; struct clk_hw { int x; }; struct clk_regmap { struct clk_hw hw; struct regmap *regmap; };
+#define clk_hw_get_name(h) "disp_cc_mdss_mdp_clk_src"
+static inline int clk_enable_regmap(struct clk_hw *h) { (void)h; return 0; }
+static inline void clk_disable_regmap(struct clk_hw *h) { (void)h; }
+struct clk_alpha_pll { u32 offset; const u8 *regs; struct clk_regmap clkr; u32 width; };
+struct alpha_pll_config { u32 l, alpha, config_ctl_val, config_ctl_hi_val, config_ctl_hi1_val, user_ctl_val, user_ctl_hi_val, test_ctl_val, test_ctl_hi_val, test_ctl_hi1_val, test_ctl_hi2_val; };
+struct clk_rcg2 { u32 cmd_rcgr; u32 parked_cfg; u8 safe_src_index; struct clk_regmap clkr; };
+#define to_clk_alpha_pll(h) container_of(h, struct clk_alpha_pll, clkr.hw)
+#define to_clk_rcg2(h) container_of(h, struct clk_rcg2, clkr.hw)
+/* The chip: PLL at 0, clock switch at 0x80. Input 0 is the crystal, input 1 the PLL. The switch
+ * takes a new setting only while the clock it is on runs, and so does its new one */
+static u32 reg[64]; static int source = 1, taken_over, stopped;
+static bool pll_runs(void) { return (reg[1] & 1) && (reg[0] & 5) == 5; }
+static bool runs(int s) { return s ? pll_runs() : true; }
+static void chip(void)
+{
+	int want = reg[33] >> 8 & 7;
+	if (reg[32] & 1 && runs(source) && runs(want)) { source = want; reg[32] &= ~1u; }
+	reg[0] = pll_runs() || reg[1] & 1 ? reg[0] | BIT(31) : reg[0] & ~BIT(31);
+	if (!taken_over && !runs(source)) stopped = 1;	/* the bootloader's picture is still being sent */
+}
+static int regmap_read(struct regmap *m, u32 a, u32 *v) { (void)m; chip(); *v = reg[a / 4]; return 0; }
+static int regmap_write(struct regmap *m, u32 a, u32 v) { (void)m; reg[a / 4] = v; chip(); return 0; }
+static int regmap_update_bits(struct regmap *m, u32 a, u32 k, u32 v) { return regmap_write(m, a, (reg[a / 4] & ~k) | (v & k)); }
+static void udelay(int n) { (void)n; chip(); }
+#define wait_for_pll_enable_lock(p) ((void)(p), chip(), reg[0] & BIT(31) ? 0 : -ETIMEDOUT)
+@REAL@
+static const u8 ole[] = { @OLE@ };
+static struct regmap map; static struct clk_alpha_pll pll = { .regs = ole, .clkr.regmap = &map };
+static struct clk_rcg2 rcg = { .cmd_rcgr = 0x80, .clkr.regmap = &map };
+static const struct alpha_pll_config config = { .l = 0xd, .alpha = 0x6492, .config_ctl_val = 1, .user_ctl_hi_val = 5, .test_ctl_hi_val = 3 };
+int main(int argc, char **argv)
+{
+	int on = argc < 2;	/* any argument: the bootloader left the display off */
+	(void)argv;
+	reg[0] = on ? 5 : 0; reg[1] = on; reg[4] = 0x2c; reg[6] = 7; reg[33] = on ? 0x105 : 0; source = on; taken_over = !on; chip();
+	who = "probe"; clk_lucid_ole_pll_configure(&pll, &map, &config); @INIT@(&rcg.clkr.hw);
+	printf("after probe: PLL %s, L 0x%x, %s\n", pll_runs() ? "runs" : "off", reg[4] & 0xffff, stopped ? "THE RUNNING PICTURE LOST ITS CLOCK" : "picture undisturbed");
+	/* inner-display 0005: the display block is switched on and off once. Parent first on, last off */
+	taken_over = 1; who = "power cycle"; if (rcg.parked_cfg >> 8 & 7) alpha_pll_lucid_evo_enable(&pll.clkr.hw);
+	clk_rcg2_shared_enable(&rcg.clkr.hw); clk_rcg2_shared_disable(&rcg.clkr.hw); _alpha_pll_lucid_evo_disable(&pll.clkr.hw, true);
+	printf("in the end: PLL %s, clock on the %s, %d complaints\n", pll_runs() ? "runs" : "off", source ? "PLL" : "crystal", complaints);
+	return 0;
+}
+"""
+PANELC = HEAD + r"""
+#define max_t(t, a, b) ((t)(a) > (t)(b) ? (t)(a) : (t)(b))
+#define MIPI_DSI_MODE_LPM 1
+#define DSC_NUM_BUF_RANGES 15
+#define DSC_RANGE_BPG_OFFSET_MASK 0x3f
+struct device { int x; }; struct drm_panel { int x; }; struct gpio_desc { const char *n; int v; };
+struct drm_dsc_config { struct { u8 range_min_qp, range_max_qp, range_bpg_offset; } rc_range_params[15]; int first_line_bpg_offset; }; struct drm_dsc_picture_parameter_set { int x; };
+struct regulator_bulk_data { const char *supply; int init_load_uA; };
+struct mipi_dsi_device { struct device dev; unsigned long mode_flags; }; struct mipi_dsi_multi_context { struct mipi_dsi_device *dsi; int accum_err; };
+static int drm_dsc_compute_rc_parameters(struct drm_dsc_config *c) { (void)c; return 0; }
+#define drm_dsc_pps_payload_pack(p, d) ((void)(d), (p)->x = 0)
+static long now; static int users, fail_supply, bad_first, status_reads; static bool quiet;
+#define SAY(f, ...) do { if (!quiet) printf("%ld " f "\n", now, ##__VA_ARGS__); } while (0)
+#define usleep_range(a, b) ((void)(b), now += (a))
+#define msleep(a) (now += (a) * 1000L)
+#define mipi_dsi_msleep(c, a) ((void)(c), now += (a) * 1000L)
+#define dev_info(d, f, ...) ((void)(d), printf("# " f, ##__VA_ARGS__))
+#define dev_warn(d, f, ...) ((void)(d), printf("# " f, ##__VA_ARGS__))
+static void gpiod_set_value_cansleep(struct gpio_desc *g, int v) { SAY("%s %d", g->n, v); g->v = v; }
+static int regulator_bulk_enable(size_t n, struct regulator_bulk_data *s) { (void)s; if (fail_supply) { printf("# supplies fail\n"); return -5; } users++; SAY("supplies %zu on", n); return 0; }
+static void regulator_bulk_disable(size_t n, struct regulator_bulk_data *s) { (void)s; users--; SAY("supplies %zu off", n); if (users < 0) printf("# UNBALANCED\n"); }
+#define mipi_dsi_dcs_write_seq_multi(c, ...) do { static const u8 b_[] = { __VA_ARGS__ }; (void)(c); if (!quiet) { printf("%ld send", now); for (size_t i_ = 0; i_ < sizeof(b_); i_++) printf(" %02x", b_[i_]); puts(""); } } while (0)
+#define mipi_dsi_dcs_exit_sleep_mode_multi(c) ((void)(c), ({ SAY("send 11"); }))
+#define mipi_dsi_dcs_enter_sleep_mode_multi(c) ((void)(c), ({ SAY("send 10"); }))
+#define mipi_dsi_dcs_set_display_on_multi(c) ((void)(c), ({ SAY("send 29"); }))
+#define mipi_dsi_dcs_set_display_off_multi(c) ((void)(c), ({ SAY("send 28"); }))
+#define mipi_dsi_picture_parameter_set_multi(c, p) ((void)(c), (void)(p), ({ SAY("send pps"); }))
+static int mipi_dsi_dcs_get_power_mode(struct mipi_dsi_device *d, u8 *m) { (void)d; *m = status_reads++ < bad_first ? 0x0c : 0x9c; return 0; }
+static bool test, answers; static unsigned dsc_table = 1;
+@STRUCT@
+static const struct regulator_bulk_data nt37701a_supplies[3];
+#define to_nt37701a(p) container_of(p, struct nt37701a, panel)
+@REAL@
+int main(int argc, char **argv)
+{
+	static struct gpio_desc vio = { "vio", 1 }, vci = { "vci", 1 }, rst = { "reset", 0 }; static struct mipi_dsi_device dsi;
+	static struct nt37701a c = { .dsi = &dsi, .vio_en = &vio, .vci_en = &vci, .reset = &rst, .@LEFT@ = true };
+	const char *n = argc > 1 ? argv[1] : "";
+	if (!strcmp(n, "retry")) bad_first = 3;
+	if (!strcmp(n, "no supply")) { fail_supply = 1; printf("# returns %d\n", nt37701a_prepare(&c.panel)); fail_supply = 0; }
+	printf("# start\n"); printf("# returns %d\n", nt37701a_prepare(&c.panel));
+	if (!strcmp(n, "again")) { printf("# off\n"); nt37701a_unprepare(&c.panel); now += 1000000; printf("# start\n"); nt37701a_prepare(&c.panel); }
+	printf("# users %d\n", users);
+	return 0;
+}
+"""
+
+
+def run(t, code, *args):
+    (t / "x.c").write_text(code)
+    r = subprocess.run(["gcc", "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-Wno-unused-variable", "-fsanitize=undefined,address", str(t / "x.c"), "-o", str(t / "x")], capture_output=True, text=True)
+    if r.returncode:
+        raise SystemExit("FAIL does not compile:\n" + r.stderr[:2500])
+    return {a: subprocess.run([t / "x", *([a] if a else [])], capture_output=True, text=True, check=True).stdout.splitlines() for a in args}
+
+
+def clock(t, pll, rcg, cc):
+    need = lambda s, *n: [ts.cut(s, x) or sys.exit(f"FAIL {x} not found") for x in n]
+    ops = re.search(r"\.name = \"disp_cc_mdss_mdp_clk_src\",.*?\.ops = &(\w+),", cc, re.S)[1]
+    init = re.search(rf"^const struct clk_ops {ops} = \{{\n\t\.init = (\w+),", rcg, re.M)[1]
+    defs = "\n".join(re.findall(r"^#\s?define (?:PLL|CMD|CFG|TRION|LUCID|ALPHA)_.*$", pll + rcg, re.M))
+    offs = re.search(r"\[CLK_ALPHA_PLL_TYPE_LUCID_OLE\] = \{(.*?)\n\t\},", pll, re.S)[1]
+    enum = "enum { PLL_OFF_OPMODE, PLL_OFF_STATE, PLL_OFF_STATUS, PLL_OFF_L_VAL, PLL_OFF_ALPHA_VAL, PLL_OFF_USER_CTL, PLL_OFF_USER_CTL_U, PLL_OFF_CONFIG_CTL, PLL_OFF_CONFIG_CTL_U, PLL_OFF_CONFIG_CTL_U1, PLL_OFF_TEST_CTL, PLL_OFF_TEST_CTL_U, PLL_OFF_TEST_CTL_U1, PLL_OFF_TEST_CTL_U2 };\n"
+    real = need(pll, "trion_pll_is_enabled", "clk_alpha_pll_write_config", "clk_lucid_ole_pll_configure", "alpha_pll_lucid_evo_enable", "_alpha_pll_lucid_evo_disable")
+    real += need(rcg, "clk_rcg2_is_enabled", "update_config", "clk_rcg2_set_force_enable", "clk_rcg2_clear_force_enable", "clk_rcg2_shared_enable", "clk_rcg2_shared_disable", "clk_rcg2_shared_init", "clk_rcg2_shared_no_init_park")
+    return run(t, CLOCK.replace("@REAL@", defs + "\n" + enum + "\n".join(real)).replace("@OLE@", offs).replace("@INIT@", init), "", "off")
+
+
+CASES = ("ordinary", "again", "retry", "no supply")
+
+
+def panel(t, src):
+    st = re.search(r"^struct nt37701a \{.*?^\};\n", src, re.M | re.S)[0]
+    names = [n for n in ("nt37701a_motorola_dsc", "nt37701a_power_off", "nt37701a_start", "nt37701a_answers", "nt37701a_unprepare", "nt37701a_first_off", "nt37701a_prepare")]
+    real = [c for c in (ts.cut(src, n) for n in names) if c]
+    return run(t, PANELC.replace("@STRUCT@", st).replace("@REAL@", "\n".join(real)).replace("@LEFT@", "left_on" if "left_on" in st else "awake"), *CASES)
+
+
+def starts(o):
+    """Commands and lines of each power-on, times counted from the supplies."""
+    out = []
+    for l in o:
+        if l[0] == "#":
+            continue
+        n, w = l.split(" ", 1)
+        if w.startswith("supplies") and w.endswith(" on"):
+            out.append([])
+            zero = int(n)
+        if out:
+            out[-1].append((int(n) - zero, w))
+    return out
+
+
+def upto(s):
+    """A start until the screen is on, without what switches it off later"""
+    i = next((i for i, (_, w) in enumerate(s) if w == "send pps"), len(s))
+    return s[:i + 1]
+
+
+def dark_time(o):
+    """us between the last line or supply going off and the next supply going on, before the first start sequence"""
+    first = next(i for i, l in enumerate(o) if l.endswith("send 5f 80"))
+    ev = [(int(l.split(" ", 1)[0]), l.split(" ", 1)[1]) for l in o[:first] if l[0] != "#"]
+    off = [i for i, (_, w) in enumerate(ev) if w == "supplies 3 off"]
+    if not off:
+        return None
+    i = off[-1]
+    lines = {w.split()[0]: w.split()[1] for _, w in ev[:i] if w.split()[0] in ("vio", "vci", "reset")}
+    return ev[i + 1][0] - ev[i][0] if lines == {"vio": "0", "vci": "0", "reset": "1"} else None
+
+
+def right(new, old):
+    """What must be true for the patched panel driver. Returns what is not."""
+    no, good = [], upto(starts(old["retry"])[1])       # margay1: the second attempt gave a picture
+    for c in CASES:
+        o = new[c]
+        if "# UNBALANCED" in o or o[-1] != "# users 1":
+            no.append(f"{c}: supplies not in balance, {o[-1]}")
+        d = dark_time(o)
+        if d is None or d < 20000:
+            no.append(f"{c}: not without power for 20 ms before the first start: {d}")
+        if sum("switched off once" in l for l in o) != 1:
+            no.append(f"{c}: the one power-off is not said once")
+        if len(starts(o)) < 2 or upto(starts(o)[1]) != good:
+            no.append(f"{c}: the first start is not margay1's second attempt")
+    if [upto(s) for s in starts(new["again"])[2:]] != [good] or len(starts(new["again"])) != 3:
+        no.append("again: a later start differs")
+    if not any("status 0x9c at attempt 2" in l for l in new["retry"]) or not any("status 0x9c at attempt 1" in l for l in new["ordinary"]):
+        no.append("the second attempt or its report is lost")
+    if "# returns -5" not in new["no supply"] or "# returns 0" not in new["no supply"]:
+        no.append("no supply: the error is not handed on, or the next start does not work")
+    return no
+
+
+def main(kernel):
+    ns, opt = H.parents[1], H.parent
+    with tempfile.TemporaryDirectory() as x:
+        t = Path(x)
+        for f in (PLL, RCG, CC):
+            (t / f).parent.mkdir(parents=True, exist_ok=True)
+            (t / f).write_bytes(subprocess.run(["git", "-C", kernel, "show", f"{ts.BASE}:{f}"], capture_output=True, check=True).stdout)
+        git = lambda p, f: subprocess.run(["git", "apply", f"--include={f}", p], cwd=t, check=True, env={"PATH": "/usr/bin:/bin", "GIT_CEILING_DIRECTORIES": str(t.parent)})
+        a = {f: (t / f).read_text() for f in (PLL, RCG, CC)}
+        git(P1, CC)
+        git(P2, PLL)
+        b = {f: (t / f).read_text() for f in (PLL, RCG, CC)}
+        print("Display clock")
+        o = {k: clock(t, *v) for k, v in {"margay1": (a[PLL], a[RCG], a[CC]), "0001 alone": (a[PLL], a[RCG], b[CC]), "0002 alone": (b[PLL], a[RCG], a[CC]), "both": (b[PLL], b[RCG], b[CC])}.items()}
+        ts.verdict("margay1: the message of the phone, and the running picture loses its clock", any("rcg didn't update" in l for l in o["margay1"][""]) and "LOST" in "".join(o["margay1"][""]), "\n       ".join(o["margay1"][""]))
+        ts.verdict("0001 alone is not enough: the PLL still goes off under the running picture", "LOST" in "".join(o["0001 alone"][""]), "\n       ".join(o["0001 alone"][""]))
+        ts.verdict("0002 alone: no message, but the clock is changed at registration", "0 complaints" in o["0002 alone"][""][-1] and "PLL runs, L 0x2c, picture undisturbed" in o["0002 alone"][""][0], "\n       ".join(o["0002 alone"][""]))
+        ts.verdict("both: no message, the bootloader's setting stays until the display driver takes over", o["both"][""] == ["after probe: PLL runs, L 0x2c, picture undisturbed", "in the end: PLL off, clock on the crystal, 0 complaints"], "\n       ".join(o["both"][""]))
+        ts.verdict("display left off: PLL set up as before", all(v["off"][0].startswith("after probe: PLL off, L 0x") and "L 0x2c" not in v["off"][0] and v["off"][-1].endswith("0 complaints") for v in o.values()), [v["off"] for v in o.values()])
+        print("Panel")
+        git(opt / "inner-display/0004-oneli-inner-display.patch", PANEL)
+        git(opt / "margay1/0002-panel-oneli-inner-report-brightness.patch", PANEL)
+        old = panel(t, (t / PANEL).read_text())
+        git(P3, PANEL)
+        src = (t / PANEL).read_text()
+        new = panel(t, src)
+        ts.verdict("margay1: no power-off before the first start, one before the second attempt", dark_time(old["ordinary"]) is None and len(starts(old["retry"])) == 2, "\n       ".join(old["ordinary"][:12]))
+        no = right(new, old)
+        ts.verdict("now: 50 ms without power, then exactly margay1's second attempt, line by line with its times", not no and dark_time(new["ordinary"]) == 50000, "\n       ".join(no) or dark_time(new["ordinary"]))
+        ts.verdict("  later starts, retry, balance of the supplies and errors as they must be", not no, "\n       ".join(no))
+        for n, x, y in (("no power-off", "	if (c->left_on) {\n", "	if (0) {\n"), ("supplies not taken over", "	int ret = regulator_bulk_enable(ARRAY_SIZE(nt37701a_supplies), c->supplies);\n", "	int ret = 0;\n"),
+                        ("switched off before every start", "	c->left_on = false;\n", ""), ("no time without power", "	msleep(50);\n", ""), ("forgotten when the supplies failed", "	if (ret)\n		return ret;\n	nt37701a_unprepare", "	c->left_on = false;\n	if (ret)\n		return ret;\n	nt37701a_unprepare"),
+                        ("enable line stays on", "	gpiod_set_value_cansleep(c->vci_en, 0);\n", ""), ("no second attempt", "try == 2)", "try == 1)")):
+            if src.count(x) != 1:
+                raise SystemExit(f"FAIL sabotage does not fit: {n}, {src.count(x)}")
+            ts.verdict(f"caught: {n}", bool(right(panel(t, src.replace(x, y)), old)), "let through")
+    print("RESULT: " + ("FAIL" if ts.bad else "pass"))
+    return bool(ts.bad)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1]) if len(sys.argv) == 2 else __doc__)
