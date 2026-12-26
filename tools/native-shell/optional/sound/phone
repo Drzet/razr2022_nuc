@@ -1,0 +1,50 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, from try-sound or from the installer of the kernel. The files stay without effect on a kernel without the sound card.
+#   install | remove            topology and desktop profile
+#   hold on | off               on: the audio drivers are not loaded at boot. For the first start of a new kernel
+#   start                       load them now, on the running desktop
+#   level [N]                   show or set the ceiling of the loudspeakers, 60 to 81. 84 would be 0 dB, 74 is delivered
+#   mono on | off               both loudspeakers play left and right together
+#   state | faults | play WHERE FILE | record N
+PATH=$PATH:/usr/sbin:/sbin; R=${R:-}; H=$(cd "$(dirname "$0")" && pwd)
+FW=$R/lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin; U=$R/usr/share/alsa/ucm2; P=$U/Motorola/oneli; HOLD=$R/etc/modprobe.d/oneli-sound-hold.conf; MONO=$R/etc/oneli/speaker-mono
+no() { echo "NO: $1"; exit 1; }
+card() { sed -n 's/^ *\([0-9]*\) \[Motorolaoneli *\].*/\1/p' "$R/proc/asound/cards" 2>/dev/null; }
+adsp() { for d in "$R"/sys/class/remoteproc/remoteproc*; do [ "$(cat "$d/name" 2>/dev/null)" != adsp ] || cat "$d/state"; done; }
+who() { ps -o user:32= -C kwin_wayland | tr -d ' ' | grep -vx sddm | head -1; }
+as() { u=$(who); [ -n "$u" ] || no "nobody is logged in"; runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" "$@"; }
+again() { [ -z "$(who)" ] || as systemctl --user restart wireplumber || no "the desktop's sound service did not restart. Log out and in"; }   # it reads the profile when it starts
+blocked() { grep -rsnE '^[[:space:]]*(install|blacklist)[[:space:]]+(apr|q6[a-z_-]*|snd[_-](q6[a-z_-]*|soc[_-][a-z0-9_-]*)|soundwire[_-]qcom)([[:space:]]|$)' "$R/etc/modprobe.d" "$R/run/modprobe.d" "$R/usr/lib/modprobe.d" "$R/lib/modprobe.d" | grep -v "^$HOLD:"; }
+node() { # number of the desktop's device: Speaker, HDMI or Mic, by the name PipeWire makes from the profile
+  case "$1" in Speaker) n='alsa_output\.platform-sound\.HiFi__(Speaker|hw_Motorolaoneli_0)__sink' ;; HDMI) n='alsa_output\.platform-sound\.HiFi__(HDMI|hw_Motorolaoneli_1)__sink' ;; *) n='alsa_input\.platform-sound\.HiFi__(.*Mic.*|hw_Motorolaoneli_2)__source' ;; esac
+  as wpctl status -n | sed -nE "s/^[^0-9]*([0-9]+)\. +$n( .*)?\$/\1/p" | head -1; }
+case "${1:-}" in
+install)
+  [ -s "$U/ucm.conf" ] || no "the package alsa-ucm-conf is not installed"
+  b=$(blocked) && { echo "$b"; no "these lines keep an audio driver from loading. They were there before, nothing was changed"; }
+  for f in Motorola-oneli-tplg.bin ucm2/Motorola/oneli/HiFi.conf ucm2/Motorola/oneli/Motorola-oneli.conf; do [ -s "$H/$f" ] || no "$f did not arrive"; done
+  mkdir -p "${FW%/*}" "$P" "$U/conf.d/sm8475" || no "folders"
+  cp "$H/Motorola-oneli-tplg.bin" "$FW.new" && mv "$FW.new" "$FW" && cp "$H"/ucm2/Motorola/oneli/*.conf "$P/" && ln -sfn ../../Motorola/oneli/Motorola-oneli.conf "$U/conf.d/sm8475/Motorola-oneli.conf" || no "the files were not copied"
+  cmp -s "$H/Motorola-oneli-tplg.bin" "$FW" && cmp -s "$H/ucm2/Motorola/oneli/HiFi.conf" "$P/HiFi.conf" && [ -s "$U/conf.d/sm8475/Motorola-oneli.conf" ] || no "the files are not as sent"; sync; echo "installed: topology and profile" ;;
+remove) rm -f "$FW" "$P/HiFi.conf" "$P/Motorola-oneli.conf" "$U/conf.d/sm8475/Motorola-oneli.conf" "$HOLD" "$MONO"; rmdir "$P" "$U/Motorola" "$U/conf.d/sm8475" "$R/etc/oneli" 2>/dev/null; echo removed ;;
+hold) case "${2:-}" in on) mkdir -p "${HOLD%/*}"; echo "blacklist apr" > "$HOLD" && sync || no "not written"; echo "the audio drivers are not loaded at the next start" ;; off) rm -f "$HOLD"; sync; echo "the audio drivers are loaded at boot" ;; *) no "on or off" ;; esac ;;
+start) [ -z "$(card)" ] || { echo "the card is there already"; exit 0; }; [ "$(adsp)" = running ] || no "ADSP: $(adsp)"
+  modprobe apr || no "apr"; i=0; while [ -z "$(card)" ]; do i=$((i + 1)); [ $i -le "${TRIES:-30}" ] || { cat "$R"/sys/kernel/debug/devices_deferred 2>/dev/null; no "the sound card did not appear"; }; sleep "${NAP:-1}"; done; sleep "${NAP:-5}"; echo "card $(card)" ;;
+level) [ -s "$P/HiFi.conf" ] || no "the profile is not installed"
+  if [ -n "${2:-}" ]; then case "$2" in *[!0-9]*) no "a number" ;; esac; [ "$2" -ge 60 ] && [ "$2" -le 81 ] || no "60 to 81"
+    sed -i "s/^\(	Level \)\"[0-9]*\"/\1\"$2\"/; s/^\(	LevelMono \)\"[0-9]*\"/\1\"$(($2 - 6))\"/" "$P/HiFi.conf"; again; fi
+  l=$(sed -n 's/^	Level "\([0-9]*\)"/\1/p' "$P/HiFi.conf"); echo "ceiling $l: $((l - 87)) dB with the amplifiers, mono $(sed -n 's/^	LevelMono "\([0-9]*\)"/\1/p' "$P/HiFi.conf")" ;;
+mono) case "${2:-}" in on) mkdir -p "${MONO%/*}" && : > "$MONO" || no "not written" ;; off) rm -f "$MONO"; rmdir "$R/etc/oneli" 2>/dev/null ;; *) no "on or off" ;; esac; again; echo "mono $2" ;;
+state) r=0; echo "kernel $(cat "$R/proc/sys/kernel/osrelease"), ADSP $(adsp), up $(cut -d. -f1 "$R/proc/uptime") s"
+  n=$(card); [ -n "$n" ] && echo "card $n, $(grep -c "^0*$n-" "$R/proc/asound/pcm") streams" || { echo "NOT: no sound card"; cat "$R"/sys/kernel/debug/devices_deferred 2>/dev/null; r=1; }
+  for d in "$R"/sys/bus/soundwire/devices/sdw:*; do [ ! -e "$d/status" ] || echo "amplifier ${d##*:}: $(cat "$d/status")"; done; [ "$(cat "$R"/sys/bus/soundwire/devices/sdw:*/status 2>/dev/null | grep -c Attached)" = 2 ] || { echo "NOT: two amplifiers"; r=1; }
+  for d in Speaker HDMI Mic; do i=$(node $d); echo "desktop, $d: ${i:-not offered}"; [ -n "$i" ] || [ $d = HDMI ] || { r=1; as wpctl status -n | grep -E 'alsa_(in|out)put'; }; done
+  [ ! -e "$HOLD" ] || echo "hold is on"; [ ! -e "$MONO" ] || echo "mono is on"; sh "$0" level; exit $r ;;
+faults) journalctl -k -b -o short-monotonic --no-pager | grep -E 'fatal error|crash detected|handling crash|CMD timeout|DSP returned error|Error \([0-9]+\) Processing|tplg .*failed|ASoC error|failed to enable clk|swrm?_.*(err|fail)|bus clsh|Unable to handle|Internal error|BUG:|WARNING:|Oops|arm-smmu.*fault' | grep -vE 'slpi|cdsp' | tail -30; true ;;
+play) i=$(node "$2"); [ -n "$i" ] || { as wpctl status -n; no "the desktop does not offer $2"; }
+  v=$(as wpctl get-volume "$i" | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'); as wpctl set-mute "$i" 0; as wpctl set-volume "$i" 1.0 || no "volume"; as pw-play --target "$i" "$3"; r=$?; [ -z "$v" ] || as wpctl set-volume "$i" "$v"; [ $r = 0 ] || no "not played" ;;
+record) i=$(node Mic); [ -n "$i" ] || no "the desktop offers no microphone" >&2; f=$(as mktemp) || no "no file" >&2   # the sound goes to the output
+  as timeout -s INT "$2" pw-record --target "$i" --rate 48000 --channels 2 --format s16 "$f" >&2; cat "$f"; rm -f "$f" ;;
+*) sed -n '4,10p' "$0"; exit 2 ;;
+esac

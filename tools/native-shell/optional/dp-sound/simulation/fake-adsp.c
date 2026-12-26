@@ -22,8 +22,8 @@ static uint refuse;		/* this command is answered with an error */
 module_param(refuse, uint, 0600);
 static uint ignore;		/* this command is not answered */
 module_param(ignore, uint, 0600);
-static bool early;		/* give buffers back before the DisplayPort graph has started */
-module_param(early, bool, 0600);
+static uint early;		/* so many buffers come back before the DisplayPort graph has started */
+module_param(early, uint, 0600);
 
 struct pdr_handle { void (*status)(int state, char *path, void *priv); void *priv; };
 static struct pdr_handle pdr;
@@ -73,7 +73,7 @@ static void msg_fn(struct work_struct *w)
 
 	if (op != 0x0400100A) pr_info("T command %08x port %x -> %x, %d bytes\n", op, m->h.src_port, m->h.dest_port, m->h.pkt_size);
 	if (op == ignore) goto out;
-	if (op == 0x0400100A && started < 2 && !early) { list_add_tail(&m->l, &held); return; }	/* no output yet, so it waits */
+	if (op == 0x0400100A && started < 2 && (m->h.token & 0xffff) >= early) { list_add_tail(&m->l, &held); return; }	/* no output yet, so it waits */
 	r[0] = op;
 	if (op == refuse) { r[1] = 1; answer(&m->h, GPR_BASIC_RSP_RESULT, r, 2); goto out; }
 	switch (op) {

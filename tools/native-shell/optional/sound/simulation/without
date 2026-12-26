@@ -1,0 +1,16 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# without KERNEL OUT ALSALIB: are the three driver patches needed, and does the simulation notice? Leaves one out at a time.
+# KERNEL is changed for the time of the run and put back. The simulation has to fail each time, in the way the patch describes.
+set -euo pipefail
+S=$1; O=$2; A=$3; here=$(cd "$(dirname "$0")" && pwd); D=$here/..; export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE-aarch64-linux-gnu-}; w=$(mktemp -d); bad=0
+try() { # patch, what to build, case, text that shows the fault
+  local l; git -C "$S" apply -R "$D"/"$1"-*.patch; make -s -C "$S" O="$O" -j3 $2 KBUILD_MODPOST_WARN=1 > "$w/log" 2>&1 || true
+  rm -rf "${w:?}/m"; mkdir "$w/m"; [ "$1" = 0001 ] || cp "$O/sound/soc/qcom/qdsp6/q6apm-dai.ko" "$w/m/"; cp "$O/arch/arm64/boot/Image" "$w/Image"
+  l=$(WITHOUT=$w/m IMAGE=$w/Image "$here/run" "$S" "$O" "$A" "$3" | sed -n 's/^logs in //p') || true
+  git -C "$S" apply "$D"/"$1"-*.patch; make -s -C "$S" O="$O" -j3 $2 KBUILD_MODPOST_WARN=1 > "$w/log" 2>&1
+  if grep -qaE -- "$4" "$l/out-$3"; then echo "ok    without $1: $(grep -aoE -m1 -- "$4" "$l/out-$3" | cut -c1-120)"; else bad=1; echo "WRONG without $1: not noticed, $l"; fi; }
+try 0001 Image clock-0x314-refused 'register [0-9a-f]* ?used without its clocks?.*RESET'
+try 0002 modules early-buffers 'CMD timeout'
+try 0003 modules late-first-buffer 'Broken pipe'
+exit $bad

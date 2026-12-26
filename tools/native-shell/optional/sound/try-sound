@@ -1,0 +1,68 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on the cable, owner logged in. The built-in sound of margay2, for the script of its RAM start or by hand.
+#   try-sound install         topology, desktop profile, and the hold: no audio driver at the next start. Works on any kernel
+#   try-sound first           on margay2, held: loads the drivers on the running desktop, then as check. Releases the hold if all is well
+#   try-sound check           on margay2, loaded at boot: state, loudspeakers, microphones, faults
+#   try-sound dp              monitor or display with speakers connected: sound over DisplayPort
+#   try-sound level N | mono on | mono off | remove
+set -euo pipefail
+H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"; OUT=$HOME/oneli/private/sound; mkdir -p -m 700 "$OUT"; X=/run/oneli-sound; WANT=${WANT:-7.3.0-rc6-margay2}
+hear() { local a; while :; do read -rp "$1 " a <&3 || a=n; case "$a" in y|n) break ;; esac; done; echo "$1 $a" >> "$RUN/heard.txt"; [ "$a" = y ]; }
+send() { # and the tones, if this command has any
+  local w=(); [ ! -e "$RUN/t10.wav" ] || w=(-C "$RUN" t10.wav t20.wav t30.wav); reach 3 || halt "no phone on the cable"
+  tar -C "$H" -cf - phone Motorola-oneli-tplg.bin ucm2 "${w[@]}" | P "rm -rf $X; mkdir -m 755 $X && tar -C $X --no-same-owner -xf - && chmod -R a+rX $X" || halt "the files were not copied"; }
+# 48 kHz, 16 bit: a tone left, a pause, a higher tone right. The loudness of the file in dB
+tones() { python3 -I - "$1" "$2" <<'P'
+import math, struct, sys, wave
+g = 32767 * 10 ** (float(sys.argv[2]) / 20)
+def part(hz, s, side):
+    n = int(48000 * s)
+    for i in range(n):
+        v = int(g * min(1, i / 2400, (n - i) / 2400) * math.sin(2 * math.pi * hz * i / 48000)) if hz else 0
+        yield struct.pack("<hh", v if side == 0 else 0, v if side == 1 else 0)
+with wave.open(sys.argv[1], "wb") as w:
+    w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000)
+    for p in ((0, .3, 0), (600, 1.5, 0), (0, .5, 0), (1200, 1.5, 1), (0, .5, 0)):
+        w.writeframes(b"".join(part(*p)))
+P
+}
+faults() { S "sh $X/phone faults" > "$RUN/faults-$1.txt" || halt "the phone is lost"; [ -s "$RUN/faults-$1.txt" ] || { echo "  ok  no fault in the kernel log"; return 0; }; echo "  NOT faults in the kernel log:"; tail -8 "$RUN/faults-$1.txt" | cut -c1-170 | sed 's/^/      /'; BAD="$BAD faults"; }
+same() { [ "$(boot_id 2>/dev/null)" = "$BOOT" ] || { sleep "${STEP:-3}"; [ "$(boot_id 2>/dev/null)" = "$BOOT" ]; } || { echo "RESULT: FAIL, the phone restarted or is lost at: $1. Paste this output. Everything is in $RUN"; exit 1; }; }
+state() { S "sh $X/phone state" > "$RUN/state.txt" 2>&1 && echo "  ok  card, both amplifiers, desktop devices" || { BAD="$BAD state"; echo "  NOT complete:"; }; sed 's/^/      /' "$RUN/state.txt"; same state; }
+speakers() { local d q=n
+  echo; echo "Three times two tones, low then higher, each time louder. The low one belongs to the top loudspeaker (earpiece), the higher one to the bottom."
+  read -rp "Phone on the table, unfolded, nothing else playing. Enter " _ <&3 || true
+  for d in 30 20 10; do echo "-$d dB in the file"; S "sh $X/phone play Speaker $X/t$d.wav" > "$RUN/play-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/play-$d.txt"; BAD="$BAD play"; same "tones at -$d dB"; return 0; }; same "tones at -$d dB"; q=y
+    hear "Distorted, buzzing or uncomfortably loud? (y/n)" && { BAD="$BAD distorted-at-$d"; return 0; }; done
+  [ $q = y ] || return 0
+  hear "Did the low tone come from the top? (y/n)" || BAD="$BAD top"; hear "Did the higher tone come from the bottom? (y/n)" || BAD="$BAD bottom"
+  echo; echo "Now play something you know on the phone, music or a video, with the desktop's slider at 100 %."; hear "Is that a normal, clearly audible level? (y/n)" || { echo "Too quiet: try-sound level 77, then 80 (now 74, one step is 1 dB). Too loud: 71"; echo "level not right" >> "$RUN/heard.txt"; }; same music; }
+microphone() { # which one it is, is the desktop's choice: by the profile it is 5
+  echo; read -rp "Speak for 5 seconds after Enter. " _ <&3 || true; S "sh $X/phone record 5" > "$RUN/voice.wav" 2> "$RUN/record.txt" || true; same recording
+  python3 -I - "$RUN/voice.wav" <<'P' || BAD="$BAD microphone"
+import array, sys
+b = open(sys.argv[1], "rb").read(); i = b.find(b"data"); a = array.array("h", b[i + 8:][:(len(b) - i - 8) // 4 * 4] if i > 0 else b"")
+s = len(a) / 96000; r = (sum(v * v for v in a) / len(a)) ** .5 if a else 0; ok = s > 3 and r > 20
+print(f"  {'ok ' if ok else 'NOT'} microphone: {s:.1f} s, mean level {r:.0f}, {'sound' if ok else 'too little'}"); sys.exit(not ok)
+P
+}
+ending() { if [ -z "$BAD" ]; then echo; echo "RESULT: PASS $1"; else echo; echo "RESULT: FAIL,$BAD"; fi; echo "Paste this output. Everything is in $RUN"; [ -z "$BAD" ]; }
+begin() { RUN=$OUT/$1-$(date +%m%d-%H%M%S); mkdir -p "$RUN"; BAD=; for d in 10 20 30; do tones "$RUN/t$d.wav" -$d; done; send; }
+new() { runs "$WANT" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not $WANT. Nothing was changed"; S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "nobody is logged in on the phone"; BOOT=$(boot_id); }
+case "${1:-}" in first|check|dp) exec 3< "$TTY" ;; esac
+case "${1:-}" in
+install) begin install; S "sh $X/phone install && sh $X/phone hold on" || halt "not installed" ;;
+first) begin first; new; [ "$(S "sh $X/phone state" 2>/dev/null | grep -c '^card ')" = 0 ] || halt "the sound card is there already. Then: try-sound check"
+  echo "SAVE OPEN WORK ON THE PHONE. It may restart by itself."; hear "Saved? (y/n)" || halt "nothing was changed"
+  S "sh $X/phone start" > "$RUN/start.txt" 2>&1 || BAD=" start"; sed 's/^/      /' "$RUN/start.txt"; same "loading the drivers"
+  if [ -z "$BAD" ]; then sleep "${STEP:-10}"; state; speakers; microphone; fi; faults first
+  if [ -z "$BAD" ]; then S "sh $X/phone hold off"; ending "with the drivers loaded by hand. At the next start they load at boot: then try-sound check"; else echo "The hold stays on: the next start loads no audio driver"; ending; fi ;;
+check) begin check; new; state; speakers; microphone; sleep "${STEP:-8}"; same "the pause after it"; faults check; ending "loaded at boot" ;;
+dp) begin dp; new; read -rp "Monitor connected, its picture on, its volume low but not zero, its speakers tried with another source. Enter " _ <&3 || true
+  for d in 20 10; do S "sh $X/phone play HDMI $X/t$d.wav" > "$RUN/dp-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/dp-$d.txt"; BAD=" DisplayPort"; }; same "DisplayPort"; [ -z "$BAD" ] || break; done
+  if [ -z "$BAD" ]; then hear "Heard from the monitor: low tone left, then higher tone right? (y/n)" || BAD=" not-heard"; read -rp "Start music on the monitor, unplug it while it plays, wait 10 seconds, plug it in again. Enter when the picture is back " _ <&3 || true; same "unplugging while playing"
+    S "sh $X/phone play HDMI $X/t20.wav" > "$RUN/dp-again.txt" 2>&1 && hear "Heard again? (y/n)" || BAD="$BAD after-unplugging"; fi; faults dp; ending "over DisplayPort" ;;
+level|mono|remove) RUN=$(mktemp -d "$OUT/set.XXXXXX"); send; rm -rf "${RUN:?}"; S "sh $X/phone $*" ;;
+*) sed -n '4,9p' "$0"; exit 2 ;;
+esac

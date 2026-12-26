@@ -59,7 +59,7 @@ static short sample(long i, long from, double hz)
 
 int main(int c, char **v)
 {
-	char path[64]; int ctl, pcm, i; long n = 0; double t0, t; static short buf[PERIOD * 2];
+	char path[64]; int ctl, pcm, i; long n = 0; double t0 = 0, t; static short buf[PERIOD * 2];
 	struct snd_pcm_hw_params hw; struct snd_pcm_sw_params sw; struct snd_xferi x = { .buf = buf, .frames = PERIOD };
 	long all = END + PERIOD * (PERIODS + 3);
 
@@ -80,13 +80,12 @@ int main(int c, char **v)
 	if (ioctl(pcm, SNDRV_PCM_IOCTL_SW_PARAMS, &sw) < 0) fail();
 	at("prepare: the ADSP opens and starts the graphs"); if (ioctl(pcm, SNDRV_PCM_IOCTL_PREPARE) < 0) fail();
 	/*
-	 * Start first, then hand over sound. The driver starts the DisplayPort graph only here, while it
-	 * holds the stream's lock. A buffer that came back before that would take the same lock in the
-	 * thread that also has to deliver the ADSP's answer, and the start would fail after 5 s.
+	 * Fill the whole buffer, then start, as every desktop does. The other way round the ADSP took no sound from
+	 * the loudspeakers' stream (25 December); this way it did (26 December).
 	 */
-	at("start the DisplayPort output"); if (ioctl(pcm, SNDRV_PCM_IOCTL_START) < 0) fail();
-	at("play"); t0 = now();
+	at("fill the buffer");
 	for (; n < all; n += PERIOD) {
+		if (n == PERIOD * PERIODS) { at("start the DisplayPort output"); if (ioctl(pcm, SNDRV_PCM_IOCTL_START) < 0) fail(); at("play"); t0 = now(); }
 		for (i = 0; i < PERIOD; i++) { buf[2 * i] = sample(n + i, L0, 440); buf[2 * i + 1] = sample(n + i, R0, 660); }
 		if (ioctl(pcm, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x) < 0) fail();
 		if (x.result != PERIOD) { errno = EIO; fail(); }

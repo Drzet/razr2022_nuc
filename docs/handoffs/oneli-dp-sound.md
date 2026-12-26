@@ -2,6 +2,8 @@
 
 Queue `e55986a1`, item 2. Branch `claude/dp-sound`, on `claude/inner-touch` `78eab332`. Script and tests: `tools/native-shell/optional/dp-sound/`.
 
+**Corrected on 26 December, still not run:** the player now fills the buffers before it starts, because the loudspeaker runs that started first failed. Its modules include `sound/0002` and `0003`. On `margay2` the sound card is built in and `try-sound dp` replaces this run, see [oneli-sound](oneli-sound.md). This one is for in3 only.
+
 **State, 25 December: written and tested with stand-ins and in QEMU. Not run on the phone. It waits for in3 to be installed, and refuses until then.**
 
 in3's RAM start of about 19:00 did not pass, the screen stayed dark (`858fb88`). The cause is not known. From the source the audio additions are an unlikely one: the new `sound` node has no driver in in3, and the kernel does not order other devices by it (`sound-dai` is not followed in `drivers/of/property.c`). That does not rule them out, the comparison of the logs has to. If in3 is replaced by a kernel with another name, `in3_runs` in the script has to follow.
