@@ -49,3 +49,13 @@ The owner started an MP3 in VLC: about a minute of silence, then the loudspeaker
 
 - **The loss comes with the bus waking up**, one sleep was enough. That is the agent's cause, now seen on our phone and not only inferred. That keeping the bus awake cures it is still to be shown.
 - **Not explained:** they had been lost at 17:32 and were back by 18:13 without a restart. So the loss is not always permanent, and one good run alone would prove little. The comparison with this table does.
+
+## Proof with the bus kept awake · 18:24 to 18:29 · `RESULT: PASS loaded at boot`
+
+`try-sound awake on`, restart, `try-sound check`. Bus `now: on`, both amplifiers `Attached` 108 s after the start.
+
+- **Both amplifiers answer with the right chip ID**, before and after the tones. The line "after the bus has slept" does not apply here, the bus was kept awake.
+- Tones at -20 dB, ceiling 74: the higher one heard, clean. The low one not, the top loudspeaker is defective.
+- **Music at a normal, clearly audible level** at ceiling 74, no louder step needed. Microphone 5.2 s, mean level 326. No fault in the kernel log.
+- **Still open:** music after two pauses of 20 s, the case that failed at 18:16 without the switch.
+- Small: after Enter the script says nothing while it records and then waits, and looked stuck to the owner.
