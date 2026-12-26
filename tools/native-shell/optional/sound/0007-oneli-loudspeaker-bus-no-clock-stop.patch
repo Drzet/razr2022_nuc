@@ -1,0 +1,18 @@
+Subject: arm64: dts: qcom: sm8475-motorola-oneli: keep the loudspeaker bus out of clock stop
+
+On 26 December both amplifiers answered every read with 0x22, the bus reported
+collisions, and nothing was heard. Needs 0005 and 0006.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-sound.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-sound.dtsi
+index cbac8224ac99..cd2fd01abf6e 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-sound.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-sound.dtsi
+@@ -108,6 +108,8 @@ &wsamacro {
+  * boost off. That keeps the gain fixed: there is no speaker protection.
+  */
+ &swr0 {
++	/* The amplifiers do not come back from clock stop, as on the ASUS Zenfone 9 with the same parts */
++	qcom,no-clock-stop;
+ 	status = "okay";
+ 
+ 	spkr_left: speaker@0,1 {

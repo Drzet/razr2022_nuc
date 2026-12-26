@@ -1,0 +1,71 @@
+From: Martin Farias <dev@farias.me>
+Date: Wed, 16 Dec 2026 11:58:27 -0600
+Subject: [PATCH] ASoC: codecs: wsa883x: Initialise the amplifier on runtime
+ resume
+
+When the SoundWire controller resets the bus on runtime resume instead
+of leaving clock stop, the amplifier attaches while its own device is
+still runtime suspended or resuming (RPM_RESUMING) and its regmap is
+cache only. The ID reads of wsa883x_init() then fail with -EBUSY and
+the init table never reaches the hardware: the speaker stays silent.
+
+When SDW_SLAVE_ATTACHED arrives while !pm_runtime_active(), clear
+hw_init so runtime resume runs wsa883x_init() before syncing the
+register cache, and defer returning 0. Leave wsa883x_runtime_suspend()
+unchanged so boards whose bus stays in clock stop keep hw_init set and
+skip redundant re-initialisation on runtime resume.
+
+Tested on ASUS Zenfone 9 (ai2202) across initial boot playback, two
+runtime-suspend/resume cycles (both WSA883x amplifiers confirmed
+Attached/suspended before playback and Attached/active during
+playback), and two deep system suspend/resume cycles (PM: suspend entry
+(deep) -> exit), with audible stereo output confirmed and no -EBUSY
+(-16) or swr0 bus-clash errors.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Antigravity Gemini 4 Neon <noreply@google.com>
+Claude-Session: https://claude.ai/code/session_01X8MnFCb4RDDK77LrVFKHxd
+
+[denialwm/linux-perpetua pull request 168, commit 7c3e184aa506, unchanged. Not upstream.]
+---
+diff --git a/sound/soc/codecs/wsa883x.c b/sound/soc/codecs/wsa883x.c
+index 442cf9f3eaac..436ff7534ce3 100644
+--- a/sound/soc/codecs/wsa883x.c
++++ b/sound/soc/codecs/wsa883x.c
+@@ -1104,8 +1104,20 @@ static int wsa883x_update_status(struct sdw_slave *slave,
+ 	if (status == SDW_SLAVE_UNATTACHED)
+ 		wsa883x->hw_init = false;
+ 
+-	if (status == SDW_SLAVE_ATTACHED && slave->dev_num > 0)
++	/*
++	 * When the bus is reset on resume, the amplifier attaches while this
++	 * device is still runtime suspended and its regmap is cache only: the
++	 * ID reads would fail with -EBUSY and the init table would never
++	 * reach the hardware. Runtime resume does the init then.
++	 */
++	if (status == SDW_SLAVE_ATTACHED && slave->dev_num > 0) {
++		if (!pm_runtime_active(wsa883x->dev)) {
++			/* Enumerated again while asleep: the registers are lost. */
++			wsa883x->hw_init = false;
++			return 0;
++		}
+ 		return wsa883x_init(wsa883x);
++	}
+ 
+ 	return 0;
+ }
+@@ -1695,9 +1707,14 @@ static int wsa883x_runtime_suspend(struct device *dev)
+ static int wsa883x_runtime_resume(struct device *dev)
+ {
+ 	struct regmap *regmap = dev_get_regmap(dev, NULL);
++	struct wsa883x_priv *wsa883x = dev_get_drvdata(dev);
+ 	int ret;
+ 
+ 	regcache_cache_only(regmap, false);
++	/* The init update_status left for runtime resume, see there */
++	ret = wsa883x_init(wsa883x);
++	if (ret)
++		dev_warn(dev, "Failed to initialise the amplifier: %d\n", ret);
+ 	ret = regcache_sync(regmap);
+ 	if (ret) {
+ 		regcache_cache_only(regmap, true);

@@ -59,6 +59,16 @@ status) [ -s "$F/proc/asound/cards" ] && [ ! -e "$F/noprofile" ] && printf ' ├
 get-volume) echo "Volume: 0.40" ;;
 *) echo "wpctl $*" >> "$F/calls" ;; esac
 S
+w dd <<'S'
+#!/bin/bash
+# lost: the amplifiers are gone once the bus has slept, as on 26 December
+[ ! -e "$F/forget" ] || { [ -e "$F/slept" ] && { printf '3401: 22\n3402: 22\n3403: 22\n3404: 22\n'; exit 0; }; [ "$(cat "$F/reads" 2>/dev/null | wc -l)" -lt 1 ] || touch "$F/slept"; echo r >> "$F/reads"; }
+exec /usr/bin/dd "$@"
+S
+w pw-dump <<'S'
+#!/bin/sh
+echo '[{"info":{"props":{"device.name":"alsa_card.platform-sound"},"params":{"EnumRoute":[{"name":"[Out] Speaker","available":"unknown"},{"name":"[Out] HDMI","available":"'"$(cat "$F/avail" 2>/dev/null || echo no)"'"}]}}}]'
+S
 w pw-play <<'S'
 #!/bin/sh
 echo "play $2 $3" >> "$F/calls"; [ ! -e "$F/noplay" ]
@@ -70,8 +80,15 @@ q = os.path.exists(os.environ["F"] + "/quiet")
 with wave.open(sys.argv[-1], "wb") as w:
     w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(struct.pack("<hh", 0 if q else 900, 0 if q else 900) * 48000 * 4)
 S
+regs() { python3 -I - "$F/sys/kernel/debug/regmap/sdw:0:0:0217:0202:00:$1/registers" "${@:2}" <<'P'
+import sys
+v = {0x3401 + i: x for i, x in enumerate(sys.argv[2:])}
+open(sys.argv[1], "w").write("".join(f"{i:04x}: {v.get(i, '55')}\n" for i in range(0x3410)))
+P
+}
 new() { # a phone with margay2, held, somebody logged in
-  export F=$t/p$((n += 1)); mkdir -p "$F"/{proc/sys/kernel/random,proc/asound,usr/share/alsa/ucm2,lib/firmware/qcom,etc/modprobe.d,x,home} "$F"/sys/class/remoteproc/remoteproc0 "$F"/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:{1,2}
+  export F=$t/p$((n += 1)); mkdir -p "$F"/{proc/sys/kernel/random,proc/asound,usr/share/alsa/ucm2,lib/firmware/qcom,etc/modprobe.d,x,home} "$F"/sys/class/remoteproc/remoteproc0 "$F"/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:{1,2}/power "$F"/sys/kernel/debug/regmap/sdw:0:0:0217:0202:00:{1,2} "$F"/sys/bus/platform/devices/3250000.soundwire/power "$F"/sys/class/drm/card0-DP-1
+  echo disconnected > "$F/sys/class/drm/card0-DP-1/status"; echo suspended > "$F/sys/bus/platform/devices/3250000.soundwire/power/runtime_status"; echo auto > "$F/sys/bus/platform/devices/3250000.soundwire/power/control"; for i in 1 2; do echo auto > "$F/sys/bus/soundwire/devices/sdw:0:0:0217:0202:00:$i/power/control"; regs $i 01 00 02 02; done
   echo 7.3.0-rc6-margay2 > "$F/proc/sys/kernel/osrelease"; echo one > "$F/proc/sys/kernel/random/boot_id"; echo "99.0 1" > "$F/proc/uptime"; echo adsp > "$F/sys/class/remoteproc/remoteproc0/name"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"
   echo owner > "$F/user"; : > "$F/usr/share/alsa/ucm2/ucm.conf"; echo x > "$F/usr/share/alsa/ucm2/ucm.conf"; : > "$F/calls"; : > "$F/proc/asound/cards"; : > "$F/proc/asound/pcm"
   cat > "$F/card" <<C
@@ -107,6 +124,17 @@ have; run "top loudspeaker defective is no fault" 'y\n\nn\nn\nn\ny\nn\n\n' first
 have; card; run "too quiet is no fault" '\nn\ny\ny\nn\ny\nn\ny\ny\n\n' check 0 "level 80 is kept"; is "level is set" 'grep -q "Level \"80\"" "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"'; have; card; run "too loud is no fault" '\nn\ny\ny\nn\nn\n\n' check 0 "Too loud"; have; card; echo "[ 9.7] oneli kernel: WARNING: drivers/clk/qcom/clk-rcg2.c:136 at update_config" > "$F/log"; run "known clock message at boot is not the sound's" "$K" check 0 "RESULT: PASS"
 have; card; touch "$F/quiet"; run "silent microphone" "$K" check 1 "FAIL, microphone"; have; card; echo "[ 1.0] q6apm: CMD timeout for [1001002] opcode" > "$F/log"; run "fault in the log" "$K" check 1 "FAIL, faults"
 have; card; touch "$F/noplay"; run "player fails" "$K" check 1 "FAIL, play"; have; card; run "nothing from the monitor" '\nn\n\ny\n' dp 1 "FAIL, not-heard"; new; touch "$F/lost"; run "no phone" "" check 1 "no phone on the cable"
+quiet() { ! grep -q '^play' "$F/calls"; }
+have; regs 2 22 22 22 22; run "bottom amplifier answers 22" "$Y" first 1 "NOT: amplifier 2 does not answer.*22 3404: 22"; is "no tone" quiet; is "still held" hold
+have; touch "$F/forget"; run "amplifiers lost after the bus has slept" "$Y" first 1 "NOT: the amplifiers do not answer after the bus has slept"; is "no tone" quiet; is "the microphone is tried all the same" 'grep -q "microphone:" "$F/out"'
+have; card; regs 1 00 00 00 00; run "top amplifier answers nothing, at boot" "$K" check 1 "FAIL, amplifiers"; is "no tone" quiet
+have; card; printf 'junk' > "$F/sys/kernel/debug/regmap/sdw:0:0:0217:0202:00:1/registers"; run "registers not readable" "$K" check 1 "cannot be read here"; is "no tone" quiet
+have; card; echo active > "$F/sys/bus/platform/devices/3250000.soundwire/power/runtime_status"; TRIES=2 run "bus never sleeps" "$K" check 1 "Something is playing"
+have; card; sed -i 's/Level "74"/Level "81"/' "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"; run "ceiling still at 81" "$K" check 1 "the ceiling is 81"; is "no tone" quiet; run "install puts it back" "" install 0 installed; is "to 74" 'grep -q "Level \"74\"" "$F/usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf"'
+have; card; run "power setting put back" "$K" check 0 "monitor on the cable: no, for the desktop: no"; is "auto again" '! grep -qv auto "$F"/sys/bus/soundwire/devices/*/power/control'
+have; card; echo yes > "$F/avail"; run "desktop believes in a monitor" "$K" check 0 "does not know that there is no monitor"
+have; run "awake on" "" "awake on" 0 "from the next start on"; is "one line, for the bus driver" '[ "$(grep -c "^install soundwire_qcom echo on > /sys/bus/platform/devices/3250000.soundwire/power/control; /sbin/modprobe --ignore-install soundwire_qcom" "$F/etc/modprobe.d/oneli-sound-awake.conf")" = 1 ]'; run "installing again is not blocked by it" "" install 0 installed
+card; echo on > "$F/sys/bus/platform/devices/3250000.soundwire/power/control"; echo active > "$F/sys/bus/platform/devices/3250000.soundwire/power/runtime_status"; run "check with the bus awake" "$K" check 0 "RESULT: PASS"; is "said so" 'grep -q "stay awake, now: on" "$F/out"'; run "awake off" "" "awake off" 0 "may sleep"; is "nothing left of it" '[ ! -e "$F/etc/modprobe.d/oneli-sound-awake.conf" ]'
 is "never reads the pin list" '! grep -v "^ *#" "$H/phone" "$H/try-sound" | grep -q "debug/gpio"'
 # copies with one check removed: the stand-ins above have to notice
 cut() { # name, sed for the copy, how to prepare, command, answers, exit code, text
@@ -118,4 +146,6 @@ cut "limit of the level" 's/-le 81/-le 99/' : "level 82" "" 1 "NO: "
 cut "restart not noticed" 's/^same\(\) \{.*/same() { :; }/' 'touch "$F/reset"' first "$Y" 1 "restarted or is lost at: loading"
 cut "faults not counted" 's/ BAD="\$BAD faults"//' 'card; echo "CMD timeout" > "$F/log"' check "$K" 1 "FAIL, faults"
 cut "amplifiers not counted" 's/ = 2 \] \|\| \{ echo "NOT: two/ != 9 ] || { echo "NOT: two/' 'touch "$F/oneamp"' first "$Y" 1 "FAIL, state"
+cut "chip ID not looked at" 's/if amplifiers \&\& ceiling; then/if ceiling; then/' 'regs 1 22 22 22 22; regs 2 22 22 22 22' first "$Y" 1 "No tones"
+cut "only read before the bus slept" 's/for w in "" paused; do/for w in ""; do/' 'touch "$F/forget"' first "$Y" 1 "No tones"
 [ $bad = 0 ] && echo "ALL AS EXPECTED ($n phones). Made in $t, can be deleted" || echo "NOT AS EXPECTED, see $t"; exit $bad

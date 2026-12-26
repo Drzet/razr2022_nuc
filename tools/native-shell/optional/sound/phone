@@ -6,19 +6,34 @@
 #   start                       load them now, on the running desktop
 #   level [N]                   show or set the ceiling of the loudspeakers, 60 to 81. 84 would be 0 dB, 74 is delivered
 #   mono on | off               both loudspeakers play left and right together
+#   awake on | off              on: the loudspeakers' bus never sleeps, from the next start on. For a kernel without sound/0005 to 0007
+#   amps [paused]               the chip ID of both amplifiers, from the amplifiers themselves. No sound. paused: after the bus has slept
 #   state | faults | play WHERE FILE | record N
 PATH=$PATH:/usr/sbin:/sbin; R=${R:-}; H=$(cd "$(dirname "$0")" && pwd)
-FW=$R/lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin; U=$R/usr/share/alsa/ucm2; P=$U/Motorola/oneli; HOLD=$R/etc/modprobe.d/oneli-sound-hold.conf; MONO=$R/etc/oneli/speaker-mono
+FW=$R/lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin; U=$R/usr/share/alsa/ucm2; P=$U/Motorola/oneli; HOLD=$R/etc/modprobe.d/oneli-sound-hold.conf; MONO=$R/etc/oneli/speaker-mono; AWAKE=$R/etc/modprobe.d/oneli-sound-awake.conf
 no() { echo "NO: $1"; exit 1; }
 card() { sed -n 's/^ *\([0-9]*\) \[Motorolaoneli *\].*/\1/p' "$R/proc/asound/cards" 2>/dev/null; }
 adsp() { for d in "$R"/sys/class/remoteproc/remoteproc*; do [ "$(cat "$d/name" 2>/dev/null)" != adsp ] || cat "$d/state"; done; }
 who() { ps -o user:32= -C kwin_wayland | tr -d ' ' | grep -vx sddm | head -1; }
 as() { u=$(who); [ -n "$u" ] || no "nobody is logged in"; runuser -u "$u" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$u")" "$@"; }
 again() { [ -z "$(who)" ] || as systemctl --user restart wireplumber || no "the desktop's sound service did not restart. Log out and in"; }   # it reads the profile when it starts
-blocked() { grep -rsnE '^[[:space:]]*(install|blacklist)[[:space:]]+(apr|q6[a-z_-]*|snd[_-](q6[a-z_-]*|soc[_-][a-z0-9_-]*)|soundwire[_-]qcom)([[:space:]]|$)' "$R/etc/modprobe.d" "$R/run/modprobe.d" "$R/usr/lib/modprobe.d" "$R/lib/modprobe.d" | grep -v "^$HOLD:"; }
+blocked() { grep -rsnE '^[[:space:]]*(install|blacklist)[[:space:]]+(apr|q6[a-z_-]*|snd[_-](q6[a-z_-]*|soc[_-][a-z0-9_-]*)|soundwire[_-]qcom)([[:space:]]|$)' "$R/etc/modprobe.d" "$R/run/modprobe.d" "$R/usr/lib/modprobe.d" "$R/lib/modprobe.d" | grep -v -e "^$HOLD:" -e "^$AWAKE:"; }
 node() { # number of the desktop's device: Speaker, HDMI or Mic, by the name PipeWire makes from the profile
   case "$1" in Speaker) n='alsa_output\.platform-sound\.HiFi__(Speaker|hw_Motorolaoneli_0)__sink' ;; HDMI) n='alsa_output\.platform-sound\.HiFi__(HDMI|hw_Motorolaoneli_1)__sink' ;; *) n='alsa_input\.platform-sound\.HiFi__(.*Mic.*|hw_Motorolaoneli_2)__source' ;; esac
   as wpctl status -n | sed -nE "s/^[^0-9]*([0-9]+)\. +$n( .*)?\$/\1/p" | head -1; }
+BUS=$R/sys/bus/platform/devices/3250000.soundwire
+ids() { # one amplifier. A line of this file is 9 characters, one for each address from 0 on: 13313 is 0x3401. Only these four registers are read
+  for d in "$R"/sys/bus/soundwire/devices/sdw:*:0217:0202:00:$1; do :; done; [ -e "$d/power/control" ] || { echo "amplifier $1: not there"; return 1; }
+  g=$R/sys/kernel/debug/regmap/${d##*/}/registers; [ -r "$g" ] || { echo "amplifier $1: its registers cannot be read here"; return 1; }
+  c=$(cat "$d/power/control"); echo on > "$d/power/control"; sleep "${NAP:-1}"; v=$(dd if="$g" bs=9 skip=13313 count=4 2>/dev/null | tr '\n' ' '); echo "$c" > "$d/power/control"
+  case "$v" in "3401: "??" 3402: "??" 3403: 02 3404: 02 ") echo "amplifier $1: chip ID right ($v)" ;; "3401: "*) echo "NOT: amplifier $1 does not answer, its chip ID has to end in 02 02 ($v)"; return 1 ;; *) echo "amplifier $1: its registers cannot be read here ($v)"; return 1 ;; esac; }
+shown() { # does PipeWire see a monitor? Its output exists all the time, the jack only marks it
+  as pw-dump 2>/dev/null | python3 -I -c 'import json, sys
+for o in json.load(sys.stdin):
+    i = o.get("info") or {}
+    if "platform-sound" in str((i.get("props") or {}).get("device.name")):
+        for r in (i.get("params") or {}).get("EnumRoute", []):
+            if "HDMI" in str(r.get("name")): print(r.get("available")); sys.exit()' 2>/dev/null; }
 case "${1:-}" in
 install)
   [ -s "$U/ucm.conf" ] || no "the package alsa-ucm-conf is not installed"
@@ -27,8 +42,11 @@ install)
   mkdir -p "${FW%/*}" "$P" "$U/conf.d/sm8475" || no "folders"
   cp "$H/Motorola-oneli-tplg.bin" "$FW.new" && mv "$FW.new" "$FW" && cp "$H"/ucm2/Motorola/oneli/*.conf "$P/" && ln -sfn ../../Motorola/oneli/Motorola-oneli.conf "$U/conf.d/sm8475/Motorola-oneli.conf" || no "the files were not copied"
   cmp -s "$H/Motorola-oneli-tplg.bin" "$FW" && cmp -s "$H/ucm2/Motorola/oneli/HiFi.conf" "$P/HiFi.conf" && [ -s "$U/conf.d/sm8475/Motorola-oneli.conf" ] || no "the files are not as sent"; sync; echo "installed: topology and profile" ;;
-remove) rm -f "$FW" "$P/HiFi.conf" "$P/Motorola-oneli.conf" "$U/conf.d/sm8475/Motorola-oneli.conf" "$HOLD" "$MONO"; rmdir "$P" "$U/Motorola" "$U/conf.d/sm8475" "$R/etc/oneli" 2>/dev/null; echo removed ;;
+remove) rm -f "$FW" "$P/HiFi.conf" "$P/Motorola-oneli.conf" "$U/conf.d/sm8475/Motorola-oneli.conf" "$HOLD" "$MONO" "$AWAKE"; rmdir "$P" "$U/Motorola" "$U/conf.d/sm8475" "$R/etc/oneli" 2>/dev/null; echo removed ;;
 hold) case "${2:-}" in on) mkdir -p "${HOLD%/*}"; echo "blacklist apr" > "$HOLD" && sync || no "not written"; echo "the audio drivers are not loaded at the next start" ;; off) rm -f "$HOLD"; sync; echo "the audio drivers are loaded at boot" ;; *) no "on or off" ;; esac ;;
+awake) case "${2:-}" in on) mkdir -p "${AWAKE%/*}"; # said before the driver is there, so that it cannot sleep even once
+    echo 'install soundwire_qcom echo on > /sys/bus/platform/devices/3250000.soundwire/power/control; /sbin/modprobe --ignore-install soundwire_qcom $CMDLINE_OPTS' > "$AWAKE" && sync || no "not written"; echo "the loudspeakers' bus stays awake, from the next start on" ;;
+  off) rm -f "$AWAKE"; sync; echo "the loudspeakers' bus may sleep, from the next start on" ;; *) no "on or off" ;; esac ;;
 start) [ -z "$(card)" ] || { echo "the card is there already"; exit 0; }; [ "$(adsp)" = running ] || no "ADSP: $(adsp)"
   modprobe apr || no "apr"; i=0; while [ -z "$(card)" ]; do i=$((i + 1)); [ $i -le "${TRIES:-30}" ] || { cat "$R"/sys/kernel/debug/devices_deferred 2>/dev/null; no "the sound card did not appear"; }; sleep "${NAP:-1}"; done; sleep "${NAP:-5}"; echo "card $(card)" ;;
 level) [ -s "$P/HiFi.conf" ] || no "the profile is not installed"
@@ -36,11 +54,14 @@ level) [ -s "$P/HiFi.conf" ] || no "the profile is not installed"
     sed -i "s/^\(	Level \)\"[0-9]*\"/\1\"$2\"/; s/^\(	LevelMono \)\"[0-9]*\"/\1\"$(($2 - 6))\"/" "$P/HiFi.conf"; again; fi
   l=$(sed -n 's/^	Level "\([0-9]*\)"/\1/p' "$P/HiFi.conf"); echo "ceiling $l: $((l - 87)) dB with the amplifiers, mono $(sed -n 's/^	LevelMono "\([0-9]*\)"/\1/p' "$P/HiFi.conf")" ;;
 mono) case "${2:-}" in on) mkdir -p "${MONO%/*}" && : > "$MONO" || no "not written" ;; off) rm -f "$MONO"; rmdir "$R/etc/oneli" 2>/dev/null ;; *) no "on or off" ;; esac; again; echo "mono $2" ;;
+amps) r=0; if [ "${2:-}" = paused ] && [ "$(cat "$BUS/power/control" 2>/dev/null)" = on ]; then echo "the bus is kept awake"; elif [ "${2:-}" = paused ]; then i=0; while [ "$(cat "$BUS/power/runtime_status" 2>/dev/null)" != suspended ]; do i=$((i + 1)); [ $i -le "${TRIES:-20}" ] || no "the bus does not pause. Something is playing"; sleep "${NAP:-1}"; done; fi
+  for a in 1 2; do ids $a || r=1; done; exit $r ;;
 state) r=0; echo "kernel $(cat "$R/proc/sys/kernel/osrelease"), ADSP $(adsp), up $(cut -d. -f1 "$R/proc/uptime") s"
   n=$(card); [ -n "$n" ] && echo "card $n, $(grep -c "^0*$n-" "$R/proc/asound/pcm") streams" || { echo "NOT: no sound card"; cat "$R"/sys/kernel/debug/devices_deferred 2>/dev/null; r=1; }
   for d in "$R"/sys/bus/soundwire/devices/sdw:*; do [ ! -e "$d/status" ] || echo "amplifier ${d##*:}: $(cat "$d/status")"; done; [ "$(cat "$R"/sys/bus/soundwire/devices/sdw:*/status 2>/dev/null | grep -c Attached)" = 2 ] || { echo "NOT: two amplifiers"; r=1; }
   for d in Speaker HDMI Mic; do i=$(node $d); echo "desktop, $d: ${i:-not offered}"; [ -n "$i" ] || [ $d = HDMI ] || { r=1; as wpctl status -n | grep -E 'alsa_(in|out)put'; }; done
-  [ ! -e "$HOLD" ] || echo "hold is on"; [ ! -e "$MONO" ] || echo "mono is on"; sh "$0" level; exit $r ;;
+  m=no; grep -qsx connected "$R"/sys/class/drm/card*-DP-*/status && m=yes; j=$(shown); echo "monitor on the cable: $m, for the desktop: ${j:-not known}"; case "$m $j" in "no yes"|"no unknown"|"no ") echo "note: the desktop does not know that there is no monitor" ;; esac
+  [ ! -e "$HOLD" ] || echo "hold is on"; [ ! -e "$MONO" ] || echo "mono is on"; [ ! -e "$AWAKE" ] || echo "the bus is to stay awake, now: $(cat "$BUS/power/control" 2>/dev/null)"; sh "$0" level; exit $r ;;
 faults) journalctl -k -b -o short-monotonic --no-pager | grep -E 'fatal error|crash detected|handling crash|CMD timeout|DSP returned error|Error \([0-9]+\) Processing|tplg .*failed|ASoC error|failed to enable clk|swrm?_.*(err|fail)|bus clsh|Unable to handle|Internal error|BUG:|WARNING:|Oops|arm-smmu.*fault' | grep -vE "slpi|cdsp|WARNING: '?(bootconfig|drivers/clk/qcom/clk-rcg2)" | tail -30; true ;;
 play) i=$(node "$2"); [ -n "$i" ] || { as wpctl status -n; no "the desktop does not offer $2"; }
   v=$(as wpctl get-volume "$i" | sed -n 's/^Volume: \([0-9.]*\).*/\1/p'); as wpctl set-mute "$i" 0; as wpctl set-volume "$i" 1.0 || no "volume"; as pw-play --target "$i" "$3"; r=$?; [ -z "$v" ] || as wpctl set-volume "$i" "$v"; [ $r = 0 ] || no "not played" ;;
