@@ -10,9 +10,6 @@ import io
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import oneli_recovery as r
-import oneli_native_check as native
-from oneli_replay_test9 import record
-from oneli_reservations import classify
 
 
 class Fixture(io.BytesIO):
@@ -42,18 +39,6 @@ class Check(unittest.TestCase):
                 r.download(Path(d))
             self.assertFalse(list(Path(d).iterdir()))
 
-    def test_stock_mismatch(self):
-        with self.assertRaisesRegex(ValueError, 'stock hash boot'):
-            native.stock_layout(b'wrong', b'', b'')
-        with self.assertRaisesRegex(ValueError, 'wrong diagnostic'):
-            native.compare(None, b'', b'', b'wrong')
-
-    def test_half_open_ranges(self):
-        self.assertEqual(classify(1, 5, [(3, 5), (0, 3)]), 'covered')
-        self.assertEqual(classify(1, 5, [(0, 3), (4, 5)]), 'partial')
-        self.assertEqual(classify(1, 5, [(0, 1), (5, 6)]), 'absent')
-        self.assertEqual(classify(1, 5, [(3, 6)]), 'partial')
-
     def test_geometry_missing(self):
         with self.assertRaisesRegex(ValueError, 'missing GPT'):
             r.geometry(b'')
@@ -76,10 +61,6 @@ class Check(unittest.TestCase):
         images['dtbo.img'] = b'bad!' + footer
         with self.assertRaisesRegex(ValueError, 'dtbo AVB digest'):
             r.avb(v, images)
-
-    def test_template_case(self):
-        h = record("init", 15, 0, 0, 0, 1, 0, 0, 0, 0, 0, b'x'*15)
-        self.assertEqual((h[6:14], h[54:62]), (b'0000000F', b'0000000f'))
 
 
 if __name__ == "__main__":

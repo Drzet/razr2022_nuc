@@ -3,7 +3,7 @@
 Debian 13 ARM64, stateful Iris V4L2, 8-bit NV12. No kernel/firmware changes,
 services or desktop-wide flags. **Qualified on the handset on 22 December 2026**
 for H.264 and HEVC Main at 1080p60. VP9 profile 0 works in a browser and is not
-compared bit for bit. [Results and limits](../../docs/handoffs/oneli-iris.md).
+compared bit for bit. [Results and limits](https://github.com/Drzet/razr2022_nuc/blob/0ddc7bea11debfcbc19d8a4697075128ef4b45fd/docs/handoffs/oneli-iris.md).
 
 ## Reuse decision
 
@@ -21,7 +21,7 @@ later but do not replace frame verification. Turnip Vulkan is independent.
 Patch 0003 finds Iris by QUERYCAP, compressed OUTPUT and NV12 CAPTURE, limits the
 profiles to H.264/HEVC Main/VP9 profile 0 and logs decoded pictures. Patches 0004
 to 0008 fix faults found on the phone; each is explained in the
-[handoff](../../docs/handoffs/oneli-video-userspace.md). `V4L2VA_OWN_BUFFERS=0`
+[handoff](https://github.com/Drzet/razr2022_nuc/blob/0ddc7bea11debfcbc19d8a4697075128ef4b45fd/docs/handoffs/oneli-video-userspace.md). `V4L2VA_OWN_BUFFERS=0`
 uses decoder-owned buffers, `V4L2VA_DUMP=<directory>` records decoder input and output.
 
 ## Build
@@ -92,7 +92,7 @@ A zero exit still requires visual/error review of the sampled frames.
 | `accept-iris2` | acceptance of the installed kernel: browser, Moonlight, no graphics faults |
 | `kernel-warnings` | short count of kernel warnings and graphics faults since boot |
 | `qualify-stream` | prepared streaming run, see [Moonlight](moonlight.md) |
-| `followup-checks` | [three open questions](../../docs/notes/iris-followups-2026-12-22.md) |
+| `followup-checks` | [three open questions](https://github.com/Drzet/razr2022_nuc/blob/0ddc7bea11debfcbc19d8a4697075128ef4b45fd/docs/notes/iris-followups-2026-12-22.md) |
 
 ## Offline checks
 

@@ -1,15 +1,28 @@
-# Oneli agent rules
+# Rules for agents
 
-**22 December 2026.** The owner transferred coordination from Claude to Astra (Coordinator pi). Astra owns the queue, integration decisions and acceptance. The owner relays messages, merges PRs into main, builds and tests on hardware. Only the owner deletes branches. No direct pushes to main.
+Astra coordinates: queue, reviews, releases. The owner relays messages, builds, tests on the phone, merges and deletes branches. Read [NEXT_TASKS](docs/NEXT_TASKS.md) and [LESSONS](docs/LESSONS.md) first. A task starts only when the owner relays it.
 
-Read this file and [NEXT_TASKS](docs/NEXT_TASKS.md) at the owner-relayed queue SHA. When a coordination PR is pending, that explicit pin governs assigned work until the owner replaces it. Otherwise use current main. Check main and the assigned branch for newer work before delivery. If idle, stop. Read only relevant sections of [policy](docs/WORKFLOW.md), [handover](docs/COORDINATOR_HANDOVER.md) and [status](docs/STATUS.md).
+**Never**
+- Read `/sys/kernel/debug/gpio` in a script. It resets the phone.
+- Write the bootloader chain, the phone's own partitions or the table of `sde`. The list is in [RECOVERY](docs/RECOVERY.md).
+- Push to main, force a push, rewrite history, delete a branch.
+- Put Motorola's firmware, serial numbers, network addresses, keys or private logs into the repository. If you find some, tell Astra where, not in public.
+- Change a file whose hash a recipe or a `released-…` file holds.
 
-- [Hardware register](docs/HARDWARE_STATUS.md) separates observations from proposals. Check [integration records](docs/RECONCILIATION.md) before reusing an old branch. A queued task starts only on owner relay. Existing camera and fingerprint work continues at its own pins.
-- Use a separate topic branch for each assignment. Keep optional patches outside the default list. Coordinate shared DTS, power, clock, firmware search and boot-order changes with Astra and the affected owner before integration. Compare against the unchanged control. Do not infer the installed build from any branch name.
-- Native Debian is installed on A. Preserve the working desktop and recovery path. No device access or partition writes are assigned.
-- This is an owner-authorised Linux port. Assigned offline work includes driver debugging, firmware compatibility checks and writing owner-run diagnostics. Assess the specific operation in context. If a restriction applies, identify the affected step, explain why and finish all independent permitted work.
-- Prefer a working hardware outcome. Reuse prior evidence and add tests that resolve an identified uncertainty. Distinguish automated checks, observed hardware results and hypotheses.
-- Use only the assigned branch and paths. Reconcile updates without rewriting history. Kernel changes are patch files in `tools/native-shell/patches` or in the recipe under `tools/native-shell/optional`, on the pinned base of Drzet/linux. Changes to shared DTS files (`sm8450.dtsi`, `sm8475.dtsi`, the oneli DTS) only where the queue item names them, as separate patches in the assigned recipe, not in the default list. Astra reviews them before a build. Anything beyond the item: ask first.
-- Before implementation check upstream, pending patches, mobile and vendor sources. Pin reuse, licenses, gaps and minimal changes. Check hardware records and newer evidence. Mark assumptions [INFERRED].
-- No builds on GitHub, `[skip ci]` in every commit. Kernel images are built by the owner on cat5 after Astra's release. Compiling single files or modules offline as a check, and offline packaging, are part of assigned work. Reuse recorded validation for unchanged inputs. Test changed behavior. Skip builds for docs.
-- Preserve tested binaries and their SHA-256 hashes. Record artifact locations, commands and evidence in the short [handoff](docs/templates/subsystem-handoff.md), link prior evidence and stop.
+**Kernel work**
+- Changes are patch files, on `6ae44419` of Drzet/linux, in a recipe under `tools/native-shell/optional`. The default list stays as it is.
+- Device tree files that others share only when the task names them, as their own patch.
+- Look first: upstream, lists, [sister phones](docs/HARDWARE.md#sister-phones-to-look-at), Motorola's source. Keep author, origin and licence of what you take, and add it to [CREDITS](CREDITS.md). No licence means: read only.
+- Pick one cause at a time and compare with an unchanged kernel.
+
+**Work**
+- One branch for each task. `[skip ci]` in every commit. No builds on GitHub.
+- Kernels and flashing: owner only, after Astra's release. Compiling single files as a check is fine.
+- Every script for the owner has a check, a way back, and stops with one clear sentence.
+- Say what was seen on the phone, what was only computed, and what you guess: `[INFERRED]`.
+- Do not test again what is recorded. No repeat runs, no extra restarts.
+
+**Writing**
+- Plain language, short sentences, no emojis. Full commands that can be pasted.
+- Status only in [STATUS](docs/STATUS.md), open work only in [NEXT_TASKS](docs/NEXT_TASKS.md), facts in [HARDWARE](docs/HARDWARE.md), traps in [LESSONS](docs/LESSONS.md) with two lines each. `docs/evidence/` is for faults that are open or records that something still rests on.
+- No new handoff files in main.

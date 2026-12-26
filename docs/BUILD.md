@@ -1,0 +1,84 @@
+# Building and installing
+
+Kernels are built by the owner on cat5 (ARM64), never on GitHub and never on the phone. A build, a RAM start and a flash each need Astra's release: the scripts read it from a `released-…` file and stop without it.
+
+## How a kernel is made
+
+1. Source: [Drzet/linux](https://github.com/Drzet/linux) at `6ae444199945eae07c5e3dccec9b9e6ed33e8dd1`. **It is only on the branch `razr/oneli-dp-boot`. Never delete that branch.**
+2. 103 patches from this repository. `margay3/options.sh` reads `margay2`, that one `margay1`, then `in3`, `in2` and older ones. So the older folders are part of the build.
+3. Settings: arm64 defaults, then `configs/oneli-desktop.config`, then the producer's `kernel.config`, last `configs/oneli-trim.config`.
+4. `build-combined.sh` makes the start image, with the start program `init.c`, and an archive of the modules. Image and modules belong together.
+
+`check-recipe source` compares every input by content. It must end with `RECIPE 53497206aea9…`.
+
+**Trimmed settings:** hardware that neither phone nor dock can have is left out, about 420 modules remain. `TRIM=0` builds everything. After a change of the trim list compare the module list with the old one.
+
+Comments in some pinned scripts name documents that are gone. Those files may not change. The old documents are in the [history at 0ddc7be](https://github.com/Drzet/razr2022_nuc/tree/0ddc7bea11debfcbc19d8a4697075128ef4b45fd/docs).
+
+## Inputs on cat5, in `~/oneli`
+
+| Folder | Content | Source |
+|---|---|---|
+| `razr2022_nuc` | this repository | |
+| `dp-art2/` | the producer's `kernel.config` | Actions artifact 17211909316. **Expires on 18 March 2027.** SHA-256 of the file: `ac906b42d3b352e0c9ede35ed243fa94915531a9f6528cba0cbbb91b6e0c43ea` |
+| `gpufw/` | `gmu_gen70000.bin` | linux-firmware, `qcom/` |
+| `btfw/` | `hpbtfw21.tlv`, `hpnv21g.bin`, `hpnv21.bin` | linux-firmware, `qca/` |
+| `margay2/` | the build folder of margay2, it is copied for margay3 | made by its build |
+
+**Motorola's firmware never goes into the repository.** Decoder, DSP and fingerprint files are read from the phone's own `modem_a` at every start, the sensors' from `super`. Wi-Fi uses `amss.bin` and `m3.bin` of the NFA765 from linux-firmware 20250917, and Motorola's board file from the phone.
+
+## Build, try, install
+
+```
+cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3
+./run-margay3 build
+./run-margay3 go
+./install-margay3 go
+```
+
+- `build` takes about 25 minutes, the phone is not needed.
+- `go` starts once from RAM and asks what you see and hear. `boot_a` is not written. `run-margay3 back` returns.
+- `install-margay3 go` writes `boot_a` and nothing else. `finish` repeats the checks, `status` shows what runs, `back` returns to margay2.
+- Phone on cat5 USB, unfolded, not in the dock.
+
+For a new kernel copy the newest folder, read the one before it in `options.sh`, and give it its own `LOCALVERSION`.
+
+## On the phone, beside the kernel
+
+All run on cat5 with the phone on USB, unless noted. Each has a way back.
+
+| Part | Command |
+|---|---|
+| Sound | `tools/native-shell/optional/sound/try-sound`, for the level `try-sound louder` |
+| Cameras, our libcamera | `tools/oneli-camera/desktop-apps build`, then `go` |
+| Rotation and its button | `tools/sensors/rotation-install go` |
+| Outer screen when folding | `tools/fold/fold-install go` |
+| Clock | `tools/native-shell/optional/rtc/clock-service install`, on the phone, done by the installer |
+| Battery and heat logs | in `/var/log/oneli-flip`, by `oneli-flip-watch` and `oneli-heat-log`. Files in `tools/native-shell/optional/monitoring`. **Its old `install-monitoring --keep` and `--back` flash old kernels: do not use them** |
+| Fingerprint login | `tools/fingerprint/desktop/oneli-finger-login`, on the phone |
+| Memory in zram | `/etc/systemd/zram-generator.conf`, section `[zram0]`: `zram-size = 4096`, `compression-algorithm = lzo-rle`, `swap-priority = 100` |
+
+**Video decoder package.** Debian 13 on ARM64, with `build-essential git debhelper meson ninja-build pkgconf libva-dev libdrm-dev libgbm-dev`. On cat5 use a Debian folder of its own, not its own system:
+
+```
+bash tools/oneli-video/build-deb.sh OUTPUT_FOLDER
+```
+
+It checks the source and all eight patches and writes `SHA256SUMS`. Installed is `0.1.0+oneli6`, built on the phone.
+
+## A new Debian on the phone · erases it
+
+Used once, on 18 December. Repeating it has not been tried. **First have a second copy of the phone's own partitions**, see [RECOVERY](RECOVERY.md).
+
+1. Rescue image into RAM, then `debian-ram.sh` for `mkfs.ext4`.
+2. `deb-install` shows what it would do. With `WIPE=1` it formats `userdata` and unpacks a Debian archive.
+3. On the phone, in this order: `deb-setup`, `deb-ab`, `deb-bt-late`, `USERNAME=you deb-kde`, `deb-powerkey`, `deb-greeter-replug`, `deb-wifi-b`.
+4. Put your SSH key into `/root/.ssh/authorized_keys`. There is no password login.
+
+**Do not use** `deb-usb3-hotplug` (breaks the dock), `deb-dp-hotplug`, `deb-desktop` and `wifi-up` (old).
+
+**Before any public release:** `deb-setup` leaves a root console without a password on the USB cable. A release needs `RELEASE=1`, a rescue image beside it, and only firmware that may be passed on.
+
+## Building from an empty PC
+
+Not proven. The branch `claude/release-audit` has a script and a plan for it. What is missing otherwise: `kernel.config` (above), the branches `razr/boot`, `oneli-usb2-diag`, `oneli-fdt-adapter-native` and `oneli-n1` of Drzet/linux, and the build folder of margay2, from which margay3 is copied.
