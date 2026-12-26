@@ -4,11 +4,16 @@
 
 ## Open work, in this order
 
-**Now · owner · RELEASED: one run for everything (items 3, 6 and 8):** `one-run` from `astra/one-run` `ac3e9036bddb6cd80b79bb2cd864df4cecd82f3e`, `tools/native-shell/optional/margay1/`. Builds, camera packages, `margay1` from RAM, both rear cameras, loudspeakers on `margay1` in the same start. The separate releases of 26 December are replaced by it. Then the installation, which no longer waits for the sound runs. `dp-sound` (item 1) will be rebuilt for `margay1`.
+**Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. Whether `margay1` is installed before that is open: it waits for what the owner meant with "not as usual".
+
+- **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: first diting 0105 and 0106 (display clock and PLL while running), 0113, then the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
+- **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
+- **C. Camera agent: build the camera packages on cat5 in a Debian folder of its own** (debootstrap or similar), because cat5 runs Raspberry Pi's packages. Nothing installed in cat5's system beyond the tool that makes the folder.
+- **Comparison of the sister ports (item 9): delivered**, to be put into `docs/evidence/` by its agent. Astra chooses from it for `margay2`. Until then nothing from it is built.
 
 1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
    The phone's own microphones and loudspeaker: item 6.
-   Command: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
+   **Not to be used as it is:** its player starts before it fills, which fails (26 December). Command after the correction: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
    - Loading at boot, desktop profile and unplugging while playing need a new decision. The 5 s block that the simulation shows when buffers are filled before the start has to be solved first, PipeWire fills them first.
 
 2. **Done, 25 December 19:44:** in2, in3 and the fold program are in main (PR 35, `09f28ce1`).
