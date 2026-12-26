@@ -23,7 +23,8 @@
   3. Boost and compander: what stock uses on this phone, and what of it is safe without speaker protection. Is protection in the ADSP within reach?
   4. The card driver's limit of 81 and 17 stays. A proposal beyond it comes with the loudspeaker's data and Astra's review first.
   5. One command for the owner to compare before and after with his own music, and one way back.
-- **Camera run (white balance, exposure, focus, colours): delivered**, `claude/camera-quality` `a5155cd`, [handoff](https://github.com/Drzet/razr2022_nuc/blob/a5155cd/docs/handoffs/oneli-camera-run.md). Review by Astra open. Needs daylight, so 27 December at the earliest.
+- **`margay3` · owner · build and one start from RAM RELEASED**, `astra/margay3` `a19c187bb83d7a7fd272dc2f95ba9a720ea31692`: `run-margay3 build`, then `run-margay3 go`. margay2 with the loudspeakers' bus and the inner screen's ranges. `boot_a` waits for the output. [Review](evidence/margay3-2026-12-26.md).
+- **Camera run (white balance, exposure, focus, colours) · owner · RELEASED**, same checkout. Packages: `desktop-apps build` any time. `camera-quality go` in daylight, 27 December.
 - **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
