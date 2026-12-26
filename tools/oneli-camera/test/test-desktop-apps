@@ -10,10 +10,12 @@ mk() { # folder, version: five packages and the list
   local p; mkdir -p "$1"; for p in libcamera0.4 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera; do rm -rf "$t/p"; mkdir -p "$t/p/DEBIAN"; printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: t <t@t>\nDescription: t\n' "$p" "$2" "${3:-arm64}" > "$t/p/DEBIAN/control"; chmod 755 "$t/p/DEBIAN"; dpkg-deb --root-owner-group -Znone -b "$t/p" "$1/${p}_$2_${3:-arm64}.deb" > /dev/null; done; (cd "$1" && sha256sum ./*.deb > SHA256SUMS); }
 export -f mk; export t
 mk "$HOME/oneli/camera/libcam-be391b18/debs" 0.4.0-7+oneli1; cp -r "$HOME/oneli/camera/libcam-be391b18" "$t/keep1"
-cat > "$X/build-deb.sh" <<'P'
+cat > "$X/debian-folder" <<'P'
 #!/bin/bash
-echo build >> $PF/calls; [ ! -s $PF/buildfail ] || { echo "dpkg-checkbuilddeps: error"; exit 1; }
-mk "$1" "$(cat $PF/version 2>/dev/null || echo 0.4.0-7+oneli2)" "$(cat $PF/arch 2>/dev/null || echo arm64)"
+[ "$1" != tool ] || { [ ! -s $PF/notool ] || { echo "STOP: not installed, nothing was built" >&2; exit 1; }; exit 0; }
+[ "$1" = build ] || { echo "debian-folder $*" >> $KEEP/unknown; exit 1; }
+echo build >> $PF/calls; echo "making Debian 13 in x"; echo "some package tool output"; [ ! -s $PF/buildfail ] || { echo "dpkg-checkbuilddeps: error"; exit 1; }
+mk "$2" "$(cat $PF/version 2>/dev/null || echo 0.4.0-7+oneli2)" "$(cat $PF/arch 2>/dev/null || echo arm64)"
 P
 cat > "$t/bin/ssh" <<'P'
 #!/bin/bash
@@ -39,11 +41,13 @@ dry() { [ "$(cat "$PF/has")" = 0.4.0-7+oneli1 ] && ! grep -qE 'setup|on|off' "$P
 echo "Build"
 new; try 1 "has not released this build" "no release" build; ! grep -q build "$PF/calls" || wrong "compiled"; i=$(sed -n 's/.*this build (\([0-9a-f]*\)).*/\1/p' <<< "$last")
 echo "build ${i/%?/x}" > "$X/desktop-apps.released"; try 1 "has not released this build" "another number is released" build
-echo "build $i" > "$X/desktop-apps.released"; on buildfail; try 1 "apt-get build-dep" "build tools are missing" build
+echo "build $i" > "$X/desktop-apps.released"; on buildfail; try 1 "own system was not changed" "the build fails" build; grep -q "dpkg-checkbuilddeps: error" <<< "$last" && grep -q "^making Debian 13" <<< "$last" || wrong "the reason or the progress is not shown"
+new; on notool; try 1 "nothing was built" "the owner does not want debootstrap" build; ! grep -q build "$PF/calls" || wrong "built all the same"
 new; echo 0.4.0-7+oneli1 > "$PF/version"; try 1 "unexpected package" "another version came out" build; new; echo amd64 > "$PF/arch"; try 1 "unexpected package" "for another machine" build
 new; try 1 "no finished packages" "install without packages" go; dry nopackages
 try 0 "RESULT: PASS" "good" build; n=$(sed -n 's/.*number \([0-9a-f]*\)\..*/\1/p' <<< "$last"); [ ${#n} = 64 ] || wrong "number: $n"; try 0 "built already" "good, again" build; [ "$(grep -c build "$PF/calls")" = 1 ] || wrong "compiled twice"
 cp "$X/0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch" "$t/k"; echo >> "$X/0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch"; try 1 "has not released this build" "a patch changed after the release" build; cp "$t/k" "$X/0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch"
+cp "$X/debian-folder" "$t/k"; echo >> "$X/debian-folder"; try 1 "has not released this build" "debian-folder changed after the release" build; cp "$t/k" "$X/debian-folder"
 echo "Phone"
 new; try 1 "has not released these packages" "no release of the installation" go; dry unreleased; echo "install $n" >> "$X/desktop-apps.released"
 L=$HOME/oneli/camera/libcam-be391b18; mv "$L" "$t/away"; try 1 "no way back" "the earlier packages are missing" go; dry noway; mv "$t/away" "$L"

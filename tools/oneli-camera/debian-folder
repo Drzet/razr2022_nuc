@@ -1,0 +1,88 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Debian 13 in a folder of its own, to build Debian packages in it. cat5 runs Raspberry Pi's packages,
+# they do not go with Debian's build packages, and nothing of Debian may get into cat5's own system.
+# The only thing installed on cat5 is debootstrap, the tool that makes the folder. Needs sudo.
+#   debian-folder tool         debootstrap on cat5, after a question. Nothing if it is there
+#   debian-folder build OUT    libcamera with our patches, packages into OUT. Makes the folder if it is missing
+#   debian-folder remove       the folder goes, nothing else
+# Mounts exist only for the running build (own mount namespace): after an end, an error or a power cut there
+# is none left that a deletion could follow into cat5's system.
+set -euo pipefail
+C=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); T=$(cd "$C/.." && pwd)
+R=$HOME/oneli/camera/debian13; MARK=.oneli-debian13; MIN_FREE_MB=${MIN_FREE_MB:-8000}
+SUITE=trixie; MIRROR=http://deb.debian.org/debian; SECURITY=http://security.debian.org/debian-security; KEYS=/usr/share/keyrings/debian-archive-keyring
+halt() { echo "STOP: $1" >&2; exit 1; }
+# Everything the build reads, relative to tools/. The two sensor drivers are only read by test-sizes
+files() { (cd "$T" && ls oneli-camera/build-deb.sh oneli-camera/0*.patch oneli-camera/test/test-sizes native-shell/patches/camera/0005-media-i2c-Add-SK-Hynix-Hi1336-image-sensor-driver.patch native-shell/patches/camera/0016-media-i2c-Add-OmniVision-OV50A-image-sensor-driver.patch 2>/dev/null) || true; }
+
+# ---- as root, inside a mount namespace of its own. $1: what, $2: the folder
+if [ "${1:-}" = _root ]; then
+  what=$2 R=$3; [ "$(id -u)" = 0 ] || halt "not root"
+  case "$R" in /*/oneli/camera/debian13|/*/oneli/camera/debian13.part) ;; *) halt "not the folder of this tool: $R" ;; esac
+  [ ! -L "$R" ] || halt "$R is a link"
+  mount --make-rprivate /        # nothing that is mounted from here on is seen outside
+  inside() { chroot "$R" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive ${https_proxy:+https_proxy="$https_proxy"} ${http_proxy:+http_proxy="$http_proxy"} "$@"; }
+  case "$what" in
+  create)
+    key=; for k in "$KEYS.pgp" "$KEYS.gpg"; do [ ! -s "$k" ] || { key=$k; break; }; done; [ -n "$key" ] || halt "Debian's keys are missing on cat5 ($KEYS)"
+    # Without a valid signature it ends here
+    debootstrap --force-check-gpg --keyring="$key" --arch="$4" --variant=buildd --include=ca-certificates,fakeroot,python3-minimal "$SUITE" "$R" "$MIRROR"
+    key=; for k in "$KEYS.pgp" "$KEYS.gpg"; do [ ! -s "$R$k" ] || { key=$k; break; }; done; [ -n "$key" ] || halt "the new folder has no Debian keys"
+    printf 'Types: deb deb-src\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: %s\n\n' "$MIRROR" "$SUITE $SUITE-updates" "$key" "$SECURITY" "$SUITE-security" "$key" > "$R/etc/apt/sources.list.d/debian.sources"
+    rm -f "$R/etc/apt/sources.list"
+    printf '#!/bin/sh\nexit 101\n' > "$R/usr/sbin/policy-rc.d"; chmod 755 "$R/usr/sbin/policy-rc.d"       # no service is ever started in it
+    echo "$4" > "$R/$MARK" ;;
+  build)
+    [ -s "$R/$MARK" ] || halt "$R is not a finished folder of this tool"
+    in=$R/var/tmp/oneli-in; rm -rf --one-file-system "$in"; mkdir -p "$in"; tar -xf - -C "$in" --no-same-owner; exec < /dev/null    # the files of files(), before anything else can read them
+    mount -t proc proc "$R/proc"; mkdir -p "$R/dev/pts"; mount -t devpts -o newinstance,ptmxmode=0666 devpts "$R/dev/pts" 2>/dev/null || true
+    cp --remove-destination -L /etc/resolv.conf "$R/etc/resolv.conf"
+    inside apt-get -q update; inside apt-get -y -q -o Dpkg::Use-Pty=0 dist-upgrade; inside apt-get -y -q -o Dpkg::Use-Pty=0 build-dep libcamera; inside apt-get clean
+    # The reason for this folder: not one package that is not Debian's
+    odd=$(inside dpkg-query -W -f='${Package} ${Version}\n' | grep -E '\+rp[it]' | head -3) || true; [ -z "$odd" ] || halt "Raspberry Pi packages in the folder: $odd"
+    inside id builder > /dev/null 2>&1 || inside useradd -m -u "$4" -U builder
+    find "$R/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system {} +
+    rm -rf --one-file-system "$R/home/builder/tools" "$R/home/builder/out"; mkdir -p "$R/home/builder/out"; mv "$in/tools" "$R/home/builder/tools"; rm -rf "$in"
+    chown -R --no-dereference "$4:$4" "$R/home/builder"
+    chroot --userspec="$4:$4" "$R" /usr/bin/env -i PATH=/usr/bin:/bin HOME=/home/builder LC_ALL=C.UTF-8 ${https_proxy:+https_proxy="$https_proxy"} ${http_proxy:+http_proxy="$http_proxy"} bash /home/builder/tools/oneli-camera/build-deb.sh /home/builder/out
+    find "$R/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system {} + ;;
+  remove) rm -rf --one-file-system "${R:?}" ;;
+  *) halt "unknown: $what" ;; esac
+  exit; fi
+
+# ---- as the user
+root() { sudo ${https_proxy:+https_proxy="$https_proxy"} ${http_proxy:+http_proxy="$http_proxy"} unshare --mount --pid --fork --kill-child bash "$C/debian-folder" _root "$@"; }
+mounted() { awk '{print $5}' /proc/self/mountinfo | grep -qE "^$R(\.part)?(/|\$)"; }
+gone() { # the folder and a half-made one
+  ! mounted || halt "something is mounted in $R. Nothing was deleted"
+  for f in "$R.part" "$R"; do [ ! -e "$f" ] || root remove "$f" < /dev/null; done; }
+tool() { # debootstrap, with at most its three small helpers. Nothing upgraded, nothing removed
+  local new odd a; command -v debootstrap > /dev/null || [ -x /usr/sbin/debootstrap ] || {
+    new=$(apt-get -s install --no-install-recommends debootstrap 2>/dev/null | grep -E '^(Inst|Remv) ') || true
+    odd=$(grep -vE '^Inst (debootstrap|distro-info|distro-info-data|wget) \(' <<< "$new" | awk '{print $1, $2}' | xargs) || true
+    grep -q '^Inst debootstrap ' <<< "$new" && [ -z "$odd" ] || halt "installing debootstrap would change more on cat5: ${odd:-it was not found}. Nothing was changed"
+    read -rp "This has to be installed on cat5 once: $(awk '{print $2}' <<< "$new" | sort | xargs). Install it? [y/n] " a < "${TTY:-/dev/tty}"; case "$a" in y|Y|yes) ;; *) halt "not installed, nothing was built" ;; esac
+    sudo apt-get -y -q install --no-install-recommends debootstrap < /dev/null || halt "debootstrap was not installed"; }; }
+case "${1:-}" in
+build)
+  out=$(realpath -m "${2:?output folder}"); arch=$(dpkg --print-architecture); [ "$arch" = arm64 ] || halt "this is not a 64-bit ARM machine: $arch"
+  [ "$(id -u)" != 0 ] || halt "run it as the ordinary user, it asks for sudo itself"
+  n=$(files | wc -l); [ "$n" = 6 ] || halt "files for the build are missing: $n of 6"
+  [[ $R != *[[:space:]]* ]] || halt "a space in $R"; mkdir -p "$(dirname "$R")"
+  ! mounted || halt "something is mounted in $R. Nothing was changed"
+  o=$(findmnt -no OPTIONS -T "$(dirname "$R")"); for x in nodev noexec nosuid; do [[ ,$o, != *,$x,* ]] || halt "the disk with $R is mounted $x, a system cannot live there"; done
+  tool
+  if [ "$(cat "$R/$MARK" 2>/dev/null)" != "$arch" ]; then
+    [ "$(df --output=avail -m "$(dirname "$R")" | tail -1)" -gt "$MIN_FREE_MB" ] || halt "less than $MIN_FREE_MB MB free on cat5"
+    gone; echo "making Debian 13 in $R"; root create "$R.part" "$arch" < /dev/null || { gone; halt "the folder could not be made. Nothing of it is left"; }
+    mv "$R.part" "$R" 2>/dev/null || sudo mv "$R.part" "$R"; fi
+  files | tar -C "$T" --transform 's|^|tools/|' -cf - -T - | root build "$R" "$(id -u)" || halt "not built"
+  mkdir -p "$out"; cp "$R"/home/builder/out/* "$out/"
+  odd=$(for f in "$out"/*.deb; do dpkg-deb -f "$f" Depends Pre-Depends; done | grep -oE '[^ ]+ \([^)]*\+rp[it][^)]*\)' | sort -u | head -3) || true
+  [ -z "$odd" ] || halt "the packages would need Raspberry Pi's: $odd"
+  echo "built in Debian $(cat "$R/etc/debian_version"), folder $R ($(sudo du -sh "$R" | cut -f1))" ;;
+tool) tool ;;
+remove) [ -e "$R" ] || [ -e "$R.part" ] || { echo "there is no folder"; exit 0; }; gone; echo "RESULT: $R is gone. debootstrap itself stays, it can go with: sudo apt-get remove debootstrap" ;;
+*) sed -n '6,8p' "$0"; exit 2 ;;
+esac

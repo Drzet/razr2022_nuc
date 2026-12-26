@@ -3,7 +3,8 @@
 # cat5. Cameras in desktop apps, issue 36: libcamera with the right mode for 1920x1080 on the
 # ultrawide, its packages held, and an upgrade of firmware-atheros that cannot stop Wi-Fi.
 # No kernel, no restart. The phone on cat5 USB, logged in, camera app closed.
-#   desktop-apps build    touches no phone: Debian's libcamera source with our two patches
+#   desktop-apps build    touches no phone: Debian's libcamera source with our two patches, built in a Debian folder
+#                         of its own (debian-folder). Only debootstrap is installed on cat5, after a question
 #   desktop-apps go       packages, holds and diversion on the phone, then one minute of video
 #   desktop-apps back     the earlier packages (be391b18) and Wi-Fi settings again. Holds stay
 #   desktop-apps status   what is on the phone
@@ -16,7 +17,7 @@ halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
 P() { addr || true; ssh "${O[@]}" $A "$@"; }
 S() { P "$@" </dev/null; }
-inputs() { (cd "$C" && cat build-deb.sh 0*.patch test/test-sizes) | sha256sum | cut -c1-64; }
+inputs() { (cd "$C" && cat debian-folder build-deb.sh 0*.patch test/test-sizes) | sha256sum | cut -c1-64; }
 released() { grep -qxF "$1 $2" "$C/desktop-apps.released" 2>/dev/null; }
 sums() { (cd "$1" && [ -s SHA256SUMS ] && [ "$(ls ./*.deb | wc -l)" = "$(wc -l < SHA256SUMS)" ] && sha256sum --quiet -c SHA256SUMS) > /dev/null 2>&1; }
 versions() { S "dpkg-query -W -f='\${Package} \${Version}\n' libcamera0.4 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera 2>/dev/null | awk '{print \$2}' | sort -u | xargs; true"; }
@@ -35,8 +36,9 @@ case "${1:-}" in
 build)
   i=$(inputs); released build "$i" || halt "Astra has not released this build ($i). Nothing was built"
   if sums "$L2" && [ "$(cat "$L2/inputs" 2>/dev/null)" = "$i" ]; then echo "built already"; else
+    "$C/debian-folder" tool || exit 1      # its question must be seen, so before the log
     rm -rf "$L2.part"; mkdir -p "$L2.part"; echo "building, log $OUT/build.log"
-    bash "$C/build-deb.sh" "$L2.part" > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; halt "not built. If build tools are missing, once: sudo apt-get build-dep libcamera"; }
+    "$C/debian-folder" build "$L2.part" > >(tee "$OUT/build.log" | grep --line-buffered -E '^(making|built in) ') 2>&1 || { sleep 1; tail -5 "$OUT/build.log"; halt "not built. Paste this. cat5's own system was not changed"; }
     for f in "$L2.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 0.4.0-*+oneli2\ arm64|0.4.0-*+oneli2\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
     sums "$L2.part" || halt "the list of packages is not complete"; echo "$i" > "$L2.part/inputs"; rm -rf "$L2"; mv "$L2.part" "$L2"; fi
   echo "RESULT: PASS, packages in $L2, number $(sha256sum < "$L2/SHA256SUMS" | cut -c1-64). Nothing on the phone has changed" ;;
@@ -62,5 +64,5 @@ back)
   S "sh $H/deb-wifi-b board off" || echo "NOTE: the diversion stays, see the line above. It does no harm"
   apply || true; echo "RESULT: $(versions) again, held" ;;
 status) S true 2>/dev/null || halt "phone not reachable on cat5 USB"; echo "libcamera: $(versions)"; S "apt-mark showhold | xargs echo held:; sh $H/deb-wifi-b board state 2>/dev/null || true" ;;
-*) sed -n '6,9p' "$0"; exit 2 ;;
+*) sed -n '6,10p' "$0"; exit 2 ;;
 esac
