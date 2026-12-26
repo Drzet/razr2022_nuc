@@ -1,0 +1,196 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Which sensor mode does libcamera take for which picture size? Its real functions with our sensors' modes.
+  test-sizes SOURCE      a libcamera 0.4.0 source folder with our patches. Not changed. Needs g++
+Taken from the source as they are: validate(), adjustSize(), the software processing's sizes, the list
+of sizes that apps are offered, geometry. Made up: the sensor and everything after the choice.
+The same source without patch 0002 must show the fault of 25 December (1912 instead of 1920)."""
+import re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parents[1]
+FIX = H / "0002-pipeline-simple-Consider-output-sizes-when-choosing-.patch"
+DRIVERS = {"hi1336": "0005-media-i2c-Add-SK-Hynix-Hi1336-image-sensor-driver.patch", "ov50a": "0016-media-i2c-Add-OmniVision-OV50A-image-sensor-driver.patch"}
+MODES = {"hi1336": [(2104, 1560), (1920, 1080), (4208, 3120)], "ov50a": [(2048, 1152), (4096, 3072)]}
+SIMPLE = "src/libcamera/pipeline/simple/simple.cpp"
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""))
+
+
+def cut(text, start):
+    """One function from its first line to the closing brace in the first column."""
+    i = text.index("\n" + start) + 1
+    return text[i:text.index("\n}\n", i) + 3]
+
+
+def between(text, a, b):
+    i = text.index(a)
+    return text[i:text.index(b, i) + len(b)]
+
+
+STUBS = r"""
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <errno.h>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <stdint.h>
+#include <string>
+#include <tuple>
+#include <vector>
+#include <libcamera/geometry.h>
+#undef LOG
+struct Null { template<typename T> Null &operator<<(const T &) { return *this; } };
+#define LOG(...) Null()
+#undef ASSERT
+#define ASSERT(x) assert(x)
+namespace libcamera {
+struct PixelFormat { std::string n; std::string toString() const { return n; }
+	bool operator==(const PixelFormat &o) const { return n == o.n; } bool operator!=(const PixelFormat &o) const { return n != o.n; } bool operator<(const PixelFormat &o) const { return n < o.n; } };
+namespace formats { const PixelFormat RGB888{"RGB888"}, XRGB8888{"XRGB8888"}, ARGB8888{"ARGB8888"}, BGR888{"BGR888"}, XBGR8888{"XBGR8888"}, ABGR8888{"ABGR8888"}; }
+/* The camera interface writes 10 bits packed, on both sensors */
+struct BayerFormat { enum Order { BGGR, GBRG, GRBG, RGGB }; enum class Packing { None, CSI2 }; Order order = BGGR; int bitDepth = 10; Packing packing = Packing::CSI2;
+	static BayerFormat fromPixelFormat(const PixelFormat &) { return {}; } };
+static bool isStandardBayerOrder(BayerFormat::Order) { return true; }
+struct DebayerCpu {
+	struct DebayerInputConfig { Size patternSize; unsigned int bpp; unsigned int stride; std::vector<PixelFormat> outputFormats; };
+	int getInputConfig(PixelFormat inputFormat, DebayerInputConfig &config);
+	Size patternSize(PixelFormat inputFormat);
+	SizeRange sizes(PixelFormat inputFormat, const Size &inputSize);
+	std::vector<PixelFormat> formats(PixelFormat f) { DebayerInputConfig c; assert(!getInputConfig(f, c)); return c.outputFormats; }
+	std::tuple<unsigned int, unsigned int> strideAndFrameSize(const PixelFormat &, const Size &s) { return { s.width * 4, s.width * 4 * s.height }; }
+};
+enum class Orientation { Rotate0 };
+struct Transform {};
+struct CameraSensor { Transform computeTransform(Orientation *) const { return {}; } };
+struct StreamConfiguration { PixelFormat pixelFormat; Size size; unsigned int stride = 0, frameSize = 0, bufferCount = 0; };
+struct Stream {};
+struct V4L2SubdeviceFormat { uint32_t code; Size size; int x; };
+struct V4L2DeviceFormat { struct P { unsigned int bpl = 1, size = 1; }; uint32_t fourcc = 0; Size size; std::array<P, 1> planes; };
+struct V4L2VideoDevice { uint32_t toV4L2PixelFormat(const PixelFormat &) { return 0; } int tryFormat(V4L2DeviceFormat *) { return 0; } };
+struct SimpleCameraData {
+@CONFIGURATION@
+	std::unique_ptr<CameraSensor> sensor_ = std::make_unique<CameraSensor>();
+	std::vector<Stream> streams_{ 1 };
+	std::map<PixelFormat, std::vector<const Configuration *>> formats_;
+	std::unique_ptr<DebayerCpu> converter_, swIsp_ = std::make_unique<DebayerCpu>();
+	std::unique_ptr<V4L2VideoDevice> video_ = std::make_unique<V4L2VideoDevice>();
+};
+struct CameraConfiguration { enum Status { Valid, Adjusted, Invalid }; };
+struct SimpleCameraConfiguration : CameraConfiguration {
+	SimpleCameraData *data_; Orientation orientation = Orientation::Rotate0; std::vector<StreamConfiguration> config_;
+	const SimpleCameraData::Configuration *pipeConfig_ = nullptr; bool needConversion_ = false; Transform combinedTransform_;
+	Status validate();
+};
+"""
+MAIN = r"""
+} /* namespace libcamera */
+using namespace libcamera;
+int main(int argc, char **argv)
+{
+	SimpleCameraData d; std::vector<SimpleCameraData::Configuration> all;
+	const PixelFormat raw{ "10P" };
+	for (int i = 1; i + 1 < argc; i += 2) {
+		SimpleCameraData::Configuration config; auto swIsp_ = d.swIsp_.get(); auto pixelFormat = raw; struct { Size size; } format{ Size(atoi(argv[i]), atoi(argv[i + 1])) };
+		config.code = 0; config.sensorSize = config.captureSize = format.size; config.captureFormat = raw;
+@SIZES@
+		all.push_back(config);
+	}
+	for (const auto &c : all) for (const auto &f : c.outputFormats) d.formats_[f].push_back(&c);
+@LIST@
+	std::vector<Size> ask(rangeDiscreteSizes.begin(), rangeDiscreteSizes.end());
+	for (const auto &c : all) { ask.push_back(c.captureSize); ask.push_back(c.outputSizes.max); }
+	for (const Size &s : ask) {
+		SimpleCameraConfiguration c; c.data_ = &d; c.config_.push_back({ formats::ABGR8888, s });
+		auto r = c.validate(); const auto &o = c.config_[0].size;
+		std::cout << s.width << " " << s.height << " " << c.pipeConfig_->captureSize.width << " " << c.pipeConfig_->captureSize.height << " " << o.width << " " << o.height << " " << (r == CameraConfiguration::Valid) << "\n";
+	}
+}
+"""
+
+
+def run(src, simple, modes, t):
+    """asked size -> (sensor mode, given size, given as asked)"""
+    rd = lambda f: (src / "src/libcamera" / f).read_text()
+    deb = rd("software_isp/debayer_cpu.cpp")
+    x = STUBS.replace("@CONFIGURATION@", "\t" + between(simple, "struct Configuration {", "\n\t};"))
+    x += cut(deb, "int DebayerCpu::getInputConfig") + cut(deb, "Size DebayerCpu::patternSize") + cut(deb, "SizeRange DebayerCpu::sizes")
+    x += "namespace {\n" + cut(simple, "static Size adjustSize") + "}\n" + cut(simple, "CameraConfiguration::Status SimpleCameraConfiguration::validate()")
+    x += MAIN.replace("@SIZES@", "\n".join(re.findall(r"^\s*config\.output(?:Formats|Sizes) = swIsp_->.*;$", simple, re.M))).replace(
+        "@LIST@", "\t" + between(rd("stream.cpp"), "static const std::array<Size,", "\n\t};"))
+    d = Path(tempfile.mkdtemp(dir=t))
+    (d / "x.cpp").write_text(x)
+    # geometry.cpp is the real one, only its log header is replaced
+    (d / "libcamera/base").mkdir(parents=True)
+    (d / "libcamera/base/log.h").write_text("#pragma once\n#include <cassert>\n#define ASSERT(x) assert(x)\n")
+    r = subprocess.run(["g++", "-std=c++17", "-Wall", "-Wno-unused-function", "-I", d, "-I", src / "include", "-o", d / "x", d / "x.cpp", src / "src/libcamera/geometry.cpp"], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit("STOP: the functions of this source do not compile here:\n" + r.stderr[:3000])
+    o = subprocess.run([d / "x", *(str(v) for m in modes for v in m)], capture_output=True, text=True, check=True).stdout
+    return {(a, b): ((c, e), (f, g), bool(ok)) for a, b, c, e, f, g, ok in (map(int, l.split()) for l in o.splitlines())}
+
+
+def judge(old, new):
+    """The rules of the task. Returns what is not true."""
+    no = []
+    for cam in MODES:
+        for s, (mode, got, ok) in old[cam].items():
+            if ok and new[cam][s] != old[cam][s]:
+                no.append(f"{cam}: {s} worked before and has changed: {old[cam][s]} -> {new[cam][s]}")
+            if not ok and new[cam][s] != old[cam][s] and not (new[cam][s][2] and new[cam][s][1] == s):
+                no.append(f"{cam}: {s} changed, but is not given as asked: {new[cam][s]}")
+    if new["hi1336"][1920, 1080] != ((2104, 1560), (1920, 1080), True):
+        no.append(f"hi1336: 1920x1080 gives {new['hi1336'][1920, 1080]}")
+    return no
+
+
+def main(src):
+    text = (src / SIMPLE).read_text()
+    for cam, f in DRIVERS.items():
+        p = (H.parent / "native-shell/patches/camera" / f).read_text()
+        got = [tuple(map(int, m)) for m in re.findall(r"^\+\t\t\.width = (\d+),\n\+\t\t\.height = (\d+),", p, re.M)]
+        verdict(f"{cam}: the modes of this test are those of our driver", got == MODES[cam], got)
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t) / "before"
+        (d / SIMPLE).parent.mkdir(parents=True)
+        shutil.copy(src / SIMPLE, d / SIMPLE)
+        r = subprocess.run(["patch", "-R", "-p1", "-s", "-f", "-d", d, "-i", FIX], capture_output=True, text=True)
+        verdict("patch 0002 is in this source", r.returncode == 0, r.stdout)
+        if r.returncode:
+            return
+        before = (d / SIMPLE).read_text()
+        both = lambda s: {c: run(src, s, m, t) for c, m in MODES.items()}
+        old, new = both(before), both(text)
+        verdict("without it: 1920x1080 of the ultrawide becomes 1912x1080, as measured on 25 December", old["hi1336"][1920, 1080] == ((1920, 1080), (1912, 1080), False), old["hi1336"][1920, 1080])
+        verdict("  and 1280x720 of the ultrawide and 1920x1080 of the main camera are right, as measured", old["hi1336"][1280, 720][1:] == ((1280, 720), True) and old["ov50a"][1920, 1080][1:] == ((1920, 1080), True))
+        no = judge(old, new)
+        verdict("with it: 1920x1080 of the ultrawide is 1920x1080, from the 2104x1560 mode. Every size that worked is as before", not no, "\n       ".join(no))
+        for cam in MODES:
+            print(f"     {cam}: {sum(v[2] for v in old[cam].values())} of {len(old[cam])} sizes were given as asked before, {sum(v[2] for v in new[cam].values())} now. Changed:")
+            for s, v in new[cam].items():
+                if v != old[cam][s]:
+                    print("       {}x{}: was {}x{} from the {}x{} mode, now {}x{} from the {}x{} mode".format(*s, *old[cam][s][1], *old[cam][s][0], *v[1], *v[0]))
+        print("Wrong versions of the patch")
+        for what, a, b in (("only the width is compared", "maxOutputSize.height >= maxStreamSize.height", "true"), ("the smallest output size", "pipeConfig->outputSizes.max;", "pipeConfig->outputSizes.min;"),
+                           ("always the largest mode", "captureSize < pipeConfig_->captureSize", "pipeConfig_->captureSize < captureSize"), ("larger instead of large enough", "maxOutputSize.width >= maxStreamSize.width", "maxOutputSize.width > maxStreamSize.width"),
+                           ("the old comparison", "maxOutputSize = pipeConfig->outputSizes.max", "maxOutputSize = pipeConfig->captureSize")):
+            if text.count(a) != 1:
+                verdict(what, False, "not in the source")
+                continue
+            no = judge(old, both(text.replace(a, b)))
+            verdict(f"refused: {what}", bool(no), "let through")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(Path(sys.argv[1]).resolve())
+    print("RESULT: " + ("FAIL" if bad else "pass"))
+    sys.exit(bool(bad))

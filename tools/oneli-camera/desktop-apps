@@ -1,0 +1,65 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Cameras in desktop apps, issue 36: libcamera with the right mode for 1920x1080 on the
+# ultrawide, its packages held, and an upgrade of firmware-atheros that cannot stop Wi-Fi.
+# No kernel, no restart. The phone on cat5 USB, logged in, camera app closed.
+#   desktop-apps build    touches no phone: Debian's libcamera source with our two patches
+#   desktop-apps go       packages, holds and diversion on the phone, then one minute of video
+#   desktop-apps back     the earlier packages (be391b18) and Wi-Fi settings again. Holds stay
+#   desktop-apps status   what is on the phone
+set -euo pipefail
+C=$(cd "$(dirname "$0")" && pwd); T=$(cd "$C/.." && pwd)
+A=root@172.16.42.1; H=/opt/oneli-camera; V=/var/lib/oneli-camera
+L1=$HOME/oneli/camera/libcam-be391b18; L2=$HOME/oneli/camera/libcam-oneli2; OUT=$HOME/oneli/private/desktop-apps; mkdir -p "$OUT"; chmod 700 "$OUT"
+O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+halt() { echo "STOP: $1" >&2; exit 1; }
+addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
+P() { addr || true; ssh "${O[@]}" $A "$@"; }
+S() { P "$@" </dev/null; }
+inputs() { (cd "$C" && cat build-deb.sh 0*.patch test/test-sizes) | sha256sum | cut -c1-64; }
+released() { grep -qxF "$1 $2" "$C/desktop-apps.released" 2>/dev/null; }
+sums() { (cd "$1" && [ -s SHA256SUMS ] && [ "$(ls ./*.deb | wc -l)" = "$(wc -l < SHA256SUMS)" ] && sha256sum --quiet -c SHA256SUMS) > /dev/null 2>&1; }
+versions() { S "dpkg-query -W -f='\${Package} \${Version}\n' libcamera0.4 libcamera-ipa libcamera-tools libcamera-v4l2 gstreamer1.0-libcamera 2>/dev/null | awk '{print \$2}' | sort -u | xargs; true"; }
+phone() {
+  S true 2>/dev/null || halt "phone not reachable on cat5 USB"
+  S "test \"\$(cat $V/state 2>/dev/null)\" = saved" || halt "the phone has no record of the camera installation ($V). Paste this, nothing was changed"
+  S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "log in to the desktop first"; }
+put() { # folder with packages: tools and packages to the phone, in new folders that then replace the old ones
+  S "rm -rf $H/new && mkdir -p $H/new/debs" || halt "no folder on the phone. Nothing was installed"; addr || true
+  scp -q "${O[@]}" "$C/oneli-camera-setup" "$T/native-shell/deb-wifi-b" $A:$H/new/ < /dev/null && scp -q "${O[@]}" "$1"/*.deb "$1/SHA256SUMS" $A:$H/new/debs/ < /dev/null || halt "not copied. Nothing was installed"
+  S "cd $H/new/debs && sha256sum --quiet -c SHA256SUMS" || halt "copied incompletely. Nothing was installed"
+  S "cd $H && mv new/oneli-camera-setup new/deb-wifi-b . && rm -rf debs && mv new/debs debs && rmdir new" || halt "the copies could not be put in place. Nothing was installed"; }
+apply() { # the desktop's media service reads its camera plugin only when it starts
+  S 'u=$(ps -o user:32= -C kwin_wayland | grep -vx "sddm *" | head -1 | tr -d " "); [ -n "$u" ] && runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u "$u")/bus systemctl --user restart pipewire wireplumber; sleep 5'; }
+case "${1:-}" in
+build)
+  i=$(inputs); released build "$i" || halt "Astra has not released this build ($i). Nothing was built"
+  if sums "$L2" && [ "$(cat "$L2/inputs" 2>/dev/null)" = "$i" ]; then echo "built already"; else
+    rm -rf "$L2.part"; mkdir -p "$L2.part"; echo "building, log $OUT/build.log"
+    bash "$C/build-deb.sh" "$L2.part" > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; halt "not built. If build tools are missing, once: sudo apt-get build-dep libcamera"; }
+    for f in "$L2.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 0.4.0-*+oneli2\ arm64|0.4.0-*+oneli2\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
+    sums "$L2.part" || halt "the list of packages is not complete"; echo "$i" > "$L2.part/inputs"; rm -rf "$L2"; mv "$L2.part" "$L2"; fi
+  echo "RESULT: PASS, packages in $L2, number $(sha256sum < "$L2/SHA256SUMS" | cut -c1-64). Nothing on the phone has changed" ;;
+go)
+  sums "$L2" || halt "no finished packages. First: desktop-apps build"
+  n=$(sha256sum < "$L2/SHA256SUMS" | cut -c1-64); released install "$n" || halt "Astra has not released these packages ($n). Nothing was changed"
+  (cd "$L1/debs" 2>/dev/null && sha256sum --quiet -c --ignore-missing SHA256SUMS) || halt "the earlier packages ($L1) are missing or damaged, there would be no way back"
+  phone; echo "now: $(versions)"; S "$H/oneli-camera _present" > /dev/null || halt "the cameras do not work before the change. Nothing was changed"
+  put "$L2"
+  S "$H/oneli-camera-setup libcamera $H/debs" 2>&1 | tee "$OUT/install.txt" || halt "not installed. Is the phone on the guest Wi-Fi? Then: desktop-apps back"
+  S "sh $H/deb-wifi-b board on" 2>&1 | tee "$OUT/wifi.txt" || halt "the diversion was not set. Then: desktop-apps back"
+  apply || halt "the desktop's media service did not restart. Log out and in, then repeat"
+  echo "Prop the phone up so that its rear cameras see something bright, and do not touch it for a minute."; read -rp "Enter. " _ < "${TTY:-/dev/tty}"
+  # --strict-formats inside: a picture of another size than asked for is an error
+  S "$H/oneli-camera video 1920x1080 16 ultrawide" 2>&1 | tee "$OUT/ultrawide.txt" || halt "the ultrawide gives no 1920x1080. Paste this. Then: desktop-apps back"
+  S "$H/oneli-camera _present" > /dev/null || halt "the desktop user does not see both cameras. Paste this. Then: desktop-apps back"
+  echo "RESULT: PASS. $(versions), held. Now look: camera app, change to the ultrawide. Is there a picture?" ;;
+back)
+  d=$L1/debs; [ -s "$d/SHA256SUMS" ] || halt "$d is missing"; phone
+  t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; cp "$d"/*.deb "$t/"; (cd "$t" && sha256sum ./*.deb > SHA256SUMS && sed 's|  \./|  |' SHA256SUMS | sort > "$t/a" && sed 's|  \./|  |' "$d/SHA256SUMS" | sort > "$t/b" && [ -z "$(comm -23 "$t/a" "$t/b")" ]) || halt "$d is not the tested set"
+  put "$t"; S "$H/oneli-camera-setup libcamera $H/debs" || halt "not installed. Paste this"
+  S "sh $H/deb-wifi-b board off" || echo "NOTE: the diversion stays, see the line above. It does no harm"
+  apply || true; echo "RESULT: $(versions) again, held" ;;
+status) S true 2>/dev/null || halt "phone not reachable on cat5 USB"; echo "libcamera: $(versions)"; S "apt-mark showhold | xargs echo held:; sh $H/deb-wifi-b board state 2>/dev/null || true" ;;
+*) sed -n '6,9p' "$0"; exit 2 ;;
+esac
