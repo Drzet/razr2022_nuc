@@ -14,7 +14,7 @@ export R1=7.3.0-rc6-margay1 R4=7.3.0-rc6-margay2
 H1=$HOME/oneli/margay1/home/oneli; W1=$H1/shell; W4=$HOME/oneli/margay2/home/oneli/shell
 mkdir -p "$W1" "$H1/linux-ncm/out" "$HOME"/oneli/{dp-art2,gpufw,btfw}; echo x > "$HOME/oneli/gpufw/gmu_gen70000.bin"; echo x > "$HOME/oneli/btfw/hpbtfw21.tlv"; echo c > "$H1/linux-ncm/out/.config"
 MODS="rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress"; export MODS
-export SOUND="apr soundwire-qcom snd-soc-sc8280xp snd-soc-qcom-common snd-soc-qcom-sdw snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks q6core q6afe q6afe-dai q6afe-clocks q6adm q6asm q6asm-dai q6routing"
+export SOUND="apr soundwire-qcom snd-soc-sc8280xp snd-soc-qcom-common snd-soc-qcom-sdw snd-q6dsp-common snd-q6apm q6apm-dai q6apm-lpass-dais q6prm q6prm-clocks q6core q6afe q6afe-dai q6afe-clocks q6adm q6asm q6asm-dai q6routing q6usb"
 # margay1 on cat5 as its build leaves it. Its number stands in for 37ce90a8. Nothing of in3 is there: it is not needed any more
 old() { # folder, name, kernel, what the image holds
   local n m; echo "$4" > "$1/i"; n=$(sha256sum < "$1/i" | cut -c1-8); mv "$1/i" "$1/oneli-shell-$n.img"; m=$(mktemp -d "$t/m.XXXXXX"); mkdir -p "$m/lib/modules/$3"; for x in $MODS; do echo "$x" > "$m/lib/modules/$3/$x.ko"; done
@@ -71,7 +71,7 @@ new; on lost; try 1 "would be lost in a start out of charging mode" "a device th
 new; on nolist; try 1 "list of what the kernel has was not written" "no list of features"
 for x in decoder sound; do new; echo $x > "$PF/nofeature"; try 1 "something is missing" "feature missing: $x"; done
 new; on shared; try 1 "fingerprint pins" "fingerprint pins"
-for m in q6prm-clocks soundwire-qcom apr; do new; echo $m > "$PF/lack"; try 1 "not exactly the 19 of the sound. Too many: . Missing: $m" "a sound driver is missing: $m"; done
+for m in q6prm-clocks soundwire-qcom apr; do new; echo $m > "$PF/lack"; try 1 "not exactly the 20 expected. Too many: . Missing: $m" "a sound driver is missing: $m"; done
 new; echo qcrypto > "$PF/extra"; try 1 "Too many: qcrypto. Missing: $" "driver of the crypto engine: the trap"
 new; echo snd-q6usb > "$PF/extra"; try 1 "Too many: snd-q6usb" "a sound driver too many"
 new; echo msm > "$PF/lack"; try 1 "msm is not in the module set" "a module is missing"

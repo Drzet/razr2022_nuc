@@ -72,11 +72,12 @@ echo "  ok  $(sed 1d <<< "$has" | cut -d" " -f2 | xargs)"
 python3 "$T/iris/check.py" --archive "$W4/modules-$R4.tar"
 have=$(tar -tf "$W4/modules-$R4.tar")
 for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
-# Beside margay1's modules exactly the 19 drivers of the sound. A driver for the crypto engine would be seen here, too
+# Beside margay1's modules exactly the 19 drivers of the sound and q6usb. That one was switched on before, but its
+# folder is only built with the sound. Nothing in the device tree binds to it. A driver for the crypto engine would be seen here, too
 names() { sed -nE 's|.*/([^/]+)\.ko$|\1|p' | tr _ - | LC_ALL=C sort; }
-new=$(LC_ALL=C comm -13 <(tar -tf "$W1/modules-$R1.tar" | names) <(names <<< "$have") | xargs); want="apr q6adm q6afe q6afe-clocks q6afe-dai q6apm-dai q6apm-lpass-dais q6asm q6asm-dai q6core q6prm q6prm-clocks q6routing snd-q6apm snd-q6dsp-common snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp soundwire-qcom"
-[ "$new" = "$want" ] || halt "new modules are not exactly the 19 of the sound. Too many: $(LC_ALL=C comm -23 <(tr ' ' '\n' <<< "$new") <(tr ' ' '\n' <<< "$want") | xargs). Missing: $(LC_ALL=C comm -13 <(tr ' ' '\n' <<< "$new") <(tr ' ' '\n' <<< "$want") | xargs)"
-echo "  ok  new modules: the 19 drivers of the sound, nothing else"
+new=$(LC_ALL=C comm -13 <(tar -tf "$W1/modules-$R1.tar" | names) <(names <<< "$have") | xargs); want="apr q6adm q6afe q6afe-clocks q6afe-dai q6apm-dai q6apm-lpass-dais q6asm q6asm-dai q6core q6prm q6prm-clocks q6routing q6usb snd-q6apm snd-q6dsp-common snd-soc-qcom-common snd-soc-qcom-sdw snd-soc-sc8280xp soundwire-qcom"
+[ "$new" = "$want" ] || halt "new modules are not exactly the 20 expected. Too many: $(LC_ALL=C comm -23 <(tr ' ' '\n' <<< "$new") <(tr ' ' '\n' <<< "$want") | xargs). Missing: $(LC_ALL=C comm -13 <(tr ' ' '\n' <<< "$new") <(tr ' ' '\n' <<< "$want") | xargs)"
+echo "  ok  new modules: the 19 drivers of the sound and q6usb, which stays idle, nothing else"
 c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W4" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
 "$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG1" "$I1" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from margay1"; }
 echo "$N" > "$W4/margay2.image"; echo "$RECIPE" > "$W4/margay2.recipe"; echo "$c" > "$W4/margay2.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W4/margay2.set"
