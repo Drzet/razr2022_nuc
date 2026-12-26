@@ -82,3 +82,9 @@ Read in our source: amplifier gain (`PA Volume`) 15, the card driver allows 17, 
 - `test-sound` as expected, 55 stand-in phones. Not repeated: his loudness figures and the simulation.
 - **Risk:** 3 dB more without speaker protection. Only behind the limiter, and only after the owner found step 2 clean.
 - **RELEASED: `try-sound louder`**, `astra/louder` `1424e8922922eb6bed0c5e01533ad84fbd93e762`. Way back `try-sound louder off`. No kernel, no restart.
+
+## Louder: result · 22:45, on `margay3`
+
+Owner compared with his own music: 2 clean, **3 kept** (compressor and limiter, gain 17, ceiling 81), clean at the loudest place. He would like more, and decided to **leave it as it is**. Louder needs speaker protection: idea for later, first step would be the loudspeaker's data in the stock files. The limits of 81 and 17 stay.
+
+- **Open, small:** the script ended with `FAIL, faults` for one line, `SWR bus clsh detected` at 1080 s of this start. The music went on. Not looked into: whether it comes with every waking of the bus. The new path no longer hides this message while the bus goes to sleep and wakes [INFERRED].

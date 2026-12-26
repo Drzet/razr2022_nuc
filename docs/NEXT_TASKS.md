@@ -17,7 +17,7 @@
 - **KWin crashed a second time**, 26 December 15:50, at another place. [First look](evidence/kwin-crash-2-2026-12-26.md). The core is kept on the phone. It is read after the `margay2` run, not before. No backport until then.
 - **Thin lines on the inner screen: repaired in `margay3`.** [Result](evidence/inner-screen-lines-2026-12-26.md).
 - **Loudspeakers after a pause: repaired in `margay3`**, makeshift off. Ceiling 81. [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md).
-- **Louder loudspeaker · owner · RELEASED**, `try-sound louder` from `astra/louder` `1424e8922922eb6bed0c5e01533ad84fbd93e762`. No kernel, no restart. [Review](evidence/margay2-loudspeakers-silent-2026-12-26.md), last section.
+- **Louder loudspeaker: DONE, setting 3 kept**, 26 December 22:45, owner leaves it so. `astra/louder` `1424e892` still has to go into main. Later, if wanted: speaker protection. [Result](evidence/margay2-loudspeakers-silent-2026-12-26.md).
 - **`margay3` is INSTALLED, 26 December 22:25**, image `a5dfb305`, `astra/margay3` `be618b52`. Way back: margay2. [Review and run](evidence/margay3-2026-12-26.md). In main since PR 39.
 - **New agent, offline: housekeeping** of docs, workflows, branches, issues, and a clean kernel branch in place of "dirty". [Assignment](HOUSEKEEPING.md).
 - **Camera run (white balance, exposure, focus, colours) · owner · RELEASED**, same checkout. Packages: `desktop-apps build` any time. `camera-quality go` in daylight, 27 December.
