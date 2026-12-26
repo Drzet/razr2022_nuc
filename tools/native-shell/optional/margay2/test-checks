@@ -7,7 +7,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 H = Path(__file__).resolve().parent
 bad, REL = 0, "7.3.0-rc6-margay2"
-ALL = ["cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"]
+ALL = ["cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch", "sound"]
 
 
 def verdict(name, ok, note=""):

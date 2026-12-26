@@ -23,6 +23,8 @@ FEATURES = {
     "inner-touch": (("goodix-berlin-i2c",), ("goodix,gt9916",)),
     "cover-touch": (("cyttsp5",), ("parade,tma525b",)),
     "fingerprint": (("fpc1264-tee",), ("fpc,fpc1020",)),
+    "sound": (("snd-soc-sc8280xp", "q6apm-dai", "q6apm-lpass-dais", "q6prm-clocks", "soundwire-qcom", "snd-soc-wsa883x", "snd-soc-lpass-wsa-macro", "snd-soc-lpass-va-macro"),
+              ("qcom,sm8475-sndcard", "sdw10217020200")),
     "fold-line": ((), ()),                  # GPIO115 belongs to no device, a program may read it
 }
 FOLD_GPIO = 115

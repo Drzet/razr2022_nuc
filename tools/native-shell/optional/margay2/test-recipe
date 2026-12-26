@@ -37,6 +37,12 @@ SOURCES = {
     "voltage at 850 MHz changed, and the list with it": forged(12, "+			required-opps = <&rpmhpd_opp_turbo_l1>;", "+			required-opps = <&rpmhpd_opp_nom>;"),
     "early messages as in diting's original, and the list with it": forged(9, "+	if (channel != parent)", "+	if (channel)"),
     "two patches in another order": opt(f"{SHORT[11]} \\\n  {SHORT[12]}", f"{SHORT[12]} \\\n  {SHORT[11]}"),
+    "the sound is not taken in": opt('source "$(dirname "${BASH_SOURCE[0]}")/../sound/add.sh"\n', ""),
+    "sound: a patch missing": lambda n: sub(n / O / "sound/add.sh", " ../optional/sound/0002-q6apm-dai-report-periods-outside-the-answer-thread.patch", ""),
+    "sound: a setting built in instead of a module": lambda n: sub(n / O / "sound/add.sh", "CONFIG_QCOM_APR=m CONFIG_SND_SOC_QDSP6", "CONFIG_QCOM_APR=y CONFIG_SND_SOC_QDSP6"),
+    "sound: a setting missing": lambda n: sub(n / O / "sound/add.sh", " CONFIG_SOUNDWIRE_QCOM=m", ""),
+    "sound: the device tree patch changed": lambda n: (n / O / "sound/0004-oneli-loudspeakers-and-microphones.patch").open("a").write("\n"),
+    "sound: a shared patch changed": lambda n: (n / "patches/0031-q6apm-q6prm-guard-callbacks-before-drvdata.patch").open("a").write("\n"),
     "the name of margay1": opt("/-margay1/-margay2}", "/-margay1/-margay1}"),
     "driver for the crypto engine switched on: the trap": opt("/-margay1/-margay2}\"", "/-margay1/-margay2} CONFIG_CRYPTO_DEV_QCE=m\""),
     "options.sh turns the module list off": lambda n: (n / M / "options.sh").open("a").write("export TRIM=0\n"),
@@ -70,7 +76,8 @@ def main(one, two):
     print("Whole images, made up around the real trees")
     x, y = Path(one).read_bytes(), Path(two).read_bytes()
     base = "CONFIG_RTC_DRV_PM8XXX=m\nCONFIG_VIDEO_QCOM_CAMSS=m\n"
-    c1, c2 = f"CONFIG_LOCALVERSION={cr.NAME1}\n" + base, f"CONFIG_LOCALVERSION={cr.NAME2}\n" + base
+    snd = "".join(f"{k}=m\n" for k in sorted(cr.SWITCHED))
+    c1, c2 = f"CONFIG_LOCALVERSION={cr.NAME1}\n" + base, f"CONFIG_LOCALVERSION={cr.NAME2}\n" + base + snd
     says = lambda r: b"Linux version " + r.encode() + b" (x) #1\0"
     files = {"init": b"start", "bin/oneli-up": b"up", "bin/busybox": b"b", "lib/modules/a/x.ko": b"1", "etc/oneli-modules.md5": b"1"}
     new = {**files, "lib/modules/a/x.ko": b"2", "etc/oneli-modules.md5": b"3"}
@@ -109,6 +116,13 @@ def main(one, two):
                  ("the controller's level changed", False, R, c2, edit(f"{cr.POWER}/opp-table/opp14", "opp-level", "180"), new),
                  ("crypto engine off: the trap", False, R, c2, edit(cr.CRYPTO, "status", "disabled", t="s"), new),
                  ("driver for the crypto engine: the trap", False, R, c2 + "CONFIG_CRYPTO_DEV_QCE=m\n", y, new),
+                 ("no driver for SoundWire", False, R, c2.replace("CONFIG_SOUNDWIRE_QCOM=m\n", ""), y, new), ("sound built in", False, R, c2.replace("CONFIG_QCOM_APR=m", "CONFIG_QCOM_APR=y"), y, new),
+                 ("offloading for USB sound as well", False, R, c2 + "CONFIG_SND_SOC_QDSP6_USB=m\n", y, new),
+                 ("a loudspeaker missing", False, R, c2, gone(cr.SWR + "/speaker@0,2", None), new), ("loudspeaker on another pin", False, R, c2, edit(cr.SWR + "/speaker@0,2", "powerdown-gpios", number("/soc@0/pinctrl@f100000"), "57", "1"), new),
+                 ("loudspeakers swap their ports", False, R, c2, edit(cr.SWR + "/speaker@0,1", "qcom,port-mapping", "4", "5", "6", "8"), new),
+                 ("microphones at 3 V", False, R, c2, edit("/soc@0/rsc@17a00000/regulators-1/ldo6", "regulator-max-microvolt", "2de600"), new),
+                 ("microphone supply on the loudspeakers' regulator", False, R, c2, edit(cr.VA, "vdd-micb-supply", number("/soc@0/rsc@17a00000/regulators-0/smps10")), new),
+                 ("SoundWire still off", False, R, c2, edit(cr.SWR, "status", "disabled", t="s"), new), ("sound link to another part", False, R, c2, edit("/sound/wsa-dai-link/cpu", "sound-dai", number(cr.APM + "/bedais"), "68"), new),
                  ("a voltage changed", False, R, c2, edit("/soc@0/rsc@17a00000/regulators-1/ldo11", "regulator-max-microvolt", "325aa0"), new),
                  ("main camera at 90 again", False, R, c2, edit("/soc@0/cci@ac15000/i2c-bus@1/camera@10", "rotation", "5a"), new),
                  ("a setting more", False, R, c2 + "CONFIG_DEV_COREDUMP=y\n", y, new), ("camera driver missing", False, R, c2.replace("CONFIG_VIDEO_QCOM_CAMSS=m\n", ""), y, new),

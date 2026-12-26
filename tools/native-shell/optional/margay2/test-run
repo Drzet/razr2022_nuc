@@ -1,0 +1,142 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run-margay2 and install-margay2 against a stand-in phone. Builds nothing, knows no phone. Every write to the
+# "phone" is recorded. try-sound is a stand-in as well, it has its own test (../sound/test-sound).
+# A state or a fault is a file in $PF: on when it has content, off when it is empty.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-run2.XXXXXX); bad=0; no=0
+export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 FIRST=0 SETTLE=0 TTY=$t/tty; unset LOGGED
+wrong() { bad=1; echo "WRONG: $*"; }
+on() { echo 1 > "$PF/$1"; }; off() { : > "$PF/$1"; }
+mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors,fold,fingerprint} "$t/r/tools/"
+O=$t/r/tools/native-shell/optional; X=$O/margay2; echo 'print("PASS decoder")' > "$t/r/tools/native-shell/iris/check.py"
+export R1=7.3.0-rc6-margay1 R4=7.3.0-rc6-margay2; W1=$HOME/oneli/margay1/home/oneli/shell; W4=$HOME/oneli/margay2/home/oneli/shell; OUT=$HOME/oneli/private/margay2; mkdir -p "$W1" "$W4"
+s() { sha256sum < "$1" | cut -c1-64; }
+# What this script reads out of the real try-sound must be in it
+for x in '  note: the low tone' 'Too quiet: try-sound level' 'RESULT: PASS $1' 'RESULT: FAIL,$BAD' 'RESULT: FAIL, the phone restarted'; do grep -qF -- "$x" "$O/sound/try-sound" || wrong "try-sound no longer says: $x"; done
+grep -q 'HOLD=$R/etc/modprobe.d/oneli-sound-hold.conf' "$O/sound/phone" && grep -q 'echo "blacklist apr" > "$HOLD"' "$O/sound/phone" || wrong "the hold of ../sound/phone is another one"
+# margay1 on cat5 as its build leaves it, margay2 as build-margay2 leaves it. Their numbers stand in
+old() { # folder, name, kernel
+  local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
+  (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }
+O1=$(old "$W1" margay1 "$R1"); H1=$(s "$W1/oneli-shell-$O1.img"); sed -i -e "s/^I1=[0-9a-f]*/I1=$H1/" -e "s/37ce90a8/$O1/g" "$X/common.sh"; sed -n 's/.*RECIPE1=\([0-9a-f]*\)$/\1/p' "$X/common.sh" > "$W1/margay1.recipe"
+printf '#!/bin/bash\necho "RECIPE two"\n' > "$X/check-recipe"
+cat > "$X/build-margay2" <<'P'
+#!/bin/bash
+echo build >> $PF/calls; [ ! -s $PF/nobuild ] || { echo "STOP: Astra has not released this recipe for a build" >&2; exit 1; }; echo "RESULT: PASS, built and checked"
+P
+O4=$(old "$W4" margay2 "$R4"); echo two > "$W4/margay2.recipe"; I4=$(s "$W4/oneli-shell-$O4.img")
+cat > "$O/sound/try-sound" <<'P'
+#!/bin/bash
+echo "sound $* WANT=${WANT:-}" >> $PF/calls; [ ! -s $PF/dead ] || { echo "STOP: no phone on the cable" >&2; exit 1; }
+case "$1" in
+install) [ ! -s $PF/noinstall ] || { echo "NO: these lines keep an audio driver from loading"; exit 1; }; [ -s $PF/nohold ] || echo "blacklist apr" > $PF/hold; echo "installed: topology and profile";;
+first) [ -s $PF/hold ] && [ "$(cat $PF/runs)" = "$WANT" ] || { echo "STOP: not held or another kernel" >&2; exit 1; }
+  [ ! -s $PF/soundreset ] || { echo $RANDOM > $PF/boot; echo $R1 > $PF/runs; echo "RESULT: FAIL, the phone restarted or is lost at: loading the drivers. Paste this output."; exit 1; }
+  [ ! -s $PF/top ] || echo "  note: the low tone was not heard. Expected if the top loudspeaker is defective, then: try-sound mono on"
+  [ ! -s $PF/badfirst ] || { echo "The hold stays on: the next start loads no audio driver"; echo "RESULT: FAIL, state"; exit 1; }; : > $PF/hold; echo "RESULT: PASS with the drivers loaded by hand. At the next start they load at boot: then try-sound check";;
+check) [ ! -s $PF/hold ] || exit 1; [ ! -s $PF/quietsound ] || echo "Too quiet: try-sound level 77, then 80 (one step is 1 dB). Too loud: 71"; [ ! -s $PF/badcheck ] || { echo "RESULT: FAIL, microphone"; exit 1; }; echo "RESULT: PASS loaded at boot";;
+mono) echo "mono $2";; esac
+P
+cat > "$t/r/tools/oneli-camera/camset" <<'P'
+#!/bin/bash
+[ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; case $1 in
+installed) n=$(cat $PF/unread 2>/dev/null); if [ "${n:-0}" -gt 0 ]; then echo $((n - 1)) > $PF/unread; echo "STOP, not true or not possible: Command returned 255"; exit 1; fi; cmp -s "$2" $PF/boot_a || { echo "STOP, not true or not possible: phone: boot_a holds this image"; exit 1; };;
+check) [[ $2 != */margay2/* ]] || [ $# = 5 ] || { echo "no baseline" >> $KEEP/unknown; exit 1; };; phone) case $2 in */margay1/*) [ -s $PF/mods1 ];; *) [ -s $PF/mods2 ] && [ ! -s $PF/otherbuild ] && grep -q margay2 $PF/runs;; esac;;
+push) echo push >> $PF/calls; ! grep -q margay2 $PF/runs || exit 1; echo 1 > $PF/mods2;; unpush) echo unpush >> $PF/calls; ! grep -q margay2 $PF/runs || exit 1; : > $PF/mods2;; *) echo "camset $*" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255; H=/etc/modprobe.d/oneli-sound-hold.conf
+case "$a" in true|sync) ;; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "sync; systemctl reboot"|"systemctl reboot") echo reboot >> $PF/calls; echo $RANDOM$RANDOM > $PF/boot; if grep -q margay2 $PF/boot_a; then echo $R4; else echo $R1; fi > $PF/runs;;
+ "cat $H") [ -s $PF/hold ] && cat $PF/hold;; "mkdir -p /etc/modprobe.d && cat > $H && sync") if [ -s $PF/nohold ]; then cat > /dev/null; else cat > $PF/hold; fi;; "test -e $H") [ -s $PF/hold ];;
+ *"checks kernel") echo "kernel $(cat $PF/boot)" >> $PF/calls; [ ! -s $PF/badkernel ] && echo "KERNEL: PASS" || { echo "KERNEL: FAIL, memory speed"; exit 1; };; *"checks gpu 45") echo gpu >> $PF/calls; [ ! -s $PF/badgpu ] && echo "GPU: PASS, no late interrupt, no new message" || { echo "GPU: FAIL, late interrupts"; exit 1; };;
+ *handoff-delay) [ ! -s $PF/handoff ];; "df "*) cat $PF/free;; *power_supply*) cat $PF/charge;; "ps -o user="*) ;; "systemctl -q is-active oneli-fold oneli-sensors"*) [ ! -s $PF/nofold ];;
+ "cd / && ls "*) d=$(mktemp -d $KEEP/s.XXXXXX); mkdir -p $d/home/u/.config $d/var/lib/sddm/.config; for f in home/u/.config/kwinoutputconfig.json var/lib/sddm/.config/kwinoutputconfig.json home/u/.config/plasma-org.kde.plasma.desktop-appletsrc; do echo x > $d/$f; done; [ ! -s $PF/nofreeze ] || rm -r "${d:?}/home"; tar -C $d -czf - .;;
+ "for b in /sys/class/backlight/"*) echo "/sys/class/backlight/oneli-inner 0 of 3515";; "b=/sys/class/backlight/oneli-inner"*) echo bright >> $PF/calls;; "systemctl stop sddm"*) echo offon >> $PF/calls;;
+ *"grep -ciE"*) cat $PF/lost 2>/dev/null || echo 0;; "journalctl --list-boots"*) echo " 0 abc"; echo "now: margay1";; "journalctl"*) echo "[    9.7] oneli kernel: panel-oneli-inner: inner panel start 1: status 0x9c at attempt 1"; echo "[   13.345] oneli kernel: wlan0 aa:bb:cc:dd:ee:ff";;
+ "cat > "*|"python3 - --live") cat > /dev/null;; *"tar -C "*) cat > /dev/null;; "cmp -s /run/oneli-sound/"*) [ -s $PF/soundfiles ];; "sh /run/oneli-sound/phone install") echo soundfiles >> $PF/calls; [ ! -s $PF/nosoundfiles ] && echo 1 > $PF/soundfiles;; "sh /run/oneli-sound/phone state") [ ! -s $PF/badsound ] && echo "card 1" || { echo "NOT: two amplifiers"; exit 1; };;
+ "bash /run/login-quiet state") [ ! -s $PF/loud ];; "bash /run/login-quiet"*) echo "quiet $a" >> $KEEP/unknown;; *"touch-check state"|*"_present"*|*monitor-check*) ;; *"clock-service state") [ ! -s $PF/noclock ];;
+ "systemctl -q is-active oneli-rtc"*) [ ! -s $PF/noclock ];; "systemctl -q is-active oneli-fold") [ ! -s $PF/foldgone ];; "systemctl -q is-active oneli-sensors"*|"timeout 90"*) ;; *debug/gpio*) echo "READS THE PIN LIST: $a" >> $KEEP/unknown;; *) echo "$a" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/fastboot" <<'P'
+#!/bin/bash
+case $1 in devices) n=$(cat $PF/seen); echo $((n + 1)) > $PF/seen; if [ -s $PF/other ] || [ $n -gt 0 ]; then echo "x fastboot"; fi;;
+ boot) echo "boot ${2##*/} hold=$(cat $PF/hold 2>/dev/null)" >> $PF/calls; [ ! -s $PF/bootfail ] || exit 1; echo 0 > $PF/seen; echo $RANDOM$RANDOM > $PF/boot; k=$(grep -c '^boot' $PF/calls); if [ -s $PF/newdead ] || [ -s $PF/dead$k ]; then echo 1 > $PF/dead; else echo $R4 > $PF/runs; fi;;
+ flash) echo "flash $2 $(cat "$3")" >> $PF/calls; [ ! -s $PF/flashfail ] || exit 1; cp "$3" $PF/boot_a;;
+ reboot) : > $PF/dead; echo 0 > $PF/seen; echo $RANDOM > $PF/boot; if grep -q margay2 $PF/boot_a; then echo $R4 > $PF/runs; [ ! -s $PF/newdead ] || echo 1 > $PF/dead; else echo $R1 > $PF/runs; fi;; esac
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/* "$O/sound/try-sound" "$t/r/tools/oneli-camera/camset"
+# The owner's answers, one per question, then always yes
+says() { printf '%s\n' "$@" y y y y y y y y y y y y y y > "$t/answers"; }
+sed -i 's|< "\$TTY"|<\&9|g' "$X/run-margay2" "$X/install-margay2" "$O/margay1/common.sh"      # one stream of answers for the whole script
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; [ ! -d "$OUT" ] || mv "$OUT" "$t/out$no"; mkdir -p "$OUT"; cp "$W1/oneli-shell-$O1.img" "$PF/boot_a"; echo "$R1" > "$PF/runs"; echo 1 > "$PF/boot"; echo 5000 > "$PF/free"; echo 70 > "$PF/charge"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods1; off mods2; says y; }
+try() { local want=$1 text=$2 name=$3 rc; shift 3; echo 0 > "$PF/seen"; last=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/$1" "${@:2}" 2>&1 9< "$t/answers"); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$last"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -14 <<< "$last"; fi; }
+has() { grep -qE -- "$1" <<< "$last" || { wrong "$2: not said: $1"; sed -n '/=== SUMMARY/,$p' <<< "$last"; }; }
+hasnot() { ! grep -qE -- "$1" <<< "$last" || wrong "$2: said: $1"; }
+dry() { ! grep -qE '^(flash|boot|push|reboot|sound|soundfiles)' "$PF/calls" || wrong "$1: touched the phone: $(xargs < "$PF/calls")"; }
+noflash() { ! grep -q '^flash' "$PF/calls" || wrong "$1: wrote boot_a"; }
+order() { local o; o=$(sed 's/ .*//' "$PF/calls" | xargs); [ "$o" = "$2" ] || wrong "$1: order $o"; }
+home1() { grep -qx margay1 "$PF/boot_a" && [ "$(cat "$PF/runs")" = "$R1" ] && [ ! -s "$PF/mods2" ] && [ -s "$PF/mods1" ] || wrong "$1: margay1 is not clean again: $(cat "$PF/boot_a" "$PF/runs" | xargs)"; }
+nopass() { [ ! -e "$OUT/trial.pass" ] || wrong "$1: passed"; }
+echo "Refused before anything happens"
+: > "$X/released-starts"; new; try 1 "not released the two RAM starts" "no release" run-margay2 go; order norelease ""; echo 1 > "$X/released-starts"; new; try 1 "not released the two RAM starts" "one start is not two" run-margay2 go; order one ""; echo 2 > "$X/released-starts"
+new; on nobuild; try 1 "was not built. The phone was not touched" "not built" run-margay2 go; dry nobuild
+for x in "nofold:fold program or rotation" "handoff:boot test" "nofreeze:settings could not be saved" "camset-push:not copied"; do new; on "${x%%:*}"; try 1 "${x#*:}" "refused: ${x%%:*}" run-margay2 go; ! grep -q '^boot\|^flash' "$PF/calls" || wrong "started: $x"; [ ! -e "$OUT/starts" ] || wrong "a start is used up: $x"; done
+new; off mods1; try 1 "modules of margay1 on the phone are not complete" "margay1's modules damaged" run-margay2 go; dry mods; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay1" "something else in boot_a" run-margay2 go; dry boot_a; new; echo 7.3.0-rc6-in3 > "$PF/runs"; try 1 "does not run margay1" "another kernel runs" run-margay2 go; dry kernel
+new; echo 300 > "$PF/free"; try 1 "less than 800 MB" "phone is full" run-margay2 go; dry full; new; echo 20 > "$PF/charge"; try 1 "battery must be above 25" "battery low" run-margay2 go; ! grep -q '^boot' "$PF/calls" || wrong "started with a low battery"
+new; on nohold; try 1 "cannot be held back for the first start. No start was made" "audio drivers cannot be held back" run-margay2 go; ! grep -q '^boot' "$PF/calls" || wrong "started without the hold"
+new; on other; try 1 "in fastboot on cat5 already" "another phone in fastboot" run-margay2 go; ! grep -q '^boot' "$PF/calls" || wrong "started"
+mv "$W1/modules-$R1.tar" "$t/away"; new; try 1 "not complete on cat5. Without it there is no way back" "margay1 incomplete on cat5" run-margay2 go; dry way; mv "$t/away" "$W1/modules-$R1.tar"
+echo "The run"
+new; try 0 "RESULT: PASS, both starts" "all right" run-margay2 go; home1 good; noflash good; order good "build push sound boot gpu kernel sound sound boot kernel sound reboot unpush"
+[ "$(cut -d' ' -f1 "$OUT/trial.pass")" = "$I4" ] || wrong "no record"; [ "$(grep '^boot' "$PF/calls" | sed 's/.*hold=//' | xargs -d'\n' printf '[%s]')" = "[blacklist apr][]" ] || wrong "held at the first start and only there: $(grep '^boot' "$PF/calls")"
+[ "$(grep '^sound' "$PF/calls" | cut -d' ' -f2,3 | sed 's/ WANT.*//' | xargs)" = "install first mono on check" ] || wrong "sound calls: $(grep ^sound "$PF/calls")"; has "start 1:      ok  +inner screen: picture at once \(panel: status 0x9c at attempt 1\)" good; has "start 2:      ok  +sound: PASS loaded at boot" good; hasnot ": +NOT |NOT BACK" good
+grep -q 'RESULT: PASS, both starts' "$OUT/run.txt" || wrong "the output is not kept"; try 1 "used up" "  no third start" run-margay2 go; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "starts"
+new; echo 2 > "$PF/unread"; try 0 "RESULT: PASS" "boot_a not readable at first" run-margay2 go; new; echo 99 > "$PF/unread"; try 1 "could not be read. It says nothing" "boot_a not readable at all" run-margay2 go; dry unreadable
+new; on top; on quietsound; try 0 "RESULT: PASS, both starts" "top loudspeaker silent and too quiet: said, no fault" run-margay2 go; has "sound, note: low tone not heard" top; has "sound, level: NOT a normal level. Louder: try-sound level 77" top
+echo "Faults: noted, the run goes on"
+for x in "badgpu:1:graphics: FAIL, late" "badkernel:2:kernel: FAIL, memory speed" "badcheck:2:sound: FAIL, microphone"; do f=${x%%:*}; y=${x#*:}; new; on "$f"; try 0 "RESULT: not everything is right" "$f" run-margay2 go; has "start ${y%%:*}: +NOT ${y#*:}" "$f"; nopass "$f"; home1 "$f"; noflash "$f"; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "$f: starts"; done
+new; echo 3 > "$PF/lost"; try 0 "not everything is right" "lost graphics answers in the whole start" run-margay2 go; has "NOT graphics, whole start: 3 messages" lost; nopass lost
+new; on badfirst; try 0 "not everything is right" "sound fails by hand: the second start still tests the screen" run-margay2 go; has "start 1: +NOT sound: FAIL, state" badfirst; has "start 2: +ok +inner screen: picture at once" badfirst; has "start 2: +sound: left out, the audio drivers are still held back" badfirst; [ "$(grep '^boot' "$PF/calls" | grep -c 'hold=blacklist apr')" = 2 ] || wrong "not held at the second start"; nopass badfirst; home1 badfirst
+new; on soundreset; try 0 "not everything is right" "the phone resets while the sound loads" run-margay2 go; has "sound, phone: it restarted by itself and runs margay1 again" reset; ! grep -q '^sound mono' "$PF/calls" || wrong "mono on a phone that restarted"; has "start 2: +ok +inner screen" reset; home1 reset; nopass reset
+new; on noinstall; try 0 "not everything is right" "sound files do not go in: held all the same" run-margay2 go; has "sound, files: not installed" noinstall; [ "$(grep '^boot' "$PF/calls" | grep -c 'hold=blacklist apr')" = 2 ] || wrong "not held"; ! grep -q '^sound first\|^sound check' "$PF/calls" || wrong "sound tried without its files"
+echo "Dark screen. Answers: cable, screen, brightness, off and on, ..."
+new; says "" n y; try 0 "not everything is right" "brightness helps" run-margay2 go; has "start 1: +NOT inner screen: DARK, picture only after setting the brightness" bright; has "start 2: +ok +inner screen" bright; ! grep -q offon "$PF/calls" || wrong "too much done"; nopass bright; [ -s "$OUT/dark1.txt" ] || wrong "no evidence"
+new; says "" n n y; try 0 "not everything is right" "off and on helps" run-margay2 go; has "DARK, picture only after switching the screen off and on" offon; grep -q '^sound first' "$PF/calls" || wrong "sound left out"; nopass offon
+new; says "" n n n; try 0 "not everything is right" "nothing helps: kernel checked, no login wanted, second start made" run-margay2 go; has "start 1: +NOT inner screen: DARK, nothing helped" dark; has "start 1: +sound: left out, the screen is dark" dark; has "start 1: +ok +kernel" dark; ! grep -q '^sound first\|^gpu' "$PF/calls" || wrong "needs a login that nobody can make"; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "no second start"; home1 dark
+new; says "" y n n n; try 0 "not everything is right" "dark only at the second start" run-margay2 go; has "start 2: +NOT inner screen: DARK, nothing helped" dark2; ! grep -q '^sound check' "$PF/calls" || wrong "sound check on a dark screen"; nopass dark2
+echo "It does not come up"
+new; on newdead; try 1 "THE PHONE IS NOT BACK YET: run-margay2 back" "margay2 does not start" run-margay2 go; has "margay2 does not come up. Restart the phone" dead; [ "$(grep -c '^boot ' "$PF/calls")" = 1 ] || wrong "started again"; noflash dead; nopass dead; off dead; echo "$R1" > "$PF/runs"; try 0 "margay1 runs again" "  then back" run-margay2 back; home1 dead
+new; on dead2; try 1 "NOT BACK YET" "the second start does not come up" run-margay2 go; has "start 1: +ok +sound" dead2; has "start 2: +NOT start: margay2 does not come up" dead2; nopass dead2
+new; on bootfail; try 1 "The start is not used up" "fastboot refuses" run-margay2 go; off bootfail; echo "$R1" > "$PF/runs"; says y; try 0 "RESULT: PASS, both starts" "  again, both starts are still there" run-margay2 go; home1 bootfail
+new; on otherbuild; try 0 "not everything is right" "another build runs" run-margay2 go; has "kernel or modules are not this margay2" other; [ "$(grep -c '^boot ' "$PF/calls")" = 1 ] || wrong "a second start of another build"; home1 other; nopass other
+echo "Interrupted"
+new; cp "$O/sound/try-sound" "$t/ts"; sed -i 's/^first) /first) [ ! -s $PF\/int ] || { : > $PF\/int; kill -9 $(cat $PF\/pid) 2>\/dev\/null; exit 1; }; /' "$O/sound/try-sound"; sed -i.k 's/^X=\/run/echo $$ > $PF\/pid; X=\/run/' "$X/run-margay2"
+on int; try 1 "" "cut off during the sound of the first start" run-margay2 go; [ "$(cat "$PF/runs")" = "$R4" ] || wrong "case"; says y; try 0 "RESULT: PASS, both starts" "  go again: goes on in the same start" run-margay2 go; has "start 1, going on in it" int; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "starts: $(grep -c '^boot ' "$PF/calls")"; home1 int
+new; on int; try 1 "" "cut off, then the phone was restarted" run-margay2 go; echo 77 > "$PF/boot"; echo "$R1" > "$PF/runs"; says y; try 0 "not everything is right" "  go again: only the second start is left" run-margay2 go; has "start 1: +NOT start: interrupted, not repeated" int2; has "start 2: +ok +inner screen" int2; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "starts"; nopass int2; home1 int2
+cp "$t/ts" "$O/sound/try-sound"; mv "$X/run-margay2.k" "$X/run-margay2"; chmod +x "$X/run-margay2"
+new; try 0 "RESULT: PASS" "before the report" run-margay2 go; try 0 "== end" "report" run-margay2 report; has "== start 2 " report; hasnot "aa:bb:cc" report
+echo "Installation"
+rm -f "$X/released-boot_a"; new; try 1 "not passed its RAM starts" "without the RAM starts" install-margay2 check; dry untested
+pass() { new; echo "$I4 x" > "$OUT/trial.pass"; on soundfiles; says yes; }
+pass; try 0 "PASS, ready.*NOT released" "check" install-margay2 check; dry check; : > "$X/released-boot_a"; try 1 "Astra has not released" "go, release file empty" install-margay2 go; dry unreleased
+echo 00000000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another image was released" install-margay2 go; dry other
+echo "${I4:0:8}" > "$X/released-boot_a"; new; says yes; try 1 "has not passed its RAM starts" "released, but no RAM starts" install-margay2 go; dry nostarts
+printf '%s\nram-start-accepted\n' "${I4:0:7}" > "$X/released-boot_a"; new; says yes; try 1 "has not passed its RAM starts" "accepted, but too few digits" install-margay2 go; dry short
+printf '%s\nram-start-accepted\n' "${I4:0:8}" > "$X/released-boot_a"; new; says yes; try 0 "RESULT: margay2 is installed" "accepted by Astra without PASS" install-margay2 go; grep -q '^soundfiles' "$PF/calls" || wrong "sound files not installed"
+echo "$I4" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-margay2 go; dry no
+pass; try 0 "RESULT: margay2 is installed and checked$" "install" install-margay2 go; order install "push flash kernel"; grep -qx 'flash boot_a margay2' "$PF/calls" || wrong "flash calls"; try 0 "installed: margay2" "  status" install-margay2 status; try 0 "RESULT: margay2 is installed" "  finish again" install-margay2 finish
+try 0 "RESULT: margay1 is back" "  back" install-margay2 back; home1 back; hasnot NOTE back; try 0 "installed: margay1" "  status" install-margay2 status; try 0 "RESULT: margay1 is back" "  back twice" install-margay2 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote margay1 twice"
+pass; echo "blacklist apr" > "$PF/hold"; try 0 "sound is still held back" "installed with the sound held back: said" install-margay2 go
+pass; off soundfiles; on nosoundfiles; try 1 "sound files are not on the phone. boot_a is unchanged" "sound files do not go in" install-margay2 go; noflash nosoundfiles
+for x in camset-check camset-push; do pass; on $x; try 1 "STOP" "refused before writing: $x" install-margay2 go; noflash "$x"; done; pass; off mods1; try 1 "no way back" "refused before writing: margay1's modules" install-margay2 go; dry mods1
+pass; on flashfail; try 1 "flash failed" "flash fails" install-margay2 go; off flashfail; try 0 "margay1 is back" "  back from there" install-margay2 back; home1 flashfail
+pass; on newdead; try 1 "does not come back" "the installed margay2 does not start" install-margay2 go; try 0 "margay1 is back" "  back from a dead phone" install-margay2 back; home1 dead
+for x in badkernel:kernel badsound:sound loud:login-window-log noclock:clock foldgone:fold; do pass; on "${x%:*}"; try 1 "INSTALLED, but not right:.*${x#*:}" "fault afterwards is named: ${x#*:}" install-margay2 go; done
+pass; echo 3 > "$PF/lost"; try 1 "not right: graphics" "lost graphics answers" install-margay2 go; off mods1; try 1 "Do not flash" "  back without margay1's modules is refused" install-margay2 back; [ "$(grep -c '^flash' "$PF/calls")" = 1 ] || wrong "flashed without modules"
+pass; echo 99 > "$PF/unread"; try 1 "could not be read" "back, boot_a not readable" install-margay2 back; dry unreadable
+pass; echo z >> "$W4/oneli-shell-$O4.img"; try 1 "changed since its check" "margay2 damaged on cat5" install-margay2 check; dry damaged
+[ ! -s "$t/unknown" ] || { wrong "commands the stand-in does not know"; sort -u "$t/unknown" | cut -c1-200; }
+[ $bad = 0 ] && echo "ALL AS EXPECTED. Made in $t, can be deleted"; exit $bad

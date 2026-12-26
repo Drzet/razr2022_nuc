@@ -1,6 +1,6 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
-"""On the phone, as root, from try-margay2 and install-margay2. Reads only.
+"""On the phone, as root, from run-margay2 and install-margay2. Reads only.
   checks kernel        name, list of features, CPU capacities, PCIe0, camera rotation, first start of the inner screen,
                        brightness, graphics, memory still asked to run at full speed, core voltage of the storage.
                        Reads the root partition for 3 s, at most 4 GB, to get the storage to its top clock
@@ -9,7 +9,7 @@
 import glob, importlib.machinery, importlib.util, os, re, subprocess, sys, time
 from pathlib import Path
 H, R = Path(__file__).resolve().parent, os.environ.get("ROOT", "")
-NEED = {"cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"}
+NEED = {"cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch", "sound"}
 bad = []
 
 
