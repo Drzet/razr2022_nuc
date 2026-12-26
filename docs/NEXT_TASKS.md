@@ -21,6 +21,11 @@
 - **`margay3` is INSTALLED, 26 December 22:25**, image `a5dfb305`, `astra/margay3` `be618b52`. Way back: margay2. [Review and run](evidence/margay3-2026-12-26.md). In main since PR 39.
 - **New agent, offline: housekeeping** of docs, workflows, branches, issues, and a clean kernel branch in place of "dirty". [Assignment](HOUSEKEEPING.md).
 - **Camera run (white balance, exposure, focus, colours) · owner · RELEASED**, same checkout. Packages: `desktop-apps build` any time. `camera-quality go` in daylight, 27 December.
+- **Camera agent, offline, after the camera run: a newer libcamera in place of more own patches on 0.4.0.** The owner asked for something ready-made. Found by Astra, 26 December, not tested:
+  - 0.7.0 (January 2026) brought debayering on the graphics chip and a colour matrix to the software ISP. 0.8.0 exists as a Debian package, its folder for tuning files is `ipa/softisp`.
+  - Contrast autofocus for the software ISP, by others: `cyjin-yl/tb371fc-mainline` pull 27 (0.7.2, needs no kernel patch), `lenovo-basements/linux-asphalt-build` issue 2, manual focus by Vasiliy Doylov on the libcamera list.
+  - Qualcomm's own hardware driver (CAMSS OPE, v12 of 2 November) is for Agatti, not for our chip.
+  - Wanted: which version, which of our five patches are still needed, what PipeWire needs with it, licences, heat and speed of the graphics path, way back. A proposal first, no build.
 - **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
