@@ -77,7 +77,7 @@ The router got new firmware before it. `/etc/NetworkManager/conf.d/oneli-wifi.co
 - Not needed: the patch without TWT, newer Wi-Fi firmware.
 - **Not shown yet:** that it holds after a restart and over hours, what it costs in battery, and speed. Each state was one joining. Only this router was tested.
 
-**For Astra:** put the file into the image and the installer:
+**Done by Astra, 26 December:** in `deb-kde` (new Debian installations) and in `install-margay2 go`, from which the next installer is made. A file that is there stays. The kernel image holds no such files. The content:
 
 ```
 [connection]
