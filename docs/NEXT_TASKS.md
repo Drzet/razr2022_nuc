@@ -4,7 +4,7 @@
 
 ## Open work, in this order
 
-**Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. **`margay1` is RELEASED for `boot_a`** (owner, 07:15: nothing else was unusual): `install-margay1 go` from `astra/one-run` `d3ca1272cbab06445586d8bdc94e20b257d9cb2e`. The dark start is known and the same in in3.
+**Now, 26 December 07:10.** `one-run` is done, [result](evidence/one-run-2026-12-26.md). Three offline tasks, no run for the owner before they come together in **one** build, `margay2`. **`margay1` is INSTALLED and checked** (owner, 26 December 07:27, image `37ce90a8`). in3 is the way back: `install-margay1 back`. The owner travels until about 12:00 and takes cat5 with him, no run before that. The dark start is known and the same in in3.
 
 - **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: diting 0105 and 0106 (display clock and PLL while running), and the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
 - **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
