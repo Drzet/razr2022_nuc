@@ -40,7 +40,7 @@ new; on isroot; b 1 "as the ordinary user" "as root"; nothing root
 new; for o in nodev noexec nosuid; do echo ",$o" > "$PF/options"; b 1 "mounted $o" "disk mounted $o"; nothing $o; done
 new; echo 7000 > "$PF/free"; b 1 "MB free" "too little space"; nothing space
 new; echo "$R/proc" > "$PF/mounts"; b 1 "something is mounted" "something mounted in the folder"; nothing mounts
-new; P=$t/r/native-shell/patches/camera; mv "$P" "$t/away"; b 1 "files for the build are missing: 4 of 6" "files missing"; nothing files; mv "$t/away" "$P"
+new; P=$t/r/native-shell/patches/camera; mv "$P" "$t/away"; b 1 "files for the build are missing: 5 of 7" "files missing"; nothing files; mv "$t/away" "$P"
 echo "debootstrap on cat5"
 # Only the stand-in counts, also on a machine that has a real one
 sed -i "s#command -v debootstrap > /dev/null || \[ -x /usr/sbin/debootstrap \]#[ -x $t/bin/debootstrap ]#" "$F"; grep -q -- "-x $t/bin/debootstrap" "$F" || wrong "the test does not fit the script"
@@ -58,7 +58,7 @@ new; on badsign; b 1 "Nothing of it is left" "wrong signature"; [ ! -e "$R" ] &&
 new; mkdir -p "$R.part/usr"; echo half > "$R.part/usr/x"; b 0 "built in Debian 13.2" "half a folder left by a power cut is made anew"; [ ! -e "$R.part" ] && [ ! -e "$R/usr/x" ] || wrong "half-made folder used"
 grep -q "^debootstrap --force-check-gpg --keyring=$t/keys.gpg --arch=arm64 " "$PF/calls" || wrong "the signature is not asked for"
 grep -q '^Types: deb deb-src' "$R/etc/apt/sources.list.d/debian.sources" && grep -q trixie-security "$R/etc/apt/sources.list.d/debian.sources" && [ "$(sh "$R/usr/sbin/policy-rc.d"; echo $?)" = 101 ] || wrong "sources or start lock in the folder"
-[ "$(cat "$PF/files")" = 6 ] || wrong "files in the folder: $(cat "$PF/files")"; [ -s "$t/out$no/SHA256SUMS" ] && [ -s "$t/out$no/libcamera0.4_x_arm64.deb" ] || wrong "no packages"; [ -z "$(ls "$R/tmp")" ] || wrong "build files left"
+[ "$(cat "$PF/files")" = 7 ] || wrong "files in the folder: $(cat "$PF/files")"; [ -s "$t/out$no/SHA256SUMS" ] && [ -s "$t/out$no/libcamera0.4_x_arm64.deb" ] || wrong "no packages"; [ -z "$(ls "$R/tmp")" ] || wrong "build files left"
 ! grep -q '^HOST' "$PF/calls" || wrong "cat5's apt was used: $(grep HOST "$PF/calls")"
 echo "Later builds"
 touch "$R/home/builder/out/old"; : > "$PF/calls"; b 0 "built in Debian" "the folder is used again"; ! grep -q '^debootstrap' "$PF/calls" && grep -q '^IN .*apt-get.*dist-upgrade' "$PF/calls" || wrong "made anew or not brought up to date"
