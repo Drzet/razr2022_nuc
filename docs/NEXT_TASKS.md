@@ -7,7 +7,7 @@ Coordinator: Astra. The owner relays, merges, deletes branches and tests on the 
 1. **Camera run · owner · RELEASED, 27 December in daylight.** `tools/oneli-camera/camera-quality go`, phone on cat5 USB. White balance, exposure, focus, pictures for the colours. Until it is reported nobody changes `tools/oneli-camera`.
 2. **Housekeeping · its agent.** Docs, workflows, tools, and a clean kernel branch in place of "dirty". [Assignment](HOUSEKEEPING.md).
 3. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· Astra.** `oneli-fold` shall act when the set of screens changes, and only then, so that switching it on by hand stays possible.
-4. **Old branches · owner.** 61 are agreed, [names and commits](BRANCHES-TO-DELETE.txt). That file goes afterwards.
+4. **Old branches · owner.** The first 61 are gone. 13 more are agreed, [names and commits](BRANCHES-TO-ARCHIVE.txt). "tag" means: kept as tag `archive/…` first. Then delete that file.
 5. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)). Read the second core on the phone. No backport before that.
 
 ## Waiting
