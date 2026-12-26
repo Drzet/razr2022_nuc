@@ -30,9 +30,18 @@ D0113 is out, as agreed. The 12 changed driver files compile with `W=1` without 
 
 ## Dark inner screen
 
-- **Recorded:** every first start that failed with 0x0c and used the driver's second attempt gave a picture. That attempt has a real power-off before it, the first one never had. in3's dark start was 0x9c at attempt 1.
-- **[INFERRED]** The missing power-off is the cause. The clock patches remove a second fault, which was there in dark and good starts alike.
-- **Missing proof, one line on cat5:** `grep "inner panel start 1" ~/oneli/private/margay1/kernel-start.log`. "attempt 1" supports this, "attempt 2" with a dark screen would refute it.
+| First start of the panel | Attempt | Picture |
+|---|---|---|
+| in3, RAM, 25 Dec about 19:00 | 1 | **dark** |
+| `margay1`, RAM, 26 Dec | 1 | **dark** (owner's log line, 26 Dec 13:25: `[    9.739292] ... inner panel start 1: status 0x9c at attempt 1`) |
+| Inner touch, RAM, 24 Dec 23:12 | 1 | "worked at once" in the handoff, noted beside the status. Whether a picture was seen before the login window was restarted is not recorded |
+| Inner touch, RAM, 24 Dec 23:52 | 2 | yes |
+| in1 from flash, 25 Dec | 2 | yes |
+| in3, second RAM start, 25 Dec | 2 | yes |
+
+- **Both known dark starts used the first attempt, every second attempt gave a picture.** Only the second attempt has a real power-off before it. With `margay1` a lost brightness command is ruled out: it was sent without an error.
+- **[INFERRED]** The missing power-off is the cause. Six starts are few, and the one of 24 Dec 23:12 may be a first attempt with a picture. Then the missing power-off would make a dark start possible, not certain. The fix is the same.
+- The clock patches remove a second fault, which was there in dark and good starts alike.
 - Only a start on the phone can prove the fix. The driver cannot see a dark picture, 0x9c was there too. **The look decides.**
 
 ## Assumed, not shown
