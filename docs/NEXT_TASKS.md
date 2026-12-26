@@ -9,7 +9,7 @@
 - **Camera packages: INSTALLED, passed**, 26 December 14:23, ultrawide seen in the camera app. [Result](evidence/camera-packages-2026-12-26.md). The release is used up.
 - **Kernel agent: `margay2` is finished**, [review](evidence/margay2-release-review-2026-12-26.md). Nothing open until the owner's run is there.
 - **Owner, RELEASED, in this order, one after the other:**
-  1. Main camera's exposure: `desktop-apps look`, `build`, `go`, on margay1.
+  1. Main camera's exposure: **DONE**, 26 December 15:50, `+oneli3` installed, both cameras steady. [Result](evidence/camera-packages-2026-12-26.md).
   2. `run-margay2 go`: build, two RAM starts, back to margay1. Not `boot_a`.
 - **Astra: `oneli-fold` keeps the outer screen off when a monitor is connected to the open phone.** [Evidence](evidence/outer-screen-with-monitor-2026-12-26.md). Only when the set of screens changes, so that switching it on by hand stays possible. Goes to the phone with `margay2`, no run of its own.
 - **Audio agent: nothing open** until the owner's results are there.
