@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone as root, reads only, about 25 s: who asks for memory speed and core voltage, at rest and under load.
+# Decides M1, M2 and M3 of docs/evidence (comparison of the sister ports). Does not touch debug/gpio.
+D=${ROOT:-}/sys/kernel/debug; S=${SECS:-8}
+look() {
+  echo "== $1"
+  echo "-- voltage domains, and who holds CX and MX"
+  awk '/^(cx|cx_ao|mx|mx_ao|mmcx|mxc|gfx|ebi|lcx|lmx|msm_cx)[ _]/ {print "  " $0; k=($1 ~ /^(cx|mx|mmcx)$/); next} /^[^ ]/ {k=0} k && NF {print "      " $0}' "$D/pm_genpd/pm_genpd_summary" 2>/dev/null | cut -c1-120 | head -60
+  echo "-- memory path, only what is asked for"
+  awk '/^[^ ]/ {n=$0; p=0} /^(ebi|llcc|qns_llcc|chm_apps|qnm_gpu|qhm_|xm_ufs|xm_usb|xm_pcie|qnm_mnoc|qnm_pcie|qnm_snoc|qns_gem|alm_|qxm_)/ && ($2+$3) {print "  " $0; p=1; next} p && ($(NF)+$(NF-1)) {print "      " $0}' "$D/interconnect/interconnect_summary" 2>/dev/null | cut -c1-120 | head -70
+  echo "-- clocks"; grep -E '^ *(gcc_ufs_phy_axi_clk|gcc_usb30_prim_master_clk|gcc_ufs_phy_ice_core_clk) ' "$D/clk/clk_summary" 2>/dev/null | cut -c1-110
+  for c in 0 4 7; do echo "  cpu$c $(cat "${ROOT:-}/sys/devices/system/cpu/cpu$c/cpufreq/scaling_cur_freq" 2>/dev/null) kHz"; done; }
+echo "$(uname -r), up $(cut -d. -f1 /proc/uptime) s"
+grep -Hs . "${ROOT:-}"/sys/devices/platform/soc@0/*/state_synced | sed 's|.*/soc@0/||' | grep -E 'interconnect|rsc|clock' | head -12
+look "at rest"
+r=$(findmnt -no SOURCE / 2>/dev/null); for i in 1 2 3 4; do timeout "$S" sha256sum /dev/zero > /dev/null 2>&1 & done
+[ -b "$r" ] && timeout "$S" dd if="$r" of=/dev/null bs=4M iflag=direct 2>/dev/null & sleep $((S / 2)); look "under load, processor and storage"; wait
+echo "== done, nothing was changed"

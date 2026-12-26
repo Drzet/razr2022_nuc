@@ -9,7 +9,14 @@
 - **A. Kernel agent: dark inner screen, then `margay2`.** Cause at the source: first diting 0105 and 0106 (display clock and PLL while running), 0113, then the panel's supplies left on by the bootloader. Fix as patches in a `margay2` recipe on top of `margay1`. Also takes in what B delivers.
 - **B. Audio agent: built-in sound for good.** Drivers, device tree and topology for the installed kernel, ordinary stereo with the reference board's configuration and the card driver's level limits, microphones 1, 3 and 5, a profile for the desktop. Buffers filled before the start. Mono as a local setting for the owner's phone. Correct the order in `dp-sound` and build it for `margay2`. A normal, clearly audible level within the limits has to be proposed: at -40 dB the owner could hardly hear it.
 - **C. Camera agent: build the camera packages on cat5 in a Debian folder of its own** (debootstrap or similar), because cat5 runs Raspberry Pi's packages. Nothing installed in cat5's system beyond the tool that makes the folder.
-- **Comparison of the sister ports (item 9): delivered**, to be put into `docs/evidence/` by its agent. Astra chooses from it for `margay2`. Until then nothing from it is built.
+- **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
+  - **Dark screen first:** D0105, D0106, D0113, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers.
+  - **Graphics recovery:** D0090 (= g05) and D0107 (= g04). Left out of `margay1`, but its new reset now uses exactly this path.
+  - **Whole phone at risk:** D0130 (second open of the decoder during an error), D0115 (decoder bridge reset).
+  - **Silent and small:** D0082 (temperature alarm reads the wrong table), D0108 (early DSP messages lost), D0112 (failed display clock ignored).
+  - **Wait for a reading on the phone** (`tools/native-shell/optional/votes/read-votes`): M1 processor and memory speed, M2 graphics and memory speed, M3 core voltage for storage. M3 comes first if nobody holds the voltage.
+  - **Not in `margay2`:** M4 (`dma-coherent`), a wrong entry can damage data without a message, so on its own and with a test of large transfers. M5 (Wi-Fi amplifier), the voltage has to be read in Android first. D0119, D0127, D0128 and all "unclear" ones later.
+- **Do not open `/sys/kernel/debug/gpio`** in any script. It reset the phone in December. The loudspeaker script read it several times without harm, the permanent sound must not need it.
 
 1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
    The phone's own microphones and loudspeaker: item 6.
