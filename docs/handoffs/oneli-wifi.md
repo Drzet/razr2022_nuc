@@ -4,8 +4,8 @@ Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. **No build.** Evidence: `wif
 
 | Question | Answer |
 |---|---|
-| Losses | **Power saving**, as measured. Repair is a setting, no kernel |
-| Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** Why it stays asleep: second run |
+| Losses | Worse with power saving on (evidence). With it off still about 40 % at 50 pings a second. **The setting alone is not the repair** |
+| Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** The setting is not the cause, see the second run. Open: Wi-Fi 6 with its agreed sleeping times (TWT), or the firmware |
 | ipcrouter message | By the source not patch 0010. My explanation of it is not confirmed, see the end |
 
 ## First run, 26 December 18:41, margay2
@@ -22,25 +22,39 @@ Signal -62 dBm, DTIM 1, 160 MHz, power saving off for the test.
 
 - **Out:** scans, CPU, PCIe link (L1). Sending is good: 1297 MBit/s at the end, nothing unacknowledged. That also speaks against a missing amplifier supply.
 - **Losses and delay are very likely one fault** [INFERRED]: about 3 of 5 answers get through per beacon, the rest is dropped. That is what makes pages slow and video stop.
-- **Why "off" is not enough** [SOURCE for the order, INFERRED as the cause]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
+- **Why "off" is not enough** [REFUTED by the second run]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
 - **Second suspect:** the sleeping times of Wi-Fi 6 (TWT). ath11k switches them on whenever the router offers them, independent of power saving (`mac.c`, `BSS_CHANGED_TWT`).
 
-## Second run, for the owner
+## Second run (`wifi-test join`), 26 December 19:40, margay2
+
+The router offers TWT. Power saving was on before.
+
+| | Lost | Median | Over 50 ms | Late answers at the beacon | Lost at 50 a second |
+|---|---|---|---|---|---|
+| off, as in the first run | 0 % | 86 ms | 72 % | 100 % | 39 % |
+| on and off again | 0 % | 87 | 71 % | 100 % | 40 % |
+| joined anew (by hand), off from the start | 0 % | 36 | 43 % | 62 % | **41 %** |
+| joined anew, without Wi-Fi 6 | not tried | | | | |
+
+- **My explanation is refuted:** that the phone stays asleep because it joined with power saving on. Off from the start, 41 % are lost all the same.
+- The shorter delay in the third line is one round, right after joining. Not to be relied on.
+- **The printed result "Next is the newer firmware" was wrong:** the last step was left out. Debian's wpa_supplicant is built without `disable_he` (seen in Ubuntu's build of the package, made from Debian's). It has `disable_vht`, and the kernel leaves out Wi-Fi 6 with that too (`mlme.c`, `ASSOC_REQ_DISABLE_VHT`). Corrected in the test.
+
+## Third run, for the owner
 
 ```
-tools/native-shell/optional/wifi/wifi-test join
+tools/native-shell/optional/wifi/wifi-test wifi6
 ```
 
-At most three minutes, no build, no restart. **The phone leaves its Wi-Fi and joins again.** In this order, and it stops at the first that helps:
+Under two minutes, no build, no restart. With, without and with Wi-Fi 6 again, power saving off. The phone joins again twice by itself, no password needed. All is put back.
 
-| Helps | Then |
+| It says | Then |
 |---|---|
-| on and off again | the setting below, chip or router miss the first "off" |
-| joined anew, off from the start | **the setting below is the whole repair** |
-| only without Wi-Fi 6 | small kernel patch: no TWT for this chip, to be tried first |
-| nothing | newer firmware `04866.5`, files only |
+| goes away without Wi-Fi 6 | small kernel patch: the phone no longer asks for TWT. Not proven by that alone: without Wi-Fi 6 the channel is also 40 instead of 160 MHz |
+| the same without | TWT and the wide channel are out. Newer firmware `04866.5`, files only |
+| much better, not gone | more than one cause, patch first |
 
-If one of the first two helps, power saving stays off until the next restart. Otherwise all is put back.
+Why TWT is the first suspect [SOURCE]: ath11k switches it on at joining whenever the router offers it, whatever power saving says, and then "TWT is entirely handled by the firmware" (`debugfs.c`). That it does so here is [INFERRED].
 
 **The router answers another device promptly (26 December, 19:39).** Same router, same area, one ping a second, by hand:
 
@@ -54,26 +68,26 @@ If one of the first two helps, power saving stays off until the next restart. Ot
 - cat5's three slow answers (54, 96, 133 ms) show no such pattern.
 - **Correction:** commit `ed93b451` gave the phone's figures as cat5's and suspected the router. Wrong, the two were mixed up.
 
-Next: `wifi-test join`.
+
 
 ## Searched for, 26 December: existing solutions
 
 | Found | Means for us |
 |---|---|
-| Lenovo forum, same chip: `off` alone failed after suspend, **on and then off again** brought normal times back | Same picture, there after suspend. It is step 1 of the second run |
+| Lenovo forum, same chip: `off` alone failed after suspend, **on and then off again** brought normal times back | Same picture, there after suspend. Tried in the second run, does not help here |
 | Setting `wifi.powersave = 2` is the common published remedy | Same as the proposal below |
 | Red Hat 2262577, same chip: stable and fast only with power saving off | supports the setting |
 | ath12k, the sister driver: power saving [taken out in October 2025](https://lkml.org/lkml/2025/10/28/246) for poor performance, [back in 2026](https://github.com/qualcomm-linux/ubuntu-qcom-kernel/pull/167) with a DTIM correction | Other driver, a hint only |
 | iwlwifi [no longer offers TWT](https://lkml.iu.edu/hypermail/linux/kernel/2203.1/02604.html), because some routers mishandle it | Precedent for the small patch, there because of crashes, not delay |
 | ath11k upstream since August 2026, by commit titles | No fix for this |
 
-Nobody found describes our exact case: `off` fails **without** a suspend before it. That part stays open until the second run.
+Nobody found describes our exact case: `off` fails **without** a suspend before it. 
 
 ## The setting: power saving off for good
 
 - Same chip elsewhere: high delay and loss with it on ([Lenovo forum](https://forums.lenovo.com/t5/Other-Linux-Discussions/QCNFA765-Linux-ath11k-wifi-crippled-high-latency-packet-loss-frequent-disassociations-T14s-AMD/m-p/5252399), [Red Hat 2262577](https://bugzilla.redhat.com/show_bug.cgi?id=2262577)). The Zeus port (SM8450, same chip) ships with it off (`436bb0b1`).
 - It does more than sleep: mac80211 then also asks the router for "dynamic SMPS", which lets the phone listen on **one** antenna (`__ieee80211_request_smps_mgd()`). Our two differ by 10 dB. That this is where the answers get lost is [INFERRED].
-- **Proposal:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. NetworkManager sets it before it joins, so the router never hears of power saving. Costs some battery. **Not on the phone, for Astra to decide.**
+- **Proposal, still useful but not the repair:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. The evidence had 47 % lost with it on and 1 to 9 % off. Costs some battery. **Not on the phone, for Astra to decide.**
 
 ## Delay: the candidates before the first run
 
@@ -108,7 +122,7 @@ For the owner, phone on cat5 USB, joined to its Wi-Fi, at a place where it is sl
 | none of these | newer firmware `04866.5`, files only, no build. After that Wi-Fi 6 mode off |
 | delay not there | nothing follows |
 
-`test-wifi` passes, three times in a row, for both runs: every cause and every cure simulated, interruptions, ten wrong versions noticed. It caught one wrong conclusion in the first version: a round that happened to have no scan got the credit.
+`test-wifi` passes for all three runs: every cause and every cure simulated, interruptions, 15 wrong versions noticed. It caught one wrong conclusion in the first version: a round that happened to have no scan got the credit.
 
 ## `invalid ipcrouter packet`
 

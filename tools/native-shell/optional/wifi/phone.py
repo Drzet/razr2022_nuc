@@ -2,7 +2,8 @@
 """On the phone, as root, from standard input (wifi-test). Pings the router in five rounds and looks what the delay goes with:
 scans, the sleep of the PCIe link, the sleep of the CPU, the beacon of the router (packets held for a sleeping station).
 With "join": the answer of the first run was the beacon. What ends that? Power saving off, on and off again, a new joining
-with power saving off from the start, a new joining without Wi-Fi 6. Stops at the first that helps."""
+with power saving off from the start, a new joining without Wi-Fi 6. Stops at the first that helps.
+With "wifi6": only that last question, with, without and with Wi-Fi 6 again."""
 import glob, json, os, re, shutil, signal, statistics, struct, subprocess, sys, threading, time
 R, QUICK = os.environ.get("R", ""), float(os.environ.get("QUICK", "1"))
 LATE = 50           # ms. More than that on an idle link is a delay
@@ -231,6 +232,101 @@ def offers_twt(dev):
     return "not known" if "HE MAC Capabilities" not in b else "yes" if "TWT Responder" in b else "no"
 
 
+def joined_for(dev):
+    m = re.search(r"connected time:\s*(\d+)", out("iw", "dev", dev, "station", "dump"))
+    return int(m[1]) if m else None
+
+
+def wifi6(dev, on):
+    """Joins the same Wi-Fi anew with or without Wi-Fi 6. Debian's wpa_supplicant has no disable_he, but disable_vht, and the
+    kernel leaves out Wi-Fi 6 with it (net/mac80211/mlme.c, ASSOC_REQ_DISABLE_VHT). It keeps the password,
+    and the setting is gone with the next joining by NetworkManager. True, or what went wrong"""
+    c = lambda *a: out("wpa_cli", "-p", "/run/wpa_supplicant", "-i", dev, *a).strip()
+    n = field(c("status"), "id=") if shutil.which("wpa_cli") else "?"
+    if not n.isdigit() or c("set_network", n, "disable_vht", "0" if on else "1") != "OK":
+        return "left out: wpa_supplicant does not take the setting"
+    if not on:
+        def back():
+            if wifi6(dev, True) is not True:
+                raise OSError("please switch Wi-Fi off and on by hand")
+        Undo.todo.append(("Wi-Fi 6", back))
+    t = time.time()
+    if c("reassociate") != "OK":
+        return "left out: no new joining"
+    for _ in range(60):
+        time.sleep(0.5 * QUICK)
+        n = joined_for(dev)
+        if n is not None and n <= time.time() - t + 1 and connected(dev, 0.5):
+            return True
+    return "left out: the phone did not join again"
+
+
+def measure(dev, g, beat, name):
+    """One line of the table. (share of late answers, share lost at 50 a second, was it Wi-Fi 6, the answers), or None"""
+    a, lost, sent = ping(dev, g, int(75 * QUICK), 0.2)
+    _, lost2, sent2 = ping(dev, g, int(250 * QUICK), 0.02)
+    ms = [(y - x) * 1000 for x, y in a]
+    if not ms:
+        print(f"{name:<34}{'all':>6}")
+        return None
+    late = [p for p, m in zip(a, ms) if m > LATE]
+    lock = beacon_lock(late, beat)
+    sta = out("iw", "dev", dev, "station", "dump")
+    he = "HE-MCS" in field(sta, "tx bitrate") + field(sta, "rx bitrate")
+    print(f"{name:<34}{lost * 100 / sent:>5.0f}%{statistics.median(ms):>9.0f}{len(late) / len(ms):>11.0%}{'-' if lock is None else f'{lock:.0%}':>11}{lost2 * 100 / sent2:>21.0f}%{' HE' if he else ''}")
+    return len(late) / len(ms), lost2 / sent2, he, a
+
+
+def well(m):
+    return m[0] < 0.15 and m[1] < 0.1
+
+
+HEAD = f"\n{'':<34}{'lost':>6}{'median':>9}{f'over {LATE} ms':>12}{'at beacon':>11}{'lost at 50 a second':>22}"
+
+
+def only_wifi6():
+    for x in ("iw", "ping", "ip", "wpa_cli"):
+        shutil.which(x) or stop(f"{x} is not installed on the phone")
+    dev = next((m for m in re.findall(r"Interface (\S+)", out("iw", "dev")) if "Connected" in out("iw", "dev", m, "link")), None) or stop("the phone is not joined to a Wi-Fi. Join it, then repeat")
+    gw = connected(dev, 2) or stop("no router on this Wi-Fi")
+    beat = float(re.sub(r"\D", "", field(out("iw", "dev", dev, "station", "dump"), "beacon interval")) or 100) * 1.024e-3
+    before = field(out("iw", "dev", dev, "get", "power_save"), "Power save")
+    print(f"kernel {os.uname().release}. Router offers agreed sleeping times (TWT): {offers_twt(dev)}. Power saving was {before}, off for this test")
+    if before != "off":
+        Undo.todo.append(("power saving", lambda: subprocess.run(["iw", "dev", dev, "set", "power_save", before], check=True)))
+        subprocess.run(["iw", "dev", dev, "set", "power_save", "off"], check=True)
+        time.sleep(2 * QUICK)
+    print(HEAD)
+    first = measure(dev, gw, beat, "with Wi-Fi 6")
+    r = wifi6(dev, False)
+    if r is not True:
+        print(f"{'without Wi-Fi 6':<34}  {r}\n\nRESULT: not tested, nothing follows")
+        return
+    without = measure(dev, gw, beat, "without Wi-Fi 6")
+    print("  its channel: " + field(out("iw", "dev", dev, "info"), "channel"))
+    r = wifi6(dev, True)
+    again = None
+    if r is True:
+        Undo.todo[:] = [x for x in Undo.todo if x[0] != "Wi-Fi 6"]
+        again = measure(dev, gw, beat, "with Wi-Fi 6 again")
+    if not (first and without and again):
+        print("\nRESULT: a round is missing, nothing follows")
+        return
+    a, step = again[3], 3 * QUICK
+    print("  its median for every 3 s since joining, in ms: " + " ".join(f"{statistics.median(v):.0f}" if v else "-" for v in ([(y - x) * 1000 for x, y in a if k * step <= x - a[0][0] < (k + 1) * step] for k in range(5))))
+    print()
+    if without[2] or not first[2] or not again[2]:
+        print("RESULT: Wi-Fi 6 was not off in the middle and on in the other two, nothing follows")
+    elif well(first) or well(again):
+        print("RESULT: the fault was not there all the time with Wi-Fi 6, nothing follows. Repeat where it is slow")
+    elif well(without):
+        print("RESULT: it goes away without Wi-Fi 6. Left: its agreed sleeping times, Wi-Fi 6 itself, or the wide channel, which goes with it")
+    elif without[0] < min(first[0], again[0]) / 2 and without[1] < min(first[1], again[1]) / 2:
+        print("RESULT: much better without Wi-Fi 6, but not gone. More than one cause")
+    else:
+        print("RESULT: the same without Wi-Fi 6. So not its sleeping times and not the wide channel. Next is the newer firmware")
+
+
 def join():
     for x in ("iw", "ping", "ip", "nmcli"):
         shutil.which(x) or stop(f"{x} is not installed on the phone")
@@ -254,25 +350,15 @@ def join():
         power("off")
         return gw
 
-    def with_he():
-        if new_joining() is None:
-            raise OSError("the phone is not joined, please join it by hand")
-
     def without_he():
-        c = lambda *a: out("wpa_cli", "-p", "/run/wpa_supplicant", "-i", dev, *a).strip()
-        n = field(c("status"), "id=") if shutil.which("wpa_cli") else "?"
-        if not n.isdigit() or c("set_network", n, "disable_he", "1") != "OK":
-            return "left out: wpa_supplicant does not take the setting"
-        Undo.todo.append(("Wi-Fi 6", with_he))
-        c("reassociate")
-        time.sleep(3 * QUICK)
-        return connected(dev, 30)
+        r = wifi6(dev, False)
+        return gw if r is True else r
 
     def off():
         power("off")
         return gw
-    print(f"\n{'':<34}{'lost':>6}{'median':>9}{f'over {LATE} ms':>12}{'at beacon':>11}{'lost at 50 a second':>22}")
-    good = None
+    print(HEAD)
+    good, left = None, ""
     for name, change in (("off, as in the first run", off), ("on and off again", twice), ("joined anew, off from the start", new_joining), ("joined anew, without Wi-Fi 6", without_he)):
         g = change()
         if g is None:
@@ -280,26 +366,20 @@ def join():
             break
         if g.startswith("left out"):
             print(f"{name:<34}  {g}")
+            left = name
             continue
         time.sleep(3 * QUICK)
         if field(out("iw", "dev", dev, "get", "power_save"), "Power save") != "off":
             print(f"{name:<34}  power saving is on again, somebody else sets it. Nothing follows from this line")
             continue
-        a, lost, sent = ping(dev, g, int(75 * QUICK), 0.2)
-        _, lost2, sent2 = ping(dev, g, int(250 * QUICK), 0.02)
-        ms = [(y - x) * 1000 for x, y in a]
-        if not ms:
-            print(f"{name:<34}{'all':>6}")
-            continue
-        late = [p for p, m in zip(a, ms) if m > LATE]
-        lock = beacon_lock(late, beat)
-        he = " HE" if "HE-MCS" in field(out("iw", "dev", dev, "station", "dump"), "tx bitrate") else ""
-        print(f"{name:<34}{lost * 100 / sent:>5.0f}%{statistics.median(ms):>9.0f}{len(late) / len(ms):>11.0%}{'-' if lock is None else f'{lock:.0%}':>11}{lost2 * 100 / sent2:>21.0f}%{he}")
-        if len(late) / len(ms) < 0.15 and lost2 / sent2 < 0.1:
+        m = measure(dev, g, beat, name)
+        if m and well(m):
             good = name
             break
     print()
-    if good is None:
+    if good is None and left:
+        print(f"RESULT: nothing helps of what was tried. Not tried, so still open: {left}")
+    elif good is None:
         print("RESULT: nothing of this helps. Next is the newer firmware")
     elif good.startswith("off,"):
         print("RESULT: this time there was no delay to begin with. Nothing follows")
@@ -330,6 +410,6 @@ def sensor():
 for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
     signal.signal(s, lambda *_: sys.exit(130))
 try:
-    join() if sys.argv[1:] == ["join"] else main()
+    {"join": join, "wifi6": only_wifi6}.get(" ".join(sys.argv[1:]), main)()
 finally:
     Undo.down_to(0)
