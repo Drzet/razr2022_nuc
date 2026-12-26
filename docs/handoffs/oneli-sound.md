@@ -32,9 +32,9 @@ Delivered: loudspeakers, microphones 1, 3 and 5 and DisplayPort on one sound car
 
 `try-sound` runs on cat5. It expects the name `7.3.0-rc6-margay2`.
 
-1. **Before the RAM start:** `try-sound install`. Topology to `/lib/firmware/qcom/sm8475/`, profile to `/usr/share/alsa/ucm2/`, and a hold (`blacklist apr`): the next start loads no audio driver. On in3 and margay1 all of it is without effect. It refuses if an older line in `modprobe.d` blocks audio.
+1. **Before the RAM start:** `try-sound install`. Topology to `/lib/firmware/qcom/sm8475/`, profile to `/usr/share/alsa/ucm2/`, and a hold (`blacklist apr`): the next start loads no audio driver. On margay1 and in3 all of it is without effect. It refuses if an older line in `modprobe.d` blocks audio.
 2. **First RAM start, desktop is up:** `try-sound first`. Loads the drivers on the running desktop, then loudspeakers in three steps, microphone, faults. If all is well the hold is released.
-3. **Second RAM start:** `try-sound check`. **This is the first time audio loads at boot.** If the phone resets, the next start is in3 from `boot_a`, without audio drivers.
+3. **Second RAM start:** `try-sound check`. **This is the first time audio loads at boot.** If the phone resets, the next start is the installed margay1 from `boot_a`, without audio drivers.
 4. When a display with speakers is there: `try-sound dp`, with unplugging while playing. **It replaces `dp-sound go`.**
 
 Two RAM starts instead of one: loading at boot was suspected of resets in December and has not been shown since. The hold keeps that apart from A's display changes.
