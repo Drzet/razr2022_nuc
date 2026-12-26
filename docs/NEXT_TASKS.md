@@ -17,12 +17,7 @@
 - **KWin crashed a second time**, 26 December 15:50, at another place. [First look](evidence/kwin-crash-2-2026-12-26.md). The core is kept on the phone. It is read after the `margay2` run, not before. No backport until then.
 - **Thin lines on the inner screen: repaired in `margay3`.** [Result](evidence/inner-screen-lines-2026-12-26.md).
 - **Loudspeakers after a pause: repaired in `margay3`**, makeshift off. Ceiling 81. [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md).
-- **Audio agent, offline: the loudspeaker is too quiet.** At ceiling 81 "ok-ish" in a quiet room, well below another phone. [Evidence](evidence/margay2-loudspeakers-silent-2026-12-26.md), last section. Only one loudspeaker works, the bottom one.
-  1. `PA Volume` 15 to 17, 3 dB more and inside the card driver's limit. What speaks against it?
-  2. Louder without a higher peak: a compressor with limiter and a high-pass for the small loudspeaker, in PipeWire, only for this output. Mono as part of it.
-  3. Boost and compander: what stock uses on this phone, and what of it is safe without speaker protection. Is protection in the ADSP within reach?
-  4. The card driver's limit of 81 and 17 stays. A proposal beyond it comes with the loudspeaker's data and Astra's review first.
-  5. One command for the owner to compare before and after with his own music, and one way back.
+- **Louder loudspeaker · owner · RELEASED**, `try-sound louder` from `astra/louder` `1424e8922922eb6bed0c5e01533ad84fbd93e762`. No kernel, no restart. [Review](evidence/margay2-loudspeakers-silent-2026-12-26.md), last section.
 - **`margay3` is INSTALLED, 26 December 22:25**, image `a5dfb305`, `astra/margay3` `be618b52`. Way back: margay2. [Review and run](evidence/margay3-2026-12-26.md). In main since PR 39.
 - **New agent, offline: housekeeping** of docs, workflows, branches, issues, and a clean kernel branch in place of "dirty". [Assignment](HOUSEKEEPING.md).
 - **Camera run (white balance, exposure, focus, colours) · owner · RELEASED**, same checkout. Packages: `desktop-apps build` any time. `camera-quality go` in daylight, 27 December.
