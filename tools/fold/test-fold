@@ -12,11 +12,11 @@ case $1 in show-user) echo 7;; lock-session) echo lock >> $D/calls; [ -s $D/nolo
 P
   # A cover that refuses to come on: KDE is told, but nothing happens
   printf '#!/bin/bash\nif [ -s $D/deadcover ]; then case "$*" in *Virtual-1.enable*) exit 0;; esac; fi\nif [ -s $D/refuse ]; then case "$*" in *Virtual-0.enable*) read -r t < $D/refuse; : > $D/refuse; [ "$t" = quiet ] || echo "applying config failed! $t" >&2; exit 0;; esac; fi\nexec /usr/bin/kscreen-doctor "$@"\n' > "$D/bin/kscreen-doctor"; chmod +x "$D"/bin/*
-  env -i TF_IN=1 D="$D" HOME="$D/home" LANG=C.UTF-8 PATH="$D/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$D/run" XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=wayland timeout 230 dbus-run-session -- bash "$H/test-fold" 2> "$D/noise"; rc=$?
+  env -i TF_IN=1 D="$D" HOME="$D/home" LANG=C.UTF-8 PATH="$D/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="$D/run" XDG_CURRENT_DESKTOP=KDE KDE_SESSION_VERSION=6 KWIN_COMPOSE=Q LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=wayland timeout 300 dbus-run-session -- bash "$H/test-fold" 2> "$D/noise"; rc=$?
   echo "Files in $D, can be deleted"; exit $rc
 fi
 cd "$D" || exit 2; bad=0
-export ROOT=$D/root ONELI_INNER=Virtual-0 ONELI_COVER=Virtual-1 ONELI_USER=$(id -un) ONELI_RUN=$D/run ONELI_BUS=$DBUS_SESSION_BUS_ADDRESS ONELI_LASTS=0.6 WAYLAND_DISPLAY=wayland-0
+export ROOT=$D/root ONELI_INNER=Virtual-0 ONELI_COVER=Virtual-1 ONELI_USER=$(id -un) ONELI_RUN=$D/run ONELI_BUS=$DBUS_SESSION_BUS_ADDRESS ONELI_LASTS=0.6 ONELI_SETTLE=0.6 WAYLAND_DISPLAY=wayland-0
 mkdir -p root/run/oneli-rotation root/usr/local/sbin root/sys/class/input/input{1,2} root/var/lib/oneli-screens root/home/u/.config
 echo "Goodix Berlin Capacitive TouchScreen" > root/sys/class/input/input1/name; echo 0 > root/sys/class/input/input1/inhibited
 printf '#!/bin/bash\necho $2 > $D/covertouch\n' > root/usr/local/sbin/oneli-screens; chmod +x root/usr/local/sbin/oneli-screens; echo off > covertouch; : > calls; : > nolock; : > deadcover; : > refuse; echo 1 > root/run/oneli-rotation/ready
@@ -27,7 +27,7 @@ locked() { busctl --user call org.freedesktop.ScreenSaver /ScreenSaver org.freed
 OPEN="0=on 1=off inner-touch=1 cover-touch=off"; SHUT="0=off 1=on inner-touch=0 cover-touch=on"
 is() { local g i; for i in $(seq "${T:-40}"); do g=$($2); [ "$g" = "$3" ] && { echo "ok   $1"; return; }; sleep 0.3; done; echo "FAIL $1: '$g', not '$3'"; bad=1; }
 stays() { sleep 3; T=1 is "$@"; }
-put() { echo "$1" > line.new; mv line.new root/line; echo "$(cut -d' ' -f1 /proc/uptime) TEST line $1" >> log; }; go() { python3 -I "$H/oneli-fold" watch >> log 2>&1 & w=$!; sleep 2; }; halt() { kill "$w"; wait "$w" 2>/dev/null; python3 -I "$H/oneli-fold" rescue >> log 2>&1; }
+put() { echo "$1" > line.new; mv line.new root/line; echo "$(cut -d' ' -f1 /proc/uptime) TEST line $1" >> log; }; go() { python3 -I "$H/oneli-fold" watch >> log 2>&1 & w=$!; sleep 3; }; halt() { kill "$w"; wait "$w" 2>/dev/null; python3 -I "$H/oneli-fold" rescue >> log 2>&1; }
 kde 2
 put 1; go; stays "wrong 'closed' at the start, phone open: nothing happens" state "$OPEN"
 put 0; stays "  the line corrects itself: nothing happens" state "$OPEN"; is "  and not locked" locked false
@@ -58,6 +58,19 @@ m=$(all); echo 1 > nolock; put 1; is "closed: monitor goes on" now "0=off 1=on 2
 put 0; is "opened: monitor and inner screen exactly as before" all "$m"
 kscreen-doctor output.Virtual-2.priority.1 output.Virtual-2.position.0,0 output.Virtual-0.position.1080,300 > /dev/null 2>&1; sleep 1; m=$(all); put 1; is "monitor is the main screen: closed" now "0=off 1=on 2=on"; put 0; is "  opened, exactly as before" all "$m"
 put 1; is "closed with the monitor" now "0=off 1=on 2=on"; halt; is "service stopped: inner screen beside the monitor" gaps "[0, 1080]"; T=1 is "  cover off" now "0=on 1=off 2=on"
+echo "A monitor comes or goes, and KDE's layout for that set has the wrong screens on"
+dp=root/sys/class/drm/card0-DP-1; mkdir -p $dp root/sys/class/drm/card0-DSI-2; echo disconnected > $dp/status; echo connected > root/sys/class/drm/card0-DSI-2/status
+ks() { kscreen-doctor "$@" > /dev/null 2>&1; sleep 1; }
+put 0; go; ks output.Virtual-2.priority.1 output.Virtual-2.position.0,0 output.Virtual-0.position.1080,0; m=$(all)
+ks output.Virtual-1.enable output.Virtual-1.position.2160,0; T=1 is "all three on, as KDE did it" now "0=on 1=on 2=on"; echo connected > $dp/status
+is "monitor came, phone open: cover off" now "0=on 1=off 2=on"; is "  the others exactly as before" all "$m"
+sleep 2; ks output.Virtual-1.enable; stays "  then switched on by hand: left alone" now "0=on 1=on 2=on"
+ks output.Virtual-1.position.0,0 output.Virtual-2.position.1080,0 output.Virtual-0.position.2160,0; echo disconnected > $dp/status; is "gone, cover was the first in the row: off" now "0=on 1=off 2=on"; is "  no gap left" gaps "[0, 1080]"
+put 1; is "closed" now "0=off 1=on 2=on"; n=$(grep -c lock calls); ks output.Virtual-0.enable output.Virtual-0.position.2160,0; ks output.Virtual-1.disable; echo connected > $dp/status
+is "monitor came, phone closed: cover on, inner off" now "0=off 1=on 2=on"; T=1 is "  touch as when closed" "cat covertouch" on; T=1 is "  not locked for it" "grep -c lock calls" $n
+put 0; is "  opened" now "0=on 1=off 2=on"; sleep 1; ks output.Virtual-0.disable output.Virtual-1.enable; echo disconnected > $dp/status; is "phone open, only the cover on: inner on, cover off" now "0=on 1=off 2=on"
+halt; ks output.Virtual-1.enable; echo connected > $dp/status; go; is "logged in with a monitor there already: cover off" now "0=on 1=off 2=on"
+python3 -I "$H/oneli-fold" off > /dev/null; ks output.Virtual-1.enable; echo disconnected > $dp/status; stays "function switched off: nothing is touched" now "0=on 1=on 2=on"; python3 -I "$H/oneli-fold" on > /dev/null; halt
 kill "$k"; wait "$k" 2>/dev/null
 echo "At the start, before the login window"
 export ONELI_INNER=DSI-1 ONELI_COVER=DSI-2; f=root/home/u/.config/kwinoutputconfig.json
