@@ -6,7 +6,7 @@
 
 **Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `566f341143985819070321e169cb24ccf0ce0df2`**.
 
-- **Owner, RELEASED: camera packages**, on margay1: `desktop-apps build`, then `desktop-apps go`, from `astra/margay2`.
+- **Camera packages: INSTALLED, passed**, 26 December 14:23, ultrawide seen in the camera app. [Result](evidence/camera-packages-2026-12-26.md). The release is used up.
 - **Kernel agent: finish `margay2`, on top of `astra/margay2`** (own branch from there). No new patches.
   1. `sound/add.sh` into `margay2/options.sh`: 99 patches. Adjust `build-margay2` (exactly the 19 audio modules, the "no audio driver" check goes), `check-recipe` (device tree compared by path), `kernel-features` with `sound` and `NEED` in `checks`, as the sound handoff lists them. The stop on the crypto engine stays.
   2. **One script for one run, two RAM starts.** Before: `try-sound install`. First start: did the inner screen show a picture at once, `checks kernel`, the short graphics check, `try-sound first`, then `try-sound mono on` (owner's phone, top loudspeaker defective). Second start: inner screen again, `try-sound check`. Then back to margay1. It goes on after a failure that does not endanger the phone, and ends with one summary. No temperature, no waiting that is not needed.
@@ -15,6 +15,7 @@
   4. Delete the part of `one-run` that installs build tools into cat5's own system.
 - **Audio agent: nothing open** until the owner's results are there.
 - **Camera agent: picture quality of the rear cameras, offline.** Owner, 26 December 14:01, main camera: "no focus, overexposed areas, washed out colours". Known gaps: no autofocus, no colour tuning. Separate from `margay2`, which does not wait for it.
+  0. **Before anything else: the main camera's picture jumps** between dark green, white and dark blue. `ov50a` has no sensor helper and no delays in our libcamera patch 0001, the other two have. [Details](evidence/camera-packages-2026-12-26.md). A small patch, `+oneli3`, may go ahead of the rest. Test the control loop offline with the real functions, with and without it.
   1. Exposure and colours first: what libcamera 0.4.0 uses for these sensors (black level, colour matrix, gamma, exposure target, gain model), what is missing or wrong. What newer versions and the sister ports have. Smallest set of changes to our 0.4.0 packages against moving to a newer version, with the consequences for PipeWire and the apps.
   2. Focus: the lens driver `dw9719` is there. Does the lens move at all, and what is the smallest way to a fixed useful position and then to autofocus.
   3. Proposal with order and effort first. If raw pictures are needed: one short run for the owner, joined with another one. Motorola's tuning files are not published.
