@@ -4,8 +4,8 @@ Branch `claude/wifi`, on `astra/margay2` `a0d86f8`. **No build.** Evidence: `wif
 
 | Question | Answer |
 |---|---|
-| Losses | Worse with power saving on (evidence). **The 40 % at 50 pings a second is a limit of the router, no fault: cat5 loses 42 % the same way** |
-| Delay | **Shown on the phone, 18:41: the answers wait for the router's beacon, as for a sleeping phone, although power saving is off.** Much better after a new joining with it off, best without Wi-Fi 6, see the third run |
+| Losses | **Repaired on the phone, 21:04, by a setting:** 13 % before, 0 of 300 after. The 40 % at 50 pings a second was the router's limit, no fault: cat5 loses 42 % the same way |
+| Delay | **Repaired by the same setting:** median 52 ms before, 4 ms after. Power saving must be off *before* the phone joins, `iw ... off` afterwards is not enough |
 | ipcrouter message | By the source not patch 0010. My explanation of it is not confirmed, see the end |
 
 ## First run, 26 December 18:41, margay2
@@ -22,7 +22,7 @@ Signal -62 dBm, DTIM 1, 160 MHz, power saving off for the test.
 
 - **Out:** scans, CPU, PCIe link (L1). Sending is good: 1297 MBit/s at the end, nothing unacknowledged. That also speaks against a missing amplifier supply.
 - **Losses and delay are very likely one fault** [REFUTED by the third run]: about 3 of 5 answers get through per beacon, the rest is dropped. That is what makes pages slow and video stop.
-- **Why "off" is not enough** [INFERRED, open again after the third run]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
+- **Why "off" is not enough** [supported by the fourth run: off before the joining repairs it. What exactly chip or router keep from the joining is not shown]: NetworkManager leaves the setting alone by default, the kernel starts with it on. So the phone joins with it on, and `iw ... off` comes later. Then ath11k only tells the chip. Whether chip or router really follow is not visible.
 - **Second suspect:** the sleeping times of Wi-Fi 6 (TWT). ath11k switches them on whenever the router offers them, independent of power saving (`mac.c`, `BSS_CHANGED_TWT`).
 
 ## Second run (`wifi-test join`), 26 December 19:40, margay2
@@ -58,23 +58,31 @@ Median for every 3 s in the last round: 94, 4, 4, 4, 3 ms.
 - **The delay got better after each new joining with power saving off**, also with Wi-Fi 6 (60 to 73 % late before, 43, 7 and 35 % after). It is best without Wi-Fi 6, but that is one round. Whether the joining, Wi-Fi 6 or the channel width does it is open.
 - The losses in the evidence (47 % at 5 pings a second with power saving on) are a different matter and stand.
 
-## Next: first the router, then the setting
+## Fourth run (`wifi-test setting`), 26 December 21:04, margay2: repaired
 
-1. **The router's own firmware has known Wi-Fi trouble**, and the owner sees it on other devices too since its last update. All figures here were taken with it. He updates the router first. Nothing to do on the phone. Whether that has anything to do with the delay is open: the reports speak of weak signal, not of answers held for the beacon.
-2. Then, for the owner:
+The router got new firmware before it. `/etc/NetworkManager/conf.d/oneli-wifi.conf` put in, phone joined anew by hand, Wi-Fi 6 on.
+
+| | Lost | Median | Over 50 ms | Late answers at the beacon |
+|---|---|---|---|---|
+| Phone as it was, power saving on | 13 % | 52 ms | 51 % | 100 % |
+| with the setting, 0 s | 0 % | 4 | 20 % | 40 % |
+| 15 s | 0 % | 4 | 16 % | 33 % |
+| 30 s | 0 % | 4 | 12 % | - |
+| 45 s | 0 % | 4 | 17 % | 46 % |
+| for comparison: cat5, 20:38, power saving off | 0 % | 3.6 | 12 % | not measured |
+
+- **The phone is now about as quick as cat5** at the same router. The rest over 50 ms cat5 has too.
+- **Not the router's new firmware:** the first line was measured with it as well.
+- **The setting is on the owner's phone and stays.** It is a file, not in any image.
+- Not needed: the patch without TWT, newer Wi-Fi firmware.
+- **Not shown yet:** that it holds after a restart and over hours, what it costs in battery, and speed. Each state was one joining. Only this router was tested.
+
+**For Astra:** put the file into the image and the installer:
 
 ```
-tools/native-shell/optional/wifi/wifi-test setting
+[connection]
+wifi.powersave = 2
 ```
-
-Two minutes, no build, no restart, one new joining, perhaps by hand. It measures as it is, puts in the setting below, joins anew and measures four times 15 s. **It stays only if it helps**, otherwise it is taken away again.
-
-| It says | Then |
-|---|---|
-| not slow to begin with | the router was it, nothing to do on the phone |
-| repairs it | done. The setting goes into the image |
-| much better, not gone | setting stays, then the patch without TWT |
-| does not repair it | patch without TWT, after that newer firmware |
 
 **The router answers another device promptly (26 December, 19:39).** Same router, same area, one ping a second, by hand:
 
@@ -107,7 +115,7 @@ Nobody found describes our exact case: `off` fails **without** a suspend before 
 
 - Same chip elsewhere: high delay and loss with it on ([Lenovo forum](https://forums.lenovo.com/t5/Other-Linux-Discussions/QCNFA765-Linux-ath11k-wifi-crippled-high-latency-packet-loss-frequent-disassociations-T14s-AMD/m-p/5252399), [Red Hat 2262577](https://bugzilla.redhat.com/show_bug.cgi?id=2262577)). The Zeus port (SM8450, same chip) ships with it off (`436bb0b1`).
 - It does more than sleep: mac80211 then also asks the router for "dynamic SMPS", which lets the phone listen on **one** antenna (`__ieee80211_request_smps_mgd()`). Our two differ by 10 dB. That this is where the answers get lost is [INFERRED].
-- **Proposal, useful in any case, and perhaps the repair of the delay:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. The evidence had 47 % lost with it on and 1 to 9 % off. Costs some battery. **Not on the phone, for Astra to decide.**
+- **The file:** `/etc/NetworkManager/conf.d/oneli-wifi.conf` with `[connection]` and `wifi.powersave = 2`. NetworkManager sets it before it joins. Costs some battery. **On the phone since 21:04**, see the fourth run.
 
 ## Delay: the candidates before the first run
 
@@ -149,4 +157,4 @@ For the owner, phone on cat5 USB, joined to its Wi-Fi, at a place where it is sl
 - **The text is misleading.** `qrtr_endpoint_post()` returns the same error for a sound packet **whose receiver is gone** or whose queue is full. A damaged one with a wrong version would add `qrtr: Invalid version`.
 - **Who goes away: open.** I had suspected our own rotation program at the change from login window to desktop. The run does not confirm it: at 195 s and 1200 s nothing of that kind was in the log. Six messages in one start of `margay2`, none in four other starts of it, none in three of `margay1`. Too few to blame or clear a kernel by counting.
 - **Why not 0010:** it holds back only what arrives before the driver is ready. At 195 s it is ready, and then the same data goes to the same function at once, as before. Nothing is changed, doubled or delayed.
-- No damage seen: no broken packet in any start. **Left until Wi-Fi is done.**
+- No damage seen: no broken packet in any start. **Open.**
