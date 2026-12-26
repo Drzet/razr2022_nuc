@@ -7,7 +7,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 H = Path(__file__).resolve().parent
 bad, REL = 0, "7.3.0-rc6-margay2"
-ALL = ["cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch"]
+ALL = ["cameras", "cover-screen", "cover-touch", "decoder", "fingerprint", "fold-line", "inner-screen", "inner-touch", "sound"]
 
 
 def verdict(name, ok, note=""):
@@ -37,10 +37,14 @@ paths = lambda n: f""" node                                  tag          avg   
 ebi                                        {n:12} {n:12}
   a600000.usb                             0       240000      2500000"""
 FILES |= {VOLT: power(416, 416), MEM: paths(2147483647)}
+B = "sys/bus/platform/devices/"
+BUS1, BUS2, ISP, DEC = (B + x + "/driver/x" for x in ("ac15000.cci", "ac16000.cci", "acb7000.isp", "aa00000.video-codec"))
+CAM1, CAM2 = "sys/bus/i2c/drivers/ov50a/7-0010/name", "sys/bus/i2c/drivers/hi1336/9-0020/name"
+FILES |= dict.fromkeys((BUS1, BUS2, ISP, DEC, CAM1, CAM2, "sys/bus/i2c/drivers/ov50a/bind"), "x")
 LOG = ["inner panel was on from the bootloader, switched off once", "inner panel start 1: status 0x9c at attempt 1", "inner panel brightness 800 sent"]
 
 
-def case(name, want, change=None, log=LOG, gone=()):
+def case(name, want, change=None, log=LOG, gone=(), ask=("kernel",)):
     with tempfile.TemporaryDirectory() as t:
         t = Path(t)
         for f, v in {**FILES, **(change or {})}.items():
@@ -53,10 +57,10 @@ def case(name, want, change=None, log=LOG, gone=()):
         for n, what in (("findmnt", "echo /dev/x"), ("dd", '[ "$1" = if=/dev/x ] && exec sleep 5')):
             (t / n).write_text("#!/bin/sh\n" + what + "\n")
             (t / n).chmod(0o755)
-        r = subprocess.run([sys.executable, "-I", H / "checks", "kernel"], env={"ROOT": str(t / "r"), "SECS": "0.1", "PATH": f"{t}:{os.environ['PATH']}"}, capture_output=True, text=True)
-        ok = (r.returncode == 0) == (want is None) and ("KERNEL: PASS" in r.stdout) == (want is None) and "Traceback" not in r.stderr
+        r = subprocess.run([sys.executable, "-I", H / "checks", *ask], env={"ROOT": str(t / "r"), "SECS": "0.1", "PATH": f"{t}:{os.environ['PATH']}"}, capture_output=True, text=True)
+        ok = (r.returncode == 0) == (want is None) and (ask[0].upper() + ": PASS" in r.stdout) == (want is None) and "Traceback" not in r.stderr
         if want:
-            ok = ok and re.search(r"^KERNEL: FAIL, (.*)$", r.stdout, re.M)[1] == want
+            ok = ok and re.search(rf"^{ask[0].upper()}: FAIL, (.*)$", r.stdout, re.M)[1] == want
         verdict(name, ok, r.stdout + r.stderr)
 
 
@@ -84,7 +88,7 @@ case("L0s on", "Wi-Fi link", {W + "/link/l0s_aspm": "1"})
 case("L1 off", "Wi-Fi link", {W + "/link/l1_aspm": "0"})
 case("no Wi-Fi chip", "Wi-Fi chip", gone=(W + "/class",))
 case("a failed preemption", "graphics", log=[*LOG, "msm_dpu ae01000.display-controller: gpu: preemption timed out"])
-case("kernel log not readable", "inner screen, first start, display clock, brightness of the inner panel, graphics, storage in the kernel log", log=None)
+case("kernel log not readable", "devices given up, inner screen, first start, display clock, brightness of the inner panel, graphics, storage in the kernel log", log=None)
 case("no power-off before the first start, as in margay1", "inner screen, first start", log=LOG[1:])
 case("powered off twice", "inner screen, first start", log=[LOG[0], *LOG])
 case("only the second attempt worked", "inner screen, first start", log=[LOG[0], "inner panel start 1: status 0x9c at attempt 2", LOG[2]])
@@ -109,6 +113,21 @@ case("the trap: 1700000 completed, memory down to what USB asks for", M, {SYNC: 
 case("the start request is gone, whatever the reason", M, {MEM: paths(2500000)})
 case("1700000 complete although the request is still there", M, {SYNC: "1"})
 case("memory requests not readable", M, gone=(MEM,))
+
+print("checks late")
+HELD, GIVEN = ["oneli-up: handoff delay: 20s, start", "oneli-up: handoff delay: 20/20s", "oneli-up: handoff delay: done"], "i2c-qcom-cci ac15000.cci: deferred probe timeout, ignoring dependency"
+late = lambda name, want, log=(*LOG, *HELD), **k: case(name, want, log=log and list(log), ask=("late", "20"), **k)
+D = "camera and video drivers"
+late("everything there although Debian came late", None)
+late("Debian was not held back: that proves nothing", "late start", log=LOG)
+late("held back for another time", "late start", log=[*LOG, *(l.replace("20s", "5s") for l in HELD)])
+late("the pause did not end", "late start", log=[*LOG, HELD[0]])
+late("as on 26 December: both camera buses given up", f"{D}, devices given up", gone=(BUS1, BUS2, CAM1, CAM2), log=[*LOG, *HELD, GIVEN, GIVEN.replace("ac15", "ac16")])
+for n, f in (("camera interface", ISP), ("decoder", DEC), ("main camera", CAM1), ("ultrawide", CAM2)):
+    late(f"only the {n} has no driver", D, gone=(f,))
+late("a device given up, whichever", "devices given up", log=[*LOG, *HELD, "x: deferred probe timeout, ignoring dependency"])
+late("kernel log not readable", "late start, devices given up", log=None)
+case("the same is looked at in every start", f"{D}, devices given up", gone=(BUS1, CAM1), log=[*LOG, GIVEN])
 
 print("oneli-thermal trace with the capacities that diting measured")
 T = H.parent / "thermal/oneli-thermal"

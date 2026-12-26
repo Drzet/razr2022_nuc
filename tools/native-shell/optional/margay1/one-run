@@ -8,19 +8,12 @@ D=$(cd "$(dirname "$0")" && pwd); APPS=$(cd "$D/../../../oneli-camera" && pwd)/d
 if [ -z "${LOGGED:-}" ]; then mkdir -p -m 700 "$HOME/oneli/private/margay1"; LOGGED=1 "$0" "$@" 2>&1 | tee "$HOME/oneli/private/margay1/one-run.txt"; exit "${PIPESTATUS[0]}"; fi
 . "$D/common.sh"; set +e; export ONE=1
 part() { echo; echo "=== $1"; }
-sources() { # Debian's own source list for this build only, nothing in /etc is changed
-  local a=$HOME/oneli/camera/apt; mkdir -p "$a"/{lists/partial,cache/archives/partial,none}
-  printf 'Types: deb deb-src\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n' http://deb.debian.org/debian "trixie trixie-updates" http://security.debian.org/debian-security trixie-security > "$a/debian.sources"
-  mkdir -p "$a/parts"; mv "$a/debian.sources" "$a/parts/"; printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "%s";\nDir::State::lists "%s";\nDir::Cache "%s";\n' /dev/null "$a/parts" "$a/lists" "$a/cache" > "$a/conf"
-  export APT_CONFIG=$a/conf; apt-get -q update > "$a/log" 2>&1 && sudo APT_CONFIG="$APT_CONFIG" apt-get -y -q build-dep libcamera >> "$a/log" 2>&1 || { tail -4 "$a/log"; return 1; }; }
 
 part "1 of 5: build margay1, the phone is not needed yet"
 "$D/build-margay1" || halt "margay1 was not built. The phone was not touched"
 part "2 of 5: build the sound parts and the camera packages"
 "$SPK/build-parts" "$K4" "$(cat "$W4/margay1.set")" "$HOME/oneli/private/speaker/ko" || { echo "NOTE: no sound test in this run"; NOSOUND=1; }
-CAM=; if "$APPS" build; then CAM=1
-else read -rp "The camera packages need Debian's build tools on cat5 (sudo, some hundred MB). Install them? Otherwise the cameras are left out. [y/n] " a < "$TTY"
-  case "$a" in y|Y|yes) if (sources && "$APPS" build); then CAM=1; fi ;; esac; fi
+CAM=; ! "$APPS" build || CAM=1      # in a Debian folder of its own. Into cat5's system only debootstrap, after a question
 [ -n "$CAM" ] || echo "NOTE: no new camera packages, the ultrawide stays black in the app"
 
 part "3 of 5: now the phone"

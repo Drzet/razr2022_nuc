@@ -21,7 +21,8 @@ run 0 "margay1:      PASS" "build parts apps build apps go try start sound go tr
 grep -q '^sound go ONE=1 ON=margay1' "$PF/calls" && grep -q '^try start ONE=1' "$PF/calls" || { bad=1; echo "WRONG: not told that it is one run"; }
 run 1 "phone was not touched" "build" "margay1 not built" nobuild
 run 0 "sound test in this run" "build parts apps build apps go try start try back" "no sound parts" noparts
-run 0 "packages NOT installed" "build parts apps build try start sound go try back" "no camera packages, not wanted" noapps-build
+run 0 "packages NOT installed" "build parts apps build try start sound go try back" "camera packages not built, the rest goes on" noapps-build
+! grep -v '^ *#' "$M/one-run" | grep -qE 'apt-get|build-dep|sudo' || { bad=1; echo "WRONG: installs something on cat5"; }
 run 0 "The run goes on" "build parts apps build apps go try start sound go try back" "packages do not go in" noapps-go
 run 1 "was not started" "build parts apps build apps go try start" "refused before the start" early
 run 0 "not right, see part 4" "build parts apps build apps go try start sound go try back" "a check fails, the sound test still runs" notright

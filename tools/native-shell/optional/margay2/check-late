@@ -1,0 +1,86 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""cat5, reads only. Which devices are lost if their drivers come late, as after charging mode?
+  check-late DTB MODULES.tar      the finished device tree and module archive of one build
+Ten seconds after the last new driver the kernel stops waiting for missing suppliers. In our kernel only two places
+then answer -110 instead of "later": a missing power domain (drivers/pmdomain/core.c) and a missing IOMMU
+(drivers/iommu/iommu.c). All other suppliers (clocks, pins, regulators, GPIOs, resets, sound parts) are waited for
+without a limit. So every device whose power domain or IOMMU comes from a module must have its supplier loaded first:
+by the start itself (oneli-up, dp-up), or by a line in late-start."""
+import fnmatch, importlib.machinery, importlib.util, re, sys, tarfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parent
+NS = H.parent.parent
+l = importlib.machinery.SourceFileLoader("cd", str(NS / "optional/inner-touch/check-dtb"))
+cd = importlib.util.module_from_spec(importlib.util.spec_from_loader("cd", l))
+l.exec_module(cd)
+SOUND = {"apr", "soundwire_qcom", "snd_soc_sc8280xp", "snd_q6apm", "q6apm_dai", "q6apm_lpass_dais", "q6prm", "q6prm_clocks", "q6core", "q6afe", "q6afe_dai", "q6afe_clocks", "q6adm",
+         "q6asm", "q6asm_dai", "q6routing", "snd_soc_lpass_wsa_macro", "snd_soc_lpass_va_macro", "pinctrl_sm8450_lpass_lpi", "snd_soc_wsa883x", "snd_soc_dmic"}
+
+
+def main(dtb, tar):
+    t, bad = cd.cs.ci.fdt(Path(dtb).read_bytes()), []
+    with tarfile.open(tar) as a:
+        f = [m for m in a.getmembers() if m.name.endswith("/modules.alias")]
+        if len(f) != 1:
+            sys.exit("STOP: no list of names in the module archive")
+        lines = a.extractfile(f[0]).read().decode().splitlines()
+    alias = [(x[1], x[2]) for x in map(str.split, lines) if len(x) == 3 and x[0] == "alias" and x[1].startswith("of:")]
+
+    def module(n):
+        """Module of node n, by the same names that udev uses. None: built in, or nobody"""
+        for c in t[n].get("compatible", b"").decode().split("\0"):
+            for p, m in alias:
+                if c and re.search(r"C" + re.escape(c) + r"(C\*)?$", p) and fnmatch.fnmatchcase("of:N%sT%sC%s" % (n.rsplit("/", 1)[1].split("@")[0], t[n].get("device_type", b"(null)").strip(b"\0").decode(), c), p):
+                    return m.replace("-", "_")
+        return None
+
+    ph = {p["phandle"]: n for n, p in t.items() if "phandle" in p}
+    def suppliers(n):
+        for prop, cells in (("power-domains", "#power-domain-cells"), ("iommus", "#iommu-cells")):
+            v, i = t[n].get(prop, b""), 0
+            while i < len(v):
+                s = ph[v[i:i + 4]]
+                yield s
+                i += 4 + 4 * int.from_bytes(t[s][cells], "big")
+
+    # What the start program loads itself, in this order, long before Debian and also in charging mode or after it
+    up, dp = (re.sub(r"\\\n|(?m:^#.*$)", " ", (NS / x).read_text()) for x in ("oneli-up", "dp-up"))
+    g, u = up.find("modprobe gpucc-sm8450"), up.find("modprobe phy-qcom-qmp-ufs")
+    d, m = dp.find(" dispcc-sm8450 "), re.search(r"(?m)^m msm$", dp)
+    start = ({"gpucc_sm8450"} if 0 <= g < u else set()) | ({"dispcc_sm8450"} if m and 0 <= d < m.start() else set())
+    first = {}
+    for x in re.findall(r"(?m)^softdep (\S+) pre: (.*)$", (H / "late-start").read_text()):
+        first.setdefault(x[0], x[1].split())
+    late, waits, sound = {}, 0, set()
+    for n in t:
+        if n.startswith("/__") or not cd.cs.on(t, n):
+            continue
+        me = module(n)
+        need = {module(s) for s in suppliers(n)} - {None}
+        waits += bool(me and not need)
+        if me in SOUND:
+            sound.add(me)
+        for s in need:
+            if s in start:
+                how = "the start program loads it first"
+            elif me and s in first.get(me, []):
+                how = "late-start loads it first"
+            else:
+                how = "NOT COVERED: LOST after charging mode"
+                bad.append(n)
+            late[n] = f"{me or 'built in or without a name'} needs {s}: {how}"
+    for n, x in sorted(late.items()):
+        print(f"  {'NOT' if n in bad else 'ok '} {n.rsplit('/', 1)[1]}: {x}")
+    hit = sorted(x for x in sound if any(x == y.split()[0] for y in late.values()))
+    print(f"      sound: {len(sound)} drivers named in the device tree, " + (f"AFFECTED: {hit}" if hit else "none needs a power domain or an IOMMU from a module, they wait without a limit"))
+    print(f"      {waits} other devices with a driver module only wait")
+    if not late:      # nothing found is no proof: this phone has seven
+        bad.append("nothing found")
+    print("RESULT: " + (f"FAIL, {len(bad)} not covered" if bad else "PASS"))
+    return bool(bad)
+
+
+if __name__ == "__main__":
+    sys.exit(main(*sys.argv[1:]) if len(sys.argv) == 3 else __doc__)
