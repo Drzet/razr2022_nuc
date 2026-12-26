@@ -1,15 +1,15 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5, phone on the cable, owner logged in. The built-in sound of margay2, for the script of its RAM start or by hand.
+# cat5, phone on the cable, owner logged in. The built-in sound of margay3, for the script of its RAM start or by hand.
 #   try-sound install         topology, desktop profile, and the hold: no audio driver at the next start. Works on any kernel
-#   try-sound first           on margay2, held: loads the drivers on the running desktop, then as check. Releases the hold if all is well
-#   try-sound check           on margay2, loaded at boot: state, loudspeakers, microphones, faults
+#   try-sound first           on a new kernel, held: loads the drivers on the running desktop, then as check. Releases the hold if all is well
+#   try-sound check           on margay3, loaded at boot: state, loudspeakers, microphones, faults
 #   try-sound dp              monitor or display with speakers connected: sound over DisplayPort
-#   try-sound awake on       on margay2, then restart the phone, then check: proves without a new kernel that the bus must not sleep. Undo: awake off
+#   try-sound awake on       only for margay2: on, then restart the phone, then check: proves without a new kernel that the bus must not sleep. Undo: awake off
 #   try-sound louder          compares with your own music: as it is, with compressor, and 3 dB more. Way back: try-sound louder off
 #   try-sound level N | mono on | mono off | awake off | remove
 set -euo pipefail
-H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"; OUT=$HOME/oneli/private/sound; mkdir -p -m 700 "$OUT"; X=/run/oneli-sound; WANT=${WANT:-7.3.0-rc6-margay2}
+H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"; OUT=$HOME/oneli/private/sound; mkdir -p -m 700 "$OUT"; X=/run/oneli-sound; WANT=${WANT:-7.3.0-rc6-margay3}
 hear() { local a; while :; do read -rp "$1 " a <&3 || a=n; case "$a" in y|n) break ;; esac; done; echo "$1 $a" >> "$RUN/heard.txt"; [ "$a" = y ]; }
 send() { # and the tones, if this command has any
   local w=(); [ ! -e "$RUN/t10.wav" ] || w=(-C "$RUN" t10.wav t20.wav t30.wav); reach 3 || halt "no phone on the cable"
