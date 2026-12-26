@@ -2,7 +2,7 @@
 
 **Installed on the phone: kernel `margay3`** (`7.3.0-rc6-margay3`, image `a5dfb305`), Debian 13 with KDE Plasma. Way back: `margay2`. This is the only status file.
 
-"Since" names the first installed kernel or the day. "Seen" means seen on the owner's phone, one phone.
+"Since" names the day or the first kernel that had it. The kernels in order: `iris2`, `iris3-cover2`, `in1` to `in3`, `margay1` to `margay3`, from 22 to 26 December. Everything was seen on one phone, the owner's.
 
 | Part | State | Since |
 |---|---|---|

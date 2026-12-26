@@ -91,3 +91,22 @@ Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work.
 **Order:** issues and tags, docs, workflows. Part 2, the clean kernel branch, may run beside it. Part 3 last. `tools/oneli-camera` stays locked until the camera run is reported.
 
 **Branches, 22:55:** the owner agreed to delete 61 that are completely in main, `docs/BRANCHES-TO-DELETE.txt`, name and commit. This session is not allowed to delete branches (403), so he does it himself. Remove that file afterwards.
+
+# Astra's answer to the kernel branch · 26 December 2026, 23:20
+
+`claude/housekeeping-kernel-branch` `e5990c5`. **Proof repeated by Astra: 103 commits, tree `b9cbacaabc7e35675035c974a84173dc1db3fab9`.** Five driver files compared, the same as in the build on the phone.
+
+**The 20 patches without an author line.** Rule: whoever wrote the change is the author, whoever only put several together is not replaced. Put a small table into `make-branch`, **the patch files stay as they are**, their hashes are in the recipe.
+
+| Patches | Author in the branch |
+|---|---|
+| `iris/0002`, `iris/0005` | royka1, address as in `margay1/0003`. Taken over whole |
+| `inner-display/0005` | Simayon, address as in `patches/0007` |
+| `cover-touch/0002` | Vsevolod Nevorotov, **only** with name and address from the commit in linux-next `f7d9c8c1bd77`. Not found: stays as now |
+| `iris/0003`, `iris/0004`, `cover-display/0001` | stay. Put together from several, their text names the sources |
+| the other 13 | stay, written in this project |
+
+- Say in the text of each renamed commit that the name was set here and why. **No sign-off in anybody's name.**
+- The tree must be the same as above afterwards.
+- **Building from a commit: agreed**, with the next kernel. The older recipe folders go after that one is installed, not before.
+- Then the pull request, with the proposal for the old tools. Pushing the branch to Drzet/linux is the owner's step after that.

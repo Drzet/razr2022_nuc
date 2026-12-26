@@ -1,6 +1,24 @@
 # Building and installing
 
-Kernels are built by the owner on cat5 (ARM64), never on GitHub and never on the phone. A build, a RAM start and a flash each need Astra's release: the scripts read it from a `released-…` file and stop without it.
+**Words used here.** `cat5` is the owner's build PC, an ARM64 machine. The phone hangs on its USB cable and answers as `172.16.42.1`. `Lynx` is the older build PC, a Windows PC with WSL. `boot_a` is the partition the phone starts from. "From RAM" means a start for one time, nothing is written. `Astra` is the AI agent that coordinates and reviews.
+
+## The three commands that matter
+
+For the owner, on cat5, phone on its USB cable:
+
+```
+cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3
+```
+
+| Command | Does |
+|---|---|
+| `./install-margay3 status` | shows what runs and what is installed. Changes nothing |
+| `./install-margay3 back` | the way back to the kernel before, also when nothing starts |
+| `./run-margay3 build` | builds the kernel, about 25 minutes, without the phone |
+
+## Rules
+
+Kernels are built by the owner on cat5, never on GitHub and never on the phone. A build, a RAM start and a flash each need Astra's release: the scripts read it from a `released-…` file and stop without it.
 
 ## How a kernel is made
 
@@ -41,7 +59,7 @@ cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3
 - `install-margay3 go` writes `boot_a` and nothing else. `finish` repeats the checks, `status` shows what runs, `back` returns to margay2.
 - Phone on cat5 USB, unfolded, not in the dock.
 
-For a new kernel copy the newest folder, read the one before it in `options.sh`, and give it its own `LOCALVERSION`.
+The next kernel is built from a commit in place of 103 patch files, agreed on 26 December. [How](../tools/native-shell/optional/clean-branch/README.md).
 
 ## On the phone, beside the kernel
 

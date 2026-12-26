@@ -1,6 +1,6 @@
 # Rules for agents
 
-Astra coordinates: queue, reviews, releases. The owner relays messages, builds, tests on the phone, merges and deletes branches. Read [NEXT_TASKS](docs/NEXT_TASKS.md) and [LESSONS](docs/LESSONS.md) first. A task starts only when the owner relays it.
+Astra, an AI agent, coordinates: queue, reviews, releases. The owner relays messages, builds, tests on the phone, merges and deletes branches. Read [NEXT_TASKS](docs/NEXT_TASKS.md) and [LESSONS](docs/LESSONS.md) first. A task starts only when the owner relays it.
 
 **Never**
 - Read `/sys/kernel/debug/gpio` in a script. It resets the phone.

@@ -1,41 +1,40 @@
 # Linux on the Motorola Razr 2022
 
-Debian 13 with KDE Plasma on a folding phone (`oneli`, Snapdragon 8+ Gen 1), with a kernel close to mainline. Android is gone. Later the board shall become a small desktop PC, a "NUC".
+Debian 13 with KDE Plasma running natively on a folding phone: Motorola Razr 2022 (`oneli`, XT2251-1), Snapdragon 8+ Gen 1 (SM8475), with a kernel close to mainline. No Android underneath.
 
-**This is one person's phone and a work in progress.** There is no release and no installer for others. Copying it can make a phone unusable.
+**A work in progress on one phone.** There is no release and no installer. The scripts here are made for that one phone and its build PC, and following them on another phone can make it unusable. What may help you are the kernel patches and the hardware notes.
 
 ## What works
 
-Both screens with touch, folding and rotation · monitor, USB and network over a dock · graphics and video decoding · Wi-Fi, Bluetooth keyboard · loudspeaker, microphones · both rear cameras · fingerprint login.
-
-**Not:** suspend, inner camera, modem and SIM, a limit by case temperature. All parts in one table: [STATUS](docs/STATUS.md).
-
-**Installed now: kernel `margay3`.** The last full state of everything is main at `0ddc7be`.
-
-## The three commands that matter
-
-On cat5, the build PC, with the phone on its USB cable. First `cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3`.
-
-| Command | Does |
+| Works | Does not |
 |---|---|
-| `./install-margay3 status` | shows what runs and what is installed. Changes nothing |
-| `./install-margay3 back` | the way back to the kernel before, also when nothing starts |
-| `./run-margay3 build` | builds the kernel, about 25 minutes, without the phone |
+| Both screens with touch, folding, rotation | Suspend |
+| Monitor, USB 3 and Ethernet over a USB-C dock | Modem, SIM, GPS, NFC |
+| Graphics (Adreno 730), video decoding (H.264, HEVC, VP9) | Inner camera |
+| Wi-Fi, Bluetooth keyboard | Slowing down by case temperature |
+| Loudspeaker, microphones | |
+| Both rear cameras, colours and focus unfinished | |
+| Fingerprint login, battery and charging | |
 
-## Where is what
+Every part with its limits: [STATUS](docs/STATUS.md).
 
-| Place | Content |
+## If you have a similar phone
+
+- [HARDWARE](docs/HARDWARE.md): chips, pins, buses and voltages of this phone, each with its source, and a list of other Linux projects for the same chip.
+- [LESSONS](docs/LESSONS.md): what went wrong, what caused it and what helped.
+- [Kernel patches](tools/native-shell/patches/), with newer ones in [optional](tools/native-shell/optional/). They apply to one fixed commit, `6ae44419` of [Drzet/linux](https://github.com/Drzet/linux).
+- [CREDITS](CREDITS.md): much of this comes from other projects. Who and what is listed there.
+
+There is no licence for the repository as a whole yet. Files with an `SPDX-License-Identifier` line carry that licence.
+
+## More
+
+| | |
 |---|---|
-| [docs/STATUS.md](docs/STATUS.md) | what works, since when |
-| [docs/NEXT_TASKS.md](docs/NEXT_TASKS.md) | open work |
-| [docs/RECOVERY.md](docs/RECOVERY.md) | the phone does not start |
-| [docs/BUILD.md](docs/BUILD.md) | build, try, install |
-| [docs/HARDWARE.md](docs/HARDWARE.md) | chips, pins, voltages, with sources |
-| [docs/LESSONS.md](docs/LESSONS.md) | traps, two lines each |
-| [docs/NUC.md](docs/NUC.md) | cooling and power without batteries |
-| [docs/evidence/](docs/evidence/) | records of open faults |
-| [AGENTS.md](AGENTS.md), [CREDITS.md](CREDITS.md) | rules for agents, authors and origins |
-| [tools/native-shell/](tools/native-shell/) | kernel patches, recipes, installers. `optional/margay3` is the installed one, older folders are still part of its build |
-| [tools/oneli-camera/](tools/oneli-camera/), [oneli-video](tools/oneli-video/), [fingerprint](tools/fingerprint/), [sensors](tools/sensors/), [fold](tools/fold/) | what runs beside the kernel |
+| [NEXT_TASKS](docs/NEXT_TASKS.md) | what is being worked on |
+| [BUILD](docs/BUILD.md) | how the kernel is built and installed, and the owner's daily commands |
+| [RECOVERY](docs/RECOVERY.md) | when the phone does not start |
+| [NUC](docs/NUC.md) | the plan behind the name of this repository: the board out of its case, as a small desktop PC |
+| [AGENTS](AGENTS.md) | rules for the AI agents that write much of the code. The owner builds, tests and decides |
 
-The kernel source is in [Drzet/linux](https://github.com/Drzet/linux). Its branch `razr/oneli-dp-boot` is the frozen base of every build: never delete it.
+Installed on the phone now: kernel `margay3`. The last full state of everything before the tidy-up is commit [`0ddc7be`](https://github.com/Drzet/razr2022_nuc/tree/0ddc7bea11debfcbc19d8a4697075128ef4b45fd).
