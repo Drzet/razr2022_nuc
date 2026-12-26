@@ -50,6 +50,7 @@ Two RAM starts instead of one: loading at boot was suspected of resets in Decemb
 | Limit of the card driver, 81 and 17 | -3 dB |
 
 - This is a ceiling. The desktop's slider works below it, in software. **WirePlumber normally starts new outputs at 40 %, about 24 dB lower**, so judge it at 100 %.
+- **Still too quiet at 81:** `try-sound louder`, see [oneli-loudness.md](oneli-loudness.md).
 - `try-sound level N` moves it in steps of 1 dB, up to 81, without a build. If 74 is too quiet: 77, then 80. The value that the owner chooses goes into `HiFi.conf`.
 - Compander and boost stay off, so the gain is fixed. **There is no speaker protection under Linux.** That is why I do not propose the limit itself.
 - The profile sets the levels every time the loudspeakers are switched on, whatever a program changed before.
