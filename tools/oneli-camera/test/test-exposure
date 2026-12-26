@@ -76,6 +76,16 @@ def judge(b, x, sensor, limits, lates=LATE, lights=LIGHT, black=64):
     return move, took
 
 
+def tint(x, y, lights=(0.05, 1, 20)):
+    """Worst case: how far red or blue are from green, in percent of green, in greys of 2, 5, 18 and 40 %"""
+    w = []
+    for s, l in (("ov50a", OV), ("hi1336", HI)):
+        for i in lights:
+            r = x.run(y, s, l, "2,2,0", i, n=300)[-1]
+            w.append([max(abs(r[k] - r[k + 1]), abs(r[k + 2] - r[k + 1])) * 100 / max(r[k + 1], 1) for k in (8, 11, 1, 14)])
+    return [round(max(v[i] for v in w)) for i in range(4)]
+
+
 def main(src, d):
     drv = {n: next(P.glob(f)).read_text() for n, f in (("ov50a", "0016-*.patch"), ("hi1336", "0005-*.patch"))}
     num = lambda n, k: int(re.search(rf"^\+#define {k}\s+(\w+)", drv[n], re.M)[1], 0)
@@ -103,7 +113,48 @@ def main(src, d):
     for black in (56, 72):
         m, t = judge(b, x, "ov50a", OV, ["2,2,0", "3,3,40"], black=black)
         verdict(f"  a black level of {black} instead of 64 changes the picture, not its steadiness ({m[0]})", m[0] <= 12, m)
+    before = tint(b, x)
+    b.patch("0004")
+    y = b.make("all")
+    after = tint(b, y)
+    verdict(f"0004: greys of 2, 5, 18, 40 % are off by {after} % at most, before {before} %", max(after) <= 27 and after[0] < before[0] / 2, (before, after))
+    m, t = judge(b, y, "ov50a", OV)
+    verdict(f"  and the picture still holds still ({m[0]}, {t[0]})", m[0] <= 12 and t[0] <= 100, (m, t))
+    b.patch("0005")
+    y = b.make("all")
+    u = b.s / "src/ipa/simple/data/uncalibrated.yaml"
+    plain = u.read_text()
+    def target(v):
+        u.write_text(plain if v is None else plain.replace("  - Agc:", f"  - Agc:\n      exposureTarget: {v}"))
+        r = b.run(y, "ov50a", OV, "2,2,0", 1, n=300)[-1]
+        u.write_text(plain)
+        return r[2], r[4]       # grey wall, percent of pure white
+    base = target(None)
+    got = {v: target(v) for v in (2.5, 2.1, 1.8)}
+    verdict(f"0005: pure white falls with the target, without a value it is 2.5: {got}", got[2.5] == base and got[2.5][1] > got[2.1][1] > got[1.8][1] and got[2.5][0] > got[2.1][0] > got[1.8][0], (base, got))
+    verdict("  a value out of range or no number changes nothing", [target(v) for v in (9, 0, -1, "x")] == [base] * 4)
+    for v in (2.1, 1.8, 1.6):
+        u.write_text(plain.replace("  - Agc:", f"  - Agc:\n      exposureTarget: {v}"))
+        for s, l in (("ov50a", OV), ("hi1336", HI)):
+            m, t = judge(b, y, s, l)
+            verdict(f"  target {v}, {s}: holds still ({m[0]}, settled after {t[0]})", m[0] <= 12 and t[0] <= 100, (m, t))
+        u.write_text(plain)
     print("Wrong versions of the patches")
+    for what, f, p, q in (("0004 without the gains, as upstream's 07240afa alone", "algorithms/lut.cpp", "light * gain)", "light * gain + blackIndex * (gain - 1))"), ("0004 without the white balance", "algorithms/awb.cpp", "const uint64_t offset = blackLevel * nPixels;", "const uint64_t offset = blackLevel * nPixels / 4;")):
+        g = b.s / "src/ipa/simple" / f
+        t = g.read_text()
+        g.write_text(t.replace(p, q))
+        w = tint(b, b.make("wrong"))
+        g.write_text(t)
+        verdict(f"noticed: {what} ({w} %)", t.count(p) == 1 and not (max(w) <= 27 and w[0] < before[0] / 2), w)
+    g = b.s / "src/ipa/simple/algorithms/agc.cpp"
+    t = g.read_text()
+    g.write_text(t.replace("/ (target_ - 1.0)", "/ (kExposureOptimal - 1.0)"))
+    u.write_text(plain.replace("  - Agc:", "  - Agc:\n      exposureTarget: 1.8"))
+    m, s = judge(b, b.make("wrong"), "ov50a", OV)
+    g.write_text(t)
+    u.write_text(plain)
+    verdict(f"noticed: 0005 steps with the bare distance, slow in the dark (settled after {s[0]})", s[0] > 100, (m, s))
     for what, f, p, q, how in (("no waiting", "algorithms/agc.cpp", "kFramesToSettle = 4;", "kFramesToSettle = 0;", "simple"), ("the reported value instead of the last one", "algorithms/agc.cpp", "	if (agc.valid) {", "	if (false) {", "simple"),
                                ("steps five times as large", "algorithms/agc.cpp", "kExposureStep = 0.2;", "kExposureStep = 1.0;", "simple")):
         g = b.s / "src/ipa/simple" / f

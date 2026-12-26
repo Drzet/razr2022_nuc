@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, called by camera-quality. Needs numpy and libcamera +oneli4. Pictures stay in /run/oneli-quality.
+  quality-shot shot CAMERA NAME TARGET LENS   four seconds of 1920x1080 with these values, only for this one program. The last frame is kept
+  quality-shot shot CAMERA NAME installed     the same with the values in /etc, as every app gets them
+  quality-shot page TITLE NAME=LABEL...       a page with these pictures, one below the other
+  quality-shot open                           open it in the browser of the logged-in user
+  quality-shot set TARGET MAIN ULTRAWIDE      write the values for all apps. unset: remove them again. show: what is there
+  quality-shot best FILE                      (anywhere, no numpy) from the lines of the focus series: one position for both distances
+CAMERA is main or ultrawide, LENS 0 leaves the lens off."""
+import base64, glob, html, os, re, shutil, subprocess, sys, tempfile, time
+
+R = os.environ.get("R", "")
+W, ETC, MARK = R + "/run/oneli-quality", R + "/etc/libcamera/ipa/simple", "# oneli camera-quality"
+CAMS = {"main": ("ov50a", "cci@ac15000/i2c-bus@1/camera@10", "ak7375", 4095), "ultrawide": ("hi1336", "cci@ac16000/i2c-bus@1/camera@20", "dw9719", 1023)}
+SIZE = (1920, 1080)
+YAML = "%YAML 1.1\n---\n{m}\nversion: 1\nlensPosition: {l}\nalgorithms:\n  - BlackLevel:\n  - Awb:\n  - Lut:\n  - Agc:\n      exposureTarget: {t}\n...\n"
+
+
+def no(m):
+    print("NO: " + m)
+    sys.exit(1)
+
+
+def tuning(folder, cam, target, lens):
+    t, l = float(target), int(lens)
+    if not 1.6 <= t <= 3.5 or not 0 <= l <= CAMS[cam][3]:
+        no(f"values out of range: {target}, {lens}")
+    os.makedirs(folder, exist_ok=True)
+    with open(f"{folder}/{CAMS[cam][0]}.yaml", "w") as f:
+        f.write(YAML.format(m=MARK, l=l, t=t))
+
+
+def installed(cam):
+    try:
+        t = open(f"{ETC}/{CAMS[cam][0]}.yaml").read()
+    except OSError:
+        return None
+    if MARK not in t:
+        no(f"{ETC}/{CAMS[cam][0]}.yaml is not from this tool")
+    return float(re.search(r"exposureTarget: (\S+)", t)[1]), int(re.search(r"lensPosition: (\d+)", t)[1])
+
+
+def lens_state(cam):
+    return {open(p).read().strip() for p in glob.glob(f"{R}/sys/bus/i2c/drivers/{CAMS[cam][2]}/*-00*/power/runtime_status")}
+
+
+def measure(b):
+    """Sharpness of the middle, colours, share of pure white. Sharpness is only comparable for the same scene"""
+    import numpy as np
+    h, w = b.shape[:2]
+    g = b[h // 3: h * 2 // 3, w // 3: w * 2 // 3, 1].astype(np.float32)
+    lap = 4 * g[1:-1, 1:-1] - g[:-2, 1:-1] - g[2:, 1:-1] - g[1:-1, :-2] - g[1:-1, 2:]
+    return float(lap.var() / max(g.mean(), 1) ** 2 * 1000), b.reshape(-1, 3).mean(0), float((b.min(axis=2) >= 250).mean() * 100)
+
+
+def shot(cam, name, target, lens=None):
+    import numpy as np
+    sys.path.insert(0, R + "/opt/oneli-camera")
+    from rawview import png
+    env = {**os.environ, "LIBCAMERA_LOG_NO_COLOR": "1", "LIBCAMERA_LOG_LEVELS": "IPASoftExposure:DEBUG,SimplePipeline:DEBUG"}
+    if target == "installed":
+        target, lens = installed(cam) or no("no values are installed")
+    else:
+        tuning(f"{W}/conf/simple", cam, target, lens)
+        env["LIBCAMERA_IPA_CONFIG_PATH"] = W + "/conf"
+    target, lens, place, pause = float(target), int(lens), CAMS[cam][1], float(os.environ.get("PAUSE", 1.5))
+    time.sleep(pause)      # the main sensor stays powered for a second after a stream
+    ids = subprocess.run(["cam", "-l"], capture_output=True, text=True, env=env).stdout
+    m = re.search(r"^\d+: .*\((/\S*" + re.escape(place) + r")\)$", ids, re.M) or no(f"{cam} is not in the list of cameras")
+    time.sleep(pause)
+    s = tempfile.mkdtemp(prefix="cam.", dir=os.environ.get("SHM", "/dev/shm"))
+    try:
+        with open(s + "/log", "w") as log:
+            p = subprocess.Popen(["timeout", "-k", "5", "30", "cam", "-c", m[1], "-s", "width=%d,height=%d,pixelformat=XRGB8888" % SIZE, "--strict-formats", "-C120", f"--file={s}/f-#.bin"], stdout=log, stderr=subprocess.STDOUT, env=env)
+            seen = set()
+            while p.poll() is None:
+                f = sorted(glob.glob(s + "/f-*.bin"))
+                for old in f[:-2]:       # they are 8 MB each, only the newest are kept
+                    os.remove(old)
+                if f:
+                    seen |= lens_state(cam)
+                time.sleep(0.1)
+        text = open(s + "/log").read()
+        f = sorted(glob.glob(s + "/f-*.bin"))
+        if p.returncode or not f or os.path.getsize(f[-1]) != SIZE[0] * SIZE[1] * 4:
+            no(f"{cam} gave no complete picture: " + (text.strip().split("\n") or [""])[-1][-150:])
+        # Did the values reach libcamera and the lens? It is in the log and in the lens driver's power state
+        moved = [int(x) for x in re.findall(r"Lens at (\d+)", text)]
+        if moved != ([lens, 0] if lens else []) or (lens and "active" not in seen):
+            no(f"{cam}: the lens did not do what was asked ({lens}): {moved}, power {sorted(seen)}")
+        msv = [float(x) for x in re.findall(r"exposureMSV ([\d.]+) exp", text)]
+        b = np.fromfile(f[-1], np.uint8).reshape(SIZE[1], SIZE[0], 4)[:, :, 2::-1]
+    finally:
+        shutil.rmtree(s)
+    sharp, c, white = measure(b)
+    png(f"{W}/{name}.png", b)
+    off = msv[-1] - target if msv else -9
+    print(f"{cam} {name} target {target:g} lens {lens} sharp {sharp:.2f} white {white:.1f} rgb {c[0]:.0f} {c[1]:.0f} {c[2]:.0f} light " + ("ok" if abs(off) <= 0.35 else "too-dark" if off < 0 else "too-bright"))
+
+
+def page(title, items):
+    o = [f"<!doctype html><meta charset=utf-8><title>{html.escape(title)}</title><style>body{{margin:0;background:#777;font:28px sans-serif;color:#fff}}img{{width:100%;display:block}}p{{margin:12px}}</style><p>{html.escape(title)}</p>"]
+    for i in items:
+        n, label = i.split("=", 1)
+        o.append(f"<p>{html.escape(label)}</p><img src='data:image/png;base64,{base64.b64encode(open(f'{W}/{n}.png', 'rb').read()).decode()}'>")
+    with open(W + "/page.html", "w") as f:
+        f.write("\n".join(o))
+    print("page ready")
+
+
+def show():
+    print("; ".join(f"{c}: " + (f"set, target {v[0]:g}, lens {v[1]}" if (v := installed(c)) else "nothing set, target 2.5, lens off") for c in CAMS))
+
+
+def best(path):
+    """The position where the worse of the two distances is as good as possible, each measured against its own best"""
+    s = {}
+    for m in re.finditer(r"^(near|far) (main|ultrawide) \S+ target \S+ lens (\d+) sharp ([\d.]+)", open(path).read(), re.M):
+        s.setdefault(m[2], {}).setdefault(m[1], {})[int(m[3])] = float(m[4])
+
+    def at(d, p):      # between two measured positions: a straight line
+        k = sorted(d)
+        if p <= k[0] or p >= k[-1]:
+            return d[k[0] if p <= k[0] else k[-1]]
+        i = next(i for i in range(len(k)) if k[i] >= p)
+        a, b = k[i - 1], k[i]
+        return d[a] + (d[b] - d[a]) * (p - a) / (b - a)
+    for cam in CAMS:
+        d = s.get(cam, {})
+        for v in d.values():         # position 0 is a lens without power. It hangs loose, so it is no position to choose
+            v.pop(0, None)
+        if set(d) != {"near", "far"} or min(len(v) for v in d.values()) < 8:
+            print(f"{cam} 0 NOT: the series is not complete")
+            continue
+        top = {k: max(v.values()) for k, v in d.items()}
+        flat = [k for k in d if top[k] < 1.5 * min(d[k].values())]
+        if flat:
+            print(f"{cam} 0 NOT: the sharpness hardly changes with the lens ({', '.join(sorted(flat))}). Nothing with fine detail in the middle, or the phone moved")
+            continue
+        q = max(sorted({p for v in d.values() for p in v}), key=lambda p: min(at(d[k], p) / top[k] for k in d))
+        part = {k: round(100 * at(d[k], q) / top[k]) for k in d}
+        peak = {k: max(d[k], key=d[k].get) for k in d}
+        print(f"{cam} {q} sharpest near {peak['near']}, far {peak['far']}. At {q}: {part['near']} % of the best near, {part['far']} % far" + ("" if min(part.values()) >= 50 else ". ONE POSITION IS NOT ENOUGH FOR BOTH"))
+
+
+def main(a):
+    if a[:1] == ["shot"] and len(a) in (4, 5) and a[1] in CAMS and re.fullmatch(r"[\w-]+", a[2]) and (len(a) == 4) == (a[3] == "installed"):
+        shot(*a[1:])
+    elif a[:1] == ["page"] and len(a) > 2:
+        page(a[1], a[2:])
+    elif a == ["open"]:
+        u = next((x for x in subprocess.run(["ps", "-o", "user:32=", "-C", "kwin_wayland"], capture_output=True, text=True).stdout.split() if x != "sddm"), None) or no("nobody is logged in")
+        i = subprocess.run(["id", "-u", u], capture_output=True, text=True).stdout.strip()
+        w = next(iter(sorted(x for x in glob.glob(f"{R}/run/user/{i}/wayland-*") if re.search(r"-\d+$", x))), None) or no(f"no desktop of {u} found")
+        os.chmod(W, 0o755)
+        os.chmod(W + "/page.html", 0o644)
+        r = subprocess.run(["runuser", "-u", u, "--", "env", f"XDG_RUNTIME_DIR=/run/user/{i}", f"WAYLAND_DISPLAY={os.path.basename(w)}", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{i}/bus", "xdg-open", W + "/page.html"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print("opened") if r.returncode == 0 else no("the browser did not start")
+    elif a[:1] == ["set"] and len(a) == 4:
+        for c in CAMS:
+            installed(c)             # a file that is not ours ends it here
+        tuning(ETC, "main", a[1], a[2])
+        tuning(ETC, "ultrawide", a[1], a[3])
+        show()
+    elif a == ["unset"]:
+        for c in CAMS:
+            if installed(c):
+                os.remove(f"{ETC}/{CAMS[c][0]}.yaml")
+        show()
+    elif a == ["show"]:
+        show()
+    elif a[:1] == ["best"] and len(a) == 2:
+        best(a[1])
+    else:
+        print(__doc__)
+        sys.exit(2)
+
+
+main(sys.argv[1:])

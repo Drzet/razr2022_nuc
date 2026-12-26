@@ -7,12 +7,12 @@
 #                         of its own (debian-folder). Only debootstrap is installed on cat5, after a question
 #   desktop-apps look     changes nothing: ten seconds of each rear camera, does the exposure hold still?
 #   desktop-apps go       packages, holds and diversion on the phone, then one minute of video, then "look"
-#   desktop-apps back     the packages before (oneli2) again. Holds and diversion stay
+#   desktop-apps back     the packages before (oneli3) again. Holds and diversion stay
 #   desktop-apps status   what is on the phone
 set -euo pipefail
 C=$(cd "$(dirname "$0")" && pwd); T=$(cd "$C/.." && pwd)
 A=root@172.16.42.1; H=/opt/oneli-camera; V=/var/lib/oneli-camera
-L1=$HOME/oneli/camera/libcam-oneli2; L2=$HOME/oneli/camera/libcam-oneli3; OUT=$HOME/oneli/private/desktop-apps; mkdir -p "$OUT"; chmod 700 "$OUT"
+L1=$HOME/oneli/camera/libcam-oneli3; L2=$HOME/oneli/camera/libcam-oneli4; OUT=$HOME/oneli/private/desktop-apps; mkdir -p "$OUT"; chmod 700 "$OUT"
 O=(-o ConnectTimeout=5 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
 halt() { echo "STOP: $1" >&2; exit 1; }
 addr() { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1
@@ -50,7 +50,7 @@ build)
     "$C/debian-folder" tool || exit 1      # its question must be seen, so before the log
     rm -rf "$L2.part"; mkdir -p "$L2.part"; echo "building, log $OUT/build.log"
     "$C/debian-folder" build "$L2.part" > >(tee "$OUT/build.log" | grep --line-buffered -E '^(making|built in) ') 2>&1 || { sleep 1; tail -5 "$OUT/build.log"; halt "not built. Paste this. cat5's own system was not changed"; }
-    for f in "$L2.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 0.4.0-*+oneli3\ arm64|0.4.0-*+oneli3\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
+    for f in "$L2.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 0.4.0-*+oneli4\ arm64|0.4.0-*+oneli4\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
     sums "$L2.part" || halt "the list of packages is not complete"; echo "$i" > "$L2.part/inputs"; rm -rf "$L2"; mv "$L2.part" "$L2"; fi
   echo "RESULT: PASS, packages in $L2, number $(sha256sum < "$L2/SHA256SUMS" | cut -c1-64). Nothing on the phone has changed" ;;
 go)
@@ -74,6 +74,7 @@ back)
   sums "$L1" || halt "$L1 is missing or damaged. Nothing was changed"; phone
   put "$L1"; S "$H/oneli-camera-setup libcamera $H/debs" || halt "not installed. Paste this"
   apply || true; echo "RESULT: $(versions) again, held" ;;
+_apply) apply ;;                 # camera-quality has written new values
 status) S true 2>/dev/null || halt "phone not reachable on cat5 USB"; echo "libcamera: $(versions)"; S "apt-mark showhold | xargs echo held:; sh $H/deb-wifi-b board state 2>/dev/null || true" ;;
 *) sed -n '6,11p' "$0"; exit 2 ;;
 esac

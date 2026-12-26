@@ -27,7 +27,7 @@ for p in "$here"/0*.patch; do
 done
 # Debian's source with our patches, not only upstream's: which mode for which size?
 "$here/test/test-sizes" "$PWD"
-{ printf 'libcamera (%s+oneli3) trixie; urgency=medium\n\n  * Choose the sensor mode by output size (from 0.6.0).\n  * Add Hi1336, OV32C4C and OV50A sensor helpers and properties.\n  * Exposure control: wait for the effect of a change.\n\n' "$v"
+{ printf 'libcamera (%s+oneli4) trixie; urgency=medium\n\n  * Choose the sensor mode by output size (from 0.6.0).\n  * Add Hi1336, OV32C4C and OV50A sensor helpers and properties.\n  * Exposure control: wait for the effect of a change.\n  * White balance and gains: subtract the black level fully.\n  * Exposure target and a fixed lens position from the tuning file.\n\n' "$v"
   printf ' -- Oneli project <oneli@localhost>  Sat, 26 Dec 2026 00:00:00 +0000\n\n'
   cat debian/changelog; } > "$work/changelog"
 cp "$work/changelog" debian/changelog

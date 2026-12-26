@@ -1,0 +1,179 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""camera-quality and quality-shot with a stand-in phone, cam and lenses. Touches nothing. Needs bash and numpy.
+quality-shot runs for real, in a folder in place of the phone's system. What libcamera makes of the values: test-exposure.
+Not shown here: that libcamera moves a real lens. quality-shot checks that on the phone, for every single picture."""
+import os, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parents[1]
+bad = 0
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""), flush=True)
+
+
+# A lens with its sharpest position far and near, blurred the further away it is. 480x270 in place of 1920x1080
+CAM = r'''#!/usr/bin/python3
+import os, re, sys, time, numpy as np
+P = os.environ["PF"]; R = os.environ["R"]; on = lambda n: os.path.exists(f"{P}/{n}"); a = sys.argv
+if a[1] == "-l":
+    print("Available cameras:\n1: 'hi1336' (/base/soc@0/cci@ac16000/i2c-bus@1/camera@20)")
+    if not on("nomain"): print("2: 'ov50a' (/base/soc@0/cci@ac15000/i2c-bus@1/camera@10)")
+    sys.exit()
+main = "ac15000" in a[2]; s, drv = ("ov50a", "ak7375") if main else ("hi1336", "dw9719")
+f = [d + "/simple/%s.yaml" % s for d in (os.environ.get("LIBCAMERA_IPA_CONFIG_PATH"), R + "/etc/libcamera/ipa") if d and os.path.exists(d + "/simple/%s.yaml" % s)]
+t = open(f[0]).read() if f else ""
+target = float((re.search(r"exposureTarget: (\S+)", t) or [0, 2.5])[1]); lens = int((re.search(r"lensPosition: (\S+)", t) or [0, 0])[1])
+if on("oldlib"): target, lens = 2.5, 0
+open(P + "/shots", "a").write(f"{s} {target:g} {lens} {'own' if 'LIBCAMERA_IPA_CONFIG_PATH' in os.environ else 'etc'}\n")
+st = f"{R}/sys/bus/i2c/drivers/{drv}/3-000c/power/runtime_status"
+if lens:
+    print(f"[1] DEBUG SimplePipeline simple.cpp:935 Lens at {lens}")
+    if not on("nopower"): open(st, "w").write("active\n")
+near = os.path.exists(P + "/near"); peak = {(1, 1): 2900, (1, 0): 2100, (0, 1): 640, (0, 0): 560}[main, near]; full = 4095 if main else 1023
+if on("apart") and main: peak = 3900 if near else 300
+x = abs(lens - peak) / full; amp = 100 / (1 + (x * (12 if on("apart") else 5)) ** 2) if not on("flat") else 60
+r = np.random.default_rng(1); b = np.full((270, 480, 4), 120, np.float32); b[:, :, :3] += amp * r.choice((-1, 1), (270, 480, 1)); b[:20] = 255
+b = np.clip(b, 0, 255).astype(np.uint8); out = a[-1].split("=", 1)[1]
+for i in range(6): b[0, 0, 0] = i; b[: 270 // (2 if on("cut") else 1)].tofile(out.replace("#", f"cam0-stream0-{i:06d}")); time.sleep(0.06)
+print(f"[1] DEBUG IPASoftExposure agc.cpp:113 exposureMSV {1.2 if on('dark') else 4.6 if on('glare') else target + 0.1} exp 2000 again 2")
+if lens: print("[1] DEBUG SimplePipeline simple.cpp:935 Lens at 0"); open(st, "w").write("suspended\n")
+sys.exit(on("fail"))
+'''
+SSH = r'''#!/bin/bash
+[ ! -e $PF/dead ] || exit 255; a="$*"; a="${a#*root@172.16.42.1 }"; b="${a//\/run\/oneli-quality/$R/run/oneli-quality}"
+case "$a" in true) ;; "ps -o user= "*) [ ! -e $PF/nologin ];; *"dpkg-query -W"*) cat $PF/has;; "rm -rf /run/oneli-quality"*) bash -c "$b";;
+ *"/quality-shot page "*) bash -c "$b"; e=$?; grep -o "<p>[^<]*" $R/run/oneli-quality/page.html > $PF/labels; exit $e;; "python3 /run/oneli-quality/quality-shot "*) bash -c "$b";;
+ "sleep 2; /opt/oneli-camera/oneli-camera raw "*) [ ! -e $PF/noraw ] || exit 1; echo "raw $(sed 's/.* raw \([a-z]*\) .*/\1/' <<< "$a")" >> $PF/shots; echo x > "$(sed 's/.* //' <<< "$b")";;
+ "cat /etc/libcamera"*) cat $R/etc/libcamera/ipa/simple/*.yaml | grep -E 'lensPosition|exposureTarget' | xargs;; *) echo "$a" >> $PF/unknown;; esac
+'''
+SCP = r'''#!/bin/bash
+f=(); for a; do case $a in -*|[A-Z]*=*) ;; *) f+=("${a//root@172.16.42.1:\/run/$R/run}");; esac; done; cp "${f[@]}"
+'''
+APPS = r'''#!/bin/bash
+echo "apps $1" >> $PF/shots; case $1 in build) [ ! -e $PF/nobuild ];; go) [ ! -e $PF/noinstall ] && echo 0.4.0-7+oneli4 > $PF/has;; esac
+'''
+
+
+def main(t):
+    x, b = t / "r", t / "bin"
+    shutil.copytree(H, x, ignore=shutil.ignore_patterns("__pycache__", "test", "*.released"))
+    b.mkdir()
+    q = x / "quality-shot"
+    q.write_text(q.read_text().replace("SIZE = (1920, 1080)", "SIZE = (480, 270)"))
+    c = x / "camera-quality"
+    c.write_text(c.read_text().replace('< "$TTY"', "<&9"))
+    for f, v in ((x / "desktop-apps", APPS), (b / "ssh", SSH), (b / "scp", SCP), (b / "cam", CAM), (b / "sudo", "#!/bin/sh\nexit 0\n"), (b / "id", "#!/bin/sh\necho 1000\n"),
+                 (b / "ps", '#!/bin/sh\necho sddm; echo owner\n'), (b / "runuser", '#!/bin/sh\n[ ! -e $PF/nobrowser ] || exit 1; echo "$@" > $PF/opened\n'), (b / "timeout", '#!/bin/sh\nshift 3; exec "$@"\n')):
+        f.write_text(v)
+        f.chmod(0o755)
+    n = [0]
+
+    def new(*faults, etc=None, has="0.4.0-7+oneli4"):
+        n[0] += 1
+        d = t / f"f{n[0]}"
+        r = d / "root"
+        for s in ("run/user/1000", "opt/oneli-camera", "etc", "shm") + tuple(f"sys/bus/i2c/drivers/{l}/3-000c/power" for l in ("ak7375", "dw9719")):
+            (r / s).mkdir(parents=True)
+        for l in ("ak7375", "dw9719"):
+            (r / f"sys/bus/i2c/drivers/{l}/3-000c/power/runtime_status").write_text("suspended\n")
+        (r / "run/user/1000/wayland-0").touch()
+        shutil.copy(H / "rawview.py", r / "opt/oneli-camera")
+        for f in faults:
+            (d / f).touch()
+        (d / "has").write_text(has + "\n")
+        (d / "shots").touch()
+        if etc:
+            (r / "etc/libcamera/ipa/simple").mkdir(parents=True)
+            (r / "etc/libcamera/ipa/simple/ov50a.yaml").write_text(etc)
+        return d
+
+    def run(d, *cmd, answers="", script=None):
+        (d / "in").write_text(answers)
+        env = {**os.environ, "PATH": f"{b}:{os.environ['PATH']}", "HOME": str(d / "home"), "PF": str(d), "R": str(d / "root"), "PAUSE": "0", "SHM": str(d / "root/shm")}
+        r = subprocess.run(["bash", "-c", 'exec 9< "$0"; exec bash "$@"', d / "in", script or c, *cmd], capture_output=True, text=True, env=env, timeout=240)
+        return r.returncode, r.stdout + r.stderr
+
+    def shots(d):
+        return (d / "shots").read_text().split("\n")[:-1]
+
+    def yaml(d, s):
+        f = d / f"root/etc/libcamera/ipa/simple/{s}.yaml"
+        return tuple(re.findall(r"(?:lensPosition|exposureTarget): (\S+)", f.read_text())) if f.exists() else None
+
+    def check(name, d, got, want, text, **k):
+        clean = not (d / "unknown").exists() and not (d / "root/run/oneli-quality").exists() and not list((d / "root/shm").iterdir())
+        verdict(name, (got[0] == 0) == (want == 0) and text in got[1] and clean and all(k.values()), f"status {got[0]}, clean {clean}, {k}\n{got[1][-900:]}" + ((d / "unknown").read_text() if (d / "unknown").exists() else ""))
+
+    rel = x / "camera-quality.released"
+    d = new(); check("not released: nothing done", d, run(d, "go"), 1, "not released by Astra", calls=shots(d) == [])
+    rel.write_text("0" * 64 + "\n"); d = new(); check("another state released: nothing done", d, run(d, "go"), 1, "not released by Astra", calls=shots(d) == [])
+    rel.write_text(run(new(), "number")[1])
+    for f, m in (("dead", "not reachable"), ("nologin", "log in to the desktop")):
+        d = new(f); check(f"refused: {f}", d, run(d, "exposure"), 1, m, calls=shots(d) == [])
+    d = new(has="0.4.0-7+oneli3"); check("one part alone does not install anything", d, run(d, "focus"), 1, "First: camera-quality go", calls=shots(d) == [])
+    d = new("nobuild", has="0.4.0-7+oneli3"); check("the build fails: nothing further", d, run(d, "go"), 1, "", calls=shots(d) == ["apps build"])
+    d = new("noinstall", has="0.4.0-7+oneli3"); check("the installation fails: nothing further", d, run(d, "go"), 1, "", calls=shots(d) == ["apps build", "apps go"])
+
+    print("Exposure")
+    d = new(); o = run(d, "exposure", answers="\nx\nb\n")
+    check("three brightnesses each, only for the pictures, then the chosen one for all apps", d, o, 0, "chosen: target 2.1",
+          calls=shots(d) == [f"{s} {v} 0 own" for s in ("ov50a", "hi1336") for v in ("2.5", "2.1", "1.8")] + ["apps _apply"], both=yaml(d, "ov50a") == yaml(d, "hi1336") == ("0", "2.1"),
+          page=(d / "labels").read_text().count("<p>") == 7 and "C  (ultrawide)" in (d / "labels").read_text(), opened="-u owner " in (d / "opened").read_text(), kept=(d / "home/oneli/private/camera-quality/exposure.html").exists())
+    for a, v in (("a", "2.5"), ("c", "1.8")):
+        d = new(); check(f"answer {a}: {v}", d, run(d, "exposure", answers=f"\n{a}\n"), 0, f"target {v}", set=yaml(d, "ov50a") == ("0", v))
+    for f, m in (("dark", "too-dark"), ("glare", "too-bright")):
+        d = new(f); check(f"light {m}: no choice, nothing set", d, run(d, "exposure", answers="\na\n"), 1, m, set=yaml(d, "ov50a") is None)
+    d = new("nobrowser"); check("no browser: the page is on cat5, the choice goes on", d, run(d, "exposure", answers="\na\n"), 0, "It is on cat5")
+    d = new(); check("no answer: ends, nothing set", d, run(d, "exposure", answers="\n"), 1, "no answer", set=yaml(d, "ov50a") is None)
+    for f, m in (("nomain", "not in the list"), ("fail", "no complete picture"), ("cut", "no complete picture")):
+        d = new(f); check(f"camera fault: {f}", d, run(d, "exposure", answers="\na\n"), 1, m, set=yaml(d, "ov50a") is None)
+    d = new(etc="# somebody else's\nversion: 1\n"); check("a tuning file of somebody else stays", d, run(d, "exposure", answers="\na\n"), 1, "not from this tool", same=(d / "root/etc/libcamera/ipa/simple/ov50a.yaml").read_text().startswith("# somebody"))
+
+    print("Focus")
+    # the stand-in changes the distance after the first half: 'near' disappears when the second question is answered
+    c.write_text(c.read_text().replace('enter "FOCUS, ', '[ $d = near:1 ] && touch $PF/near || rm $PF/near; enter "FOCUS, '))
+    rel.write_text(run(new(), "number")[1])
+    d = new(); o = run(d, "focus", answers="\n\n"); L = [int(yaml(d, s)[0]) for s in ("ov50a", "hi1336")] if yaml(d, "ov50a") else [0, 0]
+    check("both lenses between their two sharpest positions", d, o, 0, "as set: ultrawide", main=2100 <= L[0] <= 2900, wide=560 <= L[1] <= 640, last=shots(d)[-2:] == [f"ov50a 2.5 {L[0]} etc", f"hi1336 2.5 {L[1]} etc"],
+          count=sum(l.endswith("own") for l in shots(d)) == 44, kept=(d / "home/oneli/private/camera-quality/main-focus.png").exists(), said="sharpest near 2" in o[1])
+    d = new("flat"); check("no difference between the positions: nothing set", d, run(d, "focus", answers="\n\n"), 1, "no clear result", why="hardly changes" in (d / "home/oneli/private/camera-quality/result.txt").read_text(), set=yaml(d, "ov50a") is None)
+    d = new("apart"); check("near and far too far apart: said", d, run(d, "focus", answers="\n\n"), 0, "NOT ENOUGH FOR BOTH")
+    d = new("dark"); check("too dark: nothing set", d, run(d, "focus", answers="\n\n"), 1, "too dark for the focus", set=yaml(d, "ov50a") is None)
+    d = new("nopower"); check("the lens gets no power: noticed", d, run(d, "focus", answers="\n\n"), 1, "the lens did not do what was asked")
+    d = new("oldlib"); check("a libcamera that does not know the values: noticed", d, run(d, "focus", answers="\n\n"), 1, "the lens did not do what was asked")
+
+    print("Colours, all, off")
+    d = new(); check("colour: picture, then unprocessed, each camera", d, run(d, "colour", answers="\n"), 0, "colour finished", calls=shots(d) == ["ov50a 2.5 0 own", "raw main", "hi1336 2.5 0 own", "raw binned"], kept=all((d / "home/oneli/private/camera-quality" / f).exists() for f in ("main.raw", "ultrawide.raw", "main-colour.png")))
+    d = new("noraw"); check("no unprocessed picture: said", d, run(d, "colour", answers="\n"), 1, "no unprocessed picture")
+    d = new(has="0.4.0-7+oneli3"); o = run(d, "go", answers="\nb\n\n\n\n"); L = yaml(d, "ov50a") or ("0", "0")
+    check("go: build, install, exposure, focus with the chosen brightness, colours with both", d, o, 0, "RESULT: finished. Paste this:", first=shots(d)[:2] == ["apps build", "apps go"], colour=shots(d)[-4] == f"ov50a 2.1 {L[0]} own", values=L[1] == "2.1" and L[0] != "0", summary=o[1].split("Paste this:")[-1].count("chosen: target 2.1") == 1)
+    check("  status", d, run(d, "status"), 0, "exposureTarget: 2.1")
+    check("  off removes both files", d, run(d, "off"), 0, "as before", gone=yaml(d, "ov50a") is None and yaml(d, "hi1336") is None, told=shots(d)[-1] == "apps _apply")
+
+    print("Wrong versions")
+    for what, f, p, w, fault, cmd, ans, want in (
+            ("does not look at the lens", q, "if moved != ([lens, 0] if lens else []) or (lens and \"active\" not in seen):", "if False:", "nopower", "focus", "\n\n", "the lens did not do"),
+            ("does not look at the light", q, "abs(off) <= 0.35", "True", "dark", "exposure", "\na\n", "too-dark"),
+            ("chooses without a difference", q, "if flat:", "if False:", "flat", "focus", "\n\n", "no clear result"),
+            ("takes half a picture", q, "or os.path.getsize(f[-1]) != SIZE[0] * SIZE[1] * 4", "", "cut", "exposure", "\na\n", "no complete picture"),
+            ("overwrites foreign files", q, "    if MARK not in t:\n", "    if False:\n", "", "exposure", "\na\n", "not from this tool")):
+        old = f.read_text()
+        f.write_text(old.replace(p, w))
+        rel.write_text(run(new(), "number")[1])
+        d = new(*([fault] if fault else []), etc=None if fault else "# x\nlensPosition: 1\nexposureTarget: 2\n")
+        o = run(d, cmd, answers=ans)
+        f.write_text(old)
+        verdict("noticed: " + what, old.count(p) == 1 and not (o[0] != 0 and want in o[1]), o[1][-300:])
+    drv = {k: next((H.parent / "native-shell").glob(g)).read_text() for k, g in (("ak7375", "patches/camera/0017-*.patch"), ("dw9719", "patches/camera/0007-*.patch"))}
+    verdict("the drivers named in quality-shot are those of our kernel", all(k in v for k, v in drv.items()))
+
+
+with tempfile.TemporaryDirectory(prefix="test-quality.") as d:
+    main(Path(d))
+print("RESULT: " + ("FAIL" if bad else "pass"))
+sys.exit(bool(bad))

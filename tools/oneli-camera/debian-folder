@@ -70,7 +70,7 @@ case "${1:-}" in
 build)
   out=$(realpath -m "${2:?output folder}"); arch=$(dpkg --print-architecture); [ "$arch" = arm64 ] || halt "this is not a 64-bit ARM machine: $arch"
   [ "$(id -u)" != 0 ] || halt "run it as the ordinary user, it asks for sudo itself"
-  n=$(files | wc -l); [ "$n" = 7 ] || halt "files for the build are missing: $n of 7"
+  n=$(files | wc -l); [ "$n" = 9 ] || halt "files for the build are missing: $n of 9"
   [[ $R != *[[:space:]]* ]] || halt "a space in $R"; mkdir -p "$(dirname "$R")"
   ! mounted || halt "something is mounted in $R. Nothing was changed"
   o=$(findmnt -no OPTIONS -T "$(dirname "$R")"); for x in nodev noexec nosuid; do [[ ,$o, != *,$x,* ]] || halt "the disk with $R is mounted $x, a system cannot live there"; done
