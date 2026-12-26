@@ -2,6 +2,14 @@
 
 Coordinator: Astra. The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
 
+**Goal of this round (owner, 26 December): everything that can work, works properly. Whatever does not is documented and parked.** No release work before that.
+
+| Repair, one after the other | Park, with a line in [STATUS](STATUS.md) |
+|---|---|
+| cameras · outer screen with a monitor (#42) · KWin (#41) · reset when docking (#44) · DisplayPort sound from the desktop · volume keys, vibration, flash | inner camera · modem, SIM, GPS, NFC · speaker protection · `ipcrouter` message (#43) |
+
+Suspend is open: it can probably work, but nobody has found out why the phone does not wake. Last in the row, then repair or park.
+
 ## Now
 
 1. **Camera run · owner · RELEASED, 27 December in daylight.** `tools/oneli-camera/camera-quality go`, phone on cat5 USB. White balance, exposure, focus, pictures for the colours. Until it is reported nobody changes `tools/oneli-camera`.
@@ -24,12 +32,6 @@ Coordinator: Astra. The owner relays, merges, deletes branches and tests on the 
 | **Licence of this repository** | the owner's choice. There is none today |
 
 **Newer libcamera, found by Astra, not tested.** 0.7.0 brought debayering on the graphics chip and a colour matrix, 0.8.0 exists as a Debian package (tuning files in `ipa/softisp`). Autofocus by contrast from others: `cyjin-yl/tb371fc-mainline` pull 27, `lenovo-basements/linux-asphalt-build` issue 2, manual focus by Vasiliy Doylov on the libcamera list. Qualcomm's hardware driver (CAMSS OPE) is not for our chip. Wanted: which version, which of our five patches are still needed, what PipeWire needs, licences, heat and speed on the graphics chip, way back.
-
-## First release: the NUC (owner, 26 December)
-
-**In:** storage, USB 3 with DisplayPort over the dock, Bluetooth, Wi-Fi, graphics, with Debian and KDE. **Not promised:** cameras, fingerprint, loudspeaker, folding, sensors. The kernel stays the same, their drivers stay in it. No cellular.
-
-Missing, in this order: 1. a fresh Debian image and an installer that works from start to finish · 2. no root console without a password on USB · 3. reset when docked while USB data is waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) · 4. starting by itself after a power cut, today charging mode waits for the power key · 5. licence. Not assigned yet.
 
 ## Just watch, no test sessions
 
