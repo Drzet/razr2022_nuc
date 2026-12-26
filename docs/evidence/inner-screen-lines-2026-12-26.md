@@ -25,3 +25,10 @@ Owner, `inner-lines go`, `margay1` or `margay2` by the script's check: **A, tabl
 - *Open point:* his model expected faults on this page with 4 if the panel has 3 (42 of 200 slices). The owner saw none. So the model overstates them, or they are too fine to see. It does not change the choice.
 - `0001-inner-panel-own-ranges.patch` applies to the 99 patches of `margay2` (dry run). **It goes into the next kernel, no build for it alone.** Until then the lines stay.
 - The page has no control to close it in full screen. To mend if the test is ever used again.
+
+## Second run · 17:54
+
+The owner repeated it and turned the phone to landscape and back at each picture: **A, table 1: LINES. B, table 3: clean. C, table 4: LINES.**
+
+- **Table 3 is now shown by the test itself**, not only by the sources: clean in both runs, the only one of the three.
+- This is what the model expected (faults with 4 if the panel has 3). The open point above is settled: C was judged clean in the first run, the lines were missed or not drawn then. Which of the two is not known.
