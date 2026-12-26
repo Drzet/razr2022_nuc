@@ -1,0 +1,46 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, logged in, inner screen on, margay1 or margay2 running. Which compression ranges does the
+# inner screen want? No new kernel, no restart, nothing is installed. A restart of the phone undoes everything.
+#   inner-lines go      three pictures of the same page, one question each. About two minutes
+#   inner-lines number  what Astra writes into the file `released`, without it `go` does nothing
+#   inner-lines off     after an interruption: the panel driver's own ranges again
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); . "$HERE/../margay2/common.sh"; set +e      # sets a D of its own
+OUT=$HOME/oneli/private/inner-lines; mkdir -p "$OUT"; chmod 700 "$OUT"; X=/run/inner-lines
+number() { (cd "$HERE" && cat oneli-dsc-try.c Makefile phone page.html inner-lines | sha256sum | cut -c1-64); }
+off() { trap - EXIT; o=$(S "[ ! -e $X/phone ] || sh $X/phone off && rm -rf $X" 2>&1) && echo "the panel driver's own ranges are back" || { echo "NOTE: not taken back: $o. A restart of the phone does it"; return 1; }; }
+make_module() { # one small file, against the very kernel that runs on the phone. The kernel's folder is only read
+  local id; [ -s "$K/out/vmlinux" ] && [ -s "$K/out/Module.symvers" ] || halt "no finished kernel in $K"
+  id=$(readelf -n "$K/out/vmlinux" 2>/dev/null | sed -n 's/.*Build ID: //p' | head -1)
+  [ ${#id} = 40 ] && S "od -An -v -tx1 /sys/kernel/notes | tr -d ' \\n'" | grep -q "$id" || halt "the kernel in $K is not the one that runs on the phone"
+  M=$(mktemp -d); mkdir "$M/m"; cp "$HERE/oneli-dsc-try.c" "$HERE/Makefile" "$M/m/"
+  (. "$HERE/../../build-host.sh"; make -s -C "$K" O="$K/out" M="$M/m" modules) > "$OUT/module.log" 2>&1 && [ -s "$M/m/oneli-dsc-try.ko" ] || { tail -5 "$OUT/module.log"; halt "the module does not compile"; }
+  [ "$(modinfo -F vermagic "$M/m/oneli-dsc-try.ko" | cut -d' ' -f1)" = "$R" ] || halt "the module is for another kernel"; }
+picture() { # letter, table. Answer in $a: y = lines
+  local now; now=$(S "sh $X/phone table $2") && [ "$now" = "$2" ] || halt "table $2 was not taken: $now"
+  sleep "${STEP:-1}"
+  while :; do read -rp "Picture $1. Thin lines or stripes across the page? [y/n] " a < "$TTY"; case "$a" in y|Y|yes) a=y; break ;; n|N|no) a=n; break ;; esac; done
+  # The panel driver sets its own ranges whenever the screen starts
+  now=$(S "sh $X/phone table"); [ "$now" = "$2" ] || halt "the screen was off in between (table $now). Keep it on and repeat: inner-lines go"
+  echo "picture $1, table $2: $([ $a = y ] && echo LINES || echo clean)" | tee -a "$OUT/result.txt"; }
+go() {
+  local a one three four; [ "$(head -1 "$HERE/released" 2>/dev/null)" = "$(number)" ] || halt "not released by Astra. Nothing was done"
+  reach 3 || halt "phone not reachable on cat5 USB"; R=$(S 'uname -r')
+  case "$R" in "$R1") K=$K1 ;; "$R4") K=$K4 ;; *) halt "the phone runs $R, not margay1 or margay2" ;; esac
+  S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "log in to the desktop first"
+  make_module; trap 'rm -rf "${M:?}"; off' EXIT
+  cp "$HERE/phone" "$HERE/page.html" "$M/m/"; tar -C "$M/m" -cf - phone page.html oneli-dsc-try.ko | P "rm -rf $X; mkdir -m 755 $X && tar -C $X --no-same-owner -xf -" || halt "not copied"
+  a=$(S "sh $X/phone on") && [ "$a" = 1 ] || halt "expected table 1 of the panel driver, got: $a"
+  a=$(S "sh $X/phone page") || halt "$a"
+  echo "A page full of small coloured text opens on the phone. Hold the phone upright, unfolded. Tap the page once, it then fills the screen."
+  read -rp "Enter, when it does. " _ < "$TTY"; date '+%d %b %H:%M' >> "$OUT/result.txt"
+  picture A 1; one=$a; picture B 3; three=$a; picture C 4; four=$a
+  case "$one$three$four" in
+  yny) echo "RESULT: table 3 is the right one. It goes into the next kernel" ;;
+  yyn) echo "RESULT: table 4 is the right one, not the expected 3" ;;
+  ynn) echo "RESULT: 3 and 4 are both clean, 3 is Motorola's for this panel. Astra decides" ;;
+  yyy) echo "RESULT: none of them. Either the panel has other ranges, or the lines have another cause" ;;
+  *) echo "RESULT: the page does not show the fault with today's table, so nothing follows" ;; esac | tee -a "$OUT/result.txt"
+  echo "Paste this output. Close the page on the phone."; }
+case "${1:-}" in go) go ;; number) number ;; off) reach 3 || halt "phone not reachable on cat5 USB"; off ;; *) sed -n '5,7p' "$0"; exit 2 ;; esac

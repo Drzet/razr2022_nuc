@@ -5,7 +5,8 @@
 #   try-sound first           on margay2, held: loads the drivers on the running desktop, then as check. Releases the hold if all is well
 #   try-sound check           on margay2, loaded at boot: state, loudspeakers, microphones, faults
 #   try-sound dp              monitor or display with speakers connected: sound over DisplayPort
-#   try-sound level N | mono on | mono off | remove
+#   try-sound awake on       on margay2, then restart the phone, then check: proves without a new kernel that the bus must not sleep. Undo: awake off
+#   try-sound level N | mono on | mono off | awake off | remove
 set -euo pipefail
 H=$(cd "$(dirname "$0")" && pwd); . "$H/../in3/common.sh"; OUT=$HOME/oneli/private/sound; mkdir -p -m 700 "$OUT"; X=/run/oneli-sound; WANT=${WANT:-7.3.0-rc6-margay2}
 hear() { local a; while :; do read -rp "$1 " a <&3 || a=n; case "$a" in y|n) break ;; esac; done; echo "$1 $a" >> "$RUN/heard.txt"; [ "$a" = y ]; }
@@ -30,6 +31,9 @@ P
 faults() { S "sh $X/phone faults" > "$RUN/faults-$1.txt" || halt "the phone is lost"; [ -s "$RUN/faults-$1.txt" ] || { echo "  ok  no fault in the kernel log"; return 0; }; echo "  NOT faults in the kernel log:"; tail -8 "$RUN/faults-$1.txt" | cut -c1-170 | sed 's/^/      /'; BAD="$BAD faults"; }
 same() { [ "$(boot_id 2>/dev/null)" = "$BOOT" ] || { sleep "${STEP:-3}"; [ "$(boot_id 2>/dev/null)" = "$BOOT" ]; } || { echo "RESULT: FAIL, the phone restarted or is lost at: $1. Paste this output. Everything is in $RUN"; exit 1; }; }
 state() { S "sh $X/phone state" > "$RUN/state.txt" 2>&1 && echo "  ok  card, both amplifiers, desktop devices" || { BAD="$BAD state"; echo "  NOT complete:"; }; sed 's/^/      /' "$RUN/state.txt"; same state; }
+amplifiers() { # do both answer with their real chip ID? "Attached" is not enough, on 26 December they were that and answered nothing. Without it no tone
+  local w; for w in "" paused; do S "sh $X/phone amps $w" > "$RUN/amps${w:+-$w}${1:-}.txt" 2>&1 && echo "  ok  both amplifiers answer${w:+, after the bus has slept}" || { echo "  NOT: the amplifiers do not answer${w:+ after the bus has slept}. No tones"; sed 's/^/      /' "$RUN/amps${w:+-$w}${1:-}.txt"; BAD="$BAD amplifiers${w:+-$w}"; same amplifiers; return 1; }; done; same amplifiers; }
+ceiling() { local l; l=$(S "sh $X/phone level" | sed -n 's/^ceiling \([0-9]*\):.*/\1/p'); [ -n "$l" ] && [ "$l" -le 74 ] || { echo "  NOT: the ceiling is ${l:-unknown}, at most 74 before the first tone: try-sound level 74"; BAD="$BAD ceiling"; return 1; }; }
 speakers() { # loudness of the tones in dB. One defective loudspeaker is only a note: it must not keep sound off the phone
   local d
   echo; echo "Two tones each time, low then higher. Without the mono setting the low one belongs to the top loudspeaker (earpiece), the higher one to the bottom."
@@ -60,13 +64,13 @@ install) begin install; S "sh $X/phone install && sh $X/phone hold on" || halt "
 first) begin first; new; [ "$(S "sh $X/phone state" 2>/dev/null | grep -c '^card ')" = 0 ] || halt "the sound card is there already. Then: try-sound check"
   echo "SAVE OPEN WORK ON THE PHONE. It may restart by itself."; hear "Saved? (y/n)" || halt "nothing was changed"
   S "sh $X/phone start" > "$RUN/start.txt" 2>&1 || BAD=" start"; sed 's/^/      /' "$RUN/start.txt"; same "loading the drivers"
-  if [ -z "$BAD" ]; then sleep "${STEP:-10}"; state; speakers 30 20 10; microphone; fi; faults first
+  if [ -z "$BAD" ]; then sleep "${STEP:-10}"; state; if amplifiers && ceiling; then speakers 30 20 10; amplifiers -after || true; fi; microphone; fi; faults first
   if [ -z "$BAD" ]; then S "sh $X/phone hold off"; ending "with the drivers loaded by hand. At the next start they load at boot: then try-sound check"; else echo "The hold stays on: the next start loads no audio driver"; ending; fi ;;
-check) begin check; new; state; speakers 20; music; microphone; sleep "${STEP:-8}"; same "the pause after it"; faults check; ending "loaded at boot" ;;
+check) begin check; new; state; if amplifiers && ceiling; then speakers 20; amplifiers -after || true; [ -n "$BAD" ] || music; fi; microphone; sleep "${STEP:-8}"; same "the pause after it"; faults check; ending "loaded at boot" ;;
 dp) begin dp; new; read -rp "Monitor connected, its picture on, its volume low but not zero, its speakers tried with another source. Enter " _ <&3 || true
   for d in 20 10; do S "sh $X/phone play HDMI $X/t$d.wav" > "$RUN/dp-$d.txt" 2>&1 || { sed 's/^/      /' "$RUN/dp-$d.txt"; BAD=" DisplayPort"; }; same "DisplayPort"; [ -z "$BAD" ] || break; done
   if [ -z "$BAD" ]; then hear "Heard from the monitor: low tone left, then higher tone right? (y/n)" || BAD=" not-heard"; read -rp "Start music on the monitor, unplug it while it plays, wait 10 seconds, plug it in again. Enter when the picture is back " _ <&3 || true; same "unplugging while playing"
     S "sh $X/phone play HDMI $X/t20.wav" > "$RUN/dp-again.txt" 2>&1 && hear "Heard again? (y/n)" || BAD="$BAD after-unplugging"; fi; faults dp; ending "over DisplayPort" ;;
-level|mono|remove) RUN=$(mktemp -d "$OUT/set.XXXXXX"); send; rm -rf "${RUN:?}"; S "sh $X/phone $*" ;;
-*) sed -n '4,9p' "$0"; exit 2 ;;
+level|mono|awake|remove) RUN=$(mktemp -d "$OUT/set.XXXXXX"); send; rm -rf "${RUN:?}"; S "sh $X/phone $*" ;;
+*) sed -n '4,10p' "$0"; exit 2 ;;
 esac

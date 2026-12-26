@@ -103,7 +103,12 @@ int main(int argc, char **argv)
 		/* Grey wall, 18 %. White: share of the picture that is at the end of the scale */
 		int white = 0;
 		for (double x : room) white += params->green[pixel(x, 1)] >= 250;
-		std::cout << f << " " << int(params->red[pixel(0.18, 0)]) << " " << int(params->green[pixel(0.18, 1)]) << " " << int(params->blue[pixel(0.18, 2)]) << " " << white * 100 / room.size() << " " << e << " " << g << " " << next.gain << "\n";
+		std::cout << f << " " << int(params->red[pixel(0.18, 0)]) << " " << int(params->green[pixel(0.18, 1)]) << " " << int(params->blue[pixel(0.18, 2)]) << " " << white * 100 / room.size() << " " << e << " " << g << " " << next.gain;
+		/* Greys of 2, 5, 40 and 70 %, each red, green, blue: do they stay grey? Without noise */
+		auto still = [&](double s, int c) { return std::clamp(int(std::lround(black + s * full * 1023 * col[c])), 0, 1023) >> 2; };
+		for (double x : { 0.02, 0.05, 0.4, 0.7 })
+			std::cout << " " << int(params->red[still(x, 0)]) << " " << int(params->green[still(x, 1)]) << " " << int(params->blue[still(x, 2)]);
+		std::cout << "\n";
 		*stats = s;
 		ControlList sensor(info);
 		const Set &n = note[std::max(0, int(note.size()) - 3)];

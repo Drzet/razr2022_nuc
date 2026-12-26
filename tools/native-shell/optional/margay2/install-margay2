@@ -9,7 +9,7 @@
 #   install-margay2 status   what runs, what is installed
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
-V=/opt/oneli-camera/oneli-camera; X=/run/margay2-clock; Y=/run/oneli-sound
+V=/opt/oneli-camera/oneli-camera; X=/run/margay2-clock; Y=/run/oneli-sound; WS=/etc/NetworkManager/conf.d/oneli-wifi.conf
 service() { tar -C "$D/../rtc" -cf - clock-service oneli-rtc oneli-rtc.service oneli-rtc-save.service oneli-rtc-save.timer | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -" && S "$X/clock-service $1"; }
 quiet() { P 'cat > /run/login-quiet' < "$D/../margay1/login-quiet" && S "bash /run/login-quiet $1"; }
 sound_send() { tar -C "$SND" -cf - phone Motorola-oneli-tplg.bin ucm2 | P "rm -rf $Y; mkdir -m 755 $Y && tar -C $Y --no-same-owner -xf - && chmod -R a+rX $Y"; }
@@ -18,6 +18,10 @@ sound_files() {
   sound_send || return 1
   if S "cmp -s $Y/Motorola-oneli-tplg.bin /lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin && test -s /usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf && test -s /usr/share/alsa/ucm2/conf.d/sm8475/Motorola-oneli.conf"; then echo "  ok  sound files are there, mono setting stays"
   else S "sh $Y/phone install" > "$OUT/sound-files.txt" 2>&1 || { tail -2 "$OUT/sound-files.txt"; return 1; }; echo "  ok  sound files installed"; fi; }
+# Wi-Fi power saving off from before the joining, or answers wait for the router's beacon. A file that is there stays. Same text in deb-kde
+wifi_setting() {
+  if S "test -s $WS"; then echo "  ok  Wi-Fi setting is there"
+  else printf '[connection]\nwifi.powersave = 2\n' | P "mkdir -p ${WS%/*} && cat > $WS.new && mv $WS.new $WS" && S "grep -qx 'wifi.powersave = 2' $WS" || return 1; echo "  ok  Wi-Fi setting installed, used from the next start on"; fi; }
 sound_state() { # held back on purpose is a note, everything else has to be complete
   if S "test -e $HOLD"; then HELD=1; echo "      note: the audio drivers are held back, no built-in sound. Let go: try-sound first"; return 0; fi
   sound_send && S "sh $Y/phone state" > "$OUT/sound-state.txt" 2>&1 && echo "  ok  sound: card, both amplifiers, desktop devices" && return 0
@@ -63,6 +67,7 @@ go)
   read -rp "This writes margay2 to boot_a in place of margay1. Way back at any time: install-margay2 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
   addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay2 were not copied. boot_a is unchanged"; }
   sound_files || halt "the sound files are not on the phone. boot_a is unchanged"
+  wifi_setting || halt "the Wi-Fi setting is not on the phone. boot_a is unchanged"
   late install || halt "the driver order for late starts is not on the phone. boot_a is unchanged"; late "state $R4" || halt "the driver order does not fit margay2. boot_a is unchanged"
   # The run went up to the limit while nothing could be heard. If the loudspeakers come back, they must not start with that
   S "sh $Y/phone level 74" > "$OUT/level.txt" 2>&1 && grep -q '^ceiling 74:' "$OUT/level.txt" || { tail -2 "$OUT/level.txt"; halt "the ceiling of the loudspeakers could not be set back to 74. boot_a is unchanged"; }; echo "  ok  ceiling of the loudspeakers back to 74"

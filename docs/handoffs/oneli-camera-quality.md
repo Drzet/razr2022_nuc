@@ -1,6 +1,8 @@
 # Rear cameras: the jumping picture, then picture quality · for Astra's review · 26 December 2026
 
-Branch `claude/camera-ov50a`, from `astra/margay2` `566f3411`. **Offline only: nothing ran on the phone or cat5, nothing is released.** Item 0 itself was not yet in `NEXT_TASKS.md` on `astra/cover3-integration` (`78ca214`); this follows the owner's message of 14:26.
+Branch `claude/camera-ov50a`, from `astra/margay2` `566f3411`. **Offline only: nothing ran on the phone or cat5, nothing is released.**
+
+> **Corrected 26 December, evening.** Item 0 *was* in the queue. My copy of the repository had not fetched the branch, so I looked at an old state. And the slow app named below as the likely cause is refuted: the main camera also swung at the full 30 pictures a second without the app ([measurement](../evidence/camera-packages-2026-12-26.md)). Patch 0003 is right all the same, both cameras hold still with it.
 
 ## Item 0: main camera jumps between dark green, white and dark blue
 
@@ -19,7 +21,7 @@ Branch `claude/camera-ov50a`, from `astra/margay2` `566f3411`. **Offline only: n
 - **The control assumes a fixed delay.** It compares each picture with the exposure it believes was used for it. That holds only if a value acts exactly three processed pictures later [SOURCE]. Upstream says so in its own code ("creating AGC regulation issues", `183bab16`).
 - **If a value acts after two, the picture swings between nearly black and white and does not stop.** The gain, the colours and the white balance swing with it [SHOWN with libcamera's real code and a calculated sensor].
 - **With the helper alone it swings just the same** in that case. If the delay is three, it holds still even without the helper.
-- [INFERRED] On the phone the main camera meets this case in the app: 1080p took 85 % of a core on 24 December. An app that takes fewer pictures than the sensor delivers shortens the delay counted in pictures. **Not measured.** `desktop-apps look` measures it.
+- **Refuted:** I had taken a slow app for the reason that the delay is shorter on the phone. It swings without the app too. Why the delay is not three there is open.
 
 ### Patch 0003
 

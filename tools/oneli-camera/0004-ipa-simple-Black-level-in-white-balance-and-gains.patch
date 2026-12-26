@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:30:00 +0000
+Subject: [PATCH] ipa: simple: Black level in white balance and gains
+
+The white balance subtracted only a half or a quarter of the black level. The
+sums have one value per histogram entry, so it is the same for all three
+colours (upstream 07240afa, there with other names; the guard against a
+negative sum is upstream 6a7fe29a).
+
+That alone makes dark greys more purple than before, because the table
+multiplies the black level with the gains as well. Apply the gains to the light
+above the black level, as upstream does since its table is gone (3ffaa4c0).
+---
+ src/ipa/simple/algorithms/awb.cpp | 14 ++++++++++----
+ src/ipa/simple/algorithms/lut.cpp | 29 ++++++++++++++++-------------
+ 2 files changed, 26 insertions(+), 17 deletions(-)
+
+diff --git a/src/ipa/simple/algorithms/awb.cpp b/src/ipa/simple/algorithms/awb.cpp
+index 195de41d..2e0e53d8 100644
+--- a/src/ipa/simple/algorithms/awb.cpp
++++ b/src/ipa/simple/algorithms/awb.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "awb.h"
+ 
++#include <algorithm>
+ #include <numeric>
+ #include <stdint.h>
+ 
+@@ -44,11 +45,16 @@ void Awb::process(IPAContext &context,
+ 	 * rather than from the sensor range.
+ 	 */
+ 	const uint64_t nPixels = std::accumulate(
+-		histogram.begin(), histogram.end(), 0);
++		histogram.begin(), histogram.end(), uint64_t(0));
++	/*
++	 * Each sum has one value per histogram entry, green being the mean of
++	 * two pixels already, so the offset is the same for all three. A dark
++	 * picture must not make a sum negative.
++	 */
+ 	const uint64_t offset = blackLevel * nPixels;
+-	const uint64_t sumR = stats->sumR_ - offset / 4;
+-	const uint64_t sumG = stats->sumG_ - offset / 2;
+-	const uint64_t sumB = stats->sumB_ - offset / 4;
++	const uint64_t sumR = std::max(stats->sumR_, offset + 1) - offset;
++	const uint64_t sumG = std::max(stats->sumG_, offset + 1) - offset;
++	const uint64_t sumB = std::max(stats->sumB_, offset + 1) - offset;
+ 
+ 	/*
+ 	 * Calculate red and blue gains for AWB.
+diff --git a/src/ipa/simple/algorithms/lut.cpp b/src/ipa/simple/algorithms/lut.cpp
+index 0ba2391f..556c326a 100644
+--- a/src/ipa/simple/algorithms/lut.cpp
++++ b/src/ipa/simple/algorithms/lut.cpp
+@@ -98,21 +98,24 @@ void Lut::prepare(IPAContext &context,
+ 	auto &gains = context.activeState.gains;
+ 	auto &gammaTable = context.activeState.gamma.gammaTable;
+ 	const unsigned int gammaTableSize = gammaTable.size();
++	const double div = static_cast<double>(DebayerParams::kRGBLookupSize) /
++			   gammaTableSize;
++	const double blackIndex = context.activeState.blc.level * gammaTableSize / 256;
++
++	/*
++	 * Apply gamma after gain! The gain is for the light only. If it raises the
++	 * black level too, dark greys get the colour of the larger gain.
++	 */
++	auto lookup = [&](unsigned int i, double gain) {
++		const double light = std::max(i / div - blackIndex, 0.0);
++		return gammaTable[std::min(static_cast<unsigned int>(blackIndex + light * gain),
++					   gammaTableSize - 1)];
++	};
+ 
+ 	for (unsigned int i = 0; i < DebayerParams::kRGBLookupSize; i++) {
+-		const double div = static_cast<double>(DebayerParams::kRGBLookupSize) /
+-				   gammaTableSize;
+-		/* Apply gamma after gain! */
+-		unsigned int idx;
+-		idx = std::min({ static_cast<unsigned int>(i * gains.red / div),
+-				 gammaTableSize - 1 });
+-		params->red[i] = gammaTable[idx];
+-		idx = std::min({ static_cast<unsigned int>(i * gains.green / div),
+-				 gammaTableSize - 1 });
+-		params->green[i] = gammaTable[idx];
+-		idx = std::min({ static_cast<unsigned int>(i * gains.blue / div),
+-				 gammaTableSize - 1 });
+-		params->blue[i] = gammaTable[idx];
++		params->red[i] = lookup(i, gains.red);
++		params->green[i] = lookup(i, gains.green);
++		params->blue[i] = lookup(i, gains.blue);
+ 	}
+ }
+ 
