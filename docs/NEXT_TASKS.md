@@ -4,6 +4,8 @@
 
 ## Open work, in this order
 
+**Now · owner · RELEASED: one run for everything (items 3, 6 and 8):** `one-run` from `astra/one-run` `ac3e9036bddb6cd80b79bb2cd864df4cecd82f3e`, `tools/native-shell/optional/margay1/`. Builds, camera packages, `margay1` from RAM, both rear cameras, loudspeakers on `margay1` in the same start. The separate releases of 26 December are replaced by it. Then the installation, which no longer waits for the sound runs. `dp-sound` (item 1) will be rebuilt for `margay1`.
+
 1. **First sound over DisplayPort · owner · RELEASED, one run, when he is at home.** The monitor he has with him takes sound but has no output. At home there are displays with an audio output (owner, 25 December 19:41). Not to be started before that: "nothing heard" would prove nothing. Speakers or headphones must be plugged into the display and tried with another source first. The script stops by itself, without using up the run, if cat5 does not reach the phone in the dock.
    The phone's own microphones and loudspeaker: item 6.
    Command: `dp-sound go` from `claude/dp-sound` [`d4195e68`](https://github.com/Drzet/razr2022_nuc/blob/d4195e68684288a99eaf9a8c960d12adf8880047/docs/handoffs/oneli-dp-sound.md). Read by Astra, tests reported by the agent, not repeated. Phone in the dock, over the dock's network. Leaving out `q6prm`, the own tone player and the upstream text of 0034 are ACCEPTED.
