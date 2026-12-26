@@ -4,22 +4,16 @@
 
 ## Open work, in this order
 
-**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `566f341143985819070321e169cb24ccf0ce0df2`**.
+**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `3a5a8088af12a04d43f652a79dcdc2e5cd696c04`**.
 
 - **Camera packages: INSTALLED, passed**, 26 December 14:23, ultrawide seen in the camera app. [Result](evidence/camera-packages-2026-12-26.md). The release is used up.
-- **Kernel agent: finish `margay2`, on top of `astra/margay2`** (own branch from there). No new patches.
-  1. `sound/add.sh` into `margay2/options.sh`: 99 patches. Adjust `build-margay2` (exactly the 19 audio modules, the "no audio driver" check goes), `check-recipe` (device tree compared by path), `kernel-features` with `sound` and `NEED` in `checks`, as the sound handoff lists them. The stop on the crypto engine stays.
-  2. **One script for one run, two RAM starts.** Before: `try-sound install`. First start: did the inner screen show a picture at once, `checks kernel`, the short graphics check, `try-sound first`, then `try-sound mono on` (owner's phone, top loudspeaker defective). Second start: inner screen again, `try-sound check`. Then back to margay1. It goes on after a failure that does not endanger the phone, and ends with one summary. No temperature, no waiting that is not needed.
-  3. `install-margay2` with `check`, `go`, `finish`, `back`, `status`. Way back is margay1 as installed. Release files empty, Astra fills them.
-  5. **Start out of charging mode loses the cameras.** Seen 26 December on `margay1`: Debian came 22 minutes after the kernel (1329 s), `i2c-qcom-cci` ended with "deferred probe timeout, ignoring dependency", -110, both rear cameras missing. The three starts before it were good. Likely cause: the phone was charging while off, and the power key starts Linux in place (`oneli-charger`, `ONELI_CONTINUE`), long after the kernel's 10 s for late drivers. The camera bus is then loaded before its clock driver and is not tried again. **It would hit the 19 sound drivers of `margay2` as well**, check them for the same. Smallest safe repair, for example the clock driver loaded first. Not a restart when leaving charging mode: `oneli-charger` avoids it on purpose, because of the dock. With a test.
-  4. Delete the part of `one-run` that installs build tools into cat5's own system.
+- **Kernel agent: `margay2` is finished**, [review](evidence/margay2-release-review-2026-12-26.md). Nothing open until the owner's run is there.
+- **Owner, RELEASED, in this order, one after the other:**
+  1. Main camera's exposure: `desktop-apps look`, `build`, `go`, on margay1.
+  2. `run-margay2 go`: build, two RAM starts, back to margay1. Not `boot_a`.
 - **Astra: `oneli-fold` keeps the outer screen off when a monitor is connected to the open phone.** [Evidence](evidence/outer-screen-with-monitor-2026-12-26.md). Only when the set of screens changes, so that switching it on by hand stays possible. Goes to the phone with `margay2`, no run of its own.
 - **Audio agent: nothing open** until the owner's results are there.
-- **Camera agent: picture quality of the rear cameras, offline.** Owner, 26 December 14:01, main camera: "no focus, overexposed areas, washed out colours". Known gaps: no autofocus, no colour tuning. Separate from `margay2`, which does not wait for it.
-  0. **Before anything else: the main camera's picture jumps** between dark green, white and dark blue. `ov50a` has no sensor helper and no delays in our libcamera patch 0001, the other two have. [Details](evidence/camera-packages-2026-12-26.md). A small patch, `+oneli3`, may go ahead of the rest. Test the control loop offline with the real functions, with and without it.
-  1. Exposure and colours first: what libcamera 0.4.0 uses for these sensors (black level, colour matrix, gamma, exposure target, gain model), what is missing or wrong. What newer versions and the sister ports have. Smallest set of changes to our 0.4.0 packages against moving to a newer version, with the consequences for PipeWire and the apps.
-  2. Focus: the lens driver `dw9719` is there. Does the lens move at all, and what is the smallest way to a fixed useful position and then to autofocus.
-  3. Proposal with order and effort first. If raw pictures are needed: one short run for the owner, joined with another one. Motorola's tuning files are not published.
+- **Camera agent: picture quality.** Item 0 is delivered and released, both patches. **Next, one build and one run for the owner together:** 1 white balance with the full black level, 2 exposure target (three values to choose from), 3 fixed focus (positions in daylight at 1 m and 3 m), and in the same run the pictures for 4, the colours. Stay on libcamera 0.4.0. Autofocus after that. Base: `astra/margay2`. Wait with the values until the result of item 0 is there.
 - **DisplayPort sound: first run passed**, item 1. `try-sound dp` with `margay2` then checks only the permanent form and unplugging.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
