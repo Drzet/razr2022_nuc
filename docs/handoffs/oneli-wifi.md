@@ -42,7 +42,16 @@ At most three minutes, no build, no restart. **The phone leaves its Wi-Fi and jo
 
 If one of the first two helps, power saving stays off until the next restart. Otherwise all is put back.
 
-**Not excluded: the router itself.** All rounds went to one router. If another phone or a laptop in the same Wi-Fi at the same place also sees about 80 ms to it, the fault is not ours.
+**Not excluded: the router itself. cat5 shows the same pattern (26 December, 19:37).** Ping from cat5 (Raspberry Pi 5, another maker's Wi-Fi chip) to the router, same area, once a second, 23 sent:
+
+- 3 lost, times 4 to 98 ms, two outliers of 162 and 480 ms. Median 42 ms, 8 of 19 shown over 50 ms.
+- The times climb by about 22 ms from one ping to the next and fall back near 100. That is what a beacon interval of 102.4 ms gives at one ping a second: **cat5's answers wait for the beacon too.** The same times in shuffled order fit as well in 0 of 400 tries.
+- **Open:** whether cat5 had power saving on. If so, waiting is expected there and says nothing about the router. Next: cat5 with it on and off, twice each. `wifi-test join` waits for that.
+
+| cat5 with power saving off | Then |
+|---|---|
+| answers in a few ms | router serves an awake device properly, the fault is on the phone: `wifi-test join` |
+| still waits for the beacon | two different chips, one router: look at the router first, nothing to change on the phone |
 
 ## Searched for, 26 December: existing solutions
 
