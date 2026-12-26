@@ -25,7 +25,7 @@ fake apt-get 'echo "HOST apt-get $*" >> $PF/calls; case "$1" in -s) cat $PF/sim 
 fake debootstrap 'echo "debootstrap $*" >> $PF/calls; r=${@: -2:1}; mkdir -p $r/{etc/apt/sources.list.d,usr/sbin,proc,dev,tmp,var/tmp,home}; mkdir -p "$r$KEEP"; cp $KEEP/keys.gpg "$r$KEEP/"; echo 13.2 > $r/etc/debian_version; [ ! -e $PF/badsign ] || { echo "E: Invalid Release signature"; exit 1; }'
 # In the folder: apt reads all of its input, as a program may do. The build leaves packages
 fake chroot 'u=; [[ $1 != --userspec* ]] || { u=1; shift; }; r=$1; shift; c="$*"; echo "IN ${c##*C.UTF-8 }" >> $PF/calls
-case "$c" in *"apt-get "*) cat > /dev/null; [ ! -e $PF/noapt ] || exit 100;; *"dpkg-query "*) echo "libc6 2.41-12"; cat $PF/foreign 2>/dev/null;; *"id builder") [ -e $r/user ];; *useradd*) touch $r/user;;
+case "$c" in *"apt-get "*) cat > /dev/null; [ ! -e $PF/noapt ] || exit 100;; *"dpkg-query "*) echo "libc6 2.41-12"; cat $PF/foreign 2>/dev/null;; *"id builder") [ -e $r/user ];; *useradd*) grep -q "^IN .*apt-get.* install .*passwd" $PF/calls || { echo "env: useradd: No such file or directory"; exit 127; }; touch $r/user;;
  *build-deb.sh*) [ -n "$u" ] || echo "built as root" >> $KEEP/unknown; [ ! -e $PF/nobuild ] || { echo "dpkg-checkbuilddeps: error"; exit 1; }; (cd $r/home/builder/tools && find . -type f | wc -l) > $PF/files; [ ! -e $r/home/builder/out/old ] || echo "old output" >> $KEEP/unknown; echo deb > $r/home/builder/out/libcamera0.4_x_arm64.deb; (cd $r/home/builder/out && sha256sum ./*.deb > SHA256SUMS); mkdir -p $r/tmp/tmp.x;; esac'
 new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; : > "$PF/calls"; echo y > "$TTY"; HOME=$t/h$no; mkdir -p "$HOME"; R=$HOME/oneli/camera/debian13; }
 wrong() { bad=1; echo "WRONG: $*"; }
