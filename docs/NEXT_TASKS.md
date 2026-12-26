@@ -4,7 +4,7 @@
 
 ## Open work, in this order
 
-**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `3a5a8088af12a04d43f652a79dcdc2e5cd696c04`**.
+**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `234ef041ca1a80711e5d748d97e9e4aaa5bf43a5`**.
 
 - **Camera packages: INSTALLED, passed**, 26 December 14:23, ultrawide seen in the camera app. [Result](evidence/camera-packages-2026-12-26.md). The release is used up.
 - **Kernel agent: `margay2` is finished**, [review](evidence/margay2-release-review-2026-12-26.md). Nothing open until the owner's run is there.

@@ -15,3 +15,7 @@ Read by Astra: `claude/margay2` `5a83f4a`, `claude/camera-ov50a` `096f857`. Join
 - Confirmed in libcamera 0.4.0: without a helper the lowest gain is stored only if it is 0, otherwise it stays 0, below what our driver takes.
 - 0003 changes the ultrawide's control as well. Accepted, because the helper alone does not stop the swinging if the delay differs. Its state is cleared at every start of a camera [source].
 - All three patches apply to upstream's 0.4.0. `test-desktop-apps`, `test-debian-folder`: pass. The agent's `test-exposure` was not repeated.
+
+## Build · 16:30
+
+Built on cat5 in 25 minutes, recipe `099f4d26`, 434 modules, sources and settings exactly as accepted. The last check stopped at one module more than expected, `q6usb`. It was already switched on in margay1's settings, but its folder is built only with `SND_SOC_QDSP6`. Its device (`qcom,q6usb`) is not in our device tree, so it does nothing. Check corrected on `astra/margay2` `234ef041`, the recipe's number and the finished build stay.
