@@ -1,6 +1,6 @@
 # Way back · owner only
 
-Least invasive first. **Never write** the bootloader chain (xbl, abl, tz, hyp, devcfg and the like), the phone's own data (modemst1, modemst2, fsg, fsc, persist, prodpersist, utags, utagsBackup, hw, devinfo) or the partition table of `sde`.
+Least invasive first. The commands run on the build PC `cat5`, [words and folders](BUILD.md). **Never write** the bootloader chain (xbl, abl, tz, hyp, devcfg and the like), the phone's own data (modemst1, modemst2, fsg, fsc, persist, prodpersist, utags, utagsBackup, hw, devinfo) or the partition table of `sde`.
 
 | Situation | Step |
 |---|---|

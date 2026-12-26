@@ -20,7 +20,7 @@ Every patch names its origin in its own head. Authors stay as they were. This li
 
 All others are written for this phone, by Claude and Drzet.
 
-**Without an author line in the file:** `iris/0002` to `0005` (after royka1), `cover-display/0001` (part by Simayon), `cover-touch/0001` and `0002`, `inner-display/0001` to `0005` (`0005` after Simayon), `inner-touch/0001` and `0002`, `audio/0001` and `0002`, `sound/0002` to `0004` and `0007`. Their text says what is taken from where.
+**Without an author line in the file:** `iris/0002` to `0005` (after royka1), `cover-display/0001` (part by Simayon), `cover-touch/0001` and `0002`, `inner-display/0001` to `0005` (`0005` after Simayon), `inner-touch/0001` and `0002`, `audio/0001` and `0002`, `sound/0002` to `0004` and `0007`. Their text says what is taken from where. The clean kernel branch names royka1 for `iris/0002` and `0005` and Simayon for `inner-display/0005`. `cover-touch/0002` is a fix by Vsevolod Nevorotov.
 
 ## Kernel base, `6ae44419` in Drzet/linux
 

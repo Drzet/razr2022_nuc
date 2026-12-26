@@ -9,6 +9,16 @@ must give the same tree, file for file."""
 import email.header, email.utils, os, re, subprocess, sys, tempfile
 from pathlib import Path
 N = Path(__file__).resolve().parents[2]; R = N.parents[1]
+# Patch files without an author line whose change was written by somebody else as a whole. Decided by Astra, 26 December
+# 2026. The files stay as they are, a recipe holds their hashes. Name and address as in the other file.
+AUTHORS = {
+    "tools/native-shell/patches/iris/0002-iris-optional-encoder-exclusion.patch":
+        ("royka1", "397414+royka1@users.noreply.github.com", "the change is taken over from royka1/linux-diting e840b8d6c073", "optional/margay1/0003"),
+    "tools/native-shell/patches/iris/0005-iris-decode-order-output.patch":
+        ("royka1", "397414+royka1@users.noreply.github.com", "the change is royka1's patch 0083, diting-ubuntu e6dca265ed0d", "optional/margay1/0003"),
+    "tools/native-shell/optional/inner-display/0005-mdss-power-cycle-once.patch":
+        ("Simayon", "simayonthampi@gmail.com", "the change is from denialwm/linux-perpetua 4ab7e23ef06d", "patches/0007"),
+}
 BASE, RECIPE, BRANCH = "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1", "margay3", "oneli/margay3"
 
 
@@ -49,19 +59,24 @@ def read(p):
     sha, who, when = [x for x in added if x][-1].split("|")
     named = "From" in head
     text = f"{subject}\n\n" + (body + "\n\n" if body else "")
-    if not named: text += f"[No author line in the patch file. The name above is who added it to razr2022_nuc, {sha[:12]}.]\n\n"
+    set_here = None if named else AUTHORS.get(rel)
+    if set_here: text += f"[No author line in the patch file. The author was set here, because {set_here[2]}. Address as in {set_here[3]}. No sign-off was added.]\n\n"
+    elif not named: text += f"[No author line in the patch file. The name above is who added it to razr2022_nuc, {sha[:12]}.]\n\n"
     name, mail = email.utils.parseaddr(plain(head["From"]) if named else who)
+    if set_here: name, mail = set_here[:2]
     # The sign-offs stay last, as git expects them
     t = text.rstrip("\n"); own = f"Patch-file: Drzet/razr2022_nuc {rel}"
     text = t + ("\n" if re.search(r"\n[A-Z][A-Za-z-]+: [^\n]+$", t) and re.search(r"-by: [^\n]+$", t) else "\n\n") + own + "\n"
-    return dict(file=f, rel=rel, name=name, mail=mail, date=head.get("Date", when), text=text, named=named, subject=subject)
+    return dict(file=f, rel=rel, name=name, mail=mail, date=head.get("Date", when), text=text, named=named, set_here=set_here, subject=subject)
 
 
 def main():
     if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--list"]): sys.exit(__doc__)
     L = Path(sys.argv[1]).resolve(); P = [read(p) for p in patches()]
+    lost = set(AUTHORS) - {p["rel"] for p in P if p["set_here"]}
+    if lost: sys.exit("STOP: the table of authors names patches that are not in the recipe or have an author line: " + ", ".join(lost))
     if sys.argv[2:]:
-        for p in P: print(f"{'' if p['named'] else '(added by) '}{p['name']} <{p['mail']}> | {p['subject']} | {p['rel']}")
+        for p in P: print(f"{'' if p['named'] else '(set here) ' if p['set_here'] else '(added by) '}{p['name']} <{p['mail']}> | {p['subject']} | {p['rel']}")
         return
     run("git", "cat-file", "-e", BASE + "^{tree}", cwd=L)
     if subprocess.run(["git", "show-ref", "-q", "--verify", "refs/heads/" + BRANCH], cwd=L).returncode == 0: sys.exit(f"STOP: {BRANCH} is there already. Nothing was changed")
@@ -87,7 +102,7 @@ def main():
     run("git", "update-ref", "refs/heads/" + BRANCH, tip, cwd=L)
     print(f"{len(P)} commits on {BASE[:12]}, {len(names)} files\nbranch {BRANCH} {tip}\ntree   {tree}   the same both ways\n\nWithout an author line in the file, {sum(not p['named'] for p in P)}:")
     for p in P:
-        if not p["named"]: print("  " + p["rel"])
+        if not p["named"]: print("  " + p["rel"] + (f"   author set here: {p['name']}" if p["set_here"] else ""))
 
 
 main()
