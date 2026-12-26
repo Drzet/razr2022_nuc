@@ -40,7 +40,7 @@ new; on isroot; b 1 "as the ordinary user" "as root"; nothing root
 new; for o in nodev noexec nosuid; do echo ",$o" > "$PF/options"; b 1 "mounted $o" "disk mounted $o"; nothing $o; done
 new; echo 7000 > "$PF/free"; b 1 "MB free" "too little space"; nothing space
 new; echo "$R/proc" > "$PF/mounts"; b 1 "something is mounted" "something mounted in the folder"; nothing mounts
-new; P=$t/r/native-shell/patches/camera; mv "$P" "$t/away"; b 1 "files for the build are missing: 4 of 6" "files missing"; nothing files; mv "$t/away" "$P"
+new; P=$t/r/native-shell/patches/camera; mv "$P" "$t/away"; b 1 "files for the build are missing: 5 of 7" "files missing"; nothing files; mv "$t/away" "$P"
 echo "debootstrap on cat5"
 # Only the stand-in counts, also on a machine that has a real one
 sed -i "s#command -v debootstrap > /dev/null || \[ -x /usr/sbin/debootstrap \]#[ -x $t/bin/debootstrap ]#" "$F"; grep -q -- "-x $t/bin/debootstrap" "$F" || wrong "the test does not fit the script"

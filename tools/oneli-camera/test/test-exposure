@@ -1,0 +1,126 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Does the picture hold still? libcamera's real exposure, black level and white balance code with our patches,
+in front of a calculated sensor (exposure-sim.cpp). Touches no phone, compiles libcamera on a PC.
+  test-exposure SOURCE DIR     SOURCE: a git folder of libcamera with the tag v0.4.0. DIR: is made, 200 MB
+Calculated: a room with dark and bright parts under light from dusk to sun, warm light, noise, the driver's limits,
+and how many pictures after its calculation a value acts. Not known from the phone: exactly that last number,
+the sensor's black level, and the real room. Needs meson, ninja, g++ and libcamera's build packages."""
+import os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+sys.dont_write_bytecode = True
+H = Path(__file__).resolve().parents[1]
+P = H.parent / "native-shell/patches/camera"
+bad = 0
+OFF = "-Dpipelines=simple -Dipas=simple -Dgstreamer=disabled -Dcam=disabled -Dqcam=disabled -Dlc-compliance=disabled -Dv4l2=false -Dpycamera=disabled -Dtest=false -Ddocumentation=disabled -Dtracing=disabled".split()
+# gain code least, most, at the start, for 1x, longest exposure
+OV, HI = (256, 16384, 512, 256, 4132), (0, 240, 16, 16, 3323)
+LIGHT = [0.02 * 2.2 ** i for i in range(11)]
+LATE = ["1,1,0", "2,2,0", "2,2,40", "3,3,0", "3,3,40", "3,2,0", "2,3,0", "4,4,40", "5,5,0", "6,6,0"]
+
+
+def verdict(name, ok, note=""):
+    global bad
+    bad += not ok
+    print(("ok   " if ok else "FAIL ") + name + (f"\n       {note}" if note and not ok else ""), flush=True)
+
+
+def sh(*a, **k):
+    r = subprocess.run(a, capture_output=True, text=True, **k)
+    if r.returncode:
+        sys.exit(f"STOP: {' '.join(map(str, a))[:200]}\n{(r.stdout + r.stderr)[-2000:]}")
+    return r.stdout
+
+
+class Build:
+    def __init__(self, src, d):
+        self.s, self.b = d / "src", d / "build"
+        d.mkdir(parents=True)
+        sh("git", "clone", "-q", "--shared", "--no-checkout", src, self.s)
+        sh("git", "-c", "advice.detachedHead=false", "checkout", "-q", "v0.4.0", cwd=self.s)
+        self.patch("0001")
+        sh("meson", "setup", self.b, *OFF, cwd=self.s)
+
+    def patch(self, n):
+        f = list(H.glob(n + "-*.patch"))
+        assert len(f) == 1
+        sh("patch", "-p1", "--forward", "-s", "-i", f[0], cwd=self.s)
+
+    def make(self, name):
+        sh("ninja", "-C", self.b, "src/libcamera/libcamera.so.0.4.0", "src/ipa/simple/ipa_soft_simple.so")
+        o, i, x = self.b / "src/ipa", ["src/ipa", "include", "src/ipa/simple", "include/libcamera/ipa", "include/libcamera"], self.b / name
+        sh("g++", "-std=c++17", "-O2", "-DLIBCAMERA_BASE_PRIVATE", "-include", "config.h", "-I.", *(f"-I{r}/{p}" for p in i for r in (self.b, self.s)), "-o", x, H / "test/exposure-sim.cpp",
+           *(o / "simple").rglob("*.o"), o / "libipa/libipa.a", f"-L{self.b}/src/libcamera", f"-L{self.b}/src/libcamera/base", "-lcamera", "-lcamera-base", cwd=self.b)
+        return x
+
+    def run(self, x, sensor, limits, late, light, black=64, n=500):
+        o = sh(x, sensor, *map(str, limits), late, str(light), str(n), self.s / "src/ipa/simple/data/uncalibrated.yaml", str(black),
+               env={"LD_LIBRARY_PATH": f"{self.b}/src/libcamera:{self.b}/src/libcamera/base", "LIBCAMERA_LOG_LEVELS": "*:FATAL", "PATH": os.environ["PATH"]})
+        return [list(map(int, l.split())) for l in o.splitlines()]
+
+
+def judge(b, x, sensor, limits, lates=LATE, lights=LIGHT, black=64):
+    """Worst case over all delays and lights: how far a grey wall still moves after 6 s, and how many pictures it took to settle"""
+    todo = [(l, i) for l in lates for i in lights]
+    with ThreadPoolExecutor(os.cpu_count()) as p:
+        rows = list(p.map(lambda a: b.run(x, sensor, limits, a[0], a[1], black), todo))
+    move, took = (0, None), (0, None)
+    for a, r in zip(todo, rows):
+        g = [v[2] for v in r]
+        move = max(move, (max(g[180:]) - min(g[180:]), a), key=lambda v: v[0])
+        i = len(g)
+        while i and abs(g[i - 1] - g[-1]) <= 12:
+            i -= 1
+        took = max(took, (i, a), key=lambda v: v[0])
+    return move, took
+
+
+def main(src, d):
+    drv = {n: next(P.glob(f)).read_text() for n, f in (("ov50a", "0016-*.patch"), ("hi1336", "0005-*.patch"))}
+    num = lambda n, k: int(re.search(rf"^\+#define {k}\s+(\w+)", drv[n], re.M)[1], 0)
+    got = tuple(num("ov50a", "OV50A_AGAIN_" + k) for k in ("MIN", "MAX", "DEFAULT"))
+    vts = lambda n: int(re.search(r"\.vts_def = (\d+)", drv[n])[1])
+    verdict("ov50a: limits as in our driver", got == OV[:3] and vts("ov50a") - num("ov50a", "OV50A_EXPOSURE_MARGIN") in (OV[4], OV[4] + 2), (got, vts("ov50a")))
+    verdict("hi1336: limits as in our driver", (0, num("hi1336", "HI1336_AGAIN_MAX"), num("hi1336", "HI1336_AGAIN_DEFAULT")) == HI[:3] and vts("hi1336") - num("hi1336", "HI1336_EXPOSURE_MARGIN") == HI[4])
+    b = Build(src, d)
+    one = b.make("one")
+    dark = lambda x, s: b.run(x, s, OV, "3,3,0", 3, n=3)[0][2]
+    verdict("without data for the sensor the first picture is black, as today", dark(one, "nobody") == 0)
+    verdict("  with 0001 it is not", dark(one, "ov50a") > 40, dark(one, "ov50a"))
+    # Without the last two lights: an all white start divides by zero there, a PC stops, the phone's processor goes on
+    m, _ = judge(b, one, "nobody", OV, ["3,3,0"], LIGHT[:-2])
+    verdict("0.4.0 holds still if a value acts exactly three pictures later", m[0] <= 12, m)
+    m, _ = judge(b, one, "nobody", OV, ["2,2,0"], LIGHT[:-2])
+    verdict("  if it acts after two, the picture swings from dark to white: the fault of 26 December", m[0] > 150, m)
+    m, _ = judge(b, one, "ov50a", OV, ["2,2,0"])
+    verdict("  the sensor's data alone (0001) does not change that", m[0] > 150, m)
+    b.patch("0003")
+    x = b.make("all")
+    for s, l in (("ov50a", OV), ("hi1336", HI)):
+        m, t = judge(b, x, s, l)
+        verdict(f"with 0003, {s}: {len(LATE)} delays, {len(LIGHT)} kinds of light, the wall moves by {m[0]} of 255, settled after {t[0]} pictures at the latest", m[0] <= 12 and t[0] <= 100, (m, t))
+    for black in (56, 72):
+        m, t = judge(b, x, "ov50a", OV, ["2,2,0", "3,3,40"], black=black)
+        verdict(f"  a black level of {black} instead of 64 changes the picture, not its steadiness ({m[0]})", m[0] <= 12, m)
+    print("Wrong versions of the patches")
+    for what, f, p, q, how in (("no waiting", "algorithms/agc.cpp", "kFramesToSettle = 4;", "kFramesToSettle = 0;", "simple"), ("the reported value instead of the last one", "algorithms/agc.cpp", "	if (agc.valid) {", "	if (false) {", "simple"),
+                               ("steps five times as large", "algorithms/agc.cpp", "kExposureStep = 0.2;", "kExposureStep = 1.0;", "simple")):
+        g = b.s / "src/ipa/simple" / f
+        t = g.read_text()
+        if t.count(p) != 1:
+            verdict(what, False, "not in the source")
+            continue
+        g.write_text(t.replace(p, q))
+        y = b.make("wrong")
+        m, s = judge(b, y, "ov50a", OV)
+        g.write_text(t)
+        verdict(f"noticed: {what} (the wall moves by {m[0]}, settled after {s[0]})", m[0] > 12 or s[0] > 100, (m, s))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or Path(sys.argv[2]).exists():
+        sys.exit(__doc__)
+    main(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())
+    print("RESULT: " + ("FAIL" if bad else "pass"))
+    sys.exit(bool(bad))
