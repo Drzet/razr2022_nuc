@@ -4,7 +4,7 @@
 
 ## Open work, in this order
 
-**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `fbe1bc8a8f57b1af13b4849c8da3923bdecf7365`**.
+**Now, 26 December 13:50.** **`margay1` is INSTALLED** (07:27, image `37ce90a8`), way back in3. A, B and C are delivered and [reviewed](evidence/margay2-review-2026-12-26.md), joined on **`astra/margay2` `566f341143985819070321e169cb24ccf0ce0df2`**.
 
 - **Owner, RELEASED: camera packages**, on margay1: `desktop-apps build`, then `desktop-apps go`, from `astra/margay2`.
 - **Kernel agent: finish `margay2`, on top of `astra/margay2`** (own branch from there). No new patches.

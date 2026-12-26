@@ -7,7 +7,7 @@ Read by Astra: `claude/margay2` `209532d5`, `claude/sound` `4eea5426`, `claude/c
 - **Kernel, all 13 patches.** Checked in the source: storage starts at its top step with clock and voltage set together (`ufshcd_init_clocks`), the request passes through the storage's power domain because the clock controller now hangs on CX, 850 MHz is known as a gear.
 - **D0108 as changed by the agent** (held messages only after `probe`). **USB voltage stays out.** Warmth from TURBO_L1: accepted, the reading at rest is only a note.
 - **Sound, four patches, `add.sh`, topology, profile, level 74 / 15.** Mono stays a local setting.
-- **Camera packages in their own Debian folder.** Build and installation RELEASED, number `1b208f5a`. Runs on margay1, independent of the kernel.
+- **Camera packages in their own Debian folder.** Build and installation RELEASED, number `eaf9af4f` (first `1b208f5a`, stopped on cat5 at 14:06 because Debian's small build system has no `useradd`, corrected at `566f3411`). Runs on margay1, independent of the kernel.
 
 ## Checked on the joined branch
 
