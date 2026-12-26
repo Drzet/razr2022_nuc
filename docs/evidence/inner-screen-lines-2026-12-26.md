@@ -7,3 +7,11 @@ Owner's photo of KDE's crash window, 15:51, on `margay1`: thin horizontal lines 
 - **Likely [INFERRED]:** table 1 is nearly right, but not in every range. Encoder and panel then part in a line with much detail, and the error runs on to the end of the slice, so to the right edge.
 - **Against it, not excluded:** errors on the link to the panel. Then the lines would change with every new picture and not depend on the text.
 - Not a sign of a broken panel: the lines follow the text.
+
+## Agent's answer, reviewed by Astra · 17:55
+
+`claude/inner-lines` `caeec50`, [handoff](https://github.com/Drzet/razr2022_nuc/blob/caeec50/docs/handoffs/oneli-inner-lines.md). Table 1 belongs to Motorola's newer panels (NT37703 and later), the ordinary one, here 3, to ours. His model of encoder and panel gives lines from the text to the right edge with 1, none with 3.
+
+- **Read in the source:** the display driver hands the ranges to the encoder at every picture (`dpu_encoder_prepare_for_kickoff`), so the trial needs no restart. The helper module checks panel, slice and depth, takes the device's lock, writes 15 ranges and puts the old ones back when it is unloaded. Nothing goes to the panel.
+- `test-lines` run once: pass. Not repeated: his sources in Motorola's trees.
+- **RELEASED: one test**, `inner-lines go` from `astra/margay2` `a0d86f8e`.
