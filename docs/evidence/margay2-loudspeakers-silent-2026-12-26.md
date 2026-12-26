@@ -72,3 +72,19 @@ Owner: MP3 and YouTube play after the pauses, "but very quietly, even VLC at 120
 Ceiling set to 81, the most the card driver allows (-6 dB with the amplifiers). Owner, quiet room, VLC at 120 %: "ok-ish, but still too quiet", compared with VLC on his Razr 50 Ultra. No distortion reported. Stock Android on this phone was not compared.
 
 Read in our source: amplifier gain (`PA Volume`) 15, the card driver allows 17, 3 dB more. Compander and boost off. No speaker protection. One of two loudspeakers is defective.
+
+## Louder: agent's answer, reviewed by Astra · 22:45
+
+`claude/loudness` `0f0ec26`, [handoff](https://github.com/Drzet/razr2022_nuc/blob/0f0ec26aca2afa20b768980f21094052e3cb07f2/docs/handoffs/oneli-loudness.md). Mono, high-pass, compressor and limiter in front of the loudspeaker output only. As a second step `PA Volume` 17 in place of 15, 3 dB, the card driver's limit.
+
+- **Corrected by Astra:** `try-sound` accepted only `margay2`, now `margay3`.
+- **Read in the source:** the amplifier's start values do not touch the gain, and the driver writes the gain back at every waking. So it stays what was set, also with `sound/0006`.
+- `test-sound` as expected, 55 stand-in phones. Not repeated: his loudness figures and the simulation.
+- **Risk:** 3 dB more without speaker protection. Only behind the limiter, and only after the owner found step 2 clean.
+- **RELEASED: `try-sound louder`**, `astra/louder` `1424e8922922eb6bed0c5e01533ad84fbd93e762`. Way back `try-sound louder off`. No kernel, no restart.
+
+## Louder: result · 22:45, on `margay3`
+
+Owner compared with his own music: 2 clean, **3 kept** (compressor and limiter, gain 17, ceiling 81), clean at the loudest place. He would like more, and decided to **leave it as it is**. Louder needs speaker protection: idea for later, first step would be the loudspeaker's data in the stock files. The limits of 81 and 17 stay.
+
+- **Open, small:** the script ended with `FAIL, faults` for one line, `SWR bus clsh detected` at 1080 s of this start. The music went on. Not looked into: whether it comes with every waking of the bus. The new path no longer hides this message while the bus goes to sleep and wakes [INFERRED].
