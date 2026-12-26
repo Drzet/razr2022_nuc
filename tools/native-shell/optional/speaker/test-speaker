@@ -127,7 +127,7 @@ new; echo 7.1.0-other > "$PF/runs"; try 1 "not in3" "another kernel runs" go; dr
 new; : > "$W/installed"; try 1 "in3 is not installed" "in3 only built, not installed" go; dry installed
 new; rm "$W/in3.set"; try 1 "in3 is not installed yet" "no in3 on cat5" go; dry noset
 new; echo changed > "$W/in3.img"; try 1 "changed since its check" "in3 on cat5 changed" go; dry changed
-for x in "other-boot:boot_a holds something else" "other-modules:are not this in3" "badbuild:not the build that runs" "warm:below 40 C" "nolive:live log does not arrive"; do new; echo 1 > "$PF/${x%%:*}"; try 1 "${x#*:}" "${x%%:*}" go; ! grep -q 'phone do' "$PF/calls" || wrong "$x: did a step"; [ ! -e "$OUT/started" ] || wrong "$x: used up"; done
+for x in "other-boot:boot_a holds something else" "other-modules:are not this in3" "badbuild:not the build that runs" "nolive:live log does not arrive"; do new; echo 1 > "$PF/${x%%:*}"; try 1 "${x#*:}" "${x%%:*}" go; ! grep -q 'phone do' "$PF/calls" || wrong "$x: did a step"; [ ! -e "$OUT/started" ] || wrong "$x: used up"; done
 new; echo "snd_q6apm 1" >> "$PF/root/proc/modules"; try 1 "audio module is loaded already" "audio module loaded" go; dry audio
 new; echo disabled > "$PF/root/sys/class/remoteproc/remoteproc1/recovery"; try 1 "recovery is disabled" "recovery off" go; dry recovery
 new; rm -r "$PF/root/sys/bus/rpmsg"; try 1 "not opened its audio channel" "no audio channel" go; dry channel
@@ -155,7 +155,6 @@ new; says yes yes 2; try 0 "RESULT: step 19 .*left and right are swapped" "sound
 new; says yes yes 0 yes 3; try 0 "RESULT: step 20 .*not clean" "distorted: no louder tone" go; tones "$(o ordinary 1) $(o ordinary 2)" distorted
 new; says yes no; try 0 "ended by the owner after step 18" "owner wants no tone" go; tones "" no; did "$(seq 18 | xargs)" no; grep -q reboot "$PF/calls" || wrong "no restart"
 for x in "nolimit18:18:took no sound" "tone19:19:the tone failed" "unnoticed19:19:the ADSP refused" "gone19:19:an amplifier has gone" "tone20:20:the tone failed"; do IFS=: read -r f n w <<< "$x"; new; says yes yes 0 yes 0; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
-new; echo cold19 > "$PF/fault"; try 0 "RESULT: PASS" "no temperature is only a note" go
 for x in "nocard:sound card did not appear" "badtplg:topology was refused" "notplg:topology was not found" "nooutput:no sound output" "nolink:sound link could not be switched on"; do new; echo "${x%%:*}" > "$PF/fault"; try 0 "RESULT: step 17 .*${x#*:}, no reset" "${x#*:}" go; did "$(seq 17 | xargs)" "$x"; done
 for x in "noadd:9:did not take the parts" "noclock:10:did not give all six clocks. No audio register" "nopins:11:pins have no driver" "nomacro:12:frame clock has no driver" "nowsa:13:loudspeaker part has no driver" "noswr:14:SoundWire has no driver" \
   "deaf:14:the bottom amplifier (address 2) does not answer" "none:14:the bottom amplifier (address 2) does not answer"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; tones "" "$f"; done
@@ -169,7 +168,7 @@ for n in $(seq 21); do new; says yes yes 0 yes 0 yes 0; echo "reset$n" > "$PF/fa
 new; echo early14 > "$PF/fault"; try 0 "RESULT: step 13 .*RESET, late, before step 14 began" "late reset belongs to the step before" go; did "$(seq 13 | xargs)" early
 new; echo dead14 > "$PF/fault"; try 1 "Restart it without pressing keys.*collect" "phone gone" go; echo 0 > "$PF/away"; says ""; try 0 "Last step: 14" "  collect afterwards" collect
 new; echo link3 > "$PF/fault"; try 0 "step 3 .*USB link lost, the phone did NOT restart" "cable, no reset" go; did "1 2 3" link
-for x in "adsp4:ADSP is crashed, the phone runs" "adsp18:ADSP is crashed, the phone runs" "recovered5:fault in the kernel log" "oops1:fault in the kernel log" "battery3:battery reading lost" "frozen2:battery reading frozen"; do f=${x%%:*}; n=${f//[a-z]/}; new; echo "$f" > "$PF/fault"; HOLD=$([ "$f" = frozen2 ] && echo 4 || echo 1); KNOWN=$([ "$f" = frozen2 ] && echo 4 || echo 0); try 0 "RESULT: step $n .*${x#*:}" "$f" go; did "$(seq "$n" | xargs)" "$f"; HOLD=1; KNOWN=0; done
+for x in "adsp4:ADSP is crashed, the phone runs" "adsp18:ADSP is crashed, the phone runs" "recovered5:fault in the kernel log" "oops1:fault in the kernel log" "battery3:battery reading lost"; do f=${x%%:*}; n=${f//[a-z]/}; new; echo "$f" > "$PF/fault"; HOLD=$([ "$f" = frozen2 ] && echo 4 || echo 1); KNOWN=$([ "$f" = frozen2 ] && echo 4 || echo 0); try 0 "RESULT: step $n .*${x#*:}" "$f" go; did "$(seq "$n" | xargs)" "$f"; HOLD=1; KNOWN=0; done
 new; echo slpi2 > "$PF/fault"; try 0 "RESULT: PASS" "a crash of the sensor DSP is not ours" go
 for x in "unannounced:2:not announced" "silent:4:did not answer a command" "noprm:7:not bound to the clock service" "refused-snd-soc-qcom-sdw:16:could not be carried out"; do IFS=: read -r f n w <<< "$x"; new; echo "$f" > "$PF/fault"; try 0 "RESULT: step $n .*$w" "$f" go; did "$(seq "$n" | xargs)" "$f"; done
 if [ -n "${KERNEL:-}" ]; then echo "Modules"

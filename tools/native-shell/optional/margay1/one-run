@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Everything that waits for the owner, in one go: margay1 and the camera packages built, the packages installed,
+# margay1 started once from RAM, both rear cameras looked at, loudspeakers tested in that same start, back to in3.
+# boot_a is never written. Can be repeated: what is built stays built.
+set -uo pipefail
+D=$(cd "$(dirname "$0")" && pwd); APPS=$(cd "$D/../../../oneli-camera" && pwd)/desktop-apps; SPK=$(cd "$D/../speaker" && pwd); TTY=${TTY:-/dev/tty}
+if [ -z "${LOGGED:-}" ]; then mkdir -p -m 700 "$HOME/oneli/private/margay1"; LOGGED=1 "$0" "$@" 2>&1 | tee "$HOME/oneli/private/margay1/one-run.txt"; exit "${PIPESTATUS[0]}"; fi
+. "$D/common.sh"; set +e; export ONE=1
+part() { echo; echo "=== $1"; }
+sources() { # Debian's own source list for this build only, nothing in /etc is changed
+  local a=$HOME/oneli/camera/apt; mkdir -p "$a"/{lists/partial,cache/archives/partial,none}
+  printf 'Types: deb deb-src\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n\n' http://deb.debian.org/debian "trixie trixie-updates" http://security.debian.org/debian-security trixie-security > "$a/debian.sources"
+  mkdir -p "$a/parts"; mv "$a/debian.sources" "$a/parts/"; printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "%s";\nDir::State::lists "%s";\nDir::Cache "%s";\n' /dev/null "$a/parts" "$a/lists" "$a/cache" > "$a/conf"
+  export APT_CONFIG=$a/conf; apt-get -q update > "$a/log" 2>&1 && sudo APT_CONFIG="$APT_CONFIG" apt-get -y -q build-dep libcamera >> "$a/log" 2>&1 || { tail -4 "$a/log"; return 1; }; }
+
+part "1 of 5: build margay1, the phone is not needed yet"
+"$D/build-margay1" || halt "margay1 was not built. The phone was not touched"
+part "2 of 5: build the sound parts and the camera packages"
+"$SPK/build-parts" "$K4" "$(cat "$W4/margay1.set")" "$HOME/oneli/private/speaker/ko" || { echo "NOTE: no sound test in this run"; NOSOUND=1; }
+CAM=; if "$APPS" build; then CAM=1
+else read -rp "The camera packages need Debian's build tools on cat5 (sudo, some hundred MB). Install them? Otherwise the cameras are left out. [y/n] " a < "$TTY"
+  case "$a" in y|Y|yes) if (sources && "$APPS" build); then CAM=1; fi ;; esac; fi
+[ -n "$CAM" ] || echo "NOTE: no new camera packages, the ultrawide stays black in the app"
+
+part "3 of 5: now the phone"
+read -rp "Phone on cat5 USB, not in the dock, unfolded, logged in to in3, on the guest Wi-Fi, camera app closed, work saved. Then Enter. " _ < "$TTY"
+if [ -n "$CAM" ]; then "$APPS" go || { CAM=; echo "NOTE: the camera packages are not in, see above. The run goes on"; }; fi
+part "4 of 5: margay1 from RAM"
+n=$(cat "$OUT/started" 2>/dev/null | wc -l); "$D/try-margay1" start; r=$?
+[ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -gt "$n" ] || halt "margay1 was not started, see above. in3 runs on"
+if ! runs "$R4" || grep -q '^PICTURE: not at all' "$OUT/session.txt" 2>/dev/null; then "$D/try-margay1" report; halt "margay1 did not come up properly. Paste this output"; fi
+part "5 of 5: loudspeakers, in the same start"
+if [ -n "${NOSOUND:-}" ]; then echo "left out"; else ON=margay1 "$SPK/speaker" go || echo "NOTE: the sound test ended early, see above"; fi
+echo; read -rp "Enter restarts the phone to in3. " _ < "$TTY"; "$D/try-margay1" back
+part "SUMMARY"
+echo "margay1:      $([ $r = 0 ] && echo PASS || echo "not right, see part 4")"; echo "cameras:      $([ -n "$CAM" ] && echo "packages installed" || echo "packages NOT installed")"
+grep -E '^(PICTURE|MAIN CAMERA|ULTRAWIDE):' "$OUT/session.txt" | sed 's/^/              /'; echo "loudspeakers: $(cat "$HOME/oneli/private/speaker/result" 2>/dev/null || echo "not run")"
+echo "Paste this output, it is also in $OUT/one-run.txt"

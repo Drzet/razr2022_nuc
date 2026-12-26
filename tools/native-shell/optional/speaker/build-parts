@@ -17,7 +17,6 @@ j() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[
 id=$(readelf -n "$K/out/vmlinux" 2>/dev/null | sed -n 's/.*Build ID: //p' | head -1); REL=$(cat "$K/out/include/config/kernel.release")
 [ -n "$id" ] && [ "$id" = "$(j build_id)" ] && [ "$REL" = "$(j release)" ] || halt "the kernel folder $K is not the build that runs on the phone"
 for c in SND_SOC_TOPOLOGY=y SND_SOC_COMPRESS=y OF_OVERLAY=y SND_SOC_LPASS_VA_MACRO=m SND_SOC_LPASS_WSA_MACRO=m SND_SOC_WSA883X=m SOUNDWIRE=m PINCTRL_SM8450_LPASS_LPI=m; do grep -qx "CONFIG_$c" "$K/out/.config" || halt "$c is not in this kernel"; done
-grep -qE '^CONFIG_HWMON=[ym]$' "$K/out/.config" || halt "this kernel cannot show the temperature of the amplifier"
 [ "$(sha256sum < "$D/speaker-tplg.bin" | cut -c1-64)" = "$TPLG" ] || halt "the topology is not the tested one"
 t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; mkdir "$t/s" "$t/m" "$t/o"
 git -C "$K" archive "$BASE" drivers/soc/qcom/apr.c sound/soc/qcom/qdsp6 sound/soc/qcom/{common,sdw,usb_offload_utils}.{c,h} sound/soc/qcom/sc8280xp.c | tar -C "$t/s" -xf - || halt "the sources of the base are not in $K"

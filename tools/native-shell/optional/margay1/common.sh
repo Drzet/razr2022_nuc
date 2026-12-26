@@ -54,9 +54,6 @@ login() { # wait for the owner, no key needed on cat5
   local i; for i in $(seq 400); do ! S "ps -o user= -C kwin_wayland | grep -qvw sddm" || { sleep "${SETTLE:-15}"; return 0; }
     [ "$i" != 1 ] || echo "Log in on the phone as usual. This goes on by itself."; sleep "${STEP:-3}"; done; halt "nobody logged in"; }
 ask() { local a; read -rp "$1 " a < "$TTY"; echo "$1 $a" >> "$OUT/seen.txt"; grep -qiE '^y(es)?$' <<< "$a"; }
-packs() { # both batteries below 40 C and above 25 %
-  local m fc fp mc mp; m=$(S /usr/local/lib/oneli-packs/monitor-check) || { grep '!' <<< "$m" || true; halt "battery monitoring does not work"; }
-  read -r fc fp mc < <(sed -nE 's/^flip ([0-9.]+) C .* ([0-9.]+) %, charger .* \| main ([0-9.]+) C .*/\1 \2 \3/p' <<< "$m") || halt "no battery reading"
-  mp=$(S 'for d in /sys/class/power_supply/*/; do [ "$(cat $d/type)" = Battery ] && [ "$(cat $d/scope 2>/dev/null)" != Device ] && cat $d/capacity; done | sort -n | head -1')
-  echo "      flip $fc C $fp %, main $mc C $mp %"
-  awk -v a="$fc" -v b="$mc" -v c="$fp" -v d="$mp" 'BEGIN {exit !(a != "" && b != "" && c != "" && d != "" && a < 40 && b < 40 && c > 25 && d > 25)}' || halt "both batteries must be below 40 C and above 25 %. Nothing was changed"; }
+packs() { # only the charge counts, no temperature (owner, 26 December)
+  local c; c=$(S 'for d in /sys/class/power_supply/*/; do [ "$(cat $d/type)" = Battery ] && [ "$(cat $d/scope 2>/dev/null)" != Device ] && cat $d/capacity; done | sort -n | head -1')
+  echo "      battery $c %"; [ "${c:-0}" -gt 25 ] || halt "the battery must be above 25 %. Nothing was changed"; }

@@ -42,13 +42,14 @@ build)
   echo "RESULT: PASS, packages in $L2, number $(sha256sum < "$L2/SHA256SUMS" | cut -c1-64). Nothing on the phone has changed" ;;
 go)
   sums "$L2" || halt "no finished packages. First: desktop-apps build"
-  n=$(sha256sum < "$L2/SHA256SUMS" | cut -c1-64); released install "$n" || halt "Astra has not released these packages ($n). Nothing was changed"
+  n=$(sha256sum < "$L2/SHA256SUMS" | cut -c1-64); released install "$n" || released install-build "$(cat "$L2/inputs" 2>/dev/null)" || halt "Astra has not released these packages ($n). Nothing was changed"
   (cd "$L1/debs" 2>/dev/null && sha256sum --quiet -c --ignore-missing SHA256SUMS) || halt "the earlier packages ($L1) are missing or damaged, there would be no way back"
   phone; echo "now: $(versions)"; S "$H/oneli-camera _present" > /dev/null || halt "the cameras do not work before the change. Nothing was changed"
   put "$L2"
   S "$H/oneli-camera-setup libcamera $H/debs" 2>&1 | tee "$OUT/install.txt" || halt "not installed. Is the phone on the guest Wi-Fi? Then: desktop-apps back"
   S "sh $H/deb-wifi-b board on" 2>&1 | tee "$OUT/wifi.txt" || halt "the diversion was not set. Then: desktop-apps back"
   apply || halt "the desktop's media service did not restart. Log out and in, then repeat"
+  if [ -n "${ONE:-}" ]; then echo "RESULT: PASS. $(versions), held"; exit 0; fi     # one-run: the look at the cameras follows
   echo "Prop the phone up so that its rear cameras see something bright, and do not touch it for a minute."; read -rp "Enter. " _ < "${TTY:-/dev/tty}"
   # --strict-formats inside: a picture of another size than asked for is an error
   S "$H/oneli-camera video 1920x1080 16 ultrawide" 2>&1 | tee "$OUT/ultrawide.txt" || halt "the ultrawide gives no 1920x1080. Paste this. Then: desktop-apps back"

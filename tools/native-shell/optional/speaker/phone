@@ -19,8 +19,6 @@ answers() { bus | grep -q "^sdw:.*:0217:0202:00:$1 Attached$"; }   # does the am
 amps() { cat "$X/amps"; }
 there() { ! { [ "$(amps)" = both ] && ! answers 1; } && answers 2 || { bus; no "an amplifier has gone. No sound"; }; }
 answered() { since "variant $1" | grep -o 'diag: .*' | grep -v 'sends a buffer' | cut -c1-110 | sort | uniq -c | sort -rn | head -5 | sed "s/^ */state $1 ADSP: /"; }   # what the ADSP said, each kind once
-warm() { # degrees of the amplifier. The driver gives only 5 to 44, anything else is an error
-  for h in "$R"/sys/class/hwmon/hwmon*; do [ "$(cat "$h/name" 2>/dev/null)" != wsa883x ] || { v=$(cat "$h/temp1_input" 2>/dev/null) && [ -n "$v" ] && echo $((v / 1000)); }; done; }
 output() { grep -q "^0*$(card)-00: MultiMedia1 Playback" "$R/proc/asound/pcm"; }
 desktop() { # the names of PipeWire's outputs, without numbers and volume
   u=$(ps -o user:32= -C kwin_wayland | tr -d ' ' | grep -vx sddm | head -1); [ -n "$u" ] && command -v wpctl >/dev/null || { echo "not readable"; return; }
@@ -86,7 +84,7 @@ do) m=$3; case "$2" in
       ! since "variant $v" | grep -q 'CMD timeout' || { echo "NOTE: the ADSP stopped answering, the other ways were not tried"; break; }; done
     [ -n "$found" ] || no "the ADSP took no sound in any of the ways"; echo $found > "$X/variant"; echo "sound moves: $found" ;;
   19|20|21) l=$(($2 - 18)); n=$(card); [ -n "$n" ] && output || no "the card is gone"; there
-    "$X/play" "$n" "$(amps)" tone "$(cat "$X/variant")" $l || no "the tone failed"; there; sleep "${NAP:-1}"; t=$(warm | xargs) || t=; echo "amplifiers after the tone: ${t:-no temperature} degrees" ;;
+    "$X/play" "$n" "$(amps)" tone "$(cat "$X/variant")" $l || no "the tone failed"; there ;;
   esac
   [ "$2" = 18 ] || ! since "step $2" | grep -E 'CMD timeout|DSP returned error|Error \([0-9]+\) Processing' || no "the ADSP refused or did not answer a command" ;;
 health) echo "$(cat "$R/proc/sys/kernel/random/boot_id") $(rproc state) $(bat)" ;;
