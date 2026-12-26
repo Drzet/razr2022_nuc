@@ -12,7 +12,11 @@
   2. **One script for one run, two RAM starts.** Before: `try-sound install`. First start: did the inner screen show a picture at once, `checks kernel`, the short graphics check, `try-sound first`, then `try-sound mono on` (owner's phone, top loudspeaker defective). Second start: inner screen again, `try-sound check`. Then back to margay1. It goes on after a failure that does not endanger the phone, and ends with one summary. No temperature, no waiting that is not needed.
   3. `install-margay2` with `check`, `go`, `finish`, `back`, `status`. Way back is margay1 as installed. Release files empty, Astra fills them.
   4. Delete the part of `one-run` that installs build tools into cat5's own system.
-- **Audio agent and camera agent: nothing open** until the owner's results are there.
+- **Audio agent: nothing open** until the owner's results are there.
+- **Camera agent: picture quality of the rear cameras, offline.** Owner, 26 December 14:01, main camera: "no focus, overexposed areas, washed out colours". Known gaps: no autofocus, no colour tuning. Separate from `margay2`, which does not wait for it.
+  1. Exposure and colours first: what libcamera 0.4.0 uses for these sensors (black level, colour matrix, gamma, exposure target, gain model), what is missing or wrong. What newer versions and the sister ports have. Smallest set of changes to our 0.4.0 packages against moving to a newer version, with the consequences for PipeWire and the apps.
+  2. Focus: the lens driver `dw9719` is there. Does the lens move at all, and what is the smallest way to a fixed useful position and then to autofocus.
+  3. Proposal with order and effort first. If raw pictures are needed: one short run for the owner, joined with another one. Motorola's tuning files are not published.
 - **DisplayPort sound:** `try-sound dp` with `margay2`, on a display with an audio output. `dp-sound go` is WITHDRAWN.
 - **Comparison of the sister ports (item 9): done**, [table](evidence/sister-ports-comparison-2026-12-26.md). Chosen by Astra for `margay2`, kernel agent, each as its own patch with its origin:
   - **Dark screen first:** D0105, D0106, and the idea of D0133 (brightness only while the panel is on) in both our panel drivers. **D0113 is out** (kernel agent, confirmed by Astra): our base returns in `dpu_core_perf_crtc_update()` before the vote is dropped.
@@ -64,7 +68,7 @@
 ## On hold
 
 - **Sustained load on the phone.** Builds stay on cat5. The 18 % after the build is explained in the [record](https://github.com/Drzet/razr2022_nuc/blob/ff11fd04c5c91d76973b54996481bac33ea8186e/docs/handoffs/oneli-native-build.md): about 1200 mAh drawn, so roughly 1500 mAh usable of 2788 [INFERRED from logs]. The hold stays: the battery level is not in the records, the charger gave about 7 W while 8 build jobs needed more, and the chip reached 95 °C. No charging changes.
-- Ultrawide 1080p, OV50A tuning, dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 1.
+- Dock patches, other GPU patches than g01 and g02: no release. DP audio: only item 1.
 
 ## Watch in normal use, no test sessions
 
