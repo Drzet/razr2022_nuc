@@ -142,7 +142,7 @@ Built on cat5 and installed: `0.4.0-7+oneli5`, packages `22f9750c7800990542f8625
 - **Owner, looking at the camera app: overexposed areas still have a green tint.** The owner later confirmed the grid remains visible.
 - The scene of the timed run was dim (gain 14), so the cost with a large white area is not measured. Full size neither.
 - The owner verified the enable message in the main camera log on cat5.
-- **From here `camera` leads the camera tests with the owner directly:** what to look at, which run, when it is good enough. `coordinator` reads code before it is built or installed and adds the release line. +oneli5 stays on the phone meanwhile, nothing needs to go back.
+- **From here `camera` leads the camera tests with the owner directly:** what to look at, which run, when it is good enough. `camera` releases its own packages. +oneli5 stays on the phone meanwhile, nothing needs to go back.
 
 ### Residual checkerboard on +oneli5
 
@@ -224,7 +224,7 @@ On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --hig
 
 - **One thing at a time for the owner, few and short tests, one command each.** Look at pictures yourself, that is why you were chosen. He should not judge sharpness by numbers.
 - The cable to cat5 is in the way for cameras. Work on the phone, over Wi-Fi or through the agent `on-phone`.
-- **Builds only on cat5**, never on GitHub. `desktop-apps build` stops without a line in `desktop-apps.released`, the coordinator adds it after reading the change. Way back: `desktop-apps back` to `+oneli3`, `quality-shot unset` for the values.
+- **Builds only on cat5**, never on GitHub. `desktop-apps build` stops without a line in `desktop-apps.released`. `camera` adds it itself, see [who releases](../AGENTS.md#who-does-what). Way back: `desktop-apps back` to `+oneli3`, `quality-shot unset` for the values.
 - **Pictures never go to GitHub**, the repository is public. Numbers and text do. No Motorola files either.
 - **The main camera's stabiliser, DW9781C at 0x72, stays without power.** The published drivers can erase its firmware.
 - Own branch `camera/…`, `[skip ci]`, pull request, the owner merges. No force push. Results into this file, no new handoff documents. Mark what is inferred. More rules: [AGENTS](../AGENTS.md).

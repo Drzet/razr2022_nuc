@@ -22,6 +22,22 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 - **In files** write the ID, not "I", "my" or a first name.
 - A new agent gets its ID here first, from the coordinator. An ID is not given to a second agent.
 
+## Who does what
+
+**The agent owns its task from cause to finish:** code, tests, commands for the owner, reading his output, the record, its own line in NEXT_TASKS. The owner talks to that agent directly, errors go there too.
+
+**`coordinator` only:** order of the work, who gets it, conflicts between tasks, release of the risky steps below. It writes no code, repairs nothing in a delivery, repeats no tests and gives no commands for another agent's task. A fault goes back in one line.
+
+| Step | Who releases |
+|---|---|
+| Has a tested way back and touches neither kernel, partitions, power, charging nor sound level: packages, desktop, settings, camera tuning | **the agent itself**, also the line in a `released` file |
+| Kernel, `boot_a`, partitions, power, charging, heat, sound level, the camera stabiliser | `coordinator`, after reading the change |
+| Files another agent works on, or a new direction | ask `coordinator` first |
+
+**Before a delivery** the agent runs the whole route it asks the owner to run, as far as it goes without phone and cat5. **The pull request says in ten lines at most:** what changes, what was tested and how it ended, what was not, the way back. `coordinator` reads that and the risky lines, not everything.
+
+**Pull requests go to main,** one for each finished task, not through the coordinator's branch. Repository, branches, backups: `housekeeping`.
+
 **Never**
 - Read `/sys/kernel/debug/gpio` in a script. It resets the phone.
 - Write the bootloader chain, the phone's own partitions or the table of `sde`. The list is in [RECOVERY](docs/RECOVERY.md).
