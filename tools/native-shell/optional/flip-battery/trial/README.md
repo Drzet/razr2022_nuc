@@ -4,9 +4,11 @@
 
 ## Recovery alone (D)
 
+**Recovery blocked.** [E on margay3](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8131240219) found no gunyah-wdt platform device and no registered watchdog. [SCM discovery](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/drivers/firmware/qcom/qcom_scm.c#L2497-L2538) registers the platform device independently of CONFIG_GUNYAH_WATCHDOG. Enabling the driver alone cannot supply the missing device. The cause is unresolved. Panic settings cover a kernel that reaches panic, leaving a silent hang uncovered. Keep the following fragment for review only.
+
 Use only this directory's recovery.config as the optional fragment for the first build. It selects Gunyah, panic on oops and a five-second restart delay. It adds no lockup or workqueue panic. It is independent of patches 1–6. The earlier [PID 1 drop-in](../review/70-flip-watchdog.conf) requests 30 seconds separately. Selecting the driver alone does not arm it.
 
-The baseline omits CONFIG_WATCHDOG_SYSFS. This check_recovery.py checks the two panic values, the watchdog0 platform parent, driver binding and PID 1 descriptor link. It never opens a watchdog or a descriptor. Missing metadata fails the check. It cannot verify the timeout, ongoing pings, reset, rearming after resume or CE_N level. The [read-only platform question](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8130802187) only concerns device presence.
+The baseline omits CONFIG_WATCHDOG_SYSFS. This check_recovery.py checks the two panic values, the watchdog0 platform parent, driver binding and PID 1 descriptor link. It never opens a watchdog or a descriptor. Missing metadata fails the check. It cannot verify the timeout, ongoing pings, reset, rearming after resume or CE_N level.
 
 ## Power policy (A and B)
 
