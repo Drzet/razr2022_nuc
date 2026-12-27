@@ -1,0 +1,53 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, sent there by kwin-tap.
+#   phone install DIR   our packages in place of exactly the installed ones of Debian's kwin, then held
+#   phone back          Debian's again, from the copies saved before the change. Needs no network
+#   phone status        what is installed, and whether the running desktop uses it
+set -euo pipefail
+export LC_ALL=C DEBIAN_FRONTEND=noninteractive
+D=${ROOT:-}/var/lib/oneli-kwin
+CHANGE=(--allow-downgrades --allow-change-held-packages)
+die() { echo "STOP: $*" >&2; exit 1; }
+installed() { dpkg-query -W -f='${db:Status-Status} ${source:Package} ${Package} ${Version}\n' | awk '$1 == "installed" && $2 == "kwin" { print $3, $4 }' | sort; }
+one() { [ "$(awk '{ print $2 }' <<< "$1" | sort -u | wc -l)" = 1 ] || die "the packages of KWin have different versions: $(xargs <<< "$1"). Nothing was changed"; awk 'NR == 1 { print $2 }' <<< "$1"; }
+find_deb() { local f; for f in "$1"/*.deb; do [ -e "$f" ] && [ "$(dpkg-deb -f "$f" Package) $(dpkg-deb -f "$f" Version)" = "$2 $3" ] && { echo "$f"; return 0; }; done; return 1; }
+put() { # folder, version: these files for all installed packages, and nothing else changes
+  local dir=$1 v=$2 p f files=() plan names; names=$(installed | awk '{ print $1 }')
+  for p in $names; do f=$(find_deb "$dir" "$p" "$v") || die "$p $v is missing in $dir. Nothing was changed"; files+=("$f"); done
+  plan=$(apt-get -s -y --no-install-recommends "${CHANGE[@]}" install "${files[@]}") || { tail -5 <<< "$plan"; die "apt cannot do this. Nothing was changed"; }
+  ! grep -E '^(Remv|Purg)' <<< "$plan" || die "this would remove packages. Nothing was changed"
+  while read -r p; do grep -qxF "$p" <<< "$names" || die "this would also change $p. Nothing was changed"; done < <(awk '/^Inst / { sub(/:.*/, "", $2); print $2 }' <<< "$plan")
+  apt-get -y -q --no-install-recommends "${CHANGE[@]}" install "${files[@]}" > "$D/apt.log" 2>&1 || { tail -15 "$D/apt.log"; die "the installation failed. Way back: kwin-tap back"; }
+  [ ! -s "$D/auto" ] || xargs apt-mark auto < "$D/auto" > /dev/null; }      # files given by hand count as wanted by the owner
+running() { # the desktop's own KWin, not the login window's
+  local p f; for p in $(ps -o pid=,user= -C kwin_wayland | awk '$2 != "sddm" { print $1 }'); do
+    f=$(grep -m1 -oE '/[^ ]*/libkwin\.so[^ ]*( \(deleted\))?' "${ROOT:-}/proc/$p/maps") || continue
+    case $f in *deleted*) echo old;; *) echo new;; esac; return; done; echo none; }
+[ "$(id -u)" = 0 ] || die "run as root"
+case "${1:-}" in
+install)
+  dir=${2:?folder}; [ -z "$(dpkg --audit)" ] || die "dpkg reports unfinished packages. Nothing was changed"
+  (cd "$dir" && sha256sum -c --quiet SHA256SUMS) || die "copied incompletely. Nothing was changed"
+  now=$(installed); [ -n "$now" ] || die "KWin is not installed as Debian's package. Nothing was changed"; v=$(one "$now"); [ -n "$v" ] || exit 1
+  new=$(dpkg-deb -f "$(ls "$dir"/libkwin6_*.deb)" Version)
+  if [ "$v" = "$new" ]; then echo "installed already"; else
+    [ "$v+oneli1" = "$new" ] || die "the phone has KWin $v, our package is for ${new%+oneli1}. Nothing was changed"
+    mkdir -p "$D"; chmod 700 "$D"
+    if [ "$(cat "$D/version" 2>/dev/null)" != "$v" ]; then     # the way back first, complete, or nothing happens
+      rm -rf "$D/debs" "$D/version"; mkdir -m 700 "$D/debs"
+      for p in $(awk '{ print $1 }' <<< "$now"); do (cd "$D/debs" && apt-get -q download "$p=$v") > "$D/apt.log" 2>&1 && find_deb "$D/debs" "$p" "$v" > /dev/null || die "Debian's $p $v could not be fetched, there would be no way back. Is the phone on the Wi-Fi? Nothing was changed"; done
+      comm -12 <(awk '{ print $1 }' <<< "$now") <(apt-mark showauto | sed 's/:.*//' | sort) > "$D/auto"
+      comm -12 <(awk '{ print $1 }' <<< "$now") <(apt-mark showhold | sed 's/:.*//' | sort) > "$D/held"
+      echo "$v" > "$D/version"; fi
+    put "$dir" "$new"; fi
+  installed | awk '{ print $1 }' | xargs apt-mark hold > /dev/null
+  echo "installed: $(one "$(installed)"), $(installed | wc -l) packages, held" ;;
+back)
+  v=$(cat "$D/version" 2>/dev/null) || die "nothing to take back"; put "$D/debs" "$v"
+  installed | awk '{ print $1 }' | grep -vxF -f "$D/held" | xargs -r apt-mark unhold > /dev/null
+  [ ! -s "$D/held" ] || xargs apt-mark hold < "$D/held" > /dev/null      # apt drops a hold when it changes the package
+  echo "Debian's again: $(one "$(installed)")" ;;
+status) echo "KWin $(installed | awk '{ print $2 }' | sort -u | xargs), held: $(apt-mark showhold | grep -xF -f <(installed | awk '{ print $1 }') | wc -l) of $(installed | wc -l). Running desktop: $(running)" ;;
+*) sed -n '4,6p' "$0"; exit 2 ;;
+esac

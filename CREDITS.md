@@ -43,6 +43,7 @@ All 100 commits carry the name Drzet. These are by others:
 |---|---|---|
 | Decoder bridge, `tools/oneli-video` | [sky1-linux/libva-v4l2-stateful](https://github.com/sky1-linux/libva-v4l2-stateful), patches 0001 and 0002 by royka1 | MIT |
 | Camera package, `tools/oneli-camera` | [libcamera](https://libcamera.org) from Debian, patch 0002 by Robert Mader | LGPL-2.1-or-later |
+| KWin package, `tools/kwin` | [KWin](https://github.com/KDE/kwin) from Debian, patch by Sebastian Müller | GPL-2.0-or-later |
 | Fingerprint, `tools/fingerprint` | [Andy1210/OpenDuo](https://github.com/Andy1210/OpenDuo) | GPL-3.0-or-later |
 | Fingerprint, connection to the secure side | [quic/quic-teec](https://github.com/quic/quic-teec) | BSD-3-Clause |
 | Fingerprint test | [yzddmr6/xiaomipad-6pro-mainline](https://github.com/yzddmr6/xiaomipad-6pro-mainline) | see there |

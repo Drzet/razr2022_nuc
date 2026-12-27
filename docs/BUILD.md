@@ -69,6 +69,7 @@ All run on cat5 with the phone on USB, unless noted. Each has a way back.
 |---|---|
 | Sound | `tools/native-shell/optional/sound/try-sound`, for the level `try-sound louder` |
 | Cameras, our libcamera | `tools/oneli-camera/desktop-apps build`, then `go` |
+| KWin with the double tap repaired | `tools/kwin/kwin-tap build`, then `go` |
 | Rotation and its button | `tools/sensors/rotation-install go` |
 | Outer screen when folding | `tools/fold/fold-install go` |
 | Clock | `tools/native-shell/optional/rtc/clock-service install`, on the phone, done by the installer |
