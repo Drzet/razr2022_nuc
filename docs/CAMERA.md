@@ -10,7 +10,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 
 | Fault, his order | Known | Not known |
 |---|---|---|
-| **1. Greenish checkerboard** on clouds, white things, wall, doorframe | weak green difference in both raw files, strong grid in main exposure PNGs | why it grows in bright areas |
+| **1. Greenish checkerboard** on clouds, white things, wall, doorframe | main RAW10 shows one green clipping while the other stays hundreds of counts lower | which capture setting or hardware stage causes the split |
 | **2. Soft, one position for all distances** | no autofocus exists. Main: sharpest at 767 for 1 m, at 511 for the garden. At 767 the garden has 27 % of its best | the true peaks, they are narrower than the steps of 256 |
 | 3. Blur from movement | one picture has doubled edges. Exposure time is not in the pictures | longest exposure in use |
 | 4. Muted colours, haze, green in dark parts | no colour matrix, no saturation. Black level fixed in patch 0004 | smeared lens? True black level of the main sensor, 64 of 1023 is assumed |
@@ -43,7 +43,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 
 ### Checkerboard measurements, 27 December
 
-The main camera already has a weak repeating green difference in the raw data, before libcamera. The much stronger pattern in bright areas remains unexplained. The colour run did not reach that brightness.
+The main camera already has a weak repeating green difference in the raw data, before libcamera. The bright window follow-up below also shows the strong grid in raw highlights.
 
 I unpacked all six frames per camera using the logged RAW10 layout. Main was 2048×1152, stride 2560, BGGR. Ultrawide was 2104×1560, stride 2640, GBRG. The largest green samples were 643 and 710 out of 1023.
 
@@ -61,11 +61,21 @@ For each green on the first row of the cell I subtracted the mean of the four di
 
 **Limit.** In the main A/B/C exposure PNGs some bright 64×64 areas showed 14–18 counts between the two green positions on an 8-bit scale. The corresponding difference in the colour run is much smaller. The small raw difference on both cameras cannot by itself explain why only the main showed that strong grid in these PNGs. [INFERRED] The sign changes across the frame make a single global green correction unsuitable.
 
-**Next test.** Capture a bright window and adjoining wall in main RAW10. Check the two greens through the transition into clipping. If the strong split is present there, test local green equalisation on flat areas offline before demosaicing, preserving edges. If absent at comparable brightness, compare the same raw samples through unpacking, interpolation and the tone curve. No build or change to the phone for this analysis.
+**Bright window follow-up.** The owner supplied six more 2048×1152 main RAW10 frames (17,694,720 bytes total). In each 32×32 patch below, G1 is the top-right green of each BGGR cell and G2 the bottom-left. These are six-frame means before any image processing.
+
+| Raw x,y | G1 | G2 | G1 minus G2 |
+|---|---:|---:|---:|
+| 1408,928 | 1023.00 | 651.01 | +371.99 |
+| 1536,832 | 802.45 | 1023.00 | −220.55 |
+| 256,384 (dark) | 124.42 | 124.94 | −0.52 |
+
+Every G1 sample in the first patch and every G2 sample in the second reached the 10-bit ceiling. After allowing for slope as above, the first patch still gave +369.69 to +370.01 and the second −220.87 to −220.18 across the six frames. This places the strong split at or before raw capture. The file cannot separate sensor behaviour, settings, calibration and raw transport. [INFERRED] Keeping measured green values during interpolation carries the split into the picture. A single gain for one green would worsen the opposite patch.
+
+**Offline check only.** For a green sample and the mean of its four diagonal greens, I used their midpoint when the larger value reached 1000 and the difference exceeded 100 raw counts. All neighbours came from the original frame. Inside the central 24×24 of each bright patch the absolute mean diagonal difference fell from over 220 counts to below 0.02 in every frame. This measures cancellation of the repeating pattern only. It cannot recover clipped detail or establish colour accuracy. Before adoption, test for false corrections on real edges, preserve texture, and check the sensor mode and calibration against the vendor setup. No build or deployment.
 
 ## Suggested order
 
-**1. Checkerboard, first and alone.** Take today's unprocessed file of a white surface, before anything else is built:
+**1. Checkerboard.** The raw checks above are complete. These were the original hypotheses:
 
 - Mean of each of the four places of the 2x2 pattern on an even white area. **The two greens differ:** it comes from the sensor or its settings. In libcamera 0.4.0 a green pixel keeps its own value and every other one gets the mean of its four neighbours (`debayer_cpu.cpp`), so unequal greens become exactly such a pattern [INFERRED, not tested].
 - Greens equal, but 4x4 blocks differ: 4-cell sensor, binning or its correction data. Motorola's driver loads tables per unit, ours may not [not checked].
