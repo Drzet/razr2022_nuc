@@ -131,6 +131,25 @@ On +oneli6, 678 frames in one stream. DW9719 reported 0–1023 step 1. Control 4
 
 Run `python3 af-repeat.py --verify` on the phone with a static, evenly lit detailed target. One stream per camera. Choose the highest lower score of the two passes, move away and measure again. A boundary maximum is unbracketed. Check the scores, clipping and brightness before interpreting the return ratio. The script restores the installed controls before stopping. It changes no persistent tuning.
 
+### Automatic peak selection on +oneli6, 27 December
+
+The owner ran `af-repeat.py --verify`. Both passes selected the same interior peak per camera. Scores below use the averaged image. Return percentages from the log use unrounded scores.
+
+| Camera | Frames | Installed scores | Selected scores | Return via | Return score | Restored |
+|---|---:|---|---|---:|---|---:|
+| Main | 630 | 767: 4.27, 4.25 | 895: 6.02, 6.02 | 383 | 6.00 (99.6%) | 767 |
+| Ultrawide | 678 | 447: 1.45, 1.44 | 463: 1.76, 1.75 | 399 | 1.74 (99.3%) | 447 |
+
+At the selected positions, 37.8% and 44.8% respectively of the central green samples were at least 250. Use this as evidence of repeatability on one target. Do not replace the defaults from this run. This diagnostic is separate from camera app autofocus.
+
+### Camera handover after testing
+
+[Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) reproduces a busy main input via PipeWire after direct ultrawide use. Restoring focus does not restore the media links. The same fault predates +oneli6. A fresh cam process switches successfully in the reported comparison.
+
+Upstream libcamera v0.4.0 [setupLinks](https://github.com/libcamera-org/libcamera/blob/v0.4.0/src/libcamera/pipeline/simple/simple.cpp#L671-L725) tests stored enabled flags for both competing links and the desired link. [MediaLink::setEnabled](https://github.com/libcamera-org/libcamera/blob/v0.4.0/src/libcamera/media_object.cpp#L122-L134) updates the local flags on successful setup. [INFERRED] A long-lived process can skip disabling a competing link enabled elsewhere or skip enabling a desired link disabled elsewhere. Live flags in the failing process have not been captured. The separate no-frame timeout remains unexplained.
+
+Before another direct-camera trial, account for handover. Compare stored and kernel flags on acquisition under the existing media lock, test both switching directions and repeated same-camera use. Avoid automatic whole-device resets. The manual workaround in the issue resets all mutable links and needs all media users idle.
+
 ## Version decision for the checkerboard trial
 
 Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This isolates the change and keeps the camera plugins matched. Evaluate 0.8.0 separately before colour and autofocus work. `camera` checked [upstream v0.8.0](https://github.com/libcamera-org/libcamera/tree/v0.8.0/src), not a Debian build.
