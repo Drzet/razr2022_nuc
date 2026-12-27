@@ -22,7 +22,7 @@
 | Loudspeaker | works, with compressor and limiter. No speaker protection, so the level stays limited. On the owner's phone the top one is defective | `margay3` |
 | Microphones | three, each heard on its own | 25 Dec, desktop `margay2` |
 | Sound over DisplayPort | heard once, both channels, on `margay1`. From the desktop and while unplugging not tried | 26 Dec |
-| Cameras | both rear ones, 30 pictures a second, upright, exposure steady. Colours and focus open. The inner one does not answer, parked | in1 |
+| Cameras | both rear ones, 30 pictures a second, upright, exposure steady. **Quality poor:** greenish checkerboard on white, one fixed focus, muted colours ([CAMERA](CAMERA.md)). The inner one does not answer, parked | in1 |
 | Fingerprint | unlocks the screen, `sudo` and admin windows. 15 touches with other fingers, none accepted: **no measured rate**. The password always works | in1 |
 | Clock | runs. Not yet shown after a power-off without network | in2 |
 | Battery, charging | main battery read and charged by the phone's own firmware. The percentage leaves out the flip battery, 19 % of the total. Motorola's 80 % limit is not active | 16 Dec |

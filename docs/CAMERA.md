@@ -1,0 +1,69 @@
+# Rear cameras · handoff · 27 December 2026
+
+**For the new camera developer, Astra 6.3 (OpenAI).** The coordinator has the same first name: here "you" is the camera developer, "coordinator" the other one. The owner carries messages and is the only one with the phone. Start here, the rest is linked.
+
+**Goal: pictures that are sharp and clean enough for daily use.** Both rear cameras. The inner one is parked. Not a goal: matching Android, which uses Qualcomm's image processor and Motorola's tuning. We have neither.
+
+## Where it stands
+
+Both cameras run at 30 pictures a second in the desktop's camera app, upright, with steady exposure. **Quality is poor:** the owner gave five pictures 2 to 6 of 10. [His assessment and all measurements](evidence/camera-run-2026-12-27.md).
+
+| Fault, his order | Known | Not known |
+|---|---|---|
+| **1. Greenish checkerboard** on clouds, white things, wall, doorframe | seen by the owner and by an agent | whether both cameras have it, and where it arises |
+| **2. Soft, one position for all distances** | no autofocus exists. Main: sharpest at 767 for 1 m, at 511 for the garden. At 767 the garden has 27 % of its best | the true peaks, they are narrower than the steps of 256 |
+| 3. Blur from movement | one picture has doubled edges. Exposure time is not in the pictures | longest exposure in use |
+| 4. Muted colours, haze, green in dark parts | no colour matrix, no saturation. Black level fixed in patch 0004 | smeared lens? True black level of the main sensor, 64 of 1023 is assumed |
+| 5. Bright and dark parts lost | target 1.8 chosen by the owner, before it was 2.5. No HDR, no local tone mapping | |
+| 6. "Could not play stream" once | `msm_csid0` busy, the link of the ultrawide was still on. `media-ctl -r` cleared it | who left it on |
+
+## The parts
+
+`sensor → CAMSS, raw only → libcamera 0.4.0, software on the processor → PipeWire → Snapshot`
+
+| | Main | Ultrawide |
+|---|---|---|
+| Sensor | OV50A, 4-cell, always binned. `cci@ac15000`, `camera@10` | Hi1336, `cci@ac16000`, `camera@20` |
+| Raw | BGGR 10 bit, 2048x1152 or 4096x3072 | BGGR, GBRG, GRBG or RGGB by mirror and flip, 10 bit. 2104x1560, 1920x1080, 4208x3120 |
+| Lens | AK7377, 0 to 4095, 0 = no power, hangs loose | DW9800K, 0 to 1023, same |
+| Set now | target 1.8, lens 767 | target 1.8, lens 447 |
+
+- **Installed:** kernel `margay3`, Debian 13, libcamera `0.4.0-7+oneli4` with the five patches in `tools/oneli-camera`. Values in `/etc/libcamera/ipa/simple/ov50a.yaml` and `hi1336.yaml`, no build needed for them.
+- **Drivers:** `tools/native-shell/patches/camera/0001` to `0018`. They are part of a checked kernel recipe. A change there needs a new kernel, so collect it.
+- **On the phone, as root:** `tools/oneli-camera/quality-shot` takes a picture with given values and measures it, `/opt/oneli-camera/oneli-camera raw` takes unprocessed ones, `rawview.py` turns those into PNG **without libcamera**.
+- **Material from today**, on the phone in `/root/camera-run-2026-12-27`: colour pictures and unprocessed files of both cameras. The copy was not listed, so look first. The five app pictures: ask the owner.
+- Earlier work: [why the exposure swung](handoffs/oneli-camera-quality.md), [the run and its patches](handoffs/oneli-camera-run.md), [packages](handoffs/oneli-camera-packages.md).
+
+## Read before you trust the numbers
+
+- **"Sharp" is the variance of a Laplacian in the middle, of one single frame.** Noise and the checkerboard raise it, wind in the shrub changes it. The ultrawide gave 11.2 and 22.7 at the same position.
+- **24 December said otherwise:** sharpest at 3276 (main) and 818 (ultrawide), in a dark room. Not explained, probably noise. Today's peaks came from daylight and are far clearer.
+- The owner heard the lenses move, and libcamera's log shows the positions.
+- The app's pictures have 1920x1080, 2 megapixels.
+
+## Suggested order
+
+**1. Checkerboard, first and alone.** Take today's unprocessed file of a white surface, before anything else is built:
+
+- Mean of each of the four places of the 2x2 pattern on an even white area. **The two greens differ:** it comes from the sensor or its settings. In libcamera 0.4.0 a green pixel keeps its own value and every other one gets the mean of its four neighbours (`debayer_cpu.cpp`), so unequal greens become exactly such a pattern [INFERRED, not tested].
+- Greens equal, but 4x4 blocks differ: 4-cell sensor, binning or its correction data. Motorola's driver loads tables per unit, ours may not [not checked].
+- Raw file clean: it arises in libcamera, the app or the JPEG. Compare `rawview.py` with a `quality-shot` picture of the same scene.
+- Both cameras or only the main one? The Hi1336 is an ordinary Bayer sensor and makes a good comparison.
+
+**2. Decide on the version before writing more patches.** 0.4.0 has no colour matrix. 0.7.0 has one and can use the graphics chip, 0.8.0 exists as a Debian package. A new version means that PipeWire's plugin and GStreamer's are rebuilt and held too, that broke the cameras once. Which of our five patches are still needed? A proposal on one page.
+
+**3. Autofocus.** Others have contrast autofocus for the same software path: `cyjin-yl/tb371fc-mainline` pull 27 (libcamera 0.7.2, no kernel patch) and `lenovo-basements/linux-asphalt-build` issue 2 (also tap to focus). Check licence and quality. First measure the peaks finely, several frames each: main 256 to 1023, ultrawide 383 to 575. **Until then** a better fixed position may help at once: the owner photographs rooms and garden more than things at 1 m? Ask him.
+
+**4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.**
+
+## Rules
+
+- **One thing at a time for the owner, few and short tests, one command each.** Look at pictures yourself, that is why you were chosen. He should not judge sharpness by numbers.
+- The cable to cat5 is in the way for cameras. Work on the phone, over Wi-Fi or through the local agent.
+- **Builds only on cat5**, never on GitHub. `desktop-apps build` stops without a line in `desktop-apps.released`, the coordinator adds it after reading the change. Way back: `desktop-apps back` to `+oneli3`, `quality-shot unset` for the values.
+- **Pictures never go to GitHub**, the repository is public. Numbers and text do. No Motorola files either.
+- **The main camera's stabiliser, DW9781C at 0x72, stays without power.** The published drivers can erase its firmware.
+- Own branch, `[skip ci]`, pull request, the owner merges. No force push. Results into this file, no new handoff documents. Mark what is inferred. More rules: [AGENTS](../AGENTS.md).
+- `tools/oneli-camera` is free for you. Everything outside it: ask the coordinator.
+
+**First delivery:** where the checkerboard comes from, shown on an unprocessed file, and what you would do about it. No build before that.
