@@ -2,7 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from check_recovery import check
+from check_recovery import check, check_panic
 
 
 def reject(root):
@@ -25,6 +25,7 @@ with TemporaryDirectory() as tmp:
         directory.mkdir(parents=True)
     (kernel / "panic").write_text("5")
     (kernel / "panic_on_oops").write_text("1")
+    check_panic(root)
     reject(root)
     (wd / "device").symlink_to(device)
     (device / "driver").symlink_to(driver)

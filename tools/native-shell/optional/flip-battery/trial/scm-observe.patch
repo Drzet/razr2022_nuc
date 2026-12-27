@@ -1,0 +1,51 @@
+Subject: firmware: qcom: report existing Gunyah watchdog discovery outcomes
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/drivers/firmware/qcom/qcom_scm.c b/drivers/firmware/qcom/qcom_scm.c
+index 3eaa4c9..b9a5d22 100644
+--- a/drivers/firmware/qcom/qcom_scm.c
++++ b/drivers/firmware/qcom/qcom_scm.c
+@@ -2509,9 +2509,14 @@ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
+ 	};
+ 
+ 	/* Bail out if we are not running under Gunyah */
+-	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY) ||
+-	    !arm_smccc_hypervisor_has_uuid(&gunyah_uuid))
++	if (!IS_ENABLED(CONFIG_HAVE_ARM_SMCCC_DISCOVERY)) {
++		dev_info(scm->dev, "Gunyah WDT: SMCCC discovery disabled\n");
+ 		return;
++	}
++	if (!arm_smccc_hypervisor_has_uuid(&gunyah_uuid)) {
++		dev_info(scm->dev, "Gunyah WDT: UUID unavailable or different\n");
++		return;
++	}
+ 
+ 	/*
+ 	 * Gunyah emulates either of Qualcomm watchdog or ARM SBSA watchdog on
+@@ -2521,8 +2526,11 @@ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
+ 		np = of_find_compatible_node(NULL, NULL, of_wdt_compatible[i]);
+ 		of_wdt_available = of_device_is_available(np);
+ 		of_node_put(np);
+-		if (of_wdt_available)
++		if (of_wdt_available) {
++			dev_info(scm->dev, "Gunyah WDT: DT selects %s\n",
++				 of_wdt_compatible[i]);
+ 			return;
++		}
+ 	}
+ 
+ 	gunyah_wdt_dev = platform_device_register_simple("gunyah-wdt", -1,
+@@ -2533,8 +2541,11 @@ static void qcom_scm_gunyah_wdt_init(struct qcom_scm *scm)
+ 		return;
+ 	}
+ 
+-	devm_add_action_or_reset(scm->dev, qcom_scm_gunyah_wdt_free,
+-				 gunyah_wdt_dev);
++	if (devm_add_action_or_reset(scm->dev, qcom_scm_gunyah_wdt_free,
++				     gunyah_wdt_dev))
++		dev_info(scm->dev, "Gunyah WDT: registration rolled back\n");
++	else
++		dev_info(scm->dev, "Gunyah WDT: platform device registered\n");
+ }
+ 
+ static void qcom_scm_qtee_free(void *data)

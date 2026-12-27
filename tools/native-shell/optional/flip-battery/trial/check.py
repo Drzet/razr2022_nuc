@@ -13,7 +13,7 @@ QCOM = Path("arch/arm64/boot/dts/qcom")
 BOARD = "sm8475-motorola-oneli"
 PATCHES = ["../0001-oneli-flip.patch", "../0002-oneli-flip-dt.patch",
            "../review/0003-oneli-control.patch", "../review/0004-oneli-thermal.patch",
-           "0005-drivers.patch", "0006-arch.patch"]
+           "0005-drivers.patch", "0006-arch.patch", "0007-deficit.patch"]
 
 
 def run(cwd, *cmd):

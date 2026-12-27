@@ -4,12 +4,15 @@ import sys
 from pathlib import Path
 
 
-def check(root):
+def check_panic(root):
     kernel = root / "proc/sys/kernel"
     for key, expected in (("panic", "5"), ("panic_on_oops", "1")):
         if (kernel / key).read_text().strip() != expected:
             raise ValueError(f"{key} must be {expected}")
 
+
+def check(root):
+    check_panic(root)
     # The base config omits WATCHDOG_SYSFS. Use the class device parent.
     device = root / "sys/class/watchdog/watchdog0/device"
     if not device.samefile(root / "sys/bus/platform/devices/gunyah-wdt"):
@@ -26,8 +29,14 @@ def check(root):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--panic-only"]):
+        sys.exit("Usage: check_recovery.py [--panic-only]")
     try:
-        check(Path("/"))
+        if sys.argv[1:]:
+            check_panic(Path("/"))
+            print("Panic settings present. Hang recovery unchecked.")
+        else:
+            check(Path("/"))
+            print("Panic settings and PID 1 descriptor present. Timeout, pings and reset unverified.")
     except (OSError, ValueError) as error:
         sys.exit(f"Stop. Recovery check failed ({error}).")
-    print("Panic settings and PID 1 descriptor present. Timeout, pings and reset unverified.")
