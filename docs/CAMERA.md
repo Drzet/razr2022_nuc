@@ -99,6 +99,17 @@ Across six window frames 26,205 cells met the strong criterion. The candidate ch
 
 The scenes differ in framing and fraction clipped. Counts cannot rank the modes. These are measurements on saved data, not a visual or performance test. No kernel change indicated yet.
 
+## Daylight focus sweep on +oneli6, 27 December
+
+Garden, exposure target 1.8. Median of the last five centre green Laplacian scores in each 120-frame stream. Each lens command starts a new stream. Use the logged position 256 for the first main file labelled 255. Scores only compare positions for the same camera and scene.
+
+| Camera | Positions in capture order | Median scores in that order |
+|---|---|---|
+| Main | 256, 319, 383, 447, 511, 575, 639, 703, 767, 831, 895, 959, 1023 | 3.00, 4.89, 7.99, 11.47, 13.95, 13.02, 9.70, 6.26, 3.75, 2.42, 1.82, 1.54, 1.43 |
+| Ultrawide | 383 to 575 by 16 | 3.94, 5.27, 4.58, 10.55, 16.53, 11.15, 7.49, 16.87, 17.00, 6.75, 6.97, 6.83, 7.06 |
+
+Main at 511 scored 3.72 times the installed 767 on this scene. [INFERRED] A parabola through 447, 511 and 575 predicts a peak near 526. Ultrawide at installed 447 was within 3% of the best score at 511. Stopping on the first fall would miss both strong peaks because 399 also beats its neighbours. The five scores at each position span at most 0.09. They do not establish repeatability after moving the lens or settling time in a continuous stream. Recheck competing peaks before changing defaults.
+
 ## Version decision for the checkerboard trial
 
 Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This isolates the change and keeps the camera plugins matched. Evaluate 0.8.0 separately before colour and autofocus work. `camera` checked [upstream v0.8.0](https://github.com/libcamera-org/libcamera/tree/v0.8.0/src), not a Debian build.
