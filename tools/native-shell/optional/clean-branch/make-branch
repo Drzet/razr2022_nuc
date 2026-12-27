@@ -18,6 +18,8 @@ AUTHORS = {
         ("royka1", "397414+royka1@users.noreply.github.com", "the change is royka1's patch 0083, diting-ubuntu e6dca265ed0d", "optional/margay1/0003"),
     "tools/native-shell/optional/inner-display/0005-mdss-power-cycle-once.patch":
         ("Simayon", "simayonthampi@gmail.com", "the change is from denialwm/linux-perpetua 4ab7e23ef06d", "patches/0007"),
+    "tools/native-shell/optional/cover-touch/0002-dma-gpi-retire-read-commands.patch":
+        ("Vsevolod Nevorotov", "sevanevorotov29@gmail.com", "every changed line is the same as in upstream commit f7d9c8c1bd779dadb8ea5e6225a5ed2c301abdb2", "that commit"),
 }
 BASE, RECIPE, BRANCH = "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1", "margay3", "oneli/margay3"
 

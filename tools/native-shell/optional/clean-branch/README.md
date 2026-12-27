@@ -10,9 +10,9 @@ It needs a copy of Drzet/linux that has the base `6ae44419`. It pushes nothing. 
 
 **Proof, 26 December, repeated by Astra:** base plus patches and the branch give the same tree, `b9cbacaabc7e35675035c974a84173dc1db3fab9`. 139 files differ from the base. The commit's own number changes with whoever runs it, the tree does not. All 53 sign-offs are kept, none was added.
 
-**20 patches have no author line.** The patch files stay as they are, a recipe holds their hashes. Three were written by others as a whole, their author is set in a table in `make-branch` and the commit says so: `iris/0002` and `iris/0005` by royka1, `inner-display/0005` by Simayon. The other 17 carry the name of who added the file here, and say so.
+**20 patches have no author line.** The patch files stay as they are, a recipe holds their hashes. Four were written by others as a whole, their author is set in a table in `make-branch` and the commit says so: `iris/0002` and `iris/0005` by royka1, `inner-display/0005` by Simayon, `cover-touch/0002` by Vsevolod Nevorotov. The other 16 carry the name of who added the file here, and say so.
 
-`cover-touch/0002` is a fix by Vsevolod Nevorotov. It keeps the name of who added it: his address should come from the commit in linux-next `f7d9c8c1bd77`. That site cannot be reached from where this was made, the archived mail hides the address, and the fix is not in Linus' tree yet (24 December).
+`cover-touch/0002` was compared with the [upstream commit](https://github.com/torvalds/linux/commit/f7d9c8c1bd779dadb8ea5e6225a5ed2c301abdb2) on 27 December: every changed line is the same. A later base that contains this commit does not need our patch.
 
 ## Pushing it to Drzet/linux
 
