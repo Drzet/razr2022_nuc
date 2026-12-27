@@ -2,7 +2,7 @@
 
 27 December 2026 · Source comparison by `flip`
 
-Motorola published the charger, gauge and charge manager sources. The public Oneli overlay is from Android 12. The installed Android 14 modules still need comparison. No new handset measurements were made.
+Motorola published the charger, gauge and charge manager sources. The public Oneli overlay is from Android 12. [oneli-local’s comparison](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8127082603) covers the installed PVT overlay (entry 3) and selected branches and constants in both slots of build U2SLS34.1-42-14-11. The charger logic, ESR defaults, thresholds, recovery paths and GPIO polarity agree where checked. This was a file comparison. It establishes neither live pin levels nor measured response times.
 
 ## What determines the switch choice
 
@@ -39,7 +39,13 @@ The source falls back to 4600 mV for overvoltage, +1500 mA for charge overcurren
 
 [Notification order](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/mmi_charger/mmi_charger.c#L1699-L1703) · [Scheduling](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/mmi_charger/mmi_charger.c#L2225-L2233) · [Board interval](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/waipio-moto-common-charger.dtsi#L1-L10) · [Event handling](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/mmi_charger/mmi_charger.c#L2569-L2580)
 
-The manager calls the paired callback before charge configuration. With the published settings it schedules 10 s when the charge rate is nonzero and the combined battery is not full, otherwise 100 s by default. Factory mode uses 1 s. Battery, USB and wireless property changes can schedule immediate work. These delays do not guarantee a fault response time.
+The manager calls the paired callback before charge configuration. With the published settings it schedules 10 s when the charge rate is nonzero and the combined battery is not full, otherwise 100 s by default. Factory mode uses 1 s in source and 5 s in the installed module. Battery, USB and wireless property changes can schedule immediate work. These delays do not guarantee a fault response time.
+
+The installed overlay sets `mmi,ibat-calc-alignment-time` to 1000 ms. In the [public getter](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/mmi_charger/mmi_charger.c#L2640-L2684), a read of combined CURRENT_NOW after that interval queues immediate work and returns the cached value without waiting. [INFERRED] If the installed getter matches, polling can shorten the delay. There is no independent one-second timer here. The charger chip’s own 10 s monitor and the conditional 70 s wake alarm are separate.
+
+The installed overlay omits the public main pack’s 3000 mV shutdown property. The [public check](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/mmi_charger/mmi_charger.c#L1462-L1469) requires a positive threshold. Absence from one overlay cannot establish the state of all shutdown protections.
+
+The [gauge reader](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/bq27426_fg_mmi/bq27426_fg_mmi.c#L1123-L1136) treats average current as signed. [Motorola’s status code](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/bq27426_fg_mmi/bq27426_fg_mmi.c#L1250-L1258) treats positive values as charging. [TI §5.9](https://www.ti.com/lit/ug/sluubb0/sluubb0.pdf#page=26) describes a one-second average in normal mode. Brief peaks can be missed even with frequent reads.
 
 ## Linux integration risks
 
