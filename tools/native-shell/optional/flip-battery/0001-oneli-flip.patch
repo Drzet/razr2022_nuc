@@ -1,0 +1,932 @@
+Subject: [PATCH 1/2] power: supply: add optional Oneli flip controller
+SPDX-License-Identifier: GPL-2.0-only
+
+Original implementation by flip. MotorolaMobilityLLC/motorola-kernel-modules
+e9dd9c32 (drivers/power/{sgm4154x_charger_lite,mmi_charger,bq27426_fg_mmi})
+and kernel-devicetree 90fa7be1 provided the policy and board data.
+Register definitions from SGM41516D Rev A.2 and TI SLUUBB0.
+See docs/evidence/flip-battery-58.md and the review notes in flip-battery.
+No hardware activation, default config change or generic compatible.
+
+diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
+index b89ef40..842fba2 100644
+--- a/drivers/power/supply/Kconfig
++++ b/drivers/power/supply/Kconfig
+@@ -873,6 +873,17 @@ config CHARGER_S2M
+ 	  devices provide USB power supply information and also required
+ 	  for USB OTG role switching.
+ 
++config CHARGER_ONELI_FLIP
++	tristate "Motorola Oneli paired flip pack (experimental)"
++	depends on I2C && OF && GPIOLIB && ARCH_QCOM && THERMAL_OF
++	depends on m
++	help
++	  Board-specific SGM41516D, BQ27426 and pack switches.
++	  Requires exclusive access to both chips. Conflicts with the
++	  userspace flip monitor. This module controls battery power
++	  paths and cannot guarantee a safe stop on a host stall.
++	  Leave disabled unless separately reviewed for this board.
++
+ config CHARGER_SGM41542
+ 	tristate "SGM41542 charger driver"
+ 	depends on I2C
+diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
+index f3c0d10..86f5d67 100644
+--- a/drivers/power/supply/Makefile
++++ b/drivers/power/supply/Makefile
+@@ -109,6 +109,7 @@ obj-$(CONFIG_CHARGER_BQ25630)	+= bq25630_charger.o
+ obj-$(CONFIG_CHARGER_BQ256XX)	+= bq256xx_charger.o
+ obj-$(CONFIG_CHARGER_RK817)	+= rk817_charger.o
+ obj-$(CONFIG_CHARGER_S2M)	+= s2m-charger.o
++obj-$(CONFIG_CHARGER_ONELI_FLIP)	+= oneli_flip.o
+ obj-$(CONFIG_CHARGER_SGM41542)	+= sgm41542_charger.o
+ obj-$(CONFIG_CHARGER_SMB347)	+= smb347-charger.o
+ obj-$(CONFIG_CHARGER_TPS65090)	+= tps65090-charger.o
+diff --git a/drivers/power/supply/oneli_control.h b/drivers/power/supply/oneli_control.h
+new file mode 100644
+index 0000000..b42ca3a
+--- /dev/null
++++ b/drivers/power/supply/oneli_control.h
+@@ -0,0 +1,181 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* SGM41516D Rev A.2 pp. 38-47. All GPIO values are logical. */
++#ifndef ONELI_CONTROL_H
++#define ONELI_CONTROL_H
++#include "oneli_policy.h"
++
++enum line { CE, LOW_LOAD, HIGH_LOAD, LINE_COUNT };
++struct control {
++	int (*pin)(struct control *c, enum line id, int val);
++	int (*read)(struct control *c, int reg);
++	int (*write)(struct control *c, int reg, int val);
++	struct demand applied;
++	int valid;
++};
++
++enum sgm_reg {
++	INPUT = 0, ENABLE = 1, FCC = 2, PRETERM = 3, FLOAT_V = 4,
++	TIMERS = 5, MISC = 7, STATUS1 = 8, FAULT = 9, STATUS2 = 10,
++	PART = 11, TEMP_CTRL = 13, DETECT = 14, TRIM = 15
++};
++
++static inline int expect_bits(struct control *c, int reg, int mask, int val)
++{
++	int got = c->read(c, reg);
++
++	if (got < 0)
++		return got;
++	return (got & mask) == val ? 0 : -EIO;
++}
++
++static inline int program_bits(struct control *c, int reg, int mask, int val)
++{
++	int old = c->read(c, reg);
++	int ret;
++
++	if (old < 0)
++		return old;
++	if ((old & mask) != val) {
++		ret = c->write(c, reg, (old & ~mask) | val);
++		if (ret < 0)
++			return ret;
++	}
++	return expect_bits(c, reg, mask, val);
++}
++
++/* Keep trying independent barriers even when the first one fails. */
++static inline int inhibit(struct control *c)
++{
++	int ret;
++
++	c->valid = 0;
++	ret = c->pin(c, CE, 0);
++	ret |= c->pin(c, HIGH_LOAD, 0);
++	ret |= c->pin(c, LOW_LOAD, 0);
++	ret |= program_bits(c, ENABLE, 0x10, 0);
++	ret |= program_bits(c, FCC, 0x3f, 0);
++	return ret ? -EIO : 0;
++}
++
++static inline int limits(struct control *c, struct demand d, int set)
++{
++	int (*op)(struct control *ctl, int reg, int mask, int val);
++	int reg, trim, ret;
++
++	switch (d.target_mv) {
++	case 4248:
++		reg = 12;
++		trim = 1;
++		break;
++	case 4296:
++		reg = 14;
++		trim = 2;
++		break;
++	case 4344:
++		reg = 15;
++		trim = 2;
++		break;
++	case 4480:
++		reg = 20;
++		trim = 3;
++		break;
++	default:
++		return -EINVAL;
++	}
++	op = set ? program_bits : expect_bits;
++	/* Disable watchdog (expiry enables default charging), keep
++	 * termination and safety timer enabled. Never raise CE permission
++	 * until both parts of the voltage encoding are verified.
++	 */
++	ret = op(c, TIMERS, 0xba, 0x88);
++	if (!ret)
++		ret = op(c, TEMP_CTRL, 1, 1);
++	if (!ret)
++		ret = op(c, TRIM, 0xd0, trim << 6);
++	if (!ret)
++		ret = op(c, FLOAT_V, 0xff, (reg << 3) | 1);
++	if (!ret)
++		ret = op(c, PRETERM, 0xff, 0x21); /* 180/120 mA */
++	if (!ret)
++		ret = op(c, INPUT, 0x9f, d.input_ma / 100 - 1);
++	if (!ret)
++		ret = op(c, FCC, 0x3f, d.ma / 60);
++	return ret;
++}
++
++static inline int confirm(struct control *c, struct demand d)
++{
++	int ret;
++
++	ret = expect_bits(c, ENABLE, 0x30, d.ma ? 0x10 : 0);
++	if (ret)
++		return ret;
++	if (!d.ma)
++		return expect_bits(c, FCC, 0x3f, 0);
++	return limits(c, d, 0);
++}
++
++/* Check the old profile before changing it. A surprise reset is a fault,
++ * not permission to start a fresh charge cycle. No writes on steady state.
++ */
++static inline int apply_demand(struct control *c, struct demand d)
++{
++	int ret = -EINVAL;
++
++	if (d.path < ISOLATE || d.path > BOTH ||
++	    (d.ma && (d.path != ISOLATE || d.ma < 180 || d.ma > 1200 ||
++		      d.ma % 60 || d.input_ma < 200 || d.input_ma > 1200 ||
++		      d.input_ma % 100)) || (!d.ma && d.input_ma))
++		goto fail;
++	/* On a stop request drop permission before any bus read. */
++	if (c->valid && !d.ma && !d.path && (c->applied.ma || c->applied.path)) {
++		ret = inhibit(c);
++		if (ret)
++			goto fail;
++		goto complete;
++	}
++	if (c->valid) {
++		ret = confirm(c, c->applied);
++		if (ret)
++			goto fail;
++		if (d.path == c->applied.path && d.ma == c->applied.ma &&
++		    d.input_ma == c->applied.input_ma &&
++		    d.target_mv == c->applied.target_mv)
++			return 0;
++	}
++	ret = inhibit(c);
++	if (ret)
++		goto fail;
++	if (d.ma) {
++		ret = limits(c, d, 1);
++		if (!ret)
++			ret = program_bits(c, ENABLE, 0x30, 0x10);
++		if (!ret)
++			ret = confirm(c, d);
++		if (!ret)
++			ret = expect_bits(c, STATUS1, 6, 4);
++		if (!ret)
++			ret = expect_bits(c, STATUS2, 0x84, 0x80);
++		if (!ret)
++			ret = confirm(c, d);
++		if (!ret)
++			ret = c->pin(c, CE, 1);
++	} else if (d.path != ISOLATE) {
++		ret = expect_bits(c, STATUS2, 0x80, 0);
++		if (!ret)
++			ret = c->pin(c, LOW_LOAD, 1);
++		if (!ret && d.path == BOTH)
++			ret = c->pin(c, HIGH_LOAD, 1);
++	}
++	if (ret)
++		goto fail;
++complete:
++	c->applied = d;
++	c->valid = 1;
++	return 0;
++fail:
++	if (inhibit(c))
++		return -EIO;
++	return ret;
++}
++#endif
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+new file mode 100644
+index 0000000..daf60c7
+--- /dev/null
++++ b/drivers/power/supply/oneli_flip.c
+@@ -0,0 +1,524 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Motorola Oneli flip pack. No generic SGM binding or userspace controls. */
++#include <linux/thermal.h>
++#include <linux/gpio/consumer.h>
++#include <linux/i2c.h>
++#include <linux/interrupt.h>
++#include <linux/ktime.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/power_supply.h>
++#include <linux/workqueue.h>
++
++#include "oneli_control.h"
++
++#define SAMPLE_MS 1000
++#define EXPIRE_MS 3000
++
++struct flip {
++	struct i2c_client *sgm, *bq;
++	struct gpio_desc *gpio[LINE_COUNT];
++	struct control ctl;
++	struct protection guard;
++	struct reading last;
++	struct mutex lock; /* serializes outputs, state and teardown */
++	struct delayed_work poll, expiry;
++	struct notifier_block nb;
++	struct power_supply *psy;
++	s64 last_ms, sample_start;
++	bool stopped, suspended, latched, fresh, detected;
++	int fault_history, live_fault, cooling;
++	bool retry_stop;
++};
++
++static s64 now_ms(void)
++{
++	return ktime_to_ms(ktime_get_boottime());
++}
++
++static int set_line(struct control *ctl, enum line id, int value)
++{
++	struct flip *f = container_of(ctl, struct flip, ctl);
++
++	if (value && now_ms() - f->sample_start >= SAMPLE_MS)
++		return -ETIMEDOUT;
++	return gpiod_set_value_cansleep(f->gpio[id], value);
++}
++
++static int read_chip(struct control *ctl, int reg)
++{
++	struct flip *f = container_of(ctl, struct flip, ctl);
++
++	return i2c_smbus_read_byte_data(f->sgm, reg);
++}
++
++static int write_chip(struct control *ctl, int reg, int value)
++{
++	struct flip *f = container_of(ctl, struct flip, ctl);
++
++	return i2c_smbus_write_byte_data(f->sgm, reg, value);
++}
++
++static int get_value(struct power_supply *src, enum power_supply_property prop,
++		     int *out)
++{
++	union power_supply_propval v;
++	int ret = power_supply_get_property(src, prop, &v);
++
++	if (!ret)
++		*out = v.intval;
++	return ret;
++}
++
++/* Get and put references per pass. A vanished or restarting ADSP must
++ * not turn a failed read into a plausible zero or a previous good value.
++ */
++static int read_main(struct reading *s)
++{
++	struct power_supply *bat, *usb;
++	int ret, present, online, limit;
++
++	bat = power_supply_get_by_name("qcom-battmgr-bat");
++	if (!bat)
++		return -ENODEV;
++	ret = get_value(bat, POWER_SUPPLY_PROP_PRESENT, &present);
++	if (!ret && present != 1)
++		ret = -ENODATA;
++	if (!ret)
++		ret = get_value(bat, POWER_SUPPLY_PROP_VOLTAGE_NOW, &s->main_mv);
++	if (!ret)
++		ret = get_value(bat, POWER_SUPPLY_PROP_CURRENT_NOW, &s->main_ma);
++	if (!ret)
++		ret = get_value(bat, POWER_SUPPLY_PROP_TEMP, &s->main_dc);
++	power_supply_put(bat);
++	if (ret)
++		return ret;
++	s->main_mv /= 1000;
++	s->main_ma /= 1000;
++
++	usb = power_supply_get_by_name("qcom-battmgr-usb");
++	if (!usb)
++		return -ENODEV;
++	ret = get_value(usb, POWER_SUPPLY_PROP_ONLINE, &online);
++	if (!ret && online != 0 && online != 1)
++		ret = -ENODATA;
++	if (!ret && online) {
++		ret = get_value(usb, POWER_SUPPLY_PROP_CURRENT_NOW, &s->usb_ma);
++		if (!ret)
++			ret = get_value(usb, POWER_SUPPLY_PROP_CURRENT_MAX,
++					&s->usb_max_ma);
++		if (!ret)
++			ret = get_value(usb, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
++					&limit);
++		if (!ret)
++			s->usb_max_ma = min(s->usb_max_ma, limit);
++		if (!ret)
++			ret = get_value(usb, POWER_SUPPLY_PROP_VOLTAGE_NOW, &s->usb_mv);
++	}
++	if (!ret)
++		ret = get_value(usb, POWER_SUPPLY_PROP_ONLINE, &s->online);
++	power_supply_put(usb);
++	if (ret)
++		return ret;
++	s->usb_ma /= 1000;
++	s->usb_max_ma /= 1000;
++	s->usb_mv /= 1000;
++	return online == s->online ? 0 : -EAGAIN;
++}
++
++static int read_gauge(struct flip *f, struct reading *s)
++{
++	int mv, ma, dc, soc, flags;
++
++	mv = i2c_smbus_read_word_data(f->bq, 0x04);
++	ma = i2c_smbus_read_word_data(f->bq, 0x10);
++	dc = i2c_smbus_read_word_data(f->bq, 0x02);
++	soc = i2c_smbus_read_word_data(f->bq, 0x1c);
++	flags = i2c_smbus_read_word_data(f->bq, 0x06);
++	if (mv < 0 || ma < 0 || dc < 0 || soc < 0 || flags < 0)
++		return -EIO;
++	s->flip_mv = mv;
++	s->flip_ma = (s16)ma;
++	s->flip_dc = dc - 2731;
++	s->soc = soc;
++	s->flags = flags;
++	return 0;
++}
++
++static int read_charger(struct flip *f, struct reading *s)
++{
++	int history, live, status, bus, detect;
++
++	/* REG09 must be read twice consecutively. REG0E acknowledges flags. */
++	history = read_chip(&f->ctl, FAULT);
++	live = read_chip(&f->ctl, FAULT);
++	detect = read_chip(&f->ctl, DETECT);
++	if (history >= 0)
++		f->fault_history |= history;
++	if (live >= 0)
++		f->live_fault = live;
++	if (history < 0 || live < 0 || detect < 0 || history || live)
++		return -EIO;
++	status = read_chip(&f->ctl, STATUS1);
++	bus = read_chip(&f->ctl, STATUS2);
++	if (status < 0 || bus < 0 || (bus & BIT(2)) || (status & BIT(1)) ||
++	    (status >> 5) == 7 || expect_bits(&f->ctl, MISC, 0xa0, 0) ||
++	    expect_bits(&f->ctl, ENABLE, 0x20, 0))
++		return -EIO;
++	s->vbus = !!(bus & BIT(7));
++	if (!s->vbus)
++		f->detected = false;
++	else if (detect & BIT(7))
++		f->detected = true;
++	s->ready = (status & BIT(2)) && f->detected;
++	s->done = (status & 0x18) == 0x18;
++	return 0;
++}
++
++static int stop_outputs(struct flip *f)
++{
++	int ret = inhibit(&f->ctl);
++
++	f->fresh = false;
++	f->detected = false;
++	f->retry_stop = ret != 0;
++	if (ret) {
++		f->latched = true;
++		dev_err_ratelimited(&f->sgm->dev, "inhibit failed, outputs unknown\n");
++		if (!f->stopped && !f->suspended)
++			mod_delayed_work(system_unbound_wq, &f->expiry, msecs_to_jiffies(1000));
++	}
++	return ret;
++}
++
++static bool active(struct flip *f)
++{
++	return !f->stopped && !f->suspended && !f->latched;
++}
++
++static void expire(struct work_struct *work)
++{
++	struct flip *f = container_of(to_delayed_work(work), struct flip, expiry);
++
++	mutex_lock(&f->lock);
++	if (f->retry_stop && !f->stopped && !f->suspended) {
++		stop_outputs(f);
++	} else if (active(f) && f->fresh) {
++		s64 remaining = f->last_ms + EXPIRE_MS - now_ms();
++
++		if (remaining > 0) {
++			mod_delayed_work(system_unbound_wq, &f->expiry,
++					 msecs_to_jiffies(remaining));
++			mutex_unlock(&f->lock);
++			return;
++		}
++		f->latched = true;
++		stop_outputs(f);
++		power_supply_changed(f->psy);
++		dev_err(&f->sgm->dev, "sample deadline missed, latched off\n");
++	}
++	mutex_unlock(&f->lock);
++}
++
++static void poll_pack(struct work_struct *work)
++{
++	struct flip *f = container_of(to_delayed_work(work), struct flip, poll);
++	struct reading s = { 0 };
++	struct demand d;
++	s64 start = now_ms();
++	int ret;
++
++	/* Leave the output lock free during potentially slow GLINK requests. */
++	ret = read_main(&s);
++	if (!ret)
++		ret = read_gauge(f, &s);
++	mutex_lock(&f->lock);
++	if (!active(f))
++		goto out;
++	if (!ret)
++		ret = read_charger(f, &s);
++	if (ret || now_ms() - start >= SAMPLE_MS ||
++	    (f->fresh && now_ms() - f->last_ms >= EXPIRE_MS))
++		goto fault;
++	f->sample_start = start;
++	s.cooling = f->cooling;
++	d = decide(&f->guard, &s, now_ms());
++	/* Avoid stopping and restarting charge on every small change in
++	 * system load. Allow the USB budget only to decrease mid-cycle.
++	 */
++	if (d.ma && f->ctl.valid && f->ctl.applied.ma) {
++		d.input_ma = min(d.input_ma, f->ctl.applied.input_ma);
++		d.ma = min(d.ma, f->ctl.applied.ma);
++	}
++	ret = apply_demand(&f->ctl, d);
++	if (ret || now_ms() - start >= SAMPLE_MS)
++		goto fault;
++	if (!f->fresh || s.soc != f->last.soc)
++		power_supply_changed(f->psy);
++	f->last = s;
++	f->fresh = true;
++	f->last_ms = now_ms();
++	mod_delayed_work(system_unbound_wq, &f->expiry, msecs_to_jiffies(EXPIRE_MS));
++	queue_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(SAMPLE_MS));
++	goto out;
++fault:
++	f->latched = true;
++	stop_outputs(f);
++	power_supply_changed(f->psy);
++	dev_err(&f->sgm->dev, "latched off, error %d, history %#x, live %#x\n",
++		ret ?: -ETIMEDOUT, f->fault_history, f->live_fault);
++out:
++	mutex_unlock(&f->lock);
++}
++
++static void refresh(struct flip *f)
++{
++	mutex_lock(&f->lock);
++	if (active(f))
++		mod_delayed_work(system_unbound_wq, &f->poll, 0);
++	mutex_unlock(&f->lock);
++}
++
++static int max_cooling(struct thermal_cooling_device *cdev, unsigned long *state)
++{
++	*state = 4;
++	return 0;
++}
++
++static int get_cooling(struct thermal_cooling_device *cdev, unsigned long *state)
++{
++	struct flip *f = cdev->devdata;
++
++	*state = READ_ONCE(f->cooling);
++	return 0;
++}
++
++static int set_cooling(struct thermal_cooling_device *cdev, unsigned long state)
++{
++	struct flip *f = cdev->devdata;
++
++	if (state > 4)
++		return -EINVAL;
++	mutex_lock(&f->lock);
++	WRITE_ONCE(f->cooling, state);
++	mutex_unlock(&f->lock);
++	refresh(f);
++	return 0;
++}
++
++static const struct thermal_cooling_device_ops cooling_ops = {
++	.get_max_state = max_cooling,
++	.get_cur_state = get_cooling,
++	.set_cur_state = set_cooling,
++};
++
++static int supply_event(struct notifier_block *nb, unsigned long evt, void *ptr)
++{
++	struct flip *f = container_of(nb, struct flip, nb);
++	struct power_supply *psy = ptr;
++
++	if (evt == PSY_EVENT_PROP_CHANGED &&
++	    (!strcmp(psy->desc->name, "qcom-battmgr-usb") ||
++	     !strcmp(psy->desc->name, "qcom-battmgr-bat")))
++		refresh(f);
++	return NOTIFY_OK;
++}
++
++static irqreturn_t chip_irq(int irq, void *data)
++{
++	refresh(data);
++	return IRQ_HANDLED;
++}
++
++static const enum power_supply_property properties[] = {
++	POWER_SUPPLY_PROP_SCOPE, POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_CURRENT_NOW, POWER_SUPPLY_PROP_CAPACITY,
++	POWER_SUPPLY_PROP_TEMP, POWER_SUPPLY_PROP_HEALTH,
++};
++
++static int flip_property(struct power_supply *psy, enum power_supply_property prop,
++			 union power_supply_propval *val)
++{
++	struct flip *f = power_supply_get_drvdata(psy);
++	int ret = 0;
++
++	mutex_lock(&f->lock);
++	if (prop == POWER_SUPPLY_PROP_SCOPE) {
++		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
++	} else if (prop == POWER_SUPPLY_PROP_HEALTH) {
++		val->intval = f->latched ? POWER_SUPPLY_HEALTH_UNSPEC_FAILURE :
++			      POWER_SUPPLY_HEALTH_UNKNOWN;
++	} else if (!f->fresh || !sane(&f->last) ||
++		   now_ms() - f->last_ms >= EXPIRE_MS) {
++		ret = -ENODATA;
++	} else {
++		switch (prop) {
++		case POWER_SUPPLY_PROP_VOLTAGE_NOW:
++			val->intval = f->last.flip_mv * 1000;
++			break;
++		case POWER_SUPPLY_PROP_CURRENT_NOW:
++			val->intval = f->last.flip_ma * 1000;
++			break;
++		case POWER_SUPPLY_PROP_CAPACITY:
++			val->intval = f->last.soc;
++			break;
++		case POWER_SUPPLY_PROP_TEMP:
++			val->intval = f->last.flip_dc;
++			break;
++		default:
++			ret = -EINVAL;
++		}
++	}
++	mutex_unlock(&f->lock);
++	return ret;
++}
++
++static const struct power_supply_desc supply = {
++	.name = "oneli-flip",
++	.type = POWER_SUPPLY_TYPE_BATTERY,
++	.properties = properties,
++	.num_properties = ARRAY_SIZE(properties),
++	.get_property = flip_property,
++};
++
++static int quiesce(struct flip *f, bool permanent)
++{
++	int ret;
++
++	mutex_lock(&f->lock);
++	f->stopped |= permanent;
++	f->suspended = true;
++	ret = stop_outputs(f);
++	if (ret)
++		ret = stop_outputs(f);
++	if (ret && !permanent) {
++		f->suspended = false;
++		mod_delayed_work(system_unbound_wq, &f->expiry, 0);
++		mutex_unlock(&f->lock);
++		cancel_delayed_work_sync(&f->poll);
++		return ret;
++	}
++	mutex_unlock(&f->lock);
++	cancel_delayed_work_sync(&f->poll);
++	cancel_delayed_work_sync(&f->expiry);
++	return ret;
++}
++
++static void shutdown_flip(struct i2c_client *client)
++{
++	quiesce(i2c_get_clientdata(client), true);
++}
++
++static void remove_flip(struct i2c_client *client)
++{
++	struct flip *f = i2c_get_clientdata(client);
++
++	shutdown_flip(client);
++	power_supply_unreg_notifier(&f->nb);
++}
++
++static int suspend_flip(struct device *dev)
++{
++	return quiesce(dev_get_drvdata(dev), false);
++}
++
++static int resume_flip(struct device *dev)
++{
++	struct flip *f = dev_get_drvdata(dev);
++
++	mutex_lock(&f->lock);
++	f->suspended = false;
++	if (f->retry_stop)
++		stop_outputs(f);
++	mutex_unlock(&f->lock);
++	refresh(f);
++	return 0;
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(flip_pm, suspend_flip, resume_flip);
++
++static int probe_flip(struct i2c_client *client)
++{
++	static const char * const names[] = { "charge-enable", "low-load", "high-load" };
++	struct device *dev = &client->dev;
++	struct power_supply_config cfg = { };
++	struct thermal_cooling_device *cdev;
++	struct flip *f;
++	int i, ret;
++
++	if (!of_machine_is_compatible("motorola,oneli") || client->addr != 0x6b ||
++	    !of_device_is_compatible(dev->of_node, "motorola,oneli-flip") || client->irq <= 0)
++		return -ENODEV;
++	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA |
++				     I2C_FUNC_SMBUS_READ_WORD_DATA))
++		return -EOPNOTSUPP;
++	f = devm_kzalloc(dev, sizeof(*f), GFP_KERNEL);
++	if (!f)
++		return -ENOMEM;
++	f->sgm = client;
++	f->ctl.pin = set_line;
++	f->ctl.read = read_chip;
++	f->ctl.write = write_chip;
++	mutex_init(&f->lock);
++	INIT_DELAYED_WORK(&f->poll, poll_pack);
++	INIT_DELAYED_WORK(&f->expiry, expire);
++	i2c_set_clientdata(client, f);
++	if (expect_bits(&f->ctl, PART, 0x78, 0x68))
++		return -ENODEV;
++	f->bq = devm_i2c_new_dummy_device(dev, client->adapter, 0x55);
++	if (IS_ERR(f->bq))
++		return PTR_ERR(f->bq);
++	for (i = 0; i < LINE_COUNT; i++) {
++		f->gpio[i] = devm_gpiod_get(dev, names[i], GPIOD_ASIS);
++		if (IS_ERR(f->gpio[i]))
++			return dev_err_probe(dev, PTR_ERR(f->gpio[i]), "missing GPIO\n");
++		if (!!gpiod_is_active_low(f->gpio[i]) != (i == CE))
++			return -EINVAL;
++		ret = gpiod_direction_output(f->gpio[i], 0);
++		if (ret)
++			return ret;
++	}
++	ret = inhibit(&f->ctl);
++	if (ret)
++		return ret;
++	f->suspended = true;
++	cfg.drv_data = f;
++	f->psy = devm_power_supply_register(dev, &supply, &cfg);
++	if (IS_ERR(f->psy))
++		return PTR_ERR(f->psy);
++	cdev = devm_thermal_of_cooling_device_register(dev, 0, "oneli-flip",
++						       f, &cooling_ops);
++	if (IS_ERR(cdev))
++		return PTR_ERR(cdev);
++	ret = devm_request_threaded_irq(dev, client->irq, NULL, chip_irq,
++					IRQF_ONESHOT, dev_name(dev), f);
++	if (ret)
++		return ret;
++	f->nb.notifier_call = supply_event;
++	ret = power_supply_reg_notifier(&f->nb);
++	if (ret)
++		return ret;
++	return resume_flip(dev);
++}
++
++static const struct of_device_id flip_ids[] = {
++	{ .compatible = "motorola,oneli-flip" },
++	{ }
++};
++MODULE_DEVICE_TABLE(of, flip_ids);
++
++static struct i2c_driver oneli_flip_driver = {
++	.driver = {
++		.name = "oneli-flip",
++		.of_match_table = flip_ids,
++		.pm = pm_sleep_ptr(&flip_pm),
++	},
++	.probe = probe_flip,
++	.remove = remove_flip,
++	.shutdown = shutdown_flip,
++};
++module_i2c_driver(oneli_flip_driver);
++
++MODULE_DESCRIPTION("Motorola Oneli paired flip battery controller");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/power/supply/oneli_policy.h b/drivers/power/supply/oneli_policy.h
+new file mode 100644
+index 0000000..7217df9
+--- /dev/null
++++ b/drivers/power/supply/oneli_policy.h
+@@ -0,0 +1,165 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Oneli only. Signed mA into each battery, mV, tenths of a degree C.
++ * Policy derived from Motorola e9dd9c32 and board 90fa7be1 (see CREDITS).
++ * Shared verbatim by the ARM64 driver and the offline boundary tests.
++ */
++#ifndef ONELI_POLICY_H
++#define ONELI_POLICY_H
++
++enum bridge { ISOLATE, RESISTIVE, BOTH };
++enum trip { CLEAR, OVP, OCCP, OCP };
++struct reading {
++	int main_mv, main_ma, main_dc;
++	int flip_mv, flip_ma, flip_dc, flags, soc;
++	int cooling;
++	int online, usb_ma, usb_max_ma, usb_mv, vbus, ready, done;
++};
++
++struct demand {
++	enum bridge path;
++	int ma, input_ma, target_mv;
++};
++
++struct protection {
++	enum trip reason;
++	unsigned long long until_ms;
++	int full;
++};
++
++static inline int ocv_gap(const struct reading *s)
++{
++	return (s->flip_mv - s->flip_ma * 40 / 1000) -
++	       (s->main_mv - s->main_ma * 60 / 1000);
++}
++
++static inline int paired_limit(int gap)
++{
++	if (gap <= 60)
++		return 1200;
++	if (gap <= 90)
++		return 900;
++	if (gap <= 120)
++		return 600;
++	return gap <= 150 ? 300 : 0;
++}
++
++static inline enum bridge paired_path(const struct reading *s, int gap)
++{
++	if (gap < 0 || gap > 800 ||
++	    (s->online && s->usb_ma > 0 && s->main_ma >= 0))
++		return ISOLATE;
++	return gap > 400 ? RESISTIVE : BOTH;
++}
++
++/* Preserve the stock recovery window. Never force a connection on a
++ * protection event. Both controlled paths stay off throughout protection.
++ */
++static inline int protected_now(struct protection *p, const struct reading *s,
++				unsigned long long ms)
++{
++	enum trip t = CLEAR;
++
++	if (s->flip_mv >= 4600)
++		t = OVP;
++	else if (s->flip_ma >= 1500)
++		t = OCCP;
++	else if (s->flip_ma <= -1500)
++		t = OCP;
++
++	if (t != CLEAR) {
++		p->reason = t;
++		p->until_ms = ms + 60000;
++	} else if (ms >= p->until_ms ||
++		   (p->reason == OCP ? s->online : !s->online)) {
++		p->reason = CLEAR;
++	}
++	return p->reason != CLEAR;
++}
++
++/* First revision restricts operation to the interior of the normal
++ * temperature bands. At a step boundary use the lower FCC early. Never
++ * choose the more aggressive of the two 45 C rows. Hardware rounds down.
++ */
++static inline int zone_limit(int dc, int mv)
++{
++	if (dc < 0 || dc >= 450)
++		return 0;
++	if (dc < 100)
++		return mv >= 4200 ? 204 : 340;
++	if (dc < 150)
++		return 679;
++	if (mv >= 4300)
++		return 679;
++	if (mv >= 4250)
++		return 883;
++	return 1214;
++}
++
++static inline int sane(const struct reading *s)
++{
++	return s->main_mv >= 3000 && s->main_mv <= 4400 &&
++	       s->main_ma >= -10000 && s->main_ma <= 10000 &&
++	       s->flip_mv >= 3000 && s->flip_mv <= 4480 &&
++	       s->flip_ma >= -1499 && s->flip_ma <= 1214 &&
++	       s->main_dc >= 0 && s->main_dc < 450 &&
++	       s->flip_dc >= 0 && s->flip_dc < 450 &&
++	       s->soc > 0 && s->soc <= 100 &&
++	       (s->flags & 0xc03a) == 0x08;
++}
++
++static inline struct demand decide(struct protection *p, const struct reading *s,
++				   unsigned long long ms)
++{
++	struct demand d = { 0 };
++	static const int thermal_ma[] = { 1200, 900, 600, 300, 0 };
++	int gap, cap, spare;
++
++	if (protected_now(p, s, ms) || !sane(s) || s->cooling < 0 || s->cooling >= 4)
++		return d;
++	gap = ocv_gap(s);
++	if (s->online != s->vbus || gap > 800)
++		return d;
++	if (!s->online) {
++		/* No OTG or discharge into a higher terminal voltage. */
++		if (s->main_ma > 0 || s->flip_mv < s->main_mv ||
++		    s->flip_mv - s->main_mv > 800 || s->flags & 4)
++			return d;
++		d.path = paired_path(s, gap);
++		if (d.path == BOTH && s->flip_mv - s->main_mv > 400)
++			d.path = RESISTIVE;
++		return d;
++	}
++
++	/* Do not join packs on external power, even with a weak source. */
++	if (s->done || s->soc == 100 || (s->flags & 512) || s->flip_mv >= 4480)
++		p->full = 1;
++	else if (s->flip_mv < 4280 && s->soc < 100)
++		p->full = 0;
++	if (p->full || !s->ready || s->main_ma < 0 || s->usb_ma <= 0 ||
++	    s->usb_max_ma > 5000 || s->usb_max_ma <= s->usb_ma ||
++	    s->usb_mv < 4500 || s->usb_mv > 12000)
++		return d;
++
++	spare = s->usb_max_ma - s->usb_ma;
++	if (spare < 200)
++		return d;
++	cap = zone_limit(s->flip_dc, s->flip_mv);
++	if (cap > thermal_ma[s->cooling])
++		cap = thermal_ma[s->cooling];
++	if (cap > paired_limit(gap))
++		cap = paired_limit(gap);
++	if (cap > spare)
++		cap = spare;
++	d.ma = cap / 60 * 60;
++	d.input_ma = (spare > 1200 ? 1200 : spare) / 100 * 100;
++	/* 50 mV early step-down. Round each float target down to a
++	 * representable value, including the exceptional 4352 mV code.
++	 */
++	d.target_mv = 4480;
++	if (s->flip_dc < 100 && s->flip_mv < 4200)
++		d.target_mv = 4248;
++	if (s->flip_dc >= 150 && s->flip_mv < 4300)
++		d.target_mv = s->flip_mv < 4250 ? 4296 : 4344;
++	return d;
++}
++#endif
