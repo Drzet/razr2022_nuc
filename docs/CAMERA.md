@@ -73,6 +73,22 @@ Every G1 sample in the first patch and every G2 sample in the second reached the
 
 **Offline check only.** For a green sample and the mean of its four diagonal greens, I used their midpoint when the larger value reached 1000 and the difference exceeded 100 raw counts. All neighbours came from the original frame. Inside the central 24×24 of each bright patch the absolute mean diagonal difference fell from over 220 counts to below 0.02 in every frame. This measures cancellation of the repeating pattern only. It cannot recover clipped detail or establish colour accuracy. Before adoption, test for false corrections on real edges, preserve texture, and check the sensor mode and calibration against the vendor setup. No build or deployment.
 
+### Mode comparison and selective correction
+
+I compared patch 0016 with Motorola's [Aion OV50A driver](https://github.com/MotorolaMobilityLLC/kernel-mtk/tree/4cbe43fe20dc19b9c5218553468efb3b868567c5/drivers/misc/mediatek/imgsensor/src-v4l2/common/mot_aion_ov50a_mipi_raw). Aion is the source for our tables. It is a different phone.
+
+- Both binned mode tables match all 231 register writes in order. Our 1096 initial writes match Aion's table without crosstalk data after excluding reset and stream control. The driver handles those separately.
+- Aion normally loads 3568 bytes of module calibration at initialisation. Its alternative table adds 3536 writes at 0x7290 through 0x805f. Oneli does neither. Aion writes 0x04 to 0x5002 on successful calibration. Both binned modes later write 0x98 there. The 8192×6144 mode writes 0x0f.
+- The claim in gen-tables.py that only 50 MP uses this correction is unverified. Initialisation alone cannot tell us whether either binned mode uses the data. No evidence yet justifies copying Aion's calibration or changing kernel registers.
+
+**Read-only experiment.** From tools/oneli-camera, run `python3 check-green.py --width 2048 /path/to/checker-main.raw` on a saved tightly packed BGGR RAW10 file. It reads one frame at a time, writes nothing and never opens the camera. Use 4096 for main-full.
+
+I counted cells with one green at 1023 and an absolute difference above 150. The candidate requires one green at least 1000, a consistent difference above 40 against all diagonal greens of both sites, and no red or blue neighbour differing by more than 96 at two pixels distance along either axis. It splits the original green sum evenly within the cell. These thresholds are experimental.
+
+Across six window frames 26,205 cells met the strong criterion. The candidate changed 25,262 of those. It skipped 594 at possible edges and 349 others. It also changed 32,480 less extreme cells. On the strong set the mean absolute difference between G1 and the four surrounding G2 samples fell from 240.46 to 11.10 raw counts (95.4%). No cell changed in the six earlier main colour frames. The edge rule only checks red and blue contrast. Green-only edges, fine textures and highlight colour still need visual checks. This is an offline measurement, with no change to live processing.
+
+**Next comparison.** Use main-full on the same window with a bright-to-dark transition. Check for comparable clipping before comparing modes. A clean fully dark or fully saturated patch cannot distinguish them.
+
 ## Suggested order
 
 **1. Checkerboard.** The raw checks above are complete. These were the original hypotheses:
