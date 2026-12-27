@@ -52,4 +52,4 @@ The bootloader refused three changed layouts of `sde` (see [LESSONS](LESSONS.md)
 
 The stock package is `XT2251-1_ONELI_RETEU_14_U2SLS34.1-42-14-11`. `python3 scripts/oneli_recovery.py --help` fetches and checks it. Motorola's Software Fix delivers the same by IMEI, but refuses while the table is broken.
 
-**Before anything that erases:** the backups of the phone's own partitions and the stock package were only on Lynx when last recorded (21 December). Make a second, checked copy first.
+**Before anything that erases:** the phone's own partitions are backed up twice, on Lynx and on cat5, both in `~/oneli/backup`, compared file by file on 27 December. Private, never into a repository. The stock package is recorded on Lynx only: make a second copy first. cat5's `~/oneli` is copied to Lynx, `~/oneli/backup-cat5`, state of 27 December, without git history, compile leftovers and Debian folders.
