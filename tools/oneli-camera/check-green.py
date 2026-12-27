@@ -25,7 +25,48 @@ def tile_counts(first, second):
     return [np.count_nonzero(error > t) for t in (20, 40, 80)]
 
 
-def compare(raw, limit=1000, tiles=False):
+def white_balance(p):
+    # Match 0.4.0 process2 and processLine0 for a 1920x1080 main stream.
+    # The 4096 mode is analysed over its entire field as a separate control.
+    if p.shape == (1152, 2048):
+        # process2 passes absolute y, processLine0 stops at window height.
+        p = p[36:1080, 64:1984]
+    b, g1 = p[::4, ::4] // 4, p[::4, 1::4] // 4
+    g2, r = p[1::4, ::4] // 4, p[1::4, 1::4] // 4
+    green = (g1 + g2) // 2
+    rgb = np.stack((r, green, b), axis=-1).astype(np.int64)
+    peak = np.maximum.reduce((b, g1, g2, r))
+    valid = peak < 250
+    n, kept = valid.size, int(valid.sum())
+    sums = rgb.sum(axis=(0, 1))
+    adjusted = sums.copy()
+    weight = 0
+    if 0 < kept < n:
+        good = rgb[valid].sum(axis=0)
+        light = max(0, int(good[1]) - 16 * kept)
+        weight = min(256, 1024 * kept // n, 16 * light // kept)
+        scaled = (good * n + kept // 2) // kept
+        adjusted = (scaled * weight + sums * (256 - weight) + 128) // 256
+        # Check the integer arithmetic against direct floating-point means.
+        expected = (rgb.mean(axis=(0, 1)) * (256 - weight)
+                    + rgb[valid].mean(axis=0) * weight) * n / 256
+        assert np.max(np.abs(expected - adjusted)) <= 1.0001
+
+    def estimate(values):
+        red, g, blue = np.maximum(values - 16 * n, 1)
+        gains = np.minimum([g / red, 1., g / blue], 4.)
+        # A channel-balance proxy, not a rendering or a neutral reference.
+        bright = rgb[(peak >= 190) & (peak < 235)]
+        gap = float("nan")
+        if len(bright):
+            means = ((bright - 16) * gains).clip(0, 239).mean(axis=0)
+            gap = means[1] - (means[0] + means[2]) / 2
+        return gains[0], gains[2], gap
+
+    return 100 * (n - kept) / n, weight, *estimate(sums), *estimate(adjusted)
+
+
+def compare(raw, limit=1000, tiles=False, awb=False):
     # One full cell of margin. Never pair across the edge of the image.
     p = raw.astype(np.int32)
     g1 = p[::2, 1::2]
@@ -51,6 +92,10 @@ def compare(raw, limit=1000, tiles=False):
     right = a + b - left
     assert np.array_equal(left + right, a + b)
     assert not np.any(use & edge)
+    if awb:
+        a[:] = left
+        b[:] = right
+        return white_balance(p)
     before = residual(g1, g2, strong)
     first, second = g1.copy(), g2.copy()
     first[1:-1, 1:-1], second[1:-1, 1:-1] = left, right
@@ -66,7 +111,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture", type=Path)
     parser.add_argument("--width", type=int, choices=(2048, 4096), required=True)
-    parser.add_argument("--sweep", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--awb", action="store_true", help="compare OV50A white balance estimates")
+    mode.add_argument("--sweep", action="store_true",
                         help="compare brightness thresholds on 32x32 pixel tiles")
     args = parser.parse_args()
     w = args.width
@@ -76,6 +123,14 @@ def main():
         count, rest = divmod(args.capture.stat().st_size, h * stride)
         if not count or rest:
             parser.error("Expected complete tightly packed main RAW10 frames.")
+        if args.awb:
+            print("frame limit clipped_pct weight R B gap R_filtered B_filtered gap_filtered")
+            for frame in range(count):
+                raw = unpack(args.capture, w, h, stride, frame)
+                for limit in (1000, 800):
+                    result = compare(raw, limit, awb=True)
+                    print(frame, limit, *(f"{v:.4f}" for v in result))
+            return
         if args.sweep:
             limits = (1024, 1000, 900, 800, 750)
             totals = np.zeros((len(limits), 4), dtype=np.int64)
