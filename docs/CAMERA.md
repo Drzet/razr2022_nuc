@@ -87,18 +87,35 @@ I counted cells with one green at 1023 and an absolute difference above 150. The
 
 Across six window frames 26,205 cells met the strong criterion. The candidate changed 25,262 of those. It skipped 594 at possible edges and 349 others. It also changed 32,480 less extreme cells. On the strong set the mean absolute difference between G1 and the four surrounding G2 samples fell from 240.46 to 11.10 raw counts (95.4%). No cell changed in the six earlier main colour frames. The edge rule only checks red and blue contrast. Green-only edges, fine textures and highlight colour still need visual checks. This is an offline measurement, with no change to live processing.
 
-**Next comparison.** Use main-full on the same window with a bright-to-dark transition. Check for comparable clipping before comparing modes. A clean fully dark or fully saturated patch cannot distinguish them.
+**4096×3072 comparison.** Six more main-full frames, 94,371,840 bytes in all, packed stride 5120. The same split appeared in every frame. In the 32×32 patch at x=1760, y=2336, G1 averaged 1023 in every frame and G2 ranged from 655.1 to 670.4. Both directions of the split occur. Switching modes does not remove it.
+
+| Six frames each | 2048×1152 | 4096×3072 |
+|---|---:|---:|
+| Interior cells with either green clipped | 227,028 | 3,528,473 |
+| Strong cells, G1 higher / G2 higher | 16,444 / 9,761 | 73,954 / 16,059 |
+| Strong cells changed | 25,262 / 26,205 | 81,235 / 90,013 |
+| Mean absolute diagonal difference before → after | 240.46 → 11.10 | 227.03 → 28.34 |
+| Reduction on the strong set | 95.4% | 87.5% |
+
+The scenes differ in framing and fraction clipped. Counts cannot rank the modes. These are measurements on saved data, not a visual or performance test. No kernel change indicated yet.
+
+## Version decision for the checkerboard trial
+
+Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This isolates the change and keeps the camera plugins matched. Evaluate 0.8.0 separately before colour and autofocus work. I checked [upstream v0.8.0](https://github.com/libcamera-org/libcamera/tree/v0.8.0/src), not a Debian build.
+
+| Patch | For a later 0.8.0 trial |
+|---|---|
+| 0001 sensor helpers | Port the helpers and timing data. The three names are absent in camera_sensor_helper.cpp and camera_sensor_properties.cpp. |
+| 0002 mode choice | Drop after running test-sizes. The simple pipeline already checks the maximum output size. |
+| 0003 exposure settling | Test before porting. The new simple pipeline uses frame-start events if present and still has an immediate-write fallback. Check which path CAMSS takes and watch for exposure swings at both capture rates. |
+| 0004 black level | Drop after testing greys. The softisp white balance subtracts black and the CPU debayer subtracts it before gains. |
+| 0005 target and lens | Retain fixed lens control until autofocus is proven. Re-tune the new shared exposure algorithm instead of assuming 1.8 has the same meaning. |
+
+The newer softisp has a colour matrix. Any migration must keep the PipeWire and GStreamer plugins matched and test both cameras with rollback available.
 
 ## Suggested order
 
-**1. Checkerboard.** The raw checks above are complete. These were the original hypotheses:
-
-- Mean of each of the four places of the 2x2 pattern on an even white area. **The two greens differ:** it comes from the sensor or its settings. In libcamera 0.4.0 a green pixel keeps its own value and every other one gets the mean of its four neighbours (`debayer_cpu.cpp`), so unequal greens become exactly such a pattern [INFERRED, not tested].
-- Greens equal, but 4x4 blocks differ: 4-cell sensor, binning or its correction data. Motorola's driver loads tables per unit, ours may not [not checked].
-- Raw file clean: it arises in libcamera, the app or the JPEG. Compare `rawview.py` with a `quality-shot` picture of the same scene.
-- Both cameras or only the main one? The Hi1336 is an ordinary Bayer sensor and makes a good comparison.
-
-**2. Decide on the version before writing more patches.** 0.4.0 has no colour matrix. 0.7.0 has one and can use the graphics chip, 0.8.0 exists as a Debian package. A new version means that PipeWire's plugin and GStreamer's are rebuilt and held too, that broke the cameras once. Which of our five patches are still needed? A proposal on one page.
+**1. Checkerboard.** Review the offline correction before a cat5 build. Confirm frame rate, exposure stability, edge detail and highlight colour on the phone. Do not load unverified calibration data.
 
 **3. Autofocus.** Others have contrast autofocus for the same software path: `cyjin-yl/tb371fc-mainline` pull 27 (libcamera 0.7.2, no kernel patch) and `lenovo-basements/linux-asphalt-build` issue 2 (also tap to focus). Check licence and quality. First measure the peaks finely, several frames each: main 256 to 1023, ultrawide 383 to 575. **Until then** a better fixed position may help at once: the owner photographs rooms and garden more than things at 1 m? Ask him.
 
