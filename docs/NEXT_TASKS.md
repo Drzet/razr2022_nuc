@@ -18,7 +18,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` | [Circuit and reset review](evidence/flip-battery-58.md#can-software-guarantee-a-safe-stop). Observation only. Active use waits for evidence of independent current and temperature protection and safe bridge states on host loss |
+| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` | `coordinator` to review the [disabled driver and offline checks](../tools/native-shell/optional/flip-battery/README.md) independently. [Reset and host loss](evidence/flip-battery-58.md#can-software-guarantee-a-safe-stop) remain unresolved. No powered trial |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
