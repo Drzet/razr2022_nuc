@@ -92,7 +92,7 @@ Motorola `maven.cpm` rev 03, `Schematics_256_MP_0616.pdf`. References below are 
 
 The [22 December diagnostic](https://github.com/Drzet/razr2022_nuc/blob/archive/claude/cover-hwinfo/docs/handoffs/oneli-flipdiag-runbook.md#L71-L79) recorded 138 samples with watchdog off, charge bit clear, 300 mA fast-charge setting, 500 mA input limit and zero flip current. It sampled a nearly full pack above the 4.208 V reset target. It cannot establish behaviour with a depleted pack. The watchdog expiry case applies only if armed.
 
-Main current was net positive as the charge counter rose. All 1530 samples during a fall from 99% to 13% were negative. This supports positive for charging and negative for discharge in Linux. No matched discharge counter endpoints were saved. Counter changes differed from integrated current, so the counter alone cannot validate current magnitude.
+Main current polarity is confirmed for Linux. Positive means charging and negative means discharging. The charging window showed net positive current with a rising charge counter. In the [matched discharge window](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8127826438) all 91 readings were negative (−608 to −136 mA over 906 s on USB SDP). The counter fell from 2246 to 2241 mAh despite status “Charging” and capacity 100% throughout. The reported integral was −46 mAh, versus −5 mAh from the counter. Use signed main current for the paired decision. USB presence, status and capacity cannot establish direction. The counter corroborates direction only. These observations concern the main pack. They do not demonstrate controlled flip discharge.
 
 ### Linux architecture and decision
 
