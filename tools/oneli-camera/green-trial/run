@@ -4,7 +4,10 @@
 # bash green-trial/run check|build|go|look|status|back
 # check is offline. build uses desktop-apps.released, go needs a separate release.
 # back uses the preserved +oneli4 packages. No command changes the kernel.
+# Add --highlights before the action for +oneli6, with +oneli5 as rollback.
 set -euo pipefail
+highlights=0
+if [ "${1:-}" = --highlights ]; then highlights=1; shift; fi
 stop() { echo "STOP: $1" >&2; exit 1; }
 case ${1:-} in check|build|go|look|status|back) ;; *) stop "Use check, build, go, look, status or back.";; esac
 src=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,6 +28,16 @@ grep -qF '+oneli5)' build-deb.sh || stop "Unexpected package version."
 # debian-folder counts its input files. The sixth patch makes ten
 sed -i 's/\[ "$n" = 9 \]/[ "$n" = 10 ]/; s/\$n of 9/$n of 10/' debian-folder
 grep -qF '[ "$n" = 10 ] || halt' debian-folder || stop "Unexpected count of input files."
+if [ "$highlights" = 1 ]; then
+    [ "$(inputs)" = 14122e2f89dc5b42cc983e1369b612ea2538a606f4874522d7ab289a92fed5fa ] || stop "The reviewed oneli5 inputs have changed."
+    patch=0006-ov50a-green.patch
+    sed -i 's/a < 1000 \&\& b < 1000/a < 800 \&\& b < 800/' "$patch"
+    grep -qF '(a < 800 && b < 800)' "$patch" || stop "Unexpected green threshold."
+    sed -i 's/+oneli5/+oneli6/g; s/Balance OV50A green highlights/Balance OV50A green highlights from 800 counts/' build-deb.sh
+    sed -i 's/oneli5/oneli6/g; s/oneli4/oneli5/g' desktop-apps
+    grep -qF 'L1=$HOME/oneli/camera/libcam-oneli5; L2=$HOME/oneli/camera/libcam-oneli6;' desktop-apps || stop "Unexpected highlight package directories."
+    grep -qF '+oneli6)' build-deb.sh || stop "Unexpected highlight version."
+fi
 bash -n debian-folder
 bash -n desktop-apps
 bash -n build-deb.sh
@@ -36,6 +49,10 @@ if [ "$1" = build ]; then
 fi
 if [ "$1" = go ]; then
     pkg=$HOME/oneli/camera/libcam-oneli5
+    if [ "$highlights" = 1 ]; then
+        [ -s "$pkg/inputs" ] && [ "$(cat "$pkg/inputs")" = 14122e2f89dc5b42cc983e1369b612ea2538a606f4874522d7ab289a92fed5fa ] || stop "Missing the reviewed oneli5 rollback inputs."
+        pkg=$HOME/oneli/camera/libcam-oneli6
+    fi
     [ -s "$pkg/inputs" ] && [ "$(cat "$pkg/inputs")" = "$id" ] || stop "No matching trial packages."
 fi
 if [ "$1" != build ]; then
