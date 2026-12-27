@@ -108,7 +108,22 @@ Garden, exposure target 1.8. Median of the last five centre green Laplacian scor
 | Main | 256, 319, 383, 447, 511, 575, 639, 703, 767, 831, 895, 959, 1023 | 3.00, 4.89, 7.99, 11.47, 13.95, 13.02, 9.70, 6.26, 3.75, 2.42, 1.82, 1.54, 1.43 |
 | Ultrawide | 383 to 575 by 16 | 3.94, 5.27, 4.58, 10.55, 16.53, 11.15, 7.49, 16.87, 17.00, 6.75, 6.97, 6.83, 7.06 |
 
-Main at 511 scored 3.72 times the installed 767 on this scene. [INFERRED] A parabola through 447, 511 and 575 predicts a peak near 526. Ultrawide at installed 447 was within 3% of the best score at 511. Stopping on the first fall would miss both strong peaks because 399 also beats its neighbours. The five scores at each position span at most 0.09. They do not establish repeatability after moving the lens or settling time in a continuous stream. Recheck competing peaks before changing defaults.
+Main at 511 scored 3.72 times the installed 767 on this scene. [INFERRED] A parabola through 447, 511 and 575 predicts a peak near 526. Ultrawide at installed 447 was within 3% of the best score at 511. Stopping on the first fall would miss both strong peaks because 399 also beats its neighbours. The five scores at each position span at most 0.09. They do not establish repeatability after moving the lens or settling time in a continuous stream. The follow-up below checks those peaks.
+
+### Repeat visits on +oneli6
+
+All 13 captures completed before shutdown. Same scoring as above. Each stream starts separately and the helper checks the logged return to zero. The order below does not measure a continuous descending lens sweep. Lighting differed from the first series, so compare within each run.
+
+| Camera | Commanded positions in order | Five-frame medians |
+|---|---|---|
+| Ultrawide | 527, 511, 503, 495, 479, 463, 447, 431, 511, 447 | 9.68, 10.97, 22.09, 14.21, 13.17, 20.47, 14.49, 20.42, 19.43, 18.37 |
+| Main | 543, 527, 511 | 15.41, 16.09, 16.41 |
+
+Main 511 led both garden runs. The interpolated 526 estimate did not beat 511 at the nearest tested position (527, 98% of the score). The second run did not bracket the peak below 511. Use 511 as the distant starting point for autofocus. Keep 767 available for the earlier 1 m case.
+
+Ultrawide 511 changed by 77% and 447 by 27% between visits. The largest five-frame range in any ultrawide stream was 0.16. Position 503 led once and was not repeated. Keep the existing 447 fallback. The log confirms commands, not physical lens position. No diagnosis of actuator failure or hysteresis follows from these separate streams.
+
+Next test: hold one stream open on a stationary, evenly lit printed target, revisit the same positions from both directions and record per-frame contrast, brightness and settling after each move. Verify a selected peak on return before accepting focus. No further garden sweep required.
 
 ## Version decision for the checkerboard trial
 
