@@ -139,10 +139,70 @@ Built on cat5 and installed: `0.4.0-7+oneli5`, packages `22f9750c7800990542f8625
 | ultrawide | 29.56, 30.01 | steady |
 | main | 29.40, 30.00 | steady |
 
-- **Owner, looking at the camera app: overexposed areas still have a green tint.** He did not say whether the checkerboard itself is gone. Ask him that first.
+- **Owner, looking at the camera app: overexposed areas still have a green tint.** The owner later confirmed the grid remains visible.
 - The scene of the timed run was dim (gain 14), so the cost with a large white area is not measured. Full size neither.
-- Not checked: the line `OV50A green balance enabled` in `~/oneli/private/desktop-apps/exposure-main.log` on cat5.
+- The owner verified the enable message in the main camera log on cat5.
 - **From here `camera` leads the camera tests with the owner directly:** what to look at, which run, when it is good enough. `coordinator` reads code before it is built or installed and adds the release line. +oneli5 stays on the phone meanwhile, nothing needs to go back.
+
+### Residual checkerboard on +oneli5
+
+The owner confirmed that the grid itself remains visible. The main camera log shows the OV50A correction enabled at 2048×1152 for 1920×1080 XRGB8888 output. The timed 30 frames averaged 19,829 microseconds per frame. This verifies configuration on the measured stream. It does not count corrections on individual frames or confirm the app's stream configuration.
+
+The first test counted only very large differences with one green clipped. The new offline option `python3 tools/oneli-camera/check-green.py --sweep --width 2048 checker-main.raw` includes places where neither green clips. For the other capture use `python3 tools/oneli-camera/check-green.py --sweep --width 4096 checker-full.raw`. Each entry below counts complete 32×32 pixel tiles across six saved frames where the absolute mean signed diagonal green difference exceeds 20 / 40 / 80 raw counts. The grid starts at (2,2). Thresholds are exploratory and do not measure human visibility.
+
+| Minimum brighter green | 2048×1152 | 4096×3072 |
+|---|---:|---:|
+| Off | 448 / 303 / 178 | 2630 / 1664 / 926 |
+| 1000 (+oneli5 rule) | 86 / 19 / 5 | 1013 / 408 / 84 |
+| 900 | 32 / 5 / 0 | 589 / 199 / 52 |
+| 800 | 8 / 0 / 0 | 506 / 148 / 52 |
+| 750 | 8 / 0 / 0 | 504 / 137 / 52 |
+
+[INFERRED] The 1000 threshold can leave a visible pattern in partially clipped highlights. At 800 the smaller mode changes 63,134 pairs instead of 57,742. Lowering the threshold further gives no additional improvement there by these measures. The larger mode still has residuals. Equalising each pair preserves its green sum, so a broad colour cast can persist even where the grid disappears. No release or installed code changed.
+
+### Phone image and proposed +oneli6 trial
+
+The owner supplied a 1920×1080 lossy WebP. It has no orientation tag. The diagnostic quality-shot tool writes the landscape pixel array without rotation. Coordinates below use that original orientation.
+
+- In a 16×16 upper window frame patch at (704,2), the green difference against diagonal neighbours averaged 6.0 on an 8-bit scale. Red and blue also show a pattern in this encoded file. It cannot isolate individual raw channels.
+- In a 32×32 curtain patch at (1056,416), mean RGB was 206.2, 253.1, 203.4. The diagonal green difference averaged only 0.08. A broad green tint can remain where the grid is weak.
+- [INFERRED] Changing the threshold may reduce the remaining grid. It cannot be relied on to correct colour. The WebP and the saved raws are separate captures.
+
+### White balance on the saved RAW10 frames
+
+In 0.4.0 the simple IPA derives red and blue gains from the colour sums after black subtraction. Pixels near the ceiling can pull those gains down. [INFERRED] This contributes to the green cast. The saved RAW10 scenes are separate from the app photo. No colour reference or matching raw frame establishes how much of its tint comes from this effect.
+
+The optional +oneli6 trial adds patch 0007 after the six existing patches. It leaves the OV50A edge tests intact. For white balance only, skip a sampled Bayer cell if any of its four high bytes reaches 250 after the grid correction. Scale the retained sums to the original count for patch 0004. The exposure histogram stays intact. Fade back to ordinary sums when fewer than 25% survive or the remaining green mean falls below 32 on the 8-bit scale. A fully clipped scene falls back to the original estimate. The assumed black level is 16 on this scale. The filter affects colour gains across the whole picture. Check for shadow colour changes and shifts as bright objects move.
+
+Run `python3 tools/oneli-camera/check-green.py --width 2048 --awb checker-main.raw` with the saved file. The Python model follows 0.4.0's 1920×1080 centre crop and statistics row selection. The 4096 option uses the whole field for comparison. These estimates use the same 800 grid threshold with and without the white balance change.
+
+| Six frames each | Samples excluded | Mean green excess before | After |
+|---|---:|---:|---:|
+| 2048×1152 window | 5.92% | 20.53 | 6.66 |
+| 4096×3072 window | 17.74% | 43.94 | 6.41 |
+| 2048×1152 colour scene | 0% | No samples in bright band | Gains unchanged |
+
+Green excess here is green minus the mean of red and blue in linear, black-subtracted 8-bit units after gains. The bright band has a maximum sample from 190 through 234. It measures channel balance, not perceived colour accuracy. The Python comparison also checked the integer sums against direct means. The C++ patch applied without fuzz after 0006. Compilation and live testing are pending.
+
+### One installation, three settings
+
+The default trial uses both changes. For a direct comparison with the installed tuning, set `ONELI_GREEN_TEST` for each separate cam process. The Debayer log reports the limit and highlightAWB flag. No persistent tuning edits.
+
+| Setting | Limit | Filter | Purpose |
+|---|---:|---:|---|
+| baseline | 1000 | 0 | +oneli5 behaviour |
+| grid | 800 | 0 | Isolate the grid change |
+| both or unset | 800 | 1 | Test the colour change against grid |
+
+After installation only, on Oneli with Snapshot closed and the camera stationary, use the existing diagnostic helper if still present. The ZIP holds the unrotated PNGs. Keep it off GitHub.
+
+```bash
+sudo bash -ec 'cd /run/oneli-quality; test -f quality-shot || { echo "Missing quality-shot" >&2; exit 1; }; for mode in baseline grid both; do ONELI_GREEN_TEST="$mode" python3 quality-shot shot main "green6-$mode" installed; done; python3 -m zipfile -c green6.zip green6-baseline.png green6-grid.png green6-both.png' && sudo cat /run/oneli-quality/green6.zip > "$HOME/green6.zip"
+```
+
+The original trial still produces the reviewed +oneli5 input hash. The new +oneli6 build input SHA256 is `2aa868f06edc3630e582cb94db5741e5f1e17e1141e43dd23dfdaf71dcf3eee9`. This supersedes the threshold-only draft. No release file changed.
+
+On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --highlights check` stages the inputs without building. After coordinator build release use `bash tools/oneli-camera/green-trial/run --highlights build`. Installation needs a separate release. Keep +oneli5 for rollback with `bash tools/oneli-camera/green-trial/run --highlights back`. The test should compare the bright frame, curtain and fine text at the installed exposure, with the phone stationary. Check frame rate on that bright scene.
 
 ## Suggested order
 
