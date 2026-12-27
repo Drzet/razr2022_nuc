@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""The installed kernel as a clean branch: base 6ae44419, then every patch of a recipe as its own commit, with its
+author, text and sign-offs. Works in a local copy of Drzet/linux. Pushes nothing, checks out nothing.
+  make-branch COPY_OF_LINUX             makes the branch oneli/margay3 there and proves the content
+  make-branch COPY_OF_LINUX --list      only the patches and their authors
+The proof: the same patches applied one by one the way build-lynx.sh does it, in an empty folder of their own,
+must give the same tree, file for file."""
+import email.header, email.utils, os, re, subprocess, sys, tempfile
+from pathlib import Path
+N = Path(__file__).resolve().parents[2]; R = N.parents[1]
+# Patch files without an author line whose change was written by somebody else as a whole. Decided by Astra, 26 December
+# 2026. The files stay as they are, a recipe holds their hashes. Name and address as in the other file.
+AUTHORS = {
+    "tools/native-shell/patches/iris/0002-iris-optional-encoder-exclusion.patch":
+        ("royka1", "397414+royka1@users.noreply.github.com", "the change is taken over from royka1/linux-diting e840b8d6c073", "optional/margay1/0003"),
+    "tools/native-shell/patches/iris/0005-iris-decode-order-output.patch":
+        ("royka1", "397414+royka1@users.noreply.github.com", "the change is royka1's patch 0083, diting-ubuntu e6dca265ed0d", "optional/margay1/0003"),
+    "tools/native-shell/optional/inner-display/0005-mdss-power-cycle-once.patch":
+        ("Simayon", "simayonthampi@gmail.com", "the change is from denialwm/linux-perpetua 4ab7e23ef06d", "patches/0007"),
+}
+BASE, RECIPE, BRANCH = "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1", "margay3", "oneli/margay3"
+
+
+def run(*a, cwd=None, inp=None, env=None):
+    r = subprocess.run(a, cwd=cwd, input=inp, env={**os.environ, **(env or {})}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode: sys.exit(f"STOP: {' '.join(map(str, a))[:200]}\n{r.stderr.decode(errors='replace')[-800:]}")
+    return r.stdout.decode()
+
+
+def patches():
+    s = f'unset EXTRA_PATCHES EXTRA_CONFIG; . optional/{RECIPE}/options.sh >&2; eval "$(grep "^export PATCHES=" build-combined.sh)"; printf "%s\\n" $PATCHES'
+    return run("bash", "-euc", s, cwd=N).split()
+
+
+def plain(s): return "".join(b.decode(c or "ascii") if isinstance(b, bytes) else b for b, c in email.header.decode_header(s))
+
+
+def read(p):
+    """author, date, subject, body. What the file does not say is taken from the commit that added it, and that is said."""
+    f = (N / "patches" / p).resolve(); rel = str(f.relative_to(R)); head, lines = {}, []
+    for l in f.read_text(errors="surrogateescape").split("\n"):
+        if l.startswith("diff --git ") or l.startswith("--- a/") or l == "---": break
+        lines.append(l)
+    if lines and re.match(r"From [0-9a-f]{40} ", lines[0]): lines.pop(0)
+    if lines and re.match(r"(From|Subject|Date): ", lines[0]):
+        key = None
+        while lines and lines[0].strip():
+            l = lines.pop(0); m = re.match(r"([A-Za-z-]+): (.*)", l)
+            if l[0] in " \t" and key: head[key] += " " + l.strip()
+            elif m: key = m[1]; head[key] = m[2]
+            else: lines.insert(0, l); break
+    body = "\n".join(lines).strip("\n")
+    subject = re.sub(r"^\s*(\[[^]]*\]\s*)+", "", plain(head.get("Subject", "")))
+    if not subject: subject, _, body = body.partition("\n"); body = body.strip("\n")
+    m = re.match(r"From: (.+ <.+>)\n+", body)            # the real author, when the mail came from someone else
+    if m: head["From"] = m[1]; body = body[m.end():]
+    added = run("git", "log", "--diff-filter=A", "--follow", "--format=%H|%an <%ae>|%aD", "--", rel, cwd=R).split("\n")
+    sha, who, when = [x for x in added if x][-1].split("|")
+    named = "From" in head
+    text = f"{subject}\n\n" + (body + "\n\n" if body else "")
+    set_here = None if named else AUTHORS.get(rel)
+    if set_here: text += f"[No author line in the patch file. The author was set here, because {set_here[2]}. Address as in {set_here[3]}. No sign-off was added.]\n\n"
+    elif not named: text += f"[No author line in the patch file. The name above is who added it to razr2022_nuc, {sha[:12]}.]\n\n"
+    name, mail = email.utils.parseaddr(plain(head["From"]) if named else who)
+    if set_here: name, mail = set_here[:2]
+    # The sign-offs stay last, as git expects them
+    t = text.rstrip("\n"); own = f"Patch-file: Drzet/razr2022_nuc {rel}"
+    text = t + ("\n" if re.search(r"\n[A-Z][A-Za-z-]+: [^\n]+$", t) and re.search(r"-by: [^\n]+$", t) else "\n\n") + own + "\n"
+    return dict(file=f, rel=rel, name=name, mail=mail, date=head.get("Date", when), text=text, named=named, set_here=set_here, subject=subject)
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--list"]): sys.exit(__doc__)
+    L = Path(sys.argv[1]).resolve(); P = [read(p) for p in patches()]
+    lost = set(AUTHORS) - {p["rel"] for p in P if p["set_here"]}
+    if lost: sys.exit("STOP: the table of authors names patches that are not in the recipe or have an author line: " + ", ".join(lost))
+    if sys.argv[2:]:
+        for p in P: print(f"{'' if p['named'] else '(set here) ' if p['set_here'] else '(added by) '}{p['name']} <{p['mail']}> | {p['subject']} | {p['rel']}")
+        return
+    run("git", "cat-file", "-e", BASE + "^{tree}", cwd=L)
+    if subprocess.run(["git", "show-ref", "-q", "--verify", "refs/heads/" + BRANCH], cwd=L).returncode == 0: sys.exit(f"STOP: {BRANCH} is there already. Nothing was changed")
+    with tempfile.TemporaryDirectory() as d:
+        ix = {"GIT_INDEX_FILE": d + "/index"}; run("git", "read-tree", BASE, cwd=L, env=ix); tip = BASE
+        for i, p in enumerate(P, 1):
+            run("git", "apply", "--cached", "--whitespace=nowarn", str(p["file"]), cwd=L, env=ix); tree = run("git", "write-tree", cwd=L, env=ix).strip()
+            who = {"GIT_AUTHOR_NAME": p["name"], "GIT_AUTHOR_EMAIL": p["mail"], "GIT_AUTHOR_DATE": p["date"]}
+            tip = run("git", "commit-tree", tree, "-p", tip, cwd=L, env=who, inp=p["text"].encode(errors="surrogateescape")).strip()
+        # The other way: real files, "git apply" without an index, in the order of the build
+        touched = run("git", "diff", "--name-only", BASE, tip, cwd=L).split("\n"); old = set(run("git", "ls-tree", "-r", "--name-only", BASE, cwd=L).split("\n"))
+        w = Path(d) / "w"; w.mkdir(); run("git", "init", "-q", str(w))
+        names = sorted({t for p in P for t in re.findall(r"^(?:---|\+\+\+) [ab]/(\S+)", p["file"].read_text(errors="surrogateescape"), re.M)} | {t for t in touched if t})
+        tar = subprocess.run(["git", "archive", BASE, "--"] + [n for n in names if n in old], cwd=L, check=True, stdout=subprocess.PIPE).stdout
+        subprocess.run(["tar", "-x", "-C", str(w)], input=tar, check=True)
+        for p in P: run("git", "apply", "--whitespace=nowarn", str(p["file"]), cwd=w)
+        ix2 = {"GIT_INDEX_FILE": d + "/index2"}; run("git", "read-tree", BASE, cwd=L, env=ix2)
+        have = [n for n in names if (w / n).exists()]; gone = [n for n in names if n in old and not (w / n).exists()]
+        lines = "".join(f"{'100755' if os.access(w / n, os.X_OK) else '100644'} {run('git', 'hash-object', '-w', str(w / n), cwd=L).strip()}\t{n}\n" for n in have)
+        lines += "".join(f"0 {'0' * 40}\t{n}\n" for n in gone)
+        run("git", "update-index", "--index-info", cwd=L, env=ix2, inp=lines.encode()); other = run("git", "write-tree", cwd=L, env=ix2).strip()
+    if other != tree: sys.exit(f"STOP: the two ways differ, {tree} and {other}. No branch was made")
+    run("git", "update-ref", "refs/heads/" + BRANCH, tip, cwd=L)
+    print(f"{len(P)} commits on {BASE[:12]}, {len(names)} files\nbranch {BRANCH} {tip}\ntree   {tree}   the same both ways\n\nWithout an author line in the file, {sum(not p['named'] for p in P)}:")
+    for p in P:
+        if not p["named"]: print("  " + p["rel"] + (f"   author set here: {p['name']}" if p["set_here"] else ""))
+
+
+main()
