@@ -1,0 +1,169 @@
+--- a/src/libcamera/software_isp/debayer_cpu.h
++++ b/src/libcamera/software_isp/debayer_cpu.h
+@@ -152,6 +152,8 @@
+ 	unsigned int lineBufferIndex_;
+ 	unsigned int xShift_; /* Offset of 0/1 applied to window_.x */
+ 	bool ov50a_;
++	int greenLimit_ = 800;
++	bool highlightAwb_ = true;
+ 	Size balanceSize_{};
+ 	std::vector<uint8_t> original_;
+ 	std::vector<uint8_t> balanced_;
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -18,6 +18,7 @@
+ 
+ #include <linux/dma-buf.h>
+ 
++#include <libcamera/base/utils.h>
+ #include <libcamera/formats.h>
+ 
+ #include "libcamera/internal/bayer_format.h"
+@@ -51,6 +52,17 @@
+ 	 * future.
+ 	 */
+ 	enableInputMemcpy_ = true;
++
++	/* Per-process comparison on identical packages, never stored on disk. */
++	if (ov50a_) {
++		const char *mode = utils::secure_getenv("ONELI_GREEN_TEST");
++		if (mode && !strcmp(mode, "baseline")) {
++			greenLimit_ = 1000;
++			highlightAwb_ = false;
++		} else if (mode && !strcmp(mode, "grid")) {
++			highlightAwb_ = false;
++		}
++	}
+ 
+ 	/* Initialize color lookup tables */
+ 	for (unsigned int i = 0; i < DebayerParams::kRGBLookupSize; i++)
+@@ -488,13 +500,17 @@
+ 
+ 	inputConfig_.stride = inputCfg.stride;
+ 	balanceSize_ = Size();
++	stats_->setHighlightAwb(false);
+ 	BayerFormat fmt = BayerFormat::fromPixelFormat(inputCfg.pixelFormat);
+ 	if (ov50a_ && fmt.order == BayerFormat::BGGR && fmt.bitDepth == 10 &&
+ 	    fmt.packing == BayerFormat::Packing::CSI2 &&
+ 	    (inputCfg.size == Size(2048, 1152) || inputCfg.size == Size(4096, 3072)) &&
+ 	    inputCfg.stride == inputCfg.size.width * 5 / 4) {
+ 		balanceSize_ = inputCfg.size;
+-		LOG(Debayer, Info) << "OV50A green balance enabled for " << balanceSize_;
++		stats_->setHighlightAwb(highlightAwb_);
++		LOG(Debayer, Info) << "OV50A green balance enabled for " << balanceSize_
++				   << " limit=" << greenLimit_
++				   << " highlightAWB=" << (highlightAwb_ ? 1 : 0);
+ 		original_.resize(inputCfg.stride * balanceSize_.height);
+ 		balanced_.resize(original_.size());
+ 	}
+@@ -761,7 +777,7 @@
+ }
+ 
+ static void balanceGreens(const uint8_t *src, uint8_t *dst, unsigned int stride,
+-			  unsigned int width, unsigned int height)
++			  unsigned int width, unsigned int height, int limit)
+ {
+ 	memcpy(dst, src, static_cast<size_t>(height) * stride);
+ 	for (unsigned int y = 2; y + 3 < height; y += 2) {
+@@ -770,7 +786,7 @@
+ 		for (unsigned int x = 2; x + 3 < width; x += 2) {
+ 			int a = read10(top, x + 1);
+ 			int b = read10(bottom, x);
+-			if ((a < 1000 && b < 1000) || abs(a - b) <= 40)
++			if ((a < limit && b < limit) || abs(a - b) <= 40)
+ 				continue;
+ 
+ 			/* Both greens must disagree with all diagonal neighbours. */
+@@ -838,7 +854,7 @@
+ 		/* Copy the DMA mapping once. Never change a capture buffer. */
+ 		memcpy(original_.data(), pixels, original_.size());
+ 		balanceGreens(original_.data(), balanced_.data(), inputConfig_.stride,
+-			      balanceSize_.width, balanceSize_.height);
++			      balanceSize_.width, balanceSize_.height, greenLimit_);
+ 		pixels = balanced_.data();
+ 	}
+ 
+--- a/src/libcamera/software_isp/swstats_cpu.h
++++ b/src/libcamera/software_isp/swstats_cpu.h
+@@ -40,6 +40,7 @@
+ 
+ 	int configure(const StreamConfiguration &inputCfg);
+ 	void setWindow(const Rectangle &window);
++	void setHighlightAwb(bool enable) { highlightAwb_ = enable; }
+ 	void startFrame();
+ 	void finishFrame(uint32_t frame, uint32_t bufferId);
+ 
+@@ -92,6 +93,10 @@
+ 
+ 	SharedMemObject<SwIspStats> sharedStats_;
+ 	SwIspStats stats_;
++	bool highlightAwb_ = false;
++	uint64_t sampled_ = 0;
++	uint64_t clipped_ = 0;
++	uint64_t clippedR_ = 0, clippedG_ = 0, clippedB_ = 0;
+ };
+ 
+ } /* namespace libcamera */
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -10,6 +10,8 @@
+  */
+ 
+ #include "swstats_cpu.h"
++
++#include <algorithm>
+ 
+ #include <libcamera/base/log.h>
+ 
+@@ -259,6 +261,15 @@
+ 		g = src0[x + 1];
+ 		g2 = src1[x];
+ 		r = src1[x + 1];
++		if (highlightAwb_) {
++			++sampled_;
++			if (r >= 250 || g >= 250 || g2 >= 250 || b >= 250) {
++				++clipped_;
++				clippedR_ += r;
++				clippedG_ += (g + g2) / 2;
++				clippedB_ += b;
++			}
++		}
+ 		g = (g + g2) / 2;
+ 		/* Data is already 8 bits, divide by 1 */
+ 		SWSTATS_ACCUMULATE_LINE_STATS(1)
+@@ -303,6 +314,8 @@
+ 	if (window_.width == 0)
+ 		LOG(SwStatsCpu, Error) << "Calling startFrame() without setWindow()";
+ 
++	sampled_ = clipped_ = 0;
++	clippedR_ = clippedG_ = clippedB_ = 0;
+ 	stats_.sumR_ = 0;
+ 	stats_.sumB_ = 0;
+ 	stats_.sumG_ = 0;
+@@ -318,6 +331,26 @@
+  */
+ void SwStatsCpu::finishFrame(uint32_t frame, uint32_t bufferId)
+ {
++	/*
++	 * Preserve the luminance histogram for exposure. AWB subtracts black
++	 * times the full histogram count, so replace clipped samples by the
++	 * retained mean. Fade back when less than a quarter of the frame
++	 * remains or the retained mean green approaches black (16).
++	 */
++	const uint64_t kept = sampled_ - clipped_;
++	if (highlightAwb_ && clipped_ && kept) {
++		const uint64_t green = stats_.sumG_ - clippedG_;
++		const uint64_t light = green - std::min(green, 16 * kept);
++		const uint64_t weight = std::min({ uint64_t(256), 1024 * kept / sampled_,
++						   16 * light / kept });
++		auto adjust = [&](uint64_t sum, uint64_t clipped) {
++			const uint64_t scaled = ((sum - clipped) * sampled_ + kept / 2) / kept;
++			return (scaled * weight + sum * (256 - weight) + 128) / 256;
++		};
++		stats_.sumR_ = adjust(stats_.sumR_, clippedR_);
++		stats_.sumG_ = adjust(stats_.sumG_, clippedG_);
++		stats_.sumB_ = adjust(stats_.sumB_, clippedB_);
++	}
+ 	*sharedStats_ = stats_;
+ 	statsReady.emit(frame, bufferId);
+ }
