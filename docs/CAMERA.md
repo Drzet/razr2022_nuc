@@ -11,7 +11,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 | Fault, his order | Known | Not known |
 |---|---|---|
 | **1. Greenish checkerboard** on clouds, white things, wall, doorframe | main RAW10 shows one green clipping while the other stays hundreds of counts lower | which capture setting or hardware stage causes the split |
-| **2. Soft, one position for all distances** | no autofocus exists. Main: sharpest at 767 for 1 m, at 511 for the garden. At 767 the garden has 27 % of its best | the true peaks, they are narrower than the steps of 256 |
+| **2. Soft, one position for all distances** | installed +oneli7 uses fixed focus. Main: sharpest at 767 for 1 m, at 511 for the garden. At 767 the garden has 27 % of its best | native focus speed and stability in Snapshot |
 | 3. Blur from movement | one picture has doubled edges. Exposure time is not in the pictures | longest exposure in use |
 | 4. Muted colours, haze, green in dark parts | no colour matrix, no saturation. Black level fixed in patch 0004 | smeared lens? True black level of the main sensor, 64 of 1023 is assumed |
 | 5. Bright and dark parts lost | target 1.8 chosen by the owner, before it was 2.5. No HDR, no local tone mapping | |
@@ -244,11 +244,35 @@ The handset delivered eight frames on each of five PipeWire requests without a m
 
 On cat5 use `bash tools/oneli-camera/green-trial/run --links check`, then the same prefix with `build` and `go`. Build and install released by camera for input f5e2ec6254d7b1917cfa16ff2034d91a8dffe3130983e075c8e33c88dec935d8. Installation checks the earlier +oneli6 manifest and package checksums. Keep the desktop session logged in and camera apps closed. The normal installation restarts the desktop media services once. The following handover test uses no reset or restart between captures. It requests five eight-frame PipeWire streams, including both directions after direct cam use and a same-camera handover. Check Snapshot afterwards. Use `--links verify` for the handover check alone and `bash tools/oneli-camera/green-trial/run --links back` to return to +oneli6.
 
+## Native autofocus trial
+
+**Offline work is active.** Keep +oneli7 on the phone. Wait for `kernel` to finish with the phone before any installation or live camera test. The cat5 build is independent of the phone.
+
+### Reference code and licences
+
+- [cyjin-yl, PR 27](https://github.com/cyjin-yl/tb371fc-mainline/pull/27), patches 1–3. The new AF algorithm bears LGPL-2.1-or-later. It uses a software ISP measure and coarse and fine passes on libcamera 0.7.2. Its one-frame skip after movement is too short for the observed Oneli response.
+- [Asphalt issue 2](https://github.com/lenovo-basements/linux-asphalt-build/issues/2) and [peterlvno's pipeline](https://github.com/peterlvno/libcamera/blob/1f145f2ec1641f1944b670242c607b4daf9fc72b/src/libcamera/pipeline/simple/simple.cpp) and [statistics](https://github.com/peterlvno/libcamera/blob/1f145f2ec1641f1944b670242c607b4daf9fc72b/src/libcamera/software_isp/swstats_cpu.cpp) carry useful examples of camera controls and same-phase RAW10 contrast. Both source files carry LGPL-2.1-or-later. The device report covers a Hi-1339. The four-frame delay and tuning need separate validation here.
+- Upstream [0.8.0 software ISP algorithms](https://github.com/libcamera-org/libcamera/blob/v0.8.0/src/ipa/softisp/algorithms/meson.build) do not list autofocus. Keep the working 0.4.0 package set during this trial. No third-party autofocus code was copied. Patch 0009 and the replay use LGPL-2.1-or-later.
+
+### Evidence and design
+
+On +oneli7 the desktop still uses fixed positions. Earlier diagnostic captures on +oneli6 showed a main garden peak at 511 versus 767 installed. In one continuous stream per camera the diagnostic selected main 895 and ultrawide 463 on the indoor target, then recovered 99.6% and 99.3% of the measured scores. These are target-specific measurements. On ultrawide, the eighth score after a move was within 3% of the settled median for all 23 moves after the initial one. The delay includes the capture pipeline.
+
+Patch 0009 starts from the existing OV50A 767 and HI1336 447 settings. Other models, other starting positions, an explicit LIBCAMERA_IPA_CONFIG_PATH or the presence of ONELI_FIXED_FOCUS keep the previous behaviour. The CPU debayer samples green contrast in the centre third of each dimension every third pixel. Only scores and brightness cross threads. The pipeline thread moves the lens. The controller drops eight observations after a move, takes the median of three scores, searches 383–959 or 415–543, then checks neighbours at half steps. It requires 6% improvement and a return score of at least 85% of the peak. Otherwise it restores the previous position. A move failure stops AF for the stream and requests the configured position. Shutdown still parks the lens. No stabiliser access, new public controls or tap-to-focus UI.
+
+After a hold, 30 observations pass before the controller watches for a sustained contrast or brightness change. Repeated movement on static scenes, noise sensitivity, speed and the choice of thresholds need live checks. The first scan can use up to 117 processed observations before verification. [INFERRED] At 30 observations/s that is about four seconds. The scan can be visible.
+
+### Checks and release
+
+All nine patches applied to 0.4.0 with zero fuzz. The patched debayer compiled as a host object with warnings as errors. The size checks and 41 packaging checks with stand-ins passed. The controller replay passed with address and undefined-behaviour sanitizers (leak checking unavailable). It uses the earlier per-position frame medians with an assumed eight-observation delay. It selected 895, then 511, held on the repeated garden curve and selected 463 on both ultrawide curves. A lost peak returned to 767. This replay does not test the native lens timing. The full ARM64 package build, live focus, frame rate and interaction with PipeWire are unverified.
+
+On cat5, `bash tools/oneli-camera/green-trial/run --af check` extracts the real controller header and runs the replay. Only `--af build` is released, input 82dcc2f59a10e20666430d3fc2ac7541d49f03343f408539818200ff1332386a. No install release. After phone handback and a separate installation release, check both rear streams, the issue 57 handovers, focus logs for verified versus fallback, and a stationary near-to-far target change in Snapshot. Rollback from this trial is `bash tools/oneli-camera/green-trial/run --af back` with the verified +oneli7 packages.
+
 ## Suggested order
 
 **1. Checkerboard.** See the [+oneli6 comparison](#oneli6-phone-result-for-the-grid-and-green-tint-27-december). Keep both corrections.
 
-**3. Autofocus.** Wait for both [#42](https://github.com/Drzet/razr2022_nuc/issues/42) and [#41](https://github.com/Drzet/razr2022_nuc/issues/41) to finish before resuming. Others have contrast autofocus for the same software path: `cyjin-yl/tb371fc-mainline` pull 27 (libcamera 0.7.2, no kernel patch) and `lenovo-basements/linux-asphalt-build` issue 2 (also tap to focus). Check licence and quality. First measure the peaks finely, several frames each: main 256 to 1023, ultrawide 383 to 575. **Until then** a better fixed position may help at once: the owner photographs rooms and garden more than things at 1 m? Ask him.
+**3. Autofocus.** [Native AF trial](#native-autofocus-trial) in progress offline. Phone work follows the kernel handback.
 
 **4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.** Handover passed on +oneli7, see issue 57 above.
 
