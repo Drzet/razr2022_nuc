@@ -237,12 +237,12 @@ def session(t):
         return ok
     ALL = ["make", "copy", "on", "page", "table 1", "table 3", "table 4", "off"]
     (r / "inner-lines/released").unlink(missing_ok=True)
-    go("refused: not released", 1, "not released by Astra", calls=[])
+    go("refused: not released", 1, "not released by the coordinator", calls=[])
     release(False)
-    go("refused: another state was released", 1, "not released by Astra", calls=[])
+    go("refused: another state was released", 1, "not released by the coordinator", calls=[])
     release(True)
     (r / "inner-lines/phone").write_text((H / "phone").read_text() + "\n")
-    go("refused: a file changed after the release", 1, "not released by Astra", calls=[])
+    go("refused: a file changed after the release", 1, "not released by the coordinator", calls=[])
     shutil.copy(H / "phone", r / "inner-lines/phone")
     go("table 3 clean, the others not", 0, "RESULT: table 3 is the right one", calls=ALL)
     go("the same on margay2, with margay2's kernel folder", 0, "RESULT: table 3 is the right one", calls=ALL, runs="7.3.0-rc6-margay2")

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB, unfolded. margay1 on boot_a, with in3 as the way back. Writes boot_a and
-# no other partition. "go" refuses until Astra has released this very image in "released-boot_a".
+# no other partition. "go" refuses until the coordinator has released this very image in "released-boot_a".
 #   install-margay1 check    read-only: is everything there, above all the way back
 #   install-margay1 go       check, modules, boot_a, start, check again. The clock service of in3 stays
 #   install-margay1 finish   the checks after "go", again
@@ -26,13 +26,13 @@ flash() { # image: write boot_a, start, wait
   fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-margay1 back"
   $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-margay1 back"; settle; }
 # First line of released-boot_a: the image's SHA-256, or at least its first 8 digits as in its
-# file name. The recipe and margay1.sha256 pin the rest. A line "ram-start-accepted": Astra has read
+# file name. The recipe and margay1.sha256 pin the rest. A line "ram-start-accepted": the coordinator has read
 # the output of the RAM start and accepts it although the script did not say PASS
 released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I4 == "$r"* ]]; }
 check() {
   in3_here; margay1_here
   if [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I4" ]; then echo "  ok  passed its RAM start"
-  elif released && grep -qx ram-start-accepted "$D/released-boot_a"; then echo "  ok  its RAM start was read and accepted by Astra"
+  elif released && grep -qx ram-start-accepted "$D/released-boot_a"; then echo "  ok  its RAM start was read and accepted by the coordinator"
   else halt "this image has not passed its RAM start. First: try-margay1 start"; fi
   reach 3 || halt "phone not reachable on cat5 USB"; runs "$R3" || halt "the phone does not run in3"
   flashed "$IMG3" "$I3" || halt "boot_a is not in3"; echo "  ok  boot_a holds in3"
@@ -55,9 +55,9 @@ finish() {
   echo "$IMG4" > "$W4/installed"; echo "RESULT: margay1 is installed and checked"; }
 in3_modules_only() { in3_modules && echo "  ok  modules of in3 still there for the way back"; }
 case "${1:-}" in
-check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by Astra")" ;;
+check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by the coordinator")" ;;
 go)
-  check; released || halt "Astra has not released this image for boot_a. Nothing was changed"
+  check; released || halt "The coordinator has not released this image for boot_a. Nothing was changed"
   read -rp "This writes margay1 to boot_a in place of in3. Way back at any time: install-margay1 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
   addr; "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay1 were not copied. boot_a is unchanged"; }
   camera_tools; quiet on || halt "the login window's service was not switched off. boot_a is unchanged"

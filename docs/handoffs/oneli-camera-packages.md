@@ -1,4 +1,4 @@
-# Camera packages in a Debian folder of their own · for Astra's review · 26 December 2026
+# Camera packages in a Debian folder of their own · for the coordinator's review · 26 December 2026
 
 Branch `claude/camera-packages`, from `astra/one-run` `d3ca1272`. Queue `856d0ad1`, task C. Offline only: **nothing ran on cat5 or the phone, nothing released.**
 

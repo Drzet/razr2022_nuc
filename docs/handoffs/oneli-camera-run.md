@@ -1,4 +1,4 @@
-# Cameras: white balance, exposure, focus, pictures for the colours · for Astra's review · 26 December 2026
+# Cameras: white balance, exposure, focus, pictures for the colours · for the coordinator's review · 26 December 2026
 
 Branch `claude/camera-quality`, on `astra/margay2` `c0ae1f4`. libcamera stays 0.4.0. **Offline only: nothing ran on the phone or cat5.**
 
@@ -56,7 +56,7 @@ tools/oneli-camera/camera-quality go
 The chosen values then hold for all apps. Single steps again: `camera-quality exposure`, `focus` or `colour`.
 **Way back:** `camera-quality off` for the values, `desktop-apps back` for the packages `+oneli3`.
 
-Pictures stay on cat5 in `~/oneli/private/camera-quality`, **not on GitHub**. For the colour matrix the local agent can read the unprocessed pictures there and pass on numbers only.
+Pictures stay on cat5 in `~/oneli/private/camera-quality`, **not on GitHub**. For the colour matrix `on-phone` can read the unprocessed pictures there and pass on numbers only.
 
 ## Checked and not checked
 

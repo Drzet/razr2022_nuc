@@ -7,7 +7,7 @@
 #   camera-quality focus              only: the sharpest lens position at 1 m and at 3 m
 #   camera-quality colour             only: pictures of coloured things, for the colours later
 #   camera-quality off                exposure as before, lenses off. The packages stay (back: desktop-apps back)
-#   camera-quality status | number    what is set | what Astra writes into the file camera-quality.released
+#   camera-quality status | number    what is set | what the coordinator writes into the file camera-quality.released
 set -uo pipefail
 C=$(cd "$(dirname "$0")" && pwd); A=root@172.16.42.1; Q=/run/oneli-quality; TTY=${TTY:-/dev/tty}
 OUT=$HOME/oneli/private/camera-quality; mkdir -p "$OUT"; chmod 700 "$OUT"
@@ -28,7 +28,7 @@ store() { S "python3 $Q/quality-shot set $1 $2 $3" || halt "the values were not 
   "$C/desktop-apps" _apply || echo "NOTE: the desktop's media service did not restart. Apps have the values after logging out and in"; }
 has() { S "dpkg-query -W -f='\${Version}\n' libcamera0.4 libcamera-ipa libcamera-tools 2>/dev/null | sort -u | xargs"; }
 ready() {
-  [ "$(head -1 "$C/camera-quality.released" 2>/dev/null)" = "$(number)" ] || halt "not released by Astra. Nothing was done"
+  [ "$(head -1 "$C/camera-quality.released" 2>/dev/null)" = "$(number)" ] || halt "not released by the coordinator. Nothing was done"
   S true 2>/dev/null || halt "phone not reachable on cat5 USB"; S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "log in to the desktop first"
   if [[ "$(has)" != 0.4.0-*+oneli4 ]]; then
     [ "$1" = go ] || halt "libcamera +oneli4 is not installed. First: camera-quality go"

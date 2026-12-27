@@ -88,8 +88,8 @@ new; printf '%s\n' "" "" "no, upside down" "" > "$TTY"; try 1 "not right: seen" 
 echo "Installation"
 new; try 1 "not passed its RAM start" "without the RAM start" install-in2 check; dry untested
 I2=$(s "$(cat "$W2/in2.image")"); pass() { new; echo "$I2 x" > "$OUT/trial.pass"; says yes; }
-pass; try 0 "PASS, ready.*NOT released" "check" install-in2 check; dry check; try 1 "Astra has not released" "go without a release" install-in2 go; dry unreleased
-echo 0000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another image was released" install-in2 go; dry other
+pass; try 0 "PASS, ready.*NOT released" "check" install-in2 check; dry check; try 1 "The coordinator has not released" "go without a release" install-in2 go; dry unreleased
+echo 0000 > "$X/released-boot_a"; pass; try 1 "The coordinator has not released" "another image was released" install-in2 go; dry other
 echo "$I2" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-in2 go; dry no
 pass; try 0 "RESULT: in2 is installed" "install" install-in2 go; [ "$(grep '^flash' "$PF/calls")" = "flash boot_a in2" ] || wrong "flash calls: $(grep flash "$PF/calls")"; try 0 "installed: in2" "  status" install-in2 status
 try 0 "RESULT: in1 is back" "  back" install-in2 back; in1 back; try 0 "installed: in1" "  status" install-in2 status; try 0 "RESULT: in1 is back" "  back twice" install-in2 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote in1 twice"

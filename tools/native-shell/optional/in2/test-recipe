@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """check-recipe must refuse every one of these. Works on a copy, builds no kernel.
   test-recipe IN1.dtb NEW.dtb    both compiled from the recipe. Needs fdtput (device-tree-compiler)
-1 to 11 are the cases of Astra's review of 25 December that the first version let through."""
+1 to 11 are the cases of the coordinator's review of 25 December that the first version let through."""
 import gzip, importlib.machinery, importlib.util, re, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 sys.dont_write_bytecode = True

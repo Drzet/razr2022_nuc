@@ -110,8 +110,8 @@ def main(t):
         verdict(name, (got[0] == 0) == (want == 0) and text in got[1] and clean and all(k.values()), f"status {got[0]}, clean {clean}, {k}\n{got[1][-900:]}" + ((d / "unknown").read_text() if (d / "unknown").exists() else ""))
 
     rel = x / "camera-quality.released"
-    d = new(); check("not released: nothing done", d, run(d, "go"), 1, "not released by Astra", calls=shots(d) == [])
-    rel.write_text("0" * 64 + "\n"); d = new(); check("another state released: nothing done", d, run(d, "go"), 1, "not released by Astra", calls=shots(d) == [])
+    d = new(); check("not released: nothing done", d, run(d, "go"), 1, "not released by the coordinator", calls=shots(d) == [])
+    rel.write_text("0" * 64 + "\n"); d = new(); check("another state released: nothing done", d, run(d, "go"), 1, "not released by the coordinator", calls=shots(d) == [])
     rel.write_text(run(new(), "number")[1])
     for f, m in (("dead", "not reachable"), ("nologin", "log in to the desktop")):
         d = new(f); check(f"refused: {f}", d, run(d, "exposure"), 1, m, calls=shots(d) == [])

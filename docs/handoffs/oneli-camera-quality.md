@@ -1,4 +1,4 @@
-# Rear cameras: the jumping picture, then picture quality · for Astra's review · 26 December 2026
+# Rear cameras: the jumping picture, then picture quality · for the coordinator's review · 26 December 2026
 
 Branch `claude/camera-ov50a`, from `astra/margay2` `566f3411`. **Offline only: nothing ran on the phone or cat5, nothing is released.**
 

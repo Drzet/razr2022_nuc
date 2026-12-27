@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5, phone on cat5 USB. Owner only, after Astra's release.
+# cat5, phone on cat5 USB. Owner only, after the coordinator's release.
 #   install-monitoring           add modules and monitor, start the candidate from RAM, check
 #   install-monitoring --keep    after a good trial: flash it, check again
 #   install-monitoring --check   check the running candidate

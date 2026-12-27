@@ -53,9 +53,9 @@ try() { local want=$1 text=$2 name=$3 out rc; out=$(cd "$t" && timeout 100 bash 
 again() { [ ! -d "$W4" ] || : > "$W4/margay2.built"; }
 nobuild() { ! grep -q '^build' "$PF/calls" || wrong "$1: compiled"; }
 moved() { mv "$1" "$t/away"; }; back() { mv "$t/away" "$1"; }
-new; try 1 "Astra has not released this recipe" "no release of the build"; nobuild unreleased
-printf '%064d\n' 0 > "$X/released-build"; new; try 1 "Astra has not released this recipe" "another recipe was released"; nobuild other
-cp "$W1/margay1.recipe" "$X/released-build"; new; try 1 "Astra has not released this recipe" "the number of margay1 is no release"; nobuild margay1
+new; try 1 "The coordinator has not released this recipe" "no release of the build"; nobuild unreleased
+printf '%064d\n' 0 > "$X/released-build"; new; try 1 "The coordinator has not released this recipe" "another recipe was released"; nobuild other
+cp "$W1/margay1.recipe" "$X/released-build"; new; try 1 "The coordinator has not released this recipe" "the number of margay1 is no release"; nobuild margay1
 "$X/real" source 2>/dev/null | sed -n 's/^RECIPE //p' > "$X/released-build"
 new; on badsource; try 1 "not the accepted recipe, nothing was built" "wrong recipe"; nobuild recipe
 echo >> "$X/options.sh"; new; try 1 "this checkout has local changes" "a changed file in the checkout"; nobuild dirty; git -C "$t/r" checkout -q -- "$X/options.sh"

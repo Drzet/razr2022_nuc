@@ -9,7 +9,7 @@ must give the same tree, file for file."""
 import email.header, email.utils, os, re, subprocess, sys, tempfile
 from pathlib import Path
 N = Path(__file__).resolve().parents[2]; R = N.parents[1]
-# Patch files without an author line whose change was written by somebody else as a whole. Decided by Astra, 26 December
+# Patch files without an author line whose change was written by somebody else as a whole. Decided by the coordinator, 26 December
 # 2026. The files stay as they are, a recipe holds their hashes. Name and address as in the other file.
 AUTHORS = {
     "tools/native-shell/patches/iris/0002-iris-optional-encoder-exclusion.patch":

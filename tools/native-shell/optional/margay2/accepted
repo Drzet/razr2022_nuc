@@ -1,4 +1,4 @@
-# What margay2 takes in beside the recipe of margay1, sha256. Reviewed by Astra on 26 December 2026
+# What margay2 takes in beside the recipe of margay1, sha256. Reviewed by the coordinator on 26 December 2026
 # (docs/evidence/margay2-review-2026-12-26.md). Paths from tools/native-shell. Change only with a new review.
 8b2bb0f93b50e681b39bc6c4aa64476eff32d4f2e869889dafd0a1f45cd80529  optional/margay2/0001-clk-qcom-dispcc-sm8450-Fix-disp_cc_mdss_mdp_clk_src-.patch
 45ff42420cda3abd484c645c1d7d129de784592cebd1cabd6e89f2d7c930bb2a  optional/margay2/0002-clk-qcom-alpha-pll-Check-Lucid-Ole-PLL-status-before.patch

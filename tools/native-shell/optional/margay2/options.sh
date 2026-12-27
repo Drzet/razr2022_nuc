@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-# margay1, unchanged, plus what Astra chose on 26 December 2026: the dark inner screen (0001 to 0004),
+# margay1, unchanged, plus what the coordinator chose on 26 December 2026: the dark inner screen (0001 to 0004),
 # recovery of the graphics chip (0005, 0006), decoder (0007, 0008), temperature alarm (0009), early DSP
 # messages (0010), failed display clocks (0011), core voltage for the storage (0012, 0013).
 # Then the built-in sound from ../sound/add.sh: nine patches, four settings. Source in a subshell before build-combined.sh.

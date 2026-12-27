@@ -98,17 +98,17 @@ new; answers n y "" "" y ""; try 0 "BUT the picture came only after setting the 
 new; answers n n y "" "" y ""; try 0 "BUT the picture came only after switching the screen off and on" "dark, off and on helps" try-in3 start; plain; in2 offon
 new; answers n n n; try 1 "the inner screen stays dark" "dark all the time" try-in3 start; plain; [ ! -e "$OUT/trial.pass" ] || wrong "passed"; [ -s "$OUT/dark.txt" ] || wrong "no evidence"; noflash dark
 new; try 0 "Trial: PASS" "picture at once" try-in3 start; ! grep -qE "bright|offon" "$PF/calls" || wrong "remedies without need"
-echo "$R2" > "$PF/runs"; echo 2 > "$X/released-starts"; try 0 "Trial: PASS" "  a second start, once Astra has released it" try-in3 start; try 1 "started already" "  but no third" try-in3 start; echo 1 > "$X/released-starts"; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "starts"
+echo "$R2" > "$PF/runs"; echo 2 > "$X/released-starts"; try 0 "Trial: PASS" "  a second start, once the coordinator has released it" try-in3 start; try 1 "started already" "  but no third" try-in3 start; echo 1 > "$X/released-starts"; [ "$(grep -c '^boot ' "$PF/calls")" = 2 ] || wrong "starts"
 echo "Installation"
 new; try 1 "not passed its RAM start" "without the RAM start" install-in3 check; dry untested
 I3=$(s "$(cat "$W3/in3.image")"); pass() { new; echo "$I3 x" > "$OUT/trial.pass"; says yes; }
-pass; try 0 "PASS, ready.*NOT released" "check" install-in3 check; dry check; try 1 "Astra has not released" "go without a release" install-in3 go; dry unreleased
-echo 0000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another image was released" install-in3 go; dry other
+pass; try 0 "PASS, ready.*NOT released" "check" install-in3 check; dry check; try 1 "The coordinator has not released" "go without a release" install-in3 go; dry unreleased
+echo 0000 > "$X/released-boot_a"; pass; try 1 "The coordinator has not released" "another image was released" install-in3 go; dry other
 nopass() { new; rm -f "$OUT/trial.pass"; says yes; }
 echo "${I3:0:8}" > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "released, but no RAM start" install-in3 go; dry nopass
 printf '00000000\nram-start-accepted\n' > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "accepted, but another image" install-in3 go; dry otheracc
 printf '%s\nram-start-accepted\n' "${I3:0:7}" > "$X/released-boot_a"; nopass; try 1 "has not passed its RAM start" "accepted, but too few digits" install-in3 go; dry short
-printf '%s\nram-start-accepted\n' "${I3:0:8}" > "$X/released-boot_a"; nopass; try 0 "read and accepted by Astra" "accepted by Astra without PASS" install-in3 check; dry check; try 0 "RESULT: in3 is installed" "  installed" install-in3 go; try 0 "RESULT: in2 is back" "  back" install-in3 back
+printf '%s\nram-start-accepted\n' "${I3:0:8}" > "$X/released-boot_a"; nopass; try 0 "read and accepted by the coordinator" "accepted by the coordinator without PASS" install-in3 check; dry check; try 0 "RESULT: in3 is installed" "  installed" install-in3 go; try 0 "RESULT: in2 is back" "  back" install-in3 back
 echo "$I3" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-in3 go; dry no
 pass; try 0 "RESULT: in3 is installed" "install" install-in3 go; [ "$(grep '^flash' "$PF/calls")" = "flash boot_a in3" ] || wrong "flash calls: $(grep flash "$PF/calls")"; try 0 "installed: in3" "  status" install-in3 status
 try 0 "RESULT: in2 is back" "  back" install-in3 back; in2 back; try 0 "installed: in2" "  status" install-in3 status; try 0 "RESULT: in2 is back" "  back twice" install-in3 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote in2 twice"

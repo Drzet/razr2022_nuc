@@ -27,7 +27,7 @@ Audio drivers loaded at boot, Debian held back 20 s, image `3492aa87`. **Nothing
 
 The installer ended with "margay2 is installed and checked", without its addition "The loudspeakers stay silent for now". It leaves that out only if card, **both amplifiers `Attached`** and desktop devices are there. So they do come up at boot, at least in this start. That speaks for the second explanation, lost when the bus sleeps and wakes, or for chance. [INFERRED]
 
-## Agent's answer, reviewed by Astra · 18:10
+## Agent's answer, reviewed by the coordinator · 18:10
 
 `claude/sound-bus` `7e33bac`, [handoff](https://github.com/Drzet/razr2022_nuc/blob/7e33bac9b4a525954f806671f64b4f9c3047312e/docs/handoffs/oneli-sound-bus.md). Cause: after 3 s without sound the bus goes into clock stop, and the amplifiers do not come back from it. The same parts do this on the ASUS Zenfone 9.
 
@@ -73,11 +73,11 @@ Ceiling set to 81, the most the card driver allows (-6 dB with the amplifiers). 
 
 Read in our source: amplifier gain (`PA Volume`) 15, the card driver allows 17, 3 dB more. Compander and boost off. No speaker protection. One of two loudspeakers is defective.
 
-## Louder: agent's answer, reviewed by Astra · 22:45
+## Louder: agent's answer, reviewed by the coordinator · 22:45
 
 `claude/loudness` `0f0ec26`, [handoff](https://github.com/Drzet/razr2022_nuc/blob/0f0ec26aca2afa20b768980f21094052e3cb07f2/docs/handoffs/oneli-loudness.md). Mono, high-pass, compressor and limiter in front of the loudspeaker output only. As a second step `PA Volume` 17 in place of 15, 3 dB, the card driver's limit.
 
-- **Corrected by Astra:** `try-sound` accepted only `margay2`, now `margay3`.
+- **Corrected by the coordinator:** `try-sound` accepted only `margay2`, now `margay3`.
 - **Read in the source:** the amplifier's start values do not touch the gain, and the driver writes the gain back at every waking. So it stays what was set, also with `sound/0006`.
 - `test-sound` as expected, 55 stand-in phones. Not repeated: his loudness figures and the simulation.
 - **Risk:** 3 dB more without speaker protection. Only behind the limiter, and only after the owner found step 2 clean.

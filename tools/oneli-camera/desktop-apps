@@ -45,7 +45,7 @@ look() {
   return $bad; }
 case "${1:-}" in
 build)
-  i=$(inputs); released build "$i" || halt "Astra has not released this build ($i). Nothing was built"
+  i=$(inputs); released build "$i" || halt "The coordinator has not released this build ($i). Nothing was built"
   if sums "$L2" && [ "$(cat "$L2/inputs" 2>/dev/null)" = "$i" ]; then echo "built already"; else
     "$C/debian-folder" tool || exit 1      # its question must be seen, so before the log
     rm -rf "$L2.part"; mkdir -p "$L2.part"; echo "building, log $OUT/build.log"
@@ -55,7 +55,7 @@ build)
   echo "RESULT: PASS, packages in $L2, number $(sha256sum < "$L2/SHA256SUMS" | cut -c1-64). Nothing on the phone has changed" ;;
 go)
   sums "$L2" || halt "no finished packages. First: desktop-apps build"
-  n=$(sha256sum < "$L2/SHA256SUMS" | cut -c1-64); released install "$n" || released install-build "$(cat "$L2/inputs" 2>/dev/null)" || halt "Astra has not released these packages ($n). Nothing was changed"
+  n=$(sha256sum < "$L2/SHA256SUMS" | cut -c1-64); released install "$n" || released install-build "$(cat "$L2/inputs" 2>/dev/null)" || halt "The coordinator has not released these packages ($n). Nothing was changed"
   sums "$L1" || halt "the earlier packages ($L1) are missing or damaged, there would be no way back"
   phone; echo "now: $(versions)"; S "$H/oneli-camera _present" > /dev/null || halt "the cameras do not work before the change. Nothing was changed"
   put "$L2"

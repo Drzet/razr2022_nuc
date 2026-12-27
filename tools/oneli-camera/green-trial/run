@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Stage the trial in a private copy. The released camera files stay intact.
+# bash green-trial/run check|build|go|look|status|back
+# check is offline. build uses desktop-apps.released, go needs a separate release.
+# back uses the preserved +oneli4 packages. No command changes the kernel.
+set -euo pipefail
+stop() { echo "STOP: $1" >&2; exit 1; }
+case ${1:-} in check|build|go|look|status|back) ;; *) stop "Use check, build, go, look, status or back.";; esac
+src=$(cd "$(dirname "$0")/.." && pwd)
+temp=$(mktemp -d "$HOME/.oneli-green.XXXXXXXX") || stop "Cannot prepare the trial directory."
+trap 'rm -rf -- "$temp"' EXIT
+c=$temp/oneli-camera
+mkdir -p "$c/test" "$temp/native-shell/patches/camera"
+cp "$src"/{desktop-apps,desktop-apps.released,debian-folder,build-deb.sh,0*.patch} "$c/"
+cp "$src/test/test-sizes" "$c/test/"
+cd "$c"
+inputs() { cat debian-folder build-deb.sh 0*.patch test/test-sizes | sha256sum | cut -d' ' -f1; }
+[ "$(inputs)" = be80ee440cc1134e453e320efb134f7e1532d1ef3a393bd95afc5cf12c7b5f51 ] || stop "The reviewed oneli4 inputs have changed."
+cp "$src/green-trial/0006-ov50a-green.patch" .
+sed -i 's/+oneli4/+oneli5/g; s/  \* Choose the sensor/  * Balance OV50A green highlights.\\n  * Choose the sensor/' build-deb.sh
+sed -i 's/oneli4/oneli5/g; s/oneli3/oneli4/g' desktop-apps
+grep -qF 'L1=$HOME/oneli/camera/libcam-oneli4; L2=$HOME/oneli/camera/libcam-oneli5;' desktop-apps || stop "Unexpected package directories."
+grep -qF '+oneli5)' build-deb.sh || stop "Unexpected package version."
+# debian-folder counts its input files. The sixth patch makes ten
+sed -i 's/\[ "$n" = 9 \]/[ "$n" = 10 ]/; s/\$n of 9/$n of 10/' debian-folder
+grep -qF '[ "$n" = 10 ] || halt' debian-folder || stop "Unexpected count of input files."
+bash -n debian-folder
+bash -n desktop-apps
+bash -n build-deb.sh
+id=$(inputs)
+if [ "$1" = check ]; then echo "Trial build inputs $id. No build or phone access."; exit 0; fi
+if [ "$1" = build ]; then
+    grep -qxF "build $id" desktop-apps.released || stop "The coordinator has not released this trial build ($id)."
+    cp "$src"/../native-shell/patches/camera/{0005-,0016-}*.patch "$temp/native-shell/patches/camera/"
+fi
+if [ "$1" = go ]; then
+    pkg=$HOME/oneli/camera/libcam-oneli5
+    [ -s "$pkg/inputs" ] && [ "$(cat "$pkg/inputs")" = "$id" ] || stop "No matching trial packages."
+fi
+if [ "$1" != build ]; then
+    cp "$src"/{oneli-camera-setup,exposure-steady} .
+    cp "$src/../native-shell/deb-wifi-b" "$temp/native-shell/"
+fi
+bash desktop-apps "$1"
