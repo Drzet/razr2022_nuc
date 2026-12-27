@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Screens by the fold line. Closed: lock the desktop, cover on, then inner screen and its touch
 off. Open: inner on, then the cover off. Monitors are never touched. Closing does not suspend.
+When a monitor comes or goes KDE loads its layout for that set of screens, on 26 December with the
+cover on although the phone was open. So the two are looked at once more then, and only then: the
+cover can still be switched on by hand.
   oneli-fold on | off | state   as the desktop user: the whole function. Off: closing does nothing
   oneli-fold boot               at every start, before the login window: inner on, cover off, cover
                                 never turned by the rotation sensor
@@ -18,6 +21,7 @@ TOUCH = {"inner": "Goodix Berlin Capacitive TouchScreen", "cover": "cyttsp5"}
 READY, LAYOUTS = R + "/run/oneli-rotation/ready", R + "/var/lib/oneli-screens"
 NOTE = R + "/var/lib/oneli-fold/before.json"
 LASTS, EVERY = float(os.environ.get("ONELI_LASTS", "1")), float(os.environ.get("ONELI_EVERY", "0.25"))
+SETTLE = float(os.environ.get("ONELI_SETTLE", "3"))
 SOON = min(LASTS, 0.3)          # opening: a mistake costs nothing, the desktop stays locked
 
 
@@ -265,14 +269,49 @@ def closed(d, lock=True):
     log("closed: cover on, inner screen and its touch off")
 
 
+def monitors():
+    """Connected monitors, by the kernel's list. Reading it asks no monitor anything."""
+    names = set()
+    for f in glob.glob(R + "/sys/class/drm/card*-*/status"):
+        n = os.path.basename(os.path.dirname(f)).split("-", 1)[1]
+        try:
+            if n not in (INNER, COVER) and open(f).read().strip() == "connected":
+                names.add(n)
+        except OSError:
+            pass
+    return names
+
+
+def again(d, shut):
+    """After KDE has loaded a layout for another set of monitors. True: KDE answered."""
+    s = d.screens()
+    if INNER not in s or COVER not in s:
+        return False
+    inner, cover = s[INNER]["enabled"], s[COVER]["enabled"]
+    if shut:
+        if inner or not cover:
+            log("monitors changed: KDE's layout is not that of a closed phone")
+            closed(d, lock=False)
+    elif cover and not inner:
+        opened(d, "monitors changed")
+    elif cover:
+        d.set(f"{COVER}.disable")
+        touch("cover", False)
+        log("monitors changed: KDE had switched the cover on, " + ("off again" if d.wait(COVER, False) else "WRONG, still on"))
+    return True
+
+
 def watch():
     def end(*_):
         sys.exit(0)
     signal.signal(signal.SIGTERM, end)
     fold, read, now, last, failed, d, looked = Fold(), None, "open", None, 0, None, -9
+    seen, due = set(), []
     while True:
         if time.monotonic() - looked > 1.5:         # all processes: not at every reading
-            d, looked = desk(), time.monotonic()
+            d, looked, there = desk(), time.monotonic(), monitors()
+            if d and (there != seen or (there and d.key() != last)):
+                seen, due = there, [looked + SETTLE, looked + 3 * SETTLE]     # KDE needs a moment, a dock comes in steps
         away = d is None or d.off()
         try:
             if not os.path.exists(READY):
@@ -294,6 +333,10 @@ def watch():
             # Logging in with a closed phone, on a monitor: screens yes, but not locked at once
             closed(d, lock=now == "open" and not fresh and last is not None) if want == "closed" else opened(d, "open" if known == 0 else "counts as open")
             now = want
+        if due and time.monotonic() >= due[0]:
+            due.pop(0)
+            if d and not away:
+                again(d, now == "closed")
         if d is None and last is not None:
             touch("inner", True)
             touch("cover", False)

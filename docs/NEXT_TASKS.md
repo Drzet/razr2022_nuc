@@ -1,4 +1,4 @@
-# Open work · 26 December 2026
+# Open work · 27 December 2026
 
 Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
 
@@ -11,8 +11,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 ## Now
 
 1. **Cameras · `camera`.** The run is done, both lenses have a fixed position, quality is poor. The green trial (+oneli5) against the checkerboard is reviewed and released, next: one build and one look at bright white on the phone. [Handoff](CAMERA.md).
-2. **Kernel branch · owner.** Make `oneli/margay3` and push it to Drzet/linux. [How](../tools/native-shell/optional/clean-branch/README.md).
-3. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· owner · RELEASED**, `tools/fold/fold-install go` from `astra/fold-monitor` `e052585cb2e865498c78362efb34b05881b9b53f`. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
+2. **Last cleaning round · `housekeeping`.** [Assignment](HOUSEKEEPING.md#last-round--27-december-2026).
+3. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· owner · RELEASED**, `tools/fold/fold-install go` from main. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
 4. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)). Read the second core on the phone. No backport before that.
 
 ## Waiting
@@ -25,7 +25,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
 | M4, cache-coherent Wi-Fi and USB | its own test with large transfers. A wrong entry damages data without a message |
 | Other patches of the sister ports | [table](evidence/sister-ports-comparison-2026-12-26.md), verdicts "need" and "unclear" |
-| Last old tools | **After the camera run:** `optional/native-build`, and in `tools/oneli-camera` `build-set`, `check-set`, `compare-desktop`, `preserve-cover2`, `native-build`, `make-image`, after a look at each. **After the next kernel, built from a commit:** `in2`, `in3`, `margay1`, `margay2` and the patch folders below them. First move what is still used: `in3/common.sh`, `margay1/login-quiet`, `margay2/checks`, `margay2/late-start` |
+| Last old tools | **The next kernel, built from a commit** ([branch](https://github.com/Drzet/linux/tree/oneli/margay3), pushed 27 December, tree checked). Then `in2`, `in3`, `margay1`, `margay2` and the patch folders below them go. First move what is still used: `in3/common.sh`, `margay1/login-quiet`, `margay2/checks`, `margay2/late-start` |
 | **Licence of this repository** | the owner's choice. There is none today |
 
 ## Just watch, no test sessions
