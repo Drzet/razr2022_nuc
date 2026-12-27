@@ -45,7 +45,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 
 The main camera already has a weak repeating green difference in the raw data, before libcamera. The bright window follow-up below also shows the strong grid in raw highlights.
 
-I unpacked all six frames per camera using the logged RAW10 layout. Main was 2048×1152, stride 2560, BGGR. Ultrawide was 2104×1560, stride 2640, GBRG. The largest green samples were 643 and 710 out of 1023.
+`camera` unpacked all six frames per camera using the logged RAW10 layout. Main was 2048×1152, stride 2560, BGGR. Ultrawide was 2104×1560, stride 2640, GBRG. The largest green samples were 643 and 710 out of 1023.
 
 White wall, 128×128 patches. Coordinates start at the top left of the unrotated raw file. Means are in raw counts, with no black subtraction. Positions run across the top row of each 2×2 cell, then the bottom row.
 
@@ -55,9 +55,9 @@ White wall, 128×128 patches. Coordinates start at the top left of the unrotated
 | Main 768,384 | 359.26 | 602.67 | 603.11 | 371.53 | −0.53 |
 | Ultrawide 880,384 | 621.25 | 340.24 | 375.37 | 620.07 | +1.75 |
 
-For each green on the first row of the cell I subtracted the mean of the four diagonal greens. This cancels a linear brightness gradient. I left two pixels around each patch out of that calculation. The first patch gave −3.21 to −2.92 over six frames. Discarding the two low bits gave −3.11 on average. Splitting that patch by position in a 4×4 grid gave −3.16 to −3.06 for the same green, with no large extra 4×4 effect there.
+For each green on the first row of the cell `camera` subtracted the mean of the four diagonal greens. This cancels a linear brightness gradient. `camera` left two pixels around each patch out of that calculation. The first patch gave −3.21 to −2.92 over six frames. Discarding the two low bits gave −3.11 on average. Splitting that patch by position in a 4×4 grid gave −3.16 to −3.06 for the same green, with no large extra 4×4 effect there.
 
-**Does it reach the picture?** I compared the six-frame main raw mean with the separate main colour PNG of the same scene. [INFERRED] Centred crop starting at raw x=64, y=36. I averaged the same diagonal difference in 64×64 tiles starting at PNG x=2, y=2, 13 columns by 16 rows, excluding columns 8–13 of the first five rows to avoid the socket. Across 178 wall tiles the Pearson correlation was 0.970 in green, −0.030 in red and −0.085 in blue. Each raw frame alone gave 0.960 to 0.965 in green.
+**Does it reach the picture?** `camera` compared the six-frame main raw mean with the separate main colour PNG of the same scene. [INFERRED] Centred crop starting at raw x=64, y=36. `camera` averaged the same diagonal difference in 64×64 tiles starting at PNG x=2, y=2, 13 columns by 16 rows, excluding columns 8–13 of the first five rows to avoid the socket. Across 178 wall tiles the Pearson correlation was 0.970 in green, −0.030 in red and −0.085 in blue. Each raw frame alone gave 0.960 to 0.965 in green.
 
 **Limit.** In the main A/B/C exposure PNGs some bright 64×64 areas showed 14–18 counts between the two green positions on an 8-bit scale. The corresponding difference in the colour run is much smaller. The small raw difference on both cameras cannot by itself explain why only the main showed that strong grid in these PNGs. [INFERRED] The sign changes across the frame make a single global green correction unsuitable.
 
@@ -71,11 +71,11 @@ For each green on the first row of the cell I subtracted the mean of the four di
 
 Every G1 sample in the first patch and every G2 sample in the second reached the 10-bit ceiling. After allowing for slope as above, the first patch still gave +369.69 to +370.01 and the second −220.87 to −220.18 across the six frames. This places the strong split at or before raw capture. The file cannot separate sensor behaviour, settings, calibration and raw transport. [INFERRED] Keeping measured green values during interpolation carries the split into the picture. A single gain for one green would worsen the opposite patch.
 
-**Offline check only.** For a green sample and the mean of its four diagonal greens, I used their midpoint when the larger value reached 1000 and the difference exceeded 100 raw counts. All neighbours came from the original frame. Inside the central 24×24 of each bright patch the absolute mean diagonal difference fell from over 220 counts to below 0.02 in every frame. This measures cancellation of the repeating pattern only. It cannot recover clipped detail or establish colour accuracy. Before adoption, test for false corrections on real edges, preserve texture, and check the sensor mode and calibration against the vendor setup. No build or deployment.
+**Offline check only.** For a green sample and the mean of its four diagonal greens, `camera` used their midpoint when the larger value reached 1000 and the difference exceeded 100 raw counts. All neighbours came from the original frame. Inside the central 24×24 of each bright patch the absolute mean diagonal difference fell from over 220 counts to below 0.02 in every frame. This measures cancellation of the repeating pattern only. It cannot recover clipped detail or establish colour accuracy. Before adoption, test for false corrections on real edges, preserve texture, and check the sensor mode and calibration against the vendor setup. No build or deployment.
 
 ### Mode comparison and selective correction
 
-I compared patch 0016 with Motorola's [Aion OV50A driver](https://github.com/MotorolaMobilityLLC/kernel-mtk/tree/4cbe43fe20dc19b9c5218553468efb3b868567c5/drivers/misc/mediatek/imgsensor/src-v4l2/common/mot_aion_ov50a_mipi_raw). Aion is the source for our tables. It is a different phone.
+`camera` compared patch 0016 with Motorola's [Aion OV50A driver](https://github.com/MotorolaMobilityLLC/kernel-mtk/tree/4cbe43fe20dc19b9c5218553468efb3b868567c5/drivers/misc/mediatek/imgsensor/src-v4l2/common/mot_aion_ov50a_mipi_raw). Aion is the source for our tables. It is a different phone.
 
 - Both binned mode tables match all 231 register writes in order. Our 1096 initial writes match Aion's table without crosstalk data after excluding reset and stream control. The driver handles those separately.
 - Aion normally loads 3568 bytes of module calibration at initialisation. Its alternative table adds 3536 writes at 0x7290 through 0x805f. Oneli does neither. Aion writes 0x04 to 0x5002 on successful calibration. Both binned modes later write 0x98 there. The 8192×6144 mode writes 0x0f.
@@ -83,7 +83,7 @@ I compared patch 0016 with Motorola's [Aion OV50A driver](https://github.com/Mot
 
 **Read-only experiment.** From tools/oneli-camera, run `python3 check-green.py --width 2048 /path/to/checker-main.raw` on a saved tightly packed BGGR RAW10 file. It reads one frame at a time, writes nothing and never opens the camera. Use 4096 for main-full.
 
-I counted cells with one green at 1023 and an absolute difference above 150. The candidate requires one green at least 1000, a consistent difference above 40 against all diagonal greens of both sites, and no red or blue neighbour differing by more than 96 at two pixels distance along either axis. It splits the original green sum evenly within the cell. These thresholds are experimental.
+`camera` counted cells with one green at 1023 and an absolute difference above 150. The candidate requires one green at least 1000, a consistent difference above 40 against all diagonal greens of both sites, and no red or blue neighbour differing by more than 96 at two pixels distance along either axis. It splits the original green sum evenly within the cell. These thresholds are experimental.
 
 Across six window frames 26,205 cells met the strong criterion. The candidate changed 25,262 of those. It skipped 594 at possible edges and 349 others. It also changed 32,480 less extreme cells. On the strong set the mean absolute difference between G1 and the four surrounding G2 samples fell from 240.46 to 11.10 raw counts (95.4%). No cell changed in the six earlier main colour frames. The edge rule only checks red and blue contrast. Green-only edges, fine textures and highlight colour still need visual checks. This is an offline measurement, with no change to live processing.
 
@@ -101,7 +101,7 @@ The scenes differ in framing and fraction clipped. Counts cannot rank the modes.
 
 ## Version decision for the checkerboard trial
 
-Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This isolates the change and keeps the camera plugins matched. Evaluate 0.8.0 separately before colour and autofocus work. I checked [upstream v0.8.0](https://github.com/libcamera-org/libcamera/tree/v0.8.0/src), not a Debian build.
+Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This isolates the change and keeps the camera plugins matched. Evaluate 0.8.0 separately before colour and autofocus work. `camera` checked [upstream v0.8.0](https://github.com/libcamera-org/libcamera/tree/v0.8.0/src), not a Debian build.
 
 | Patch | For a later 0.8.0 trial |
 |---|---|
@@ -112,6 +112,15 @@ Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This 
 | 0005 target and lens | Retain fixed lens control until autofocus is proven. Re-tune the new shared exposure algorithm instead of assuming 1.8 has the same meaning. |
 
 The newer softisp has a colour matrix. Any migration must keep the PipeWire and GStreamer plugins matched and test both cameras with rollback available.
+
+## Isolated OV50A trial for coordinator review
+
+The candidate is in `tools/oneli-camera/green-trial`. It uses a private copy of the packaging inputs, leaves the released build untouched and keeps +oneli4 for rollback. The candidate checks the model, packed BGGR10 format, resolution and stride. It copies the read-only input to scratch memory and corrects the green pair before statistics and interpolation. It needs two additional frame buffers. Check processing time and exposure stability. The earlier measurements describe the Python experiment. The C++ code has not been compiled or run yet.
+
+- Offline check from the repository root: `bash tools/oneli-camera/green-trial/run check`. Expected build input SHA256 `6497f64abdfb2c293f317cfa7255add835cfd1259bc165b581d6b54155d3cde3`.
+- Only after coordinator release on cat5: `bash tools/oneli-camera/green-trial/run build`. Review package hashes before releasing installation. Never install without the intact +oneli4 backup.
+- After separate installation release: `bash tools/oneli-camera/green-trial/run go` through the existing desktop-apps route. Check for `OV50A green balance enabled` on main only, both camera rates and steady exposure. Compare the bright wall and fine text. Check that colour and edges hold up.
+- Rollback on cat5: `bash tools/oneli-camera/green-trial/run back`.
 
 ## Suggested order
 
