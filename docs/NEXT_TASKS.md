@@ -18,7 +18,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` | `on-phone` to compare the Android 14 overlay and modules with the [published settings and protection logic](evidence/flip-battery-58.md). Existing files only. No power changes released |
+| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` | [Installed comparison](evidence/flip-battery-58.md) complete for selected paths. Check existing records for switch states, main current sign and reset behaviour before proposing power changes. No live trial released |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
