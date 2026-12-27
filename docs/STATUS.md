@@ -30,7 +30,7 @@
 | Temperature | chip, board and both batteries logged. The chip slows down at about 95 °C. **No limit by case temperature, so no long full load** | iris3-cover2 |
 | Suspend | **does not wake up**, switched off | |
 | Volume keys, vibration, flash | not finished | |
-| Modem, SIM, GPS, NFC | not started. Not in this round | |
+| Modem, SIM, GPS, NFC | not started. Cellular and eSIM perhaps later | |
 
 Kernel log: `invalid ipcrouter packet` now and then, no damage seen ([#43](https://github.com/Drzet/razr2022_nuc/issues/43)).
 

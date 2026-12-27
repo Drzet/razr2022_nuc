@@ -11,7 +11,7 @@ Coordinator: Astra, an AI agent. The owner relays, merges, deletes branches and 
 ## Now
 
 1. **Camera run · owner · RELEASED, 27 December in daylight.** `tools/oneli-camera/camera-quality go`, phone on cat5 USB. White balance, exposure, focus, pictures for the colours. Until it is reported nobody changes `tools/oneli-camera`.
-2. **Housekeeping.** Docs, workflows and branches are done. Open: Astra's answer to the [old tools](TOOLS-PROPOSAL.md), then the push of the clean kernel branch to Drzet/linux by the owner. [How](../tools/native-shell/optional/clean-branch/README.md).
+2. **Kernel branch · owner.** Make `oneli/margay3` and push it to Drzet/linux. [How](../tools/native-shell/optional/clean-branch/README.md).
 3. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· owner · RELEASED**, `tools/fold/fold-install go` from `astra/fold-monitor` `e052585cb2e865498c78362efb34b05881b9b53f`. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
 4. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)). Read the second core on the phone. No backport before that.
 
@@ -27,6 +27,7 @@ Coordinator: Astra, an AI agent. The owner relays, merges, deletes branches and 
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
 | M4, cache-coherent Wi-Fi and USB | its own test with large transfers. A wrong entry damages data without a message |
 | Other patches of the sister ports | [table](evidence/sister-ports-comparison-2026-12-26.md), verdicts "need" and "unclear" |
+| Last old tools | **After the camera run:** `optional/native-build`, and in `tools/oneli-camera` `build-set`, `check-set`, `compare-desktop`, `preserve-cover2`, `native-build`, `make-image`, after a look at each. **After the next kernel, built from a commit:** `in2`, `in3`, `margay1`, `margay2` and the patch folders below them. First move what is still used: `in3/common.sh`, `margay1/login-quiet`, `margay2/checks`, `margay2/late-start` |
 | **Licence of this repository** | the owner's choice. There is none today |
 
 **Newer libcamera, found by Astra, not tested.** 0.7.0 brought debayering on the graphics chip and a colour matrix, 0.8.0 exists as a Debian package (tuning files in `ipa/softisp`). Autofocus by contrast from others: `cyjin-yl/tb371fc-mainline` pull 27, `lenovo-basements/linux-asphalt-build` issue 2, manual focus by Vasiliy Doylov on the libcamera list. Qualcomm's hardware driver (CAMSS OPE) is not for our chip. Wanted: which version, which of our five patches are still needed, what PipeWire needs, licences, heat and speed on the graphics chip, way back.
