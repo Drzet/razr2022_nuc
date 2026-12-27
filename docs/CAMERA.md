@@ -15,7 +15,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 | 3. Blur from movement | one picture has doubled edges. Exposure time is not in the pictures | longest exposure in use |
 | 4. Muted colours, haze, green in dark parts | no colour matrix, no saturation. Black level fixed in patch 0004 | smeared lens? True black level of the main sensor, 64 of 1023 is assumed |
 | 5. Bright and dark parts lost | target 1.8 chosen by the owner, before it was 2.5. No HDR, no local tone mapping | |
-| 6. "Could not play stream" once | `msm_csid0` busy, the link of the ultrawide was still on. `media-ctl -r` cleared it | who left it on |
+| 6. "Could not play stream" once | `msm_csid0` busy, the link of the ultrawide was still on. `media-ctl -r` cleared it | whether refreshing cached flags resolves #57 |
 
 ## The parts
 
@@ -211,6 +211,16 @@ On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --hig
 - Cost on the same 2.3 GHz Xeon core as before: 2048x1152 up to 7 ms, 4096x3072 up to 40 ms in these frames.
 - To know: a cell whose split was evened falls below 250 and stays in the white balance.
 - **Released for build and installation.** Live tests and what they mean: `camera`.
+
+## Issue 57 · rear camera busy after a different client
+
+The owner identifies the local Sonnet agent as `oneli - local`. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) records that direct ultrawide capture left csiphy4 routed to csid0. A fresh cam could start main. PipeWire could not, until a media reset. A separate timeout with no enabled input is unexplained.
+
+[INFERRED] A long-lived libcamera client can have stale flags for both the competing route and the one it needs. In upstream [0.4.0](https://github.com/libcamera-org/libcamera/blob/v0.4.0/src/libcamera/pipeline/simple/simple.cpp#L671-L725), setupLinks checks those flags before changing links. [PipelineHandler::acquire](https://github.com/libcamera-org/libcamera/blob/v0.4.0/src/libcamera/pipeline_handler.cpp) locks the media devices on the first user. Patch 0008 reads CAMSS data links under that lock, checks identities and endpoints before updating any cached flags, and unlocks on failure. No kernel changes, global link resets or per-frame work. There is no live trace yet of the stale flags in the failing client.
+
++oneli7 keeps the seven +oneli6 patches. The modified media_device.cpp compiled with upstream headers and warnings as errors. An isolated host check of the refresh method covered both route changes, unchanged links, read failures, topology changes, missing, duplicate and mismatched links. The staged desktop-apps passed 41 offline checks with stand-ins. No ARM64 build or phone result yet.
+
+On cat5 use `bash tools/oneli-camera/green-trial/run --links check`, then the same prefix with `build` and `go`. Build and install released by camera for input f5e2ec6254d7b1917cfa16ff2034d91a8dffe3130983e075c8e33c88dec935d8. Installation checks the earlier +oneli6 manifest and package checksums. Keep the desktop session logged in and camera apps closed. The normal installation restarts the desktop media services once. The following handover test uses no reset or restart between captures. It requests five eight-frame PipeWire streams, including both directions after direct cam use and a same-camera handover. Check Snapshot afterwards. Use `--links verify` for the handover check alone and `bash tools/oneli-camera/green-trial/run --links back` to return to +oneli6.
 
 ## Suggested order
 
