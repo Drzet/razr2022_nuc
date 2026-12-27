@@ -204,6 +204,14 @@ The original trial still produces the reviewed +oneli5 input hash. The new +onel
 
 On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --highlights check` stages the inputs without building. After coordinator build release use `bash tools/oneli-camera/green-trial/run --highlights build`. Installation needs a separate release. Keep +oneli5 for rollback with `bash tools/oneli-camera/green-trial/run --highlights back`. The test should compare the bright frame, curtain and fine text at the installed exposure, with the phone stationary. Check frame rate on that bright scene.
 
+### Coordinator's check of +oneli6
+
+- Compiled in 0.4.0 with all seven patches, no warnings. Grid correction at both limits and the white balance sums equal an independent calculation on 16 calculated frames, both modes. With the filter off the sums are those of before.
+- Build route reaches the real build, install and way back pass `test-desktop-apps`.
+- Cost on the same 2.3 GHz Xeon core as before: 2048x1152 up to 7 ms, 4096x3072 up to 40 ms in these frames.
+- To know: a cell whose split was evened falls below 250 and stays in the white balance.
+- **Released for build and installation.** Live tests and what they mean: `camera`.
+
 ## Suggested order
 
 **1. Checkerboard.** Review the offline correction before a cat5 build. Confirm frame rate, exposure stability, edge detail and highlight colour on the phone. Do not load unverified calibration data.
