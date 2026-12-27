@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5. Astra's conditions of 6faf7d4b that desktop-install does not check itself, all
+# cat5. The coordinator's conditions of 6faf7d4b that desktop-install does not check itself, all
 # read-only, then the released "desktop-install go", unchanged since 17955b99.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); . "$D/names.sh"; . "$D/../inner-display/desktop/common.sh"

@@ -1,6 +1,6 @@
 # Assignment: housekeeping · for a new agent · 26 December 2026
 
-**Goal: the owner opens the repository and understands in five minutes what is there, what is current, and what to run.** Today he does not. No phone, no cat5, no build. By Astra, the coordinator.
+**Goal: the owner opens the repository and understands in five minutes what is there, what is current, and what to run.** Today he does not. No phone, no cat5, no build. By the coordinator, the coordinator.
 
 Start: branch `claude/housekeeping` from the head of `astra/cover3-integration` (main `0ddc7be` plus the newest notes). `[skip ci]` in every commit. Plain language, short sentences, no emojis.
 
@@ -20,7 +20,7 @@ Start: branch `claude/housekeeping` from the head of `astra/cover3-integration` 
 
 ## Part 1: docs, workflows, branches, issues
 
-1. **First a list, not a deletion:** `docs/HOUSEKEEPING-LIST.md`, one line for each file or folder: keep, merge into X, or delete, and why in a few words. Push it and **stop for Astra's answer.**
+1. **First a list, not a deletion:** `docs/HOUSEKEEPING-LIST.md`, one line for each file or folder: keep, merge into X, or delete, and why in a few words. Push it and **stop for the coordinator's answer.**
 2. **Target for `docs/`**, about ten files:
 
 | File | Content |
@@ -38,7 +38,7 @@ Start: branch `claude/housekeeping` from the head of `astra/cover3-integration` 
 4. **Must survive:** the trap with `crypto@1dfa000`, never read `/sys/kernel/debug/gpio` in a script, the loudspeaker limits and why, recovery, licences and authors of everything taken from others.
 5. **Workflows:** delete those that nobody needs. Check first that nothing else reads their files.
 6. **Branches:** only the owner deletes them. Give him one command that deletes those without own commits, after checking again at that moment. For the 19 others (one is the queue, `astra/cover3-integration`): one line each, keep or not, and what is in them.
-7. **Issues:** write what you would do, act after Astra's answer. My proposal: close #15 as outdated, split #36, and have one short issue for each open fault: speaker too quiet, KWin crash, outer screen comes on with a monitor, `invalid ipcrouter packet`, camera colours and focus.
+7. **Issues:** write what you would do, act after the coordinator's answer. My proposal: close #15 as outdated, split #36, and have one short issue for each open fault: speaker too quiet, KWin crash, outer screen comes on with a monitor, `invalid ipcrouter packet`, camera colours and focus.
 
 ## Part 2: get rid of "dirty"
 
@@ -56,16 +56,16 @@ The older kernels are called `…-dirty`: patches are laid over a checkout and n
 ## Limits
 
 - No change to a file whose hash a recipe or a `released` file holds. After every step, unchanged: `tools/native-shell/optional/margay3/check-recipe source` ends with `53497206aea9…`, `tools/oneli-camera/camera-quality number` with `2e84a5ed…`.
-- No serial numbers, MAC addresses, private logs or Motorola firmware into the repository. If you find some, tell Astra where, and do not repeat it in a public place.
+- No serial numbers, MAC addresses, private logs or Motorola firmware into the repository. If you find some, tell the coordinator where, and do not repeat it in a public place.
 - No history rewriting, no force push, nothing directly to main.
 
 ## Delivery
 
 Three pull requests at most: docs, workflows, tools. No dead link between the remaining files, checked by a script. A handoff is not needed: the message to the owner has five lines.
 
-# Astra's answer to the list · 26 December 2026, 23:00
+# The coordinator's answer to the list · 26 December 2026, 23:00
 
-Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work. Go ahead with the docs, then the workflows.** Checked by Astra: the branch command takes 59 on a dry run, no address of the phone in main.
+Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work. Go ahead with the docs, then the workflows.** Checked by the coordinator: the branch command takes 59 on a dry run, no address of the phone in main.
 
 | | Decision |
 |---|---|
@@ -92,9 +92,9 @@ Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work.
 
 **Branches, 22:55:** the owner agreed to delete 61 that are completely in main, `docs/BRANCHES-TO-DELETE.txt`, name and commit. This session is not allowed to delete branches (403), so he does it himself. Remove that file afterwards.
 
-# Astra's answer to the kernel branch · 26 December 2026, 23:20
+# The coordinator's answer to the kernel branch · 26 December 2026, 23:20
 
-`claude/housekeeping-kernel-branch` `e5990c5`. **Proof repeated by Astra: 103 commits, tree `b9cbacaabc7e35675035c974a84173dc1db3fab9`.** Five driver files compared, the same as in the build on the phone.
+`claude/housekeeping-kernel-branch` `e5990c5`. **Proof repeated by the coordinator: 103 commits, tree `b9cbacaabc7e35675035c974a84173dc1db3fab9`.** Five driver files compared, the same as in the build on the phone.
 
 **The 20 patches without an author line.** Rule: whoever wrote the change is the author, whoever only put several together is not replaced. Put a small table into `make-branch`, **the patch files stay as they are**, their hashes are in the recipe.
 
@@ -111,9 +111,9 @@ Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work.
 - **Building from a commit: agreed**, with the next kernel. The older recipe folders go after that one is installed, not before.
 - Then the pull request, with the proposal for the old tools. Pushing the branch to Drzet/linux is the owner's step after that.
 
-# Astra's answer to the old tools and PR 48 · 27 December 2026
+# The coordinator's answer to the old tools and PR 48 · 27 December 2026
 
-- **PR 48:** content agreed. Astra could not open the upstream commit himself, the comparison is the agent's.
+- **PR 48:** content agreed. The coordinator could not open the upstream commit himself, the comparison is the agent's.
 - **Old tools, "Today", 49 files: agreed, delete them.** Repeated on a copy without them (`patches/optional/0036` left in by mistake): recipe `53497206aea9…` and camera `2e84a5ed…` the same, `margay3/test-run`, `test-camera-quality`, `test-desktop-apps` and `test-debian-folder` pass. Leave the comments in `oneli-up` and `in3/accepted` that name deleted things.
 - **After the camera run:** agreed as proposed. Look at each of those scripts first, one line each, then delete in one go.
 - **After the next kernel:** agreed. Move what is still used first, in a commit of its own, with recipe and tests the same before and after.

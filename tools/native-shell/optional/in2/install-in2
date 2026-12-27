@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB, unfolded. in2 on boot_a, with in1 as the way back. Writes boot_a and
-# no other partition. "go" refuses until Astra has released this very image in "released-boot_a".
+# no other partition. "go" refuses until the coordinator has released this very image in "released-boot_a".
 #   install-in2 check    read-only: is everything there, above all the way back
 #   install-in2 go       check, modules and clock service, boot_a, start, check again
 #   install-in2 finish   the checks after "go", again
@@ -34,9 +34,9 @@ finish() {
   echo "$IMG2" > "$W2/installed"; echo "RESULT: in2 is installed and checked. The clock is proved by the next ordinary power-off: afterwards the time is right without internet"; }
 in1_modules_only() { in1_modules && echo "  ok  modules of in1 still there for the way back"; }
 case "${1:-}" in
-check) check; echo "RESULT: PASS, ready. Nothing was changed. $(grep -qx "$I2" "$D/released-boot_a" 2>/dev/null && echo "Released" || echo "NOT released yet by Astra")" ;;
+check) check; echo "RESULT: PASS, ready. Nothing was changed. $(grep -qx "$I2" "$D/released-boot_a" 2>/dev/null && echo "Released" || echo "NOT released yet by the coordinator")" ;;
 go)
-  check; grep -qx "$I2" "$D/released-boot_a" 2>/dev/null || halt "Astra has not released this image for boot_a. Nothing was changed"
+  check; grep -qx "$I2" "$D/released-boot_a" 2>/dev/null || halt "The coordinator has not released this image for boot_a. Nothing was changed"
   read -rp "This writes in2 to boot_a in place of in1. Way back at any time: install-in2 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
   addr; "$C/camset" push "$SET2" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of in2 were not copied. boot_a is unchanged"; }
   service install || halt "clock service not installed. boot_a is unchanged. Then: install-in2 back"; S sync; flash "$IMG2"

@@ -3,7 +3,7 @@
 # cat5, phone on cat5 USB, logged in, inner screen on, margay1 or margay2 running. Which compression ranges does the
 # inner screen want? No new kernel, no restart, nothing is installed. A restart of the phone undoes everything.
 #   inner-lines go      three pictures of the same page, one question each. About two minutes
-#   inner-lines number  what Astra writes into the file `released`, without it `go` does nothing
+#   inner-lines number  what the coordinator writes into the file `released`, without it `go` does nothing
 #   inner-lines off     after an interruption: the panel driver's own ranges again
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); . "$HERE/../margay2/common.sh"; set +e      # sets a D of its own
@@ -25,7 +25,7 @@ picture() { # letter, table. Answer in $a: y = lines
   now=$(S "sh $X/phone table"); [ "$now" = "$2" ] || halt "the screen was off in between (table $now). Keep it on and repeat: inner-lines go"
   echo "picture $1, table $2: $([ $a = y ] && echo LINES || echo clean)" | tee -a "$OUT/result.txt"; }
 go() {
-  local a one three four; [ "$(head -1 "$HERE/released" 2>/dev/null)" = "$(number)" ] || halt "not released by Astra. Nothing was done"
+  local a one three four; [ "$(head -1 "$HERE/released" 2>/dev/null)" = "$(number)" ] || halt "not released by the coordinator. Nothing was done"
   reach 3 || halt "phone not reachable on cat5 USB"; R=$(S 'uname -r')
   case "$R" in "$R1") K=$K1 ;; "$R4") K=$K4 ;; *) halt "the phone runs $R, not margay1 or margay2" ;; esac
   S "ps -o user= -C kwin_wayland | grep -qvw sddm" || halt "log in to the desktop first"
@@ -39,7 +39,7 @@ go() {
   case "$one$three$four" in
   yny) echo "RESULT: table 3 is the right one. It goes into the next kernel" ;;
   yyn) echo "RESULT: table 4 is the right one, not the expected 3" ;;
-  ynn) echo "RESULT: 3 and 4 are both clean, 3 is Motorola's for this panel. Astra decides" ;;
+  ynn) echo "RESULT: 3 and 4 are both clean, 3 is Motorola's for this panel. The coordinator decides" ;;
   yyy) echo "RESULT: none of them. Either the panel has other ranges, or the lines have another cause" ;;
   *) echo "RESULT: the page does not show the fault with today's table, so nothing follows" ;; esac | tee -a "$OUT/result.txt"
   echo "Paste this output. Close the page on the phone."; }

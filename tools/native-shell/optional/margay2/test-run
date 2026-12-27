@@ -24,7 +24,7 @@ O1=$(old "$W1" margay1 "$R1"); H1=$(s "$W1/oneli-shell-$O1.img"); sed -i -e "s/^
 printf '#!/bin/bash\necho "RECIPE two"\n' > "$X/check-recipe"
 cat > "$X/build-margay2" <<'P'
 #!/bin/bash
-echo build >> $PF/calls; [ ! -s $PF/nobuild ] || { echo "STOP: Astra has not released this recipe for a build" >&2; exit 1; }; echo "RESULT: PASS, built and checked"
+echo build >> $PF/calls; [ ! -s $PF/nobuild ] || { echo "STOP: the coordinator has not released this recipe for a build" >&2; exit 1; }; echo "RESULT: PASS, built and checked"
 P
 O4=$(old "$W4" margay2 "$R4"); echo two > "$W4/margay2.recipe"; I4=$(s "$W4/oneli-shell-$O4.img")
 cat > "$O/sound/try-sound" <<'P'
@@ -126,9 +126,9 @@ new; on dead2; try 1 "NOT BACK YET" "the second start does not come up" run-marg
 new; on bootfail; try 1 "The start is not used up" "fastboot refuses" run-margay2 go; off bootfail; echo "$R1" > "$PF/runs"; says y; try 0 "RESULT: PASS, both starts" "  again, both starts are still there" run-margay2 go; home1 bootfail
 new; on otherbuild; try 0 "not everything is right" "another build runs" run-margay2 go; has "kernel or modules are not this margay2" other; [ "$(grep -c '^boot ' "$PF/calls")" = 1 ] || wrong "a second start of another build"; home1 other; nopass other
 new; echo 5 > "$PF/early"; try 0 "RESULT: PASS, both starts" "the start program answers before Debian: waited for" run-margay2 go; [ ! -s "$PF/pause" ] || wrong "the pause stayed on the phone"; home1 early
-echo "The second start once more, as Astra allows"
+echo "The second start once more, as the coordinator allows"
 new; on badfirst; on otherbuild; try 0 "not everything is right" "spoiled first" run-margay2 go; off otherbuild; off badfirst; rm -f "$OUT/done-2"; echo "$R4 x" > /dev/null; echo finished > "$OUT/done-1"; echo failed > "$OUT/done-2"; echo "blacklist apr" > "$PF/hold"; echo 20 > "$PF/pause"
-try 1 "used up" "  not without Astra" run-margay2 go; printf '2\nrepeat-2 00000000\n' > "$X/released-starts"; try 1 "used up" "  not for another image" run-margay2 go
+try 1 "used up" "  not without the coordinator" run-margay2 go; printf '2\nrepeat-2 00000000\n' > "$X/released-starts"; try 1 "used up" "  not for another image" run-margay2 go
 printf '2\nrepeat-2 %s\n' "${I4:0:8}" > "$X/released-starts"; says y; try 0 "SUMMARY" "  allowed: only the second start, sound at boot" run-margay2 go; has "start 2:      ok  +sound: PASS loaded at boot" again; has "start 2:      ok  +late start: PASS" again; grep '^boot' "$PF/calls" | tail -1 | grep -q 'pause=20 hold=$' || wrong "pause or hold: $(grep '^boot' "$PF/calls" | tail -1)"; [ ! -s "$PF/pause" ] || wrong "pause left"; home1 again; noflash again
 try 1 "used up" "  only once" run-margay2 go; echo 2 > "$X/released-starts"
 echo "Interrupted"
@@ -140,11 +140,11 @@ new; try 0 "RESULT: PASS" "before the report" run-margay2 go; try 0 "== end" "re
 echo "Installation"
 rm -f "$X/released-boot_a"; new; try 1 "not passed its RAM starts" "without the RAM starts" install-margay2 check; dry untested
 pass() { new; echo "$I4 x" > "$OUT/trial.pass"; on soundfiles; says yes; }
-pass; try 0 "PASS, ready.*NOT released" "check" install-margay2 check; dry check; : > "$X/released-boot_a"; try 1 "Astra has not released" "go, release file empty" install-margay2 go; dry unreleased
-echo 00000000 > "$X/released-boot_a"; pass; try 1 "Astra has not released" "another image was released" install-margay2 go; dry other
+pass; try 0 "PASS, ready.*NOT released" "check" install-margay2 check; dry check; : > "$X/released-boot_a"; try 1 "The coordinator has not released" "go, release file empty" install-margay2 go; dry unreleased
+echo 00000000 > "$X/released-boot_a"; pass; try 1 "The coordinator has not released" "another image was released" install-margay2 go; dry other
 echo "${I4:0:8}" > "$X/released-boot_a"; new; says yes; try 1 "has not passed its RAM starts" "released, but no RAM starts" install-margay2 go; dry nostarts
 printf '%s\nram-start-accepted\n' "${I4:0:7}" > "$X/released-boot_a"; new; says yes; try 1 "has not passed its RAM starts" "accepted, but too few digits" install-margay2 go; dry short
-printf '%s\nram-start-accepted\n' "${I4:0:8}" > "$X/released-boot_a"; new; says yes; try 0 "RESULT: margay2 is installed" "accepted by Astra without PASS" install-margay2 go; grep -q '^soundfiles' "$PF/calls" || wrong "sound files not installed"
+printf '%s\nram-start-accepted\n' "${I4:0:8}" > "$X/released-boot_a"; new; says yes; try 0 "RESULT: margay2 is installed" "accepted by the coordinator without PASS" install-margay2 go; grep -q '^soundfiles' "$PF/calls" || wrong "sound files not installed"
 echo "$I4" > "$X/released-boot_a"; pass; says no; try 1 "not installed, nothing" "the owner says no" install-margay2 go; dry no
 pass; try 0 "RESULT: margay2 is installed and checked$" "install" install-margay2 go; order install "push wifi level flash kernel"; grep -qx 'flash boot_a margay2' "$PF/calls" || wrong "flash calls"; try 0 "installed: margay2" "  status" install-margay2 status; try 0 "RESULT: margay2 is installed" "  finish again" install-margay2 finish; off late; try 1 "not right: late-start" "  the driver order is gone: named" install-margay2 finish; on late
 try 0 "RESULT: margay1 is back" "  back" install-margay2 back; home1 back; hasnot NOTE back; try 0 "installed: margay1" "  status" install-margay2 status; try 0 "RESULT: margay1 is back" "  back twice" install-margay2 back; [ "$(grep -c '^flash' "$PF/calls")" = 2 ] || wrong "wrote margay1 twice"

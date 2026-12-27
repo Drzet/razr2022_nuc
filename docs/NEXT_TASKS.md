@@ -1,6 +1,6 @@
 # Open work · 26 December 2026
 
-Coordinator: Astra, an AI agent. The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
+Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
 
 **Goal (owner, 26 December): first repair everything on `margay3` that can be repaired. A bit later perhaps cellular and eSIM. The rest waits.** No release work.
 
@@ -10,7 +10,7 @@ Coordinator: Astra, an AI agent. The owner relays, merges, deletes branches and 
 
 ## Now
 
-1. **Cameras · new developer, Astra 6.3 (OpenAI).** The run is done, both lenses have a fixed position, quality is poor. First: the checkerboard. [Handoff](CAMERA.md). The former camera agent keeps the kernel.
+1. **Cameras · `camera`.** The run is done, both lenses have a fixed position, quality is poor. First: the checkerboard. [Handoff](CAMERA.md).
 2. **Kernel branch · owner.** Make `oneli/margay3` and push it to Drzet/linux. [How](../tools/native-shell/optional/clean-branch/README.md).
 3. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· owner · RELEASED**, `tools/fold/fold-install go` from `astra/fold-monitor` `e052585cb2e865498c78362efb34b05881b9b53f`. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
 4. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)). Read the second core on the phone. No backport before that.

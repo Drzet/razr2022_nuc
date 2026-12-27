@@ -16,7 +16,7 @@ freeze() { # KDE's settings as the owner left them, private, on cat5
   [ "$(tar -tzf "$f" 2>/dev/null | grep -cE 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ]; }
 start() {
   in2_here; in3_here
-  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(cat "$D/released-starts")" ] || halt "in3 has been started already ($(xargs < "$OUT/started")). Released by Astra: $(cat "$D/released-starts"). If it still runs: try-in3 checks"
+  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(cat "$D/released-starts")" ] || halt "in3 has been started already ($(xargs < "$OUT/started")). Released by the coordinator: $(cat "$D/released-starts"). If it still runs: try-in3 checks"
   reach 3 || halt "phone not reachable on cat5 USB"; runs "$R2" || halt "the phone does not run in2"
   flashed "$IMG2" "$I2" || halt "boot_a is not the installed in2"; echo "  ok  boot_a holds in2"
   in2_modules || { tail -2 "$OUT/phone-in2.txt"; halt "the modules of in2 on the phone are not complete"; }; echo "  ok  modules of in2 on the phone, every file"
@@ -66,7 +66,7 @@ checks() {
   flashed "$IMG2" "$I2" || bad="$bad boot_a"
   echo; cat "$OUT/in2-hfi.txt" 2>/dev/null || true; grep -E '^(SOUND|PICTURE|SCREENS|GPU):' "$LOGF" || true; cat "$OUT/seen.txt"
   [ -z "$bad" ] || halt "not right:$bad. in3 goes on running, leave it. Paste the output. Everything is in $OUT"
-  echo "$I3 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), Astra decides about that" || true)"
+  echo "$I3 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), the coordinator decides about that" || true)"
   read -rp "Enter restarts the phone to in2. Save open work first. " _ < "$TTY"; back; }
 back() {
   reach 5 || halt "phone not reachable on cat5 USB"

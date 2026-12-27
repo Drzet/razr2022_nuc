@@ -1,6 +1,6 @@
 # Rear cameras · handoff · 27 December 2026
 
-**For the new camera developer, Astra 6.3 (OpenAI).** The coordinator has the same first name: here "you" is the camera developer, "coordinator" the other one. The owner carries messages and is the only one with the phone. Start here, the rest is linked.
+For the agent `camera`. The owner carries messages and is the only one with the phone. IDs and rules: [AGENTS](../AGENTS.md). Start here, the rest is linked.
 
 **Goal: pictures that are sharp and clean enough for daily use.** Both rear cameras. The inner one is parked. Not a goal: matching Android, which uses Qualcomm's image processor and Motorola's tuning. We have neither.
 
@@ -59,11 +59,11 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 ## Rules
 
 - **One thing at a time for the owner, few and short tests, one command each.** Look at pictures yourself, that is why you were chosen. He should not judge sharpness by numbers.
-- The cable to cat5 is in the way for cameras. Work on the phone, over Wi-Fi or through the local agent.
+- The cable to cat5 is in the way for cameras. Work on the phone, over Wi-Fi or through the agent `on-phone`.
 - **Builds only on cat5**, never on GitHub. `desktop-apps build` stops without a line in `desktop-apps.released`, the coordinator adds it after reading the change. Way back: `desktop-apps back` to `+oneli3`, `quality-shot unset` for the values.
 - **Pictures never go to GitHub**, the repository is public. Numbers and text do. No Motorola files either.
 - **The main camera's stabiliser, DW9781C at 0x72, stays without power.** The published drivers can erase its firmware.
-- Own branch, `[skip ci]`, pull request, the owner merges. No force push. Results into this file, no new handoff documents. Mark what is inferred. More rules: [AGENTS](../AGENTS.md).
+- Own branch `camera/…`, `[skip ci]`, pull request, the owner merges. No force push. Results into this file, no new handoff documents. Mark what is inferred. More rules: [AGENTS](../AGENTS.md).
 - `tools/oneli-camera` is free for you. Everything outside it: ask the coordinator.
 
 **First delivery:** where the checkerboard comes from, shown on an unprocessed file, and what you would do about it. No build before that.

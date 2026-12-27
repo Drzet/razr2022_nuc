@@ -1,4 +1,4 @@
-# What margay1 takes in beside the recipe of in3, sha256. Astra accepted the first
+# What margay1 takes in beside the recipe of in3, sha256. The coordinator accepted the first
 # four on 25 December 2026 (recipe 4e126e4b), 0005 is NOT reviewed yet. Change only with a new review.
 5fbb98eacfe0ed5b51e3036baf50fbc63d45156ca8c669ccb294553e2d951bc1  optional/margay1/0001-drm-msm-reset-after-a-failed-preemption.patch
 5bec35d191733784731ee4e8acf562600c10a79d40120a70653003a621c32a05  optional/margay1/0002-panel-oneli-inner-report-brightness.patch

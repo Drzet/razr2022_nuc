@@ -125,19 +125,19 @@ summary() { # always, also after a STOP in the middle
   n=$(grep -c '|NOT|' "$RES"); for k in 1 2; do grep -qs finished "$OUT/done-$k" || { n=$((n + 1)); echo "start $k:      not finished or not made"; }; done
   rm -f "$OUT/trial.pass"
   if [ "$n" = 0 ] && [ "$(grep -cE '^[12]\|inner screen\|ok \|picture at once' "$RES")" = 2 ] && [ "$(grep -cE '^[12]\|sound\|ok \|' "$RES")" = 2 ] && [ "$(grep -cE '^[12]\|kernel\|ok \|' "$RES")" = 2 ] && grep -q '^1|graphics|ok |' "$RES" && grep -q '^2|late start|ok |' "$RES"; then
-    echo "$I4 $(id_of 2)" > "$OUT/trial.pass"; echo "RESULT: PASS, both starts"; else echo "RESULT: not everything is right, Astra decides"; fi
+    echo "$I4 $(id_of 2)" > "$OUT/trial.pass"; echo "RESULT: PASS, both starts"; else echo "RESULT: not everything is right, the coordinator decides"; fi
   [ -n "${BACK:-}" ] || echo "THE PHONE IS NOT BACK YET: run-margay2 back"
   echo "Paste this output, it is also in $OUT/run.txt"; }
 
 go() {
-  local k m; m=$(head -n 1 "$D/released-starts" 2>/dev/null); [ "$m" = 2 ] || halt "Astra has not released the two RAM starts of margay2. Nothing was changed"
+  local k m; m=$(head -n 1 "$D/released-starts" 2>/dev/null); [ "$m" = 2 ] || halt "The coordinator has not released the two RAM starts of margay2. Nothing was changed"
   part "1 of 5: build margay2, the phone is not needed yet"
   "$D/build-margay2" || halt "margay2 was not built. The phone was not touched"
   margay1_here; margay2_here
   if [ "$(cat "$OUT/image" 2>/dev/null)" != "$I4" ]; then rm -f "$RES" "$OUT/late-there" "$OUT"/starts "$OUT"/done-? "$OUT/trial.pass"; echo "$I4" > "$OUT/image"; fi      # another build, everything anew
-  # "repeat-2" and the image, second line of released-starts: Astra allows the second start once more, without the hold
+  # "repeat-2" and the image, second line of released-starts: the coordinator allows the second start once more, without the hold
   AGAIN=; if [ "$(sed -n 2p "$D/released-starts")" = "repeat-2 ${I4:0:8}" ] && [ ! -e "$OUT/again-2" ] && [ -e "$OUT/done-1" ]; then AGAIN=1; rm -f "$OUT/done-2"; sed -i '/^2 /d' "$OUT/starts"; sed -i '/^2|/d' "$RES"; fi
-  [ ! -e "$OUT/done-1" ] || [ ! -e "$OUT/done-2" ] || halt "both starts of this image are used up. Results: $RES. To repeat something is Astra's decision. If the phone still runs margay2: run-margay2 back"
+  [ ! -e "$OUT/done-1" ] || [ ! -e "$OUT/done-2" ] || halt "both starts of this image are used up. Results: $RES. To repeat something is the coordinator's decision. If the phone still runs margay2: run-margay2 back"
   part "2 of 5: now the phone"
   read -rp "Phone on cat5 USB, not in the dock, unfolded, work saved. Then Enter. " _ < "$TTY"
   ready; [ -s "$OUT/starts" ] || { sound_ready; late_ready; }

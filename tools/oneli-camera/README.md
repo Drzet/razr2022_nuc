@@ -8,7 +8,7 @@ Use the [cover3 contract](../../docs/handoffs/oneli-camera-native-build.md) for 
 
 Hardware facts, evidence and risks: [handoff](../../docs/handoffs/oneli-camera.md).
 
-**One session for all three cameras on the normal desktop kernel. Waits for Astra's release.** Base `74a0e8e8`, camera `78f16fee`, tools `39399949`. BOB stays at 3.320 V. No fingerprint, no regulator change. The main camera's stabiliser stays without power.
+**One session for all three cameras on the normal desktop kernel. Waits for the coordinator's release.** Base `74a0e8e8`, camera `78f16fee`, tools `39399949`. BOB stays at 3.320 V. No fingerprint, no regulator change. The main camera's stabiliser stays without power.
 
 This kernel is Iris3-cover2 plus the cameras: cover, decoder and both battery logs keep working. It is only started from RAM. The installed Iris3-cover3 stays in `boot_a` with its modules, and a normal restart brings it back. **Start with a cool, charged phone.**
 
@@ -97,7 +97,7 @@ Look at `ultrawide-picture.png`, `inner-picture.png` and `main-picture.png`. If 
 
 ## 5. libcamera, time-limited
 
-**Held until Astra has reviewed the monitoring logs. Without her release skip to step 6.**
+**Held until the coordinator has reviewed the monitoring logs. Without her release skip to step 6.**
 
 For every camera that gave good pictures. About 2 minutes of processor load with all three. The same battery limits apply, checked between the captures. Stop if either half feels hot.
 

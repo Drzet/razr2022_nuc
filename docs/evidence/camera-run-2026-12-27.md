@@ -34,7 +34,7 @@ near ultrawide f target 1.8 lens 895 sharp 2.09
 near ultrawide f target 1.8 lens 1023 sharp 2.09
 ```
 
-## The rest, on the phone itself, by the local agent · RELEASED
+## The rest, on the phone itself, by `on-phone` · RELEASED
 
 The cable to cat5 is in the way. `camera-quality` needs cat5, but `quality-shot`, which it calls, runs on the phone. As root, from a checkout of `main`, folder `tools/oneli-camera`. **Change no file of that folder.**
 

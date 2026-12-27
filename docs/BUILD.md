@@ -1,6 +1,6 @@
 # Building and installing
 
-**Words used here.** `cat5` is the owner's build PC, an ARM64 machine. The phone hangs on its USB cable and answers as `172.16.42.1`. `Lynx` is the older build PC, a Windows PC with WSL. `boot_a` is the partition the phone starts from. "From RAM" means a start for one time, nothing is written. `Astra` is the AI agent that coordinates and reviews.
+**Words used here.** `cat5` is the owner's build PC, an ARM64 machine. The phone hangs on its USB cable and answers as `172.16.42.1`. `Lynx` is the older build PC, a Windows PC with WSL. `boot_a` is the partition the phone starts from. "From RAM" means a start for one time, nothing is written. `the coordinator` is the AI agent that coordinates and reviews.
 
 ## The three commands that matter
 
@@ -18,7 +18,7 @@ cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3
 
 ## Rules
 
-Kernels are built by the owner on cat5, never on GitHub and never on the phone. A build, a RAM start and a flash each need Astra's release: the scripts read it from a `released-…` file and stop without it.
+Kernels are built by the owner on cat5, never on GitHub and never on the phone. A build, a RAM start and a flash each need the coordinator's release: the scripts read it from a `released-…` file and stop without it.
 
 ## How a kernel is made
 

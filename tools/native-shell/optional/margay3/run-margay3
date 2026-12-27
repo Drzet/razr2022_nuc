@@ -3,7 +3,7 @@
 # cat5. margay3: built, then started once from RAM and tried. boot_a is never written here.
 #   run-margay3 build     only the build, about 25 minutes, the phone is not needed
 #   run-margay3 go        the build if it is missing, one start from RAM, all checks. Phone on cat5 USB, not in the
-#                         dock, unfolded, margay2 running. Afterwards it stays in margay3 until Astra has read the output
+#                         dock, unfolded, margay2 running. Afterwards it stays in margay3 until the coordinator has read the output
 #   run-margay3 back      restart to margay2, its makeshift for the loudspeakers on again
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +12,7 @@ if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then (umask 077; mkdir -p "$HOME/o
 BAD=; WAYBACK="Way back to margay2: run-margay3 back"
 no() { BAD="$BAD $1"; echo "  NOT $2"; }
 debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
-build() { [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" = 1 ] || halt "Astra has not released margay3. Nothing was done"; "$D/build-margay3" || halt "margay3 was not built. The phone was not touched"; }
+build() { [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" = 1 ] || halt "The coordinator has not released margay3. Nothing was done"; "$D/build-margay3" || halt "margay3 was not built. The phone was not touched"; }
 tries() { # what this kernel is for, by the owner's eyes and ears
   local a; echo; screen_state || no lines "the inner screen does not use its own compression ranges"
   if tar -C "$D/../inner-lines" -cf - phone page.html | P "rm -rf /run/inner-lines; mkdir -m 755 /run/inner-lines && tar -C /run/inner-lines --no-same-owner -xf -" && S "sh /run/inner-lines/phone page" > /dev/null; then

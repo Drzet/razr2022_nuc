@@ -8,9 +8,9 @@ LOG=$W4/build-margay1.log; mkdir -p "$W4"
 [ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
 "$D/check-recipe" source > "$OUT/source.txt" || { cat "$OUT/source.txt"; halt "not the accepted recipe, nothing was built"; }
 RECIPE=$(sed -n 's/^RECIPE //p' "$OUT/source.txt"); echo "  ok  recipe ${RECIPE:0:16}"
-# Astra writes the recipe's number into this file after her review
-[ -n "$RECIPE" ] && [ "$(head -n 1 "$D/released-build" 2>/dev/null)" = "$RECIPE" ] || halt "Astra has not released this recipe for a build. Nothing was built"
-echo "  ok  released for a build by Astra"; in3_here
+# The coordinator writes the recipe's number into this file after her review
+[ -n "$RECIPE" ] && [ "$(head -n 1 "$D/released-build" 2>/dev/null)" = "$RECIPE" ] || halt "The coordinator has not released this recipe for a build. Nothing was built"
+echo "  ok  released for a build by the coordinator"; in3_here
 art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || halt "the producer's settings are missing: ~/oneli/dp-art2"
 for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s "$HOME/oneli/$f" ] || halt "$HOME/oneli/$f is missing, the desktop needs it"; done
 busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0;; esac; done; return 1; }

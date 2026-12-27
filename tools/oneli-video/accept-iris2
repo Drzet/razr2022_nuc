@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Docked phone, desktop user. Acceptance test for the iris2 kernel (Astra,
+"""Docked phone, desktop user. Acceptance test for the iris2 kernel (the coordinator,
 22 Dec 20:03): Firefox with decoder-owned buffers and the packaged Moonlight
 over V4L2, both without the surface-owned workaround, and no new graphics
 faults while they run. Then a short check that the VA-API fallback still works.

@@ -15,9 +15,9 @@ freeze() { # KDE's settings as the owner left them, private, on cat5
   (umask 077; S "cd / && ls -d var/lib/sddm/.config/kwinoutputconfig.json home/*/.config/kwinoutputconfig.json home/*/.config/plasma-org.kde.plasma.desktop-appletsrc home/*/.config/plasmashellrc home/*/.config/kwinrc 2>/dev/null | tar -czf - -T -" > "$f")
   [ "$(tar -tzf "$f" 2>/dev/null | grep -cE 'kwinoutputconfig.json$|appletsrc$')" -ge 3 ]; }
 start() {
-  [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" -gt 0 ] 2>/dev/null || halt "Astra has not released a RAM start of margay1. Nothing was changed"
+  [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" -gt 0 ] 2>/dev/null || halt "The coordinator has not released a RAM start of margay1. Nothing was changed"
   in3_here; margay1_here
-  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(cat "$D/released-starts")" ] || halt "margay1 has been started already ($(xargs < "$OUT/started")). Released by Astra: $(cat "$D/released-starts"). If it still runs: try-margay1 checks"
+  [ "$(cat "$OUT/started" 2>/dev/null | wc -l)" -lt "$(cat "$D/released-starts")" ] || halt "margay1 has been started already ($(xargs < "$OUT/started")). Released by the coordinator: $(cat "$D/released-starts"). If it still runs: try-margay1 checks"
   reach 3 || halt "phone not reachable on cat5 USB"; runs "$R3" || halt "the phone does not run in3"
   flashed "$IMG3" "$I3" || halt "boot_a is not the installed in3"; echo "  ok  boot_a holds in3"
   in3_modules || { tail -2 "$OUT/phone-in3.txt"; halt "the modules of in3 on the phone are not complete"; }; echo "  ok  modules of in3 on the phone, every file"
@@ -74,7 +74,7 @@ checks() {
   flashed "$IMG3" "$I3" || bad="$bad boot_a"
   echo; cat "$OUT/in3-hfi.txt" 2>/dev/null || true; grep -E '^(KERNEL|PICTURE|CAMERAS|MAIN CAMERA|ULTRAWIDE):' "$LOGF" || true; cat "$OUT/seen.txt"
   [ -z "$bad" ] || halt "not right:$bad. margay1 goes on running, leave it. Paste the output. Everything is in $OUT"
-  echo "$I4 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), Astra decides about that" || true)$(! grep -q "^ULTRAWIDE: BLACK" "$LOGF" || echo ". BUT the ultrawide was black, its rotation is still open")"
+  echo "$I4 $(cat "$OUT/boot2")" > "$OUT/trial.pass"; echo "RESULT: PASS, everything in one start$(grep -q "^PICTURE: only" "$LOGF" && echo ". BUT the picture came $(sed -n "s/^PICTURE: //p" "$LOGF"), the coordinator decides about that" || true)$(! grep -q "^ULTRAWIDE: BLACK" "$LOGF" || echo ". BUT the ultrawide was black, its rotation is still open")"
   [ -z "${ONE:-}" ] || return 0     # one-run goes on in this start
   read -rp "Enter restarts the phone to in3. Save open work first. " _ < "$TTY"; back; }
 back() {

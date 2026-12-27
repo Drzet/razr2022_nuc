@@ -13,7 +13,7 @@ D = Path(__file__).resolve().parent
 NS, OPT = D.parents[1], D.parent
 IN1 = "91238e9e61c3ac9a7841e728d098b497e4ba4ac7cda3c23ea9b5c8dc01da4ca9"
 BASE = "6ae444199945eae07c5e3dccec9b9e6ed33e8dd1"
-# Over the hashes of the 66 patches in order, and over the settings text. Astra's values, 25 December
+# Over the hashes of the 66 patches in order, and over the settings text. The coordinator's values, 25 December
 PATCHES66, CONFIG1 = "fffdb4e381ceea1f7fc70a86bda421023f94da4772c50df29caa138f645560fd", "71eeff54be2bcde3763b9f20916675b4b243ce7fffbf7bebbd0c4afe587f0af0"
 NEW = ["../optional/rtc/0001-oneli-rtc.patch", "../optional/in2/0001-oneli-free-the-fold-line.patch"]
 NAME1, NAME2 = '"-dpdiag-iris3-cover3-camera3-in1"', '"-dpdiag-iris3-cover3-camera3-in2"'
