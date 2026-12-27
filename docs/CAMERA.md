@@ -115,12 +115,20 @@ The newer softisp has a colour matrix. Any migration must keep the PipeWire and 
 
 ## Isolated OV50A trial for coordinator review
 
-The candidate is in `tools/oneli-camera/green-trial`. It uses a private copy of the packaging inputs, leaves the released build untouched and keeps +oneli4 for rollback. The candidate checks the model, packed BGGR10 format, resolution and stride. It copies the read-only input to scratch memory and corrects the green pair before statistics and interpolation. It needs two additional frame buffers. Check processing time and exposure stability. The earlier measurements describe the Python experiment. The C++ code has not been compiled or run yet.
+The candidate is in `tools/oneli-camera/green-trial`. It uses a private copy of the packaging inputs, leaves the released build untouched and keeps +oneli4 for rollback. The candidate checks the model, packed BGGR10 format, resolution and stride. It copies the read-only input to scratch memory and corrects the green pair before statistics and interpolation. It needs two additional frame buffers. Check processing time and exposure stability. The earlier measurements describe the Python experiment. The C++ code has not run on the phone yet, see the coordinator's check below.
 
-- Offline check from the repository root: `bash tools/oneli-camera/green-trial/run check`. Expected build input SHA256 `6497f64abdfb2c293f317cfa7255add835cfd1259bc165b581d6b54155d3cde3`.
+- Offline check from the repository root: `bash tools/oneli-camera/green-trial/run check`. Expected build input SHA256 `14122e2f89dc5b42cc983e1369b612ea2538a606f4874522d7ab289a92fed5fa`.
 - Only after coordinator release on cat5: `bash tools/oneli-camera/green-trial/run build`. Review package hashes before releasing installation. Never install without the intact +oneli4 backup.
 - After separate installation release: `bash tools/oneli-camera/green-trial/run go` through the existing desktop-apps route. Check for `OV50A green balance enabled` on main only, both camera rates and steady exposure. Compare the bright wall and fine text. Check that colour and edges hold up.
 - Rollback on cat5: `bash tools/oneli-camera/green-trial/run back`.
+
+### Coordinator's check, 27 December
+
+- Compiled with all six patches in 0.4.0 on a PC, no warnings. On 24 calculated frames in both modes the C++ gives the same result as an independent copy of the rules in `check-green.py`, bit for bit. No access outside the picture (address sanitizer, two 64x64 frames).
+- **Fixed:** `debian-folder` accepts exactly nine input files, the sixth patch made ten and the build would have stopped on cat5. `green-trial/run` now changes the count in its private copy. New input number above.
+- **Cost on one core of a 2.3 GHz Xeon, not the phone:** 2048x1152 takes 2 ms, 12 ms if every cell is corrected. 4096x3072 takes 10 to 14 ms, 66 ms if every cell is corrected. Full size with a large white area is the case to watch.
+- **Limit:** a bright pattern of one-pixel rows looks like the split and is evened too. Single lines eight pixels apart were left alone.
+- Released for build and installation on cat5, one way back: `green-trial/run back`. While +oneli5 is on the phone do not run `camera-quality go`, it would put +oneli4 back.
 
 ## Suggested order
 

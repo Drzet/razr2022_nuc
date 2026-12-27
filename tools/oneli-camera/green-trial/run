@@ -22,6 +22,10 @@ sed -i 's/+oneli4/+oneli5/g; s/  \* Choose the sensor/  * Balance OV50A green hi
 sed -i 's/oneli4/oneli5/g; s/oneli3/oneli4/g' desktop-apps
 grep -qF 'L1=$HOME/oneli/camera/libcam-oneli4; L2=$HOME/oneli/camera/libcam-oneli5;' desktop-apps || stop "Unexpected package directories."
 grep -qF '+oneli5)' build-deb.sh || stop "Unexpected package version."
+# debian-folder counts its input files. The sixth patch makes ten
+sed -i 's/\[ "$n" = 9 \]/[ "$n" = 10 ]/; s/\$n of 9/$n of 10/' debian-folder
+grep -qF '[ "$n" = 10 ] || halt' debian-folder || stop "Unexpected count of input files."
+bash -n debian-folder
 bash -n desktop-apps
 bash -n build-deb.sh
 id=$(inputs)
