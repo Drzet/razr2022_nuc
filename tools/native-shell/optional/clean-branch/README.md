@@ -14,11 +14,9 @@ It needs a copy of Drzet/linux that has the base `6ae44419`. It pushes nothing. 
 
 `cover-touch/0002` was compared with the [upstream commit](https://github.com/torvalds/linux/commit/f7d9c8c1bd779dadb8ea5e6225a5ed2c301abdb2) on 27 December: every changed line is the same. A later base that contains this commit does not need our patch.
 
-## Pushing it to Drzet/linux
+## On GitHub
 
-- **Nothing would start there:** the only workflow in the base runs for pushes to `razr/boot`.
-- The branch contains the base, so it also protects the base from being lost.
-- Owner: run `make-branch`, compare the tree with the number above, then in that copy `git push origin oneli/margay3`.
+[`oneli/margay3`](https://github.com/Drzet/linux/tree/oneli/margay3), pushed by the owner on 27 December, tip `252b9e4b512f`. Compared with the output of `make-branch`: authors, dates, texts and every tree are the same. It contains the base `6ae44419`. A push starts nothing there: the only workflow in the base runs for `razr/boot`.
 
 ## Building from a commit
 

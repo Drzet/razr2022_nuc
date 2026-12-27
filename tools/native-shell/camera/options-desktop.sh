@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # The installed Iris3-cover3 desktop plus all three cameras. Source in a subshell
-# before build-combined.sh; tools/oneli-camera/build-set does that.
+# before build-combined.sh.
 # The desktop's own list is taken from its file, so both cannot drift apart.
 # options.sh (camera2, without decoder, cover and flip bus) stays the fallback.
 _n="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
