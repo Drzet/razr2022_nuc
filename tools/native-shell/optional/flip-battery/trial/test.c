@@ -153,7 +153,7 @@ static void trial(void)
 	assert(!trial_limit_ma(1, 0) && !trial_limit_ma(1, 300001));
 	assert(!trial_limit_ma(1, 1200000) && trial_limit_ma(1, 300000) == 300);
 	s.usb_max_ma = 1500;
-	for (i = 0; i < 4; i++, t += 181000) {
+	for (i = 0; i < 4; i++, t += 211000) {
 		d = decide(&p, &s, t - 1000);
 		assert(d.ma == 600);
 		cap_trial(&d, 300);
@@ -162,11 +162,16 @@ static void trial(void)
 			s.usb_ma = 1301;
 		else
 			s.main_ma = -50;
-		assert(!decide(&p, &s, t).ma);
+		assert(decide(&p, &s, t).ma == (i % 2 ? 180 : 600));
+		for (int j = 1; j < 30; j++)
+			assert(decide(&p, &s, t + j * 1000).ma);
+		assert(decide(&p, &s, t + 29999).ma);
+		assert(!decide(&p, &s, t + 30000).ma);
+		assert(p.usb_stops == (unsigned int)i + 1);
 		s.usb_ma = 300;
 		s.main_ma = 0;
-		interrupted(&p, t + 1);
-		assert(!decide(&p, &s, t + 179999).ma);
+		interrupted(&p, t + 30001);
+		assert(!decide(&p, &s, t + 209999).ma);
 	}
 	assert(!decide(&p, &s, 3600000).ma);
 	s.online = 0;
@@ -180,6 +185,66 @@ static void trial(void)
 	d = decide(&p, &s, 3604000);
 	cap_trial(&d, 300);
 	assert(d.ma == 180 && d.input_ma == 200);
+}
+
+static void dips(void)
+{
+	struct protection p = { 0 };
+	struct reading s = nominal;
+	unsigned int seed, rate, i;
+	struct demand d;
+
+	s.main_ma = -50;
+	assert(!once(s).ma);
+	s.main_ma = 0;
+	s.usb_max_ma = 1500;
+	assert(decide(&p, &s, 0).ma == 600);
+	s.usb_ma = 1250;
+	assert(decide(&p, &s, 10).input_ma == 200);
+	s.usb_ma = 1500;
+	assert(decide(&p, &s, 100).ma == 180);
+	s.usb_ma = 300;
+	s.main_ma = -50;
+	assert(decide(&p, &s, 30099).ma == 180);
+	s.main_ma = 0;
+	assert(decide(&p, &s, 30100).ma == 180 && !p.deficit_until_ms);
+	s.main_ma = -50;
+	assert(decide(&p, &s, 30101).ma == 180);
+	assert(!decide(&p, &s, 60101).ma && p.usb_stops == 1);
+
+#define IMMEDIATE(field, value) do { \
+	p = (struct protection){ 0 }; s = nominal; \
+	assert(decide(&p, &s, 0).ma); s.main_ma = -50; \
+	assert(decide(&p, &s, 1000).ma); s.field = value; \
+	d = decide(&p, &s, 1001); \
+	assert(!d.ma && !d.path && !p.deficit_until_ms && !p.usb_stops); \
+} while (0)
+	IMMEDIATE(online, 0);
+	IMMEDIATE(vbus, 0);
+	IMMEDIATE(ready, 0);
+	IMMEDIATE(usb_ma, 0);
+	IMMEDIATE(usb_max_ma, 0);
+	IMMEDIATE(usb_mv, 4400);
+	IMMEDIATE(flip_dc, 450);
+	IMMEDIATE(main_dc, 450);
+	IMMEDIATE(flip_ma, 1500);
+	IMMEDIATE(flags, 0);
+	IMMEDIATE(cooling, 4);
+#undef IMMEDIATE
+	for (rate = 1; rate <= 22; rate = rate == 1 ? 5 : 22) {
+		seed = 58;
+		s = nominal;
+		p = (struct protection){ 0 };
+		for (i = 0; i < 7200; i++) {
+			seed = 1664525U * seed + 1013904223U;
+			s.main_ma = i && seed % 100 < rate ? -50 : 0;
+			d = decide(&p, &s, i * 1000);
+			cap_trial(&d, 300);
+			assert(d.ma == 300 && !p.usb_stops);
+		}
+		if (rate == 22)
+			break;
+	}
 }
 
 static void review(void)
@@ -199,9 +264,9 @@ static void review(void)
 			s.usb_ma = 300 + included * d.input_ma;
 		}
 		s.usb_ma = 1400;
-		assert(!decide(&p, &s, 600000).ma);
+		assert(decide(&p, &s, 600000).ma == 180);
 		s.usb_ma = 300;
-		assert(!decide(&p, &s, 601000).ma);
+		assert(decide(&p, &s, 601000).ma == 180 && !p.usb_stops);
 	}
 	s.online = s.vbus = 0;
 	s.flip_mv += 300;
@@ -309,6 +374,7 @@ int main(void)
 	envelope();
 	review();
 	trial();
+	dips();
 	n = faults(d) + faults(link);
 	{
 		struct demand capped = d;
