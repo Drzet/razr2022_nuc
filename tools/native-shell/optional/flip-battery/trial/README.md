@@ -4,7 +4,7 @@
 
 ## Recovery alone (D)
 
-**Recovery blocked.** [E on margay3](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8131240219) found no gunyah-wdt platform device and no registered watchdog. [SCM discovery](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/drivers/firmware/qcom/qcom_scm.c#L2932-L2973) registers the platform device independently of CONFIG_GUNYAH_WATCHDOG. Enabling the driver alone cannot supply the missing device. The cause is unresolved. Panic settings cover a kernel that reaches panic, leaving a silent hang uncovered. Keep the following fragment for review only.
+**Recovery blocked.** [E on margay3](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8131240219) found no gunyah-wdt platform device and no registered watchdog. [SCM discovery](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/drivers/firmware/qcom/qcom_scm.c#L2932-L2973) registers the platform device independently of CONFIG_GUNYAH_WATCHDOG. Enabling the driver alone cannot supply the missing device. [INFERRED] The [boot log and installed module evidence](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8131942892) explain why Linux skips the UUID query. Firmware watchdog support remains unverified. Panic settings cover a kernel that reaches panic, leaving a silent hang uncovered. Keep the following fragment for review only.
 
 The optional recovery.config now contains only panic on oops and a five-second restart delay. It does not depend on the flip driver. The separate [watchdog investigation](watchdog.md) covers discovery. Leave the earlier PID 1 drop-in aside.
 
