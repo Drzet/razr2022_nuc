@@ -8,7 +8,7 @@ Motorola published the charger, gauge and charge manager sources. The public One
 
 [Oneli wiring and limits](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-common-overlay.dtsi#L225-L274) · [Motorola callback](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/sgm4154x_charger_lite/sgm4154x_charger_lite.c#L2817-L2935) · [USB input](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/sgm4154x_charger_lite/sgm4154x_charger_lite.c#L789-L804)
 
-PM8350B GPIO1 and GPIO3 are active high in the overlay. PM8350C GPIO2 is the separate active-low charger enable. The software names do not establish the physical current paths through U900.
+PM8350B GPIO1 and GPIO3 are active high in the overlay. PM8350C GPIO2 is the separate active-low charger enable. The drawing below identifies three parallel paths between the packs.
 
 Each pack uses its own correction. Subtract current in mA times resistance in mΩ divided by 1000 from measured mV, truncating each correction towards zero. Subtract main from flip after both corrections. The [fallbacks](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/sgm4154x_charger_lite/sgm4154x_charger_lite.c#L3044-L3056) are 40 mΩ for flip and 60 mΩ for main. The public Oneli charger node omits both properties.
 
@@ -25,7 +25,7 @@ Each pack uses its own correction. Subtract current in mA times resistance in m�
 
 The table assumes valid data, a present pack, normal mode and no override. A ceiling never commands charging. [Thermal and current limits](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/sgm4154x_charger_lite/sgm4154x_charger_lite.c#L231-L259) also apply. The overlay distinguishes a 1214 mA profile from a 1200 mA charger maximum.
 
-The extra isolation rule requires all three conditions together — charger online, input current above zero after conversion to mA, and main current at least zero. The [flip gauge](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/bq27426_fg_mmi/bq27426_fg_mmi.c#L1357-L1361) and Oneli inversion flag give positive charging current. [Main GLINK](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/qti_glink_charger/qti_glink_charger.c#L589-L601) passes the firmware value through with unit conversion. The firmware sign is unverified.
+The extra isolation rule requires all three conditions together — charger online, input current above zero after conversion to mA, and main current at least zero. The [flip gauge](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/bq27426_fg_mmi/bq27426_fg_mmi.c#L1357-L1361) and Oneli inversion flag give positive charging current. [Main GLINK](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/qti_glink_charger/qti_glink_charger.c#L589-L601) passes the firmware value through with unit conversion. The sign of the Linux main reading is covered below.
 
 ## Protection and timing
 
@@ -54,3 +54,50 @@ The [margay3 driver](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa86835
 The [SG Micro data sheet](https://www.sg-micro.com/rect/assets/3d8571cb-6d41-4154-8ee5-929f5b2630d5/SGM41516_SGM41516D.pdf) pp. 23, 30, 39–40, 45–46 documents watchdog fallback, fault latching, charge enable, current and ID. Watchdog expiry can restore charge enable and 2040 mA. Actual current also depends on nCE and input conditions. A software stop alone cannot establish safe behaviour after reset.
 
 [Existing telemetry](https://github.com/Drzet/razr2022_nuc/blob/667868fe718c980d3a842e864f61040284c9aa97/tools/native-shell/optional/pack-telemetry/oneli-packs#L182-L196) reads register 0x09 once. This consumes fault history. NTC is live. A future driver needs sole ownership of fault reads and must retain history separately from active faults.
+
+## Can software guarantee a safe stop?
+
+**No for active charging on the documented circuit.** A single charger reset while the PMIC continues to drive enable low defeats the programmed current ceiling. A stalled host can also leave charging active without pack temperature supervision. This finding concerns the guarantees available to a Linux driver. It does not establish that an overcurrent has occurred or that every board is populated as drawn.
+
+### Circuit traced from the owner's original screenshots
+
+Motorola `maven.cpm` rev 03, `Schematics_256_MP_0616.pdf`. References below are drawing designators. The fitted PVT parts, actual voltages and boot states remain unmeasured. No drawing or firmware is included.
+
+- **CHARGER: SMG41516D** (printed title). The enlarged label reads **U502** SGM41516D, correcting U500 in the [archived transcription](https://github.com/Drzet/razr2022_nuc/blob/archive/astra/fingerprint-pid1-20261222/docs/oneli_schematic_evidence_2026-10-15.md#L49). E3 (CE_N) connects to CHG_EN. R503 is 10 kΩ to VREG_S10B_1P8. R516 to ground is marked DNI. The PM8350C CTRL/GPIO drawing puts CHG_EN on **GPIO2, pin 134**. This agrees with the [board pin state](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-common-overlay.dtsi#L83-L121). The selected Android state drives high. It says nothing about the interval before the driver takes ownership.
+- [INFERRED] With S10B valid, R503 fitted and the PMIC high impedance, CE_N should rise above the 1.3 V high threshold. The resistor cannot override a driven low. If S10B disappears, no independent high bias is established. U502 can be powered from battery or VBUS. See SG Micro pp. 5, 11 and 20.
+- **Temperature** — D3 (TS) sits between R505 and R506, both 10 kΩ, from RGEN (U502 REGN) to ground. The calculated ratio is 50%, inside the normal window on p. 10. [INFERRED] On this circuit TS cannot sense a hot or cold cell. Gauge telemetry and charger die protection cannot provide an independent cell cutoff after a host stall. Separate pack protection is unverified.
+
+**BRIDGE: CONNECTORS**, sheet 19, and PM8350BH CTRL/HAPTICS show three branches between BATT_FLIP and BATT_PLUS_BASE.
+
+| Path | Evidence and consequence |
+|---|---|
+| R913 | 100 Ω directly between rails. [INFERRED] If populated, both switches off still permits current in either direction. A 0.5 V terminal difference would give 5 mA. This is a possible explanation for the small recorded current, not proof of its cause. |
+| PM8350BH GPIO1 pin 114 | FLIP_BALANCE_EN_N via R908 to Q904. R909 pulls down, R910 is DNI. Q904 drives the common gates of Q902/Q903. R903 and R912 are 2 Ω each in series. [INFERRED] A high at GPIO1 turns on the resistive path via inversion. The suffix alone is misleading. This branch can conduct both ways. |
+| PM8350BH GPIO3 pin 139 | FLIP_BATTPLUS_EN drives U900 EN. WS4695C-12 VIN is flip and VOUT is base. [Data sheet](https://www.ovt.com/wp-content/uploads/2022/03/OV-WS4695C_Rev0.91.pdf) pp. 2, 4, 9 specifies active high, internal pull-down and reverse blocking. R966 = 470 Ω gives a nominal 1000/470 ≈ 2.13 A forward limit. This is a discharge path, outside the USB-to-flip charging path. |
+
+### Fault analysis
+
+| Event | Consequence |
+|---|---|
+| U502 power-on reset, register reset or active watchdog expiry while CE_N stays low | CHG_CONFIG returns to 1, ICHG to 2040 mA and VREG to 4208 mV. With suitable input and a depleted pack, autonomous charging can begin before Linux intervenes. Actual current depends on input, battery voltage and regulation. Watchdog expiry retains IINDPM and several other fields. An input limit is not a battery current limit. See SG Micro pp. 20, 22–24, 39–42. |
+| Linux stalls with charging active | An enabled charger watchdog reverts to defaults when it expires. Disabling it leaves the last configuration without software updates. Neither guarantees shutdown. A reboot of Linux alone does not imply a U502 reset or GPIO release. |
+| SGM I²C access fails | Register disable and readback can both fail. A working PMIC control path could inhibit charging separately. This depends on a running controller. |
+| Main or flip measurement is stale, or a bridge output remains asserted | The signed gap and temperature decisions cannot be trusted. CE_N inhibits U502 charging only. It cannot disconnect a bridge path. |
+
+[Motorola's enable and disable functions](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/blob/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/sgm4154x_charger_lite/sgm4154x_charger_lite.c#L911-L935) pull CE_N low on enable but clear only the register bit on ordinary disable. [INFERRED] This is consistent with the [December observation](../HARDWARE.md#batteries) of enable asserted and the charge bit clear. That observation alone does not prove the present pin voltage.
+
+### What was observed
+
+[oneli-local, 27 December](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8127288824) reported CE_N configured output low, both bridge controls input low. An input reading low does not guarantee a driven low. R503 cannot inhibit the charger against the reported output configuration. The current charger registers are unknown.
+
+The [22 December diagnostic](https://github.com/Drzet/razr2022_nuc/blob/archive/claude/cover-hwinfo/docs/handoffs/oneli-flipdiag-runbook.md#L71-L79) recorded 138 samples with watchdog off, charge bit clear, 300 mA fast-charge setting, 500 mA input limit and zero flip current. It sampled a nearly full pack above the 4.208 V reset target. It cannot establish behaviour with a depleted pack. The watchdog expiry case applies only if armed.
+
+Main current was net positive as the charge counter rose. All 1530 samples during a fall from 99% to 13% were negative. This supports positive for charging and negative for discharge in Linux. No matched discharge counter endpoints were saved. Counter changes differed from integrated current, so the counter alone cannot validate current magnitude.
+
+### Linux architecture and decision
+
+[margay3](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts#L994-L1003) exposes the I²C bus with neither client bound. Retain observation only. Binding a client would displace existing i2c-dev telemetry. No powered trial is proposed.
+
+A future design would give one kernel policy owner exclusive control of U502 and both bridge outputs. It would consume fresh, signed, pack-specific gauge data and main supply events, serialize transitions, preserve latched faults, and expose read-only status through power_supply. On missing data, reset, fault or teardown it would request hardware inhibit, both controlled paths off and explicit requalification before resuming. A software error handler only covers faults while the host can execute it.
+
+The decision can change if board-specific evidence establishes independent protection for the NM40 current and temperature envelope during U502 reset and host loss, plus bounded bridge behaviour with a stalled host. An autonomous cutoff or a documented independent limiter and thermal interlock could supply this evidence. A pull-up, shorter polling, Android parity or a successful normal charge cannot establish it.
