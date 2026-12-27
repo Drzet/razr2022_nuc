@@ -18,7 +18,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **parked** | a specification or test report for the pack's own protection. The [disabled driver](../tools/native-shell/optional/flip-battery/README.md) is in main, [reviewed](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8128912052) with five corrections open. No build into a kernel, no powered trial |
+| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **after #42 and #41** | Bar set by the owner on 27 December: **as safe as Android**, the pack's own protection is the last defence. Before a first charge: restart by itself after a hang or crash, with the charger off at start · the [five corrections](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8128912052) to the [disabled driver](../tools/native-shell/optional/flip-battery/README.md) · monitor moved into the driver, charging limited by temperature. Then one charge at 300 mA with the owner present. `coordinator` releases the kernel and the charge separately |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
