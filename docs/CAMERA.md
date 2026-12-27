@@ -139,10 +139,26 @@ Built on cat5 and installed: `0.4.0-7+oneli5`, packages `22f9750c7800990542f8625
 | ultrawide | 29.56, 30.01 | steady |
 | main | 29.40, 30.00 | steady |
 
-- **Owner, looking at the camera app: overexposed areas still have a green tint.** He did not say whether the checkerboard itself is gone. Ask him that first.
+- **Owner, looking at the camera app: overexposed areas still have a green tint.** The owner later confirmed the grid remains visible.
 - The scene of the timed run was dim (gain 14), so the cost with a large white area is not measured. Full size neither.
-- Not checked: the line `OV50A green balance enabled` in `~/oneli/private/desktop-apps/exposure-main.log` on cat5.
+- The owner verified the enable message in the main camera log on cat5.
 - **From here `camera` leads the camera tests with the owner directly:** what to look at, which run, when it is good enough. `coordinator` reads code before it is built or installed and adds the release line. +oneli5 stays on the phone meanwhile, nothing needs to go back.
+
+### Residual checkerboard on +oneli5
+
+The owner confirmed that the grid itself remains visible. The main camera log shows the OV50A correction enabled at 2048×1152 for 1920×1080 XRGB8888 output. The timed 30 frames averaged 19,829 microseconds per frame. This verifies configuration on the measured stream. It does not count corrections on individual frames or confirm the app's stream configuration.
+
+The first test counted only very large differences with one green clipped. The new offline option `python3 tools/oneli-camera/check-green.py --sweep --width 2048 checker-main.raw` includes places where neither green clips. For the other capture use `python3 tools/oneli-camera/check-green.py --sweep --width 4096 checker-full.raw`. Each entry below counts complete 32×32 pixel tiles across six saved frames where the absolute mean signed diagonal green difference exceeds 20 / 40 / 80 raw counts. The grid starts at (2,2). Thresholds are exploratory and do not measure human visibility.
+
+| Minimum brighter green | 2048×1152 | 4096×3072 |
+|---|---:|---:|
+| Off | 448 / 303 / 178 | 2630 / 1664 / 926 |
+| 1000 (+oneli5 rule) | 86 / 19 / 5 | 1013 / 408 / 84 |
+| 900 | 32 / 5 / 0 | 589 / 199 / 52 |
+| 800 | 8 / 0 / 0 | 506 / 148 / 52 |
+| 750 | 8 / 0 / 0 | 504 / 137 / 52 |
+
+[INFERRED] The 1000 threshold can leave a visible pattern in partially clipped highlights. At 800 the smaller mode changes 63,134 pairs instead of 57,742. Lowering the threshold further gives no additional improvement there by these measures. The larger mode still has residuals. Equalising each pair preserves its green sum, so a broad colour cast can persist even where the grid disappears. Check an original +oneli5 image before choosing the next trial. No release or installed code changed.
 
 ## Suggested order
 
