@@ -18,7 +18,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **independent review** | [Disabled revision](../tools/native-shell/optional/flip-battery/review/README.md) covers restart, CE_N high at pin controller startup, five corrections, driver monitoring and thermal limits. No build or phone test. Gunyah arming, restart and pin level unverified. Owner accepts Android-level residual risk with pack protection last. `coordinator` releases kernel and any later 300 mA owner-present charge separately. Neither released |
+| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **independent review** | [Disabled A–D revision](../tools/native-shell/optional/flip-battery/trial/README.md) adds bounded USB retries, 300 mA ceiling and separate three-setting recovery fragment. ARM64 object, DT and host checks passed. [E requested from oneli-local](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8130802187). Reset and CE_N unverified. Owner accepts Android-level residual risk. `coordinator` releases kernel and any later owner-present charge separately. Neither released |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |

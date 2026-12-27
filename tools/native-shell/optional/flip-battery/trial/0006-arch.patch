@@ -1,0 +1,15 @@
+Subject: flip: #58 disabled trial arch
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi
+index 60cfe3a..abb95b2 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi
+@@ -48,6 +48,7 @@
+ 		compatible = "motorola,oneli-flip";
+ 		reg = <0x6b>;
+ 		#cooling-cells = <2>;
++		constant-charge-current-max-microamp = <300000>;
+ 		#thermal-sensor-cells = <0>;
+ 		/* The driver reserves the companion gauge at 0x55. */
+ 		pinctrl-names = "default";
