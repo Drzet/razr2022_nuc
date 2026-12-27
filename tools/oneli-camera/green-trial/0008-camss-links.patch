@@ -1,0 +1,104 @@
+Subject: [PATCH] libcamera: refresh CAMSS data links after taking the device lock
+
+Oneli issue 57. A direct cam client can leave the graph routed differently
+from the graph held by the long-running PipeWire client. Refresh cached
+flags without replacing objects or resetting the media device.
+
+Origin: Oneli camera, against libcamera v0.4.0 (LGPL-2.1-or-later).
+
+diff --git a/include/libcamera/internal/media_device.h b/include/libcamera/internal/media_device.h
+index e412d3a..2d92495 100644
+--- a/include/libcamera/internal/media_device.h
++++ b/include/libcamera/internal/media_device.h
+@@ -59,6 +59,7 @@ protected:
+ 	std::string logPrefix() const override;
+ 
+ private:
++	bool refreshLinkFlags();
+ 	int open();
+ 	void close();
+ 
+diff --git a/src/libcamera/media_device.cpp b/src/libcamera/media_device.cpp
+index d71dad7..fa6b377 100644
+--- a/src/libcamera/media_device.cpp
++++ b/src/libcamera/media_device.cpp
+@@ -147,6 +147,79 @@ bool MediaDevice::lock()
+ 	if (lockf(fd_.get(), F_TLOCK, 0))
+ 		return false;
+ 
++	/* A different process may have re-routed CAMSS while we were idle. */
++	if (driver_ == "qcom-camss" && !refreshLinkFlags()) {
++		unlock();
++		return false;
++	}
++
++	return true;
++}
++
++/*
++ * Keep the graph objects referenced by the pipeline. Read only the links,
++ * under the existing process lock, before setupLinks() uses their flags.
++ * A change to an enabled bit need not change the topology version.
++ */
++bool MediaDevice::refreshLinkFlags()
++{
++	struct media_v2_topology topology = {};
++	if (ioctl(fd_.get(), MEDIA_IOC_G_TOPOLOGY, &topology) < 0) {
++		LOG(MediaDevice, Error) << "Cannot count CAMSS links: " << strerror(errno);
++		return false;
++	}
++
++	const uint64_t version = topology.topology_version;
++	std::vector<media_v2_link> links(topology.num_links);
++	topology.ptr_links = reinterpret_cast<uintptr_t>(links.data());
++	if (ioctl(fd_.get(), MEDIA_IOC_G_TOPOLOGY, &topology) < 0) {
++		LOG(MediaDevice, Error) << "Cannot read CAMSS links: " << strerror(errno);
++		return false;
++	}
++
++	if (version != topology.topology_version || links.size() != topology.num_links) {
++		LOG(MediaDevice, Error) << "CAMSS topology changed during refresh";
++		return false;
++	}
++
++	/* Check the entire data graph before publishing any changes. */
++	std::map<unsigned int, MediaLink *> pending;
++	for (const auto &entry : objects_) {
++		MediaLink *link = dynamic_cast<MediaLink *>(entry.second);
++		if (link)
++			pending.emplace(entry.first, link);
++	}
++
++	std::vector<std::pair<MediaLink *, unsigned int>> changes;
++	for (const auto &live : links) {
++		if ((live.flags & MEDIA_LNK_FL_LINK_TYPE) != MEDIA_LNK_FL_DATA_LINK)
++			continue;
++
++		auto it = pending.find(live.id);
++		if (it == pending.end() ||
++		    it->second->source()->id() != live.source_id ||
++		    it->second->sink()->id() != live.sink_id ||
++		    ((it->second->flags() ^ live.flags) & ~MEDIA_LNK_FL_ENABLED)) {
++			LOG(MediaDevice, Error) << "Unexpected CAMSS link " << live.id;
++			return false;
++		}
++
++		if (it->second->flags() != live.flags)
++			changes.emplace_back(it->second, static_cast<unsigned int>(live.flags));
++		pending.erase(it);
++	}
++
++	if (!pending.empty()) {
++		LOG(MediaDevice, Error) << "Missing CAMSS data links";
++		return false;
++	}
++
++	for (const auto &change : changes) {
++		LOG(MediaDevice, Debug) << "Refresh " << *change.first
++					<< " flags " << change.first->flags() << " -> " << change.second;
++		change.first->flags_ = change.second;
++	}
++
+ 	return true;
+ }
+ 

@@ -6,9 +6,13 @@
 # back uses the preserved +oneli4 packages. No command changes the kernel.
 # Add --highlights before the action for +oneli6, with +oneli5 as rollback.
 set -euo pipefail
+# --links stages +oneli7 on top of both fixes. Rollback is +oneli6.
+links=0
 highlights=0
-if [ "${1:-}" = --highlights ]; then highlights=1; shift; fi
+if [ "${1:-}" = --links ]; then links=1; highlights=1; shift; elif [ "${1:-}" = --highlights ]; then highlights=1; shift; fi
 stop() { echo "STOP: $1" >&2; exit 1; }
+verify=0
+if [ "$links" = 1 ] && [ "${1:-}" = verify ]; then set -- status; verify=1; fi
 case ${1:-} in check|build|go|look|status|back) ;; *) stop "Use check, build, go, look, status or back.";; esac
 src=$(cd "$(dirname "$0")/.." && pwd)
 temp=$(mktemp -d "$HOME/.oneli-green.XXXXXXXX") || stop "Cannot prepare the trial directory."
@@ -38,18 +42,36 @@ if [ "$highlights" = 1 ]; then
     grep -qF 'L1=$HOME/oneli/camera/libcam-oneli5; L2=$HOME/oneli/camera/libcam-oneli6;' desktop-apps || stop "Unexpected highlight package directories."
     grep -qF '+oneli6)' build-deb.sh || stop "Unexpected highlight version."
 fi
+if [ "$links" = 1 ]; then
+    previous=2aa868f06edc3630e582cb94db5741e5f1e17e1141e43dd23dfdaf71dcf3eee9
+    [ "$(inputs)" = "$previous" ] || stop "The reviewed oneli6 inputs have changed."
+    cp "$src/green-trial/0008-camss-links.patch" .
+    sed -i 's/\[ "$n" = 11 \]/[ "$n" = 12 ]/; s/\$n of 11/$n of 12/' debian-folder
+    grep -qF '[ "$n" = 12 ] || halt' debian-folder || stop "Expected twelve link build inputs."
+    sed -i 's/+oneli6/+oneli7/g; s/  \* Choose the sensor/  * Refresh CAMSS links when taking the device lock.\\n  * Choose the sensor/' build-deb.sh
+    sed -i 's/oneli6/oneli7/g; s/oneli5/oneli6/g' desktop-apps
+    grep -qF 'L1=$HOME/oneli/camera/libcam-oneli6; L2=$HOME/oneli/camera/libcam-oneli7;' desktop-apps || stop "Unexpected link package directories."
+    grep -qF '+oneli7)' build-deb.sh || stop "Unexpected link version."
+    if [ "$1" = go ] || [ "$1" = back ]; then
+        old=$HOME/oneli/camera/libcam-oneli6
+        [ -f "$old/inputs" ] && [ "$(cat "$old/inputs")" = "$previous" ] || stop "Missing reviewed oneli6 rollback inputs."
+        [ -f "$old/SHA256SUMS" ] && [ "$(sha256sum < "$old/SHA256SUMS" | cut -c1-64)" = e1195bc9036e4558b2cc852f2ed01961f9c3c31bb064ca00bac59f772afa403b ] || stop "Expected the installed oneli6 rollback package list."
+    fi
+fi
 bash -n debian-folder
 bash -n desktop-apps
 bash -n build-deb.sh
 id=$(inputs)
 if [ "$1" = check ]; then echo "Trial build inputs $id. No build or phone access."; exit 0; fi
 if [ "$1" = build ]; then
-    grep -qxF "build $id" desktop-apps.released || stop "The coordinator has not released this trial build ($id)."
+    grep -qxF "build $id" desktop-apps.released || stop "No release for this trial build ($id)."
     cp "$src"/../native-shell/patches/camera/{0005-,0016-}*.patch "$temp/native-shell/patches/camera/"
 fi
 if [ "$1" = go ]; then
     pkg=$HOME/oneli/camera/libcam-oneli5
-    if [ "$highlights" = 1 ]; then
+    if [ "$links" = 1 ]; then
+        pkg=$HOME/oneli/camera/libcam-oneli7
+    elif [ "$highlights" = 1 ]; then
         [ -s "$pkg/inputs" ] && [ "$(cat "$pkg/inputs")" = 14122e2f89dc5b42cc983e1369b612ea2538a606f4874522d7ab289a92fed5fa ] || stop "Missing the reviewed oneli5 rollback inputs."
         pkg=$HOME/oneli/camera/libcam-oneli6
     fi
@@ -58,5 +80,14 @@ fi
 if [ "$1" != build ]; then
     cp "$src"/{oneli-camera-setup,exposure-steady} .
     cp "$src/../native-shell/deb-wifi-b" "$temp/native-shell/"
+fi
+if [ "$links" = 1 ] && { [ "$1" = go ] || [ "$verify" = 1 ]; }; then
+    # Keep the existing cat5 connection and desktop login checks.
+    cat >> desktop-apps <<'END_CHECK'
+
+P "python3 -u -" < "$C/check-links.py" || halt "Issue 57 check failed. Save the output. Rollback: bash tools/oneli-camera/green-trial/run --links back"
+END_CHECK
+    cp "$src/green-trial/check-links.py" .
+    bash -n desktop-apps
 fi
 bash desktop-apps "$1"
