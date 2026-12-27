@@ -204,6 +204,26 @@ The original trial still produces the reviewed +oneli5 input hash. The new +onel
 
 On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --highlights check` stages the inputs without building. After coordinator build release use `bash tools/oneli-camera/green-trial/run --highlights build`. Installation needs a separate release. Keep +oneli5 for rollback with `bash tools/oneli-camera/green-trial/run --highlights back`. The test should compare the bright frame, curtain and fine text at the installed exposure, with the phone stationary. Check frame rate on that bright scene.
 
+### +oneli6 phone result for the grid and green tint, 27 December
+
+**Keep both corrections.** The main camera showed a much weaker checkerboard and less green tint. Some grid signal and uneven colour remain. The ultrawide does not use these corrections.
+
+The owner installed +oneli6 from `40d79d2aeae421cde17cd2f7b1e3fa268661981d`. Both rear cameras held steady exposure at a usual 30.01 fps in the timing tests. The bright-window comparison below did not measure throughput.
+
+Three separate main camera PNG captures, installed target 1.8 and lens 767. Use the same 254 smooth bright tile locations selected in baseline throughout. Baseline uses the +oneli5 settings. Grid lowers the correction threshold from 1000 to 800. Both also filters the white balance samples. The RGB sample covers 32×16 pixels starting at (330,632) in the unrotated image.
+
+| Mode | Tiles scoring over 3 | 95th percentile | Sample RGB | Green ≥250 | All channels ≥250 |
+|---|---:|---:|---|---:|---:|
+| baseline | 51 | 12.83 | 95,127,115 | 18.15% | 14.15% |
+| grid | 7 | 2.43 | 95,127,115 | 18.27% | 14.01% |
+| both | 7 | 2.55 | 120,127,126 | 18.28% | 17.46% |
+
+For each non-overlapping 16×16 tile starting at (1,1), keep green mean strictly between 175 and 250 with standard deviation below 10. Subtract the mean of each pixel's four diagonal neighbours. For each of the two diagonal pairs in the repeating 2×2 cell, take half the absolute difference between the two mean residuals. The score is the larger result.
+
+Restricting to the 112 locations smooth and bright in all three gives 13, 5 and 2 tiles over 3. Some grid signal remains. The curtain moved between shots. These are comparisons at fixed coordinates, not registered repeats.
+
+Of the pixels newly near-white in both compared with grid, 94.6% already had green ≥250 in grid. Red at 255 rose from 14.10% to 18.26% of the frame. [INFERRED] The balance change removes much of the cast at a cost in red highlight detail. The white count alone cannot establish a change in sensor exposure. The owner subsequently installed +oneli7, which retains both corrections.
+
 ### Coordinator's check of +oneli6
 
 - Compiled in 0.4.0 with all seven patches, no warnings. Grid correction at both limits and the white balance sums equal an independent calculation on 16 calculated frames, both modes. With the filter off the sums are those of before.
@@ -226,9 +246,9 @@ On cat5 use `bash tools/oneli-camera/green-trial/run --links check`, then the sa
 
 ## Suggested order
 
-**1. Checkerboard.** Review the offline correction before a cat5 build. Confirm frame rate, exposure stability, edge detail and highlight colour on the phone. Do not load unverified calibration data.
+**1. Checkerboard.** See the [+oneli6 comparison](#oneli6-phone-result-for-the-grid-and-green-tint-27-december). Keep both corrections.
 
-**3. Autofocus.** Others have contrast autofocus for the same software path: `cyjin-yl/tb371fc-mainline` pull 27 (libcamera 0.7.2, no kernel patch) and `lenovo-basements/linux-asphalt-build` issue 2 (also tap to focus). Check licence and quality. First measure the peaks finely, several frames each: main 256 to 1023, ultrawide 383 to 575. **Until then** a better fixed position may help at once: the owner photographs rooms and garden more than things at 1 m? Ask him.
+**3. Autofocus.** Wait for both [#42](https://github.com/Drzet/razr2022_nuc/issues/42) and [#41](https://github.com/Drzet/razr2022_nuc/issues/41) to finish before resuming. Others have contrast autofocus for the same software path: `cyjin-yl/tb371fc-mainline` pull 27 (libcamera 0.7.2, no kernel patch) and `lenovo-basements/linux-asphalt-build` issue 2 (also tap to focus). Check licence and quality. First measure the peaks finely, several frames each: main 256 to 1023, ultrawide 383 to 575. **Until then** a better fixed position may help at once: the owner photographs rooms and garden more than things at 1 m? Ask him.
 
 **4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.** Handover passed on +oneli7, see issue 57 above.
 
