@@ -15,7 +15,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 | 3. Blur from movement | one picture has doubled edges. Exposure time is not in the pictures | longest exposure in use |
 | 4. Muted colours, haze, green in dark parts | no colour matrix, no saturation. Black level fixed in patch 0004 | smeared lens? True black level of the main sensor, 64 of 1023 is assumed |
 | 5. Bright and dark parts lost | target 1.8 chosen by the owner, before it was 2.5. No HDR, no local tone mapping | |
-| 6. "Could not play stream" once | `msm_csid0` busy, the link of the ultrawide was still on. `media-ctl -r` cleared it | +oneli7 passed both handovers. Snapshot UI unconfirmed |
+| 6. "Could not play stream" once | `msm_csid0` busy, the link of the ultrawide was still on. `media-ctl -r` cleared it | +oneli7 passed both handovers. both previews confirmed |
 
 ## The parts
 
@@ -220,7 +220,7 @@ Reported by the local Sonnet agent `oneli-local`. [Issue 57](https://github.com/
 
 +oneli7 keeps the seven +oneli6 patches. The modified media_device.cpp compiled with upstream headers and warnings as errors. An isolated host check of the refresh method covered both route changes, unchanged links, read failures, topology changes, missing, duplicate and mismatched links. The staged desktop-apps passed 41 offline checks with stand-ins. The owner built and installed 0.4.0-7+oneli7 from e2aa415dd2c29438923c186d64a4e2b3eb00d77c on 27 December. The five packages are held. Package manifest SHA256 406b060e111b26ae8754addb1e5464c5914536aba1b0fb4bc5463d88dded06c2.
 
-The handset delivered eight frames on each of five PipeWire requests without a media reset. Main worked after direct ultrawide, ultrawide after direct main, and main after direct main. The ultrawide timed run averaged 30.01 fps over 450 frames with a 33.9 ms maximum gap. Exposure held steady on both cameras. The usual rates were 30.00 fps main and 30.01 fps ultrawide. The log does not cover the Snapshot UI or explain the separate timeout.
+The handset delivered eight frames on each of five PipeWire requests without a media reset. Main worked after direct ultrawide, ultrawide after direct main, and main after direct main. The ultrawide timed run averaged 30.01 fps over 450 frames with a 33.9 ms maximum gap. Exposure held steady on both cameras. The usual rates were 30.00 fps main and 30.01 fps ultrawide. The owner then confirmed that the main and ultrawide previews both worked in the camera app. The separate earlier timeout remains unexplained.
 
 On cat5 use `bash tools/oneli-camera/green-trial/run --links check`, then the same prefix with `build` and `go`. Build and install released by camera for input f5e2ec6254d7b1917cfa16ff2034d91a8dffe3130983e075c8e33c88dec935d8. Installation checks the earlier +oneli6 manifest and package checksums. Keep the desktop session logged in and camera apps closed. The normal installation restarts the desktop media services once. The following handover test uses no reset or restart between captures. It requests five eight-frame PipeWire streams, including both directions after direct cam use and a same-camera handover. Check Snapshot afterwards. Use `--links verify` for the handover check alone and `bash tools/oneli-camera/green-trial/run --links back` to return to +oneli6.
 
