@@ -30,10 +30,10 @@ sed -i 's/\[ "$n" = 9 \]/[ "$n" = 10 ]/; s/\$n of 9/$n of 10/' debian-folder
 grep -qF '[ "$n" = 10 ] || halt' debian-folder || stop "Unexpected count of input files."
 if [ "$highlights" = 1 ]; then
     [ "$(inputs)" = 14122e2f89dc5b42cc983e1369b612ea2538a606f4874522d7ab289a92fed5fa ] || stop "The reviewed oneli5 inputs have changed."
-    patch=0006-ov50a-green.patch
-    sed -i 's/a < 1000 \&\& b < 1000/a < 800 \&\& b < 800/' "$patch"
-    grep -qF '(a < 800 && b < 800)' "$patch" || stop "Unexpected green threshold."
-    sed -i 's/+oneli5/+oneli6/g; s/Balance OV50A green highlights/Balance OV50A green highlights from 800 counts/' build-deb.sh
+    cp "$src/green-trial/0007-ov50a-highlights.patch" .
+    sed -i 's/\[ "$n" = 10 \]/[ "$n" = 11 ]/; s/\$n of 10/$n of 11/' debian-folder
+    grep -qF '[ "$n" = 11 ] || halt' debian-folder || stop "Expected eleven highlight build inputs."
+    sed -i 's/+oneli5/+oneli6/g; s/Balance OV50A green highlights/Balance OV50A green highlights and filter clipped white balance samples/' build-deb.sh
     sed -i 's/oneli5/oneli6/g; s/oneli4/oneli5/g' desktop-apps
     grep -qF 'L1=$HOME/oneli/camera/libcam-oneli5; L2=$HOME/oneli/camera/libcam-oneli6;' desktop-apps || stop "Unexpected highlight package directories."
     grep -qF '+oneli6)' build-deb.sh || stop "Unexpected highlight version."
