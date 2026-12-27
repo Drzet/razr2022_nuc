@@ -125,6 +125,12 @@ Ultrawide 511 changed by 77% and 447 by 27% between visits. The largest five-fra
 
 Next test: hold one stream open on a stationary, evenly lit printed target, revisit the same positions from both directions and record per-frame contrast, brightness and settling after each move. Verify a selected peak on return before accepting focus. No further garden sweep required.
 
+### Ultrawide continuous capture, 27 December
+
+On +oneli6, 678 frames in one stream. DW9719 reported 0–1023 step 1. Control 447 restored. Both directions peaked at 463 on this target. Centre green Laplacian score on the mean of the last eight frames rose from 3.88 to 4.80 ascending and 3.71 to 4.57 descending, relative to 447. Two later returns to 447 both scored 3.68. The first eight reported scores are rounded. Excluding the initial move, frame eight was within 3% of the final eight-frame median for 23/23 moves. This includes pipeline delay. It does not measure mechanical settling alone. Centre green ≥250 covered 29.5–31.2%, which limits interpretation. The previous multiple peaks did not recur in this scene. Their cause remains open.
+
+Run `python3 af-repeat.py --verify` on the phone with a static, evenly lit detailed target. One stream per camera. Choose the highest lower score of the two passes, move away and measure again. A boundary maximum is unbracketed. Check the scores, clipping and brightness before interpreting the return ratio. The script restores the installed controls before stopping. It changes no persistent tuning.
+
 ## Version decision for the checkerboard trial
 
 Keep 0.4.0 and all five patches for this comparison. Stay on the CPU path. This isolates the change and keeps the camera plugins matched. Evaluate 0.8.0 separately before colour and autofocus work. `camera` checked [upstream v0.8.0](https://github.com/libcamera-org/libcamera/tree/v0.8.0/src), not a Debian build.
