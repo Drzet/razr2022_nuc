@@ -1,0 +1,68 @@
+Subject: [PATCH 2/2] arm64: dts: add unreferenced, disabled Oneli flip fragment
+SPDX-License-Identifier: GPL-2.0-only
+
+Original fragment by flip. Wiring from MotorolaMobilityLLC/kernel-devicetree
+90fa7be1 qcom/cape-oneli-common-overlay.dtsi and installed PVT comparison.
+No change to a shared DTS. GPIO51 falling edge is inferred from active-low
+interrupt behaviour and needs review. Do not include in a release.
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi
+new file mode 100644
+index 0000000..5c6cef9
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-flip.dtsi
+@@ -0,0 +1,54 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Review fragment only. No include in the board or override of status. */
++#include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/interrupt-controller/irq.h>
++
++&tlmm {
++	flip_irq_default: flip-irq-state {
++		pins = "gpio51";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++		input-enable;
++	};
++};
++
++&pm8350c_gpios {
++	flip_ce_default: flip-ce-state {
++		pins = "gpio2";
++		function = "normal";
++		power-source = <0>;
++		qcom,drive-strength = <2>;
++		bias-disable;
++		input-disable;
++		output-high;
++	};
++};
++
++&pm8350b_gpios {
++	flip_load_default: flip-load-state {
++		pins = "gpio1", "gpio3";
++		function = "normal";
++		power-source = <0>;
++		qcom,drive-strength = <2>;
++		bias-disable;
++		input-disable;
++		output-low;
++	};
++};
++
++&i2c2 {
++	charger@6b {
++		compatible = "motorola,oneli-flip";
++		reg = <0x6b>;
++		#cooling-cells = <2>;
++		/* The driver reserves the companion gauge at 0x55. */
++		pinctrl-names = "default";
++		pinctrl-0 = <&flip_ce_default &flip_load_default &flip_irq_default>;
++		charge-enable-gpios = <&pm8350c_gpios 2 GPIO_ACTIVE_LOW>;
++		low-load-gpios = <&pm8350b_gpios 1 GPIO_ACTIVE_HIGH>;
++		high-load-gpios = <&pm8350b_gpios 3 GPIO_ACTIVE_HIGH>;
++		interrupts-extended = <&tlmm 51 IRQ_TYPE_EDGE_FALLING>;
++		status = "disabled";
++	};
++};
