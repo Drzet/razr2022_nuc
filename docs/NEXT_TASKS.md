@@ -10,7 +10,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Now
 
-1. **Cameras · `camera`.** The run is done, both lenses have a fixed position, quality is poor. The green trial (+oneli5) against the checkerboard is reviewed and released, next: one build and one look at bright white on the phone. [Handoff](CAMERA.md).
+1. **Cameras · `camera`.** The run is done, both lenses have a fixed position, quality is poor. The green trial (+oneli5) is on the phone, 30 pictures a second, exposure steady. Overexposed areas are still tinted green. `camera` leads the tests with the owner directly. [Handoff](CAMERA.md).
 2. **Last cleaning round · `housekeeping`.** [Assignment](HOUSEKEEPING.md#last-round--27-december-2026).
 3. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· owner · RELEASED**, `tools/fold/fold-install go` from main. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
 4. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)). Read the second core on the phone. No backport before that.

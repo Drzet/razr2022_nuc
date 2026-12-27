@@ -130,6 +130,20 @@ The candidate is in `tools/oneli-camera/green-trial`. It uses a private copy of 
 - **Limit:** a bright pattern of one-pixel rows looks like the split and is evened too. Single lines eight pixels apart were left alone.
 - Released for build and installation on cat5, one way back: `green-trial/run back`. While +oneli5 is on the phone do not run `camera-quality go`, it would put +oneli4 back.
 
+### On the phone, 27 December, 14:20
+
+Built on cat5 and installed: `0.4.0-7+oneli5`, packages `22f9750c7800990542f86258c00102a69725d809c7fcc96ac785eb097a64ba24`, held.
+
+| 1920x1080, 300 frames | Slowest, usual rate | Exposure |
+|---|---|---|
+| ultrawide | 29.56, 30.01 | steady |
+| main | 29.40, 30.00 | steady |
+
+- **Owner, looking at the camera app: overexposed areas still have a green tint.** He did not say whether the checkerboard itself is gone. Ask him that first.
+- The scene of the timed run was dim (gain 14), so the cost with a large white area is not measured. Full size neither.
+- Not checked: the line `OV50A green balance enabled` in `~/oneli/private/desktop-apps/exposure-main.log` on cat5.
+- **From here `camera` leads the camera tests with the owner directly:** what to look at, which run, when it is good enough. `coordinator` reads code before it is built or installed and adds the release line. +oneli5 stays on the phone meanwhile, nothing needs to go back.
+
 ## Suggested order
 
 **1. Checkerboard.** Review the offline correction before a cat5 build. Confirm frame rate, exposure stability, edge detail and highlight colour on the phone. Do not load unverified calibration data.
