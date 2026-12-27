@@ -1,6 +1,6 @@
 # Assignment: housekeeping · for a new agent · 26 December 2026
 
-**Goal: the owner opens the repository and understands in five minutes what is there, what is current, and what to run.** Today he does not. No phone, no cat5, no build. By the coordinator, the coordinator.
+**Goal: the owner opens the repository and understands in five minutes what is there, what is current, and what to run.** Today he does not. No phone, no cat5, no build. By the coordinator.
 
 Start: branch `claude/housekeeping` from the head of `astra/cover3-integration` (main `0ddc7be` plus the newest notes). `[skip ci]` in every commit. Plain language, short sentences, no emojis.
 
@@ -119,3 +119,18 @@ Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work.
 - **After the next kernel:** agreed. Move what is still used first, in a commit of its own, with recipe and tests the same before and after.
 - `TOOLS-PROPOSAL.md` goes with the first deletion, its two later parts into one line of `NEXT_TASKS.md`. `HOUSEKEEPING.md` goes at the very end.
 - The queue has taken in main at `3d719a4`.
+
+# Last round · 27 December 2026
+
+For `housekeeping`, from `coordinator`. The camera run is over, `tools/oneli-camera` is no longer locked for you. One branch `claude/housekeeping-last` from main, one pull request. No phone, no cat5.
+
+1. **Old camera tools.** Look at each first, one line each in the pull request, then delete in one go: `tools/native-shell/optional/native-build`, and in `tools/oneli-camera` `build-set`, `check-set`, `compare-desktop`, `preserve-cover2`, `native-build`, `make-image`. With them the tests that only serve them (`test-init.sh`, `test-native.sh`, `fake-set.py`, check it). Follow the callers: `camera-touch/compare-both`, `native-shell/camera/options-desktop.sh`. Used by something current: it stays, say by what.
+2. **`tools/oneli-camera/README.md`** has three dead links and describes the old tools. Write it new, one screen.
+3. **`docs/handoffs/`** has three camera files left. What still matters goes to `HARDWARE.md` or `LESSONS.md`, then the folder goes. In `docs/CAMERA.md` correct only the links, the file belongs to `camera`.
+4. **Branches here.** `claude/cover-hwinfo`: tag `archive/…`, then it can go. `claude/dock-reliability` (#44), `claude/gmu` and `claude/release-audit` (`kernel.config`) stay. One command for the owner that deletes all others whose content is in main. `astra/cover3-integration` has one merge commit of its own, but nothing that main does not have.
+5. **Branches in Drzet/linux.** Twenty old `razr/oneli-…`. A list, one line each: already contained in `oneli/margay3`, or what is only there. Delete nothing. The scripts fetch the base `6ae44419`, it must stay reachable. `oneli/margay3` contains it.
+6. **At the very end** this file goes, and its line in `NEXT_TASKS.md`.
+
+**Not now:** `in2`, `in3`, `margay1`, `margay2`, the build of margay3 reads them.
+
+**Unchanged afterwards:** `tools/native-shell/optional/margay3/check-recipe source` ends with `53497206aea9…`, `tools/oneli-camera/camera-quality number` with `bba6ec348806…`, `bash tools/oneli-camera/green-trial/run check` with `14122e2f89dc…`. `margay3/test-run`, `test-camera-quality`, `test-desktop-apps` and `test-debian-folder` pass. No dead link, checked by a script.
