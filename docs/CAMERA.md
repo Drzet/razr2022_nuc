@@ -158,7 +158,19 @@ The first test counted only very large differences with one green clipped. The n
 | 800 | 8 / 0 / 0 | 506 / 148 / 52 |
 | 750 | 8 / 0 / 0 | 504 / 137 / 52 |
 
-[INFERRED] The 1000 threshold can leave a visible pattern in partially clipped highlights. At 800 the smaller mode changes 63,134 pairs instead of 57,742. Lowering the threshold further gives no additional improvement there by these measures. The larger mode still has residuals. Equalising each pair preserves its green sum, so a broad colour cast can persist even where the grid disappears. Check an original +oneli5 image before choosing the next trial. No release or installed code changed.
+[INFERRED] The 1000 threshold can leave a visible pattern in partially clipped highlights. At 800 the smaller mode changes 63,134 pairs instead of 57,742. Lowering the threshold further gives no additional improvement there by these measures. The larger mode still has residuals. Equalising each pair preserves its green sum, so a broad colour cast can persist even where the grid disappears. No release or installed code changed.
+
+### Phone image and proposed +oneli6 trial
+
+The owner supplied a 1920×1080 lossy WebP. It has no orientation tag. The diagnostic quality-shot tool writes the landscape pixel array without rotation. Coordinates below use that original orientation.
+
+- In a 16×16 upper window frame patch at (704,2), the green difference against diagonal neighbours averaged 6.0 on an 8-bit scale. Red and blue also show a pattern in this encoded file. It cannot isolate individual raw channels.
+- In a 32×32 curtain patch at (1056,416), mean RGB was 206.2, 253.1, 203.4. The diagonal green difference averaged only 0.08. A broad green tint can remain where the grid is weak.
+- [INFERRED] Changing the threshold may reduce the remaining grid. It cannot be relied on to correct colour. The WebP and the saved raws are separate captures.
+
+The optional `--highlights` trial keeps the edge tests, colour processing and kernel unchanged. It changes only the minimum brighter green from 1000 to 800 in a temporary copy of patch 0006. The original trial still produces the reviewed +oneli5 input hash. The proposed +oneli6 input hash is `c0bba76652c7aaccca2a5f262ad2d6f8536dafb3197d59f17e25cae1c72a4766`.
+
+On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --highlights check` stages the inputs without building. After coordinator build release use `bash tools/oneli-camera/green-trial/run --highlights build`. Installation needs a separate release. Keep +oneli5 for rollback with `bash tools/oneli-camera/green-trial/run --highlights back`. The test should compare the bright frame, curtain and fine text at the installed exposure, with the phone stationary. Check frame rate on that bright scene.
 
 ## Suggested order
 
