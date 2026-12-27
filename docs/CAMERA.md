@@ -230,6 +230,20 @@ For each non-overlapping 16×16 tile starting at (1,1), keep green mean strictly
 
 The fine grid is much less evident. Colour remains uneven. The bright main hall wall at (960,1180) averaged RGB 212,241,239 over 32×32 pixels. The ultrawide window is soft with a strong cyan cast. The OV50A changes do not apply to the ultrawide. Keep +oneli6 for the stationary three-setting comparison above. No new build needed.
 
+### Same window on +oneli6, 27 December
+
+Three separate main camera PNG captures, installed target 1.8 and lens 767. Use the same 254 smooth bright tile locations selected in baseline throughout. The grid score is defined above. The RGB sample covers 32×16 pixels starting at (330,632) in the unrotated image.
+
+| Mode | Tiles scoring over 3 | 95th percentile | Sample RGB | Green ≥250 | All channels ≥250 |
+|---|---:|---:|---|---:|---:|
+| baseline | 51 | 12.83 | 95,127,115 | 18.15% | 14.15% |
+| grid | 7 | 2.43 | 95,127,115 | 18.27% | 14.01% |
+| both | 7 | 2.55 | 120,127,126 | 18.28% | 17.46% |
+
+Restricting to the 112 locations smooth and bright in all three gives 13, 5 and 2 tiles over 3. Some grid signal remains. The curtain moved between shots. These are comparisons at fixed coordinates, not registered repeats.
+
+Of the pixels newly near-white in both compared with grid, 94.6% already had green ≥250 in grid. Red at 255 rose from 14.10% to 18.26% of the frame. [INFERRED] The balance change removes much of the cast at a cost in red highlight detail. The white count alone cannot establish a change in sensor exposure. Keep both for now. Check main throughput against a bright window without saving frames. No further build needed for this check.
+
 ## Suggested order
 
 **1. Checkerboard.** Review the offline correction before a cat5 build. Confirm frame rate, exposure stability, edge detail and highlight colour on the phone. Do not load unverified calibration data.
