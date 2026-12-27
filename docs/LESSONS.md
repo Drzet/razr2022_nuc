@@ -130,8 +130,12 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
 
 - **After an `apt upgrade` Debian's libcamera replaces ours.**
   Our packages are held.
-- **Exposure swung between bright and dark:** the program did not wait until a change had arrived.
-  Our libcamera patch 0003.
+- **Exposure swung between bright and dark:** libcamera 0.4.0 expects a change exactly three pictures later. The main camera swung at full speed, also without an app. Why the delay differs is open.
+  Our patch 0003 waits until the change shows.
+- **A sensor without a helper in libcamera** gets a guessed black level and a wrong gain.
+  Each sensor needs its entry in patch 0001. The main camera's black level, 64 of 1023, is assumed.
+- **Dark greys turned purple:** 0.4.0 multiplies the black level with the colour gains. Correcting only the white balance makes it worse.
+  Patch 0004 does both.
 - **Ultrawide black at the second start.** The sensor has to be switched off after each stream.
   The lens needs 5 ms after waking.
 

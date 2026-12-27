@@ -22,7 +22,7 @@ Kernels are built by the owner on cat5, never on GitHub and never on the phone. 
 
 ## How a kernel is made
 
-1. Source: [Drzet/linux](https://github.com/Drzet/linux) at `6ae444199945eae07c5e3dccec9b9e6ed33e8dd1`. **It is only on the branch `razr/oneli-dp-boot`. Never delete that branch.**
+1. Source: [Drzet/linux](https://github.com/Drzet/linux) at `6ae444199945eae07c5e3dccec9b9e6ed33e8dd1`. It is on the branch `razr/oneli-dp-boot` and contained in `oneli/margay3`. **One of the two must always stay.**
 2. 103 patches from this repository. `margay3/options.sh` reads `margay2`, that one `margay1`, then `in3`, `in2` and older ones. So the older folders are part of the build.
 3. Settings: arm64 defaults, then `configs/oneli-desktop.config`, then the producer's `kernel.config`, last `configs/oneli-trim.config`.
 4. `build-combined.sh` makes the start image, with the start program `init.c`, and an archive of the modules. Image and modules belong together.

@@ -22,7 +22,7 @@ Every part with its limits: [STATUS](docs/STATUS.md).
 
 - [HARDWARE](docs/HARDWARE.md): chips, pins, buses and voltages of this phone, each with its source, and a list of other Linux projects for the same chip.
 - [LESSONS](docs/LESSONS.md): what went wrong, what caused it and what helped.
-- [Kernel patches](tools/native-shell/patches/), with newer ones in [optional](tools/native-shell/optional/). They apply to one fixed commit, `6ae44419` of [Drzet/linux](https://github.com/Drzet/linux).
+- [Kernel patches](tools/native-shell/patches/), with newer ones in [optional](tools/native-shell/optional/). They apply to one fixed commit, `6ae44419` of [Drzet/linux](https://github.com/Drzet/linux). The same as a branch, one commit for each patch: [`oneli/margay3`](https://github.com/Drzet/linux/tree/oneli/margay3).
 - [CREDITS](CREDITS.md): much of this comes from other projects. Who and what is listed there.
 
 There is no licence for the repository as a whole yet. Files with an `SPDX-License-Identifier` line carry that licence.
