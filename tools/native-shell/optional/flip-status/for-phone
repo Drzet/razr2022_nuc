@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. Builds the released module if needed and prints one block that oneli-local runs on the phone itself.
+# Replaces "status once": handing out the block uses up the same single attempt. No connection to the phone.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+stop() { echo "STOP: $*" >&2; exit 1; }
+dest=$HOME/oneli/private/flip-status; ko=oneli_wdt_status.ko; block=$dest/phone-block
+if [ ! -s "$block" ]; then
+    digest=$(bash "$here/status" review)
+    grep -Fxq "once $digest" "$here/released-status" || stop "the load is not released for these files"
+    [ ! -e "$dest/attempted" ] || stop "the attempt is used up"
+    bash "$here/status" build >&2
+    read -r d id sum < "$dest/record"
+    [ "$d" = "$digest" ] && [ "$(sha256sum < "$dest/$ko" | cut -d' ' -f1)" = "$sum" ] || stop "module and record differ"
+    tmp=$(mktemp -d "$dest/block.XXXXXXXX"); trap 'rm -rf -- "${tmp:?}"' EXIT
+    strip --strip-debug -o "$tmp/$ko" "$dest/$ko"     # only shorter, the code stays
+    [ "$(readelf -Wr "$tmp/$ko" | grep -c 'R_AARCH64_CALL26 .* __arm_smccc_smc ')" = 1 ] || stop "the shortened module is not complete"
+    small=$(sha256sum < "$tmp/$ko" | cut -d' ' -f1)
+    {
+        echo "sudo bash -s <<'ONCE'"
+        echo "id=$id sum=$small"
+        cat <<'PHONE'
+set -eu
+stop() { echo "STOP: $1. Nothing was loaded."; exit 1; }
+[ "$(uname -r)" = 7.3.0-rc6-margay3 ] || stop "not margay3"
+tr '\000' '\n' < /sys/firmware/devicetree/base/compatible | grep -Fxq motorola,oneli || stop "not the oneli"
+od -An -v -tx1 /sys/kernel/notes | tr -d ' \n' | grep -Fq "$id" || stop "another build of margay3"
+mark=/var/lib/oneli-wdt-status
+[ ! -e "$mark" ] || stop "already tried once, no second try"
+d=$(mktemp -d /run/flip-status.XXXXXXXX); trap 'rm -rf -- "$d"' EXIT
+base64 -d <<'B64' | gzip -d > "$d/oneli_wdt_status.ko" || stop "the block is damaged"
+PHONE
+        gzip -9n < "$tmp/$ko" | base64 -w 76
+        cat <<'PHONE'
+B64
+[ "$(sha256sum < "$d/oneli_wdt_status.ko" | cut -d' ' -f1)" = "$sum" ] || stop "the block is damaged"
+mkdir "$mark"; sync
+echo "Loading once. An error from insmod is expected."
+if insmod "$d/oneli_wdt_status.ko"; then echo "UNEXPECTED: the module stayed loaded. Report this."; fi
+dmesg | grep -F 'oneli-wdt-status: a0=' | tee "$mark/result" || echo "No result line. Report this, no second try."
+sync
+ONCE
+PHONE
+    } > "$tmp/block"
+    mkdir "$dest/attempted"
+    mv "$tmp/block" "$block"
+fi
+cat "$block"
