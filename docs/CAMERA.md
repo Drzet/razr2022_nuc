@@ -212,6 +212,24 @@ On cat5 from the repository root, `bash tools/oneli-camera/green-trial/run --hig
 - To know: a cell whose split was evened falls below 250 and stays in the white balance.
 - **Released for build and installation.** Live tests and what they mean: `camera`.
 
+### On the phone with +oneli6, 27 December
+
+The owner built and installed from `40d79d2aeae421cde17cd2f7b1e3fa268661981d`. Package manifest hash `e1195bc9036e4558b2cc852f2ed01961f9c3c31bb064ca00bac59f772afa403b`. All five packages held. Exposure steady on both cameras. Main 29.42 minimum, 30.01 usual fps, gain 11.9905. Ultrawide 29.49 minimum, 30.01 usual fps, gain 13.9617. The 59% CPU figure is for the separate ultrawide run only. The timing logs do not establish main camera cost with bright highlights.
+
+The owner identified the first two WebPs as main and the last two as ultrawide. The samples below are different scenes or framings, not controlled comparisons. Near-white means all three decoded channels at least 250.
+
+| Picture | Near-white | Smooth bright tiles | Maximum grid score |
+|---|---:|---:|---:|
+| Main window | 10.82% | 1007 | 1.01 |
+| Main hall | 6.83% | 619 | 1.79 |
+| Ultrawide hall | 1.93% | 632 | 0.69 |
+| Ultrawide window | 10.62% | 591 | 1.04 |
+| Earlier +oneli5 main window | 8.51% | 526 | 7.14 |
+
+For each non-overlapping 16×16 tile starting at (1,1), keep green mean strictly between 175 and 250 with standard deviation below 10. Subtract the mean of each pixel's four diagonal neighbours. For each of the two diagonal pairs in the repeating 2×2 cell, take half the absolute difference between the two mean residuals. The score is the larger result. No new tile exceeded 3, versus 19 in the earlier image. Compression can suppress fine patterns.
+
+The fine grid is much less evident. Colour remains uneven. The bright main hall wall at (960,1180) averaged RGB 212,241,239 over 32×32 pixels. The ultrawide window is soft with a strong cyan cast. The OV50A changes do not apply to the ultrawide. Keep +oneli6 for the stationary three-setting comparison above. No new build needed.
+
 ## Suggested order
 
 **1. Checkerboard.** Review the offline correction before a cat5 build. Confirm frame rate, exposure stability, edge detail and highlight colour on the phone. Do not load unverified calibration data.
