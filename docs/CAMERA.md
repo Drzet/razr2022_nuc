@@ -10,7 +10,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 
 | Fault, his order | Known | Not known |
 |---|---|---|
-| **1. Greenish checkerboard** on clouds, white things, wall, doorframe | seen by the owner and by an agent | whether both cameras have it, and where it arises |
+| **1. Greenish checkerboard** on clouds, white things, wall, doorframe | weak green difference in both raw files, strong grid in main exposure PNGs | why it grows in bright areas |
 | **2. Soft, one position for all distances** | no autofocus exists. Main: sharpest at 767 for 1 m, at 511 for the garden. At 767 the garden has 27 % of its best | the true peaks, they are narrower than the steps of 256 |
 | 3. Blur from movement | one picture has doubled edges. Exposure time is not in the pictures | longest exposure in use |
 | 4. Muted colours, haze, green in dark parts | no colour matrix, no saturation. Black level fixed in patch 0004 | smeared lens? True black level of the main sensor, 64 of 1023 is assumed |
@@ -40,6 +40,28 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 - **24 December said otherwise:** sharpest at 3276 (main) and 818 (ultrawide), in a dark room. Not explained, probably noise. Today's peaks came from daylight and are far clearer.
 - The owner heard the lenses move, and libcamera's log shows the positions.
 - The app's pictures have 1920x1080, 2 megapixels.
+
+### Checkerboard measurements, 27 December
+
+The main camera already has a weak repeating green difference in the raw data, before libcamera. The much stronger pattern in bright areas remains unexplained. The colour run did not reach that brightness.
+
+I unpacked all six frames per camera using the logged RAW10 layout. Main was 2048×1152, stride 2560, BGGR. Ultrawide was 2104×1560, stride 2640, GBRG. The largest green samples were 643 and 710 out of 1023.
+
+White wall, 128×128 patches. Coordinates start at the top left of the unrotated raw file. Means are in raw counts, with no black subtraction. Positions run across the top row of each 2×2 cell, then the bottom row.
+
+| Camera and x,y | Top left | Top right | Bottom left | Bottom right | Green difference after allowing for slope |
+|---|---:|---:|---:|---:|---:|
+| Main 256,384 | 256.54 | 405.00 | 407.68 | 230.46 | −3.10 |
+| Main 768,384 | 359.26 | 602.67 | 603.11 | 371.53 | −0.53 |
+| Ultrawide 880,384 | 621.25 | 340.24 | 375.37 | 620.07 | +1.75 |
+
+For each green on the first row of the cell I subtracted the mean of the four diagonal greens. This cancels a linear brightness gradient. I left two pixels around each patch out of that calculation. The first patch gave −3.21 to −2.92 over six frames. Discarding the two low bits gave −3.11 on average. Splitting that patch by position in a 4×4 grid gave −3.16 to −3.06 for the same green, with no large extra 4×4 effect there.
+
+**Does it reach the picture?** I compared the six-frame main raw mean with the separate main colour PNG of the same scene. [INFERRED] Centred crop starting at raw x=64, y=36. I averaged the same diagonal difference in 64×64 tiles starting at PNG x=2, y=2, 13 columns by 16 rows, excluding columns 8–13 of the first five rows to avoid the socket. Across 178 wall tiles the Pearson correlation was 0.970 in green, −0.030 in red and −0.085 in blue. Each raw frame alone gave 0.960 to 0.965 in green.
+
+**Limit.** In the main A/B/C exposure PNGs some bright 64×64 areas showed 14–18 counts between the two green positions on an 8-bit scale. The corresponding difference in the colour run is much smaller. The small raw difference on both cameras cannot by itself explain why only the main showed that strong grid in these PNGs. [INFERRED] The sign changes across the frame make a single global green correction unsuitable.
+
+**Next test.** Capture a bright window and adjoining wall in main RAW10. Check the two greens through the transition into clipping. If the strong split is present there, test local green equalisation on flat areas offline before demosaicing, preserving edges. If absent at comparable brightness, compare the same raw samples through unpacking, interpolation and the tone curve. No build or change to the phone for this analysis.
 
 ## Suggested order
 
