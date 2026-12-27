@@ -32,7 +32,7 @@ Both cameras run at 30 pictures a second in the desktop's camera app, upright, w
 - **Drivers:** `tools/native-shell/patches/camera/0001` to `0018`. They are part of a checked kernel recipe. A change there needs a new kernel, so collect it.
 - **On the phone, as root:** `tools/oneli-camera/quality-shot` takes a picture with given values and measures it, `/opt/oneli-camera/oneli-camera raw` takes unprocessed ones, `rawview.py` turns those into PNG **without libcamera**.
 - **Material from today**, on the phone in `/root/camera-run-2026-12-27`: colour pictures and unprocessed files of both cameras. The copy was not listed, so look first. The five app pictures: ask the owner.
-- Earlier work: [why the exposure swung](handoffs/oneli-camera-quality.md), [the run and its patches](handoffs/oneli-camera-run.md), [packages](handoffs/oneli-camera-packages.md).
+- Earlier work: [why the exposure swung](https://github.com/Drzet/razr2022_nuc/blob/301363e94498747b2effae299d9d9da6729012a1/docs/handoffs/oneli-camera-quality.md), [the run and its patches](https://github.com/Drzet/razr2022_nuc/blob/301363e94498747b2effae299d9d9da6729012a1/docs/handoffs/oneli-camera-run.md), [packages](https://github.com/Drzet/razr2022_nuc/blob/301363e94498747b2effae299d9d9da6729012a1/docs/handoffs/oneli-camera-packages.md).
 
 ## Read before you trust the numbers
 

@@ -22,9 +22,9 @@ Kernels are built by the owner on cat5, never on GitHub and never on the phone. 
 
 ## How a kernel is made
 
-1. Source: [Drzet/linux](https://github.com/Drzet/linux) at `6ae444199945eae07c5e3dccec9b9e6ed33e8dd1`. **It is only on the branch `razr/oneli-dp-boot`. Never delete that branch.**
+1. Source: [Drzet/linux](https://github.com/Drzet/linux) at `6ae444199945eae07c5e3dccec9b9e6ed33e8dd1`. It is on the branch `razr/oneli-dp-boot` and contained in `oneli/margay3`. **One of the two must always stay.**
 2. 103 patches from this repository. `margay3/options.sh` reads `margay2`, that one `margay1`, then `in3`, `in2` and older ones. So the older folders are part of the build.
-3. Settings: arm64 defaults, then `configs/oneli-desktop.config`, then the producer's `kernel.config`, last `configs/oneli-trim.config`.
+3. Settings: arm64 defaults, then `configs/oneli-desktop.config`, then the producer's `configs/kernel.config`, last `configs/oneli-trim.config`.
 4. `build-combined.sh` makes the start image, with the start program `init.c`, and an archive of the modules. Image and modules belong together.
 
 `check-recipe source` compares every input by content. It must end with `RECIPE 53497206aea9…`.
@@ -38,7 +38,7 @@ Comments in some pinned scripts name documents that are gone. Those files may no
 | Folder | Content | Source |
 |---|---|---|
 | `razr2022_nuc` | this repository | |
-| `dp-art2/` | the producer's `kernel.config` | Actions artifact 17211909316. **Expires on 18 March 2027.** SHA-256 of the file: `ac906b42d3b352e0c9ede35ed243fa94915531a9f6528cba0cbbb91b6e0c43ea` |
+| `dp-art2/` | the producer's `kernel.config` | [`configs/kernel.config`](../tools/native-shell/configs/kernel.config), copy it there. First made as Actions artifact 17211909316. SHA-256 of the file: `ac906b42d3b352e0c9ede35ed243fa94915531a9f6528cba0cbbb91b6e0c43ea` |
 | `gpufw/` | `gmu_gen70000.bin` | linux-firmware, `qcom/` |
 | `btfw/` | `hpbtfw21.tlv`, `hpnv21g.bin`, `hpnv21.bin` | linux-firmware, `qca/` |
 | `margay2/` | the build folder of margay2, it is copied for margay3 | made by its build |
@@ -99,4 +99,4 @@ Used once, on 18 December. Repeating it has not been tried. **First have a secon
 
 ## Building from an empty PC
 
-Not proven. The branch `claude/release-audit` has a script and a plan for it. What is missing otherwise: `kernel.config` (above), the branches `razr/boot`, `oneli-usb2-diag`, `oneli-fdt-adapter-native` and `oneli-n1` of Drzet/linux, and the build folder of margay2, from which margay3 is copied.
+Not proven. The branch `claude/release-audit` has a script and a plan for it. What is missing otherwise: the branches `razr/boot`, `oneli-usb2-diag`, `oneli-fdt-adapter-native` and `oneli-n1` of Drzet/linux, and the build folder of margay2, from which margay3 is copied.
