@@ -93,7 +93,7 @@ Used once, on 18 December. Repeating it has not been tried. **First have a secon
 3. On the phone, in this order: `deb-setup`, `deb-ab`, `deb-bt-late`, `USERNAME=you deb-kde`, `deb-powerkey`, `deb-greeter-replug`, `deb-wifi-b`.
 4. Put your SSH key into `/root/.ssh/authorized_keys`. There is no password login.
 
-**Do not use** `deb-usb3-hotplug` (breaks the dock), `deb-dp-hotplug`, `deb-desktop` and `wifi-up` (old).
+**Do not use** `wifi-up`, it is old.
 
 **Before any public release:** `deb-setup` leaves a root console without a password on the USB cable. A release needs `RELEASE=1`, a rescue image beside it, and only firmware that may be passed on.
 

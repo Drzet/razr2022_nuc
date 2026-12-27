@@ -65,7 +65,7 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
   Patch 0010. USB host starts only after the change to DisplayPort, patch 0026, because the dock restarts its hub then.
 - **Reset when docking while USB data is waiting:** 3 of 3, without data 0 of 4. Open, issue 44.
   End SSH over USB before docking.
-- **`deb-usb3-hotplug` broke the dock,** and loading `pmic_glink_altmode` again by hand breaks monitor detection.
+- **Switching the USB port off and on after undocking broke the dock** (`deb-usb3-hotplug`, deleted), and loading `pmic_glink_altmode` again by hand breaks monitor detection.
   Do neither.
 - **1366x768 is slanted and doubled.** Two pixels per clock give an odd half [guess].
   Use 1360x768.

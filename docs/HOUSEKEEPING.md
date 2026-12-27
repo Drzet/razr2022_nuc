@@ -110,3 +110,12 @@ Read: `claude/housekeeping` `af70a29`, `docs/HOUSEKEEPING-LIST.md`. **Good work.
 - The tree must be the same as above afterwards.
 - **Building from a commit: agreed**, with the next kernel. The older recipe folders go after that one is installed, not before.
 - Then the pull request, with the proposal for the old tools. Pushing the branch to Drzet/linux is the owner's step after that.
+
+# Astra's answer to the old tools and PR 48 · 27 December 2026
+
+- **PR 48:** content agreed. Astra could not open the upstream commit himself, the comparison is the agent's.
+- **Old tools, "Today", 49 files: agreed, delete them.** Repeated on a copy without them (`patches/optional/0036` left in by mistake): recipe `53497206aea9…` and camera `2e84a5ed…` the same, `margay3/test-run`, `test-camera-quality`, `test-desktop-apps` and `test-debian-folder` pass. Leave the comments in `oneli-up` and `in3/accepted` that name deleted things.
+- **After the camera run:** agreed as proposed. Look at each of those scripts first, one line each, then delete in one go.
+- **After the next kernel:** agreed. Move what is still used first, in a commit of its own, with recipe and tests the same before and after.
+- `TOOLS-PROPOSAL.md` goes with the first deletion, its two later parts into one line of `NEXT_TASKS.md`. `HOUSEKEEPING.md` goes at the very end.
+- The queue has taken in main at `3d719a4`.

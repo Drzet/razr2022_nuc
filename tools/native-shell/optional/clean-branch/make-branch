@@ -17,7 +17,7 @@ AUTHORS = {
     "tools/native-shell/patches/iris/0005-iris-decode-order-output.patch":
         ("royka1", "397414+royka1@users.noreply.github.com", "the change is royka1's patch 0083, diting-ubuntu e6dca265ed0d", "optional/margay1/0003"),
     "tools/native-shell/optional/inner-display/0005-mdss-power-cycle-once.patch":
-        ("Simayon", "simayonthampi@gmail.com", "the change is from denialwm/linux-perpetua 4ab7e23ef06d", "patches/0007"),
+        ("Simayon", "simayonthampi@gmail.com", "the change is from denialwm/linux-perpetua 4ab7e23ef06d", "patches/0007 of razr2022_nuc 3d719a440a93"),
     "tools/native-shell/optional/cover-touch/0002-dma-gpi-retire-read-commands.patch":
         ("Vsevolod Nevorotov", "sevanevorotov29@gmail.com", "every changed line is the same as in upstream commit f7d9c8c1bd779dadb8ea5e6225a5ed2c301abdb2", "that commit"),
 }
