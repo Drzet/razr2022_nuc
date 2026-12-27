@@ -1,0 +1,422 @@
+Subject: [PATCH] simple: centre contrast autofocus for the two Oneli rear cameras
+Origin: Oneli camera, LGPL-2.1-or-later. Apply after patches 0001-0008.
+The debayer publishes scalar scores. Only the pipeline moves the lens.
+
+diff --git a/include/libcamera/internal/software_isp/oneli_focus.h b/include/libcamera/internal/software_isp/oneli_focus.h
+new file mode 100644
+index 0000000..008306f
+--- /dev/null
++++ b/include/libcamera/internal/software_isp/oneli_focus.h
+@@ -0,0 +1,212 @@
++/* SPDX-License-Identifier: LGPL-2.1-or-later */
++/* Oneli rear cameras, centre contrast from the software ISP. */
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstddef>
++#include <cstdint>
++#include <mutex>
++#include <string>
++
++namespace libcamera {
++
++class OneliFocus
++{
++public:
++	struct Sample {
++		double score = 0;
++		double light = 0;
++	};
++
++	/* Only start and stop change enabled_, outside the worker lifetime. */
++	void start(const std::string &model, int position)
++	{
++		stop();
++		main_ = model == "ov50a";
++		enabled_ = (main_ && position == 767) ||
++			   (model == "hi1336" && position == 447);
++		current_ = position;
++		phase_ = Warmup;
++		skip_ = 15;
++		count_ = changes_ = 0;
++	}
++
++	void stop()
++	{
++		enabled_ = false;
++		pending_ = false;
++	}
++
++	bool enabled() const { return enabled_; }
++	bool tracking() const { return phase_ == Track; }
++	bool returned() const { return returned_; }
++	int position() const { return current_; }
++
++	/* Both RGB and BGR in these packed little-endian formats have G at +1.
++	 * Sample every third pixel so all four Bayer phases contribute.
++	 */
++	static Sample measure(const uint8_t *pixels, size_t bytes, unsigned int width,
++			      unsigned int height, unsigned int stride, unsigned int step)
++	{
++		if (!pixels || (step != 3 && step != 4) ||
++		    width < 48 || height < 48 || width > 8192 || height > 8192 ||
++		    stride < width * step || stride > bytes / height)
++			return {};
++
++		double sum = 0, squares = 0, green = 0, n = 0;
++		for (unsigned int y = height / 3; y < height * 2 / 3; y += 3) {
++			const uint8_t *row = pixels + size_t(y) * stride;
++			for (unsigned int x = width / 3; x < width * 2 / 3; x += 3) {
++				const uint8_t *p = row + x * step + 1;
++				int v = 4 * *p - *(p - stride) - p[stride] - *(p - step) - p[step];
++				sum += v;
++				squares += v * v;
++				green += *p;
++				n++;
++			}
++		}
++		double mean = green / n;
++		double variance = std::max(0.0, squares / n - (sum / n) * (sum / n));
++		return { 1000 * variance / std::max(1.0, mean * mean), mean };
++	}
++
++	/* Worker publishes no buffer or pointer. Late consumers skip old scores. */
++	void publish(Sample sample)
++	{
++		std::lock_guard<std::mutex> guard(mutex_);
++		latest_ = sample;
++		pending_ = true;
++	}
++
++	/* Called only by the pipeline handler. A positive result requests a move. */
++	int advance()
++	{
++		Sample s;
++		{
++			std::lock_guard<std::mutex> guard(mutex_);
++			if (!pending_ || phase_ == Failed)
++				return 0;
++			s = latest_;
++			pending_ = false;
++		}
++		if (skip_) {
++			--skip_;
++			return 0;
++		}
++		samples_[count_++] = s;
++		if (count_ < samples_.size())
++			return 0;
++		count_ = 0;
++		std::sort(samples_.begin(), samples_.end(),
++			  [](Sample a, Sample b) { return a.score < b.score; });
++		s = samples_[1];
++		bool usable = s.light >= 20 && s.light <= 235 && s.score > 0.05;
++		if (phase_ == Recover) {
++			if (usable)
++				hold(s);
++			return 0;
++		}
++		if (phase_ == Track) {
++			/* Sustained contrast loss or a substantial scene change.
++			 * A stable scene must never cause periodic lens scans.
++			 */
++			bool changed = s.score < reference_.score * 0.72 ||
++				       s.score > reference_.score * 1.6 ||
++				       std::abs(s.light - reference_.light) > 35;
++			changes_ = usable && changed ? changes_ + 1 : 0;
++			if (changes_ < 4)
++				return 0;
++			phase_ = Warmup;
++		}
++		if (phase_ == Warmup) {
++			if (!usable)
++				return 0;
++			reference_ = s;
++			returned_ = false;
++			fallback_ = best_ = current_;
++			bestScore_ = s.score;
++			coarse_ = main_ ? 128 : 32;
++			first_ = main_ ? 383 : 415;
++			last_ = main_ ? 959 : 543;
++			phase_ = Sweep;
++			return move(first_);
++		}
++		if (!usable || std::abs(s.light - reference_.light) > reference_.light * 0.25)
++			return restore();
++		if (phase_ == Verify) {
++			if (s.score < bestScore_ * 0.85)
++				return restore();
++			return hold(s);
++		}
++
++		if (s.score > bestScore_) {
++			bestScore_ = s.score;
++			best_ = current_;
++		}
++		if (phase_ == Sweep) {
++			if (current_ < last_)
++				return move(std::min(last_, current_ + coarse_));
++			centre_ = best_;
++			phase_ = Left;
++			if (centre_ > first_)
++				return move(centre_ - coarse_ / 2);
++		}
++		if (phase_ == Left) {
++			phase_ = Right;
++			if (centre_ < last_)
++				return move(centre_ + coarse_ / 2);
++		}
++		if (bestScore_ < reference_.score * 1.06)
++			return restore();
++		phase_ = Verify;
++		return move(best_);
++	}
++
++	void failed() { phase_ = Failed; }
++
++private:
++	enum Phase { Warmup, Sweep, Left, Right, Verify, Track, Recover, Failed };
++
++	int move(int position)
++	{
++		skip_ = 8;
++		if (current_ == position)
++			return 0;
++		current_ = position;
++		return position;
++	}
++
++	int hold(Sample sample)
++	{
++		reference_ = sample;
++		phase_ = Track;
++		changes_ = 0;
++		skip_ = 30;
++		return 0;
++	}
++
++	int restore()
++	{
++		returned_ = true;
++		bool moved = current_ != fallback_;
++		current_ = fallback_;
++		phase_ = Recover;
++		skip_ = 8;
++		return moved ? fallback_ : 0;
++	}
++
++	std::mutex mutex_;
++	Sample latest_, reference_;
++	bool pending_ = false;
++	bool enabled_ = false, main_ = false, returned_ = false;
++	Phase phase_ = Failed;
++	std::array<Sample, 3> samples_{};
++	unsigned int count_ = 0, changes_ = 0, skip_ = 0;
++	int first_ = 0, last_ = 0, coarse_ = 0, centre_ = 0;
++	int current_ = 0, best_ = 0, fallback_ = 0;
++	double bestScore_ = 0;
++};
++
++} /* namespace libcamera */
+diff --git a/include/libcamera/internal/software_isp/software_isp.h b/include/libcamera/internal/software_isp/software_isp.h
+index 2498e9c..e2b150b 100644
+--- a/include/libcamera/internal/software_isp/software_isp.h
++++ b/include/libcamera/internal/software_isp/software_isp.h
+@@ -36,6 +36,7 @@
+ namespace libcamera {
+ 
+ class DebayerCpu;
++class OneliFocus;
+ class FrameBuffer;
+ class PixelFormat;
+ class Stream;
+@@ -53,6 +54,7 @@ public:
+ 	int loadConfiguration([[maybe_unused]] const std::string &filename) { return 0; }
+ 
+ 	bool isValid() const;
++	OneliFocus &focus();
+ 	int32_t lensPosition() const { return lensPosition_; }
+ 
+ 	std::vector<PixelFormat> formats(PixelFormat input);
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 9bfbb9b..e45aa7a 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -23,6 +23,7 @@
+ #include <linux/media-bus-format.h>
+ 
+ #include <libcamera/base/log.h>
++#include <libcamera/base/utils.h>
+ 
+ #include <libcamera/camera.h>
+ #include <libcamera/control_ids.h>
+@@ -38,6 +39,7 @@
+ #include "libcamera/internal/device_enumerator.h"
+ #include "libcamera/internal/media_device.h"
+ #include "libcamera/internal/pipeline_handler.h"
++#include "libcamera/internal/software_isp/oneli_focus.h"
+ #include "libcamera/internal/software_isp/software_isp.h"
+ #include "libcamera/internal/v4l2_subdevice.h"
+ #include "libcamera/internal/v4l2_videodevice.h"
+@@ -225,6 +227,7 @@ public:
+ 	int init();
+ 	int setupLinks();
+ 	void setLens(bool on);
++	void updateFocus();
+ 	int setupFormats(V4L2SubdeviceFormat *format,
+ 			 V4L2Subdevice::Whence whence,
+ 			 Transform transform = Transform::Identity);
+@@ -860,6 +863,9 @@ void SimpleCameraData::imageBufferReady(FrameBuffer *buffer)
+ 			return;
+ 		}
+ 
++		if (swIsp_)
++			updateFocus();
++
+ 		if (converter_)
+ 			converter_->queueBuffers(buffer, conversionQueue_.front().outputs);
+ 		else
+@@ -918,7 +924,7 @@ void SimpleCameraData::setSensorControls(const ControlList &sensorControls)
+ }
+ 
+ /*
+- * A fixed focus from the tuning file, while the camera runs. A picture without
++ * Start from the tuning file and park on stop. A picture without
+  * focus is better than none, so an error is only reported. Position 0 lets the
+  * lens driver switch the lens off.
+  */
+@@ -930,10 +936,45 @@ void SimpleCameraData::setLens(bool on)
+ 	if (!lens || position <= 0)
+ 		return;
+ 
+-	if (lens->setFocusPosition(on ? position : 0))
++	OneliFocus &focus = swIsp_->focus();
++	focus.stop();
++	if (lens->setFocusPosition(on ? position : 0)) {
+ 		LOG(SimplePipeline, Warning) << "Failed to move the lens";
+-	else
+-		LOG(SimplePipeline, Debug) << "Lens at " << (on ? position : 0);
++		return;
++	}
++	LOG(SimplePipeline, Debug) << "Lens at " << (on ? position : 0);
++
++	/* Preserve explicit calibration sweeps and the fixed-focus control. */
++	if (on && useConversion_ && !utils::secure_getenv("ONELI_FIXED_FOCUS") &&
++	    !utils::secure_getenv("LIBCAMERA_IPA_CONFIG_PATH")) {
++		focus.start(sensor_->model(), position);
++		if (focus.enabled())
++			LOG(SimplePipeline, Info) << "Oneli AF started " << sensor_->model();
++	}
++}
++
++void SimpleCameraData::updateFocus()
++{
++	OneliFocus &focus = swIsp_->focus();
++	if (!focus.enabled())
++		return;
++
++	bool tracking = focus.tracking();
++	int target = focus.advance();
++	if (target) {
++		CameraLens *lens = sensor_->focusLens();
++		if (!lens || lens->setFocusPosition(target)) {
++			focus.failed();
++			LOG(SimplePipeline, Warning) << "Oneli AF failed at " << target;
++			if (lens && lens->setFocusPosition(swIsp_->lensPosition()))
++				LOG(SimplePipeline, Warning) << "Oneli AF fallback failed";
++			return;
++		}
++		LOG(SimplePipeline, Debug) << "Oneli AF move " << target;
++	}
++	if (!tracking && focus.tracking())
++		LOG(SimplePipeline, Info) << "Oneli AF holding " << focus.position()
++					  << (focus.returned() ? " (fallback)" : " (verified)");
+ }
+ 
+ /* Retrieve all source pads connected to a sink pad through active routes. */
+diff --git a/src/libcamera/software_isp/debayer_cpu.cpp b/src/libcamera/software_isp/debayer_cpu.cpp
+index 40dd6fe..220e84b 100644
+--- a/src/libcamera/software_isp/debayer_cpu.cpp
++++ b/src/libcamera/software_isp/debayer_cpu.cpp
+@@ -523,6 +523,8 @@ int DebayerCpu::configure(const StreamConfiguration &inputCfg,
+ 	}
+ 
+ 	const StreamConfiguration &outputCfg = outputCfgs[0];
++	if (getOutputConfig(outputCfg.pixelFormat, outputConfig_) != 0)
++		return -EINVAL;
+ 	SizeRange outSizeRange = sizes(inputCfg.pixelFormat, inputCfg.size);
+ 	std::tie(outputConfig_.stride, outputConfig_.frameSize) =
+ 		strideAndFrameSize(outputCfg.pixelFormat, outputCfg.size);
+@@ -829,7 +831,8 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 		dmaSyncers.emplace_back(plane.fd, DmaSyncer::SyncType::Read);
+ 
+ 	for (const FrameBuffer::Plane &plane : output->planes())
+-		dmaSyncers.emplace_back(plane.fd, DmaSyncer::SyncType::Write);
++		dmaSyncers.emplace_back(plane.fd, focus.enabled() ? DmaSyncer::SyncType::ReadWrite
++							       : DmaSyncer::SyncType::Write);
+ 
+ 	green_ = params.green;
+ 	red_ = swapRedBlueGains_ ? params.blue : params.red;
+@@ -842,7 +845,8 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	metadata.timestamp = input->metadata().timestamp;
+ 
+ 	MappedFrameBuffer in(input, MappedFrameBuffer::MapFlag::Read);
+-	MappedFrameBuffer out(output, MappedFrameBuffer::MapFlag::Write);
++	MappedFrameBuffer out(output, focus.enabled() ? MappedFrameBuffer::MapFlag::ReadWrite
++						     : MappedFrameBuffer::MapFlag::Write);
+ 	if (!in.isValid() || !out.isValid()) {
+ 		LOG(Debayer, Error) << "mmap-ing buffer(s) failed";
+ 		metadata.status = FrameMetadata::FrameError;
+@@ -865,6 +869,13 @@ void DebayerCpu::process(uint32_t frame, FrameBuffer *input, FrameBuffer *output
+ 	else
+ 		process4(pixels, out.planes()[0].data());
+ 
++	if (focus.enabled() && metadata.status == FrameMetadata::FrameSuccess) {
++		const auto &plane = out.planes()[0];
++		focus.publish(OneliFocus::measure(plane.data(), plane.size(),
++						  window_.width, window_.height,
++						  outputConfig_.stride, outputConfig_.bpp / 8));
++	}
++
+ 	metadata.planes()[0].bytesused = out.planes()[0].size();
+ 
+ 	dmaSyncers.clear();
+diff --git a/src/libcamera/software_isp/debayer_cpu.h b/src/libcamera/software_isp/debayer_cpu.h
+index e57c0d8..d864630 100644
+--- a/src/libcamera/software_isp/debayer_cpu.h
++++ b/src/libcamera/software_isp/debayer_cpu.h
+@@ -18,6 +18,7 @@
+ #include <libcamera/base/object.h>
+ 
+ #include "libcamera/internal/bayer_format.h"
++#include "libcamera/internal/software_isp/oneli_focus.h"
+ 
+ #include "debayer.h"
+ #include "swstats_cpu.h"
+@@ -29,6 +30,7 @@ class DebayerCpu : public Debayer, public Object
+ public:
+ 	DebayerCpu(std::unique_ptr<SwStatsCpu> stats, bool ov50a = false);
+ 	~DebayerCpu();
++	OneliFocus focus;
+ 
+ 	int configure(const StreamConfiguration &inputCfg,
+ 		      const std::vector<std::reference_wrapper<StreamConfiguration>> &outputCfgs);
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index c93efd6..c2f69ed 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -193,6 +193,12 @@ bool SoftwareIsp::isValid() const
+ 	return !!debayer_;
+ }
+ 
++/** \brief Access this stream's centre focus controller. */
++OneliFocus &SoftwareIsp::focus()
++{
++	return debayer_->focus;
++}
++
+ /**
+  * \fn SoftwareIsp::lensPosition()
+  * \brief The fixed lens position of the tuning file, for lenses without autofocus
