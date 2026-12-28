@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# phone and oneli-torch against a pretended LED folder and a pretended key. Touches nothing outside its folder
+set -uo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d /tmp/test-keys.XXXXXX) || exit 1; bad=0; export ROOT=$t/r STEP=0.1 KEEP=$t; L=$ROOT/sys/class/leds/white:flash
+mkdir -p "$t/bin" "$L/device/of_node/led-0" "$ROOT/usr/local/bin" "$ROOT/usr/share/applications"; cp "$here/phone" "$t/phone"; mkdir "$t/new"
+sed "s|^L=/sys|L=$ROOT/sys|" "$here/oneli-torch" > "$t/new/oneli-torch"; cp "$here/oneli-torch.desktop" "$t/new/"
+be() { printf "\\x$(printf %02x $(($1 >> 24 & 255)))\\x$(printf %02x $(($1 >> 16 & 255)))\\x$(printf %02x $(($1 >> 8 & 255)))\\x$(printf %02x $(($1 & 255)))" > "$L/device/of_node/led-0/led-max-microamp"; }
+printf '#!/bin/bash\ncase "$*" in *sddm*) ;; *) echo "sddm"; [ -e $KEEP/nologin ] || echo "user";; esac\n' > "$t/bin/ps"; printf '#!/bin/bash\n[ "$1 $2" = "-u user" ] || exit 1; shift 3; exec "$@"\n' > "$t/bin/runuser"
+printf '#!/bin/bash\necho "$*" > $KEEP/bus; echo "${@: -1}" > %s/brightness\n' "$L" > "$t/bin/busctl"; printf '#!/bin/bash\nexit 0\n' > "$t/bin/notify-send"; printf '#!/bin/bash\n[ "$1" != 1 ] && exec /bin/sleep "$1"; exit 0\n' > "$t/bin/sleep"
+# The key reader is the real one, on pretended devices: fcntl, select and os answer from here
+cat > "$t/bin/python3" <<P
+#!/bin/bash
+{ cat <<'Q'
+import fcntl, glob, os, select, struct
+kind = open("$t/key").read().strip()
+glob.glob = lambda p: ["a", "b"]
+os.open = lambda p, f: {"a": 71, "b": 72}[p]
+def ioctl(fd, n, b):
+    if n == 0x81004506: return (b"pm8941_resin" if fd == 71 else b"gpio-keys").ljust(256, b"\0")
+    x = bytearray(96)
+    if fd == 72 and kind != "nokey": x[115 // 8] |= 1 << 115 % 8
+    if fd == 71: x[114 // 8] |= 1 << 114 % 8
+    return bytes(x)
+fcntl.ioctl = ioctl
+select.select = lambda r, w, x, t: (r, [], []) if kind in ("press", "release") else ([], [], [])
+E = lambda c, v: struct.pack("qqHHi", 0, 0, 1, c, v)
+os.read = lambda fd, n: E(115, 1) if kind == "press" else E(115, 0) + E(114, 1)
+import time; _c = [0.0]
+def tick(): _c[0] += 5; return _c[0]
+time.time = tick
+Q
+cat; } | /usr/bin/python3 -I - "\${@: -1}"
+P
+chmod +x "$t"/bin/* "$t/new/oneli-torch"; export PATH=$t/bin:$PATH; unset DISPLAY WAYLAND_DISPLAY
+try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$("$@" 2>&1); rc=$?; if [ $((rc != 0)) = "$want" ] && grep -qF -- "$text" <<< "$out"; then echo "ok    $name"; else bad=1; echo "WRONG $name ($rc): $out"; fi; }
+now() { [ "$(cat "$L/brightness")" = "$2" ] || { bad=1; echo "WRONG $1: $(cat "$L/brightness")"; }; }
+P=$t/phone; echo 0 > "$L/brightness"; be 500000; echo press > "$t/key"
+try 0 "torch button" "button installed" bash "$P" install "$t/new"; [ -x "$ROOT/usr/local/bin/oneli-torch" ] || bad=1; W=$ROOT/usr/local/bin/oneli-torch
+try 0 "are there" "state" bash "$P" state; echo nokey > "$t/key"; try 1 "key is not there" "  no key" bash "$P" state; echo press > "$t/key"; be 5000; try 1 "another limit" "  an old kernel" bash "$P" state; try 1 "has no torch yet" "  the button says so" "$W"; be 500000
+echo 9 > "$L/brightness"; try 1 "torch is on" "  torch on already" bash "$P" state; echo 0 > "$L/brightness"
+try 0 "ok  volume up" "key pressed" bash "$P" key; echo release > "$t/key"; try 1 "no press" "  only let go, or another key" bash "$P" key; echo quiet > "$t/key"; try 1 "no press" "  nothing" bash "$P" key
+try 0 "" "torch on: 200 mA" bash "$P" torch on; now on 102; try 0 "200 mA" "  state" "$W" state; try 0 "" "max" bash "$P" torch max; now max 255; try 0 "" "off" bash "$P" torch off; now off 0
+"$W"; now "button, first press" 102; "$W"; now "button, second press" 0; "$W" max; "$W"; now "button after max" 0
+echo 255 > "$L/brightness"; (/bin/sleep 1; echo 102 > "$L/brightness") & try 0 "back at 200 mA" "goes back by itself" bash "$P" wait
+echo 255 > "$L/brightness"; MAX=1 try 1 "switched off" "does not go back: said, and switched off" bash "$P" wait; now wait 0
+touch "$t/nologin"; try 1 "nobody is logged in" "nobody logged in" bash "$P" torch on; rm "$t/nologin"
+if [ "$(id -u)" != 0 ]; then chmod 444 "$L/brightness"; fi; sed -i 's/\[ -w "$L\/brightness" \]/false/' "$W"; "$W" on; grep -qx -- "--quiet call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu leds white:flash 102" "$t/bus" && echo "ok    without rights: through logind" || { bad=1; echo "WRONG logind: $(cat "$t/bus")"; }
+bash "$P" remove; [ ! -e "$W" ] && [ ! -e "$ROOT/usr/share/applications/oneli-torch.desktop" ] && echo "ok    removed" || { bad=1; echo "WRONG not removed"; }
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }

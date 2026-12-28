@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Torch
+Comment=Rear light on, or off again
+Exec=/usr/local/bin/oneli-torch
+Icon=flashlight-on
+Categories=Utility;
+Actions=max;
+[Desktop Action max]
+Name=Brightest, for three minutes
+Exec=/usr/local/bin/oneli-torch max

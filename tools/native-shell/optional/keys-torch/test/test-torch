@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# test-torch KERNEL_SOURCE_WITH_THE_PATCHES: does the torch go back to 200 mA by itself, whatever is written?
+# Runs the driver's own functions on this PC. Then wrong versions, each must be noticed
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); src=${1:?kernel source with the patches}/drivers/leds/flash/leds-qcom-flash.c; t=$(mktemp -d /tmp/test-torch.XXXXXX) || exit 1
+cut() { sed -n -e '/^#define ONELI_/p' -e '/^enum torch_state {/,/^};/p' "$1"; sed -n '/^struct qcom_flash_led {/,/^};/p' "$1"; }
+body() { sed -n '/^static int qcom_flash_set_torch(/,/^static const struct led_flash_ops/p' "$1" | sed '$d'; }
+go() { cut "$1" > "$t/types.inc"; body "$1" > "$t/cut.inc"; [ -s "$t/cut.inc" ] || { echo "STOP: the driver looks different"; exit 2; }; gcc -std=gnu11 -w -I"$t" -o "$t/run" "$here/torch.c" 2> "$t/err" || { head -5 "$t/err"; echo "STOP: does not compile"; exit 2; }; "$t/run"; }
+go "$src" || exit 1; bad=0
+wrong() { python3 -I - "$src" "$t/w.c" "$2" "$3" <<'P' || { echo "WRONG: $1 does not fit"; bad=1; return; }
+import sys; s=open(sys.argv[1]).read(); a,b=sys.argv[3:]; assert s.count(a)>=1; open(sys.argv[2],"w").write(s.replace(a,b,1))
+P
+  if go "$t/w.c" > "$t/log"; then echo "WRONG not noticed: $1"; bad=1; else echo "ok    noticed: $1"; fi; }
+wrong "the time never ends" 'schedule_delayed_work(&led->torch_work, ONELI_TORCH_HIGH_SECS * HZ);
+		}' '}'
+wrong "no rest afterwards" 'led->torch_state = TORCH_REST;' 'led->torch_state = TORCH_READY;'
+wrong "an hour in place of three minutes" 'ONELI_TORCH_HIGH_SECS		180' 'ONELI_TORCH_HIGH_SECS		3600'
+wrong "back to 400 only" 'qcom_flash_set_torch(led, ONELI_TORCH_SUSTAINED_MA)' 'qcom_flash_set_torch(led, 400)'
+wrong "does not try again" 'schedule_delayed_work(&led->torch_work, HZ);' ';'
+wrong "switches a dark torch on" 'if (led->torch_ma > ONELI_TORCH_SUSTAINED_MA) {' 'if (1) {'
+wrong "writes over a new wish" 'cmpxchg(&led_cdev->brightness, shown, sustained)' 'led_cdev->brightness = race ? (race = 0, sustained) : sustained'
+wrong "a restart does not count" 'return -ESHUTDOWN;' ';'
+[ $bad = 0 ] && echo "RESULT: pass, all wrong versions noticed" || { echo "RESULT: FAIL"; exit 1; }

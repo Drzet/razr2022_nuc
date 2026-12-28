@@ -1,0 +1,87 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB, unfolded. margay4 on boot_a, with margay3 as the way back. Writes boot_a and
+# no other partition. "go" refuses until the coordinator has released this very image in "released-boot_a".
+#   install-margay4 check    read-only: is everything there, above all the way back
+#   install-margay4 go       check, modules, sound files, boot_a, start, check again
+#   install-margay4 finish   the checks after "go", again
+#   install-margay4 back     margay3 again, from any state, also when nothing starts
+#   install-margay4 status   what runs, what is installed
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+V=/opt/oneli-camera/oneli-camera; X=/run/margay4-clock; WS=/etc/NetworkManager/conf.d/oneli-wifi.conf
+service() { tar -C "$D/../rtc" -cf - clock-service oneli-rtc oneli-rtc.service oneli-rtc-save.service oneli-rtc-save.timer | P "rm -rf $X; mkdir -m 700 $X && tar -C $X --no-same-owner -xf -" && S "$X/clock-service $1"; }
+quiet() { P 'cat > /run/login-quiet' < "$D/../margay1/login-quiet" && S "bash /run/login-quiet $1"; }
+# With margay3 the files are there, with the level that the owner chose. Then nothing is written
+sound_files() {
+  sound_send || return 1
+  if S "cmp -s $Y/Motorola-oneli-tplg.bin /lib/firmware/qcom/sm8475/Motorola-oneli-tplg.bin && test -s /usr/share/alsa/ucm2/Motorola/oneli/HiFi.conf && test -s /usr/share/alsa/ucm2/conf.d/sm8475/Motorola-oneli.conf"; then echo "  ok  sound files are there, mono setting stays"
+  else S "sh $Y/phone install" > "$OUT/sound-files.txt" 2>&1 || { tail -2 "$OUT/sound-files.txt"; return 1; }; echo "  ok  sound files installed"; fi; }
+# Wi-Fi power saving off from before the joining, or answers wait for the router's beacon. A file that is there stays. Same text in deb-kde
+wifi_setting() {
+  if S "test -s $WS"; then echo "  ok  Wi-Fi setting is there"
+  else printf '[connection]\nwifi.powersave = 2\n' | P "mkdir -p ${WS%/*} && cat > $WS.new && mv $WS.new $WS" && S "grep -qx 'wifi.powersave = 2' $WS" || return 1; echo "  ok  Wi-Fi setting installed, used from the next start on"; fi; }
+flash() { # image: write boot_a, start, wait
+  fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-margay4 back"
+  $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-margay4 back"; settle; }
+# First line of released-boot_a: the image's SHA-256, or at least its first 8 digits as in its file name.
+# A line "ram-start-accepted": the coordinator has read the output of the RAM start and accepts it without a PASS
+released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I4 == "$r"* ]]; }
+check() {
+  margay3_here; margay4_here
+  if [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I4" ]; then echo "  ok  passed its RAM start"
+  elif released && grep -qx ram-start-accepted "$D/released-boot_a"; then echo "  ok  its RAM start was read and accepted by the coordinator"
+  else halt "this image has not passed its RAM start. First: run-margay4 go"; fi
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R1" || runs "$R4" || halt "the phone runs neither margay3 nor margay4 from RAM"
+  flashed "$IMG1" "$I1" || halt "boot_a is not margay3"; echo "  ok  boot_a holds margay3"
+  margay3_modules || { tail -2 "$OUT/phone-margay3.txt"; halt "the modules of margay3 on the phone are not complete, no way back"; }; echo "  ok  modules of margay3 on the phone, every file"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free on the phone"; packs; }
+finish() {
+  local bad=; login
+  checks_send; S 'python3 -I /run/margay4/checks kernel' || bad="$bad kernel"
+  sound_state || bad="$bad sound"
+  screen_state || bad="$bad compression-ranges"
+  new_send && S 'bash /run/keys-torch/phone state' || bad="$bad key-or-torch"
+  quiet state || bad="$bad login-window-log"
+  addr; "$C/camset" phone "$SET4" $A > "$OUT/phone-margay4.txt" 2>&1 && echo "  ok  runs exactly this kernel, every module file" || { tail -2 "$OUT/phone-margay4.txt"; bad="$bad modules"; }
+  service state || bad="$bad clock-service"
+  S 'systemctl -q is-active oneli-rtc.service && journalctl -b -u oneli-rtc -o cat --no-pager | grep -vE "^(Start|Finish)" | tail -1; grep -q ^rtc-pm8xxx /sys/class/rtc/rtc0/name' || bad="$bad clock"
+  late state | sed 's/^late/  ok  &/' || bad="$bad late-start"
+  S "$V _present && $V _idle" || bad="$bad cameras"; P 'cat > /run/touch-check' < "$D/../inner-touch/touch-check"; S 'python3 -u /run/touch-check state' || bad="$bad touch"
+  P 'python3 - --live' < "$T/iris/check.py" || bad="$bad decoder"; S /usr/local/lib/oneli-packs/monitor-check > "$OUT/monitoring.txt" && echo "  ok  battery monitoring" || bad="$bad monitoring"
+  S 'systemctl -q is-active oneli-sensors oneli-orientation' && echo "  ok  rotation" || bad="$bad rotation"
+  S 'systemctl -q is-active oneli-fold' && echo "  ok  fold program" || bad="$bad fold"
+  S 'journalctl -k -b -o cat --no-pager | grep -ciE "Timeout waiting for GMU|timed out waiting for response|hangcheck"; true' | grep -qx 0 && echo "  ok  no lost graphics answers in this start" || bad="$bad graphics"
+  margay3_modules && echo "  ok  modules of margay3 still there for the way back" || bad="$bad way-back"
+  [ -z "$bad" ] || halt "INSTALLED, but not right:$bad. It stays installed. Paste this. Way back: install-margay4 back"
+  echo "$IMG4" > "$W4/installed"; echo "RESULT: margay4 is installed and checked"; }
+case "${1:-}" in
+check) check; echo "RESULT: PASS, ready. Nothing was changed. $(released && echo "Released" || echo "NOT released yet by the coordinator")" ;;
+go)
+  check; released || halt "The coordinator has not released this image for boot_a. Nothing was changed"
+  read -rp "This writes margay4 to boot_a in place of margay3. Way back at any time: install-margay4 back. Type yes: " a < "$TTY"; [ "$a" = yes ] || halt "not installed, nothing was changed"
+  addr; if runs "$R4"; then "$C/camset" phone "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of the running margay4 are not complete. boot_a is unchanged"; }   # still in its RAM start
+  else "$C/camset" push "$SET4" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay4 were not copied. boot_a is unchanged"; }; fi
+  sound_files || halt "the sound files are not on the phone. boot_a is unchanged"
+  wifi_setting || halt "the Wi-Fi setting is not on the phone. boot_a is unchanged"
+  late install || halt "the driver order for late starts is not on the phone. boot_a is unchanged"; late "state $R4" || halt "the driver order does not fit margay4. boot_a is unchanged"
+  new_send && S 'bash /run/keys-torch/phone install /run/keys-torch' || halt "the torch button is not on the phone. boot_a is unchanged"
+  S sync; flash "$IMG4"
+  runs "$R4" || halt "the phone runs $(S uname -r). Then: install-margay4 back"; flashed "$IMG4" "$I4" || halt "boot_a does not hold margay4. Then: install-margay4 back"; finish ;;
+finish) margay3_here; margay4_here; reach 5 || halt "phone not reachable on cat5 USB"; runs "$R4" && flashed "$IMG4" "$I4" || halt "margay4 is not installed"; finish ;;
+back)
+  margay3_here
+  if ! reach 5; then echo "The phone does not answer. If it runs normally: Ctrl+C, check the cable, repeat. Otherwise margay3 is written again now."; flash "$IMG1" now
+  elif ! flashed "$IMG1" "$I1"; then margay3_modules || { tail -2 "$OUT/phone-margay3.txt"; halt "the modules of margay3 are missing on the phone. Do not flash, paste this"; }; flash "$IMG1"
+  elif ! runs "$R1"; then S "systemctl reboot" || true; echo "boot_a holds margay3, restarting"; sleep "${FIRST:-40}"; reach 80 || halt "the phone does not come back. Repeat: install-margay4 back"; fi
+  runs "$R1" || halt "the phone runs $(S uname -r). Restart it without pressing keys, then repeat"; flashed "$IMG1" "$I1" || halt "boot_a is not margay3"
+  margay3_modules || { tail -2 "$OUT/phone-margay3.txt"; halt "margay3 runs, but its modules are not complete. Paste this"; }
+  quiet state > /dev/null || echo "NOTE: the login window's service is not switched off as margay3 has it. Everything else is back"
+  new_send && S 'bash /run/keys-torch/phone remove' || echo "NOTE: the torch button is still in the start menu, it says that there is no torch"
+  service state || echo "NOTE: the clock service is not as margay3 needs it. Everything else is back"
+  if [ -s "$W4/margay4.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay4.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "margay3 is back, but the modules of margay4 are still there"; }; fi
+  : > "$W4/installed"; echo "RESULT: margay3 is back, modules of margay4 removed. Everything else stays" ;;
+status) reach 3 || halt "phone not reachable on cat5 USB"; echo "running: $(S uname -r)"
+  if flashed "$IMG1" "$I1"; then echo "installed: margay3"; elif [ -s "$W4/margay4.image" ] && flashed "$(cat "$W4/margay4.image")" "$(sed -n 's/  oneli-shell.*//p' "$W4/margay4.sha256")"; then echo "installed: margay4"; else echo "installed: neither of the two"; fi ;;
+*) sed -n '5,9p' "$0"; exit 2 ;;
+esac
