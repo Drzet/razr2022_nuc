@@ -1,0 +1,87 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. KWin without the fault that waking the screen by two taps damages its memory, issue 41.
+# No kernel, no restart of the phone.
+#   kwin-tap build    touches no phone: Debian's KWin with KDE's own repair, in a Debian folder of its own
+#   kwin-tap go       puts it on the phone. The phone on cat5 USB and on the Wi-Fi. You log out and in once
+#   kwin-tap check    what is installed, and whether the desktop uses it
+#   kwin-tap back     Debian's KWin again, also when nobody can log in
+#   kwin-tap clean    deletes the Debian folder on cat5, the packages stay
+set -euo pipefail
+C=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); W=$HOME/oneli/kwin; R=$W/debian13; L=$W/packages; MARK=.oneli-kwin; MIN_FREE_MB=${MIN_FREE_MB:-15000}
+A=root@172.16.42.1; X=/root/oneli-kwin; SUITE=trixie; MIRROR=http://deb.debian.org/debian; SECURITY=http://security.debian.org/debian-security; KEYS=${KEYS:-/usr/share/keyrings/debian-archive-keyring}
+halt() { echo "STOP: $*" >&2; exit 1; }
+files() { echo build-deb.sh; (cd "$C" && ls 0*.patch test/test-touchup test/touchup.cpp); }
+inputs() { (cd "$C" && files | xargs cat) | sha256sum | cut -c1-64; }
+sums() { (cd "$L" && [ "$(ls ./*.deb | wc -l)" = "$(wc -l < SHA256SUMS)" ] && sha256sum --quiet -c SHA256SUMS) > /dev/null 2>&1; }
+
+# ---- as root, in a mount namespace of its own: no mount is left that a deletion could follow into cat5's system
+if [ "${1:-}" = _root ]; then
+  what=$2 R=$3; [ "$(id -u)" = 0 ] || halt "not root"
+  case "$R" in /*/oneli/kwin/debian13|/*/oneli/kwin/debian13.part) ;; *) halt "not the folder of this tool: $R" ;; esac; [ ! -L "$R" ] || halt "$R is a link"
+  mount --make-rprivate /
+  inside() { chroot "$R" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive "$@"; }
+  apt() { inside apt-get -y -q -o Dpkg::Use-Pty=0 "$@"; }
+  case "$what" in
+  create)
+    key=; for k in "$KEYS.pgp" "$KEYS.gpg"; do [ ! -s "$k" ] || { key=$k; break; }; done; [ -n "$key" ] || halt "Debian's keys are missing on cat5 ($KEYS)"
+    debootstrap --force-check-gpg --keyring="$key" --arch=arm64 --variant=buildd --include=ca-certificates,fakeroot,passwd "$SUITE" "$R" "$MIRROR"
+    key=; for k in "$KEYS.pgp" "$KEYS.gpg"; do [ ! -s "$R$k" ] || { key=$k; break; }; done; [ -n "$key" ] || halt "the new folder has no Debian keys"
+    printf 'Types: deb deb-src\nURIs: %s\nSuites: %s\nComponents: main\nSigned-By: %s\n\n' "$MIRROR" "$SUITE $SUITE-updates" "$key" "$SECURITY" "$SUITE-security" "$key" > "$R/etc/apt/sources.list.d/debian.sources"; rm -f "$R/etc/apt/sources.list"
+    printf '#!/bin/sh\nexit 101\n' > "$R/usr/sbin/policy-rc.d"; chmod 755 "$R/usr/sbin/policy-rc.d"; echo 1 > "$R/$MARK" ;;
+  build)
+    [ -s "$R/$MARK" ] || halt "$R is not a finished folder of this tool"
+    in=$R/var/tmp/oneli-in; rm -rf --one-file-system "$in"; mkdir -p "$in"; tar -xf - -C "$in" --no-same-owner; exec < /dev/null
+    mount -t proc proc "$R/proc"; mkdir -p "$R/dev/pts"; mount -t devpts -o newinstance,ptmxmode=0666 devpts "$R/dev/pts" 2>/dev/null || true
+    cp --remove-destination -L /etc/resolv.conf "$R/etc/resolv.conf"
+    apt update; apt dist-upgrade; apt build-dep kwin; inside apt-get clean
+    odd=$(inside dpkg-query -W -f='${Package} ${Version}\n' | grep -E '\+rp[it]' | head -3) || true; [ -z "$odd" ] || halt "Raspberry Pi packages in the folder: $odd"
+    inside id builder > /dev/null 2>&1 || inside useradd -m -u "$4" -U builder
+    find "$R/tmp" -mindepth 1 -maxdepth 1 -exec rm -rf --one-file-system {} +
+    rm -rf --one-file-system "$R/home/builder/kwin" "$R/home/builder/out"; mkdir -p "$R/home/builder/out"; mv "$in" "$R/home/builder/kwin"; chown -R --no-dereference "$4:$4" "$R/home/builder"
+    chroot --userspec="$4:$4" "$R" /usr/bin/env -i PATH=/usr/bin:/bin HOME=/home/builder LC_ALL=C.UTF-8 bash /home/builder/kwin/build-deb.sh /home/builder/out ;;
+  remove) rm -rf --one-file-system "${R:?}" ;;
+  *) halt "unknown: $what" ;; esac
+  exit; fi
+
+# ---- as the user
+root() { sudo unshare --mount --pid --fork --kill-child env KEYS="$KEYS" bash "$C/kwin-tap" _root "$@"; }
+gone() { ! awk '{ print $5 }' /proc/self/mountinfo | grep -qE "^$R(\.part)?(/|\$)" || halt "something is mounted in $R. Nothing was deleted"; for f in "$R.part" "$R"; do [ ! -e "$f" ] || root remove "$f" < /dev/null; done; }
+P() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $A "$@"; }
+S() { P "$@" </dev/null; }
+reach() { S true 2>/dev/null || halt "phone not reachable on cat5 USB"; }
+tool() { tar -C "$C" -cf - phone | P "mkdir -p -m 700 $X && tar -C $X --no-same-owner -xf -"; }
+ask() { read -rp "$1" _ < "${TTY:-/dev/tty}"; }
+case "${1:-}" in
+build)
+  [ "$(id -u)" != 0 ] || halt "run it as the ordinary user, it asks for sudo itself"; [ "$(dpkg --print-architecture)" = arm64 ] || halt "this is not a 64-bit ARM machine"
+  [[ $R != *[[:space:]]* ]] || halt "a space in $R"; i=$(inputs)
+  if sums && [ "$(cat "$L/inputs" 2>/dev/null)" = "$i" ]; then echo "built already"; else
+    command -v debootstrap > /dev/null || [ -x /usr/sbin/debootstrap ] || halt "debootstrap is missing on cat5. Install it: sudo apt-get install --no-install-recommends debootstrap"
+    mkdir -p "$W"; if [ ! -s "$R/$MARK" ]; then
+      [ "$(df --output=avail -m "$W" | tail -1)" -gt "$MIN_FREE_MB" ] || halt "less than $((MIN_FREE_MB / 1000)) GB free on cat5"
+      gone; echo "making a Debian folder, log $W/build.log"; root create "$R.part" < /dev/null > "$W/build.log" 2>&1 || { tail -5 "$W/build.log"; gone; halt "the folder could not be made. Nothing of it is left"; }
+      sudo mv "$R.part" "$R"; fi
+    echo "building KWin, log $W/build.log. The phone is not needed"
+    files | tar -C "$C" -cf - -T - | root build "$R" "$(id -u)" > "$W/build.log" 2>&1 || { tail -8 "$W/build.log"; halt "not built. Paste this. cat5's own system and the phone are unchanged"; }
+    rm -rf "$L.part"; mkdir -p "$L.part"; cp -r "$R"/home/builder/out/. "$L.part/"
+    for f in "$L.part"/*.deb; do case "$(dpkg-deb -f "$f" Version) $(dpkg-deb -f "$f" Architecture)" in 4:6.3.6-*+oneli1\ arm64|4:6.3.6-*+oneli1\ all) ;; *) halt "unexpected package $(basename "$f")";; esac; done
+    ls "$L.part"/libkwin6_*.deb > /dev/null 2>&1 || halt "libkwin6 was not built"
+    echo "$i" > "$L.part/inputs"; rm -rf "$L"; mv "$L.part" "$L"; sums || halt "the list of packages is not complete"; fi
+  echo "RESULT: built, $(ls "$L"/*.deb | wc -l) packages. Nothing on the phone has changed. Next: kwin-tap go" ;;
+go)
+  sums && [ "$(cat "$L/inputs" 2>/dev/null)" = "$(inputs)" ] || halt "no finished packages. First: kwin-tap build"
+  reach; tool; have=$(S "dpkg-query -W -f='\${db:Status-Status} \${source:Package} \${Package}\n'" | awk '$1 == "installed" && $2 == "kwin" { print $3 }'); [ -n "$have" ] || halt "KWin is not installed as Debian's package. Nothing was changed"
+  f=(); for p in $have; do n=$(cd "$L" && ls "${p}"_*.deb 2>/dev/null) || halt "the phone has $p, that was not built. Nothing was changed"; f+=("$n"); done
+  t=$(mktemp -d); for n in "${f[@]}"; do cp "$L/$n" "$t/"; done; (cd "$t" && sha256sum ./*.deb > SHA256SUMS)
+  tar -C "$t" -cf - . | P "rm -rf $X/new && mkdir -m 700 $X/new && tar -C $X/new --no-same-owner -xf -" || { rm -rf "$t"; halt "not copied. Nothing was changed"; }; rm -rf "$t"
+  S "$X/phone install $X/new" || halt "paste this"
+  ask "Save open work, log out on the phone and in again, then Enter: "
+  s=$(S "$X/phone status"); echo "$s"; case $s in *"Running desktop: new") ;; *) halt "the desktop still runs the old one. Log out and in, then: kwin-tap check" ;; esac
+  S "rm -rf $X/new"; echo "RESULT: installed and running. Way back: kwin-tap back" ;;
+check) reach; tool; S "$X/phone status" ;;
+back) reach; tool; S "$X/phone back" || halt "paste this"; echo "RESULT: Debian's KWin is back. It runs after logging out and in" ;;
+clean) [ -e "$R" ] || [ -e "$R.part" ] || { echo "there is no folder"; exit 0; }; gone; echo "RESULT: $R is gone, the packages stay in $L" ;;
+*) sed -n '5,9p' "$0"; exit 2 ;;
+esac

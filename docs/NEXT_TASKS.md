@@ -11,8 +11,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 ## Now
 
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Paused:** autofocus is next for `camera`, after #42 and #41. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
-2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel` · RELEASED**, `tools/fold/fold-install go` from main. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
-3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Read the second core on the phone. No backport before that.
+2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
+3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 
 ## Waiting
 

@@ -1,0 +1,31 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# kwin-tap go, check and back with a stand-in phone. Touches nothing. A state or fault is a file in $PF.
+# What happens on the phone: test-phone. The build itself has no test, it needs Debian on ARM64
+set -uo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d /tmp/oneli-kwin-tap.XXXXXX) || exit 1; bad=0; no=0; export PF HOME=$t/home TTY=$t/tty; echo > "$TTY"; L=$HOME/oneli/kwin/packages; mkdir -p "$t/bin" "$L" "$t/tool"; cp -r "$here/." "$t/tool/"; X=$t/tool/kwin-tap
+sed -i "s|X=/root/oneli-kwin|X=$t/phone|" "$X"
+for p in libkwin6 kwin-wayland kwin-common kwin-data kwin-dev; do echo "$p" > "$L/${p}_6.3.6-1+oneli1_arm64.deb"; done; (cd "$L" && sha256sum ./*.deb > SHA256SUMS)
+(cd "$t/tool" && { echo build-deb.sh; ls 0*.patch test/test-touchup test/touchup.cpp; } | xargs cat) | sha256sum | cut -c1-64 > "$L/inputs"
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+[ ! -e $PF/dead ] || exit 255; a="$*"; a=${a#*root@172.16.42.1 }
+case "$a" in true) ;; *dpkg-query*) printf 'installed kwin %s\n' $(cat $PF/has 2>/dev/null || echo "libkwin6 kwin-wayland kwin-common kwin-data"); echo "installed bash bash"; echo "config-files kwin kwin-old";;
+ *"/phone install "*) d=${a##* }; (cd "$d" && sha256sum -c --quiet SHA256SUMS && ls *.deb | wc -l) >> $PF/calls; [ ! -e $PF/fails ] || { echo "STOP: x"; exit 1; }; echo "installed: x";;
+ *"/phone status"*) echo status >> $PF/calls; echo "KWin x. Running desktop: $(cat $PF/runs 2>/dev/null || echo new)";;
+ *"/phone back"*) echo back >> $PF/calls; [ ! -e $PF/noback ] || { echo "STOP: nothing to take back"; exit 1; };;
+ *"tar -C "*) [ ! -e $PF/nocopy ] || exit 1; bash -c "$a";; "rm -rf $KEEP/phone/new") bash -c "$a";; *) echo "$a" >> $KEEP/unknown;; esac
+P
+printf '#!/bin/bash\nexit 0\n' > "$t/bin/sudo"; chmod +x "$t"/bin/*; export KEEP=$t
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; : > "$PF/calls"; for f; do echo "${f#*=}" > "$PF/${f%%=*}"; done; }
+try() { local want=$1 text=$2 name=$3 calls=$4 out rc; shift 4; out=$(PATH="$t/bin:$PATH" timeout 30 bash "$X" "$@" 2>&1); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -qF -- "$text" <<< "$out" && [ "$(xargs < "$PF/calls")" = "$calls" ] && { [ "$want" = 0 ] || ! grep -q '^RESULT' <<< "$out"; }; then echo "ok    $name"; else bad=1; echo "WRONG $name (status $rc, calls: $(xargs < "$PF/calls"))"; tail -4 <<< "$out"; fi; }
+new; try 0 "RESULT: installed and running" "good: only the four that are there, not kwin-dev" "4 status" go
+new; try 0 "Running desktop: new" "check" status check; new; try 0 "RESULT: Debian's KWin is back" "back" back back; new noback; try 1 "paste this" "back fails" back back
+new runs=old; try 1 "Log out and in, then: kwin-tap check" "not logged out" "4 status" go
+new fails; try 1 "paste this" "the installation fails" 4 go; new nocopy; try 1 "" "not copied" "" go
+new dead; try 1 "not reachable" "no phone" "" go; new "has=libkwin6 kwin-x11"; try 1 "the phone has kwin-x11, that was not built" "a package we did not build" "" go
+f=$(ls "$t"/tool/0001-*.patch); echo >> "$f"; new; try 1 "no finished packages" "the patch changed after the build" "" go; cp "$here"/0001-*.patch "$t/tool/"
+echo x >> "$(ls "$L"/kwin-data*)"; new; try 1 "no finished packages" "a built package is damaged" "" go
+[ ! -s "$t/unknown" ] || { bad=1; echo "WRONG: commands the stand-in does not know"; sort -u "$t/unknown"; }
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }

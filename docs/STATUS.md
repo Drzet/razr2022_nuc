@@ -15,7 +15,7 @@
 | Monitor over the dock | works, 2560x1440 at 60 Hz, two lanes. 1366x768 is slanted, use 1360x768 | 18 Dec |
 | Dock: USB 3, Ethernet, storage | works. Sometimes only half of the dock appears, replugging helps. **Fault:** reset when docked while USB data is waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | 19 Dec |
 | Graphics | works, Adreno 730 with Mesa. No lost answer of its controller since in3 | 18 Dec |
-| Desktop | works. **Fault:** KWin crashed twice ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) | 19 Dec |
+| Desktop | works. KWin crashed twice, cause repaired 28 Dec, to be watched ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) | 19 Dec |
 | Video decoding | works: H.264 and HEVC 8 bit, bit exact. VP9 seen working. Open: 60 pictures a second in a stream, 10 bit, Vivaldi's green. No encoding | iris2 |
 | Wi-Fi | works, 5 GHz. Delay and losses repaired by a setting on 26 Dec. Not shown: speed, days of use | 20 Dec |
 | Bluetooth | keyboard works. Sound over Bluetooth not tried | 18 Dec |

@@ -1,0 +1,37 @@
+From: Sebastian Müller <thxgiving@gmail.com>
+Date: Sun, 2 Aug 2026 13:23:45 +0200
+Subject: dpmsinputeventfilter: fix use-after-free in touchUp
+Origin: backport, https://github.com/KDE/kwin/commit/5e984f80c2d84333e5e8a6ad911299a71d753702
+Bug: https://bugs.kde.org/show_bug.cgi?id=523770
+License: GPL-2.0-or-later, as the file
+
+notify() wakes the outputs, which resets Workspace::m_dpmsFilter and thereby
+destroys this filter synchronously, from inside its own event handler. The two
+member assignments that follow the call therefore write into freed memory.
+
+Reorder so that the filter's state is reset before notify() is called, leaving
+notify() as the last statement that touches this object.
+
+[oneli: for 6.3.6, without the proximity check, which came later]
+---
+diff --git a/src/dpmsinputeventfilter.cpp b/src/dpmsinputeventfilter.cpp
+index 6b58251..f8c1edb 100644
+--- a/src/dpmsinputeventfilter.cpp
++++ b/src/dpmsinputeventfilter.cpp
+@@ -102,11 +102,13 @@ bool DpmsInputEventFilter::touchUp(qint32 id, std::chrono::microseconds time)
+     if (m_enableDoubleTap) {
+         m_touchPoints.removeAll(id);
+         if (m_touchPoints.isEmpty() && m_doubleTapTimer.isValid() && m_secondTap) {
+-            if (m_doubleTapTimer.elapsed() < qApp->doubleClickInterval()) {
+-                notify();
+-            }
++            const bool wakeUp = m_doubleTapTimer.elapsed() < qApp->doubleClickInterval();
++            // notify() destroys this filter, so reset our state before calling it
+             m_doubleTapTimer.invalidate();
+             m_secondTap = false;
++            if (wakeUp) {
++                notify();
++            }
+         }
+     }
+     return true;
