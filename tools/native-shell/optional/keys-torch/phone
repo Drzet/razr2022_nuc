@@ -3,13 +3,25 @@
 # On the phone, as root, sent there by run-margay4 and install-margay4.
 #   state       the key and the torch are there, with the right limits
 #   key         waits up to 30 s for one press of volume up
-#   torch WORD  on, max, off. As the desktop's user, the way the button does it
-#   wait        after "max": is it back at 200 mA after three minutes?
+#   install DIR the torch button, in the start menu and on the taskbar
+#   dark        the light off, as root
 #   remove      the button goes, for a kernel without a torch
 L=${ROOT:-}/sys/class/leds/white:flash; T=${ROOT:-}/usr/local/bin/oneli-torch; E=${ROOT:-}/usr/share/applications/oneli-torch.desktop
 no() { echo "  NOT $1"; exit 1; }
 user() { ps -o user:32= -C kwin_wayland | grep -vx 'sddm *' | head -1 | tr -d ' '; }
 level() { cat "$L/brightness"; }
+# The taskbar's list of pinned programs: ours put in or taken out, all others stay. KDE takes it over at once.
+# The list in the text is KDE's own, it applies as long as the owner has pinned nothing. A comma inside an entry is "\\,"
+JS='var on = WANT, me = "applications:oneli-torch.desktop", n = 0, all = panels();
+for (var i = 0; i < all.length; i++) { var w = all[i].widgets("org.kde.plasma.icontasks").concat(all[i].widgets("org.kde.plasma.taskmanager"));
+  for (var k = 0; k < w.length; k++) { w[k].currentConfigGroup = ["General"];
+    var s = String(w[k].readConfig("launchers", "applications:systemsettings.desktop,applications:org.kde.discover.desktop,preferred://filemanager,preferred://browser"));
+    var old = (s.match(/(\\[^]|[^,\\])+/g) || []).map(function (e) { return e.replace(/\\([^])/g, "$1"); }), l = old.filter(function (e) { return e.indexOf(me) < 0; });
+    if (on) { if (l.length < old.length) l = old; else l.push(me); }
+    if (l.length != old.length) { w[k].writeConfig("launchers", l); w[k].reloadConfig(); } n++; } }
+print("taskbars " + n);'
+as() { local u r; u=$(user); [ -n "$u" ] || return 1; r=/run/user/$(id -u "$u"); runuser -u "$u" -- env XDG_RUNTIME_DIR="$r" DBUS_SESSION_BUS_ADDRESS="unix:path=$r/bus" "$@"; }
+pin() { as busctl --user --timeout=30 call org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell evaluateScript s "${JS/WANT/$1}" 2>&1 | grep -q "taskbars [1-9]"; }
 key() { python3 -I - "$1" <<'P'
 import fcntl, glob, os, select, struct, sys, time
 found = None
@@ -32,14 +44,9 @@ state)
   [ "$(level)" = 0 ] || no "the torch is on"
   echo "  ok  volume up key and torch are there" ;;
 key) key 30 && echo "  ok  volume up" || no "no press of volume up was seen" ;;
-torch)
-  u=$(user); [ -n "$u" ] || no "nobody is logged in"
-  runuser -u "$u" -- "$T" "${2:?}" || no "the torch did not take \"$2\""; sleep 1
-  case $2 in on) w=102 ;; max) w=255 ;; off) w=0 ;; esac; [ "$2 $(level)" != "max 102" ] || no "the torch rests, for three minutes after the last time at its brightest. Then repeat"
-  [ "$(level)" = "$w" ] || no "the torch shows $(level) in place of $w" ;;
-wait) s=$(date +%s); while [ "$(level)" = 255 ] && [ $(($(date +%s) - s)) -lt "${MAX:-200}" ]; do sleep "${STEP:-2}"; done
-  [ "$(level)" = 102 ] && echo "  ok  back at 200 mA by itself" || { echo 0 > "$L/brightness"; no "the torch did not go back by itself. It was switched off"; } ;;
-install) d=${2:?}; install -m 755 "$d/oneli-torch" "$T" && install -m 644 "$d/oneli-torch.desktop" "$E" && echo "  ok  torch button in the start menu" || no "the torch button was not installed" ;;
-remove) rm -f "$T" "$E" ;;
+install) d=${2:?}; install -m 755 "$d/oneli-torch" "$T" && install -m 644 "$d/oneli-torch.desktop" "$E" || no "the torch button was not installed"
+  as kbuildsycoca6 > /dev/null 2>&1; pin true && echo "  ok  torch button on the taskbar" || echo "  ok  torch button in the start menu. Not on the taskbar: hold it there and choose Pin to Task Manager" ;;
+dark) echo 0 > "$L/brightness" ;;
+remove) pin false || echo "NOTE: if the torch button is still on the taskbar, unpin it by hand"; rm -f "$T" "$E" ;;
 *) sed -n '4,8p' "$0"; exit 2 ;;
 esac

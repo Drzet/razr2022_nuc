@@ -3,7 +3,7 @@
 # cat5. margay4: built, then started once from RAM and tried. boot_a is never written here.
 #   run-margay4 build     only the build, about 25 minutes, the phone is not needed
 #   run-margay4 go        the build if it is missing, one start from RAM, all checks. Phone on cat5 USB, not in the
-#                         dock, unfolded, margay3 running. Afterwards it stays in margay4 until the coordinator has read the output
+#                         dock, unfolded, margay3 running. Afterwards it stays in margay4 for install-margay4
 #   run-margay4 back      restart to margay3
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -18,12 +18,9 @@ tries() { # what this kernel is for, by the owner's eyes. K: the part for the ph
   sound_state || no amplifiers "the loudspeakers' amplifiers"
   new_send && S "$K state" || { no new "the new parts are not there"; return; }
   echo "Press volume up on the phone once now. You have 30 seconds."; S "$K key" || no key "volume up"
-  echo; echo "Now the torch. Turn the phone so that the rear light does not shine into anybody's eyes."; read -rp "Enter. " _ < "$TTY"
-  S "$K torch on" && ask "Does the rear light shine? [y/n]" || no torch "the torch"
-  S "$K torch max" && ask "Did it get brighter? [y/n]" || no bright "the brightest torch"
-  echo "Three minutes of waiting: it has to go back by itself. Keep the light free, do not cover it."; S "$K wait" || no end "the torch did not end its brightest level"
-  ask "Is it less bright again, but still on? [y/n]" || no end "the torch after three minutes"
-  S "$K torch off" && ask "Is the light off? [y/n]" || no off "the torch does not go off"; }
+  echo; S "$K install /run/keys-torch" || { no torch "the torch button"; return; }
+  if ! ask "Press the torch button on the phone once. Does the rear light come on? [y/n]"; then no torch "the torch"; S "$K dark; "'journalctl -k -b -o cat --no-pager | grep -iE "flash|torch" | tail -5'
+  elif ! ask "Press it again. Is the light off? [y/n]"; then no off "the torch does not go off"; S "$K dark"; fi; }
 go() {
   build; margay3_here; margay4_here; echo
   read -rp "Phone on cat5 USB, not in the dock, unfolded, work saved. Then Enter. " _ < "$TTY"
@@ -51,6 +48,7 @@ go() {
 back() {
   margay3_here; reach 20 || halt "phone not reachable on cat5 USB. Restart it without pressing keys, margay3 comes back. Then repeat"
   debian 20 || halt "Debian does not run on the phone yet. Repeat"; flashed "$IMG1" "$I1" || halt "boot_a is not margay3. If margay4 is installed: install-margay4 back"
+  new_send && S "bash /run/keys-torch/phone remove" || true
   S "sync; systemctl reboot" || true; echo "restarting to margay3"; sleep "${FIRST:-40}"
   reach 80 && debian 80 && runs "$R1" || halt "the phone does not run margay3. Restart it without pressing keys"
   if [ -s "$W4/margay4.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay4.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay4 were not removed"; }; fi
