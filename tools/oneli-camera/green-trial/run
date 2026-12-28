@@ -8,10 +8,13 @@
 set -euo pipefail
 # --links stages +oneli7 on top of both fixes. Rollback is +oneli6.
 # --af adds native rear autofocus. Rollback is +oneli7.
+# --af9 shortens the scan and reports rejection causes. Rollback is +oneli7.
+af9=0
 af=0
 links=0
 highlights=0
 case ${1:-} in
+    --af9) af9=1; af=1; links=1; highlights=1; shift ;;
     --af) af=1; links=1; highlights=1; shift ;;
     --links) links=1; highlights=1; shift ;;
     --highlights) highlights=1; shift ;;
@@ -74,11 +77,27 @@ if [ "$af" = 1 ]; then
     sed -i 's/oneli7/oneli8/g; s/oneli6/oneli7/g' desktop-apps
     grep -qF 'L1=$HOME/oneli/camera/libcam-oneli7; L2=$HOME/oneli/camera/libcam-oneli8;' desktop-apps || stop "Unexpected focus package directories."
     grep -qF '+oneli8)' build-deb.sh || stop "Unexpected AF version."
+    if [ "$af9" = 1 ]; then
+        [ "$(inputs)" = 82dcc2f59a10e20666430d3fc2ac7541d49f03343f408539818200ff1332386a ] || stop "The oneli8 inputs changed."
+        cp "$src/green-trial/0010-af-feedback.patch" .
+        sed -i 's/\[ "$n" = 13 \]/[ "$n" = 14 ]/; s/\$n of 13/$n of 14/' debian-folder
+        grep -qF '[ "$n" = 14 ] || halt' debian-folder || stop "Expected fourteen inputs."
+        sed -i 's/+oneli8/+oneli9/g; s/Centre contrast autofocus/Diagnose and shorten centre contrast autofocus/' build-deb.sh
+        grep -qF '+oneli9)' build-deb.sh || stop "Unexpected AF revision."
+        # Keep the tested +oneli7 recovery. Never overwrite +oneli8.
+        sed -i 's/oneli8/oneli9/g' desktop-apps
+        grep -qF 'L1=$HOME/oneli/camera/libcam-oneli7; L2=$HOME/oneli/camera/libcam-oneli9;' desktop-apps || stop "Unexpected AF directories."
+    fi
     case "$1" in
     check|build)
         # Compile the actual new header from the patch, independent of the phone.
         mkdir "$temp/replay"
         (cd "$temp/replay" && sed '/^diff --git a\/include\/libcamera\/internal\/software_isp\/software_isp.h /,$d' "$c/0009-oneli-af.patch" | patch -s -p1 --fuzz=0 --batch)
+        if [ "$af9" = 1 ]; then
+            (cd "$temp/replay" && sed '/^diff --git a\/src\//,$d' "$c/0010-af-feedback.patch" | patch -s -p1 --fuzz=0 --batch)
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$temp/replay/include/libcamera/internal/software_isp" "$src/test/af-feedback.cpp" -o "$temp/test-feedback"
+            "$temp/test-feedback"
+        fi
         g++ -std=c++17 -O2 -Wall -Wextra -Werror -I"$temp/replay/include/libcamera/internal/software_isp" "$src/test/af-replay.cpp" -o "$temp/test-focus" || stop "Cannot compile the autofocus replay."
         "$temp/test-focus" || stop "The autofocus replay failed."
         ;;
@@ -100,7 +119,9 @@ if [ "$1" = build ]; then
 fi
 if [ "$1" = go ]; then
     pkg=$HOME/oneli/camera/libcam-oneli5
-    if [ "$af" = 1 ]; then
+    if [ "$af9" = 1 ]; then
+        pkg=$HOME/oneli/camera/libcam-oneli9
+    elif [ "$af" = 1 ]; then
         pkg=$HOME/oneli/camera/libcam-oneli8
     elif [ "$links" = 1 ]; then
         pkg=$HOME/oneli/camera/libcam-oneli7
@@ -133,10 +154,15 @@ for camera in main ultrawide; do
     if grep -q 'Oneli AF .*failed' "$log" || ! grep -q 'Oneli AF holding' "$log"; then
         halt "No stable focus hold for $camera. Keep the log. Rollback: bash tools/oneli-camera/green-trial/run --af back"
     fi
+    if ! grep -q "Oneli AF holding .* (verified)" "$log"; then echo "$camera: fallback only, focus unverified"; fi
 done
 echo "AF reached hold on both cameras. Check for fallback above and verify two distances visually."
 END_AF
         fi
+    fi
+    if [ "$af9" = 1 ]; then
+        sed -i 's/+oneli8/+oneli9/g' check-links.py
+        sed -i 's/--af back/--af9 back/g' desktop-apps
     fi
     bash -n desktop-apps
 fi

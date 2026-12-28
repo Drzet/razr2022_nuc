@@ -1,0 +1,193 @@
+diff --git a/include/libcamera/internal/software_isp/oneli_focus.h b/include/libcamera/internal/software_isp/oneli_focus.h
+index 008306f..9df6676 100644
+--- a/include/libcamera/internal/software_isp/oneli_focus.h
++++ b/include/libcamera/internal/software_isp/oneli_focus.h
+@@ -28,6 +28,8 @@ public:
+ 		enabled_ = (main_ && position == 767) ||
+ 			   (model == "hi1336" && position == 447);
+ 		current_ = position;
++		returned_ = false;
++		reason_ = nullptr;
+ 		phase_ = Warmup;
+ 		skip_ = 15;
+ 		count_ = changes_ = 0;
+@@ -41,6 +43,10 @@ public:
+ 
+ 	bool enabled() const { return enabled_; }
+ 	bool tracking() const { return phase_ == Track; }
++	const char *reason() const { return reason_; }
++	Sample rejected() const { return rejected_; }
++	Sample baseline() const { return reference_; }
++	double peak() const { return bestScore_; }
+ 	bool returned() const { return returned_; }
+ 	int position() const { return current_; }
+ 
+@@ -83,6 +89,7 @@ public:
+ 	/* Called only by the pipeline handler. A positive result requests a move. */
+ 	int advance()
+ 	{
++		reason_ = nullptr;
+ 		Sample s;
+ 		{
+ 			std::lock_guard<std::mutex> guard(mutex_);
+@@ -102,9 +109,9 @@ public:
+ 		std::sort(samples_.begin(), samples_.end(),
+ 			  [](Sample a, Sample b) { return a.score < b.score; });
+ 		s = samples_[1];
+-		bool usable = s.light >= 20 && s.light <= 235 && s.score > 0.05;
++		bool lit = s.light >= 20 && s.light <= 235;
+ 		if (phase_ == Recover) {
+-			if (usable)
++			if (lit)
+ 				hold(s);
+ 			return 0;
+ 		}
+@@ -112,19 +119,27 @@ public:
+ 			/* Sustained contrast loss or a substantial scene change.
+ 			 * A stable scene must never cause periodic lens scans.
+ 			 */
+-			bool changed = s.score < reference_.score * 0.72 ||
+-				       s.score > reference_.score * 1.6 ||
+-				       std::abs(s.light - reference_.light) > 35;
+-			changes_ = usable && changed ? changes_ + 1 : 0;
+-			if (changes_ < 4)
++			/* Require the same direction of change across four medians.
++			 * Brightness alone can be an AE correction. A flat sample
++			 * can also be the result of a badly defocused subject. */
++			int direction = 0;
++			if (lit && reference_.score > 0.05 && s.score < reference_.score * 0.72)
++				direction = -1;
++			else if (lit && s.score > std::max(0.05, reference_.score * 1.6))
++				direction = 1;
++			if (direction != direction_)
++				changes_ = 0;
++			direction_ = direction;
++			if (!direction || ++changes_ < 4)
+ 				return 0;
+ 			phase_ = Warmup;
+ 		}
+ 		if (phase_ == Warmup) {
+-			if (!usable)
++			if (!lit)
+ 				return 0;
+ 			reference_ = s;
+ 			returned_ = false;
++			retried_ = false;
+ 			fallback_ = best_ = current_;
+ 			bestScore_ = s.score;
+ 			coarse_ = main_ ? 128 : 32;
+@@ -133,14 +148,25 @@ public:
+ 			phase_ = Sweep;
+ 			return move(first_);
+ 		}
+-		if (!usable || std::abs(s.light - reference_.light) > reference_.light * 0.25)
+-			return restore();
++		bool drift = std::abs(s.light - reference_.light) > reference_.light * 0.25;
++		if (!lit || drift) {
++			/* One more median at this position before rejecting it. */
++			if (!retried_) {
++				retried_ = true;
++				return 0;
++			}
++			if (!lit)
++				return restore(s, s.light < 20 ? "dark" : "bright");
++			return restore(s, "exposure-drift");
++		}
++		retried_ = false;
+ 		if (phase_ == Verify) {
+ 			if (s.score < bestScore_ * 0.85)
+-				return restore();
++				return restore(s, "peak-lost");
+ 			return hold(s);
+ 		}
+ 
++		/* Low contrast is a poor candidate, not a failed scan. */
+ 		if (s.score > bestScore_) {
+ 			bestScore_ = s.score;
+ 			best_ = current_;
+@@ -150,16 +176,18 @@ public:
+ 				return move(std::min(last_, current_ + coarse_));
+ 			centre_ = best_;
+ 			phase_ = Left;
+-			if (centre_ > first_)
++			if (centre_ > first_ && !(main_ && centre_ == last_))
+ 				return move(centre_ - coarse_ / 2);
+ 		}
+ 		if (phase_ == Left) {
+ 			phase_ = Right;
+-			if (centre_ < last_)
++			if (centre_ < last_ && centre_ + coarse_ / 2 != last_)
+ 				return move(centre_ + coarse_ / 2);
+ 		}
++		if (bestScore_ <= 0.05)
++			return restore(s, "flat");
+ 		if (bestScore_ < reference_.score * 1.06)
+-			return restore();
++			return restore(s, "no-gain");
+ 		phase_ = Verify;
+ 		return move(best_);
+ 	}
+@@ -171,9 +199,10 @@ private:
+ 
+ 	int move(int position)
+ 	{
+-		skip_ = 8;
++		/* The median covers observations 8, 9 and 10 after a move. */
+ 		if (current_ == position)
+ 			return 0;
++		skip_ = 7;
+ 		current_ = position;
+ 		return position;
+ 	}
+@@ -183,12 +212,15 @@ private:
+ 		reference_ = sample;
+ 		phase_ = Track;
+ 		changes_ = 0;
+-		skip_ = 30;
++		direction_ = 0;
++		skip_ = returned_ ? 60 : 30;
+ 		return 0;
+ 	}
+ 
+-	int restore()
++	int restore(Sample sample, const char *reason)
+ 	{
++		reason_ = reason;
++		rejected_ = sample;
+ 		returned_ = true;
+ 		bool moved = current_ != fallback_;
+ 		current_ = fallback_;
+@@ -198,7 +230,10 @@ private:
+ 	}
+ 
+ 	std::mutex mutex_;
+-	Sample latest_, reference_;
++	Sample latest_, reference_, rejected_;
++	const char *reason_ = nullptr;
++	int direction_ = 0;
++	bool retried_ = false;
+ 	bool pending_ = false;
+ 	bool enabled_ = false, main_ = false, returned_ = false;
+ 	Phase phase_ = Failed;
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index e45aa7a..98d16ca 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -960,7 +960,17 @@ void SimpleCameraData::updateFocus()
+ 		return;
+ 
+ 	bool tracking = focus.tracking();
++	int from = focus.position();
+ 	int target = focus.advance();
++	if (focus.reason()) {
++		LOG(SimplePipeline, Info) << "Oneli AF reject " << focus.reason()
++					  << " at " << from << " restore " << focus.position()
++					  << " light " << focus.rejected().light
++					  << " initial-light " << focus.baseline().light
++					  << " score " << focus.rejected().score
++					  << " initial-score " << focus.baseline().score
++					  << " peak " << focus.peak();
++	}
+ 	if (target) {
+ 		CameraLens *lens = sensor_->focusLens();
+ 		if (!lens || lens->setFocusPosition(target)) {

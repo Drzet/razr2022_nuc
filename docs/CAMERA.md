@@ -246,7 +246,7 @@ On cat5 use `bash tools/oneli-camera/green-trial/run --links check`, then the sa
 
 ## Native autofocus trial
 
-**Live trial released on `7.3.0-rc6-margay3` only.** [Kernel handback](https://github.com/Drzet/razr2022_nuc/issues/65#issuecomment-8152200240) requires checking `uname -r` on the phone first. No kernel change requested. The owner reported a successful cat5 build at `fd52326ca6eb` and replay positions 895, 511, 511, 463, 463. Live autofocus remains unverified.
+**Live trial released on `7.3.0-rc6-margay3` only.** [Kernel handback](https://github.com/Drzet/razr2022_nuc/issues/65#issuecomment-8152200240) requires checking `uname -r` on the phone first. No kernel change requested. The owner reported a successful cat5 build at `fd52326ca6eb` and replay positions 895, 511, 511, 463, 463. See the phone results below.
 
 ### Reference code and licences
 
@@ -264,15 +264,35 @@ After a hold, 30 observations pass before the controller watches for a sustained
 
 ### Checks and release
 
-All nine patches applied to 0.4.0 with zero fuzz. The patched debayer compiled as a host object with warnings as errors. The size checks and 41 packaging checks with stand-ins passed. The controller replay passed with address and undefined-behaviour sanitizers (leak checking unavailable). It uses the earlier per-position frame medians with an assumed eight-observation delay. It selected 895, then 511, held on the repeated garden curve and selected 463 on both ultrawide curves. A lost peak returned to 767. This replay does not test the native lens timing. The full ARM64 package build, live focus, frame rate and interaction with PipeWire are unverified.
+All nine patches applied to 0.4.0 with zero fuzz. The patched debayer compiled as a host object with warnings as errors. The size checks and 41 packaging checks with stand-ins passed. The controller replay passed with address and undefined-behaviour sanitizers (leak checking unavailable). It uses the earlier per-position frame medians with an assumed eight-observation delay. It selected 895, then 511, held on the repeated garden curve and selected 463 on both ultrawide curves. A lost peak returned to 767. This replay does not test the native lens timing. The subsequent phone results follow.
 
 On cat5, `bash tools/oneli-camera/green-trial/run --af check` extracts the real controller header and runs the replay. The `--af build` input was 82dcc2f59a10e20666430d3fc2ac7541d49f03343f408539818200ff1332386a. Camera released `bash tools/oneli-camera/green-trial/run --af go` only for +oneli8 manifest `304cd105b4edeb5b101d737f847452240acad5d60931c76d5f41a10939c58aec`. Check both rear streams, the issue 57 handovers, focus logs for verified versus fallback, and a stationary near-to-far target change in Snapshot. Rollback from this trial is `bash tools/oneli-camera/green-trial/run --af back` with the verified +oneli7 packages.
+
+### +oneli8 on margay3, 28 December
+
+The owner installed the released set. 480 frames passed, 30.01 fps over 450, longest gap 34.7 ms, 56% of one core. Both exposures were steady. Issue 57 remains open. Twice, PipeWire failed format negotiation on ultrawide after direct main capture before the ultrawide AF start message. A later debug run passed all five at RGBA 1920×1080. Cause unknown.
+
+The stationary room test restored 767 and 447. A detailed target verified main 959 at 4.17 s and ultrawide 479 at 3.90 s. The owner saw discrete ultrawide steps and no obvious main movement in Snapshot. PipeWire recorded 14 main and six ultrawide fallbacks, then two main verifications at 959 and 575. The controller checked contrast at the selected position. This alone cannot prove optical focus. The main search ends at 959. +oneli8 did not log the rejection cause.
+
+### +oneli9 autofocus trial
+
+Patch 0010 keeps the lens ranges and the 6% gain and 85% return tests. It takes the median of observations 8–10 after a move and skips duplicate main end points. Low contrast can start or continue a search. A bad brightness median gets one retry at the same position. After a hold, four consecutive medians must change contrast in the same direction relative to the hold. Brightness changes alone no longer trigger a scan. Fallback waits 60 observations before monitoring again, verified focus waits 30.
+
+Each rejected scan reports dark, bright, exposure-drift, flat, no-gain or peak-lost, with position, restore target, brightness, scores and peak. Lens write failures still report separately and disable the controller for that stream. A fallback-only run is marked unverified.
+
+All ten patches applied to upstream 0.4.0 without fuzz. Sizes and both controller tests passed, including ASan and UBSan with leak checking off. With eight observations of simulated delay the measured curves still selected 895, 511 and 463. Last moves were at 88, 91 and 88 observations, previously 106, 100 and 95. These are replay counts. Live timing and lens settling remain open.
+
+**Build only** on cat5 with `bash tools/oneli-camera/green-trial/run --af9 build`. Input 9845f38049cd99675fc7b5c221ab7ae552fdc51a727c3be1bdf1bcc9a40e9f37. Keep +oneli8 installed pending package review. The trial stages a separate directory and retains the tested +oneli7 recovery via `bash tools/oneli-camera/green-trial/run --af9 back`. After installation release, check handovers and both stationary and near/far focus, including the reject logs.
+
+### Green patch on the display
+
+The saved portrait WebP at 14:14:00 falls between main fallbacks. In an 80×28 background sample at (610,1060), mean RGB was 224.45, 253.85, 222.01. 90.5% of green values were at least 253, against zero in equal areas at x=415 and 750. The four even/odd green means span 0.13 or less in the patch. This shows a broad tint with little alternating signal in this processed crop. The RAW10 correction averages disagreeing green pairs and preserves their sum. A lower threshold alone cannot remove a common green excess. The saved image cannot establish the RAW cause. Compare an unclipped and a bright raw frame of a matte neutral target with the display under fixed focus separately. No colour change in +oneli9.
 
 ## Suggested order
 
 **1. Checkerboard.** See the [+oneli6 comparison](#oneli6-phone-result-for-the-grid-and-green-tint-27-december). Keep both corrections.
 
-**3. Autofocus.** [Native AF trial](#native-autofocus-trial) ready for the owner on margay3.
+**3. Autofocus.** [Native AF trial](#native-autofocus-trial) with +oneli8 installed and +oneli9 released for cat5 build only.
 
 **4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.** Handover passed on +oneli7, see issue 57 above.
 
