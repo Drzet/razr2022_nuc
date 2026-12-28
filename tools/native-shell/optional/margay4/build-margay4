@@ -30,9 +30,9 @@ if finished; then echo "finished build used again, nothing is compiled"; else
     export HOME="$HOME4" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
   echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W4/margay4.built"; finished || halt "no image"
 fi
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 106 ] || halt "patches applied: $n, not 106"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 107 ] || halt "patches applied: $n, not 107"
 grep -qxF "kernel release $R4" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R4"
-# The image does not show which driver sources were compiled. git blobs of base plus all 106 patches
+# The image does not show which driver sources were compiled. git blobs of base plus all 107 patches
 while read -r h f; do [ "$(git hash-object "$K4/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done <<'SOURCES'
 5deebd566440bc803a2c0c5250fc84b472e334bb drivers/base/power/clock_ops.c
 60173b076cc5f16bb55343a1d1136eb07f3c050f drivers/clk/qcom/clk-alpha-pll.c
@@ -46,7 +46,7 @@ c0559c021c3fc79e32d6bef3c1cc57e78209d03e drivers/gpu/drm/msm/dsi/dsi_host.c
 63d7a8872c4e91b084bfdc2b945482319950e303 drivers/gpu/drm/msm/msm_gpu.h
 87b78f885c59bcf956050fba68af7ffc4d9e1016 drivers/gpu/drm/panel/panel-oneli-cover.c
 c71fade383b4e27f90d024e9b1522fa0cda67a87 drivers/gpu/drm/panel/panel-oneli-inner.c
-530c370f572691252fae3666b7a78f480a11dc49 drivers/leds/flash/leds-qcom-flash.c
+b098c2766873aca6d82ad8e6024d38ae6e525589 drivers/leds/flash/leds-qcom-flash.c
 86f96b727a5112b906be94c162ab92e47ffb0696 drivers/media/platform/qcom/iris/iris_core.c
 aae14bf6c4beeb603026e57f0d87829e5be0ef3d drivers/media/platform/qcom/iris/iris_vpu_common.c
 ec2f57fbe227fbb6cbc2a1b74bf4815c646957f2 drivers/pci/controller/dwc/pcie-qcom.c

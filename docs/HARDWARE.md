@@ -147,7 +147,7 @@ They hang on the sensor DSP (SLPI), not on a Linux bus. Bus numbers are the DSP'
 | Volume keys when folded | Motorola swaps the two by GPIO115, the fold line. Not done under Linux |
 | Rear light | one LED on **channel 1** of the PM8350C, for flash and torch. Motorola: `cape-camera-sensor-oneli-common.dtsi`, `flash0` and `torch0` |
 | Its limits at Motorola | torch 500 mA, flash 1500 mA for 1280 ms, the general values of `pm8350c.dtsi`. The level of Motorola's torch button is not known |
-| Under Linux up to `margay3` | the driver refuses the torch altogether, not only above 5 mA. From `margay4` it allows 200 mA, and up to 500 mA for three minutes. Our button uses 200 mA only |
+| Under Linux up to `margay3` | the driver refuses the torch altogether, not only above 5 mA. From `margay4` it allows 200 mA, and up to 500 mA for three minutes. Our button uses 200 mA only. **The current must count in steps of 12.5 mA**, in the driver's 5 the LED stays dark without a fault |
 
 ## Fingerprint
 

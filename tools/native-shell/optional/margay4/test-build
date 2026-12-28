@@ -64,8 +64,8 @@ cp "$W1/margay3.recipe" "$t/away"; echo x > "$W1/margay3.recipe"; new; try 1 "no
 sed -i.k "s/$O1/00000000/" "$X/common.sh"; git -C "$t/r" -c user.name=t -c user.email=t@t commit -qam k; new; try 1 "record does not name" "margay3 with another number"; nobuild number; mv "$X/common.sh.k" "$X/common.sh"; git -C "$t/r" -c user.name=t -c user.email=t@t commit -qam k
 new; on buildfail; try 1 "build failed" "build fails"
 new; echo + > "$PF/plus"; try 1 "the kernel is called 7.3.0-rc6-margay4+, not" "a plus in the name"
-for p in inner-lines/0001-inner-panel-own-ranges keys-torch/0001-oneli-volume-up keys-torch/0002-leds-qcom-flash-torch-with-an-end keys-torch/0003-oneli-torch-500-mA; do new; echo "../optional/$p.patch" > "$PF/skip"; try 1 "not applied" "not applied: $p"; done
-new; on more; try 1 "patches applied: 107, not 106" "a patch too many"
+for p in inner-lines/0001-inner-panel-own-ranges keys-torch/0001-oneli-volume-up keys-torch/0002-leds-qcom-flash-torch-with-an-end keys-torch/0003-oneli-torch-500-mA keys-torch/0004-leds-qcom-flash-oneli-torch-steps; do new; echo "../optional/$p.patch" > "$PF/skip"; try 1 "not applied" "not applied: $p"; done
+new; on more; try 1 "patches applied: 108, not 107" "a patch too many"
 for x in $(sed -nE 's/^[0-9a-f]{40} //p' "$X/build-margay4"); do new; echo "$x" > "$PF/oldsrc"; try 1 "not built from the accepted source: $x" "old source: $x"; done
 new; on lost; try 1 "would be lost in a start out of charging mode" "a device that nobody loads in the right order"
 new; on nolist; try 1 "list of what the kernel has was not written" "no list of features"
