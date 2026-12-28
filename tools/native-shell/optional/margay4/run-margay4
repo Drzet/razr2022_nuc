@@ -58,13 +58,15 @@ repair() {
   local K='bash /run/keys-torch/phone' d=$OUT/torch-module f=drivers/leds/flash/leds-qcom-flash.c n h on=
   reach 3 || halt "phone not reachable on cat5 USB"; runs "$R4" || halt "the phone does not run margay4. First: run-margay4 go"
   h=$(sed -n "s|^\([0-9a-f]\{40\}\) $f\$|\1|p" "$D/build-margay4"); [ -n "$h" ] && [ "$(git hash-object "$K4/$f" 2>/dev/null)" = "$h" ] || halt "the source of margay4 is not on cat5"
-  rm -rf "${d:?}"; mkdir -p "$d"; cp "$K4/$f" "$d/"; echo 'obj-m := leds-qcom-flash.o' > "$d/Makefile"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp "$K4/$f" "$d/"; echo 'obj-m := oneli-torch-try.o' > "$d/Makefile"
   # A repository of its own, or git would take the folder for a part of a larger one and leave the file as it is
   git -C "$d" init -q && git -C "$d" apply -p4 "$D/../keys-torch/0004-leds-qcom-flash-oneli-torch-steps.patch" && git -C "$d" apply "$D/../keys-torch/test/try-settings.patch" && [ "$(git hash-object "$d/${f##*/}")" != "$h" ] || halt "the repair does not fit this source"
+  mv "$d/${f##*/}" "$d/oneli-torch-try.c"     # a name of its own beside the built-in driver
+  ! grep -q '^CONFIG_V4L2_FLASH_LED_CLASS=' "$K4/out/.config" || halt "this kernel gives the light to the cameras too, the driver must not be exchanged while it runs"
   echo "building one driver, the kernel stays as it is"; [ "$(uname -m)" = aarch64 ] && n= || n=aarch64-linux-gnu-
   make -s -C "$K4" O=out M="$d" ARCH=arm64 CROSS_COMPILE="$n" modules > "$OUT/torch-module.log" 2>&1 || { tail -5 "$OUT/torch-module.log"; halt "the driver was not built. The phone was not touched"; }
-  [[ $(modinfo -F vermagic "$d/leds-qcom-flash.ko") == "$R4 "* ]] || halt "the driver was built for another kernel. The phone was not touched"; echo "  ok  built for $R4"
-  new_send && P 'cat > /run/leds-qcom-flash.ko' < "$d/leds-qcom-flash.ko" && S "$K swap" || halt "the driver was not exchanged. A restart brings back margay3"
+  [[ $(modinfo -F vermagic "$d/oneli-torch-try.ko") == "$R4 "* ]] || halt "the driver was built for another kernel. The phone was not touched"; echo "  ok  built for $R4"
+  new_send && P 'cat > /run/oneli-torch-try.ko' < "$d/oneli-torch-try.ko" && S "$K swap" || halt "the driver was not exchanged. A restart brings back margay3"
   read -rp "Look at the rear light from the side, not straight into it. Then Enter. " _ < "$TTY"
   for n in 0 1 2; do S "$K setting $n"; if [ $n = 2 ]; then ask "Did it flash briefly, five times? [y/n]" && on=$n; else ask "Does the rear light shine now? [y/n]" && on=$n; fi; S "$K dark"; [ -z "$on" ] || break; done
   if [ "$on" != 0 ]; then S "$K original"; echo; echo "RESULT: $([ -n "$on" ] && echo "shines only with setting $on" || echo "dark with every setting"). Paste this output"; return; fi

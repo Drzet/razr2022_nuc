@@ -52,6 +52,9 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
 
 - **All old lab kernels had the same name with `-dirty`, and each deleted the other's modules.**
   One name for each kernel. `push-modules` takes the newest archive, so name it.
+- **One kernel configuration: the one that `build-lynx.sh` puts together.** A quick compile in a workspace needs the
+  same steps, `configs/kernel.config` included. On 28 December a leftover said "module" for the LED driver, on the phone
+  it is built in, and the owner's test stopped there.
 - **`CONFIG_LOCALVERSION_AUTO=n` still adds a "+".**
   Set `LOCALVERSION=` to empty as well.
 - **cat5 has Raspberry Pi's packages in its own system.**
