@@ -29,7 +29,7 @@ boots() { echo $RANDOM$RANDOM > $PF/boot; cp $PF/awake $PF/kept; if grep -q marg
 case "$a" in true|sync|"test -d /run/systemd/system"|"timeout 90"*|"ps -o user="*) ;; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "sync; systemctl reboot"|"systemctl reboot") echo reboot >> $PF/calls; boots;;
  "df "*) echo 5000;; *power_supply*) echo 70;; *"tar -C "*) cat > /dev/null;; "cat > /run/"*|"python3 - --live") cat > /dev/null;; "rm -rf /run/margay4;"*) cat > $PF/checks;;
  "sh /run/late-start "*) [ ! -s $PF/lateother ];; "bash /run/keys-torch/phone state") grep -q margay4 $PF/runs && [ ! -s $PF/nonew ];; "bash /run/keys-torch/phone key") echo key >> $PF/calls; [ ! -s $PF/nokey ];;
- "bash /run/keys-torch/phone torch "*) echo "${a##* }" >> $PF/calls; [ ! -s $PF/no${a##* } ];; "bash /run/keys-torch/phone wait") echo wait >> $PF/calls; [ ! -s $PF/noend ];;
+ "bash /run/keys-torch/phone dark"*) echo dark >> $PF/calls;;
  "bash /run/keys-torch/phone install /run/keys-torch") echo button >> $PF/calls; [ ! -s $PF/nobutton ];; "bash /run/keys-torch/phone remove") echo nobutton >> $PF/calls;;
  "test -e $AW") [ -s $PF/awake ];; "sh /run/oneli-sound/phone state && "*) [ ! -s $PF/kept ] || echo "the bus is kept awake"; [ ! -s $PF/deaf ] || { echo "NOT: amplifier 1 does not answer"; exit 1; };;
  "cat /sys/module/panel_oneli_inner/parameters/dsc_table") if [ -s $PF/oldtable ]; then echo 1; else echo 3; fi;; "sh /run/oneli-sound/phone faults") cat $PF/fault 2>/dev/null;;
@@ -47,23 +47,24 @@ P
 printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/* "$t/r/tools/oneli-camera/camset"
 says() { printf '%s\n' "$@" y y y y y y y y y y > "$t/answers"; }
 sed -i 's|< "\$TTY"|<\&9|g' "$X/run-margay4" "$X/install-margay4" "$O/margay1/common.sh"
-new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; rm -rf "${OUT:?}"; mkdir -p "$OUT"; cp "$W1/oneli-shell-$O1.img" "$PF/boot_a"; echo "$R1" > "$PF/runs"; echo 1 > "$PF/boot"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods1; says "" y "" ; }
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; rm -rf "${OUT:?}"; mkdir -p "$OUT"; cp "$W1/oneli-shell-$O1.img" "$PF/boot_a"; echo "$R1" > "$PF/runs"; echo 1 > "$PF/boot"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods1; says "" y; }
 try() { local want=$1 text=$2 name=$3 rc; shift 3; echo 0 > "$PF/seen"; last=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/$1" "${@:2}" 2>&1 9< "$t/answers"); rc=$?
   if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$last"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -14 <<< "$last"; fi; }
 calls() { local o; o=$(xargs < "$PF/calls"); [ "$o" = "$2" ] || wrong "$1: $o"; }
 rm -f "$X"/released-*; new; try 1 "has not released margay4" "no release" run-margay4 go; calls norelease ""; echo 1 > "$X/released-starts"
 new; on nobuild; try 1 "phone was not touched" "not built" run-margay4 go; calls nobuild ""; new; try 0 "RESULT: PASS" "build alone" run-margay4 build; calls build ""
-T="key on max wait off"
+T="key button"
 new; try 0 "RESULT: PASS, margay4 $O4 from RAM" "all right" run-margay4 go; calls good "push boot $T"; [ "$(cut -d' ' -f1 "$OUT/trial.pass")" = "$I4" ] || wrong "no record"; grep -q "RESULT: PASS" "$OUT/run.txt" || wrong "output not kept"
-says "" y ""; try 0 "RESULT: PASS" "  go again in the same start" run-margay4 go; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"
+says "" y; try 0 "RESULT: PASS" "  go again in the same start" run-margay4 go; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"
 try 1 "has not released this image" "  install without release" install-margay4 go; ! grep -q ^flash "$PF/calls" || wrong "flashed"; echo "$I4" > "$X/released-boot_a"; says yes; try 0 "RESULT: margay4 is installed and checked" "  installed out of the RAM start" install-margay4 go; grep -qx "flash boot_a margay4" "$PF/calls" && [ "$(grep -c ^push "$PF/calls")" = 1 ] || wrong "calls: $(xargs < "$PF/calls")"
 try 0 "installed: margay4" "  status" install-margay4 status; try 0 "RESULT: margay3 is back" "  back" install-margay4 back; [ ! -s "$PF/mods2" ] && grep -qx margay3 "$PF/boot_a" && grep -qx nobutton "$PF/calls" || wrong "back is not complete"
-new; try 0 "PASS" "again" run-margay4 go; try 0 "RESULT: margay3 runs again" "  back without installing" run-margay4 back; [ ! -s "$PF/mods2" ] && ! grep -q ^flash "$PF/calls" || wrong "back"
+new; try 0 "PASS" "again" run-margay4 go; try 0 "RESULT: margay3 runs again" "  back without installing" run-margay4 back; [ ! -s "$PF/mods2" ] && ! grep -q ^flash "$PF/calls" && grep -qx nobutton "$PF/calls" || wrong "back"
 rm "$OUT/trial.pass"; says yes; try 1 "has not passed its RAM start" "  no record, no installation" install-margay4 go; ! grep -q ^flash "$PF/calls" || wrong "flashed"
-for x in "deaf:amplifiers" "oldtable:lines" "badkernel:kernel" "fault:log" "nokey:key" "nonew:new" "noon:torch" "nomax:bright" "noend:end" "nooff:off"; do new; on "${x%:*}"; try 0 "RESULT: not right:.*${x#*:}" "fault is named: ${x#*:}" run-margay4 go; [ ! -e "$OUT/trial.pass" ] || wrong "passed"; done
+for x in "deaf:amplifiers" "oldtable:lines" "badkernel:kernel" "fault:log" "nokey:key" "nonew:new" "nobutton:torch"; do new; on "${x%:*}"; try 0 "RESULT: not right:.*${x#*:}" "fault is named: ${x#*:}" run-margay4 go; [ ! -e "$OUT/trial.pass" ] || wrong "passed"; done
 new; echo 3 > "$PF/lost"; try 0 "not right: graphics" "fault is named: graphics" run-margay4 go
-i=0; for x in torch bright end off; do a=("" y ""); for k in 0 1 2 3; do [ $k = $i ] && a+=(n) || a+=(y); done; new; says "${a[@]}"; try 0 "not right: $x\$" "the owner says no: $x" run-margay4 go; i=$((i + 1)); done
-new; says "" n ""; try 0 "not right: dark" "dark screen" run-margay4 go
+new; says "" y n; try 0 "not right: torch$" "the light stays dark" run-margay4 go; calls dark "push boot key button dark"
+new; says "" y y n; try 0 "not right: off$" "the light does not go off: switched off" run-margay4 go; calls off "push boot key button dark"
+new; says "" n; try 0 "not right: dark" "dark screen" run-margay4 go
 new; on lateother; try 1 "No start was made" "driver order" run-margay4 go; calls late "push"
 new; off mods1; try 1 "modules of margay3 on the phone are not complete" "way back damaged" run-margay4 go; calls mods ""; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay3" "something else in boot_a" run-margay4 go; calls boot_a ""
 new; on bootfail; try 1 "fastboot did not take the image" "image not taken" run-margay4 go; new; on newdead; try 1 "does not come up" "does not start" run-margay4 go

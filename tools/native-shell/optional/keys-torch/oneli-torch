@@ -1,13 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
-# The torch. Without a word: on, or off again.   oneli-torch [on|max|off|state]
-# "on" is 200 mA. "max" is 500 mA, the kernel goes back to 200 by itself after three minutes and then allows it
-# again after three more. No rights needed in the desktop, logind passes it on
+# The torch button: on, or off again. 200 mA, no more. No rights needed in the desktop, logind passes it on
 L=/sys/class/leds/white:flash
 say() { echo "$1" >&2; [ -z "$DISPLAY$WAYLAND_DISPLAY" ] || notify-send -a Torch "Torch" "$1" 2>/dev/null; exit 1; }
 ma=$(od -An -tu4 --endian=big "$L/device/of_node/led-0/led-max-microamp" 2>/dev/null | tr -d ' ')
 [ "${ma:-0}" -ge 200000 ] || say "This kernel has no torch yet."
-now=$(cat "$L/brightness"); on=$((200000 * 255 / ma))
-case "${1:-}" in "") [ "$now" -gt 0 ] && to=0 || to=$on ;; on) to=$on ;; max) to=255 ;; off) to=0 ;; state) echo "$((now * ma / 255000)) mA"; exit 0 ;; *) sed -n '3,5p' "$0"; exit 2 ;; esac
+[ "$(cat "$L/brightness")" -gt 0 ] && to=0 || to=$((200000 * 255 / ma))
 if [ -w "$L/brightness" ]; then echo "$to" > "$L/brightness"
 else busctl --quiet call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu leds "${L##*/}" "$to"; fi || say "The torch could not be switched."

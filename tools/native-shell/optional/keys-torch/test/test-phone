@@ -1,13 +1,26 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# phone and oneli-torch against a pretended LED folder and a pretended key. Touches nothing outside its folder
+# phone and oneli-torch against a pretended LED folder, a pretended key and a pretended taskbar. Needs node, for the
+# script that KDE runs. Touches nothing outside its folder
 set -uo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd); t=$(mktemp -d /tmp/test-keys.XXXXXX) || exit 1; bad=0; export ROOT=$t/r STEP=0.1 KEEP=$t; L=$ROOT/sys/class/leds/white:flash
-mkdir -p "$t/bin" "$L/device/of_node/led-0" "$ROOT/usr/local/bin" "$ROOT/usr/share/applications"; cp "$here/phone" "$t/phone"; mkdir "$t/new"
+mkdir -p "$t/bin" "$ROOT/run" "$L/device/of_node/led-0" "$ROOT/usr/local/bin" "$ROOT/usr/share/applications"; mkdir "$t/new"; cp "$here/phone" "$t/new/phone"
 sed "s|^L=/sys|L=$ROOT/sys|" "$here/oneli-torch" > "$t/new/oneli-torch"; cp "$here/oneli-torch.desktop" "$t/new/"
 be() { printf "\\x$(printf %02x $(($1 >> 24 & 255)))\\x$(printf %02x $(($1 >> 16 & 255)))\\x$(printf %02x $(($1 >> 8 & 255)))\\x$(printf %02x $(($1 & 255)))" > "$L/device/of_node/led-0/led-max-microamp"; }
 printf '#!/bin/bash\ncase "$*" in *sddm*) ;; *) echo "sddm"; [ -e $KEEP/nologin ] || echo "user";; esac\n' > "$t/bin/ps"; printf '#!/bin/bash\n[ "$1 $2" = "-u user" ] || exit 1; shift 3; exec "$@"\n' > "$t/bin/runuser"
-printf '#!/bin/bash\necho "$*" > $KEEP/bus; echo "${@: -1}" > %s/brightness\n' "$L" > "$t/bin/busctl"; printf '#!/bin/bash\nexit 0\n' > "$t/bin/notify-send"; printf '#!/bin/bash\n[ "$1" != 1 ] && exec /bin/sleep "$1"; exit 0\n' > "$t/bin/sleep"
+cat > "$t/bin/busctl" <<P
+#!/bin/bash
+# logind, and KDE's taskbar: one panel without a list, one or two with. The script itself is the real one
+case "\$*" in *evaluateScript*) [ "\$DBUS_SESSION_BUS_ADDRESS" = unix:path=/run/user/1234/bus ] || exit 1; [ ! -e $t/nobar ] || { echo 's "taskbars 0"'; exit 0; }; node - "\${@: -1}" $t/bar ;;
+*) echo "\$*" > $t/bus; echo "\${@: -1}" > "$L/brightness" ;; esac
+P
+printf '#!/bin/bash\n' > "$t/bin/kbuildsycoca6"
+cat > "$t/node.js" <<'P'
+const fs = require("fs"), f = process.argv[3]; let c = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null;
+const task = { readConfig: (k, d) => c === null ? d : c, writeConfig: (k, v) => { if (k != "launchers" || task.currentConfigGroup != "General") throw 1; c = v.map(e => e.replace(/([\\,])/g, "\\$1")).join(","); }, reloadConfig: () => fs.writeFileSync(f, c) };
+new Function("panels", "print", process.argv[2])(() => [{ widgets: () => [] }, { widgets: n => n == "org.kde.plasma.icontasks" ? [task] : [] }], x => console.log('s "' + x + '"'));
+P
+sed -i 's|node - |node '"$t"'/node.js |' "$t/bin/busctl"; printf '#!/bin/bash\nexit 0\n' > "$t/bin/notify-send"; printf '#!/bin/bash\n[ "$1" != 1 ] && exec /bin/sleep "$1"; exit 0\n' > "$t/bin/sleep"
 # The key reader is the real one, on pretended devices: fcntl, select and os answer from here
 cat > "$t/bin/python3" <<P
 #!/bin/bash
@@ -32,19 +45,21 @@ time.time = tick
 Q
 cat; } | /usr/bin/python3 -I - "\${@: -1}"
 P
+printf '#!/bin/bash\n[ "$1 $2" = "-u user" ] && echo 1234 || exec /usr/bin/id "$@"\n' > "$t/bin/id"
 chmod +x "$t"/bin/* "$t/new/oneli-torch"; export PATH=$t/bin:$PATH; unset DISPLAY WAYLAND_DISPLAY
 try() { local want=$1 text=$2 name=$3 out rc; shift 3; out=$("$@" 2>&1); rc=$?; if [ $((rc != 0)) = "$want" ] && grep -qF -- "$text" <<< "$out"; then echo "ok    $name"; else bad=1; echo "WRONG $name ($rc): $out"; fi; }
 now() { [ "$(cat "$L/brightness")" = "$2" ] || { bad=1; echo "WRONG $1: $(cat "$L/brightness")"; }; }
-P=$t/phone; echo 0 > "$L/brightness"; be 500000; echo press > "$t/key"
-try 0 "torch button" "button installed" bash "$P" install "$t/new"; [ -x "$ROOT/usr/local/bin/oneli-torch" ] || bad=1; W=$ROOT/usr/local/bin/oneli-torch
+P=$t/new/phone; echo 0 > "$L/brightness"; be 500000; echo press > "$t/key"
+D="applications:systemsettings.desktop,applications:org.kde.discover.desktop,preferred://filemanager,preferred://browser"; ME=applications:oneli-torch.desktop
+bar() { [ "$(cat "$t/bar" 2>/dev/null)" = "$2" ] && echo "ok      $1" || { bad=1; echo "WRONG $1: $(cat "$t/bar")"; }; }
+try 0 "on the taskbar" "button installed" bash "$P" install "$t/new"; [ -x "$ROOT/usr/local/bin/oneli-torch" ] || bad=1; bar "KDE's own icons stay" "$D,$ME"; bash "$P" install "$t/new" > /dev/null; bar "twice: there once" "$D,$ME"
+printf '%s' '[a\,b]x,preferred://browser' > "$t/bar"; bash "$P" install "$t/new" > /dev/null; bar "the owner's own list stays, also a comma in it" "[a\\,b]x,preferred://browser,$ME"
+touch "$t/nobar"; try 0 "Pin to Task Manager" "  no taskbar: said" bash "$P" install "$t/new"; rm "$t/nobar"; touch "$t/nologin"; try 0 "Pin to Task Manager" "  nobody logged in: said" bash "$P" install "$t/new"; rm "$t/nologin"
+W=$ROOT/usr/local/bin/oneli-torch
 try 0 "are there" "state" bash "$P" state; echo nokey > "$t/key"; try 1 "key is not there" "  no key" bash "$P" state; echo press > "$t/key"; be 5000; try 1 "another limit" "  an old kernel" bash "$P" state; try 1 "has no torch yet" "  the button says so" "$W"; be 500000
 echo 9 > "$L/brightness"; try 1 "torch is on" "  torch on already" bash "$P" state; echo 0 > "$L/brightness"
 try 0 "ok  volume up" "key pressed" bash "$P" key; echo release > "$t/key"; try 1 "no press" "  only let go, or another key" bash "$P" key; echo quiet > "$t/key"; try 1 "no press" "  nothing" bash "$P" key
-try 0 "" "torch on: 200 mA" bash "$P" torch on; now on 102; try 0 "200 mA" "  state" "$W" state; try 0 "" "max" bash "$P" torch max; now max 255; try 0 "" "off" bash "$P" torch off; now off 0
-"$W"; now "button, first press" 102; "$W"; now "button, second press" 0; "$W" max; "$W"; now "button after max" 0
-echo 255 > "$L/brightness"; (/bin/sleep 1; echo 102 > "$L/brightness") & try 0 "back at 200 mA" "goes back by itself" bash "$P" wait
-echo 255 > "$L/brightness"; MAX=1 try 1 "switched off" "does not go back: said, and switched off" bash "$P" wait; now wait 0
-touch "$t/nologin"; try 1 "nobody is logged in" "nobody logged in" bash "$P" torch on; rm "$t/nologin"
-if [ "$(id -u)" != 0 ]; then chmod 444 "$L/brightness"; fi; sed -i 's/\[ -w "$L\/brightness" \]/false/' "$W"; "$W" on; grep -qx -- "--quiet call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu leds white:flash 102" "$t/bus" && echo "ok    without rights: through logind" || { bad=1; echo "WRONG logind: $(cat "$t/bus")"; }
-bash "$P" remove; [ ! -e "$W" ] && [ ! -e "$ROOT/usr/share/applications/oneli-torch.desktop" ] && echo "ok    removed" || { bad=1; echo "WRONG not removed"; }
+"$W"; now "first press" 102; "$W"; now "second press" 0; echo 255 > "$L/brightness"; "$W"; now "off from any level" 0; echo 255 > "$L/brightness"; bash "$P" dark; now dark 0; echo "ok    button: on with 200 mA, off"
+if [ "$(id -u)" != 0 ]; then chmod 444 "$L/brightness"; fi; sed -i 's/\[ -w "$L\/brightness" \]/false/' "$W"; "$W"; grep -qx -- "--quiet call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu leds white:flash 102" "$t/bus" && echo "ok    without rights: through logind" || { bad=1; echo "WRONG logind: $(cat "$t/bus")"; }
+bash "$P" remove; bar "only ours goes" "[a\\,b]x,preferred://browser"; [ ! -e "$W" ] && [ ! -e "$ROOT/usr/share/applications/oneli-torch.desktop" ] && echo "ok    removed" || { bad=1; echo "WRONG not removed"; }
 [ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }
