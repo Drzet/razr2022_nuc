@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, for issue 58. Does the watchdog on a spare core restart the phone? No new kernel, nothing is installed.
+#   core-watchdog build   the module for the installed margay3, on cat5 only
+#   core-watchdog try     the same, then on the phone: first on and off without a restart, then the real one
+set -uo pipefail
+D0=$(cd "$(dirname "$0")" && pwd)
+. "$D0/../margay4/common.sh"; set +e
+OUT=$HOME/oneli/private/core-watchdog; mkdir -p -m 700 "$OUT"; TTY=${TTY:-/dev/tty}
+debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
+ask() { local a; while :; do read -rp "$1 " a < "$TTY" || return 1; case $a in y) return 0 ;; n) return 1 ;; esac; done; }
+build() {
+  local d=$OUT/module n; [ "$(cat "$K1/out/include/config/kernel.release" 2>/dev/null)" = "$R1" ] && [ -s "$K1/out/Module.symvers" ] || halt "the finished margay3 is not on cat5"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp "$D0/oneli-core-wdt.c" "$d/"; echo 'obj-m := oneli-core-wdt.o' > "$d/Makefile"; [ "$(uname -m)" = aarch64 ] && n= || n=aarch64-linux-gnu-
+  make -s -C "$K1" O=out M="$d" ARCH=arm64 CROSS_COMPILE="$n" W=1 modules > "$OUT/build.log" 2>&1 || { tail -5 "$OUT/build.log"; halt "the module was not built. The phone was not touched"; }
+  [[ $(modinfo -F vermagic "$d/oneli-core-wdt.ko") == "$R1 "* ]] || halt "the module was built for another kernel. The phone was not touched"; echo "  ok  built for $R1"; }
+try() {
+  local K='bash /run/core-watchdog/phone' b t
+  build; reach 3 || halt "phone not reachable on cat5 USB"; runs "$R1" || halt "the phone does not run margay3"
+  ask "Is there a backup of your files outside the phone? It will restart without shutting down. [y/n]" || halt "first the backup. Nothing was done"
+  tar -C "$D0" -cf - phone -C "$OUT/module" oneli-core-wdt.ko | P 'rm -rf /run/core-watchdog; mkdir -m 700 /run/core-watchdog && tar -C /run/core-watchdog --no-same-owner -xf -' || halt "not sent"
+  S "$K check" || { echo; echo "RESULT: not right in the first part, no restart was tried. Paste this output"; return; }
+  echo; echo "Now the real one: nobody feeds it, the phone has to restart by itself after about 10 seconds. Close your programs."
+  ask "Programs closed? [y/n]" || { echo "RESULT: stopped before the restart, first part right"; return; }
+  b=$(boot_id); S "systemd-run --quiet --collect --unit=oneli-core-watchdog $K expire" || halt "not started"; t=$SECONDS; echo "Do not touch the phone. Watching for a minute."
+  for _ in $(seq 60); do sleep "${STEP1:-1}"; S true 2>/dev/null || break; done
+  if S true 2>/dev/null; then S 'journalctl -k -b -o cat --no-pager | grep oneli.core | tail -5; journalctl -b -u oneli-core-watchdog -o cat --no-pager | tail -5'; echo; echo "RESULT: NO RESTART. Restart the phone normally when you like. Paste this output"; return; fi
+  echo "  ok  the phone went away after $((SECONDS - t)) s"; reach 100 && debian 100 || { echo "RESULT: it went away and is not back. Hold Power for 30 s. Paste this output"; return; }
+  [ "$(boot_id)" != "$b" ] && runs "$R1" || { echo "RESULT: the cable was gone, the phone did not restart. Paste this output"; return; }
+  S 'tr " " "\n" < /proc/bootconfig | grep -aE "powerup_reason|bootreason" | sed "s/^/      /"; grep -o "powerup_reason[^ ]*\|bootreason[^ ]*" /proc/cmdline | sed "s/^/      /"; journalctl -k -b -1 -o short-monotonic --no-pager | grep -a "oneli.core" | tail -3 | sed "s/^/      before: /"; journalctl -k -b -o cat --no-pager | grep -a "EXT4-fs.*\(recovery\|error\|orphan\)" | head -4 | sed "s/^/      /"'
+  echo; echo "RESULT: THE PHONE RESTARTED BY ITSELF. Paste this output"; }
+case "${1:-}" in build) build ;; try) try ;; *) sed -n '4,5p' "$0"; exit 2 ;; esac

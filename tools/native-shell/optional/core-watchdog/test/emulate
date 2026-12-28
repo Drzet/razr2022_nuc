@@ -1,0 +1,47 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The spare core watchdog in the emulator, no phone. test/emulate KERNEL_SOURCE PREPARED_OUTPUT [faults] (arm64, with
+# Image, see README). Every case is a start of its own: the emulated board ends when it is restarted or switched off.
+# QEMU has no caches: that the core sees Linux's writes without its caches is only shown on the phone, by "answers".
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); K=${1:?kernel source}; OUT=${2:?prepared output}; t=$(mktemp -d /tmp/core-wdt.XXXXXX); bad=0; trap 'rm -rf "${t:?}"' EXIT
+export ARCH=arm64; [ "$(uname -m)" = aarch64 ] && C= || C=aarch64-linux-gnu-
+mod() { # folder, source, changes with sed
+  mkdir "$t/$1"; sed -E "${3:-}" "$here/$2" > "$t/$1/$1.c"; echo "obj-m := $1.o" > "$t/$1/Makefile"; [ -z "${3:-}" ] || ! cmp -s "$here/$2" "$t/$1/$1.c" || { echo "WRONG: change without effect: $1"; bad=1; }
+  make -s -C "$K" O="$OUT" M="$t/$1" CROSS_COMPILE=$C W=1 KBUILD_MODPOST_WARN=1 modules > "$t/$1.log" 2>&1 || { cat "$t/$1.log"; exit 1; }; }
+mod oneli-core-wdt ../oneli-core-wdt.c; mod freeze freeze.c
+${C}gcc -static -O1 -o "$t/init" "$here/init.c" 2> /dev/null || exit 1
+run() { # case, module, board, module arguments. Prints the log, last line: how it ended and after how many seconds
+  local r=$t/r-$RANDOM$RANDOM rc s; mkdir -p "$r/proc" "$r/sys" "$r/dev"; cp "$t/init" "$r/init"; cp "$t/$2/$2.ko" "$r/w.ko"; cp "$t/freeze/freeze.ko" "$r/"; (cd "$r" && find . | cpio -o -H newc --quiet) > "$r.cpio"; s=$(date +%s.%N)
+  timeout "${LIMIT:-170}" qemu-system-aarch64 -M "${3:-virt}" -cpu max,pauth-impdef=on -smp 4 -m 512 -nographic -no-reboot -kernel "$OUT/arch/arm64/boot/Image" -initrd "$r.cpio" \
+    -append "console=ttyAMA0 CASE=$1 ARGS=${4:-}" < /dev/null > "$r.log" 2>&1; rc=$?
+  tr -d '\r' < "$r.log"; echo "ENDED rc=$rc after $(echo "$(date +%s.%N) - $s" | bc | cut -d. -f1) s"; }
+see() { # name, log, what must be there, what must not
+  local l=$2 ok=1 x; while IFS= read -r x; do [ -z "$x" ] || grep -qE -- "$x" <<< "$l" || { ok=0; echo "      missing: $x"; }; done <<< "$3"
+  [ -z "${4:-}" ] || ! grep -qE -- "$4" <<< "$l" || { ok=0; echo "      must not be there: $(grep -m1 -E -- "$4" <<< "$l")"; }
+  ! grep -qE "WARNING: (CPU|possible|bad|suspicious|inconsistent)|BUG:|Unable to handle" <<< "$(grep -v 'sysrq_handle_crash' <<< "$l")" || [[ ${5:-} == crash ]] || { ok=0; grep -m3 -E "WARNING:|BUG:|Unable" <<< "$l"; }
+  [ $ok = 1 ] && echo "ok    $1" || { bad=1; echo "WRONG $1"; tail -25 <<< "$l"; }; }
+restarted() { # name, log, crash: restarted by the core, 8 s after the last beat, and not by anything that Linux did
+  local f l d; f=$(sed -n 's/.* after \([0-9]*\) s$/\1/p' <<< "$2" | tail -1); l=$(sed -n 's/^LAST t=\([0-9]*\).*/\1/p' <<< "$2"); d=$((f - ${l:-0}))
+  see "$1 (whole run $d s longer than the last beat)" "$2" $'ENDED rc=0\nCPU1 watches, 30 s\nLAST' 'NO RESTART|END ' "${3:-}"; [ "$d" -ge 7 ] && [ "$d" -le 16 ] || { bad=1; echo "WRONG $1: $d s"; }; }
+W=oneli-core-wdt
+if [ "${3:-}" != faults ]; then
+see "loaded, not armed: all cores stay, nothing happens" "$(run idle $W)" $'cores 0-3\nEND loaded only' 'watches'
+for m in virt virt,virtualization=on; do   # the call is HVC on the first board, SMC on the second, as on the phone
+  see "[$m] fed for 40 s, longer limit, core 1 refused to others, no sleep, 25 times off and on, unload" "$(run feed $W $m)" $'cores 0,2-3\nlonger limit held\ncores 0-3\nEND all good' 'FEED FAILED|LOST|WHILE OPEN|UNLOADED|unload:|load again:' 
+  restarted "[$m] nobody feeds any more, Linux lives: restarted" "$(run alone $W $m)"
+  restarted "[$m] the feeding program died: restarted" "$(run closed $W $m)"
+  restarted "[$m] every processor of Linux frozen: restarted" "$(run freeze $W $m)"
+  restarted "[$m] the kernel crashed: restarted" "$(run panic $W $m)" crash
+done
+see "normal restart while armed: not held up" "$(run reboot $W)" $'stopped, CPU1 is back\nENDED rc=0' 'NO RESTART'
+see "core 0 refused" "$(run feed $W virt cpu=0)" $'open: Invalid argument\nEND not armed, core 1 works'
+see "a core that does not exist refused" "$(run feed $W virt cpu=9)" $'open: Invalid argument\nEND not armed, core 1 works'
+fi
+# The faults: each wrong version has to be noticed, by the driver or by this test
+see "without the watchdog a frozen Linux stays frozen" "$(LIMIT=60 run nowatch $W)" $'FROZEN\nENDED rc=124'
+mod nostart ../oneli-core-wdt.c 's/PSCI_0_2_FN64_CPU_ON, mpidr,/PSCI_0_2_FN64_CPU_ON, 0xdead00,/'; see "the core is not started: said, core 1 back" "$(run feed nostart)" $'was not started\nEND not armed, core 1 works'
+mod deaf ../oneli-core-wdt.c 's/ldr	x3, \[x19\]\\n/mov	x3, x21\\n/'; see "the core does not see the beats: refused, core 1 back" "$(run feed deaf)" $'does not run its loop\nEND not armed, core 1 works'
+mod stuck ../oneli-core-wdt.c 's/str	x23, \[x19, #16\]\\n/cmp	x23, #2000\\n/'; see "no rounds: refused, core 1 back" "$(run feed stuck)" $'does not run its loop\nEND not armed, core 1 works'
+mod keeps ../oneli-core-wdt.c 's/^(.*)CPU_OFF \*\/(.*)$/\1CPU_OFF *\/ \\/; s/#0x0002\\n"	\/\* CPU_OFF/#0x0fff\\n"	\/* CPU_OFF/'; see "the core cannot switch itself off: said, memory kept, no restart" "$(LIMIT=100 run feed keeps)" $'cannot switch itself off, CPU1 is lost' 'Unable to handle'
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }

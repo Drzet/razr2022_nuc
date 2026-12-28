@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# core-watchdog and phone against a stand-in phone and a stand-in compiler. Touches nothing outside its folder
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../../.." && pwd); t=$(mktemp -d /tmp/test-core.XXXXXX); bad=0; trap 'rm -rf "${t:?}"' EXIT
+export HOME=$t/home KEEP=$t STEP=0 STEP1=0; mkdir -p "$t/bin" "$HOME/oneli/margay3/home/oneli/linux-ncm/out/include/config"; k=$HOME/oneli/margay3/home/oneli/linux-ncm/out; echo 7.3.0-rc6-margay3 > "$k/include/config/kernel.release"; echo x > "$k/Module.symvers"
+X=$here/tools/native-shell/optional/core-watchdog
+printf '#!/bin/bash\n[ ! -e $KEEP/nomake ] || { echo "error: x"; exit 1; }; for a; do case $a in M=*) echo ko > "${a#M=}/oneli-core-wdt.ko";; esac; done\n' > "$t/bin/make"; printf '#!/bin/bash\ncat $KEEP/magic 2>/dev/null || echo "7.3.0-rc6-margay3 SMP"\n' > "$t/bin/modinfo"; printf '#!/bin/bash\n:\n' > "$t/bin/sudo"
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a=${@: -1}; [ ! -e $KEEP/gone ] || { n=$(cat $KEEP/gone); [ "$n" = 0 ] && rm $KEEP/gone || { echo $((n - 1)) > $KEEP/gone; exit 255; }; }
+case "$a" in true|"test -d /run/systemd/system"|"timeout 90"*) ;; "uname -r") cat $KEEP/runs;; *boot_id) cat $KEEP/boot;; "rm -rf /run/core-watchdog"*) cat > /dev/null; echo sent >> $KEEP/calls;; "bash /run/core-watchdog/phone check") echo check >> $KEEP/calls; [ ! -e $KEEP/nocheck ];;
+ systemd-run*"phone expire") echo expire >> $KEEP/calls; [ -e $KEEP/noreset ] || echo 3 > $KEEP/gone; [ -e $KEEP/noreset ] || [ -e $KEEP/cable ] || echo two > $KEEP/boot;; "journalctl"*|"tr "*) ;; *) echo "$a" >> $KEEP/unknown;; esac
+P
+chmod +x "$t"/bin/*; export PATH="$t/bin:$PATH"
+new() { rm -f "$t"/{nomake,magic,nocheck,noreset,cable,gone}; : > "$t/calls"; echo 7.3.0-rc6-margay3 > "$t/runs"; echo one > "$t/boot"; }
+try() { local want=$1 text=$2 name=$3 calls=$4 out rc; shift 4; printf '%s\n' "$@" > "$t/tty"; out=$(TTY=$t/tty0 timeout 60 bash -c 'rm -f "$TTY"; mkfifo "$TTY"; exec 9<>"$TTY"; cat "$KEEP/tty" >&9; bash "$0" try' "$X/core-watchdog" 2>&1); rc=$?
+  [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out" && [ "$(xargs < "$t/calls")" = "$calls" ] && echo "ok    $name" || { bad=1; echo "WRONG $name (status $rc, calls $(xargs < "$t/calls"))"; tail -6 <<< "$out"; }; }
+new; try 0 "RESTARTED BY ITSELF" "the whole run" "sent check expire" y y
+new; touch "$t/noreset"; try 0 "NO RESTART" "the phone keeps running: said" "sent check expire" y y
+new; touch "$t/cable"; try 0 "did not restart" "only the cable was gone: no success" "sent check expire" y y
+new; touch "$t/nocheck"; try 0 "no restart was tried" "first part wrong: no restart" "sent check" y
+new; try 1 "first the backup" "no backup: nothing done" "" n
+new; try 0 "stopped before the restart" "programs not closed" "sent check" y n
+new; echo 7.3.0-other > "$t/runs"; try 1 "does not run margay3" "another kernel on the phone" ""
+new; touch "$t/nomake"; try 1 "not built" "does not compile" ""; new; echo "7.3.0-other SMP" > "$t/magic"; try 1 "for another kernel" "built for another kernel" ""
+[ ! -s "$t/unknown" ] || { bad=1; echo "WRONG unknown calls"; sort -u "$t/unknown"; }
+# the phone's part: insmod and rmmod do what the kernel does with the folders
+export ROOT=$t/root; C=$ROOT/sys/devices/system/cpu; mkdir -p "$C/cpu1" "$ROOT/sys/module" "$ROOT/dev" "$t/p"; cp "$X/phone" "$t/p/"; echo ko > "$t/p/oneli-core-wdt.ko"; echo 0-7 > "$C/online"
+cat > "$t/bin/insmod" <<'P'
+#!/bin/bash
+[ ! -e $KEEP/noins ] && [ "$2" = timeout=10 ] || exit 1; mkdir -p $ROOT/sys/module/oneli_core_wdt/parameters; echo 1 > $ROOT/sys/module/oneli_core_wdt/parameters/id; [ -e $KEEP/noarm ] || : > $ROOT/dev/watchdog1; [ -e $KEEP/noleave ] || echo 0,2-7 > $ROOT/sys/devices/system/cpu/online
+P
+printf '#!/bin/bash\nrm -r $ROOT/sys/module/oneli_core_wdt\n' > "$t/bin/rmmod"; printf '#!/bin/bash\n[ "$1" != 1 ] || [ -e $KEEP/noback ] || ! grep -q V $ROOT/dev/watchdog1 2>/dev/null || echo 0-7 > $ROOT/sys/devices/system/cpu/online\n' > "$t/bin/sleep"; printf '#!/bin/bash\n:\n' > "$t/bin/journalctl"; cp "$t/bin/journalctl" "$t/bin/sync"; chmod +x "$t"/bin/*
+ph() { local want=$1 text=$2 name=$3 out rc; out=$(bash "$t/p/phone" "$4" 2>&1); rc=$?; [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out" && echo "ok    phone $4: $name" || { bad=1; echo "WRONG phone $4: $name"; echo "$out"; }; rm -rf "$ROOT"/sys/module/* "$ROOT"/dev/*; echo 0-7 > "$C/online"; }
+ph 0 "all eight cores are back" "on, fed, off" check; touch "$t/noback"; ph 1 "did not come back" "the core stays away" check; rm "$t/noback"; touch "$t/noins"; ph 1 "does not start" "module refused" check; rm "$t/noins"; touch "$t/noleave"; ph 1 "still with Linux" "the core does not leave" check; rm "$t/noleave"
+touch "$t/noarm"; ph 1 "no watchdog device" "no device" check; rm "$t/noarm"
+echo 0-3 > "$C/online"; ph 1 "not all eight" "a core is missing already" check; ph 0 "" "ends without a stop" expire
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }
