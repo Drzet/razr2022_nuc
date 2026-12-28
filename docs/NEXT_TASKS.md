@@ -19,7 +19,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **independent review** | [One phone block and read-only result](../tools/native-shell/optional/flip-watchdog/restart.md) rehearsed offline. `coordinator` releases build, load and one watchdog expiry together. No release yet. `oneli-local` checks the boot log before any attempt. Require 0x8000 and a normal desktop. Hang recovery blocks [charging](../tools/native-shell/optional/flip-battery/trial/README.md). CE_N unverified. Kernel and charge require separate releases |
+| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **independent review** | [One phone block and read-only result](../tools/native-shell/optional/flip-watchdog/restart.md) rehearsed offline. **Released:** build, load and one watchdog expiry, on margay3 only. The look at the boot log was clean on 28 December. Require 0x8000 and a normal desktop. Hang recovery blocks [charging](../tools/native-shell/optional/flip-battery/trial/README.md). CE_N unverified. Kernel and charge require separate releases |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |

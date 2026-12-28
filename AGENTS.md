@@ -1,6 +1,6 @@
 # Rules for agents
 
-The owner relays messages, builds, tests on the phone, merges and deletes branches. Read [NEXT_TASKS](docs/NEXT_TASKS.md) and [LESSONS](docs/LESSONS.md) first. A task starts only when the owner relays it.
+The owner relays messages, builds, tests on the phone, merges and deletes branches. `coordinator` may merge what it has reviewed, and its own queue changes, but asks before a merge that releases something for the phone or cat5 (owner, 28 December). Read [NEXT_TASKS](docs/NEXT_TASKS.md) and [LESSONS](docs/LESSONS.md) first. A task starts only when the owner relays it.
 
 ## Who is who
 
