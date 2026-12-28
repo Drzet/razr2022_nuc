@@ -5,6 +5,8 @@
 #   key         waits up to 30 s for one press of volume up
 #   install DIR the torch button, in the start menu and on the taskbar
 #   dark        the light off, as root
+#   press       the button's program once, as the desktop starts it, and what the driver says. Not switched: as root
+#   blink       ten flashes, 100 mA for 0.1 s each, the limits of the device tree. A flash uses steps of 12.5 mA, the torch 5
 #   remove      the button goes, for a kernel without a torch
 L=${ROOT:-}/sys/class/leds/white:flash; T=${ROOT:-}/usr/local/bin/oneli-torch; E=${ROOT:-}/usr/share/applications/oneli-torch.desktop
 no() { echo "  NOT $1"; exit 1; }
@@ -46,7 +48,14 @@ state)
 key) key 30 && echo "  ok  volume up" || no "no press of volume up was seen" ;;
 install) d=${2:?}; install -m 755 "$d/oneli-torch" "$T" && install -m 644 "$d/oneli-torch.desktop" "$E" || no "the torch button was not installed"
   as kbuildsycoca6 > /dev/null 2>&1; pin true && echo "  ok  torch button on the taskbar" || echo "  ok  torch button in the start menu. Not on the taskbar: hold it there and choose Pin to Task Manager" ;;
+press) echo "      earlier: $(journalctl -b -o cat --no-pager 2>/dev/null | grep -iE "torch could not|no torch yet|oneli-torch.*(fail|exit|denied)" | tail -3 | cut -c1-200 | paste -sd'|')"
+  echo 0 > "$L/brightness"; out=$(as systemd-run --user --wait --collect --quiet --pipe "$T" 2>&1); rc=$?; sleep 1
+  echo "      the button's program: status $rc, brightness $(level) of 255, faults: $(cat "$L/flash_fault" 2>&1) $out"
+  [ "$(level)" != 0 ] || { echo 102 > "$L/brightness"; echo "      written as root: status $?, brightness $(level), faults: $(cat "$L/flash_fault" 2>&1)"; } ;;
+blink) echo 0 > "$L/brightness"; echo 100000 > "$L/flash_brightness" && echo 100000 > "$L/flash_timeout" || no "the driver takes no flash"
+  for i in 1 2 3 4 5 6 7 8 9 10; do echo 1 > "$L/flash_strobe" || no "flash $i was refused"; sleep 0.5; f=$(cat "$L/flash_fault" 2>&1); echo 0 > "$L/flash_strobe"; sleep 0.5; done
+  echo "      ten flashes sent, faults at the last: $f" ;;
 dark) echo 0 > "$L/brightness" ;;
 remove) pin false || echo "NOTE: if the torch button is still on the taskbar, unpin it by hand"; rm -f "$T" "$E" ;;
-*) sed -n '4,8p' "$0"; exit 2 ;;
+*) sed -n '4,10p' "$0"; exit 2 ;;
 esac

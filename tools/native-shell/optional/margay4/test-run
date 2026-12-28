@@ -29,7 +29,7 @@ boots() { echo $RANDOM$RANDOM > $PF/boot; cp $PF/awake $PF/kept; if grep -q marg
 case "$a" in true|sync|"test -d /run/systemd/system"|"timeout 90"*|"ps -o user="*) ;; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "sync; systemctl reboot"|"systemctl reboot") echo reboot >> $PF/calls; boots;;
  "df "*) echo 5000;; *power_supply*) echo 70;; *"tar -C "*) cat > /dev/null;; "cat > /run/"*|"python3 - --live") cat > /dev/null;; "rm -rf /run/margay4;"*) cat > $PF/checks;;
  "sh /run/late-start "*) [ ! -s $PF/lateother ];; "bash /run/keys-torch/phone state") grep -q margay4 $PF/runs && [ ! -s $PF/nonew ];; "bash /run/keys-torch/phone key") echo key >> $PF/calls; [ ! -s $PF/nokey ];;
- "bash /run/keys-torch/phone dark"*) echo dark >> $PF/calls;;
+ "bash /run/keys-torch/phone press"|"bash /run/keys-torch/phone blink") echo "${a##* }" >> $PF/calls;; "bash /run/keys-torch/phone dark"*) echo dark >> $PF/calls;;
  "bash /run/keys-torch/phone install /run/keys-torch") echo button >> $PF/calls; [ ! -s $PF/nobutton ];; "bash /run/keys-torch/phone remove") echo nobutton >> $PF/calls;;
  "test -e $AW") [ -s $PF/awake ];; "sh /run/oneli-sound/phone state && "*) [ ! -s $PF/kept ] || echo "the bus is kept awake"; [ ! -s $PF/deaf ] || { echo "NOT: amplifier 1 does not answer"; exit 1; };;
  "cat /sys/module/panel_oneli_inner/parameters/dsc_table") if [ -s $PF/oldtable ]; then echo 1; else echo 3; fi;; "sh /run/oneli-sound/phone faults") cat $PF/fault 2>/dev/null;;
@@ -64,6 +64,8 @@ for x in "deaf:amplifiers" "oldtable:lines" "badkernel:kernel" "fault:log" "noke
 new; echo 3 > "$PF/lost"; try 0 "not right: graphics" "fault is named: graphics" run-margay4 go
 new; says "" y n; try 0 "not right: torch$" "the light stays dark" run-margay4 go; calls dark "push boot key button dark"
 new; says "" y y n; try 0 "not right: off$" "the light does not go off: switched off" run-margay4 go; calls off "push boot key button dark"
+new; echo "$R4" > "$PF/runs"; says "" n y; try 0 "RESULT: torch dark, flashes seen" "why dark: only the torch" run-margay4 light; calls light "press dark blink dark"; says "" n n; try 0 "torch dark, flashes dark" "  both" run-margay4 light; says "" y y; try 0 "torch shines, flashes seen" "  none" run-margay4 light
+new; try 1 "does not run margay4" "  another kernel" run-margay4 light; calls light3 ""
 new; says "" n; try 0 "not right: dark" "dark screen" run-margay4 go
 new; on lateother; try 1 "No start was made" "driver order" run-margay4 go; calls late "push"
 new; off mods1; try 1 "modules of margay3 on the phone are not complete" "way back damaged" run-margay4 go; calls mods ""; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay3" "something else in boot_a" run-margay4 go; calls boot_a ""
