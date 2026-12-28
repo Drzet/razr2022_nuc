@@ -282,7 +282,7 @@ Each rejected scan reports dark, bright, exposure-drift, flat, no-gain or peak-l
 
 All ten patches applied to upstream 0.4.0 without fuzz. Sizes and both controller tests passed, including ASan and UBSan with leak checking off. With eight observations of simulated delay the measured curves still selected 895, 511 and 463. Last moves were at 88, 91 and 88 observations, previously 106, 100 and 95. These are replay counts. Live timing and lens settling remain open.
 
-**Build only** on cat5 with `bash tools/oneli-camera/green-trial/run --af9 build`. Input 9845f38049cd99675fc7b5c221ab7ae552fdc51a727c3be1bdf1bcc9a40e9f37. Keep +oneli8 installed pending package review. The trial stages a separate directory and retains the tested +oneli7 recovery via `bash tools/oneli-camera/green-trial/run --af9 back`. After installation release, check handovers and both stationary and near/far focus, including the reject logs.
+The owner passed the cat5 build and both replays with `bash tools/oneli-camera/green-trial/run --af9 build`. Input 9845f38049cd99675fc7b5c221ab7ae552fdc51a727c3be1bdf1bcc9a40e9f37. Camera released only manifest `56481dcad89082558785f5f839178c4eb00f645ff1d30f3993babc9f941dffbc` for `bash tools/oneli-camera/green-trial/run --af9 go` on margay3. Keep the phone clear of watchdog and reboot tests during the trial. The trial stages a separate directory and retains the tested +oneli7 recovery via `bash tools/oneli-camera/green-trial/run --af9 back`. Check handovers and both stationary and near/far focus, including the reject logs.
 
 ### Green patch on the display
 
@@ -292,7 +292,7 @@ The saved portrait WebP at 14:14:00 falls between main fallbacks. In an 80×28 b
 
 **1. Checkerboard.** See the [+oneli6 comparison](#oneli6-phone-result-for-the-grid-and-green-tint-27-december). Keep both corrections.
 
-**3. Autofocus.** [Native AF trial](#native-autofocus-trial) with +oneli8 installed and +oneli9 released for cat5 build only.
+**3. Autofocus.** [Native AF trial](#native-autofocus-trial) with +oneli8 installed and +oneli9 released for a margay3 phone trial.
 
 **4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.** Handover passed on +oneli7, see issue 57 above.
 

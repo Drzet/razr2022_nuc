@@ -10,7 +10,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Now
 
-1. **Cameras · `camera`.** +oneli8 installed on margay3. Focus often falls back and [issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) is intermittent. +oneli9 released for cat5 build only. [Handoff](CAMERA.md#native-autofocus-trial).
+1. **Cameras · `camera`.** +oneli8 installed on margay3. Focus often falls back and [issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) is intermittent. +oneli9 released for a margay3 phone trial. [Handoff](CAMERA.md#native-autofocus-trial).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel` · RELEASED**, `tools/fold/fold-install go` from main. When a monitor comes or goes the program looks twice, after 3 and 9 seconds, and only then. `test-fold` passes on a real KWin 6.3.4, the old program fails the new cases. Then once with the monitor on the dock.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Read the second core on the phone. No backport before that.
 
