@@ -1,0 +1,122 @@
+--- a/oneli_wdt.c
++++ b/oneli_wdt.c
+@@ -69,33 +69,45 @@
+ static bool ready, used, owned, sleeping, shutting_down;
+ static struct pid *permit;
+ 
+-static int gunyah_wdt_call(unsigned long fn, u32 arg1, u32 arg2, u32 *state)
++/* a1 bit 31 can indicate a queued bite. Keep it out of the
++ * immediate post-ping state by scheduling a distinct bark first. */
++#define BARK_MS 9000
++
++static int checked_call(const char *stage, unsigned long fn, u32 arg1, u32 arg2,
++			u32 expected)
+ {
+ 	struct arm_smccc_res res = {};
+ 	int ret;
+ 
+ 	arm_smccc_smc(fn, arg1, arg2, 0, 0, 0, 0, 0, &res);
+ 	ret = gunyah_error_remap((s32)res.a0);
+-	if (!ret && state)
+-		*state = (u32)res.a1;
++	if (!ret && fn == GUNYAH_WDT_STATUS && (u32)res.a1 != expected)
++		ret = -EBUSY;
++	if (ret)
++		pr_err("oneli-wdt: %s failed a0=%08x a1=%08x a2=%08x\n",
++		       stage, (u32)res.a0, (u32)res.a1, (u32)res.a2);
++	else if (fn == GUNYAH_WDT_STATUS)
++		pr_info("oneli-wdt: %s a0=%08x a1=%08x a2=%08x\n",
++			stage, (u32)res.a0, (u32)res.a1, (u32)res.a2);
+ 	return ret;
+ }
+ 
+-static int expect_state(u32 expected)
++/* Read-only. Only our own unresolved enable permits a recovery reboot. */
++static int show_owned(char *buf, const struct kernel_param *kp)
+ {
+-	u32 state;
+-	int ret = gunyah_wdt_call(GUNYAH_WDT_STATUS, 0, 0, &state);
++	int len;
+ 
+-	if (ret)
+-		return ret;
+-	/* Refuse expiry and unfamiliar flags, even if bit zero is clear. */
+-	if (state != expected) {
+-		pr_err("oneli-wdt: unexpected status %08x\n", state);
+-		return -EBUSY;
+-	}
+-	return 0;
++	mutex_lock(&lock);
++	len = sprintf(buf, "%u\n", (unsigned int)owned);
++	mutex_unlock(&lock);
++	return len;
+ }
+ 
++static const struct kernel_param_ops owned_ops = {
++	.get = show_owned,
++};
++module_param_cb(trial_owned, &owned_ops, NULL, 0400);
++
+ /* Authorise a single open by the writing thread. No firmware operation.
+  * Reject insmod arguments and opens by PID 1 or background probers.
+  */
+@@ -125,9 +137,9 @@
+ 
+ 	if (!owned)
+ 		return 0;
+-	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0, NULL);
++	ret = checked_call("disable", GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0, 0);
+ 	if (!ret)
+-		ret = expect_state(0);
++		ret = checked_call("disarm", GUNYAH_WDT_STATUS, 0, 0, 0);
+ 	if (!ret) {
+ 		owned = false;
+ 		module_put(THIS_MODULE);
+@@ -148,11 +160,11 @@
+ 	put_pid(permit);
+ 	permit = NULL;
+ 	used = true;
+-	ret = expect_state(0);
++	ret = checked_call("pre-start", GUNYAH_WDT_STATUS, 0, 0, 0);
+ 	if (ret)
+ 		goto out;
+-	/* Same bark and bite deadline as upstream. No restart handler. */
+-	ret = gunyah_wdt_call(GUNYAH_WDT_SET_TIME, ms, ms, NULL);
++	/* Bark at 9 s, bite at 10 s. No restart handler. */
++	ret = checked_call("deadlines", GUNYAH_WDT_SET_TIME, BARK_MS, ms, 0);
+ 	if (ret)
+ 		goto out;
+ 	/* The core clears HW_RUNNING before calling stop, even when stop
+@@ -160,11 +172,11 @@
+ 	 */
+ 	__module_get(THIS_MODULE);
+ 	owned = true;
+-	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_ENABLE, 0, NULL);
++	ret = checked_call("enable", GUNYAH_WDT_CONTROL, WDT_CTRL_ENABLE, 0, 0);
+ 	if (!ret)
+-		ret = gunyah_wdt_call(GUNYAH_WDT_PING, 0, 0, NULL);
++		ret = checked_call("first-ping", GUNYAH_WDT_PING, 0, 0, 0);
+ 	if (!ret)
+-		ret = expect_state(1);
++		ret = checked_call("post-ping", GUNYAH_WDT_STATUS, 0, 0, 1);
+ 	if (ret)
+ 		disarm();
+ out:
+@@ -188,7 +200,7 @@
+ 
+ 	mutex_lock(&lock);
+ 	if (owned && !shutting_down)
+-		ret = gunyah_wdt_call(GUNYAH_WDT_PING, 0, 0, NULL);
++		ret = checked_call("ping", GUNYAH_WDT_PING, 0, 0, 0);
+ 	mutex_unlock(&lock);
+ 	return ret;
+ }
+@@ -259,7 +271,7 @@
+ 
+ 	if (!of_machine_is_compatible("motorola,oneli"))
+ 		return -ENODEV;
+-	ret = expect_state(0);
++	ret = checked_call("load", GUNYAH_WDT_STATUS, 0, 0, 0);
+ 	if (ret)
+ 		return ret;
+ 	ret = register_reboot_notifier(&reboot_nb);

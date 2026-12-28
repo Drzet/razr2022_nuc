@@ -1,4 +1,6 @@
-# One proposed expiry test · not released
+# First expiry attempt · spent, do not run
+
+Historical record only. Emergency remount caused an ext4 error. Never repeat this procedure. See [the separate proposal](split/README.md).
 
 ## One supervised attempt after release only
 
