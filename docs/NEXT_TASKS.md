@@ -10,10 +10,10 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Now
 
-1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Paused:** autofocus is next for `camera`, after #42 and #41. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
+1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Autofocus is next for `camera`, on margay3** (PR 65). `kernel` has handed the phone back on 28 December, #41 and #42 are only watched. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
-4. **Next kernel `margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** margay3 plus the volume up key and a torch button on the taskbar, 200 mA, on and off. Seen on 28 December from RAM: volume up works, light and button work with patch 0004. That one is in the recipe now, `f17cafb7`, one more build. **Next, the owner,** in `tools/native-shell/optional/margay4`: `./run-margay4 back`, `./run-margay4 go`, after its PASS `./install-margay4 go`. The installation is released for this recipe. `flip`'s modules are made for margay3 and need a build of their own for it.
+4. **Next kernel `margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** margay3 plus the volume up key and a torch button on the taskbar, 200 mA, on and off. Seen on 28 December from RAM: volume up works, light and button work with patch 0004. That one is in the recipe now, `f17cafb7`. **On hold (owner, 28 December):** first `camera` tries autofocus on margay3. What the cameras need from the kernel then goes into the same build, perhaps with the camera flash. margay3 stays installed. `flip`'s modules are made for margay3 and need a build of their own for it.
 
 ## Waiting
 
