@@ -47,11 +47,9 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
   Its targets are masked. Leave them so.
 - **ramoops gives nothing back on this phone.**
   Save the journal every second when hunting a reset.
-- **From `margay4` a crashed or hung kernel restarts by itself, and mostly takes the reason with it.** margay3 goes on
-  after many a crash of one driver and has it in the journal, `margay4` does not. When hunting a crash:
-  `sysctl kernel.panic_on_oops=0 kernel.softlockup_panic=0 kernel.hardlockup_panic=0`, until the next restart.
-  Not covered: all processors standing still at once, there is nobody left to notice it. A single one is noticed after
-  about 20 s if it still takes interrupts, and by its neighbour if it does not. Not tried on the phone yet.
+- **From `margay4` a kernel that has stopped for good restarts after 5 s,** until then such a phone stays frozen. The crash
+  of a single driver does not restart it, that stays in the journal. It is a convenience and **no watchdog**: when all
+  processors stand still at once nobody is left to restart anything. No protection for charging (#58). Not tried yet.
 
 ## Building
 
