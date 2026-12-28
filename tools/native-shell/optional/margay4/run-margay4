@@ -49,7 +49,7 @@ back() {
   margay3_here; reach 20 || halt "phone not reachable on cat5 USB. Restart it without pressing keys, margay3 comes back. Then repeat"
   debian 20 || halt "Debian does not run on the phone yet. Repeat"; flashed "$IMG1" "$I1" || halt "boot_a is not margay3. If margay4 is installed: install-margay4 back"
   new_send && S "bash /run/keys-torch/phone remove" || true
-  S "sync; systemctl reboot" || true; echo "restarting to margay3"; sleep "${FIRST:-40}"
+  if runs "$R1"; then echo "  ok  margay3 runs already, no restart"; else S "sync; systemctl reboot" || true; echo "restarting to margay3"; sleep "${FIRST:-40}"; fi
   reach 80 && debian 80 && runs "$R1" || halt "the phone does not run margay3. Restart it without pressing keys"
   if [ -s "$W4/margay4.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay4.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay4 were not removed"; }; fi
   echo "RESULT: margay3 runs again, modules of margay4 removed"; }

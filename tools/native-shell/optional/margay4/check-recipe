@@ -18,11 +18,11 @@ NEW = {"../optional/keys-torch/0001-oneli-volume-up.patch": "b5c40af9c0f1654fa5a
        "../optional/keys-torch/0003-oneli-torch-500-mA.patch": "b8503c7b40178e673a52d99af06bdb2a6cf1eafed41e444e8b3a5b0b9c2de6e3",
        "../optional/keys-torch/0004-leds-qcom-flash-oneli-torch-steps.patch": "c588bd7162967a4c27f751c3fea952c2e58bc7188f90e0f259d5734b7b99b70f"}
 NAME3, NAME4, RELEASE = '"-margay3"', '"-margay4"', "7.3.0-rc6-margay4"
-# A crash or a hang ends in a restart: what is asked for, and what then differs inside the image. Both lockup
-# detectors are in margay3 already, but there they only report
-RESTART = " CONFIG_PANIC_TIMEOUT=5 CONFIG_PANIC_ON_OOPS=y CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=1 CONFIG_BOOTPARAM_HARDLOCKUP_PANIC=y"
-CHANGED = {"CONFIG_LOCALVERSION": (NAME3, NAME4), "CONFIG_PANIC_TIMEOUT": ("0", "5"), "CONFIG_PANIC_ON_OOPS": (None, "y"),
-           "CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC": ("0", "1"), "CONFIG_BOOTPARAM_HARDLOCKUP_PANIC": (None, "y")}
+# A kernel that has stopped for good restarts: what is asked for, and what then differs inside the image. The crash
+# of one driver and a soft lockup stay a report, as in margay3. Both lockup detectors are in margay3 already
+RESTART = " CONFIG_PANIC_TIMEOUT=5 CONFIG_BOOTPARAM_HARDLOCKUP_PANIC=y"
+CHANGED = {"CONFIG_LOCALVERSION": (NAME3, NAME4), "CONFIG_PANIC_TIMEOUT": ("0", "5"), 
+           "CONFIG_BOOTPARAM_HARDLOCKUP_PANIC": (None, "y")}
 DETECTORS = ("CONFIG_SOFTLOCKUP_DETECTOR", "CONFIG_HARDLOCKUP_DETECTOR")
 PIN = "/soc@0/spmi@c400000/pmic@1/gpio@8800"
 LED = "/soc@0/spmi@c400000/pmic@2/led-controller@ee00/led-0"
@@ -42,7 +42,7 @@ def source():
     need(p4 == p3 + list(NEW), "margay4: those 103 patches, then volume up, the torch's end, its limit and its steps, in their order")
     h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
     need(h == list(NEW.values()), "the 4 new patches are the accepted ones, by content")
-    need(c3.count(NAME3) == 1 and c4 == c3.replace(NAME3, NAME4) + RESTART, "settings: the name and the four for the restart after a crash, nothing else")
+    need(c3.count(NAME3) == 1 and c4 == c3.replace(NAME3, NAME4) + RESTART, "settings: the name and the two for the restart of a dead kernel, nothing else")
     return sha("\n".join([RECIPE3, *h, *p4, c4, "LOCALVERSION="]).encode())
 
 
@@ -80,7 +80,7 @@ def build(old, new):
     c = {k: (a["config"].get(k), b["config"].get(k)) for k in a["config"].keys() | b["config"].keys() if a["config"].get(k) != b["config"].get(k)}
     for k in [k for k in c if in2.TOOLS.match(k)]:
         print(f"  NOTE another build tool: {k} {c.pop(k)}")
-    need(c == CHANGED, "settings inside the image: the name and the restart after a crash, nothing else" + ("" if c == CHANGED else f". NOT: {c}"))
+    need(c == CHANGED, "settings inside the image: the name and the restart of a dead kernel, nothing else" + ("" if c == CHANGED else f". NOT: {c}"))
     need(all(b["config"].get(k) == "y" for k in DETECTORS), "both lockup detectors are in")
     trees(ci.fdt(a["dtb"]), ci.fdt(b["dtb"]))
     own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # On the phone, as root, sent there by run-margay4 and install-margay4.
-#   state       the key and the torch are there, with the right limits, and a crash or a hang ends in a restart
+#   state       the key and the torch are there, with the right limits, and a kernel that has stopped for good restarts
 #   key         waits up to 30 s for one press of volume up
 #   install DIR the torch button, in the start menu and on the taskbar
 #   dark        the light off, as root
@@ -43,9 +43,9 @@ state)
   [ "$(od -An -tu4 --endian=big "$L/device/of_node/led-0/led-max-microamp" 2>/dev/null | tr -d ' ')" = 500000 ] || no "the torch is not there, or has another limit"
   [ "$(level)" = 0 ] || no "the torch is on"
   echo "  ok  volume up key and torch are there"
-  for x in panic:5 panic_on_oops:1 softlockup_panic:1 hardlockup_panic:1 soft_watchdog:1 nmi_watchdog:1; do
-    [ "$(cat "${ROOT:-}/proc/sys/kernel/${x%:*}" 2>/dev/null)" = "${x#*:}" ] || no "restart after a crash: ${x%:*} is not ${x#*:}"; done
-  echo "  ok  a crash or a hang ends in a restart after 5 s, by the settings" ;;
+  for x in panic:5 panic_on_oops:0 softlockup_panic:0 hardlockup_panic:1 soft_watchdog:1 nmi_watchdog:1; do
+    [ "$(cat "${ROOT:-}/proc/sys/kernel/${x%:*}" 2>/dev/null)" = "${x#*:}" ] || no "restart of a dead kernel: ${x%:*} is not ${x#*:}"; done
+  echo "  ok  a dead kernel restarts after 5 s, a crashed driver does not restart it, by the settings" ;;
 key) key 30 && echo "  ok  volume up" || no "no press of volume up was seen" ;;
 install) d=${2:?}; install -m 755 "$d/oneli-torch" "$T" && install -m 644 "$d/oneli-torch.desktop" "$E" || no "the torch button was not installed"
   as kbuildsycoca6 > /dev/null 2>&1; pin true && echo "  ok  torch button on the taskbar" || echo "  ok  torch button in the start menu. Not on the taskbar: hold it there and choose Pin to Task Manager" ;;
