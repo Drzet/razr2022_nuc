@@ -64,3 +64,12 @@ Only for run-margay4 repair: other settings while the module runs, and what the 
  }
  
  /* Show the reduced brightness, unless somebody has written a new one already */
+@@ -1114,7 +1144,7 @@
+ MODULE_DEVICE_TABLE(of, qcom_flash_led_match_table);
+ static struct platform_driver qcom_flash_led_driver = {
+ 	.driver = {
+-		.name = "leds-qcom-flash",
++		.name = "oneli-torch-try",
+ 		.of_match_table = qcom_flash_led_match_table,
+ 	},
+ 	.probe = qcom_flash_led_probe,
