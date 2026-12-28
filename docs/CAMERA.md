@@ -284,6 +284,12 @@ All ten patches applied to upstream 0.4.0 without fuzz. Sizes and both controlle
 
 The owner passed the cat5 build and both replays with `bash tools/oneli-camera/green-trial/run --af9 build`. Input 9845f38049cd99675fc7b5c221ab7ae552fdc51a727c3be1bdf1bcc9a40e9f37. Camera released only manifest `56481dcad89082558785f5f839178c4eb00f645ff1d30f3993babc9f941dffbc` for `bash tools/oneli-camera/green-trial/run --af9 go` on margay3. Keep the phone clear of watchdog and reboot tests during the trial. The trial stages a separate directory and retains the tested +oneli7 recovery via `bash tools/oneli-camera/green-trial/run --af9 back`. Check handovers and both stationary and near/far focus, including the reject logs.
 
+### +oneli9 on the phone
+
+The owner installed all five held packages. 480 frames passed, 30.01 fps, 34.6 ms longest gap, 56% of one core. Both exposures were steady. All five PipeWire handovers passed once. Main verified 895 after 3.77 s, ultrawide 479 after 3.86 s. The owner still sees blur and a green patch. Visual focus remains unresolved. A single successful run does not close issue 57.
+
+With Snapshot closed, pipe `tools/oneli-camera/green-trial/af-crops.py` to python3 on the phone via SSH without a terminal. Redirect binary stdout to a private ZIP on cat5. The script uses +oneli9 main for 210 frames, scores the centre after 2×2 averaging and exports three centre crops plus scores and AF events. Keep the target still. The highest five-frame median is a comparison, not proof of sharpness. The final crop may be during a rescan. No installation, tuning changes or persistent phone images. Temporary full frames use /dev/shm. Keep images off GitHub.
+
 ### Green patch on the display
 
 The saved portrait WebP at 14:14:00 falls between main fallbacks. In an 80×28 background sample at (610,1060), mean RGB was 224.45, 253.85, 222.01. 90.5% of green values were at least 253, against zero in equal areas at x=415 and 750. The four even/odd green means span 0.13 or less in the patch. This shows a broad tint with little alternating signal in this processed crop. The RAW10 correction averages disagreeing green pairs and preserves their sum. A lower threshold alone cannot remove a common green excess. The saved image cannot establish the RAW cause. Compare an unclipped and a bright raw frame of a matte neutral target with the display under fixed focus separately. No colour change in +oneli9.
@@ -292,7 +298,7 @@ The saved portrait WebP at 14:14:00 falls between main fallbacks. In an 80×28 b
 
 **1. Checkerboard.** See the [+oneli6 comparison](#oneli6-phone-result-for-the-grid-and-green-tint-27-december). Keep both corrections.
 
-**3. Autofocus.** [Native AF trial](#native-autofocus-trial) with +oneli8 installed and +oneli9 released for a margay3 phone trial.
+**3. Autofocus.** [Native AF trial](#native-autofocus-trial) with +oneli9 installed, visual focus unresolved.
 
 **4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.** Handover passed on +oneli7, see issue 57 above.
 
