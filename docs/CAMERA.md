@@ -246,7 +246,7 @@ On cat5 use `bash tools/oneli-camera/green-trial/run --links check`, then the sa
 
 ## Native autofocus trial
 
-**Offline work is active.** Keep +oneli7 on the phone. Wait for `kernel` to finish with the phone before any installation or live camera test. The cat5 build is independent of the phone.
+**Live trial released on `7.3.0-rc6-margay3` only.** [Kernel handback](https://github.com/Drzet/razr2022_nuc/issues/65#issuecomment-8152200240) requires checking `uname -r` on the phone first. No kernel change requested. The owner reported a successful cat5 build at `fd52326ca6eb` and replay positions 895, 511, 511, 463, 463. Live autofocus remains unverified.
 
 ### Reference code and licences
 
@@ -266,13 +266,13 @@ After a hold, 30 observations pass before the controller watches for a sustained
 
 All nine patches applied to 0.4.0 with zero fuzz. The patched debayer compiled as a host object with warnings as errors. The size checks and 41 packaging checks with stand-ins passed. The controller replay passed with address and undefined-behaviour sanitizers (leak checking unavailable). It uses the earlier per-position frame medians with an assumed eight-observation delay. It selected 895, then 511, held on the repeated garden curve and selected 463 on both ultrawide curves. A lost peak returned to 767. This replay does not test the native lens timing. The full ARM64 package build, live focus, frame rate and interaction with PipeWire are unverified.
 
-On cat5, `bash tools/oneli-camera/green-trial/run --af check` extracts the real controller header and runs the replay. Only `--af build` is released, input 82dcc2f59a10e20666430d3fc2ac7541d49f03343f408539818200ff1332386a. No install release. After phone handback and a separate installation release, check both rear streams, the issue 57 handovers, focus logs for verified versus fallback, and a stationary near-to-far target change in Snapshot. Rollback from this trial is `bash tools/oneli-camera/green-trial/run --af back` with the verified +oneli7 packages.
+On cat5, `bash tools/oneli-camera/green-trial/run --af check` extracts the real controller header and runs the replay. The `--af build` input was 82dcc2f59a10e20666430d3fc2ac7541d49f03343f408539818200ff1332386a. Camera released `bash tools/oneli-camera/green-trial/run --af go` only for +oneli8 manifest `304cd105b4edeb5b101d737f847452240acad5d60931c76d5f41a10939c58aec`. Check both rear streams, the issue 57 handovers, focus logs for verified versus fallback, and a stationary near-to-far target change in Snapshot. Rollback from this trial is `bash tools/oneli-camera/green-trial/run --af back` with the verified +oneli7 packages.
 
 ## Suggested order
 
 **1. Checkerboard.** See the [+oneli6 comparison](#oneli6-phone-result-for-the-grid-and-green-tint-27-december). Keep both corrections.
 
-**3. Autofocus.** [Native AF trial](#native-autofocus-trial) in progress offline. Phone work follows the kernel handback.
+**3. Autofocus.** [Native AF trial](#native-autofocus-trial) ready for the owner on margay3.
 
 **4. Colours:** matrix and saturation from today's colour pictures. **5. Exposure:** a limit for the exposure time against blur, then highlights and shadows. **6. The busy link.** Handover passed on +oneli7, see issue 57 above.
 
