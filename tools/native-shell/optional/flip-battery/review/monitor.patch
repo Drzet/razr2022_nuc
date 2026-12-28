@@ -1,0 +1,88 @@
+Subject: [userspace] flip: consume driver snapshots without raw I2C
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/tools/native-shell/optional/pack-telemetry/oneli-flip-watch b/tools/native-shell/optional/pack-telemetry/oneli-flip-watch
+index be9491e..2277271 100644
+--- a/tools/native-shell/optional/pack-telemetry/oneli-flip-watch
++++ b/tools/native-shell/optional/pack-telemetry/oneli-flip-watch
+@@ -7,20 +7,16 @@
+   oneli-flip-watch --summary [F]   what the newest log, or F, shows
+   oneli-flip-watch --test-alert    one harmless message, to see that it arrives
+ 
+-Needs a kernel with optional patch 0001 and root. Log: /var/log/oneli-flip, one
++Needs a kernel with the paired flip driver and root. Log: /var/log/oneli-flip, one
+ CSV per day, the newest 14 are kept. It warns in the journal, on the desktop
+ and on terminals: at 45 C on either pack, when the flip pack charges, and after
+ two readings in a row with an error. It never acts: no charger, clock or fan
+ setting is changed. Empty field = value not readable.
+ """
+-import argparse, csv, os, importlib.machinery, importlib.util, subprocess, sys, time
++import argparse, csv, os, subprocess, sys, time
+ from pathlib import Path
+ 
+ sys.dont_write_bytecode = True
+-_l = importlib.machinery.SourceFileLoader("packs", str(Path(__file__).resolve().parent / "oneli-packs"))
+-packs = importlib.util.module_from_spec(importlib.util.spec_from_loader("packs", _l))
+-_l.exec_module(packs)
+-
+ LOGS = Path("/var/log/oneli-flip")
+ WARN, KEEP = 45.0, 14
+ FIELDS = ("time", "uptime_s", "flip_c", "gauge_chip_c", "flip_ma", "flip_mv", "flip_pct", "charger",
+@@ -41,24 +37,27 @@ def text(p):
+         return ""
+ 
+ 
+-def sample(root=Path("/"), node=None, opener=packs.Smbus):
++def sample(root=Path("/")):
+     r = dict.fromkeys(FIELDS, "")
+     r["time"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+     r["uptime_s"] = round(time.clock_gettime(time.CLOCK_BOOTTIME))
+-    f = packs.flip_pack(root, node, opener)
+-    g, c = f["gauge"], f["charger"]
+-    bad = [n + ": " + x["error"] for n, x in f.items() if isinstance(x, dict) and "error" in x]
+-    if "error" not in g:
+-        bad += g.get("invalid", [])
+-        r.update(flip_c=g["temp_dc"] / 10, gauge_chip_c=g["chip_temp_dc"] / 10, flip_ma=g["current_ua"] // 1000,
+-                 flip_mv=g["voltage_uv"] // 1000, flip_pct=g["capacity"])
+-    if "error" not in c:
+-        r["charger"] = c["charging"]
+-    bat = root / "sys/class/power_supply/qcom-battmgr-bat"
+-    t, i = num(bat / "temp"), num(bat / "current_now")
+-    if t is not None and t > 0x7fffffff // 10:  # unsigned division in qcom_battmgr below 0 C
+-        t = round((t * 10 - 2 ** 32) / 10)
+-    r["main_c"], r["main_ma"] = "" if t is None else t / 10, "" if i is None else round(i / 1000)
++    bad = []
++    row = text(root / "sys/class/power_supply/oneli-flip/monitor").split()
++    try:
++        if len(row) != 13 or row[0] != "v1":
++            raise ValueError
++        t, die, ma, mv, soc, state, main, load, flags, latch, history, live = map(int, row[1:])
++        if not 0 <= state <= 3:
++            raise ValueError
++        r.update(flip_c=t / 10, gauge_chip_c=die / 10, flip_ma=ma, flip_mv=mv, flip_pct=soc,
++                 charger=("no", "pre-charge", "fast", "done")[state], main_c=main / 10, main_ma=load)
++        if flags & 0xc038 != 8 or not (2000 <= mv <= 5000 and 0 <= soc <= 100
++                                       and -400 <= t <= 1000 and -400 <= main <= 1000):
++            bad.append("invalid pack data, flags %#x" % flags)
++        if latch or live:
++            bad.append("driver latch %d, fault %#x, history %#x" % (latch, live, history))
++    except ValueError:
++        bad.append("driver reading unavailable " + " ".join(row)[:96])
+     hot, throttle = {"cpu": [], "gpu": []}, []
+     for z in (root / "sys/class/thermal").glob("thermal_zone*"):
+         kind, v = text(z / "type")[:3], num(z / "temp")
+@@ -200,14 +199,6 @@ def main():
+             print("\n".join(summary(list(csv.DictReader(fh)))))
+         return
+     LOGS.mkdir(parents=True, exist_ok=True)
+-    for _ in range(30):
+-        if packs.find_bus(Path("/")):
+-            break
+-        time.sleep(2)
+-    else:
+-        # The rollback kernel has no flip battery bus. Say it once, then stop.
+-        notify("Battery monitor", "This kernel cannot read the flip battery. No sustained load.", 1)
+-        return
+     alarms, errors = Alarms(), 0
+     while True:
+         started = time.monotonic()

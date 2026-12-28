@@ -12,13 +12,13 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Paused:** autofocus is next for `camera`, after #42 and #41. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
-3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version is in [`tools/kwin`](../tools/kwin/kwin-tap). **Owner:** `kwin-tap build`, then `kwin-tap go`.
+3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 
 ## Waiting
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **parked** | a specification or test report for the pack's own protection. The [disabled driver](../tools/native-shell/optional/flip-battery/README.md) is in main, [reviewed](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8128912052) with five corrections open. No build into a kernel, no powered trial |
+| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` · **independent review** | [One phone block and read-only result](../tools/native-shell/optional/flip-watchdog/restart.md) rehearsed offline. `coordinator` releases build, load and one watchdog expiry together. No release yet. `oneli-local` checks the boot log before any attempt. Require 0x8000 and a normal desktop. Hang recovery blocks [charging](../tools/native-shell/optional/flip-battery/trial/README.md). CE_N unverified. Kernel and charge require separate releases |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |

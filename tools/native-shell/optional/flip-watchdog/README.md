@@ -1,0 +1,32 @@
+# Oneli watchdog · offline review only
+
+[Assignment](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8132815568) · [one status result](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8132686965) · [one-block restart procedure](restart.md)
+
+**No release for build, transfer, loading, arming or charging.** The earlier status approval does not apply. Firmware returned success, flags zero and elapsed field 2347 ms. [INFERRED] The elapsed value may be stale. Status alone cannot establish control, feeding, expiry or automatic restart.
+
+## Module contract
+
+[watchdog.patch](watchdog.patch) creates an external Kbuild and one source file in an empty folder. Kernel base [6ae44419](https://github.com/Drzet/linux/commit/6ae444199945eae07c5e3dccec9b9e6ed33e8dd1), target the retained margay3 build. Derived from [Hrishabh Rajput's Gunyah driver](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/drivers/watchdog/gunyah_wdt.c), GPL-2.0-only, copyright Qualcomm Technologies, Inc. and/or its subsidiaries. See [stock ABI comparison](../flip-battery/trial/watchdog.md).
+
+* Load requires motorola,oneli. Exactly one STATUS before registration. Any error or nonzero low 32 bits of a1, including expiry or unknown flags, refuses registration. No disable, timeout programming, implicit start or initial pet. No platform alias, global SMCCC change, UUID query, restart handler or timer worker. All calls use the out-of-line arm_smccc_smc wrapper.
+* Registration exposes a watchdog core device. Start is denied by default. Only a live module accepts a root-only permit_open write of 1, once, for the exact writing thread. No permission by insertion argument. The permission is consumed on the first eligible start even on failure. The thread must keep control of the descriptor. An unrelated open cannot initiate a start. Linux can reopen an **already active** watchdog after an abnormal close, so exclude all other consumers.
+* Recheck off, request equal bark and bite deadlines of 10000 ms as in mainline, enable, ping once and require status 1. [INFERRED] Firmware may reject the combined setting or return additional status bits. Stock sets each deadline separately. No alternative sequence or retry. A failed enable, ping or readback triggers disable and status verification. An error setting time stops before enable. No claim that firmware failure is atomic.
+* [Core behaviour](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/drivers/watchdog/watchdog_dev.c) matters. With no max_hw_heartbeat_ms and no inherited running timer, the core has no periodic keepalive work while the descriptor is active. Normal writes and KEEPALIVE feed. Magic close requests stop. An unexpected close may send one final ping and leave the watchdog running. Never use close as the expiry trigger.
+* Unload while idle unregisters and releases any unused permit without a firmware call. Core references protect an open device. A separate module reference spans the enable attempt through confirmed off, including failed open or stop. If stop cannot be verified, the module stays pinned. Never force removal.
+* Suspend, restore and hibernation preparation are vetoed with a permit or owned timer. Otherwise starts are blocked during sleep and resume only clears this block. There is no automatic arm on resume. An abandoned permit requires idle unload.
+* For orderly restart, halt or power-off, a high-priority blocking notifier serialises with all operations, permanently blocks starts and feeds, disables an owned timer and verifies off. It retries disarm once on failure and logs critical errors. A notifier cannot cancel a failing machine restart. Require confirmed stop **before** any planned normal shutdown. Panic, direct emergency restart, loss of firmware access and actual expiry can bypass successful cleanup. Timer persistence into the next boot is unproven.
+* No systemd settings or automatic installation. This fixed, single-use trial module is unsuitable for PID 1. A later collected kernel and systemd feeding require a passed restart test and separate review.
+
+## Checks and build boundary
+
+The [check](check) script applies the patch in temporary storage and runs [host tests](test.c) with stubbed firmware and kernel operations. It checks wrong board, every individual status flag, failed status, caller identity, a newly busy watchdog, each start failure, stop failure, module pin, suspend veto and shutdown retry. These are control-flow tests, not firmware or concurrent kernel execution.
+
+Offline GCC 14.2 compilation of oneli_wdt.o for ARM64 7.3.0-rc6-g58b422e28cb2 passed with W=1 and KCFLAGS=-Werror. The only undefined SMCCC symbol is __arm_smccc_smc. watchdog.h, arm-smccc.h, reboot.h, watchdog_core.c and watchdog_dev.c matched margay3 by Git blob. Shell fixtures checked refusal without release, mismatched build ID and the build handoff with a substitute object. No exact cat5 module link, phone operation or reset.
+
+## Combined release
+
+The [cat5 packager](for-phone) calls the [build helper](build) and emits one local phone block. [Instructions and failure handling](restart.md) cover the separate read-only preflight and [result block](after). The combined digest covers the module patch, build, packager, worker and result reader. No released-restart file is supplied. The earlier status gate and any build-only approval cannot release this recipe.
+
+The cat5 helper uses the retained margay3 output, Module.symvers, installed image record and build ID. Its private folder is ~/oneli/private/flip-watchdog. No kernel build, flash, remote execution from cat5 or installation. The module source is unchanged. Keep the issue record and phone marker. Staged files in /run disappear on reboot. The emergency remount requires a restart.
+
+Run `python3 -B rehearse.py` here for the [offline rehearsal](rehearse.py). It uses a temporary checkout with dummy compiler output, a substitute service manager, isolated worker interfaces and fixture boot records. It checks closed and stale gates, packaging, detached launch arguments, release cache, bad checksum, dump request, wrong slot, other watchdog, two different remount failures, failed start, timeout, failed disable, repeat refusal and result parsing. No real service, SysRq, device, firmware or restart was exercised. A real expiry and return to the desktop remain unverified.

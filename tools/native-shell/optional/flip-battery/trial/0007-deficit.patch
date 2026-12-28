@@ -1,0 +1,75 @@
+Subject: flip: debounce sustained deficits during active charging
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/drivers/power/supply/oneli_policy.h b/drivers/power/supply/oneli_policy.h
+index 5b2383d..edbf6c3 100644
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -28,7 +28,7 @@ struct protection {
+ 	unsigned long long changed_ms;
+ 	int initialized, was_powered, no_low, no_high, ocp_count, in_ocp, locked;
+ 	unsigned int usb_stops;
+-	unsigned long long retry_usb_ms;
++	unsigned long long retry_usb_ms, deficit_until_ms;
+ 	int budget_ma;
+ };
+ 
+@@ -201,12 +201,32 @@ static inline struct demand request_pack(struct protection *p, const struct read
+ 	/* A fourth loss of budget requires a confirmed unplug. */
+ 	if (p->usb_stops > 3 || ms < p->retry_usb_ms)
+ 		return d;
+-	if (p->full || !s->ready || s->main_ma < 0 || s->usb_ma <= 0 ||
+-	    s->usb_max_ma > 5000 || s->usb_max_ma <= s->usb_ma ||
++	if (p->full || !s->ready || s->usb_ma <= 0 || s->usb_ma > 5000 ||
++	    s->usb_max_ma < 200 || s->usb_max_ma > 5000 ||
+ 	    s->usb_mv < 4500 || s->usb_mv > 12000)
+ 		return d;
+ 
+-	spare = usb_grant(p, s->usb_max_ma - s->usb_ma);
++	/* Grace applies only to a running charge with valid measurements.
++	 * Either deficit keeps the same deadline. IRQs cannot extend it.
++	 */
++	spare = s->usb_max_ma - s->usb_ma;
++	if (s->main_ma < 0 || spare < 200) {
++		if (!p->budget_ma)
++			return d;
++		if (!p->deficit_until_ms)
++			p->deficit_until_ms = ms + 30000;
++		if (ms >= p->deficit_until_ms) {
++			p->usb_stops++;
++			p->retry_usb_ms = ms + 180000;
++			return d;
++		}
++		/* Lowest supported active input profile, FCC rounds to 180. */
++		if (spare < 200)
++			spare = 200;
++	} else {
++		p->deficit_until_ms = 0;
++	}
++	spare = usb_grant(p, spare);
+ 	if (spare < 200)
+ 		return d;
+ 	cap = zone_limit(s->flip_dc, s->flip_mv);
+@@ -250,12 +270,9 @@ static inline struct demand decide(struct protection *p, const struct reading *s
+ 	} else if (s->online && s->vbus) {
+ 		p->no_low = 0;
+ 		p->no_high = 0;
+-		if (p->budget_ma && !d.ma && (s->main_ma < 0 || s->usb_ma <= 0 ||
+-		    s->usb_max_ma < 200 || s->usb_ma > s->usb_max_ma - 200)) {
+-			p->usb_stops++;
+-			p->retry_usb_ms = ms + 180000;
+-		}
+ 	}
++	if (!d.ma)
++		p->deficit_until_ms = 0;
+ 	if (p->path == BOTH && !s->online && d.path != BOTH)
+ 		p->no_high = 1;
+ 	p->budget_ma = d.input_ma;
+@@ -283,6 +300,7 @@ static inline void interrupted(struct protection *p, unsigned long long ms)
+ 	if (p->path == BOTH)
+ 		p->no_high = 1;
+ 	p->budget_ma = 0;
++	p->deficit_until_ms = 0;
+ 	move_to(p, ISOLATE, ms);
+ 	p->changed_ms = ms;
+ }

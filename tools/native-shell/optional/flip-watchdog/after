@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+sudo python3 -IB - <<'PY'
+import os, re
+from pathlib import Path
+try:
+    old = Path("/var/lib/oneli-wdt-restart-58").read_text().strip()
+    current = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    fields = Path("/proc/bootconfig").read_text().replace("\0", "\n")
+    values = re.findall(r'(?m)^androidboot\.(powerup_reason|bootreason|mode)\s*=\s*"?([^"\s]+)', fields)
+    for key, value in values:
+        print(key, value)
+    reason, = [v for k, v in values if k == "powerup_reason"]
+    if not old or current == old or os.uname().release != "7.3.0-rc6-margay3" or int(reason, 0) != 0x8000:
+        raise ValueError("no confirmed new margay3 watchdog boot")
+    print("Watchdog reason confirmed. Require one automatic restart and normal desktop.")
+except (OSError, ValueError) as e:
+    raise SystemExit(f"STOP: {e}. Report, do not repeat.")
+PY

@@ -1,0 +1,123 @@
+Subject: flip: #58 disabled trial drivers
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+index 08d4fae..0928adb 100644
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -29,7 +29,8 @@ struct flip {
+ 	s64 last_ms, sample_start;
+ 	bool stopped, suspended, latched, fresh, detected;
+ 	int fault_history, live_fault, cooling;
+-	bool retry_stop, first_fault_read, permitted;
++	bool retry_stop, first_fault_read;
++	int limit_ma;
+ 	unsigned int failures, generation;
+ 	s64 retry_at;
+ 	int last_error;
+@@ -298,8 +299,9 @@ static void poll_pack(struct work_struct *work)
+ 	}
+ 	f->sample_start = start;
+ 	s.cooling = f->cooling;
+-	if (f->permitted && !f->latched) {
++	if (f->limit_ma && !f->latched) {
+ 		d = decide(&f->guard, &s, now_ms());
++		cap_trial(&d, f->limit_ma);
+ 		if (f->guard.locked)
+ 			f->latched = true;
+ 	}
+@@ -589,7 +591,18 @@ static int probe_flip(struct i2c_client *client)
+ 	f->suspended = true;
+ 	f->first_fault_read = true;
+ 	/* Separate release from binding. Absent in the review fragment. */
+-	f->permitted = of_property_read_bool(dev->of_node, "motorola,paired-power");
++	if (of_property_read_bool(dev->of_node, "motorola,paired-power")) {
++		const char *key = "constant-charge-current-max-microamp";
++		u32 ua;
++		int cells;
++
++		cells = of_property_count_u32_elems(dev->of_node, key);
++		if (of_property_read_u32(dev->of_node, key, &ua))
++			return -EINVAL;
++		f->limit_ma = trial_limit_ma(cells, ua);
++		if (!f->limit_ma)
++			return -EINVAL;
++	}
+ 	cfg.attr_grp = flip_groups;
+ 	cfg.drv_data = f;
+ 	f->psy = devm_power_supply_register(dev, &supply, &cfg);
+diff --git a/drivers/power/supply/oneli_policy.h b/drivers/power/supply/oneli_policy.h
+index 99708e9..5b2383d 100644
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -26,7 +26,9 @@ struct protection {
+ 	int full;
+ 	enum bridge path;
+ 	unsigned long long changed_ms;
+-	int initialized, was_powered, no_low, no_high, ocp_count, in_ocp, locked, usb_block;
++	int initialized, was_powered, no_low, no_high, ocp_count, in_ocp, locked;
++	unsigned int usb_stops;
++	unsigned long long retry_usb_ms;
+ 	int budget_ma;
+ };
+ 
+@@ -116,7 +118,7 @@ static inline int usb_grant(const struct protection *p, int spare)
+ {
+ 	int grant;
+ 
+-	if (spare <= 0 || p->usb_block)
++	if (spare <= 0)
+ 		return 0;
+ 	grant = p->budget_ma ? p->budget_ma : spare / 2;
+ 	if (grant > spare)
+@@ -196,6 +198,9 @@ static inline struct demand request_pack(struct protection *p, const struct read
+ 		p->full = 1;
+ 	else if (s->flip_mv < 4280 && s->soc < 100)
+ 		p->full = 0;
++	/* A fourth loss of budget requires a confirmed unplug. */
++	if (p->usb_stops > 3 || ms < p->retry_usb_ms)
++		return d;
+ 	if (p->full || !s->ready || s->main_ma < 0 || s->usb_ma <= 0 ||
+ 	    s->usb_max_ma > 5000 || s->usb_max_ma <= s->usb_ma ||
+ 	    s->usb_mv < 4500 || s->usb_mv > 12000)
+@@ -240,13 +245,16 @@ static inline struct demand decide(struct protection *p, const struct reading *s
+ 	d = request_pack(p, s, ms);
+ 
+ 	if (!s->online && !s->vbus) {
+-		p->usb_block = 0;
++		p->usb_stops = 0;
++		p->retry_usb_ms = 0;
+ 	} else if (s->online && s->vbus) {
+ 		p->no_low = 0;
+ 		p->no_high = 0;
+ 		if (p->budget_ma && !d.ma && (s->main_ma < 0 || s->usb_ma <= 0 ||
+-		    s->usb_max_ma < 200 || s->usb_ma > s->usb_max_ma - 200))
+-			p->usb_block = 1;
++		    s->usb_max_ma < 200 || s->usb_ma > s->usb_max_ma - 200)) {
++			p->usb_stops++;
++			p->retry_usb_ms = ms + 180000;
++		}
+ 	}
+ 	if (p->path == BOTH && !s->online && d.path != BOTH)
+ 		p->no_high = 1;
+@@ -255,6 +263,20 @@ static inline struct demand decide(struct protection *p, const struct reading *s
+ 	return d;
+ }
+ 
++/* This revision admits just the reviewed trial profile. */
++static inline int trial_limit_ma(int cells, unsigned int ua)
++{
++	return cells == 1 && ua == 300000 ? 300 : 0;
++}
++
++static inline void cap_trial(struct demand *d, int limit)
++{
++	if (d->ma > limit)
++		d->ma = limit;
++	if (d->input_ma > limit)
++		d->input_ma = limit;
++}
++
+ /* Stop first. A fresh pass must re-qualify from isolation. */
+ static inline void interrupted(struct protection *p, unsigned long long ms)
+ {

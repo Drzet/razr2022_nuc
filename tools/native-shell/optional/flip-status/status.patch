@@ -1,0 +1,48 @@
+Subject: flip: external Oneli status-only module for #58
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/Kbuild b/Kbuild
+new file mode 100644
+index 0000000..a20b3cf
+--- /dev/null
++++ b/Kbuild
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-m := oneli_wdt_status.o
+diff --git a/oneli_wdt_status.c b/oneli_wdt_status.c
+new file mode 100644
+index 0000000..c4a0589
+--- /dev/null
++++ b/oneli_wdt_status.c
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* Oneli only. Status ABI from Motorola gh_virt_wdt and Linux gunyah_wdt. */
++#include <linux/arm-smccc.h>
++#include <linux/errno.h>
++#include <linux/init.h>
++#include <linux/module.h>
++#include <linux/of.h>
++
++#if !defined(MODULE) || !defined(CONFIG_ARM64) || !defined(CONFIG_OF) || !defined(CONFIG_HAVE_ARM_SMCCC)
++#error "Requires an external ARM64 module with OF and SMCCC"
++#endif
++
++static int __init oneli_wdt_status_init(void)
++{
++	struct arm_smccc_res res = {};
++
++	if (!of_machine_is_compatible("motorola,oneli"))
++		return -ENODEV;
++
++	/* The out-of-line wrapper allows the full SMCCC 1.0 clobber set. */
++	arm_smccc_smc(0x86000006, 0, 0, 0, 0, 0, 0, 0, &res);
++	/* SMC32 defines only the low 32 bits of each return register. */
++	pr_info("oneli-wdt-status: a0=%08x a1=%08x a2=%08x\n",
++		(u32)res.a0, (u32)res.a1, (u32)res.a2);
++
++	return -ECANCELED; /* Always discard the module, including on success. */
++}
++module_init(oneli_wdt_status_init);
++
++MODULE_LICENSE("GPL");
++MODULE_DESCRIPTION("One Oneli virtual watchdog status sample");

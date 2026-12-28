@@ -1,0 +1,63 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Only emits a block. No connection to the phone.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+stop() { echo "STOP: $*" >&2; exit 1; }
+trap 'stop "packaging failed at line $LINENO"' ERR
+digest=$(bash build review)
+grep -Fxq "restart $digest" released-restart 2>/dev/null || stop "combined release absent"
+case "${1:-}" in
+    after) cat after; exit ;;
+    "") ;;
+    *) stop "expected no argument or after" ;;
+esac
+dest=$HOME/oneli/private/flip-watchdog
+ko=oneli_wdt.ko
+block=$dest/phone-block
+if [[ -d $dest/issued ]]; then
+    (cd "$dest" && grep -Fxq "$digest" issued/digest && sha256sum --quiet -c issued/checksum) ||
+        stop "previous block missing or changed"
+    cat "$block"
+    exit
+fi
+bash build build >&2
+read -r d id sum < "$dest/record"
+[[ $d == "$digest" && $id =~ ^[a-f0-9]{40}$ && $(sha256sum < "$dest/$ko" | cut -d' ' -f1) == "$sum" ]] ||
+    stop "module or build record mismatch"
+tmp=$(mktemp -d "$dest/pack.XXXXXXXX")
+trap 'rm -rf -- "${tmp:?}"' EXIT
+strip --strip-debug -o "$tmp/$ko" "$dest/$ko"
+readelf -Wr "$tmp/$ko" > "$tmp/relocs"
+grep -Eq 'R_AARCH64_(CALL26|JUMP26) .* __arm_smccc_smc ' "$tmp/relocs" || stop "missing wrapper"
+small=$(sha256sum < "$tmp/$ko" | cut -d' ' -f1)
+{
+    echo "sudo bash -s <<'ONELI58'"
+    cat <<'PHONE'
+set -euo pipefail
+umask 077
+trap 'echo "STOP: staging failed. Report, do not repeat." >&2' ERR
+test ! -e /var/lib/oneli-wdt-restart-58
+d=$(mktemp -d /run/oneli-wdt.XXXXXXXX)
+cd "$d"
+PHONE
+    for path in restart.py "$tmp/$ko"; do
+        name=${path##*/}
+        echo "base64 -d <<'DATA' | gzip -d > $name"
+        gzip -9n < "$path" | base64 -w 76
+        echo DATA
+        echo "echo '$(sha256sum < "$path" | cut -d' ' -f1)  $name' | sha256sum --quiet -c -"
+    done
+    cat <<'PHONE'
+launch() {
+    systemd-run --unit=oneli-wdt-58 --service-type=exec --property=Restart=no --property=UMask=0077 /usr/bin/python3 -IB "$d/restart.py" "$1" "$2"
+}
+PHONE
+    echo "launch $id $small"
+    echo ONELI58
+} > "$tmp/block"
+mkdir "$dest/issued"
+mv "$tmp/block" "$block"
+(cd "$dest" && echo "$digest" > issued/digest && sha256sum phone-block > issued/checksum)
+cat "$block"

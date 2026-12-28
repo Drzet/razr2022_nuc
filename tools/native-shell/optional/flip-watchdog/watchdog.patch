@@ -1,0 +1,318 @@
+Subject: flip: external Oneli Gunyah watchdog for offline review
+SPDX-License-Identifier: GPL-2.0-only
+
+diff --git a/Kbuild b/Kbuild
+new file mode 100644
+index 0000000..fa8e4c2
+--- /dev/null
++++ b/Kbuild
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0-only
++obj-m := oneli_wdt.o
+diff --git a/oneli_wdt.c b/oneli_wdt.c
+new file mode 100644
+index 0000000..8466a05
+--- /dev/null
++++ b/oneli_wdt.c
+@@ -0,0 +1,301 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
++ */
++
++/* Adapted by flip from drivers/watchdog/gunyah_wdt.c, Drzet/linux
++ * 252b9e4b512f. External, fixed-timeout Oneli review module only.
++ */
++#include <linux/arm-smccc.h>
++#include <linux/errno.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/mutex.h>
++#include <linux/of.h>
++#include <linux/pid.h>
++#include <linux/reboot.h>
++#include <linux/suspend.h>
++#include <linux/watchdog.h>
++
++#define GUNYAH_WDT_SMCCC_CALL_VAL(func_id) \
++	ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_32,\
++			   ARM_SMCCC_OWNER_VENDOR_HYP, func_id)
++
++/* SMCCC function IDs for watchdog operations */
++#define GUNYAH_WDT_CONTROL   GUNYAH_WDT_SMCCC_CALL_VAL(0x0005)
++#define GUNYAH_WDT_STATUS    GUNYAH_WDT_SMCCC_CALL_VAL(0x0006)
++#define GUNYAH_WDT_PING      GUNYAH_WDT_SMCCC_CALL_VAL(0x0007)
++#define GUNYAH_WDT_SET_TIME  GUNYAH_WDT_SMCCC_CALL_VAL(0x0008)
++
++/*
++ * Control values for GUNYAH_WDT_CONTROL.
++ * Bit 0 is used to enable or disable the watchdog. If this bit is set,
++ * then the watchdog is enabled and vice versa.
++ * Bit 1 should always be set to 1 as this bit is reserved in Gunyah and
++ * it's expected to be 1.
++ */
++#define WDT_CTRL_ENABLE  (BIT(1) | BIT(0))
++#define WDT_CTRL_DISABLE BIT(1)
++
++enum gunyah_error {
++	GUNYAH_ERROR_OK				= 0,
++	GUNYAH_ERROR_UNIMPLEMENTED		= -1,
++	GUNYAH_ERROR_ARG_INVAL			= 1,
++};
++
++/**
++ * gunyah_error_remap() - Remap Gunyah hypervisor errors into a Linux error code
++ * @gunyah_error: Gunyah hypercall return value
++ */
++static inline int gunyah_error_remap(enum gunyah_error gunyah_error)
++{
++	switch (gunyah_error) {
++	case GUNYAH_ERROR_OK:
++		return 0;
++	case GUNYAH_ERROR_UNIMPLEMENTED:
++		return -EOPNOTSUPP;
++	default:
++		return -EINVAL;
++	}
++}
++
++#if !defined(MODULE) || !defined(CONFIG_ARM64) || !defined(CONFIG_OF) || !defined(CONFIG_HAVE_ARM_SMCCC)
++#error "External Oneli module requires ARM64, OF and SMCCC"
++#endif
++
++#define TIMEOUT_SEC 10
++static DEFINE_MUTEX(lock);
++static bool ready, used, owned, sleeping, shutting_down;
++static struct pid *permit;
++
++static int gunyah_wdt_call(unsigned long fn, u32 arg1, u32 arg2, u32 *state)
++{
++	struct arm_smccc_res res = {};
++	int ret;
++
++	arm_smccc_smc(fn, arg1, arg2, 0, 0, 0, 0, 0, &res);
++	ret = gunyah_error_remap((s32)res.a0);
++	if (!ret && state)
++		*state = (u32)res.a1;
++	return ret;
++}
++
++static int expect_state(u32 expected)
++{
++	u32 state;
++	int ret = gunyah_wdt_call(GUNYAH_WDT_STATUS, 0, 0, &state);
++
++	if (ret)
++		return ret;
++	/* Refuse expiry and unfamiliar flags, even if bit zero is clear. */
++	if (state != expected) {
++		pr_err("oneli-wdt: unexpected status %08x\n", state);
++		return -EBUSY;
++	}
++	return 0;
++}
++
++/* Authorise a single open by the writing thread. No firmware operation.
++ * Reject insmod arguments and opens by PID 1 or background probers.
++ */
++static int allow_once(const char *val, const struct kernel_param *kp)
++{
++	int ret = -EPERM;
++
++	mutex_lock(&lock);
++	if (ready && !used && !permit && !sleeping && !shutting_down &&
++	    !is_global_init(current) && sysfs_streq(val, "1")) {
++		permit = get_pid(task_pid(current));
++		ret = 0;
++	}
++	mutex_unlock(&lock);
++	return ret;
++}
++
++static const struct kernel_param_ops permit_ops = {
++	.set = allow_once,
++};
++module_param_cb(permit_open, &permit_ops, NULL, 0200);
++
++/* lock held. Never disable a pre-existing watchdog. */
++static int disarm(void)
++{
++	int ret;
++
++	if (!owned)
++		return 0;
++	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_DISABLE, 0, NULL);
++	if (!ret)
++		ret = expect_state(0);
++	if (!ret) {
++		owned = false;
++		module_put(THIS_MODULE);
++	} else {
++		pr_crit("oneli-wdt: could not verify stop (%d), reset possible\n", ret);
++	}
++	return ret;
++}
++
++static int gunyah_wdt_start(struct watchdog_device *wdd)
++{
++	unsigned int ms = TIMEOUT_SEC * 1000;
++	int ret = -EPERM;
++
++	mutex_lock(&lock);
++	if (!ready || sleeping || shutting_down || used || permit != task_pid(current))
++		goto out;
++	put_pid(permit);
++	permit = NULL;
++	used = true;
++	ret = expect_state(0);
++	if (ret)
++		goto out;
++	/* Same bark and bite deadline as upstream. No restart handler. */
++	ret = gunyah_wdt_call(GUNYAH_WDT_SET_TIME, ms, ms, NULL);
++	if (ret)
++		goto out;
++	/* The core clears HW_RUNNING before calling stop, even when stop
++	 * fails. Preserve our shutdown handler until off is confirmed.
++	 */
++	__module_get(THIS_MODULE);
++	owned = true;
++	ret = gunyah_wdt_call(GUNYAH_WDT_CONTROL, WDT_CTRL_ENABLE, 0, NULL);
++	if (!ret)
++		ret = gunyah_wdt_call(GUNYAH_WDT_PING, 0, 0, NULL);
++	if (!ret)
++		ret = expect_state(1);
++	if (ret)
++		disarm();
++out:
++	mutex_unlock(&lock);
++	return ret;
++}
++
++static int gunyah_wdt_stop(struct watchdog_device *wdd)
++{
++	int ret;
++
++	mutex_lock(&lock);
++	ret = disarm();
++	mutex_unlock(&lock);
++	return ret;
++}
++
++static int gunyah_wdt_ping(struct watchdog_device *wdd)
++{
++	int ret = -ESHUTDOWN;
++
++	mutex_lock(&lock);
++	if (owned && !shutting_down)
++		ret = gunyah_wdt_call(GUNYAH_WDT_PING, 0, 0, NULL);
++	mutex_unlock(&lock);
++	return ret;
++}
++
++static const struct watchdog_info gunyah_wdt_info = {
++	.identity = "Oneli Gunyah trial",
++	.options = WDIOF_KEEPALIVEPING | WDIOF_MAGICCLOSE,
++};
++
++static const struct watchdog_ops gunyah_wdt_ops = {
++	.owner = THIS_MODULE,
++	.start = gunyah_wdt_start,
++	.stop = gunyah_wdt_stop,
++	.ping = gunyah_wdt_ping,
++};
++
++static struct watchdog_device wdt = {
++	.info = &gunyah_wdt_info,
++	.ops = &gunyah_wdt_ops,
++	.min_timeout = TIMEOUT_SEC,
++	.max_timeout = TIMEOUT_SEC,
++	.timeout = TIMEOUT_SEC,
++};
++
++static int power_event(struct notifier_block *nb, unsigned long event, void *unused)
++{
++	int ret = NOTIFY_DONE;
++
++	mutex_lock(&lock);
++	switch (event) {
++	case PM_SUSPEND_PREPARE:
++	case PM_HIBERNATION_PREPARE:
++	case PM_RESTORE_PREPARE:
++		if (owned || permit)
++			ret = NOTIFY_BAD;
++		else
++			sleeping = true;
++		break;
++	case PM_POST_SUSPEND:
++	case PM_POST_HIBERNATION:
++	case PM_POST_RESTORE:
++		sleeping = false;
++		break;
++	}
++	mutex_unlock(&lock);
++	return ret;
++}
++
++static int shutdown_event(struct notifier_block *nb, unsigned long event, void *unused)
++{
++	mutex_lock(&lock);
++	shutting_down = true;
++	if (disarm())
++		disarm();
++	mutex_unlock(&lock);
++	return NOTIFY_DONE;
++}
++
++static struct notifier_block pm_nb = { .notifier_call = power_event };
++static struct notifier_block reboot_nb = {
++	.notifier_call = shutdown_event,
++	.priority = INT_MAX,
++};
++
++static int __init oneli_init(void)
++{
++	int ret;
++
++	if (!of_machine_is_compatible("motorola,oneli"))
++		return -ENODEV;
++	ret = expect_state(0);
++	if (ret)
++		return ret;
++	ret = register_reboot_notifier(&reboot_nb);
++	if (ret)
++		return ret;
++	ret = register_pm_notifier(&pm_nb);
++	if (ret)
++		goto undo_reboot;
++	ret = watchdog_register_device(&wdt);
++	if (ret)
++		goto undo_pm;
++	mutex_lock(&lock);
++	ready = true;
++	mutex_unlock(&lock);
++	return 0;
++undo_pm:
++	unregister_pm_notifier(&pm_nb);
++undo_reboot:
++	unregister_reboot_notifier(&reboot_nb);
++	return ret;
++}
++
++static void __exit oneli_exit(void)
++{
++	mutex_lock(&lock);
++	ready = false;
++	put_pid(permit);
++	permit = NULL;
++	mutex_unlock(&lock);
++	watchdog_unregister_device(&wdt);
++	unregister_pm_notifier(&pm_nb);
++	unregister_reboot_notifier(&reboot_nb);
++}
++
++module_init(oneli_init);
++module_exit(oneli_exit);
++MODULE_AUTHOR("Hrishabh Rajput (upstream), flip (Oneli adaptation)");
++MODULE_DESCRIPTION("Oneli Gunyah Watchdog Driver (single trial)");
++MODULE_LICENSE("GPL");
