@@ -1,0 +1,48 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5 only. No automatic retry, install, or module alias.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+stop() { echo "STOP: $*" >&2; exit 1; }
+trap 'stop "step failed at line $LINENO. No phone access."' ERR
+cd "$here"
+digest=$(sha256sum ../watchdog.patch split.patch build for-phone restart.py after | sha256sum | cut -d' ' -f1)
+case "${1:-}" in
+review) echo "$digest"; exit 0 ;;
+build) ;;
+*) stop "expected review or build" ;;
+esac
+[[ $# == 1 && -f released-split ]] && grep -Fxq "split $digest" released-split ||
+    stop "coordinator has not released this step for these files"
+[[ $(uname -m) == aarch64 ]] || stop "use cat5"
+rel=7.3.0-rc6-margay3
+base=$HOME/oneli/margay3/home/oneli
+out=$base/linux-ncm/out
+dest=$HOME/oneli/private/flip-watchdog-split
+ko=oneli_wdt.ko
+
+[[ $(cat "$out/include/config/kernel.release") == "$rel" && -s $out/Module.symvers ]] ||
+    stop "finished margay3 output required"
+setfile=$(cat "$base/shell/margay3.set")
+id=$(LC_ALL=C readelf -n "$out/vmlinux" | awk '/Build ID:/ {print $3}')
+[[ $id =~ ^[a-f0-9]{16,128}$ ]] || stop "missing or ambiguous build ID"
+python3 - "$setfile" "$rel" "$id" <<'PY' || stop "kernel and installed margay3 record differ"
+import json, sys
+with open(sys.argv[1]) as f:
+    s = json.load(f)
+sys.exit(0 if s["release"] == sys.argv[2] and s["build_id"] == sys.argv[3] and
+     s["image_sha256"] == "a5dfb305410b99fccdce9a49e08c8d7ffbf3d0cb1cdbf0cd05b0987b2140ea89" else 1)
+PY
+mkdir -p "$dest"
+temp=$(mktemp -d "$dest/build.XXXXXXXX")
+trap 'rm -rf -- "${temp:?}"' EXIT
+(cd "$temp" && git apply --whitespace=error "$here/../watchdog.patch" && git apply --whitespace=error "$here/split.patch")
+make -s -C "$out" ARCH=arm64 M="$temp" W=1 KCFLAGS=-Werror modules
+[[ $(modinfo -F vermagic "$temp/$ko" | cut -d' ' -f1) == "$rel" ]] ||
+    stop "unexpected module release"
+readelf -Wr "$temp/$ko" > "$temp/relocs"
+grep -Eq 'R_AARCH64_(CALL26|JUMP26) .* __arm_smccc_smc ' "$temp/relocs" || stop "missing SMC wrapper"
+install -m 600 "$temp/$ko" "$dest/$ko"
+printf '%s %s %s\n' "$digest" "$id" "$(sha256sum < "$dest/$ko" | cut -d' ' -f1)" > "$dest/record"
+echo "Built only for $rel. No transfer or load."
