@@ -7,6 +7,8 @@
 #   dark        the light off, as root
 #   press       the button's program once, as the desktop starts it, and what the driver says. Not switched: as root
 #   blink       ten flashes, 100 mA for 0.1 s each, the limits of the device tree. A flash uses steps of 12.5 mA, the torch 5
+#   swap        the LED driver from /run in place of the kernel's own, until the next restart. original: back again
+#   setting N   run-margay4 repair: the torch with setting N of the test driver, and what the chip says
 #   remove      the button goes, for a kernel without a torch
 L=${ROOT:-}/sys/class/leds/white:flash; T=${ROOT:-}/usr/local/bin/oneli-torch; E=${ROOT:-}/usr/share/applications/oneli-torch.desktop
 no() { echo "  NOT $1"; exit 1; }
@@ -56,6 +58,15 @@ blink) echo 0 > "$L/brightness"; echo 100000 > "$L/flash_brightness" && echo 100
   for i in 1 2 3 4 5 6 7 8 9 10; do echo 1 > "$L/flash_strobe" || no "flash $i was refused"; sleep 0.5; f=$(cat "$L/flash_fault" 2>&1); echo 0 > "$L/flash_strobe"; sleep 0.5; done
   echo "      ten flashes sent, faults at the last: $f" ;;
 dark) echo 0 > "$L/brightness" ;;
+swap) M=${ROOT:-}/run/leds-qcom-flash.ko; [ -s "$M" ] || no "the test driver was not sent"; echo 0 > "$L/brightness"
+  rmmod leds_qcom_flash || no "the kernel's own LED driver cannot be taken out, nothing was changed"
+  insmod "$M" || { modprobe leds-qcom-flash; no "the test driver does not start, the kernel's own is back"; }
+  sleep 1; [ -e "$L/brightness" ] && [ "$(level)" = 0 ] && echo "  ok  test driver runs, until the next restart" || no "the test driver found no light" ;;
+original) echo 0 > "$L/brightness"; rmmod leds_qcom_flash && modprobe leds-qcom-flash && echo "  ok  the kernel's own LED driver is back" || no "the kernel's own LED driver is not back. A restart brings it back" ;;
+setting) echo "${2:?}" > "${ROOT:-}/sys/module/leds_qcom_flash/parameters/oneli_try" || no "this is not the test driver"
+  # 2 ends by itself after 0.1 s, so five times
+  echo 0 > "$L/brightness"; echo 102 > "$L/brightness" || no "the driver refused the torch"; [ "$2" != 2 ] || for i in 1 2 3 4; do sleep 1; echo 0 > "$L/brightness"; echo 102 > "$L/brightness"; done
+  sleep 0.5; journalctl -k -b -o cat --no-pager | grep "oneli_try $2:" | tail -1 | sed 's/.*oneli_try/      setting/' ;;
 remove) pin false || echo "NOTE: if the torch button is still on the taskbar, unpin it by hand"; rm -f "$T" "$E" ;;
-*) sed -n '4,10p' "$0"; exit 2 ;;
+*) sed -n '4,12p' "$0"; exit 2 ;;
 esac

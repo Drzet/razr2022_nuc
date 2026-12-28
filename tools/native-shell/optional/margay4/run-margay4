@@ -5,10 +5,11 @@
 #   run-margay4 go        the build if it is missing, one start from RAM, all checks. Phone on cat5 USB, not in the
 #                         dock, unfolded, margay3 running. Afterwards it stays in margay4 for install-margay4
 #   run-margay4 light     why is the rear light dark? Two questions, half a minute, no restart. margay4 must be running
+#   run-margay4 repair    builds only the LED driver with 0004, loads it into the running margay4 until the next restart
 #   run-margay4 back      restart to margay3
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-if [ -z "${LOGGED:-}" ] && [[ ${1:-} == @(go|light) ]]; then (umask 077; mkdir -p "$HOME/oneli/private/margay4"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/margay4/run.txt"; exit "${PIPESTATUS[0]}"; fi
+if [ -z "${LOGGED:-}" ] && [[ ${1:-} == @(go|light|repair) ]]; then (umask 077; mkdir -p "$HOME/oneli/private/margay4"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/margay4/run.txt"; exit "${PIPESTATUS[0]}"; fi
 . "$HERE/common.sh"; set +e
 BAD=; WAYBACK="Way back to margay3: run-margay4 back"
 no() { BAD="$BAD $1"; echo "  NOT $2"; }
@@ -53,6 +54,23 @@ light() {
   S "$K press"; ask "Does the rear light shine now? [y/n]" && t=shines; S "$K dark"
   echo "Now ten short, weak flashes, one each second. Watch the rear light."; S "$K blink"; ask "Did you see flashes? [y/n]" && f=seen; S "$K dark"
   echo; echo "RESULT: torch $t, flashes $f. Paste this output and leave the phone as it is"; }
+repair() {
+  local K='bash /run/keys-torch/phone' d=$OUT/torch-module f=drivers/leds/flash/leds-qcom-flash.c n h on=
+  reach 3 || halt "phone not reachable on cat5 USB"; runs "$R4" || halt "the phone does not run margay4. First: run-margay4 go"
+  h=$(sed -n "s|^\([0-9a-f]\{40\}\) $f\$|\1|p" "$D/build-margay4"); [ -n "$h" ] && [ "$(git hash-object "$K4/$f" 2>/dev/null)" = "$h" ] || halt "the source of margay4 is not on cat5"
+  rm -rf "${d:?}"; mkdir -p "$d"; cp "$K4/$f" "$d/"; echo 'obj-m := leds-qcom-flash.o' > "$d/Makefile"
+  # A repository of its own, or git would take the folder for a part of a larger one and leave the file as it is
+  git -C "$d" init -q && git -C "$d" apply -p4 "$D/../keys-torch/0004-leds-qcom-flash-oneli-torch-steps.patch" && git -C "$d" apply "$D/../keys-torch/test/try-settings.patch" && [ "$(git hash-object "$d/${f##*/}")" != "$h" ] || halt "the repair does not fit this source"
+  echo "building one driver, the kernel stays as it is"; [ "$(uname -m)" = aarch64 ] && n= || n=aarch64-linux-gnu-
+  make -s -C "$K4" O=out M="$d" ARCH=arm64 CROSS_COMPILE="$n" modules > "$OUT/torch-module.log" 2>&1 || { tail -5 "$OUT/torch-module.log"; halt "the driver was not built. The phone was not touched"; }
+  [[ $(modinfo -F vermagic "$d/leds-qcom-flash.ko") == "$R4 "* ]] || halt "the driver was built for another kernel. The phone was not touched"; echo "  ok  built for $R4"
+  new_send && P 'cat > /run/leds-qcom-flash.ko' < "$d/leds-qcom-flash.ko" && S "$K swap" || halt "the driver was not exchanged. A restart brings back margay3"
+  read -rp "Look at the rear light from the side, not straight into it. Then Enter. " _ < "$TTY"
+  for n in 0 1 2; do S "$K setting $n"; if [ $n = 2 ]; then ask "Did it flash briefly, five times? [y/n]" && on=$n; else ask "Does the rear light shine now? [y/n]" && on=$n; fi; S "$K dark"; [ -z "$on" ] || break; done
+  if [ "$on" != 0 ]; then S "$K original"; echo; echo "RESULT: $([ -n "$on" ] && echo "shines only with setting $on" || echo "dark with every setting"). Paste this output"; return; fi
+  if ! ask "Now press the torch button on the taskbar once. Does the light come on? [y/n]"; then S "$K dark"; echo; echo "RESULT: the light works, the button does not. Paste this output"; return; fi
+  ask "Press it again. Is it off? [y/n]" || { S "$K dark"; echo; echo "RESULT: the light works, the button does not switch it off. Paste this output"; return; }
+  echo; echo "RESULT: REPAIRED, light and button work. It stays like this until the next restart. Paste this output"; }
 back() {
   margay3_here; reach 20 || halt "phone not reachable on cat5 USB. Restart it without pressing keys, margay3 comes back. Then repeat"
   debian 20 || halt "Debian does not run on the phone yet. Repeat"; flashed "$IMG1" "$I1" || halt "boot_a is not margay3. If margay4 is installed: install-margay4 back"
@@ -61,4 +79,4 @@ back() {
   reach 80 && debian 80 && runs "$R1" || halt "the phone does not run margay3. Restart it without pressing keys"
   if [ -s "$W4/margay4.set" ]; then addr; "$C/camset" unpush "$(cat "$W4/margay4.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay4 were not removed"; }; fi
   echo "RESULT: margay3 runs again, modules of margay4 removed"; }
-case "${1:-}" in build) build ;; go) go ;; light) light ;; back) back ;; *) sed -n '4,8p' "$0"; exit 2 ;; esac
+case "${1:-}" in build) build ;; go) go ;; light) light ;; repair) repair ;; back) back ;; *) sed -n '4,9p' "$0"; exit 2 ;; esac

@@ -1,0 +1,39 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] leds: qcom-flash: 12.5 mA steps for the torch on oneli
+
+Seen on the phone on 28 December: the rear LED flashes with 100 mA, but
+stays dark as a torch with 200 mA, without a fault. A flash uses steps of
+12.5 mA, the torch 5. Motorola uses 12.5 for both (qcom,ires-ua of
+pm8350c_torch0 in pm8350c.dtsi, leds-qti-flash.c). The Motorola edge 2021
+with the same chip behaves the same (linux-perpetua a23e4d4c).
+
+The current stays what was asked for, 200 mA are 16 steps. The clamp for
+currents without the hardware timer follows. Other boards are unchanged.
+
+---
+diff --git a/drivers/leds/flash/leds-qcom-flash.c b/drivers/leds/flash/leds-qcom-flash.c
+index 530c370f5..b098c2766 100644
+--- a/drivers/leds/flash/leds-qcom-flash.c
++++ b/drivers/leds/flash/leds-qcom-flash.c
+@@ -368,6 +368,10 @@ static int set_flash_current(struct qcom_flash_led *led, u32 current_ma, enum le
+ 	u8 shift, ires_mask = 0, ires_val = 0, chan_id;
+ 	int i, rc;
+ 
++	/* This LED stays dark with 5 mA steps. Motorola uses 12.5 for the torch too */
++	if (led->limit_torch)
++		mode = FLASH_MODE;
++
+ 	/*
+ 	 * Split the current across the channels and set the
+ 	 * IRESOLUTION and ITARGET registers accordingly.
+@@ -862,7 +866,9 @@ static int qcom_flash_register_led_device(struct device *dev,
+ 	current_ua = min_t(u32, current_ua, TORCH_CURRENT_MAX_UA * led->chan_count);
+ 	led->max_torch_current_ma = current_ua / UA_PER_MA;
+ 
+-	torch_clamp = (current_ua / led->chan_count) / TORCH_IRES_UA;
++	/* Assumed: the clamp counts in the steps of the current */
++	torch_clamp = (current_ua / led->chan_count) /
++		      (led->limit_torch ? FLASH_IRES_UA : TORCH_IRES_UA);
+ 	if (torch_clamp != 0)
+ 		torch_clamp--;
+ 
