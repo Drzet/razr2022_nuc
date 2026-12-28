@@ -1,0 +1,41 @@
+From: Claude <noreply@anthropic.com>
+Subject: arm64: dts: qcom: sm8475-motorola-oneli: torch up to 500 mA
+
+As Motorola: cape-camera-sensor-oneli-common.dtsi (blob a9a0e0dd) takes
+torch0 of pm8350c.dtsi, one channel, at most 500 mA. That is the limit in
+the device tree. The level of Motorola's torch button is not known.
+
+Only together with "leds: qcom-flash: oneli: allow the torch, above 200 mA
+for 3 minutes". The flash stays at 100 mA for 100 ms. Issue 71.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 1578a6d39..6aaa02727 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -810,11 +810,12 @@ channel@34b {
+ };
+ 
+ /*
+- * Experimental native-only PID1 indicator. Stock camera flash and torch
+- * refer to downstream channel id 0 (Sol's saved-FDT review); the native
+- * driver subtracts one from led-sources. Do not gang other channels.
+- * Use the flash safety timer, not the untimed torch brightness interface.
+- * No default trigger or activation at probe; PID1 owns explicit strobes.
++ * The rear LED for flash and torch, on one channel. Motorola's camera device
++ * tree (cape-camera-sensor-oneli-common.dtsi, blob a9a0e0dd) uses flash0 and
++ * torch0 of the PMIC, channel 1 here, the driver subtracts one. Its limit for
++ * the torch is 500 mA. The driver goes back to 200 mA by itself after three
++ * minutes above that. The flash stays at 100 mA for 100 ms until the cameras
++ * need it.
+  */
+ &pm8350c_flash {
+ 	status = "okay";
+@@ -823,7 +824,7 @@ led-0 {
+ 		function = LED_FUNCTION_FLASH;
+ 		color = <LED_COLOR_ID_WHITE>;
+ 		led-sources = <1>;
+-		led-max-microamp = <5000>;
++		led-max-microamp = <500000>;
+ 		flash-max-microamp = <100000>;
+ 		flash-max-timeout-us = <100000>;
+ 	};

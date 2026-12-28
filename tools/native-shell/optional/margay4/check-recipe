@@ -1,0 +1,99 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the recipe of margay4, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                      every input of the build, by content. Never says PASS
+  check-recipe build MARGAY3.img NEW.img   the same, then the finished image against margay3:
+                                           name, settings, device tree, start files. Says PASS
+margay3 is image a5dfb305, installed on 26 December. The torch's driver is not in the image if it is a module:
+build-margay4 checks its source file in the kernel folder."""
+import importlib.machinery, importlib.util, re, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT = D.parent
+MARGAY3 = "a5dfb305410b99fccdce9a49e08c8d7ffbf3d0cb1cdbf0cd05b0987b2140ea89"
+RECIPE3 = "53497206aea946fddb2dd541a84a405be39694239c3fe7667ae6f79186af966b"
+NEW = {"../optional/keys-torch/0001-oneli-volume-up.patch": "b5c40af9c0f1654fa5a44b1b163de97e767cdc905119376ff6fc5265f4904249",
+       "../optional/keys-torch/0002-leds-qcom-flash-torch-with-an-end.patch": "334ec513efad652ca38818be070a97c797b01a78940da7c4e86ad039061be9c6",
+       "../optional/keys-torch/0003-oneli-torch-500-mA.patch": "b8503c7b40178e673a52d99af06bdb2a6cf1eafed41e444e8b3a5b0b9c2de6e3"}
+NAME3, NAME4, RELEASE = '"-margay3"', '"-margay4"', "7.3.0-rc6-margay4"
+PIN = "/soc@0/spmi@c400000/pmic@1/gpio@8800"
+LED = "/soc@0/spmi@c400000/pmic@2/led-controller@ee00/led-0"
+u32 = lambda *v: b"".join(x.to_bytes(4, "big") for x in v)
+# Every new or changed property. The two handles (pin setting, GPIO chip) are compared with the nodes they mean
+KEY = {"label": b"Volume Up\0", "linux,code": u32(115), "debounce-interval": u32(15), "linux,can-disable": b"", "wakeup-source": b""}
+MUX = {"pins": b"gpio6\0", "function": b"normal\0", "power-source": u32(1), "bias-pull-up": b"", "input-enable": b""}
+_l = importlib.machinery.SourceFileLoader("m3", str(OPT / "margay3/check-recipe"))
+m3 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m3", _l))
+_l.exec_module(m3)
+m2, in2, Wrong, need, sha = m3.m2, m3.in2, m3.Wrong, m3.need, m3.sha
+
+
+def source():
+    need(m3.source() == RECIPE3, "together the recipe of margay3")
+    (p3, c3), (p4, c4) = m2.options("margay3"), m2.options("margay4")
+    need(p4 == p3 + list(NEW), "margay4: those 103 patches, then volume up, the torch's end and its limit, in their order")
+    h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
+    need(h == list(NEW.values()), "the 3 new patches are the accepted ones, by content")
+    need(c3.count(NAME3) == 1 and c4 == c3.replace(NAME3, NAME4), "settings: the name, nothing else")
+    return sha("\n".join([RECIPE3, *h, *p4, c4, "LOCALVERSION="]).encode())
+
+
+def trees(a, b):
+    new = {"/gpio-keys", "/gpio-keys/key-volume-up", PIN + "/vol-up-n-state"}
+    need(b.keys() - a.keys() == new and not a.keys() - b.keys(), "device tree: three new nodes, the key, its button and its pin")
+    key, mux, top = b["/gpio-keys/key-volume-up"], b[PIN + "/vol-up-n-state"], b["/gpio-keys"]
+    need({k: v for k, v in key.items() if k != "gpios"} == KEY and key["gpios"] == b[PIN]["phandle"] + u32(6, 1), "volume up: GPIO 6 of the PM8350, active low, 15 ms, wakes")
+    need({k: v for k, v in mux.items() if k != "phandle"} == MUX and top == {"compatible": b"gpio-keys\0", "pinctrl-names": b"default\0", "pinctrl-0": mux["phandle"]}, "its pin: input, pull-up")
+    need(a[LED]["led-max-microamp"] == u32(5000) and b[LED]["led-max-microamp"] == u32(500000), "torch: from 5 to 500 mA")
+    need(a[LED]["flash-max-microamp"] == b[LED]["flash-max-microamp"] == u32(100000) and b[LED]["flash-max-timeout-us"] == u32(100000) and b[LED]["led-sources"] == u32(1), "flash as before: 100 mA, 100 ms, one channel")
+    # The rest must be the same. Handles are numbered anew when nodes are added: word by word, a changed word has
+    # to be a handle on both sides, and of the same node
+    ha, hb = ({p["phandle"]: n for n, p in t.items() if "phandle" in p} for t in (a, b))
+    bad = []
+    for n in a:
+        for k in a[n].keys() | b[n].keys():
+            x, y = a[n].get(k), b[n].get(k)
+            if x == y or (n, k) == (LED, "led-max-microamp") or k == "phandle" and x and y:
+                continue
+            if x is None or y is None or len(x) != len(y) or len(x) % 4 or any(x[i:i + 4] != y[i:i + 4] and (x[i:i + 4] not in ha or ha.get(x[i:i + 4]) != hb.get(y[i:i + 4])) for i in range(0, len(x), 4)):
+                if not n.startswith("/__"):
+                    bad.append((n, k))
+    need(not bad, "everything else in the device tree as in margay3" + (f". NOT: {bad[:5]}" if bad else ""))
+
+
+def build(old, new):
+    raw = [Path(p).read_bytes() for p in (old, new)]
+    need(sha(raw[0]) == MARGAY3, "the first image is margay3")
+    names = set(re.findall(rb"Linux version (\S+) ", raw[1]))
+    need(names == {RELEASE.encode()}, f"the kernel's name is {RELEASE}" + ("" if names == {RELEASE.encode()} else f". NOT: {sorted(names)}"))
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.image(old), ci.image(new)
+    need(a["cmdline"] == b["cmdline"], "same command line")
+    c = {k: (a["config"].get(k), b["config"].get(k)) for k in a["config"].keys() | b["config"].keys() if a["config"].get(k) != b["config"].get(k)}
+    for k in [k for k in c if in2.TOOLS.match(k)]:
+        print(f"  NOTE another build tool: {k} {c.pop(k)}")
+    need(c == {"CONFIG_LOCALVERSION": (NAME3, NAME4)}, "settings inside the image: the name, nothing else" + ("" if len(c) == 1 else f". NOT: {c}"))
+    trees(ci.fdt(a["dtb"]), ci.fdt(b["dtb"]))
+    own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
+    d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))
+    for n in [n for n in d if n in in2.BUILT]:
+        print(f"  NOTE built again, not byte for byte the same: {n}")
+        need(n in a["files"] and n in b["files"] and a["files"][n][:5] == b["files"][n][:5], f"{n} is there, same rights")
+    d = [n for n in d if n not in in2.BUILT]
+    need(not d, "start files outside the modules are identical" + (f". NOT: {d}" if d else ""))
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 3 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        print("RECIPE " + source())
+        if v[0] == "source":
+            print("The sources are those of the list. This says nothing about a finished kernel")
+        else:
+            build(*v[1:])
+            print("RESULT: PASS")
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

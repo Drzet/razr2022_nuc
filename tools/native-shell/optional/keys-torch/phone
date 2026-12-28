@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, sent there by run-margay4 and install-margay4.
+#   state       the key and the torch are there, with the right limits
+#   key         waits up to 30 s for one press of volume up
+#   torch WORD  on, max, off. As the desktop's user, the way the button does it
+#   wait        after "max": is it back at 200 mA after three minutes?
+#   remove      the button goes, for a kernel without a torch
+L=${ROOT:-}/sys/class/leds/white:flash; T=${ROOT:-}/usr/local/bin/oneli-torch; E=${ROOT:-}/usr/share/applications/oneli-torch.desktop
+no() { echo "  NOT $1"; exit 1; }
+user() { ps -o user:32= -C kwin_wayland | grep -vx 'sddm *' | head -1 | tr -d ' '; }
+level() { cat "$L/brightness"; }
+key() { python3 -I - "$1" <<'P'
+import fcntl, glob, os, select, struct, sys, time
+found = None
+for p in glob.glob("/dev/input/event*"):
+    fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK); name = fcntl.ioctl(fd, 0x81004506, bytes(256)).split(b"\0")[0]; bits = fcntl.ioctl(fd, 0x80604521, bytes(96))
+    if name == b"gpio-keys" and bits[115 // 8] >> (115 % 8) & 1: found = fd
+if found is None: sys.exit(1)
+end = time.time() + float(sys.argv[1])
+while sys.argv[1] != "0" and time.time() < end:
+    if select.select([found], [], [], 1)[0]:
+        d = os.read(found, 24 * 64)
+        if any(struct.unpack_from("HHi", d, i + 16) == (1, 115, 1) for i in range(0, len(d), 24)): sys.exit(0)
+sys.exit(0 if sys.argv[1] == "0" else 2)
+P
+}
+case "${1:-}" in
+state)
+  key 0 || no "the volume up key is not there"
+  [ "$(od -An -tu4 --endian=big "$L/device/of_node/led-0/led-max-microamp" 2>/dev/null | tr -d ' ')" = 500000 ] || no "the torch is not there, or has another limit"
+  [ "$(level)" = 0 ] || no "the torch is on"
+  echo "  ok  volume up key and torch are there" ;;
+key) key 30 && echo "  ok  volume up" || no "no press of volume up was seen" ;;
+torch)
+  u=$(user); [ -n "$u" ] || no "nobody is logged in"
+  runuser -u "$u" -- "$T" "${2:?}" || no "the torch did not take \"$2\""; sleep 1
+  case $2 in on) w=102 ;; max) w=255 ;; off) w=0 ;; esac; [ "$2 $(level)" != "max 102" ] || no "the torch rests, for three minutes after the last time at its brightest. Then repeat"
+  [ "$(level)" = "$w" ] || no "the torch shows $(level) in place of $w" ;;
+wait) s=$(date +%s); while [ "$(level)" = 255 ] && [ $(($(date +%s) - s)) -lt "${MAX:-200}" ]; do sleep "${STEP:-2}"; done
+  [ "$(level)" = 102 ] && echo "  ok  back at 200 mA by itself" || { echo 0 > "$L/brightness"; no "the torch did not go back by itself. It was switched off"; } ;;
+install) d=${2:?}; install -m 755 "$d/oneli-torch" "$T" && install -m 644 "$d/oneli-torch.desktop" "$E" && echo "  ok  torch button in the start menu" || no "the torch button was not installed" ;;
+remove) rm -f "$T" "$E" ;;
+*) sed -n '4,8p' "$0"; exit 2 ;;
+esac
