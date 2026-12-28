@@ -1,6 +1,6 @@
 # Oneli watchdog · offline review only
 
-[Assignment](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8132815568) · [one status result](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8132686965) · [one proposed restart](restart.md)
+[Assignment](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8132815568) · [one status result](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8132686965) · [one-block restart procedure](restart.md)
 
 **No release for build, transfer, loading, arming or charging.** The earlier status approval does not apply. Firmware returned success, flags zero and elapsed field 2347 ms. [INFERRED] The elapsed value may be stale. Status alone cannot establish control, feeding, expiry or automatic restart.
 
@@ -23,4 +23,10 @@ The [check](check) script applies the patch in temporary storage and runs [host 
 
 Offline GCC 14.2 compilation of oneli_wdt.o for ARM64 7.3.0-rc6-g58b422e28cb2 passed with W=1 and KCFLAGS=-Werror. The only undefined SMCCC symbol is __arm_smccc_smc. watchdog.h, arm-smccc.h, reboot.h, watchdog_core.c and watchdog_dev.c matched margay3 by Git blob. Shell fixtures checked refusal without release, mismatched build ID and the build handoff with a substitute object. No exact cat5 module link, phone operation or reset.
 
-Coordinator only: the [build helper](build) follows the prior cat5 recipe. Its review mode hashes patch and helper. It requires a matching build line in released-build, absent here. After separate approval, the build command from this directory would be `bash build build`. It uses the retained kernel output, Module.symvers, installed image record and build ID. It creates only a private external module and record under ~/oneli/private/flip-watchdog. It never connects to the phone. Discard those two files to undo. No kernel build, flash, load script or restart command is included.
+## Combined release
+
+The [cat5 packager](for-phone) calls the [build helper](build) and emits one local phone block. [Instructions and failure handling](restart.md) cover the separate read-only preflight and [result block](after). The combined digest covers the module patch, build, packager, worker and result reader. No released-restart file is supplied. The earlier status gate and any build-only approval cannot release this recipe.
+
+The cat5 helper uses the retained margay3 output, Module.symvers, installed image record and build ID. Its private folder is ~/oneli/private/flip-watchdog. No kernel build, flash, remote execution from cat5 or installation. The module source is unchanged. Keep the issue record and phone marker. Staged files in /run disappear on reboot. The emergency remount requires a restart.
+
+Run `python3 -B rehearse.py` here for the [offline rehearsal](rehearse.py). It uses a temporary checkout with dummy compiler output, a substitute service manager, isolated worker interfaces and fixture boot records. It checks closed and stale gates, packaging, detached launch arguments, release cache, bad checksum, dump request, wrong slot, other watchdog, two different remount failures, failed start, timeout, failed disable, repeat refusal and result parsing. No real service, SysRq, device, firmware or restart was exercised. A real expiry and return to the desktop remain unverified.

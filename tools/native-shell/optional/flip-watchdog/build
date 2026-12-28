@@ -7,13 +7,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 stop() { echo "STOP: $*" >&2; exit 1; }
 trap 'stop "step failed at line $LINENO. No phone access."' ERR
 cd "$here"
-digest=$(sha256sum watchdog.patch build | sha256sum | cut -d' ' -f1)
+digest=$(sha256sum watchdog.patch build for-phone restart.py after | sha256sum | cut -d' ' -f1)
 case "${1:-}" in
 review) echo "$digest"; exit 0 ;;
 build) ;;
 *) stop "expected review or build" ;;
 esac
-[[ $# == 1 && -f released-build ]] && grep -Fxq "$1 $digest" released-build ||
+[[ $# == 1 && -f released-restart ]] && grep -Fxq "restart $digest" released-restart ||
     stop "coordinator has not released this step for these files"
 [[ $(uname -m) == aarch64 ]] || stop "use cat5"
 rel=7.3.0-rc6-margay3
