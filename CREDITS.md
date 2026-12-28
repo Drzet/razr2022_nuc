@@ -26,6 +26,10 @@ All others are written for this phone, by Claude and Drzet.
 
 `flip` wrote the GPL-2.0-only implementation in `tools/native-shell/optional/flip-battery`. Policy and wiring references are [Motorola’s power drivers](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power) and [Oneli overlay](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-common-overlay.dtsi). Register and timing references are SG Micro SGM41516D Rev A.2 and Texas Instruments BQ27426 SLUUBB0. No vendor code or firmware bundled.
 
+## Optional Oneli watchdog
+
+`flip` adapted [Hrishabh Rajput’s upstream driver](https://lkml.iu.edu/2511.1/10792.html) from [gunyah_wdt.c at margay3](https://github.com/Drzet/linux/blob/252b9e4b512f0001fa868350b90e5f95ec2a7876/drivers/watchdog/gunyah_wdt.c) for the [Oneli-only external trial](tools/native-shell/optional/flip-watchdog/README.md). Copyright Qualcomm Technologies, Inc. and/or its subsidiaries. GPL-2.0-only.
+
 ## Kernel base, `6ae44419` in Drzet/linux
 
 All 100 commits carry the name Drzet. These are by others:
