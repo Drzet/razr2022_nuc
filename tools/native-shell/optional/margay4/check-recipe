@@ -4,8 +4,8 @@
   check-recipe source                      every input of the build, by content. Never says PASS
   check-recipe build MARGAY3.img NEW.img   the same, then the finished image against margay3:
                                            name, settings, device tree, start files. Says PASS
-margay3 is image a5dfb305, installed on 26 December. The torch's driver is not in the image if it is a module:
-build-margay4 checks its source file in the kernel folder."""
+margay3 is image a5dfb305, installed on 26 December. The torch's driver is built into the kernel and not
+compared here: build-margay4 checks its source file in the kernel folder."""
 import importlib.machinery, importlib.util, re, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
@@ -15,7 +15,8 @@ MARGAY3 = "a5dfb305410b99fccdce9a49e08c8d7ffbf3d0cb1cdbf0cd05b0987b2140ea89"
 RECIPE3 = "53497206aea946fddb2dd541a84a405be39694239c3fe7667ae6f79186af966b"
 NEW = {"../optional/keys-torch/0001-oneli-volume-up.patch": "b5c40af9c0f1654fa5a44b1b163de97e767cdc905119376ff6fc5265f4904249",
        "../optional/keys-torch/0002-leds-qcom-flash-torch-with-an-end.patch": "334ec513efad652ca38818be070a97c797b01a78940da7c4e86ad039061be9c6",
-       "../optional/keys-torch/0003-oneli-torch-500-mA.patch": "b8503c7b40178e673a52d99af06bdb2a6cf1eafed41e444e8b3a5b0b9c2de6e3"}
+       "../optional/keys-torch/0003-oneli-torch-500-mA.patch": "b8503c7b40178e673a52d99af06bdb2a6cf1eafed41e444e8b3a5b0b9c2de6e3",
+       "../optional/keys-torch/0004-leds-qcom-flash-oneli-torch-steps.patch": "c588bd7162967a4c27f751c3fea952c2e58bc7188f90e0f259d5734b7b99b70f"}
 NAME3, NAME4, RELEASE = '"-margay3"', '"-margay4"', "7.3.0-rc6-margay4"
 PIN = "/soc@0/spmi@c400000/pmic@1/gpio@8800"
 LED = "/soc@0/spmi@c400000/pmic@2/led-controller@ee00/led-0"
@@ -32,9 +33,9 @@ m2, in2, Wrong, need, sha = m3.m2, m3.in2, m3.Wrong, m3.need, m3.sha
 def source():
     need(m3.source() == RECIPE3, "together the recipe of margay3")
     (p3, c3), (p4, c4) = m2.options("margay3"), m2.options("margay4")
-    need(p4 == p3 + list(NEW), "margay4: those 103 patches, then volume up, the torch's end and its limit, in their order")
+    need(p4 == p3 + list(NEW), "margay4: those 103 patches, then volume up, the torch's end, its limit and its steps, in their order")
     h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
-    need(h == list(NEW.values()), "the 3 new patches are the accepted ones, by content")
+    need(h == list(NEW.values()), "the 4 new patches are the accepted ones, by content")
     need(c3.count(NAME3) == 1 and c4 == c3.replace(NAME3, NAME4), "settings: the name, nothing else")
     return sha("\n".join([RECIPE3, *h, *p4, c4, "LOCALVERSION="]).encode())
 

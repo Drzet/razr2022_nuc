@@ -5,14 +5,8 @@
 #   key         waits up to 30 s for one press of volume up
 #   install DIR the torch button, in the start menu and on the taskbar
 #   dark        the light off, as root
-#   press       the button's program once, as the desktop starts it, and what the driver says. Not switched: as root
-#   blink       ten flashes, 100 mA for 0.1 s each, the limits of the device tree. A flash uses steps of 12.5 mA, the torch 5
-#   swap        the LED driver from /run in place of the kernel's own, until the next restart. original: back again
-#   setting N   run-margay4 repair: the torch with setting N of the test driver, and what the chip says
 #   remove      the button goes, for a kernel without a torch
 L=${ROOT:-}/sys/class/leds/white:flash; T=${ROOT:-}/usr/local/bin/oneli-torch; E=${ROOT:-}/usr/share/applications/oneli-torch.desktop
-B=${ROOT:-}/sys/bus/platform/drivers/leds-qcom-flash; O=${ROOT:-}/sys/module/oneli_torch_try     # the built-in driver, the test driver
-Q=$(cd "${ROOT:-}/sys/bus/platform/devices" 2>/dev/null && for q in *led-controller@ee00; do echo "$q"; done)   # the light, bound or not
 no() { echo "  NOT $1"; exit 1; }
 user() { ps -o user:32= -C kwin_wayland | grep -vx 'sddm *' | head -1 | tr -d ' '; }
 level() { cat "$L/brightness"; }
@@ -52,25 +46,7 @@ state)
 key) key 30 && echo "  ok  volume up" || no "no press of volume up was seen" ;;
 install) d=${2:?}; install -m 755 "$d/oneli-torch" "$T" && install -m 644 "$d/oneli-torch.desktop" "$E" || no "the torch button was not installed"
   as kbuildsycoca6 > /dev/null 2>&1; pin true && echo "  ok  torch button on the taskbar" || echo "  ok  torch button in the start menu. Not on the taskbar: hold it there and choose Pin to Task Manager" ;;
-press) echo "      earlier: $(journalctl -b -o cat --no-pager 2>/dev/null | grep -iE "torch could not|no torch yet|oneli-torch.*(fail|exit|denied)" | tail -3 | cut -c1-200 | paste -sd'|')"
-  echo 0 > "$L/brightness"; out=$(as systemd-run --user --wait --collect --quiet --pipe "$T" 2>&1); rc=$?; sleep 1
-  echo "      the button's program: status $rc, brightness $(level) of 255, faults: $(cat "$L/flash_fault" 2>&1) $out"
-  [ "$(level)" != 0 ] || { echo 102 > "$L/brightness"; echo "      written as root: status $?, brightness $(level), faults: $(cat "$L/flash_fault" 2>&1)"; } ;;
-blink) echo 0 > "$L/brightness"; echo 100000 > "$L/flash_brightness" && echo 100000 > "$L/flash_timeout" || no "the driver takes no flash"
-  for i in 1 2 3 4 5 6 7 8 9 10; do echo 1 > "$L/flash_strobe" || no "flash $i was refused"; sleep 0.5; f=$(cat "$L/flash_fault" 2>&1); echo 0 > "$L/flash_strobe"; sleep 0.5; done
-  echo "      ten flashes sent, faults at the last: $f" ;;
 dark) echo 0 > "$L/brightness" ;;
-swap) M=${ROOT:-}/run/oneli-torch-try.ko; [ -s "$M" ] || no "the test driver was not sent"
-  # The kernel's own driver is built in. It is taken off the light, not out of the kernel
-  if [ -e "$B/$Q" ]; then echo 0 > "$L/brightness"; echo "$Q" > "$B/unbind" || no "the kernel's own LED driver does not let go, nothing was changed"; fi
-  [ ! -e "$O" ] || rmmod oneli_torch_try || no "an earlier test driver is still there"
-  insmod "$M" || { echo "$Q" > "$B/bind"; no "the test driver does not start, the kernel's own is back"; }
-  sleep 1; [ -e "$O/parameters/oneli_try" ] && [ "$(level 2>/dev/null)" = 0 ] && echo "  ok  test driver runs, until the next restart" || { rmmod oneli_torch_try; echo "$Q" > "$B/bind"; no "the test driver found no light, the kernel's own is back"; } ;;
-original) echo 0 > "$L/brightness"; rmmod oneli_torch_try && echo "$Q" > "$B/bind" && sleep 1 && [ -e "$L/brightness" ] && echo "  ok  the kernel's own LED driver is back" || no "the kernel's own LED driver is not back. A restart brings it back" ;;
-setting) echo "${2:?}" > "$O/parameters/oneli_try" || no "this is not the test driver"
-  # 2 ends by itself after 0.1 s, so five times
-  echo 0 > "$L/brightness"; echo 102 > "$L/brightness" || no "the driver refused the torch"; [ "$2" != 2 ] || for i in 1 2 3 4; do sleep 1; echo 0 > "$L/brightness"; echo 102 > "$L/brightness"; done
-  sleep 0.5; journalctl -k -b -o cat --no-pager | grep "oneli_try $2:" | tail -1 | sed 's/.*oneli_try/      setting/' ;;
 remove) pin false || echo "NOTE: if the torch button is still on the taskbar, unpin it by hand"; rm -f "$T" "$E" ;;
-*) sed -n '4,12p' "$0"; exit 2 ;;
+*) sed -n '4,8p' "$0"; exit 2 ;;
 esac

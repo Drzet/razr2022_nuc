@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # cat5, phone on cat5 USB, unfolded. margay4 on boot_a, with margay3 as the way back. Writes boot_a and
-# no other partition. "go" refuses until the coordinator has released this very image in "released-boot_a".
+# no other partition. "go" refuses until released-boot_a names this image or its recipe, and this very image passed its RAM start.
 #   install-margay4 check    read-only: is everything there, above all the way back
 #   install-margay4 go       check, modules, sound files, boot_a, start, check again
 #   install-margay4 finish   the checks after "go", again
@@ -24,9 +24,10 @@ wifi_setting() {
 flash() { # image: write boot_a, start, wait
   fb "${2:-}"; $FB flash boot_a "$1" || halt "flash failed. Stay in fastboot and paste this. Then: install-margay4 back"
   $FB reboot || true; echo "written, starting"; sleep "${FIRST:-30}"; reach 80 || halt "the phone does not come back. Then: install-margay4 back"; settle; }
-# First line of released-boot_a: the image's SHA-256, or at least its first 8 digits as in its file name.
+# First line of released-boot_a: "recipe" and the recipe's number, then any image of that recipe that passed its RAM
+# start. Or the image's SHA-256, or at least its first 8 digits as in its file name.
 # A line "ram-start-accepted": the coordinator has read the output of the RAM start and accepts it without a PASS
-released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I4 == "$r"* ]]; }
+released() { local r; r=$(head -n 1 "$D/released-boot_a" 2>/dev/null) || return 1; [ "$r" != "recipe $(cat "$W4/margay4.recipe")" ] || return 0; [[ $r =~ ^[0-9a-f]{8,64}$ ]] && [[ $I4 == "$r"* ]]; }
 check() {
   margay3_here; margay4_here
   if [ "$(cut -d' ' -f1 "$OUT/trial.pass" 2>/dev/null)" = "$I4" ]; then echo "  ok  passed its RAM start"
