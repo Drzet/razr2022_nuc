@@ -13,7 +13,7 @@ grep -q 'AWAKE=$R/etc/modprobe.d/oneli-sound-awake.conf' "$O/sound/phone" || wro
 old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
   (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }
 O1=$(old "$W1" margay3 "$R1"); sed -i -e "s/^I1=[0-9a-f]*/I1=$(s "$W1/oneli-shell-$O1.img")/" -e "s/a5dfb305/$O1/g" "$X/common.sh"; sed -n 's/.*RECIPE1=\([0-9a-f]*\)$/\1/p' "$X/common.sh" > "$W1/margay3.recipe"
-printf '#!/bin/bash\necho "RECIPE two"\n' > "$X/check-recipe"; printf '#!/bin/bash\n[ ! -s $PF/nobuild ] && echo "RESULT: PASS, built and checked"\n' > "$X/build-margay4"
+printf '#!/bin/bash\necho "RECIPE two"\n' > "$X/check-recipe"; cp "$X/build-margay4" "$X/build-margay4.real"; printf '#!/bin/bash\n[ ! -s $PF/nobuild ] && echo "RESULT: PASS, built and checked"\n' > "$X/build-margay4"
 O4=$(old "$W4" margay4 "$R4"); echo two > "$W4/margay4.recipe"; I4=$(s "$W4/oneli-shell-$O4.img")
 cat > "$t/r/tools/oneli-camera/camset" <<'P'
 #!/bin/bash
@@ -27,9 +27,10 @@ cat > "$t/bin/ssh" <<'P'
 a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255
 boots() { echo $RANDOM$RANDOM > $PF/boot; cp $PF/awake $PF/kept; if grep -q margay4 $PF/boot_a; then echo $R4; else echo $R1; fi > $PF/runs; }
 case "$a" in true|sync|"test -d /run/systemd/system"|"timeout 90"*|"ps -o user="*) ;; "uname -r") cat $PF/runs;; *boot_id) cat $PF/boot;; "sync; systemctl reboot"|"systemctl reboot") echo reboot >> $PF/calls; boots;;
+ "cat > /run/leds"*) grep -q repaired && echo ko >> $PF/calls;;
  "df "*) echo 5000;; *power_supply*) echo 70;; *"tar -C "*) cat > /dev/null;; "cat > /run/"*|"python3 - --live") cat > /dev/null;; "rm -rf /run/margay4;"*) cat > $PF/checks;;
  "sh /run/late-start "*) [ ! -s $PF/lateother ];; "bash /run/keys-torch/phone state") grep -q margay4 $PF/runs && [ ! -s $PF/nonew ];; "bash /run/keys-torch/phone key") echo key >> $PF/calls; [ ! -s $PF/nokey ];;
- "bash /run/keys-torch/phone press"|"bash /run/keys-torch/phone blink") echo "${a##* }" >> $PF/calls;; "bash /run/keys-torch/phone dark"*) echo dark >> $PF/calls;;
+ "bash /run/keys-torch/phone press"|"bash /run/keys-torch/phone blink"|"bash /run/keys-torch/phone original") echo "${a##* }" >> $PF/calls;; "bash /run/keys-torch/phone swap") echo swap >> $PF/calls; [ ! -s $PF/noswap ];; "bash /run/keys-torch/phone setting "*) echo "${a##* }" >> $PF/calls;; "bash /run/keys-torch/phone dark"*) echo dark >> $PF/calls;;
  "bash /run/keys-torch/phone install /run/keys-torch") echo button >> $PF/calls; [ ! -s $PF/nobutton ];; "bash /run/keys-torch/phone remove") echo nobutton >> $PF/calls;;
  "test -e $AW") [ -s $PF/awake ];; "sh /run/oneli-sound/phone state && "*) [ ! -s $PF/kept ] || echo "the bus is kept awake"; [ ! -s $PF/deaf ] || { echo "NOT: amplifier 1 does not answer"; exit 1; };;
  "cat /sys/module/panel_oneli_inner/parameters/dsc_table") if [ -s $PF/oldtable ]; then echo 1; else echo 3; fi;; "sh /run/oneli-sound/phone faults") cat $PF/fault 2>/dev/null;;
@@ -66,6 +67,16 @@ new; says "" y n; try 0 "not right: torch$" "the light stays dark" run-margay4 g
 new; says "" y y n; try 0 "not right: off$" "the light does not go off: switched off" run-margay4 go; calls off "push boot key button dark"
 new; echo "$R4" > "$PF/runs"; says "" n y; try 0 "RESULT: torch dark, flashes seen" "why dark: only the torch" run-margay4 light; calls light "press dark blink dark"; says "" n n; try 0 "torch dark, flashes dark" "  both" run-margay4 light; says "" y y; try 0 "torch shines, flashes seen" "  none" run-margay4 light
 new; try 1 "does not run margay4" "  another kernel" run-margay4 light; calls light3 ""
+# repair: the accepted source, both patches, a make and modinfo that only copy
+f=drivers/leds/flash/leds-qcom-flash.c; mkdir -p "$HOME/oneli/margay4/home/oneli/linux-ncm/${f%/*}"; K=$HOME/oneli/margay4/home/oneli/linux-ncm/$f; echo old > "$K"; sed -i "s|^[0-9a-f]* $f|$(git hash-object "$K") $f|" "$X/build-margay4.real"
+cp "$X/build-margay4" "$t/build.stub"; cp "$X/build-margay4.real" "$X/build-margay4"
+printf 'text before\n---\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-old\n+repaired\n' "$f" "$f" > "$O/keys-torch/0004-leds-qcom-flash-oneli-torch-steps.patch"; printf -- 'text\n\n--- a/leds-qcom-flash.c\n+++ b/leds-qcom-flash.c\n@@ -1 +1,2 @@\n repaired\n+try\n' > "$O/keys-torch/test/try-settings.patch"
+printf '#!/bin/bash\n[ ! -s $PF/nomake ] || { echo "error: x"; exit 1; }; for a; do case $a in M=*) d=${a#M=};; esac; done; cp "$d/leds-qcom-flash.c" "$d/leds-qcom-flash.ko"\n' > "$t/bin/make"; printf '#!/bin/bash\ncat $PF/magic 2>/dev/null || echo "$R4 SMP"\n' > "$t/bin/modinfo"; chmod +x "$t/bin/make" "$t/bin/modinfo"
+fix() { new; echo "$R4" > "$PF/runs"; says "" "$@"; }
+fix y y y; try 0 "RESULT: REPAIRED" "repair: shines, button works" run-margay4 repair; calls fix "ko swap 0 dark"; fix n y; try 0 "only with setting 1" "  only without the clamp" run-margay4 repair; calls fix1 "ko swap 0 dark 1 dark original"
+fix n n y; try 0 "only with setting 2" "  only with the timer" run-margay4 repair; fix n n n; try 0 "dark with every setting" "  always dark" run-margay4 repair; calls fix3 "ko swap 0 dark 1 dark 2 dark original"; fix y n; try 0 "the button does not" "  the button does nothing" run-margay4 repair; fix y y n; try 0 "does not switch it off" "  does not go off" run-margay4 repair
+fix y; on nomake; try 1 "phone was not touched" "  not built" run-margay4 repair; calls fix4 ""; fix y; echo "7.3.0-other SMP" > "$PF/magic"; try 1 "for another kernel" "  for another kernel" run-margay4 repair; calls fix5 ""; fix y; on noswap; try 1 "was not exchanged" "  not exchanged" run-margay4 repair
+new; try 1 "does not run margay4" "  margay3 runs" run-margay4 repair; echo other > "$K"; fix y; try 1 "source of margay4 is not on cat5" "  another source" run-margay4 repair; calls fix6 ""; cp "$t/build.stub" "$X/build-margay4"
 new; says "" n; try 0 "not right: dark" "dark screen" run-margay4 go
 new; on lateother; try 1 "No start was made" "driver order" run-margay4 go; calls late "push"
 new; off mods1; try 1 "modules of margay3 on the phone are not complete" "way back damaged" run-margay4 go; calls mods ""; new; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay3" "something else in boot_a" run-margay4 go; calls boot_a ""
