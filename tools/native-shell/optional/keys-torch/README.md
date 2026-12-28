@@ -10,4 +10,6 @@ Three patches on `margay3`, in the kernel `margay4`.
 
 **The start light** of October, for which the 5 mA stood there, no longer exists. Nothing in today's start program uses the LED.
 
-Tests: `test/test-torch KERNEL_SOURCE` runs the driver's own functions with a pretended LED and clock, `test/test-phone` the part on the phone. On the phone: volume up works (28 December, RAM start). The light was not tried yet, the first run looked for a button that was not installed.
+Tests: `test/test-torch KERNEL_SOURCE` runs the driver's own functions with a pretended LED and clock, `test/test-phone` the part on the phone. On the phone: volume up works (28 December, RAM start). The button is on the taskbar, **the light stays dark.**
+
+**Why dark, open.** [INFERRED] The step of the current: the driver gives a torch 5 mA steps, Motorola 12.5 (`qcom,ires-ua`, `pm8350c.dtsi`). The Motorola edge 2021 with the same chip flashes, but stays dark as a torch at 5 mA (linux-perpetua PR 270, `a23e4d4c`). Its other cause, BOB at 3.008 V, does not apply, ours is at 3.32 V. `run-margay4 light` tells them apart: a flash already uses 12.5 mA.
