@@ -56,7 +56,10 @@ try 0 "on the taskbar" "button installed" bash "$P" install "$t/new"; [ -x "$ROO
 printf '%s' '[a\,b]x,preferred://browser' > "$t/bar"; bash "$P" install "$t/new" > /dev/null; bar "the owner's own list stays, also a comma in it" "[a\\,b]x,preferred://browser,$ME"
 touch "$t/nobar"; try 0 "Pin to Task Manager" "  no taskbar: said" bash "$P" install "$t/new"; rm "$t/nobar"; touch "$t/nologin"; try 0 "Pin to Task Manager" "  nobody logged in: said" bash "$P" install "$t/new"; rm "$t/nologin"
 W=$ROOT/usr/local/bin/oneli-torch
-try 0 "are there" "state" bash "$P" state; echo nokey > "$t/key"; try 1 "key is not there" "  no key" bash "$P" state; echo press > "$t/key"; be 5000; try 1 "another limit" "  an old kernel" bash "$P" state; try 1 "has no torch yet" "  the button says so" "$W"; be 500000
+Y=$ROOT/proc/sys/kernel; mkdir -p "$Y"; good() { echo 5 > "$Y/panic"; for x in panic_on_oops softlockup_panic hardlockup_panic soft_watchdog nmi_watchdog; do echo 1 > "$Y/$x"; done; }; good
+try 0 "ends in a restart after 5 s" "state" bash "$P" state
+for x in panic panic_on_oops softlockup_panic hardlockup_panic soft_watchdog nmi_watchdog; do echo 0 > "$Y/$x"; try 1 "$x is not" "  no restart: $x off" bash "$P" state; good; done; rm "$Y/hardlockup_panic"; try 1 "hardlockup_panic is not" "  no restart: detector missing" bash "$P" state; good
+ echo nokey > "$t/key"; try 1 "key is not there" "  no key" bash "$P" state; echo press > "$t/key"; be 5000; try 1 "another limit" "  an old kernel" bash "$P" state; try 1 "has no torch yet" "  the button says so" "$W"; be 500000
 echo 9 > "$L/brightness"; try 1 "torch is on" "  torch on already" bash "$P" state; echo 0 > "$L/brightness"
 try 0 "ok  volume up" "key pressed" bash "$P" key; echo release > "$t/key"; try 1 "no press" "  only let go, or another key" bash "$P" key; echo quiet > "$t/key"; try 1 "no press" "  nothing" bash "$P" key
 "$W"; now "first press" 102; "$W"; now "second press" 0; echo 255 > "$L/brightness"; "$W"; now "off from any level" 0; echo 255 > "$L/brightness"; bash "$P" dark; now dark 0; echo "ok    button: on with 200 mA, off"

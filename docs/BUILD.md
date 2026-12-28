@@ -59,7 +59,7 @@ cd ~/oneli/razr2022_nuc/tools/native-shell/optional/margay3
 - `install-margay3 go` writes `boot_a` and nothing else. `finish` repeats the checks, `status` shows what runs, `back` returns to margay2.
 - Phone on cat5 USB, unfolded, not in the dock.
 
-**`margay4`**, margay3 plus four patches ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)), works the same way: `run-margay4 build`, `run-margay4 go`, `install-margay4 go`. **On hold** until the cameras' part is in ([NEXT_TASKS](NEXT_TASKS.md)). It needs the margay3 folder on cat5, that is also its way back.
+**`margay4`**, margay3 plus four patches and the restart after a crash ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)), works the same way: `run-margay4 build`, `run-margay4 go`, `install-margay4 go`. **On hold** until the cameras' part is in ([NEXT_TASKS](NEXT_TASKS.md)). It needs the margay3 folder on cat5, that is also its way back.
 
 A later kernel is built from a commit in place of the patch files, agreed on 26 December. [How](../tools/native-shell/optional/clean-branch/README.md).
 
