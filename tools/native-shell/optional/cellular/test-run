@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# run-cellular against a stand-in phone. Builds nothing, knows no phone. A state or fault is a file in $PF: on when it has content.
+set -uo pipefail
+here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-runc.XXXXXX); bad=0; no=0
+export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 FIRST=0 SETTLE=0 POLL=0 SECS=60 TTY=$t/tty; unset LOGGED
+wrong() { bad=1; echo "WRONG: $*"; }; on() { echo 1 > "$PF/$1"; }; s() { sha256sum < "$1" | cut -c1-64; }
+mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors,fold,fingerprint} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/cellular
+export R4=7.3.0-rc6-margay4 R5=7.3.0-rc6-margay4-cellular; W1=$HOME/oneli/margay3/home/oneli/shell; W4=$HOME/oneli/margay4/home/oneli/shell; W5=$HOME/oneli/cellular/home/oneli/shell; OUT=$HOME/oneli/private/cellular; mkdir -p "$W1" "$W4" "$W5"
+old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
+  (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }
+O4=$(old "$W4" margay4 $R4); O5=$(old "$W5" cellular $R5); for x in margay4 cellular; do printf '#!/bin/bash\necho "RECIPE %s"\n' $x > "$O/$x/check-recipe"; done; echo margay4 > "$W4/margay4.recipe"; echo cellular > "$W5/cellular.recipe"
+printf '#!/bin/bash\n[ ! -s $PF/nobuild ] && echo "RESULT: PASS, built and checked"\n' > "$X/build-cellular"
+cat > "$t/r/tools/oneli-camera/camset" <<'P'
+#!/bin/bash
+[ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; run5() { grep -q cellular $PF/runs; }
+case $1 in installed) cmp -s "$2" $PF/boot_a || { echo "STOP, not true or not possible: phone: boot_a holds this image"; exit 1; };; check) ;;
+phone) case $2 in */cellular/*) [ -s $PF/mods5 ] && run5;; *) [ -s $PF/mods4 ];; esac;;
+push) [[ $2 = */cellular/* ]] || echo "push of $2" >> $KEEP/unknown; echo push >> $PF/calls; echo 1 > $PF/mods5;; unpush) [[ $2 = */cellular/* ]] && ! run5 || echo "unpush of $2" >> $KEEP/unknown; echo unpush >> $PF/calls; : > $PF/mods5;; *) echo "camset $*" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/ssh" <<'P'
+#!/bin/bash
+a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255; Y="bash /run/oneli-cellular/phone"
+case "$a" in true|"test -d /run/systemd/system"|"timeout 90"*|"rm -f /run/oneli-cellular-session/result"|"systemctl stop oneli-cellular-session") ;; "uname -r") cat $PF/runs;; "sync; systemctl reboot") echo reboot >> $PF/calls; echo $R4 > $PF/runs;;
+ "df "*) cat $PF/free 2>/dev/null || echo 9000;; *power_supply*) cat $PF/charge 2>/dev/null || echo 70;; "cat > /run/late-start") cat > /dev/null;; "sh /run/late-start state $R5") [ ! -s $PF/late ];;
+ "rm -rf /run/oneli-cellular; mkdir"*) cmp -s - "$KEEP/r/tools/native-shell/optional/cellular/phone" || echo "another part sent" >> $KEEP/unknown;;
+ "$Y tools") echo tools >> $PF/calls; [ ! -s $PF/notools ];; "$Y prepare") echo prepare >> $PF/calls; [ ! -s $PF/noprepare ];; "$Y loose") echo loose >> $PF/calls;; "$Y remove") echo remove >> $PF/calls; [ ! -s $PF/noremove ];;
+ "systemd-run -q --unit=oneli-cellular-session $Y session 60") echo session >> $PF/calls; ! [ -s $PF/reset ] || echo $R4 > $PF/runs; ! [ -s $PF/dies ] || echo 1 > $PF/dead;;
+ "$Y result") [ -s $PF/silent ] || [ -s $PF/reset ] || { n=$(($(cat $PF/asked 2>/dev/null || echo 0) + 1)); echo $n > $PF/asked; [ $n -lt 3 ] || cat $PF/answer; };;
+ "journalctl"*) echo x;; *) echo "$a" >> $KEEP/unknown;; esac
+P
+cat > "$t/bin/fastboot" <<'P'
+#!/bin/bash
+case $1 in devices) n=$(cat $PF/seen); echo $((n + 1)) > $PF/seen; [ $n = 0 ] || echo "x fastboot";; boot) echo "boot $(cat $2)" >> $PF/calls; [ ! -s $PF/bootfail ] || exit 1; echo $R5 > $PF/runs; [ ! -s $PF/newdead ] || echo 1 > $PF/dead;; *) echo "FASTBOOT $*" >> $KEEP/unknown;; esac
+P
+printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/* "$O/margay4/check-recipe" "$t/r/tools/oneli-camera/camset"; sed -i 's|< "\$TTY"|<\&9|g' "$X/run-cellular" "$O/margay1/common.sh"
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; cp "$W4/oneli-shell-$O4.img" "$PF/boot_a"; echo $R4 > "$PF/runs"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods4; echo "ESIM-YES: Linux reads it" > "$PF/answer"; }
+try() { local want=$1 text=$2 name=$3 rc; echo 0 > "$PF/seen"; last=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/run-cellular" "$4" 2>&1 9< <(yes)); rc=$?
+  if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$last"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -12 <<< "$last"; fi; cmp -s "$W4/oneli-shell-$O4.img" "$PF/boot_a" || [ -s "$PF/other" ] || wrong "$name: boot_a"; }
+calls() { local o; o=$(xargs < "$PF/calls"); [ "$o" = "$2" ] || wrong "$1: $o"; }
+new; try 1 "has not released the phone" "no release: go" go; try 1 "has not released the phone" "no release: tools" tools; calls norelease ""; echo 1 > "$X/released-starts"
+new; try 0 "RESULT: the tools are on the phone" "tools" tools; calls tools tools; new; on notools; try 1 "tools are not on the phone" "tools fail" tools; new; echo 900 > "$PF/free"; try 1 "less than 2500" "no room" tools; calls room ""
+new; try 0 "RESULT: ESIM-YES" "all right" go; calls good "prepare push boot cellular session"; [ -s "$OUT/live.log" ] && [ "$(stat -c %a "$OUT/kernel.log")" = 600 ] || wrong "logs"
+try 0 "RESULT: ESIM-YES" "  again in the same start" go; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"; : > "$PF/calls"; try 0 "RESULT: margay4 runs again" "  back" back; calls back "loose reboot unpush"; [ ! -s "$PF/mods5" ] || wrong "modules left"
+: > "$PF/calls"; try 0 "no restart" "  back again" back; calls back2 "loose unpush"; : > "$PF/calls"; try 0 "RESULT: the phone is as it was" "  remove" remove; calls remove "loose unpush remove"
+new; echo "ESIM-NO: none" > "$PF/answer"; try 0 "RESULT: ESIM-NO" "no eSIM is an answer too" go
+new; on nobuild; try 1 "phone was not touched" "not built" go; calls nobuild ""; new; : > "$PF/mods4"; try 1 "modules of margay4 on the phone are not complete" "way back damaged" go; calls mods ""
+new; on other; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay4" "something else in boot_a" go; calls boot_a ""; new; echo 7.3.0-rc6-margay3 > "$PF/runs"; try 1 "not margay4" "margay3 runs" go; calls m3 ""
+new; echo 20 > "$PF/charge"; try 1 "above 25" "battery low" go; calls charge ""; new; on noprepare; try 1 "No start was made" "preparation fails" go; calls prepare prepare; new; on camset-push; try 1 "were not copied" "modules not copied" go; calls push prepare
+new; on late; try 1 "driver order" "driver order" go; calls late "prepare push"; new; on bootfail; try 1 "did not take the image" "image not taken" go; new; on newdead; try 1 "does not come up" "does not start" go
+new; on reset; try 1 "restarted by itself" "phone resets while the modem runs" go; new; on dies; try 1 "does not answer any more" "phone freezes while the modem runs" go; new; on silent; try 1 "RESULT: none" "no result" go
+new; sed -i s/margay4/margay9/ "$W4/margay4.recipe"; try 1 "margay4 was built from another recipe" "another margay4 on cat5" go; sed -i s/margay9/margay4/ "$W4/margay4.recipe"; new; echo x >> "$W5/modules-$R5.tar"; try 1 "has changed since its check" "margay4-cellular changed" go; calls changed ""
+! grep -qE 'fastboot flash|FB flash' "$X"/{run-cellular,build-cellular,common.sh,phone} || wrong "something could flash"
+[ ! -s "$t/unknown" ] || { wrong "commands the stand-in does not know"; sort -u "$t/unknown" | cut -c1-200; }
+rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

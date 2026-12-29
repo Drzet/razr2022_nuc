@@ -1,0 +1,163 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, sent there by run-cellular. The modem starts only in "session".
+#   tools      rmtfs, tqftpserv and lpac, built here from fixed commits. Their services are masked first. Needs network
+#   prepare    before the start from RAM: copies of the modem's storage, firmware, the memory driver does not load by itself
+#   session S  S seconds of modem with the radio off, then the question to the eSIM, then the modem is stopped
+#   result     the last session's answer
+#   loose      the setting of "prepare" away
+#   remove     tools, copies, settings and the packages that "tools" brought away
+set -uo pipefail
+R=${ROOT:-}; V=$R/var/lib/oneli-cellular; T=$R/usr/local/lib/oneli-cellular; E=$V/efs; RUN=$R/run/oneli-cellular-session; CONF=$R/etc/modprobe.d/oneli-cellular.conf
+PL=$R/dev/disk/by-partlabel; Q=qrtr://0; TFTP=$R/var/lib/tqftpserv
+RMTFS=b30a3eb38f9af283f18dbd3c7755653efc52c094; TQFTP=eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b; LPAC=b93436bd0cf3729f4553bffebce360137468c087
+# Name that the modem asks for, partition. fsg_a and fsg_b were identical on 26 December
+PARTS="modem_fs1:modemst1 modem_fs2:modemst2 modem_fsc:fsc modem_fsg:fsg_a"
+PACKS="git ca-certificates gcc make pkg-config meson ninja-build cmake libudev-dev libqrtr-dev libzstd-dev liblzma-dev libcjson-dev libqmi-glib-dev libqrtr-glib-dev libqmi-utils"
+no() { echo "  NOT $1"; exit 1; }
+ok() { echo "  ok  $1"; }
+masked() { local u; for u in rmtfs.service tqftpserv.service; do [ "$(readlink "$R/etc/systemd/system/$u")" = /dev/null ] || return 1; done; }
+installed() { dpkg-query -W -f '${db:Status-Abbrev}${Package}\n' 2>/dev/null | sed -n 's/^ii *//p' | LC_ALL=C sort -u; }
+fetch() { # name, address, commit: git itself checks the content against the commit
+  [ ! -e "$1" ] && git init -q "$1" && git -C "$1" fetch -q --depth 1 "$2" "$3" && git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD && [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]; }
+build() { # Programs only, copied by hand: no "make install", so no service file comes along
+  local w=$1 n=$2; cd "$w" || return 1
+  make -C rmtfs rmtfs && install -m 755 rmtfs/rmtfs "$n/" || return 1
+  meson setup tq tqftpserv && ninja -j 2 -C tq tqftpserv && install -m 755 tq/tqftpserv "$n/" || return 1
+  # lpac forgets to set a value to zero and crashes when it ends. Without HTTP it cannot load a profile
+  sed -i 's/malloc(sizeof(struct qmi_data))/calloc(1, sizeof(struct qmi_data))/' lpac/driver/apdu/qmi_qrtr.c && grep -q 'calloc(1, sizeof(struct qmi_data))' lpac/driver/apdu/qmi_qrtr.c || return 1
+  cmake -S lpac -B lp -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DUSE_SYSTEM_DEPS=ON -DLPAC_WITH_APDU_QMI_QRTR=ON -DLPAC_WITH_APDU_PCSC=OFF -DLPAC_WITH_HTTP_CURL=OFF \
+    -DCMAKE_INSTALL_PREFIX="$T/lpac" -DCMAKE_INSTALL_LIBDIR=lib && cmake --build lp -j 2 && DESTDIR=$w/out cmake --install lp && mv "$w/out$T/lpac" "$n/lpac"; }
+tools() {
+  local s w p new; mkdir -p -m 700 "$V"
+  systemctl mask rmtfs.service tqftpserv.service > /dev/null 2>&1; masked || no "rmtfs.service and tqftpserv.service are not masked. Nothing was installed"
+  ok "rmtfs.service and tqftpserv.service are masked"
+  if [ "$(cat "$T/built" 2>/dev/null)" = "$RMTFS $TQFTP $LPAC" ]; then have_tools; return; fi
+  apt-get update > "$V/apt.log" 2>&1 || no "no package lists. Is the phone in a network?"
+  # shellcheck disable=SC2086
+  s=$(LC_ALL=C apt-get -s install --no-install-recommends $PACKS 2>&1) || { tail -4 <<< "$s"; no "the packages do not fit. Nothing was installed"; }
+  ! grep '^Remv ' <<< "$s" || no "packages would be removed. Nothing was installed"
+  ! grep -iE '^Inst (rmtfs|tqftpserv|modemmanager|libcamera|kwin|firmware-|mesa|libgl)' <<< "$s" || no "these packages must not come along. Nothing was installed"
+  p=$(sed -nE 's/^Inst ([^ ]+) \[.*/\1/p' <<< "$s" | xargs); [ -z "$p" ] || echo "      newer versions come for: $p"
+  [ -s "$V/before" ] || { installed > "$V/before.new" && mv "$V/before.new" "$V/before"; }
+  echo "      installing $(grep -c '^Inst ' <<< "$s") packages"
+  # shellcheck disable=SC2086
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $PACKS >> "$V/apt.log" 2>&1 || { tail -4 "$V/apt.log"; no "packages not installed"; }
+  installed | LC_ALL=C comm -13 "$V/before" - > "$V/added"; masked || no "a package took the mask away"
+  w=$(mktemp -d "$R/var/tmp/oneli-cellular.XXXXXX") && new=$(mktemp -d "$T.XXXXXX") && chmod 755 "$new" || no "no folder to build in"
+  (cd "$w" && fetch rmtfs https://github.com/linux-msm/rmtfs $RMTFS && fetch tqftpserv https://github.com/linux-msm/tqftpserv $TQFTP && fetch lpac https://github.com/estkme-group/lpac $LPAC) > "$V/build.log" 2>&1 || no "sources not fetched, see $V/build.log"
+  echo "      building"; (build "$w" "$new") >> "$V/build.log" 2>&1 || { tail -5 "$V/build.log"; no "not built, see $V/build.log"; }
+  echo "$RMTFS $TQFTP $LPAC" > "$new/built"; [ ! -e "$T" ] || mv "$T" "$w/old"; mv "$new" "$T"; rm -rf "${w:?}"; have_tools; }
+lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_APDU=qmi_qrtr LPAC_HTTP=stdio timeout 60 "$T/lpac/bin/lpac" "$@"; }
+have_tools() {
+  [ "$(cat "$T/built" 2>/dev/null)" = "$RMTFS $TQFTP $LPAC" ] && [ -x "$T/rmtfs" ] && [ -x "$T/tqftpserv" ] && [ -s "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so" ] && command -v qmicli > /dev/null || no "the tools are not complete. First: run-cellular tools"
+  masked || no "rmtfs.service or tqftpserv.service is not masked"
+  lpac version 2>/dev/null | grep -q '"code":0' || no "lpac does not start"
+  ok "rmtfs, tqftpserv, lpac and qmicli are there, nothing starts them by itself"; }
+same() { local x; for x in $PARTS; do cmp -s "$PL/${x#*:}" "$E/${x%:*}" || { echo "      ${x#*:} differs"; return 1; }; done; }     # partitions against copies
+have_copies() { [ -s "$E/SHA256SUMS" ] && [ "$(wc -l < "$E/SHA256SUMS")" = 4 ] && (cd "$E" && sha256sum --quiet -c SHA256SUMS) > /dev/null 2>&1; }
+copies() { # reads the partitions, never writes them
+  local x; mkdir -p -m 700 "$V" "$E"; chmod 700 "$V" "$E"
+  if ! have_copies; then
+    for x in $PARTS; do [ -e "$PL/${x#*:}" ] || no "partition ${x#*:} not found"; (umask 077; dd if="$PL/${x#*:}" of="$E/${x%:*}" bs=1M status=none) || no "${x#*:} was not copied"; done
+    (cd "$E" && umask 077 && sha256sum modem_fs1 modem_fs2 modem_fsc modem_fsg > SHA256SUMS); sync; fi
+  have_copies || no "the copies are damaged"; same || no "a copy differs from its partition"
+  ok "copies of the modem's four storage partitions, identical, for root only"; }
+firmware() { # the same path that the kernel uses
+  local p; p=$(cat "$R/sys/module/firmware_class/parameters/path"); p=$R$p; [ -s "$p/modem.mdt" ] && [ "$(find -L "$p" -maxdepth 1 -name 'modem.b[0-9]*' -size +0 2>/dev/null | wc -l)" -gt 5 ] || no "modem.mdt and its parts are not at $p"
+  ok "modem firmware is at ${p#"$R"}"; }
+prepare() {
+  have_tools; copies; firmware
+  printf '# oneli cellular: only run-cellular loads these\nblacklist rmtfs_mem\nblacklist ipa\n' > "$CONF" && sync || no "$CONF was not written"
+  ok "the modem's memory driver does not load by itself"; }
+rproc() { local d; for d in "$R"/sys/class/remoteproc/remoteproc*; do case "$(readlink -f "$d/device")" in */4080000.remoteproc) echo "$d"; return;; esac; done; return 1; }
+unit() { systemctl -q is-active "$1"; }
+pid() { systemctl show -p MainPID --value "$1"; }
+# Is a disk or partition open in rmtfs or tqftpserv? DevicePolicy already forbids it, this looks as well
+disk_open() { local u p; for u in oneli-rmtfs oneli-tqftpserv; do p=$(pid $u)
+  [ "${p:-0}" = 0 ] || ! find "$R/proc/$p/fd" -type l \( -lname '/dev/sd*' -o -lname '/dev/disk/*' -o -lname '/dev/block/*' -o -lname '/dev/mapper/*' \) 2>/dev/null | grep -q . || return 0; done; return 1; }
+mode() { timeout 20 qmicli -d $Q --dms-get-operating-mode 2>/dev/null | sed -n "s/^[[:space:]]*Mode: '\(.*\)'/\1/p"; }
+hide() { sed -E '/(EID|ICCID|IMEI|IMSI|eidValue)/d; s/[0-9A-Fa-f]{12,}/.../g'; }     # nothing that names this phone or a card
+why() { dmesg | grep -E '4080000|rmtfs' | tail -2 | hide | xargs -d '\n'; }
+stop() { # modem first, it writes back while it stops, then its services. At every end of a session
+  local d s; d=$(rproc) || return 0
+  if [ "$(cat "$d/state")" != offline ]; then echo "stopping the modem"; timeout 60 sh -c "echo stop > '$d/state'" 2>/dev/null; fi
+  s=$(cat "$d/state"); if [ "$s" = offline ]; then ok "modem is off"; else echo "  NOT off: the modem says $s. The restart may hang, then hold the power key"; fi
+  systemctl stop oneli-rmtfs oneli-tqftpserv 2>/dev/null; }
+end() { # word, sentence
+  stop; if same; then ok "the four partitions are unchanged, byte for byte"; else set -- PARTITION "a partition is not what it was before. Do nothing else, paste this"; fi
+  if have_copies; then ok "the copies are unchanged as well"; else echo "      note: the copies have changed"; fi
+  echo "$1: $2" > "$RUN/result.new"; sync; mv "$RUN/result.new" "$RUN/result"; exit 0; }
+bad() { echo "MODEM: $1. The modem was not started" > "$RUN/result"; exit 1; }
+session() {
+  local secs=$1 d x p t0 now m radio='' last=0 out st slot
+  mkdir -p -m 700 "$RUN"; : > "$RUN/result"
+  case "$(uname -r)" in *-margay4-cellular) ;; *) bad "this kernel has no modem: $(uname -r)";; esac
+  (have_tools; copies; firmware) || bad "the preparation is not complete"
+  d=$(rproc) || bad "the kernel does not know the modem"; [ "$(cat "$d/state")" = offline ] || bad "the modem is not off: $(cat "$d/state")"
+  # ModemManager would take the modem and switch the radio on. Only until the next restart
+  systemctl mask --runtime --now ModemManager.service > /dev/null 2>&1; ! unit ModemManager.service || bad "ModemManager still runs"
+  ok "ModemManager does not run"
+  modprobe rmtfs_mem || bad "the memory driver does not load"; for x in $(seq 20); do [ ! -e "$R/dev/qcom_rmtfs_mem1" ] || break; sleep "${TICK:-1}"; done
+  x=$(cat "$R/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr" 2>/dev/null); m=$(cat "$R/sys/class/rmtfs/qcom_rmtfs_mem1/size" 2>/dev/null)
+  [[ $x =~ ^0x[0-9a-f]+$ && $m =~ ^0x[0-9a-f]+$ ]] && ((x >= 0xc0001000 && x + m < 0xe0000000 && m == 0x280000)) || bad "the shared memory is not where it belongs: ${x:-none} ${m:-}"
+  ok "shared memory at $x, size $m"
+  systemctl reset-failed oneli-rmtfs oneli-tqftpserv 2>/dev/null; mkdir -p -m 700 "$TFTP"
+  # No device but the shared memory, no write access but tqftpserv's own folder. Never -P (real partitions), never -s (starts the modem)
+  systemd-run -q --unit=oneli-tqftpserv -p DevicePolicy=closed -p ProtectSystem=strict -p ProtectHome=yes -p "ReadWritePaths=$TFTP" "$T/tqftpserv" || bad "tqftpserv does not start"
+  systemd-run -q --unit=oneli-rmtfs -p DevicePolicy=closed -p "DeviceAllow=/dev/qcom_rmtfs_mem1 rw" -p ProtectSystem=strict -p ProtectHome=yes "$T/rmtfs" -r -o "$E" -v || end MODEM "rmtfs does not start. The modem was not started"
+  sleep "${TICK:-3}"; unit oneli-rmtfs && unit oneli-tqftpserv || end MODEM "rmtfs or tqftpserv ended at once. The modem was not started"
+  p=$(tr '\0' ' ' < "$R/proc/$(pid oneli-rmtfs)/cmdline"); [ "$p" = "$T/rmtfs -r -o $E -v " ] || end MODEM "rmtfs runs with other options: $p. The modem was not started"
+  ! disk_open || end PARTITION "a disk is open for rmtfs. The modem was not started"
+  ok "rmtfs works on the copies, no disk is open"
+  echo disabled > "$d/recovery"; [ "$(cat "$d/recovery")" = disabled ] || end MODEM "recovery cannot be switched off. The modem was not started"
+  ok "recovery is off: a crashed modem stays off"; journalctl --sync 2>/dev/null; sync
+  echo "starting the modem"; echo "oneli-cellular: starting the modem" > "$R/dev/kmsg"; timeout 90 sh -c "echo start > '$d/state'" || end MODEM "the modem did not start: $(why)"
+  t0=$(date +%s); while now=$(($(date +%s) - t0)); [ $now -lt "$secs" ]; do
+    x=$(cat "$d/state"); [ "$x" = running ] || end MODEM "the modem ended after $now s, it says $x: $(why)"
+    unit oneli-rmtfs && unit oneli-tqftpserv || end MODEM "rmtfs or tqftpserv ended after $now s"
+    ! disk_open || end PARTITION "a disk was open for rmtfs after $now s"
+    # The radio: off as soon as the modem can be asked, then looked at once a minute
+    if [ -z "$radio" ] || [ $((now - last)) -ge 60 ]; then m=$(mode); last=$now
+      case "$m" in
+      low-power|persistent-low-power|mode-only-low-power|offline) [ -n "$radio" ] || ok "radio is off, seen after $now s: $m"; radio=$m ;;
+      '') [ -z "$radio" ] && [ $now -lt 120 ] || end MODEM "the modem runs, but does not say after $now s whether its radio is on" ;;
+      *) echo "      the modem said $m after $now s"; timeout 20 qmicli -d $Q --dms-set-operating-mode=low-power > /dev/null 2>&1; m=$(mode)
+        case "$m" in *low-power) radio=$m; ok "radio is off now: $m" ;; *) end MODEM "the radio cannot be switched off: ${m:-no answer}" ;; esac ;;
+      esac; [ -z "$radio" ] || echo "      $now s: running, radio $radio"; fi
+    journalctl --sync 2>/dev/null; sync -f "$V"; sleep "${TICK:-1}"; done
+  [ -n "$radio" ] || end MODEM "the modem ran, but never said whether its radio is on"
+  ok "the modem ran for $secs s"
+  # Now the eSIM. "No answer" ends cellular, so every known way is tried before
+  st=$(timeout 30 qmicli -d $Q --uim-get-slot-status 2>&1); hide <<< "$st" | sed 's/^/      /'
+  slot=$(awk '/Physical slot/ {n = $3 + 0} /Slot status:/ {a[n] = $3} /Is eUICC: yes/ {if (!f) f = n} END {if (f) print f, a[f]}' <<< "$st")
+  if [ "${slot#* }" = inactive ]; then echo "      the eSIM is in slot ${slot% *}, which is not in use. Switching to it, only until the modem stops"
+    timeout 30 qmicli -d $Q --uim-switch-slot="${slot% *}" 2>&1 | hide | sed 's/^/      /'; sleep "${TICK:-15}"; fi
+  for x in ask power; do
+    [ $x = ask ] || { echo "      no answer yet, switching the cards on once"; for p in 1 2; do timeout 20 qmicli -d $Q --uim-sim-power-on=$p > /dev/null 2>&1; done; sleep "${TICK:-10}"; }
+    for p in 1 2; do out=$(LPAC_APDU_QMI_UIM_SLOT=$p lpac chip info 2> "$RUN/lpac.err")
+      if grep -q '"code":0' <<< "$out" && grep -qE '"eidValue":"[0-9]{32}"' <<< "$out"; then (umask 077; echo "$out" > "$V/chip-info.json"); m=$(mode)
+        end ESIM-YES "Linux reads the eSIM, in slot $p. Its number has 32 digits and stays on the phone. Radio: ${m:-no answer}"; fi
+      echo "      slot $p: $(hide < "$RUN/lpac.err" | tail -1) $(grep -oE '"message":"[^"]*"' <<< "$out" | head -1)"; done; done
+  [ "$(cat "$d/state")" = running ] || end MODEM "the modem ended while the eSIM was asked: $(why)"
+  ! grep -q 'Is eUICC: yes' <<< "$st" || end ESIM-UNDECIDED "the modem sees an eSIM, but lpac gets no answer from it"
+  grep -q 'Physical slot' <<< "$st" || end ESIM-UNDECIDED "the modem does not list its card slots"
+  [[ $radio = *low-power ]] || end ESIM-UNDECIDED "no answer, but the modem was $radio, and cards may have no power then"
+  end ESIM-NO "the modem runs and lists its slots, but no eSIM answers in slot 1 or 2"; }
+loose() { rm -f "$CONF"; ok "the setting for the memory driver is gone"; }
+remove() {
+  local d a s; d=$(rproc) && [ "$(cat "$d/state")" != offline ] && no "the modem is not off. First: run-cellular back"
+  if [ -s "$V/added" ]; then a=$(xargs < "$V/added")
+    # shellcheck disable=SC2086
+    s=$(LC_ALL=C apt-get -s purge $a 2>&1) || no "the packages cannot be removed"
+    s=$(sed -nE 's/^(Purg|Remv) ([^ :]+).*/\2/p' <<< "$s" | LC_ALL=C sort -u | LC_ALL=C comm -23 - "$V/added" | xargs); [ -z "$s" ] || no "other packages need them by now: $s. Nothing was removed"
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y $a > "$R/var/tmp/oneli-cellular-purge.log" 2>&1 || no "packages not removed"; ok "$(wc -w <<< "$a") packages removed"; fi
+  rm -rf "${T:?}" "${V:?}" "${TFTP:?}" "${RUN:?}"; rm -f "$CONF"
+  systemctl unmask rmtfs.service tqftpserv.service > /dev/null 2>&1; ok "tools, copies and settings removed"; }
+case "${1:-}" in
+tools|prepare|loose|remove) "$1" ;;
+session) session "${2:?}" ;;
+result) cat "$RUN/result" 2>/dev/null ;;
+*) sed -n '4,9p' "$0"; exit 2 ;;
+esac

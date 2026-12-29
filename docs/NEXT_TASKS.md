@@ -20,7 +20,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
    2. `rmtfs` only with `-r` and `-o` on a folder of copies, never `-P` or `-s`. The script stops if a real partition is open for it.
    3. One session with the owner: modem runs 10 minutes, then the eSIM is asked for its number. Modem kept out of radio use, recovery off, charger and dock off.
    4. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
-   `coordinator` reads step 1 before the phone is used.
+   **Step 1 is written and tested offline, 29 December:** [`optional/cellular`](../tools/native-shell/optional/cellular/run-cellular), nothing released. `coordinator` reads it before the build and before the phone is used.
 
 ## Waiting
 
