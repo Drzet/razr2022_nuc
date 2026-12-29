@@ -46,13 +46,13 @@ stage)
   systemctl is-active -q flip58-stop.service
   systemctl restart "$unit"
   sync ;;
-ready|eligible)
+ready)
   verify
   cmp monitor "$old/oneli-flip-watch"
   [ "$(uname -r)" = "$base-flip" ]
   status=$(cat /sys/class/power_supply/oneli-flip/trial)
   [[ $status == "0 0 0 0 "[01] ]] || fail "not locked"
-  if [ "$1" = eligible ]; then [ "$status" = "0 0 0 0 1" ] || fail "no safe grant"; fi
+  systemctl is-active -q "$unit"
   test ! -e /sys/module/oneli_core_wdt
   ! compgen -G '/dev/watchdog*' >/dev/null || fail "watchdog busy"
   ;;
@@ -87,7 +87,7 @@ restore)
   install -m 755 oneli-flip-watch "$old/.flip58-new"
   mv -T "$old/.flip58-new" "$old/oneli-flip-watch"
   systemctl restart "$unit" ;;
-before|trial|last|after)
+before|rehearsal|trial|last|after)
   systemctl is-active -q "$unit"
   pid=$(systemctl show -p MainPID --value "$unit")
   [[ $pid =~ ^[1-9][0-9]*$ ]] || fail "monitor has no PID"
@@ -100,17 +100,20 @@ before|trial|last|after)
     *)
       base_only
       cmp oneli-packs "$old/oneli-packs"
-      if [ "$1" = after ]; then
+      if [ "$1" != before ]; then
         verify
         systemctl is-active -q flip58-stop.service
         journalctl -b -u flip58-stop.service -o short-monotonic --no-pager
-        [ "$(cat /run/flip58-start)" = clear ] || fail "charger settings changed or initial read failed during reset"
+        echo "Startup first settings $(cat /run/flip58-start)"
         cmp monitor "$old/oneli-flip-watch"
       else
         cmp oneli-flip-watch "$old/oneli-flip-watch"
       fi
       grep -Fzxq "$old/oneli-flip-watch" "/proc/$pid/cmdline" ;;
   esac
-  python3 -IB observe.py "$1" ;;
+  python3 -IB observe.py "$1"
+  if [ "$1" = rehearsal ] || [ "$1" = after ]; then
+    [ "$(cat /run/flip58-start)" = clear ] || fail "charger settings changed or initial read failed during reset"
+  fi ;;
 *) fail "unknown action" ;;
 esac

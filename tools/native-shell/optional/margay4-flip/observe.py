@@ -60,8 +60,11 @@ def check_off(stage, pins, regs):
     print("U502 REG01 02 08 0B 05 04 0F", " ".join(f"{v:02x}" for v in regs))
     need(all(0 <= v <= 255 for v in regs) and part & 0x78 == 0x68, "charger identity")
     need(not (en & 0x30 or status & 0x18), "charge, boost or charging state active")
-    if stage != "before":
+    if stage == "rehearsal":
+        need(len(pins) == 3 and 1 not in pins[1:], "load switch driven high before RAM start")
+    elif stage != "before":
         need(pins == [1, 0, 0], "CE_N not high or switches not both driven low")
+    if stage != "before":
         need(not (fcc & 63), "zero charge current setting did not hold")
 
 
@@ -103,14 +106,14 @@ def compare(left, right):
 
 
 def main(stage):
-    need(stage in ("before", "trial", "last", "after"), "unknown stage")
+    need(stage in ("before", "rehearsal", "trial", "last", "after"), "unknown stage")
     trial = stage in ("trial", "last")
     need(os.uname().release == BASE + ("-flip" if trial else ""), "wrong kernel")
     pins = outputs()
     regs = registers(trial)
     check_off(stage, pins, regs)
     values = recent(trial)
-    if stage != "before":
+    if stage in ("rehearsal", "trial", "last"):
         compare(list(map(int, Path("reference").read_text().split())), values)
     else:
         compare(values, values)

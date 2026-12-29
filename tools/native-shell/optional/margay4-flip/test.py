@@ -6,6 +6,9 @@ from unittest.mock import patch
 import contextlib
 import io
 import os
+import pty
+import select
+import signal
 import runpy
 import subprocess
 import tempfile
@@ -16,7 +19,6 @@ import observe
 import stop
 
 D = Path(__file__).resolve().parent
-RUN = (D / "run-margay4-flip").read_text()
 OFF = [10, 128, 164, 108, 143, 161, 0]
 
 
@@ -91,11 +93,11 @@ class Check(unittest.TestCase):
                 self.assertEqual(m["alarm"](r)[0], "charging")
 
     def test_loop(self):
-        for fail in ("arm", "cable", "interrupt", "fault", "ok"):
+        for fail in ("arm", "closed", "interrupt", "fault", "ok"):
             ticks = [0.]
             controls = []
-            def contact():
-                if ticks[0] > 12 and fail == "cable":
+            def terminal():
+                if ticks[0] > 12 and fail == "closed":
                     raise ValueError
                 if ticks[0] > 12 and fail == "interrupt":
                     raise InterruptedError
@@ -108,7 +110,7 @@ class Check(unittest.TestCase):
                 return [250, 4050, 310, 73, 2 if controls else 0]
             with patch.multiple(charge, now=lambda: ticks[0], control=controls.append, feed=feed,
                                 sample=sample, outputs=lambda: [1, 0, 0], registers=lambda _: OFF,
-                                contact=contact, state=lambda: [1, 1, 300, 0, 0] if controls else [0, 0, 0, 0, 1]), \
+                                terminal=terminal, state=lambda: [1, 1, 300, 0, 0] if controls else [0, 0, 0, 0, 1]), \
                  patch.object(charge.time, "sleep", lambda s: ticks.__setitem__(0, ticks[0]+s)), \
                  contextlib.redirect_stdout(io.StringIO()) as log:
                 if fail == "ok":
@@ -132,30 +134,71 @@ class Check(unittest.TestCase):
                     charge.stop(99)
                     write.assert_called_once_with(99, b"V")
 
-    def test_cat5(self):
-        functions = RUN[RUN.index("supervise() ("):RUN.index('case "${1:-}"')]
-        with tempfile.TemporaryDirectory() as tmp:
-            script = '''
-set -uo pipefail
-trial_boot=abc
-boot_uuid() { echo abc; }
-S() { return 0; }
-halt() { exit 5; }
-inspect() { [ "$ok" = yes ]; }
-P() {
-  echo ACK 0123456789abcdef0123456789abcdef
-  read -rt 2 token && [ "$token" = 0123456789abcdef0123456789abcdef ] || exit 4
-  echo "STOP VERIFIED, watchcat off"
-}
-''' + functions + '\nfirst_charge'
-            for ok, answer, code, charged in [('no','y',5,False), ('yes','yes',0,False),
-                                              ('yes','Y',0,False), ('yes','y',0,True)]:
-                tty = Path(tmp) / 'choice'
-                tty.write_text(answer+'\n')
-                r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=5,
-                                   env=dict(os.environ, TTY=str(tty), WAYBACK="", ok=ok))
-                self.assertEqual(r.returncode, code, r.stderr)
-                self.assertEqual("STOP VERIFIED" in r.stdout, charged)
+    def test_consent(self):
+        with patch.object(charge, "terminal"), patch.object(charge, "sample", return_value=[5,4047,310,73,0]), \
+             patch.object(charge, "state", return_value=[0,0,0,0,1]) as state, \
+             patch("builtins.input") as reply, patch.object(charge, "numbers") as numbers, \
+             contextlib.redirect_stdout(io.StringIO()):
+            state.return_value = [0]*5
+            self.assertRaises(ValueError, charge.consent)
+            reply.assert_not_called()
+            numbers.assert_called_once()
+            state.return_value[-1] = 1
+            for value in ["", "y ", "Y", "yes", "y"]:
+                reply.return_value = value
+                self.assertEqual(charge.consent(), value == "y")
+
+    def test_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:
+            root = Path(tmp)
+            for name, items in [("qcom-battmgr-usb", dict(current_now=397000, current_max=100000,
+                                                           input_current_limit=100000)),
+                                ("qcom-battmgr-bat", dict(current_now=-188000)),
+                                ("oneli-flip", dict(monitor="v1", registers="10 128"))]:
+                (root/name).mkdir()
+                for k,v in items.items():
+                    (root/name/k).write_text(str(v))
+            charge.numbers(root)
+            self.assertIn("spare -297 mA", out.getvalue())
+            self.assertIn("Main -188 mA", out.getvalue())
+
+    def test_terminal_signals(self):
+        # Real controlling pty, isolated child. No watchdog or sysfs.
+        for key in (b"\x03", None):
+            pid, master = pty.fork()
+            if not pid:
+                try:
+                    signal.signal(signal.SIGHUP, charge.interrupt)
+                    signal.signal(signal.SIGINT, charge.interrupt)
+                    charge.terminal()
+                    os.write(1, b"ready")
+                    select.select([], [], [], 3)
+                except InterruptedError:
+                    os._exit(0)
+                except BaseException:
+                    os._exit(2)
+                os._exit(1)
+            try:
+                self.assertTrue(select.select([master], [], [], 2)[0])
+                self.assertIn(b"ready", os.read(master, 128))
+                if key:
+                    os.write(master, key)
+                else:
+                    os.close(master)
+                    master = None
+            finally:
+                _, status = os.waitpid(pid, 0)
+                if master is not None:
+                    os.close(master)
+            self.assertEqual(status, 0)
+
+    def test_terminal(self):
+        with patch.object(os, "isatty", return_value=True), \
+             patch.object(os, "tcgetpgrp", return_value=os.getpgrp()), patch.object(charge.select, "poll") as poll:
+            poll.return_value.poll.return_value = []
+            charge.terminal()
+            poll.return_value.poll.return_value = [(1, charge.select.POLLHUP)]
+            self.assertRaises(ValueError, charge.terminal)
 
 
 if __name__ == "__main__":

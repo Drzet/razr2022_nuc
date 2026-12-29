@@ -31,9 +31,8 @@ def source():
     files = """options.sh 0008-session.patch check-recipe common.sh build run-margay4-flip accepted
                flip_pins.c watchcat.inc observe.py phone charge.py alerts.patch stop.py flip58-stop.service ../flip-battery/trial/series.sha256 ../flip-battery/review/monitor.patch
                ../pack-telemetry/oneli-flip-watch ../pack-telemetry/oneli-packs ../core-watchdog/oneli-core-wdt.c
-               ../core-watchdog/phone ../margay4/build-margay4 ../margay4/common.sh ../margay2/checks
-               ../margay2/late-start ../margay2/check-late ../keys-torch/phone ../keys-torch/oneli-torch
-               ../keys-torch/oneli-torch.desktop ../../../oneli-camera/camset ../monitoring/compare-image
+               ../margay4/build-margay4 ../margay4/common.sh ../margay2/checks
+               ../margay2/late-start ../margay2/check-late ../../../oneli-camera/camset ../monitoring/compare-image
                ../monitoring/module-diff ../margay1/common.sh ../margay2/common.sh ../margay3/common.sh
                ../../kernel-features ../../../fingerprint/check-shared ../../iris/check.py""".split()
     return sha((BASE + test + "".join(sha((D / f).read_bytes()) for f in files)).encode())

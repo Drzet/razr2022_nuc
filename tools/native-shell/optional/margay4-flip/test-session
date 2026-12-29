@@ -26,9 +26,8 @@ late() { :; }
 login() { :; }
 settle() { :; }
 checks_send() { :; }
-tries() { touch "$OUT/sound-state.txt"; }
 sleep() { :; }
-ask() { return 0; }
+ask() { [[ $1 != *desktop* || $fail != desktop ]]; }
 fb() { FB=transport; }
 transport() {
   if [ "$1" = devices ]; then echo fastboot
@@ -45,27 +44,30 @@ inspect() {
 S() {
   case "$1" in
     *df*) echo 1000 ;;
-    *watchcat-check*) [ "$fail" != arm ] ;;
-    *watchcat-expire*) kernel=base; echo reset >> "$OUT/events" ;;
-    *bootconfig*) echo powerup_reason=0x00004000; echo bootreason=reboot ;;
     *journalctl*) echo kernel ;;
-    *eligible*) [ "$fail" != grant ] ;;
+    *'phone ready'*) [ "$fail" != ready ] && echo handoff >> "$OUT/events" ;;
+    *'checks kernel'*) [ "$fail" != kernel ] ;;
     *stage*) [ "$fail" != stage ] ;;
-    *'systemctl reboot'*) kernel=base ;;
+    *'systemctl reboot'*) kernel=base; echo reboot >> "$OUT/events"; if [ "$fail" != reboot ]; then ((boots+=1)); fi ;;
     *'phone back'*) echo back >> "$OUT/events" ;;
     *) return 0 ;;
   esac
 }
-P() { echo charge >> "$OUT/events"; echo "STOP VERIFIED, watchcat off"; }
-for fail in before stage trial arm last after grant none; do
+for fail in before stage reboot rehearsal trial desktop kernel ready after none; do
   kernel=base; boots=0; OUT=$t/$fail; mkdir "$OUT"
   (go) > "$OUT/log" 2>&1; rc=$?
-  if [ "$fail" = none ]; then
-    [ "$rc" = 0 ] && [ "$(xargs < "$OUT/events")" = "before ram trial last reset after ram trial last charge back" ] || { cat "$OUT/log"; exit 1; }
+  if [[ $fail = none || $fail = after ]]; then
+    [ "$rc" = 0 ] && [ "$(xargs < "$OUT/events")" = "before reboot rehearsal ram trial handoff" ] || { cat "$OUT/log"; exit 1; }
     (go) >/dev/null 2>&1 && exit 1
+    (back) >> "$OUT/log" 2>&1; rc=$?
+    if [ "$fail" = after ]; then
+      [ "$rc" = 1 ] && [ -e "$OUT/session" ] && ! grep -qx back "$OUT/events" || exit 1
+    else
+      [ "$rc" = 0 ] && [ ! -e "$OUT/session" ] && [ "$(tail -2 "$OUT/events" | xargs)" = "after back" ] || exit 1
+    fi
   else
-    [ "$rc" = 1 ] && ! grep -qx charge "$OUT/events" || { cat "$OUT/log"; exit 1; }
+    [ "$rc" = 1 ] && ! grep -qx handoff "$OUT/events" || { cat "$OUT/log"; exit 1; }
     grep -q '^STOP ' "$OUT/log" || { cat "$OUT/log"; exit 1; }
   fi
 done
-echo "PASS host session order, rollback, seven stops, no retry"
+echo "PASS one RAM start, eight blocked handoffs, no retry, later return and failed return"

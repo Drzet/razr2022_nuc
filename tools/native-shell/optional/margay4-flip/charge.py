@@ -1,11 +1,10 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Supervise one charge. A new challenge must cross the cable both ways."""
+"""Supervise one charge. Run in the foreground on the phone with wall power."""
 import contextlib
 import io
 import os
 from pathlib import Path
-import secrets
 import select
 import signal
 import subprocess
@@ -23,15 +22,56 @@ now = time.monotonic
 
 
 def interrupt(*_):
-    raise InterruptedError("connection interrupted")
+    raise InterruptedError("terminal interrupted")
 
 
-def contact():
-    nonce = secrets.token_hex(16)
-    start = now()
-    print("ACK", nonce, flush=True)
-    need(select.select([sys.stdin], [], [], 1.5)[0] and
-         sys.stdin.readline() == nonce + "\n" and now() - start < 1.5, "cat5 did not answer")
+def terminal():
+    poll = select.poll()
+    for fd in (0, 1):
+        need(os.isatty(fd) and os.tcgetpgrp(fd) == os.getpgrp(), "keep the terminal in the foreground")
+        poll.register(fd, select.POLLHUP | select.POLLERR)
+    need(not poll.poll(0), "terminal closed")
+
+
+def numbers(root=PS.parent):
+    def read(name, key):
+        try:
+            return int((root / name / key).read_text())
+        except (OSError, ValueError):
+            return None
+    usb = "qcom-battmgr-usb"
+    bat = "qcom-battmgr-bat"
+    def milli(name, key):
+        v = read(name, key)
+        return None if v is None else int(v / 1000)
+    current, maximum, limit = (milli(usb, k) for k in
+                              ("current_now", "current_max", "input_current_limit"))
+    spare = None if None in (current, maximum, limit) else min(maximum, limit) - current
+    print(f"USB online {read(usb, 'online')}, {milli(usb, 'voltage_now')} mV, current_now {current} mA, "
+          f"current_max {maximum} mA, input_current_limit {limit} mA, spare {spare} mA")
+    print(f"Main {milli(bat, 'current_now')} mA, {milli(bat, 'voltage_now')} mV, "
+          f"temperature {read(bat, 'temp')} tenths C")
+    print("Start needs main current >= 0 and spare >= 400 mA for the minimum 200 mA input grant.")
+    print("Driver sample (v1 flip dC, die dC, mA, mV, %, state, main dC, mA, flags, latch, history, fault)",
+          (root / "oneli-flip/monitor").read_text().strip())
+    print("U502 REG01 02 08 0B 05 04 0F", (root / "oneli-flip/registers").read_text().strip())
+
+
+def eligible():
+    flags = state()
+    if flags != [0, 0, 0, 0, 1]:
+        print("Trial used, active, set mA, stop pending, eligible", *flags)
+        numbers()
+        raise ValueError("no safe grant")
+
+
+def consent():
+    terminal()
+    eligible()
+    ma, mv, t, pct, charging = sample()
+    need(not charging, "charger already active")
+    print(f"Flip {ma:+d} mA  {mv} mV  {t/10:.1f} C  {pct}%")
+    return input("Wall charger connected? Allow up to 300 mA for 10 minutes? Type y only. ") == "y"
 
 
 def control(command):
@@ -60,12 +100,12 @@ def feed(fd):
 def supervise(fd):
     # Exercise the live-core check (at least one second between checks).
     time.sleep(1.1)
-    contact()
+    terminal()
     feed(fd)
-    need(state() == [0, 0, 0, 0, 1], "driver not locked")
+    eligible()
     check_off("trial", outputs(), registers(True))
     need(sample()[-1] == 0, "charger already active")
-    contact()
+    terminal()
     feed(fd)
     start = now()
     control("start")
@@ -74,7 +114,7 @@ def supervise(fd):
         elapsed = now() - start
         if elapsed >= 600:
             return
-        contact()
+        terminal()
         feed(fd)
         if now() - start >= 600:
             return
@@ -93,7 +133,7 @@ def supervise(fd):
 def stop(fd):
     # Ignore disconnects during the stop. Do not print to a broken pipe
     # until the permission is gone and readback has succeeded.
-    for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+    for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGTSTP):
         signal.signal(sig, signal.SIG_IGN)
     control("stop")
     need(state()[1:4] == [0, 0, 0], "stop still pending")
@@ -105,12 +145,26 @@ def stop(fd):
     return report.getvalue()
 
 
-def main(boot):
+def main():
+    os.chdir(Path(__file__).resolve().parent)
+    checked = Path("checked")
+    boot = checked.read_text().strip()
     need(os.uname().release == BASE + "-flip" and BOOT.read_text().strip() == boot,
          "different boot")
-    for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+    for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGTSTP):
         signal.signal(sig, interrupt)
-    contact()
+    terminal()
+    eligible()
+    subprocess.run(["bash", "phone", "ready"], check=True)
+    subprocess.run(["bash", "phone", "last"], check=True)
+    # Atomically consume the boot-specific handoff. No second prompt.
+    checked.unlink()
+    if not consent():
+        print("No charge. Restart normally when ready.")
+        return
+    terminal()
+    eligible()
+    subprocess.run(["bash", "phone", "ready"], check=True)
     need(CPU.read_text().strip() == "0-7" and not ID.exists(), "unexpected watchdog state")
     subprocess.run(["insmod", "/run/watchcat/oneli-core-wdt.ko", "timeout=10"], check=True)
     device = "watchdog" + str(int(ID.read_text()))
@@ -130,11 +184,11 @@ def main(boot):
         need(CPU.read_text().strip() == "0-7", "watchcat did not release core")
         subprocess.run(["rmmod", "oneli_core_wdt"], check=True)
         print(evidence, end="")
-    print("STOP VERIFIED, watchcat off", flush=True)
+    print("STOP VERIFIED, watchcat off. Restart normally when ready, then use back on cat5.", flush=True)
 
 
 if __name__ == "__main__":
     try:
-        main(*sys.argv[1:])
+        main()
     except Exception as exc:
-        sys.exit(f"STOP: {exc}. Unplug USB and check the return to margay4.")
+        sys.exit(f"STOP: {exc}. Unplug power. If no reset follows, restart normally and use back on cat5.")
