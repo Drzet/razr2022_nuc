@@ -12,7 +12,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 **First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Everything else waits for the phone, offline work may go on.
 
-1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3 · owner. Does the phone restart by itself?
+1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
 2. Install `margay4`, the base for the next step · `kernel`, owner.
 3. Test kernel from RAM: `margay4` with the flip driver, all charging off, and the watchdog built for it · `flip`. It has to show: values right, charger off at the start **and after a watchdog restart** (CE_N), monitor takes over.
 4. One charge at 300 mA with the owner present. Released separately by `coordinator`.
