@@ -1,0 +1,100 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Run the real session logic with disposable local files. No live transport.
+set -uo pipefail
+cd "$(dirname "$0")" || exit
+t=$(mktemp -d) || exit
+trap 'rm -rf -- "$t"' EXIT
+source <(sed -n '/^BAD=/,/^case "/{ /^case "/!p; }' run-margay4-flip3)
+halt() { echo "STOP $1"; exit 1; }
+HOME=$t; D=$t; C=$t; A=unused; SET1=set; Y=y; R1=base; R4=trial; IMG1=installed; I1=hash; W4=$t
+printf '%s\n' '#!/bin/bash' 'printf "RECIPE %064d\\n" 0' > "$D/check-recipe"
+printf '%s\n' '#!/bin/bash' 'exit 0' > "$D/build"
+cp "$D/build" "$C/camset"
+chmod +x "$D"/{build,check-recipe,camset}
+echo ram > "$W4/margay4-flip3.image"; echo set > "$W4/margay4-flip3.set"
+(cd "$W4" && sha256sum margay4-flip3.image > margay4-flip3.sha256)
+printf 'ram %064d\ncombined %064d\n' 0 0 > "$D/released-starts"
+TTY=$t/answer; echo y > "$TTY"
+baseline() { :; }
+reach() { :; }
+flashed() { :; }
+addr() { :; }
+send() { :; }
+late() { :; }
+settle() { :; }
+sleep() { :; }
+ask() { return 0; }
+fb() { FB=transport; }
+transport() {
+  if [ "$1" = devices ]; then echo fastboot
+  elif [ "$1 $2" = "boot ram" ]; then kernel=trial; ((boots+=1)); echo ram >> "$OUT/events"
+  else exit 8; fi
+}
+runs() { [ "$kernel" = "$1" ]; }
+boot_uuid() { echo "$kernel-$boots"; }
+inspect() {
+  echo "$1" >> "$OUT/events"
+  touch "$OUT/$1.txt"
+  [ "$fail" != "$1" ]
+}
+S() {
+  case "$1" in
+    *qcom-battmgr-bat/capacity)
+      case "$kernel-$fail" in
+        base-invalid) echo unknown ;;
+        trial-high) echo 61 ;;
+        base-*) echo 56 ;;
+        *) echo 60 ;;
+      esac ;;
+    *df*) echo 1000 ;;
+    *journalctl*) echo kernel ;;
+    *'phone ready'*) [ "$fail" != ready ] && echo handoff >> "$OUT/events" ;;
+    *stage*) [ "$fail" != stage ] ;;
+    *'systemctl reboot'*) kernel=base; echo reboot >> "$OUT/events"; if [ "$fail" != reboot ]; then ((boots+=1)); fi ;;
+    *'phone back'*) echo back >> "$OUT/events" ;;
+    *) return 0 ;;
+  esac
+}
+for fail in invalid high before stage reboot rehearsal trial ready after none; do
+  kernel=base; boots=0; OUT=$t/$fail; mkdir "$OUT"; touch "$OUT/events"
+  (go) > "$OUT/log" 2>&1; rc=$?
+  if [[ $fail = none || $fail = after ]]; then
+    [ "$rc" = 0 ] && [ "$(xargs < "$OUT/events")" = "before reboot rehearsal ram trial handoff" ] || { cat "$OUT/log"; exit 1; }
+    (go) >/dev/null 2>&1 && exit 1
+    (back) >> "$OUT/log" 2>&1; rc=$?
+    if [ "$fail" = after ]; then
+      [ "$rc" = 1 ] && [ -e "$OUT/session" ] && ! grep -qx back "$OUT/events" || exit 1
+    else
+      [ "$rc" = 0 ] && [ ! -e "$OUT/session" ] && [ "$(tail -2 "$OUT/events" | xargs)" = "after back" ] || exit 1
+    fi
+  else
+    [ "$rc" = 1 ] && ! grep -qx handoff "$OUT/events" || { cat "$OUT/log"; exit 1; }
+    grep -q '^STOP ' "$OUT/log" || { cat "$OUT/log"; exit 1; }
+  fi
+done
+echo "PASS one RAM start, eight blocked handoffs, no retry, later return and failed return"
+# Exercise the phone handoff with a disposable /run, /sys and /etc.
+# No privilege, module, live service, network or phone involved.
+root=$t/root
+mkdir -p "$root"/{run/flip58,etc/systemd/system/oneli-flip-watch.service.d,var/lib/oneli-margay4-flip,usr/local/lib/oneli-packs,sys/class/power_supply/oneli-flip}
+sed "s|/run/flip58|$root/run/flip58|g;s|/sys/|$root/sys/|g;s|/etc/|$root/etc/|g;s|/var/lib/|$root/var/lib/|g;s|/usr/local/|$root/usr/local/|g;s|/dev/watchdog|$root/dev/watchdog|g" phone > "$root/phone"
+(
+  set -e
+  systemctl() { return 0; }
+  uname() { echo 7.3.0-rc6-margay4-flip3; }
+  export -f systemctl uname
+  cd "$root/run/flip58"
+  touch flip58-stop.service monitor reader stop.py oneli-packs
+  cp flip58-stop.service "$root/etc/systemd/system/"
+  cp monitor "$root/usr/local/lib/oneli-packs/oneli-flip-watch"
+  cp reader stop.py oneli-packs "$root/var/lib/oneli-margay4-flip/"
+  sed -n '/^\[Service\]/,/^END$/{ /^END$/!p; }' "$root/phone" > "$root/etc/systemd/system/oneli-flip-watch.service.d/58-margay4-flip3.conf"
+  echo '0 0 0 0 1' > "$root/sys/class/power_supply/oneli-flip/trial"
+  bash "$root/phone" ready
+  echo '1 1 300 0 0' > "$root/sys/class/power_supply/oneli-flip/trial"
+  if bash "$root/phone" ready 2>/dev/null; then exit 1; fi
+)
+rc=$?
+[ "$rc" = 0 ] || exit 1
+echo "PASS phone ready and refusal of active session"

@@ -1,0 +1,145 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# No kernel build. Extract the actual policy, ping and age checks.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd)
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+cd "$t"
+F=$D/../flip-battery/trial
+apply() { git apply --whitespace=error --include='drivers/power/supply/oneli_*' "$1"; }
+while read -r hash file; do
+  [ "$(sha256sum < "$F/$file" | cut -d' ' -f1)" = "$hash" ]
+  apply "$F/$file"
+done < "$F/series.sha256"
+apply "$D/../margay4-flip/0008-session.patch"
+apply "$D/../margay4-flip2/0009-reasons.patch"
+apply "$D/0010-use.patch"
+for file in drivers/power/supply/oneli_*; do
+  grep -Fxq "$(git hash-object "$file") $file" "$D/accepted"
+  cp "$file" .
+done
+cp "$D/../margay4-flip/flip_pins.c" "$D/../core-watchdog/oneli-core-wdt.c" .
+patch --batch --fuzz=0 oneli-core-wdt.c < "$D/watchcat.patch"
+cc -std=c11 -O2 -Wall -Wextra -Werror -I. "$F/test.c" -o policy
+./policy
+cat > timing.c <<'C'
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include "oneli_policy.h"
+typedef long long s64;
+typedef unsigned long long u64;
+struct watchdog_device { int timeout; };
+static struct watchdog_device wdd = {10};
+#include <stdbool.h>
+#include "oneli_control.h"
+struct flip { int limit_ma; s64 until, lease; int step; bool delivered, direct, latched, fresh; s64 last_ms, connected; struct control ctl; struct protection guard; };
+#define EXPIRE_MS 3000
+static struct shared { u64 alive, beat, state; } core, *sh = &core;
+static int watching = 1;
+static u64 last_alive;
+static s64 last_look, tick;
+#define put(p,v) (*(p) = (v))
+#define READ_ONCE(x) (x)
+#define WRITE_ONCE(x,v) ((x) = (v))
+#define ktime_get() tick
+#define ktime_ms_delta(a,b) ((a)-(b))
+#define pr_crit_ratelimited(...) ((void)0)
+C
+sed -n '/^static int core_ping(/,/^}/p; /^s64 oneli_watchcat_age_ms(void)$/,/^}/p' oneli-core-wdt.c >> timing.c
+sed -n '/^enum step /p; /^static bool using_pack(/,/^}/p; /^static enum step completed(/,/^}/p; /^static const char [*]use_demand(/,/^}/p; /^static const char [*]blocked(/,/^}/p' oneli_flip.c >> timing.c
+cat >> timing.c <<'C'
+int main(void)
+{
+	struct flip f = {300, 600000, 3950};
+	struct protection p = {0};
+	struct reading s = {.main_mv=4100, .main_ma=1200, .main_dc=310,
+		.flip_mv=4035, .flip_dc=350, .soc=72, .flags=8, .usb_ma=700,
+		.usb_max_ma=3000, .usb_mv=8818, .online=1, .ready=1, .vbus=1};
+	struct demand d;
+	core.state = core.alive = 1;
+	tick = 950;
+	assert(!core_ping(&wdd));
+	tick += 1600;
+	assert(oneli_watchcat_age_ms() == 1600);
+	assert(!blocked(&f, tick, oneli_watchcat_age_ms()));
+	assert(core_ping(&wdd) == -EIO);
+	tick = 3450;
+	assert(!strcmp(blocked(&f, tick, oneli_watchcat_age_ms()), "watchcat-stale"));
+	assert(!strcmp(blocked(&f, 3950, 0), "lease-expired"));
+	assert(!strcmp(blocked(&f, 600000, 0), "ten-minutes"));
+	d = decide(&p, &s, 0);
+	cap_trial(&d, 300);
+	assert(d.ma == 300 && d.input_ma == 300);
+	s.main_ma = -20;
+	assert(decide(&p, &s, 1000).ma);
+	s.main_ma = 1200;
+	s.usb_ma = 2900;
+	assert(decide(&p, &s, 30999).ma == 180);
+	assert(!decide(&p, &s, 31000).ma && !strcmp(p.denied, "deficit-30s"));
+	s.main_mv = 4401;
+	assert(!decide(&p, &s, 32000).ma && !strcmp(p.denied, "main-over-4400"));
+	puts("PASS watchcat progress, stale/lease/time cutoffs, deficit and voltage reasons");
+	f.step = CHARGE;
+	f.lease = 601000;
+	f.last_ms = 599100;
+	f.fresh = f.delivered = true;
+	f.ctl.valid = 1;
+	f.ctl.applied.ma = 300;
+	assert(completed(&f, 600000, 500) == UNPLUG);
+	assert(completed(&f, 599999, 500) == ABORTED);
+	assert(completed(&f, 600000, 2500) == ABORTED);
+	assert(completed(&f, 601000, 10) == ABORTED);
+	f.step = LOW_TEST;
+	f.ctl.applied.ma = 0;
+	s = (struct reading){.main_mv=4060, .main_ma=-136, .main_dc=310,
+		.flip_mv=4081, .flip_dc=351, .soc=75, .flags=8};
+	for (int phase = LOW_TEST; phase <= PAIR_TEST; phase += 2) {
+		f.step = phase;
+		f.guard = (struct protection){0};
+		f.ctl.applied.path = ISOLATE;
+		f.until = phase == LOW_TEST ? 35000 : 210000;
+		f.connected = 0;
+		for (int ms = 0; ms < f.until; ms += 1000) {
+			s.flip_ma = !f.connected ? 0 : -5;
+			d = decide(&f.guard, &s, ms);
+			assert(!use_demand(&f, &s, &d, ms));
+			assert(d.path == (ms < 15000 ? ISOLATE :
+			       (phase == LOW_TEST || ms < 30000) ? RESISTIVE : BOTH));
+			if (d.path && !f.connected)
+				f.connected = ms;
+			f.ctl.applied = d;
+			f.direct = d.path == BOTH;
+			f.last_ms = ms;
+		}
+		assert(completed(&f, f.until, 500) == (phase == LOW_TEST ? CHECK_OFF : FINISHED));
+		f.delivered = false;
+		assert(completed(&f, f.until, 500) == ABORTED);
+		f.delivered = true;
+		s.vbus = 1;
+		assert(!strcmp(use_demand(&f, &s, &d, 32000), "power-returned"));
+		s.vbus = 0;
+		s.online = 1;
+		assert(!strcmp(use_demand(&f, &s, &d, 32000), "power-returned"));
+		s.online = 0;
+		s.flip_ma = -1200;
+		assert(!strcmp(use_demand(&f, &s, &d, 32000), "use-current"));
+	}
+	s.flip_ma = -5;
+	s.flip_mv = 4106;
+	d = decide(&f.guard, &s, 211000);
+	assert(!strcmp(use_demand(&f, &s, &d, 211000), "direct-gap"));
+	puts("PASS timed charge, isolation, resistor, paired use, replug, current and direct exit");
+}
+C
+cc -std=c11 -Wall -Werror timing.c -o timing
+./timing
+cc -I. -std=c11 -Wall -Wextra -Werror "$D/normal.c" -o normal
+./normal
+if [ "$#" = 1 ]; then
+  echo 'obj-m := oneli_flip.o flip_pins.o oneli-core-wdt.o' > Makefile
+  make -C "$1" M="$t" ARCH=arm64 W=1 KCFLAGS=-Werror oneli_flip.o flip_pins.o oneli-core-wdt.o
+  file ./*.o
+fi

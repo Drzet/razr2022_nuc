@@ -1,0 +1,338 @@
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -17,7 +17,13 @@
+ #define SAMPLE_MS 1000
+ #define EXPIRE_MS 3000
+ 
++enum step { LOCKED, CHARGE, UNPLUG, LOW_TEST, CHECK_OFF, PAIR_TEST, FINISHED, ABORTED };
++
+ struct flip {
++	enum step step;
++	bool delivered, direct;
++	int rest_ma;
++	s64 connected;
+ 	struct i2c_client *sgm, *bq;
+ 	struct gpio_desc *gpio[LINE_COUNT];
+ 	struct control ctl;
+@@ -58,12 +64,17 @@
+ 	return ms;
+ }
+ 
++static bool using_pack(struct flip *f)
++{
++	return f->step == LOW_TEST || f->step == PAIR_TEST;
++}
++
+ static const char *blocked(struct flip *f, s64 now, s64 age)
+ {
+ 	if (!f->limit_ma)
+ 		return "locked";
+ 	if (now >= f->until)
+-		return "ten-minutes";
++		return using_pack(f) ? "use-time" : "ten-minutes";
+ 	if (now >= f->lease)
+ 		return "lease-expired";
+ 	if (age < 0)
+@@ -80,11 +91,21 @@
+ {
+ 	struct flip *f = container_of(ctl, struct flip, ctl);
+ 
+-	if (value && (id != CE || !permitted(f)))
++	if (value && (!permitted(f) || (id == CE ? f->step != CHARGE :
++		    !using_pack(f) || (id == HIGH_LOAD && f->step != PAIR_TEST))))
+ 		return -EPERM;
+ 	if (value && now_ms() - f->sample_start >= SAMPLE_MS)
+ 		return -ETIMEDOUT;
+-	return gpiod_set_value_cansleep(f->gpio[id], value) ? -EIO : 0;
++	if (value && id != CE) {
++		int bus = i2c_smbus_read_byte_data(f->sgm, STATUS2);
++
++		if (bus < 0 || (bus & 0x84) || !permitted(f) ||
++		    now_ms() - f->sample_start >= SAMPLE_MS)
++			return -EAGAIN;
++	}
++	if (gpiod_set_value_cansleep(f->gpio[id], value))
++		return -EIO;
++	return gpiod_get_value_cansleep(f->gpio[id]) == value ? 0 : -EIO;
+ }
+ 
+ static int read_chip(struct control *ctl, int reg)
+@@ -98,9 +119,9 @@
+ {
+ 	struct flip *f = container_of(ctl, struct flip, ctl);
+ 
+-	if (reg == ENABLE && ((value & 0x20) || ((value & 0x10) && !permitted(f))))
++	if (reg == ENABLE && ((value & 0x20) || ((value & 0x10) && (f->step != CHARGE || !permitted(f)))))
+ 		return -EPERM;
+-	if (reg == FCC && ((value & 63) > 5 || ((value & 63) && !permitted(f))))
++	if (reg == FCC && ((value & 63) > 5 || ((value & 63) && (f->step != CHARGE || !permitted(f)))))
+ 		return -EPERM;
+ 	return i2c_smbus_write_byte_data(f->sgm, reg, value);
+ }
+@@ -236,6 +257,22 @@
+ 	return 0;
+ }
+ 
++/* Only a timed, observed run can unlock the following phase. */
++static enum step completed(struct flip *f, s64 now, s64 age)
++{
++	if (!f->delivered || f->latched || !f->fresh || now - f->last_ms >= EXPIRE_MS ||
++	    age < 0 || age >= 2500 || now < f->until || f->lease <= now ||
++	    !f->ctl.valid)
++		return ABORTED;
++	if (f->step == CHARGE && f->ctl.applied.ma)
++		return UNPLUG;
++	if (f->step == LOW_TEST && f->ctl.applied.path == RESISTIVE)
++		return CHECK_OFF;
++	if (f->step == PAIR_TEST && f->ctl.applied.path == BOTH)
++		return FINISHED;
++	return ABORTED;
++}
++
+ /* Log after inhibition. A read failure leaves a partial sample. Never
+  * substitute an older good sample for that failed acquisition.
+  */
+@@ -245,12 +282,22 @@
+ 	s64 now = now_ms();
+ 	int ret, requested = f->limit_ma;
+ 	int applied = f->ctl.valid ? f->ctl.applied.ma : -1;
+-
++	enum step next = ABORTED;
++	int path = f->ctl.valid ? (int)f->ctl.applied.path : -1;
++
++	if (requested && (!strcmp(why, "ten-minutes") || !strcmp(why, "use-time"))) {
++		next = completed(f, now, age);
++		if (next == ABORTED)
++			why = "unconfirmed";
++	}
+ 	f->limit_ma = 0;
+ 	ret = inhibit(&f->ctl);
++	if (requested || ret || !strcmp(why, "supervisor") ||
++	    (f->suspended && f->step != LOCKED))
++		f->step = ret ? ABORTED : next;
+ 	dev_warn(&f->sgm->dev,
+-		 "flip-stop reason=%s err=%d inhibit=%d requested=%d applied=%d watch_ms=%lld lease_left=%lld until_left=%lld sample=%s last_age_ms=%lld main_mV_mA_dC=%d/%d/%d flip_mV_mA_dC_pct=%d/%d/%d/%d usb_mV_mA_max_limit=%d/%d/%d/%d online=%d vbus=%d ready=%d state=%d flags=%#x cooling=%d latch=%d fault=%#x history=%#x trip=%d deficit_until=%llu\n",
+-		 why, err, ret, requested, applied, age, f->lease - now, f->until - now,
++		 "flip-stop reason=%s path=%d next=%d err=%d inhibit=%d requested=%d applied=%d watch_ms=%lld lease_left=%lld until_left=%lld sample=%s last_age_ms=%lld main_mV_mA_dC=%d/%d/%d flip_mV_mA_dC_pct=%d/%d/%d/%d usb_mV_mA_max_limit=%d/%d/%d/%d online=%d vbus=%d ready=%d state=%d flags=%#x cooling=%d latch=%d fault=%#x history=%#x trip=%d deficit_until=%llu\n",
++		 why, path, f->step, err, ret, requested, applied, age, f->lease - now, f->until - now,
+ 		 s == &f->last ? "last" : "poll", now - f->last_ms,
+ 		 s->main_mv, s->main_ma, s->main_dc, s->flip_mv, s->flip_ma,
+ 		 s->flip_dc, s->soc, s->usb_mv, s->usb_ma, s->reported_ma,
+@@ -309,7 +356,8 @@
+ 	if (f->limit_ma) {
+ 		left = min(f->lease, f->until) - now_ms();
+ 		if (left <= 0)
+-			stop_outputs(f, now_ms() >= f->until ? "ten-minutes" : "lease-expired",
++			stop_outputs(f, now_ms() >= f->until ?
++				     (using_pack(f) ? "use-time" : "ten-minutes") : "lease-expired",
+ 				     -ETIMEDOUT, &f->last, watch_age());
+ 		else
+ 			mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(left));
+@@ -334,6 +382,34 @@
+ 			defer_sample(f, -ETIMEDOUT, "sample-expired", &f->last, watch_age());
+ 	}
+ 	mutex_unlock(&f->lock);
++}
++
++static const char *use_demand(struct flip *f, const struct reading *s,
++			      struct demand *d, s64 now)
++{
++	int dv = s->flip_mv - s->main_mv, gap = ocv_gap(s);
++
++	if (s->online || s->vbus || s->charge_state || d->ma)
++		return "power-returned";
++	if (s->main_ma > 0 || s->flip_ma > (f->connected ? 0 : 30) || s->flip_ma <= -1200)
++		return "use-current";
++	if (!sane(s) || s->cooling >= 4 || (s->flags & 4) || f->guard.reason)
++		return "pack-range";
++	if (dv < 4 || dv > 800 || gap < 0 || gap > 800)
++		return "use-gap";
++	if (f->step == LOW_TEST && d->path == BOTH) {
++		d->path = RESISTIVE;
++		f->guard.path = RESISTIVE;
++	}
++	if (f->step == PAIR_TEST && d->path == BOTH && !f->direct && !f->delivered)
++		return "no-flow";
++	if (f->ctl.applied.path == BOTH && d->path != BOTH)
++		return "direct-gap";
++	if (d->path == ISOLATE && (f->connected || now + 5000 >= f->until))
++		return "no-low";
++	if (f->step == PAIR_TEST && !f->direct && now + 165000 >= f->until)
++		return "no-direct";
++	return NULL;
+ }
+ 
+ static void poll_pack(struct work_struct *work)
+@@ -398,15 +474,30 @@
+ 			f->latched = true;
+ 		age = watch_age();
+ 		why = blocked(f, now_ms(), age);
++		if (why && (!strcmp(why, "ten-minutes") || !strcmp(why, "use-time")) &&
++		    (f->latched || !sane(&s) || s.cooling >= 4 ||
++		     (using_pack(f) ? (s.online || s.vbus || s.charge_state ||
++		      s.main_ma > 0 || s.flip_ma > 0 || s.flip_ma <= -1200 ||
++		      d.path < f->ctl.applied.path) :
++		      (!d.ma || s.flip_ma > 330 || s.flip_ma < -30))))
++			why = "unsafe-end";
+ 		if (!why && f->latched)
+ 			why = "latched";
+-		if (!why && d.path != ISOLATE)
++		if (!why && using_pack(f))
++			why = use_demand(f, &s, &d, now_ms());
++		else if (!why && d.path != ISOLATE)
+ 			why = "bridge-request";
+-		if (!why && !d.ma)
++		if (!why && !using_pack(f) && !d.ma)
+ 			why = f->guard.denied ?: "no-demand";
+-		if (!why && (s.flip_ma > 330 || s.flip_ma < -30))
++		if (!why && !using_pack(f) && (s.flip_ma > 330 || s.flip_ma < -30))
+ 			why = "flip-current";
+ 		if (why) {
++			if ((!strcmp(why, "ten-minutes") || !strcmp(why, "use-time")) &&
++			    f->lease > now_ms() && age >= 0 && age < 2500) {
++				stop_outputs(f, why, 0, &s, age);
++				mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(SAMPLE_MS));
++				goto out;
++			}
+ 			defer_sample(f, -ECANCELED, why, &s, age);
+ 			goto out;
+ 		}
+@@ -433,6 +524,29 @@
+ 			     &s, age);
+ 		goto out;
+ 	}
++	if (f->limit_ma) {
++		if (!d.path && using_pack(f))
++			f->rest_ma = s.flip_ma;
++		if (d.path && (!f->connected || (d.path == BOTH && !f->direct))) {
++			if (d.path == BOTH)
++				f->rest_ma = s.flip_ma;
++			f->connected = now_ms();
++			f->direct = d.path == BOTH;
++			f->delivered = false;
++		}
++		if ((f->step == CHARGE && s.flip_ma > 30 && s.charge_state) ||
++		    (using_pack(f) && s.flip_ma < 0 && d.path &&
++		     f->connected && start > f->connected &&
++		     s.flip_ma < f->rest_ma))
++			f->delivered = true;
++		dev_info(&f->sgm->dev,
++			 "flip-step phase=%d main_mV_mA_dC=%d/%d/%d flip_mV_mA_dC=%d/%d/%d gap=%d path=%d set=%d reason=%s\n",
++			 f->step, s.main_mv, s.main_ma, s.main_dc, s.flip_mv, s.flip_ma,
++			 s.flip_dc, ocv_gap(&s), d.path, d.ma,
++			 d.ma ? (f->guard.deficit_until_ms ? "USB reserve low" : "wall power available") :
++			 d.path == BOTH ? "both gaps allow direct use" :
++			 d.path ? "resistor limits current" : "waiting in isolation");
++	}
+ 	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state)
+ 		power_supply_changed(f->psy);
+ 	f->last = s;
+@@ -502,7 +616,13 @@
+ 
+ static irqreturn_t chip_irq(int irq, void *data)
+ {
+-	refresh(data);
++	struct flip *f = data;
++
++	mutex_lock(&f->lock);
++	if (using_pack(f) && expect_bits(&f->ctl, STATUS2, 0x84, 0))
++		stop_outputs(f, "power-returned", -EIO, &f->last, watch_age());
++	mutex_unlock(&f->lock);
++	refresh(f);
+ 	return IRQ_HANDLED;
+ }
+ 
+@@ -577,7 +697,7 @@
+ 	struct demand d;
+ 	s64 now = now_ms();
+ 
+-	if (!running(f) || f->used || f->latched || f->retry_stop || !f->fresh ||
++	if (!running(f) || f->step != LOCKED || f->used || f->latched || f->retry_stop || !f->fresh ||
+ 	    now - f->last_ms >= EXPIRE_MS || !f->ctl.valid || f->ctl.applied.ma ||
+ 	    f->last.charge_state || abs(f->last.flip_ma) > 30)
+ 		return false;
+@@ -585,6 +705,23 @@
+ 	return d.ma && d.path == ISOLATE && !copy.locked;
+ }
+ 
++static ssize_t phase_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
++	struct reading *s = &f->last;
++	ssize_t n;
++
++	mutex_lock(&f->lock);
++	n = sysfs_emit(buf, "%d %d %d %d %d %d %d %d %d %d %d %d\n",
++		       f->step, f->ctl.valid ? (int)f->ctl.applied.path : -1,
++		       f->fresh && now_ms() - f->last_ms < EXPIRE_MS,
++		       s->online, s->vbus, s->main_mv, s->main_ma, s->main_dc,
++		       s->flip_mv, s->flip_ma, s->flip_dc, ocv_gap(s));
++	mutex_unlock(&f->lock);
++	return n;
++}
++static DEVICE_ATTR_RO(phase);
++
+ static ssize_t trial_show(struct device *dev, struct device_attribute *attr, char *buf)
+ {
+ 	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
+@@ -602,6 +739,8 @@
+ {
+ 	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
+ 	bool start = sysfs_streq(buf, "start");
++	bool low = sysfs_streq(buf, "resistor"), pair = sysfs_streq(buf, "paired");
++	bool begin = start || low || pair;
+ 	ssize_t ret = -EPERM;
+ 	s64 now, age;
+ 	const char *why;
+@@ -613,7 +752,7 @@
+ 		ret = stop_outputs(f, "supervisor", 0, &f->last, age) ? -EIO : (ssize_t)count;
+ 		goto out;
+ 	}
+-	why = start ? NULL : blocked(f, now, age);
++	why = begin ? NULL : blocked(f, now, age);
+ 	if (!why && (age < 0 || age >= 2500))
+ 		why = age < 0 ? "watchcat-off" : "watchcat-stale";
+ 	if (!why && (!running(f) || f->latched || f->retry_stop))
+@@ -622,19 +761,30 @@
+ 		why = "sample-expired";
+ 	if (!why && !sane(&f->last))
+ 		why = f->last.main_mv > 4400 ? "main-over-4400" : "pack-range";
+-	if (!why && (!f->last.online || !f->last.vbus || !f->last.ready))
++	if (!why && (low || pair || using_pack(f))) {
++		if (f->last.online || f->last.vbus || f->last.charge_state)
++			why = "power-returned";
++	} else if (!why && (!f->last.online || !f->last.vbus || !f->last.ready))
+ 		why = "input-lost";
+ 	if (why)
+ 		goto fail;
+-	if (start && eligible(f)) {
++	if ((start && f->step == LOCKED && eligible(f)) ||
++	    (((low && f->step == UNPLUG) || (pair && f->step == CHECK_OFF)) &&
++	     f->ctl.valid && !f->ctl.applied.ma && !f->ctl.applied.path &&
++	     abs(f->last.flip_ma) <= 30 && !f->guard.locked)) {
++		f->step = start ? CHARGE : low ? LOW_TEST : PAIR_TEST;
++		f->connected = 0;
++		f->delivered = false;
++		f->direct = false;
++		interrupted(&f->guard, now);
+ 		f->used = true;
+ 		f->limit_ma = 300;
+-		f->until = now + 600000;
++		f->until = now + (start ? 600000 : low ? 35000 : 210000);
+ 		f->generation++;
+ 		mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(3000));
+ 		mod_delayed_work(system_unbound_wq, &f->poll, 0);
+ 	} else if (!sysfs_streq(buf, "ping")) {
+-		why = start ? "start-refused" : "bad-command";
++		why = begin ? "start-refused" : "bad-command";
+ 		goto fail;
+ 	}
+ 	f->lease = now + 3000;
+@@ -653,6 +803,7 @@
+ 	&dev_attr_monitor.attr,
+ 	&dev_attr_registers.attr,
+ 	&dev_attr_trial.attr,
++	&dev_attr_phase.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(flip);
