@@ -1,0 +1,129 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] usb: typec: ucsi: notice a partner type that came without an event
+
+The PPM of the razr 2022 (ADSP over PMIC GLINK) reports a connection first
+and the type of the partner later. The USB role follows only from that
+second report. If the type changes after the status was read and before
+the change is acknowledged, the acknowledgment covers it as well: no event
+follows, the role stays "none", dwc3-qcom keeps the session signal off and
+the computer sees nothing, although the cable is in.
+
+The driver reads the status again one second after a connect, but looks
+only for a lost disconnect. Let it look at the partner type too, up to ten
+more times while the type is unknown, also for a partner that was there
+at the start. Remember the type the role was set for, so that nothing is
+told twice.
+
+Treat "not connected" with a partner still registered as a disconnect,
+too, as patch 0010 does the other way round. Otherwise the next connection
+is not noticed as one. The tablet liuqin with the same chip does the same
+(liuqin-nixos, 0725).
+
+Linux 5.11 to 5.15 compared the status before and after the
+acknowledgment for the same reason.
+---
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index 96bebc35a..cb4fca4af 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -1417,6 +1417,8 @@ static void ucsi_partner_change(struct ucsi_connector *con)
+ 	if (UCSI_CONSTAT(con, CONNECTED) && !UCSI_CONSTAT(con, PARTNER_TYPE))
+ 		return;
+ 
++	con->role_type = UCSI_CONSTAT(con, CONNECTED) ? UCSI_CONSTAT(con, PARTNER_TYPE) : 0;
++
+ 	switch (UCSI_CONSTAT(con, PARTNER_TYPE)) {
+ 	case UCSI_CONSTAT_PARTNER_TYPE_UFP:
+ 	case UCSI_CONSTAT_PARTNER_TYPE_CABLE_AND_UFP:
+@@ -1483,8 +1485,23 @@ static int ucsi_check_connection(struct ucsi_connector *con)
+ 	}
+ 
+ 	if (UCSI_CONSTAT(con, CONNECTED)) {
+-		if (prev_state)
++		if (prev_state) {
++			/*
++			 * The PPM reports the partner type some time after the
++			 * connection. If it does so between our reading of the
++			 * status and the acknowledgment, the acknowledgment
++			 * covers that change as well and no event follows.
++			 */
++			if (!UCSI_CONSTAT(con, PARTNER_TYPE))
++				return -EBUSY;
++			if (UCSI_CONSTAT(con, PARTNER_TYPE) != con->role_type) {
++				dev_info(con->ucsi->dev,
++					 "con%d: partner type %u came without an event\n",
++					 con->num, (u32)UCSI_CONSTAT(con, PARTNER_TYPE));
++				ucsi_partner_change(con);
++			}
+ 			return 0;
++		}
+ 		ucsi_register_partner(con);
+ 		ucsi_pwr_opmode_change(con);
+ 		ucsi_partner_change(con);
+@@ -1589,13 +1606,14 @@ static void ucsi_handle_connector_change(struct work_struct *work)
+ 	 * Some PPMs (Qualcomm ADSP over PMIC GLINK) report a new connection
+ 	 * without CONNECT_CHANGE once the previous disconnect has been
+ 	 * acknowledged. Without a registered partner every later PARTNER_CHANGE
+-	 * is ignored and the data role never follows. Treat "connected, no
+-	 * partner" as a connect.
++	 * is ignored and the data role never follows. A partner that stays
++	 * registered after a disconnect hides the next connection the same way.
++	 * Go by the status, not only by the change bit.
+ 	 */
+-	if (UCSI_CONSTAT(con, CONNECTED) && !con->partner &&
++	if (!!UCSI_CONSTAT(con, CONNECTED) != !!con->partner &&
+ 	    !(change & UCSI_CONSTAT_CONNECT_CHANGE)) {
+-		dev_dbg(ucsi->dev, "con%d: connected without CONNECT_CHANGE, treating as connect\n",
+-			con->num);
++		dev_dbg(ucsi->dev, "con%d: %s without CONNECT_CHANGE\n", con->num,
++			UCSI_CONSTAT(con, CONNECTED) ? "connected" : "disconnected");
+ 		change |= UCSI_CONSTAT_CONNECT_CHANGE;
+ 	}
+ 
+@@ -1607,7 +1625,7 @@ static void ucsi_handle_connector_change(struct work_struct *work)
+ 
+ 		if (UCSI_CONSTAT(con, CONNECTED)) {
+ 			ucsi_register_partner(con);
+-			ucsi_partner_task(con, ucsi_check_connection, 1, HZ);
++			ucsi_partner_task(con, ucsi_check_connection, UCSI_TYPE_RETRIES, HZ);
+ 			if (con->ucsi->cap.features & UCSI_CAP_GET_PD_MESSAGE)
+ 				ucsi_partner_task(con, ucsi_get_partner_identity, 1, HZ);
+ 			if (con->ucsi->cap.features & UCSI_CAP_CABLE_DETAILS)
+@@ -1625,6 +1643,11 @@ static void ucsi_handle_connector_change(struct work_struct *work)
+ 	if (change & (UCSI_CONSTAT_POWER_OPMODE_CHANGE | UCSI_CONSTAT_POWER_LEVEL_CHANGE))
+ 		ucsi_pwr_opmode_change(con);
+ 
++	/* Status read earlier may hold a type whose event never came */
++	if (con->partner && UCSI_CONSTAT(con, CONNECTED) &&
++	    UCSI_CONSTAT(con, PARTNER_TYPE) != con->role_type)
++		change |= UCSI_CONSTAT_PARTNER_CHANGE;
++
+ 	if (con->partner && (change & UCSI_CONSTAT_PARTNER_CHANGE)) {
+ 		ucsi_partner_change(con);
+ 		ucsi_altmode_update_active(con);
+@@ -2091,7 +2114,10 @@ static int ucsi_register_port(struct ucsi *ucsi, struct ucsi_connector *con)
+ 	if (UCSI_CONSTAT(con, CONNECTED) && !UCSI_CONSTAT(con, PARTNER_TYPE)) {
+ 		dev_dbg(ucsi->dev, "con%d: partner type unknown at init, keeping USB role\n",
+ 			con->num);
++		ucsi_partner_task(con, ucsi_check_connection, UCSI_TYPE_RETRIES, HZ);
+ 	} else {
++		if (UCSI_CONSTAT(con, CONNECTED) && UCSI_CONSTAT(con, PARTNER_FLAG_USB))
++			con->role_type = UCSI_CONSTAT(con, PARTNER_TYPE);
+ 		dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
+ 			con->num, u_role, !IS_ERR_OR_NULL(con->usb_role_sw));
+ 		ret = ucsi_oneli_set_role(con, u_role);
+diff --git a/drivers/usb/typec/ucsi/ucsi.h b/drivers/usb/typec/ucsi/ucsi.h
+index 745791d5c..0a2c4638f 100644
+--- a/drivers/usb/typec/ucsi/ucsi.h
++++ b/drivers/usb/typec/ucsi/ucsi.h
+@@ -540,6 +540,10 @@ struct ucsi_connector {
+ 	bool oneli_host_pending;
+ 	unsigned long oneli_host_deadline;
+ 
++	/* Partner type the USB role was last set for, 0: none */
++	u8 role_type;
++#define UCSI_TYPE_RETRIES	10
++
+ 	struct typec_port *port;
+ 	struct typec_partner *partner;
+ 	struct typec_cable *cable;

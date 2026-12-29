@@ -1,0 +1,25 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# usb-state against a stand-in for the phone's files
+set -uo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); bad=0; trap 'rm -rf "${T:?}"' EXIT; export ROOT=$T MEM=$T/mem AT=0 NAP=0
+S=$T/sys; D=$S/devices/platform/soc@0/a600000.usb/power; mkdir -p "$S"/class/{udc/a600000.usb,typec/port0,usb_role/a600000.usb-role-switch,power_supply/{qcom-battmgr-usb,ucsi-source-psy-x1}} "$D" "$S/kernel/debug/usb/a600000.usb" "$T/proc/dynamic_debug"
+fresh() { # partner, session signal, network
+  rm -rf "$S/class/typec/port0-partner"; [ "$1" = no ] || mkdir "$S/class/typec/port0-partner"; python3 -c "import struct,sys; b=bytearray(4096); struct.pack_into('<I',b,0x810,$2<<20); open('$MEM','wb').write(b)"
+  echo "$3" > "$S/class/udc/a600000.usb/state"; echo "host [device]" > "$S/class/typec/port0/data_role"; echo device > "$S/class/usb_role/a600000.usb-role-switch/role"; echo active > "$D/runtime_status"; echo on > "$D/control"
+  echo 1 | tee "$S"/class/power_supply/{qcom-battmgr-usb,ucsi-source-psy-x1}/online > /dev/null; echo Disconnected > "$S/kernel/debug/usb/a600000.usb/link_state"; printf 'GSTS = 0x7e800000\nDSTS = 0x00920004\nSECRET = 1\n' > "$S/kernel/debug/usb/a600000.usb/regdump"
+  echo "1000.5 1" > "$T/proc/uptime"; : > "$T/proc/dynamic_debug/control"; printf '[1] usb 1-1: SerialNumber: ABC\n[2] x oneli-ucsi status port=1 partner_type=0\n' > "$T/dmesg"; }
+is() { local o rc; o=$(sh "$here/usb-state" ${4:-} 2>&1); rc=$?; grep -qF -- "$2" <<< "$o" && [ $rc = "$3" ] && ! grep -qE "SerialNumber|SECRET" <<< "$o" && echo "ok    $1" || { bad=1; echo "WRONG $1 ($rc)"; echo "$o"; }; }
+state() { find "$S" "$T/proc" -type f -exec sha256sum {} + | sort; }
+fresh yes 0 "not attached"; b=$(state); is "partner known, controller not told" "RESULT: B" 0; is "the message about the type is shown" "partner_type=0" 0; [ "$(state)" = "$b" ] && echo "ok    reading changes nothing" || { bad=1; echo "WRONG it changed a file"; }
+fresh no 0 "not attached"; is "cable never reported" "RESULT: A" 0
+fresh yes 1 "not attached"; is "told, no answer" "RESULT: C" 0
+fresh yes 1 configured; is "all is well" "nothing to look for" 0
+fresh yes 0 "not attached"; echo suspended > "$D/runtime_status"; is "a sleeping controller is not read" "the controller sleeps" 0; is "and no verdict" "RESULT: not clear" 0
+fresh yes 0 "not attached"; is "logging" "logging until" 0 log; grep -q 'oneli-ucsi" +p' "$T/proc/dynamic_debug/control" || { bad=1; echo "WRONG nothing switched on"; }
+is "wake without effect says so" "no change" 1 wake
+fresh yes 1 configured; is "wake refused while it works" "NOT: the network is configured" 1 wake
+fresh yes 0 "not attached"; echo host > "$S/class/usb_role/a600000.usb-role-switch/role"; is "wake refused with a dock" "unplug the dock" 1 wake
+fresh yes 0 "not attached"; (sleep 0.6; echo configured > "$S/class/udc/a600000.usb/state") & NAP=0.2 is "wake that helps" "sees the phone again" 0 wake; wait; [ "$(cat "$S/class/usb_role/a600000.usb-role-switch/role")" = device ] || { bad=1; echo "WRONG word for the controller"; }
+is "unknown word" "usb-state wake" 2 nonsense
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }
