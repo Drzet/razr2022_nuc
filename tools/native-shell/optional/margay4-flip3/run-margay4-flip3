@@ -81,11 +81,13 @@ rehearse() {
   inspect rehearsal || halt "startup stop or pack check failed. $WAYBACK"
   [ "$(boot_uuid)" = "$new" ] || halt "unexpected restart. $WAYBACK"
 }
-main_pack() {
-  local pct
-  pct=$(S 'cat /sys/class/power_supply/qcom-battmgr-bat/capacity') || halt "cannot read main battery"
-  [[ $pct =~ ^([0-9]|[1-5][0-9]|60)$ ]] || halt "main battery $pct %, need at most 60% $1"
-  echo "Main battery $pct %"
+# The flip battery can only help while it is the higher one. Better known here than after the RAM start
+lead() {
+  local main flip
+  main=$(S 'cat /sys/class/power_supply/qcom-battmgr-bat/voltage_now') && [[ $main =~ ^[0-9]{7}$ ]] || halt "cannot read main battery"
+  read -r flip _ < "$OUT/reference"; main=$((main / 1000))
+  echo "Flip battery $flip mV, main battery $main mV"
+  [ $((flip - main)) -ge 30 ] || halt "the flip battery must be at least 30 mV higher. Use the phone on battery for a while, then repeat. $1"
 }
 go() {
   local recipe
@@ -97,10 +99,11 @@ go() {
   baseline
   IMG4=$(cat "$W4/margay4-flip3.image") && SET4=$(cat "$W4/margay4-flip3.set") || halt "missing trial files"
   (cd "$W4" && sha256sum --quiet -c margay4-flip3.sha256) || halt "trial image changed"
-  ask "Main battery at most 60%, direct cat5 USB, backup verified and work saved? [y/n]" || halt "not ready"
+  ask "Direct cat5 USB, backup verified and work saved? [y/n]" || halt "not ready"
   reach 3 && debian 3 || halt "Debian not reachable"
-  base_phone; main_pack "at start"
+  base_phone
   send base; inspect before || halt "no baseline, no RAM start"
+  lead "Nothing was changed"
   S 'cat /usr/local/lib/oneli-packs/oneli-flip-watch' > "$OUT/original" || halt "cannot save old monitor"
   [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free"
   (set -C; echo "$recipe" > "$OUT/session") || halt "cannot reserve session"
@@ -113,9 +116,8 @@ go() {
     echo "Checks only. No charge release. $WAYBACK"
     return
   fi
-  main_pack "at handoff. $WAYBACK"
   S "bash /run/flip58/phone ready && (set -C; echo '$trial_boot' > /run/flip58/checked)" || halt "no handoff. $WAYBACK"
-  echo "Keep the main battery at most 60% for the start. Unplug cat5, connect the wall charger and wait for power to settle."
+  echo "Unplug the cat5 cable. Keep every cable out, have the wall charger at hand."
   echo "In a terminal on the phone run this once"
   echo "sudo /usr/bin/python3 -IuB /run/flip58/charge.py"
   echo "After verified stop, restart normally when ready. Reconnect cat5 and run ./run-margay4-flip3 back."

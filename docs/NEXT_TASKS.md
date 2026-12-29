@@ -15,7 +15,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
 2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
 3. `flip` · Finish the first [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md) return with its own `back`. Its charge and start are spent.
-4. [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md) · Skip flip2 as a separate session. Offline for review. One RAM start for ten minutes of charge, unplug, separate consent and first use. Unattended charging stays offline. One normal kernel for both only after a pass and review. No release.
+4. [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md) · Offline for an independent review. One RAM start: first use of the pack on battery, then ten minutes of charge on the wall charger. The separate flip2 session is skipped. One normal kernel for both after a pass. No release.
 
 ### The other work
 

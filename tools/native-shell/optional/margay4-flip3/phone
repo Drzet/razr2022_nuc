@@ -51,7 +51,7 @@ ready)
   cmp monitor "$old/oneli-flip-watch"
   [ "$(uname -r)" = "$base-flip3" ]
   status=$(cat /sys/class/power_supply/oneli-flip/trial)
-  [[ $status == "0 0 0 0 "[01] ]] || fail "not locked"
+  [[ $status == "0 0 0 0 "[0-3] ]] || fail "not locked"
   systemctl is-active -q "$unit"
   test ! -e /sys/module/oneli_core_wdt
   ! compgen -G '/dev/watchdog*' >/dev/null || fail "watchdog busy"

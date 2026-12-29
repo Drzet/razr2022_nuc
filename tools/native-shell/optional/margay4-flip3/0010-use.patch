@@ -4,17 +4,17 @@
  #define SAMPLE_MS 1000
  #define EXPIRE_MS 3000
  
-+enum step { LOCKED, CHARGE, UNPLUG, LOW_TEST, CHECK_OFF, PAIR_TEST, FINISHED, ABORTED };
++/* Use first: straight after a fast charge the main pack is the higher one. */
++enum step { LOCKED, LOW_TEST, CHECK_OFF, PAIR_TEST, PLUG_IN, CHARGE, FINISHED, ABORTED };
 +
  struct flip {
 +	enum step step;
-+	bool delivered, direct;
-+	int rest_ma;
-+	s64 connected;
++	struct use use;
++	struct stage stage;
  	struct i2c_client *sgm, *bq;
  	struct gpio_desc *gpio[LINE_COUNT];
  	struct control ctl;
-@@ -58,12 +64,17 @@
+@@ -58,12 +64,17 @@ static s64 watch_age(void)
  	return ms;
  }
  
@@ -33,7 +33,7 @@
  	if (now >= f->lease)
  		return "lease-expired";
  	if (age < 0)
-@@ -80,11 +91,21 @@
+@@ -80,11 +91,21 @@ static int set_line(struct control *ctl, enum line id, int value)
  {
  	struct flip *f = container_of(ctl, struct flip, ctl);
  
@@ -57,7 +57,7 @@
  }
  
  static int read_chip(struct control *ctl, int reg)
-@@ -98,9 +119,9 @@
+@@ -98,9 +119,9 @@ static int write_chip(struct control *ctl, int reg, int value)
  {
  	struct flip *f = container_of(ctl, struct flip, ctl);
  
@@ -65,42 +65,43 @@
 +	if (reg == ENABLE && ((value & 0x20) || ((value & 0x10) && (f->step != CHARGE || !permitted(f)))))
  		return -EPERM;
 -	if (reg == FCC && ((value & 63) > 5 || ((value & 63) && !permitted(f))))
-+	if (reg == FCC && ((value & 63) > 5 || ((value & 63) && (f->step != CHARGE || !permitted(f)))))
++	if (reg == FCC && ((value & 63) > 20 || ((value & 63) && (f->step != CHARGE || !permitted(f)))))
  		return -EPERM;
  	return i2c_smbus_write_byte_data(f->sgm, reg, value);
  }
-@@ -236,6 +257,22 @@
+@@ -236,6 +257,24 @@ static int read_charger(struct flip *f, struct reading *s)
  	return 0;
  }
  
-+/* Only a timed, observed run can unlock the following phase. */
++/* These end a step in good order. Anything else ends the session. */
++static bool good_end(const char *why)
++{
++	return !strcmp(why, "ten-minutes") || !strcmp(why, "use-time") ||
++	       !strcmp(why, "evened-out") || !strcmp(why, "full");
++}
++
++/* A step that ended well, with a live supervisor, unlocks the following one. */
 +static enum step completed(struct flip *f, s64 now, s64 age)
 +{
-+	if (!f->delivered || f->latched || !f->fresh || now - f->last_ms >= EXPIRE_MS ||
-+	    age < 0 || age >= 2500 || now < f->until || f->lease <= now ||
-+	    !f->ctl.valid)
++	if (f->latched || !f->fresh || now - f->last_ms >= EXPIRE_MS ||
++	    age < 0 || age >= 2500 || f->lease <= now || !f->ctl.valid)
 +		return ABORTED;
-+	if (f->step == CHARGE && f->ctl.applied.ma)
-+		return UNPLUG;
-+	if (f->step == LOW_TEST && f->ctl.applied.path == RESISTIVE)
-+		return CHECK_OFF;
-+	if (f->step == PAIR_TEST && f->ctl.applied.path == BOTH)
-+		return FINISHED;
++	if (f->step == LOW_TEST || f->step == PAIR_TEST || f->step == CHARGE)
++		return f->step + 1;
 +	return ABORTED;
 +}
 +
  /* Log after inhibition. A read failure leaves a partial sample. Never
   * substitute an older good sample for that failed acquisition.
   */
-@@ -245,12 +282,22 @@
+@@ -245,12 +284,22 @@ static int stop_outputs(struct flip *f, const char *why, int err,
  	s64 now = now_ms();
  	int ret, requested = f->limit_ma;
  	int applied = f->ctl.valid ? f->ctl.applied.ma : -1;
--
 +	enum step next = ABORTED;
 +	int path = f->ctl.valid ? (int)f->ctl.applied.path : -1;
-+
-+	if (requested && (!strcmp(why, "ten-minutes") || !strcmp(why, "use-time"))) {
+ 
++	if (requested && good_end(why)) {
 +		next = completed(f, now, age);
 +		if (next == ABORTED)
 +			why = "unconfirmed";
@@ -118,7 +119,7 @@
  		 s == &f->last ? "last" : "poll", now - f->last_ms,
  		 s->main_mv, s->main_ma, s->main_dc, s->flip_mv, s->flip_ma,
  		 s->flip_dc, s->soc, s->usb_mv, s->usb_ma, s->reported_ma,
-@@ -309,7 +356,8 @@
+@@ -309,7 +358,8 @@ static void cutoff(struct work_struct *work)
  	if (f->limit_ma) {
  		left = min(f->lease, f->until) - now_ms();
  		if (left <= 0)
@@ -128,68 +129,85 @@
  				     -ETIMEDOUT, &f->last, watch_age());
  		else
  			mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(left));
-@@ -334,6 +382,34 @@
- 			defer_sample(f, -ETIMEDOUT, "sample-expired", &f->last, watch_age());
- 	}
+@@ -336,6 +386,16 @@ static void expire(struct work_struct *work)
  	mutex_unlock(&f->lock);
-+}
-+
-+static const char *use_demand(struct flip *f, const struct reading *s,
-+			      struct demand *d, s64 now)
-+{
-+	int dv = s->flip_mv - s->main_mv, gap = ocv_gap(s);
-+
-+	if (s->online || s->vbus || s->charge_state || d->ma)
-+		return "power-returned";
-+	if (s->main_ma > 0 || s->flip_ma > (f->connected ? 0 : 30) || s->flip_ma <= -1200)
-+		return "use-current";
-+	if (!sane(s) || s->cooling >= 4 || (s->flags & 4) || f->guard.reason)
-+		return "pack-range";
-+	if (dv < 4 || dv > 800 || gap < 0 || gap > 800)
-+		return "use-gap";
-+	if (f->step == LOW_TEST && d->path == BOTH) {
-+		d->path = RESISTIVE;
-+		f->guard.path = RESISTIVE;
-+	}
-+	if (f->step == PAIR_TEST && d->path == BOTH && !f->direct && !f->delivered)
-+		return "no-flow";
-+	if (f->ctl.applied.path == BOTH && d->path != BOTH)
-+		return "direct-gap";
-+	if (d->path == ISOLATE && (f->connected || now + 5000 >= f->until))
-+		return "no-low";
-+	if (f->step == PAIR_TEST && !f->direct && now + 165000 >= f->until)
-+		return "no-direct";
-+	return NULL;
  }
  
++/* The gap closes when the main pack catches up. While nothing is drawn, a dip
++ * of the main pack is no reason to end the charge either.
++ */
++static bool can_wait(struct flip *f)
++{
++	return f->guard.denied &&
++	       (!strcmp(f->guard.denied, "paired-gap") ||
++		(!f->ctl.applied.ma && !strcmp(f->guard.denied, "initial-deficit")));
++}
++
  static void poll_pack(struct work_struct *work)
-@@ -398,15 +474,30 @@
- 			f->latched = true;
+ {
+ 	struct flip *f = container_of(to_delayed_work(work), struct flip, poll);
+@@ -392,21 +452,57 @@ static void poll_pack(struct work_struct *work)
+ 	if (f->limit_ma) {
+ 		bool deficit = !!f->guard.deficit_until_ms;
+ 
+-		d = decide(&f->guard, &s, now_ms());
+-		cap_trial(&d, f->limit_ma);
+-		if (f->guard.locked)
+-			f->latched = true;
  		age = watch_age();
  		why = blocked(f, now_ms(), age);
-+		if (why && (!strcmp(why, "ten-minutes") || !strcmp(why, "use-time")) &&
-+		    (f->latched || !sane(&s) || s.cooling >= 4 ||
-+		     (using_pack(f) ? (s.online || s.vbus || s.charge_state ||
-+		      s.main_ma > 0 || s.flip_ma > 0 || s.flip_ma <= -1200 ||
-+		      d.path < f->ctl.applied.path) :
-+		      (!d.ma || s.flip_ma > 330 || s.flip_ma < -30))))
-+			why = "unsafe-end";
- 		if (!why && f->latched)
+-		if (!why && f->latched)
++		if (using_pack(f)) {
++			const char *end;
++
++			if (protected_now(&f->guard, &s, now_ms()))
++				end = "protection";
++			else
++				end = use_pack(&f->use, &s, f->step == PAIR_TEST, now_ms(), &d.path);
++			/* A fault wins over the end of the time. */
++			if (!why || (end && good_end(why)))
++				why = end;
++		} else {
++			d = decide(&f->guard, &s, now_ms());
++			if (!why && d.path != ISOLATE)
++				why = "bridge-request";
++			if (s.flip_ma < -30 || s.flip_ma > max(330, f->ctl.applied.ma + 60))
++				why = "flip-current";
++			if (!d.ma && can_wait(f)) {
++				if (!f->stage.paused) {
++					stage_pause(&f->stage, now_ms());
++					dev_info(&f->sgm->dev,
++						 "flip-pause reason=%s gap=%d main_mV_mA=%d/%d flip_mV_mA=%d/%d\n",
++						 f->guard.denied, ocv_gap(&s), s.main_mv, s.main_ma,
++						 s.flip_mv, s.flip_ma);
++				}
++			} else if (!d.ma && (!why || good_end(why))) {
++				why = f->guard.denied ?: "no-demand";
++			}
++			if (stage_waiting(&f->stage, &s, now_ms())) {
++				d = (struct demand){ 0 };
++			} else if (d.ma) {
++				f->stage.paused = 0;
++				f->limit_ma = stage_ceiling(&f->stage, &s, &d, now_ms());
++				cap_stage(&d, f->limit_ma);
++			}
++		}
++		if (f->guard.locked)
++			f->latched = true;
++		if (f->latched && (!why || good_end(why)))
  			why = "latched";
 -		if (!why && d.path != ISOLATE)
-+		if (!why && using_pack(f))
-+			why = use_demand(f, &s, &d, now_ms());
-+		else if (!why && d.path != ISOLATE)
- 			why = "bridge-request";
+-			why = "bridge-request";
 -		if (!why && !d.ma)
-+		if (!why && !using_pack(f) && !d.ma)
- 			why = f->guard.denied ?: "no-demand";
+-			why = f->guard.denied ?: "no-demand";
 -		if (!why && (s.flip_ma > 330 || s.flip_ma < -30))
-+		if (!why && !using_pack(f) && (s.flip_ma > 330 || s.flip_ma < -30))
- 			why = "flip-current";
+-			why = "flip-current";
  		if (why) {
-+			if ((!strcmp(why, "ten-minutes") || !strcmp(why, "use-time")) &&
-+			    f->lease > now_ms() && age >= 0 && age < 2500) {
++			if (good_end(why)) {
++				/* This sample is good. completed() asks for a fresh one. */
++				f->last = s;
++				f->last_ms = now_ms();
++				f->fresh = true;
 +				stop_outputs(f, why, 0, &s, age);
 +				mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(SAMPLE_MS));
 +				goto out;
@@ -197,37 +215,35 @@
  			defer_sample(f, -ECANCELED, why, &s, age);
  			goto out;
  		}
-@@ -433,6 +524,29 @@
+@@ -420,8 +516,6 @@ static void poll_pack(struct work_struct *work)
+ 			f->next_report = now_ms() + 10000;
+ 		}
+ 	}
+-	if (d.ma && f->ctl.valid && f->ctl.applied.ma)
+-		d.ma = min(d.ma, f->ctl.applied.ma);
+ 	ret = apply_demand(&f->ctl, d);
+ 	if (ret || now_ms() - start >= SAMPLE_MS) {
+ 		/* Failed writes or a changed profile require independent review. */
+@@ -433,6 +527,18 @@ static void poll_pack(struct work_struct *work)
  			     &s, age);
  		goto out;
  	}
 +	if (f->limit_ma) {
-+		if (!d.path && using_pack(f))
-+			f->rest_ma = s.flip_ma;
-+		if (d.path && (!f->connected || (d.path == BOTH && !f->direct))) {
-+			if (d.path == BOTH)
-+				f->rest_ma = s.flip_ma;
-+			f->connected = now_ms();
-+			f->direct = d.path == BOTH;
-+			f->delivered = false;
-+		}
-+		if ((f->step == CHARGE && s.flip_ma > 30 && s.charge_state) ||
-+		    (using_pack(f) && s.flip_ma < 0 && d.path &&
-+		     f->connected && start > f->connected &&
-+		     s.flip_ma < f->rest_ma))
-+			f->delivered = true;
++		if (using_pack(f))
++			use_moved(&f->use, d.path, now_ms());
 +		dev_info(&f->sgm->dev,
 +			 "flip-step phase=%d main_mV_mA_dC=%d/%d/%d flip_mV_mA_dC=%d/%d/%d gap=%d path=%d set=%d reason=%s\n",
 +			 f->step, s.main_mv, s.main_ma, s.main_dc, s.flip_mv, s.flip_ma,
 +			 s.flip_dc, ocv_gap(&s), d.path, d.ma,
 +			 d.ma ? (f->guard.deficit_until_ms ? "USB reserve low" : "wall power available") :
-+			 d.path == BOTH ? "both gaps allow direct use" :
-+			 d.path ? "resistor limits current" : "waiting in isolation");
++			 d.path == BOTH ? "both paths closed" :
++			 d.path ? "resistor path closed" :
++			 using_pack(f) ? "waiting in isolation" : "charge paused, main pack has to catch up");
 +	}
  	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state)
  		power_supply_changed(f->psy);
  	f->last = s;
-@@ -502,7 +616,13 @@
+@@ -502,7 +608,13 @@ static int supply_event(struct notifier_block *nb, unsigned long evt, void *ptr)
  
  static irqreturn_t chip_irq(int irq, void *data)
  {
@@ -242,19 +258,47 @@
  	return IRQ_HANDLED;
  }
  
-@@ -577,7 +697,7 @@
+@@ -571,19 +683,51 @@ static DEVICE_ATTR_RO(registers);
+ /* No generic power flag and no automatic resume. The root supervisor
+  * owns watchcat and renews only from the live foreground terminal.
+  */
+-static bool eligible(struct flip *f)
++static bool rested(struct flip *f)
++{
++	return running(f) && !f->latched && !f->retry_stop && f->fresh &&
++	       now_ms() - f->last_ms < EXPIRE_MS && f->ctl.valid &&
++	       !f->ctl.applied.ma && !f->ctl.applied.path && !f->limit_ma &&
++	       !f->guard.locked && !f->last.charge_state && abs(f->last.flip_ma) <= 30;
++}
++
++/* Bit 0: the next use step may start. Bit 1: the charge may start. */
++static int eligible(struct flip *f)
+ {
+ 	struct protection copy = f->guard;
++	struct use u = { ISOLATE, 0, 0 };
++	enum bridge next;
  	struct demand d;
- 	s64 now = now_ms();
+-	s64 now = now_ms();
++	int ok = 0;
  
 -	if (!running(f) || f->used || f->latched || f->retry_stop || !f->fresh ||
-+	if (!running(f) || f->step != LOCKED || f->used || f->latched || f->retry_stop || !f->fresh ||
- 	    now - f->last_ms >= EXPIRE_MS || !f->ctl.valid || f->ctl.applied.ma ||
- 	    f->last.charge_state || abs(f->last.flip_ma) > 30)
- 		return false;
-@@ -585,6 +705,23 @@
- 	return d.ma && d.path == ISOLATE && !copy.locked;
- }
- 
+-	    now - f->last_ms >= EXPIRE_MS || !f->ctl.valid || f->ctl.applied.ma ||
+-	    f->last.charge_state || abs(f->last.flip_ma) > 30)
+-		return false;
+-	d = decide(&copy, &f->last, now);
+-	return d.ma && d.path == ISOLATE && !copy.locked;
++	if (!rested(f) || f->step == LOW_TEST || f->step == PAIR_TEST || f->step >= CHARGE)
++		return 0;
++	if (f->step != PLUG_IN && !protected_now(&copy, &f->last, now_ms()) &&
++	    !use_pack(&u, &f->last, 0, USE_REST_MS, &next) && next == RESISTIVE)
++		ok = 1;
++	copy = f->guard;
++	d = decide(&copy, &f->last, now_ms());
++	if (d.ma && d.path == ISOLATE && !copy.locked)
++		ok |= 2;
++	return ok;
++}
++
 +static ssize_t phase_show(struct device *dev, struct device_attribute *attr, char *buf)
 +{
 +	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
@@ -269,13 +313,12 @@
 +		       s->flip_mv, s->flip_ma, s->flip_dc, ocv_gap(s));
 +	mutex_unlock(&f->lock);
 +	return n;
-+}
+ }
 +static DEVICE_ATTR_RO(phase);
-+
+ 
  static ssize_t trial_show(struct device *dev, struct device_attribute *attr, char *buf)
  {
- 	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
-@@ -602,6 +739,8 @@
+@@ -602,6 +746,8 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
  {
  	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
  	bool start = sysfs_streq(buf, "start");
@@ -284,7 +327,7 @@
  	ssize_t ret = -EPERM;
  	s64 now, age;
  	const char *why;
-@@ -613,7 +752,7 @@
+@@ -613,7 +759,7 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
  		ret = stop_outputs(f, "supervisor", 0, &f->last, age) ? -EIO : (ssize_t)count;
  		goto out;
  	}
@@ -293,11 +336,13 @@
  	if (!why && (age < 0 || age >= 2500))
  		why = age < 0 ? "watchcat-off" : "watchcat-stale";
  	if (!why && (!running(f) || f->latched || f->retry_stop))
-@@ -622,19 +761,30 @@
+@@ -621,20 +767,28 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
+ 	if (!why && (!f->fresh || now - f->last_ms >= EXPIRE_MS))
  		why = "sample-expired";
  	if (!why && !sane(&f->last))
- 		why = f->last.main_mv > 4400 ? "main-over-4400" : "pack-range";
+-		why = f->last.main_mv > 4400 ? "main-over-4400" : "pack-range";
 -	if (!why && (!f->last.online || !f->last.vbus || !f->last.ready))
++		why = f->last.main_mv > MAIN_MAX_MV ? "main-too-high" : "pack-range";
 +	if (!why && (low || pair || using_pack(f))) {
 +		if (f->last.online || f->last.vbus || f->last.charge_state)
 +			why = "power-returned";
@@ -306,18 +351,16 @@
  	if (why)
  		goto fail;
 -	if (start && eligible(f)) {
-+	if ((start && f->step == LOCKED && eligible(f)) ||
-+	    (((low && f->step == UNPLUG) || (pair && f->step == CHECK_OFF)) &&
-+	     f->ctl.valid && !f->ctl.applied.ma && !f->ctl.applied.path &&
-+	     abs(f->last.flip_ma) <= 30 && !f->guard.locked)) {
++	if ((start && (eligible(f) & 2)) ||
++	    ((eligible(f) & 1) && ((low && f->step == LOCKED) || (pair && f->step == CHECK_OFF)))) {
 +		f->step = start ? CHARGE : low ? LOW_TEST : PAIR_TEST;
-+		f->connected = 0;
-+		f->delivered = false;
-+		f->direct = false;
++		f->use = (struct use){ .since = now };
++		stage_start(&f->stage, now);
 +		interrupted(&f->guard, now);
  		f->used = true;
- 		f->limit_ma = 300;
+-		f->limit_ma = 300;
 -		f->until = now + 600000;
++		f->limit_ma = STAGE_ONE_MA;
 +		f->until = now + (start ? 600000 : low ? 35000 : 210000);
  		f->generation++;
  		mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(3000));
@@ -328,7 +371,7 @@
  		goto fail;
  	}
  	f->lease = now + 3000;
-@@ -653,6 +803,7 @@
+@@ -653,6 +807,7 @@ static struct attribute *flip_attrs[] = {
  	&dev_attr_monitor.attr,
  	&dev_attr_registers.attr,
  	&dev_attr_trial.attr,
@@ -336,3 +379,172 @@
  	NULL,
  };
  ATTRIBUTE_GROUPS(flip);
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -99,9 +99,14 @@ static inline int zone_limit(int dc, int mv)
+ 	return 1214;
+ }
+ 
++/* Motorola charges the main pack to 4400 mV. Allow for reading error. This
++ * driver does not charge that pack, so it is a plausibility limit only.
++ */
++#define MAIN_MAX_MV 4450
++
+ static inline int sane(const struct reading *s)
+ {
+-	return s->main_mv >= 3000 && s->main_mv <= 4400 &&
++	return s->main_mv >= 3000 && s->main_mv <= MAIN_MAX_MV &&
+ 	       s->main_ma >= -10000 && s->main_ma <= 10000 &&
+ 	       s->flip_mv >= 3000 && s->flip_mv <= 4480 &&
+ 	       s->flip_ma >= -1499 && s->flip_ma <= 1214 &&
+@@ -195,7 +200,7 @@ static inline struct demand request_pack(struct protection *p, const struct read
+ 	if (protected_now(p, s, ms))
+ 		return deny(p, "protection");
+ 	if (!sane(s))
+-		return deny(p, s->main_mv > 4400 ? "main-over-4400" : "pack-range");
++		return deny(p, s->main_mv > MAIN_MAX_MV ? "main-too-high" : "pack-range");
+ 	if (s->cooling < 0 || s->cooling >= 4)
+ 		return deny(p, "cooling");
+ 	gap = ocv_gap(s);
+@@ -302,6 +307,141 @@ static inline struct demand decide(struct protection *p, const struct reading *s
+ 	return d;
+ }
+ 
++/* Use of the pack without external power. Stock limits, corrected gap: up to
++ * 400 mV both paths, up to 800 mV the resistors only. The entry of 20 mV is
++ * above reading error. Once connected the terminals are nearly tied, so the
++ * gap says little. The measured flip current decides instead.
++ */
++#define USE_MIN_MV 20
++#define USE_DIRECT_MV 400
++#define USE_MAX_MV 800
++#define USE_MAX_MA 1200
++#define USE_REST_MS 5000
++#define USE_RESISTOR_MS 10000
++
++struct use {
++	enum bridge path;
++	unsigned long long since;
++	int reversed;
++};
++
++/* NULL: apply *next. "evened-out" is the normal end, all others are faults. */
++static inline const char *use_pack(struct use *u, const struct reading *s,
++				   int direct, unsigned long long ms,
++				   enum bridge *next)
++{
++	int dv = s->flip_mv - s->main_mv, gap = ocv_gap(s);
++
++	*next = ISOLATE;
++	if (s->online || s->vbus || s->charge_state)
++		return "power-returned";
++	if (!sane(s) || (s->flags & 4))
++		return "pack-range";
++	if (s->cooling < 0 || s->cooling >= 4)
++		return "cooling";
++	if (s->flip_ma <= -USE_MAX_MA || s->flip_ma >= 300)
++		return "use-current";
++	if (dv > USE_MAX_MV || gap > USE_MAX_MV)
++		return "use-gap";
++	if (u->path == ISOLATE) {
++		if (dv < USE_MIN_MV || gap < USE_MIN_MV)
++			u->since = ms;
++		else if (ms - u->since >= USE_REST_MS)
++			*next = RESISTIVE;
++		return NULL;
++	}
++	/* The resistors conduct both ways. The flip pack must not be charged
++	 * by the main pack for longer than reading error can explain.
++	 */
++	u->reversed = s->flip_ma > 10 ? u->reversed + 1 : 0;
++	if (u->reversed >= 3)
++		return "evened-out";
++	*next = u->path;
++	if (u->path == RESISTIVE && direct && ms - u->since >= USE_RESISTOR_MS &&
++	    dv >= 0 && dv <= USE_DIRECT_MV && gap <= USE_DIRECT_MV)
++		*next = BOTH;
++	if (u->path == BOTH && dv > USE_DIRECT_MV)
++		return "use-gap";
++	return NULL;
++}
++
++static inline void use_moved(struct use *u, enum bridge path, unsigned long long ms)
++{
++	if (u->path == path)
++		return;
++	u->path = path;
++	u->since = ms;
++	u->reversed = 0;
++}
++
++/* Charge in two stages: 300 mA for three minutes, then small steps. The flip
++ * pack rose by 180 mV at 291 mA, about 0.6 ohm, so each step also widens the
++ * gap to the main pack. Beyond 150 mV stock allows no charge current. That is
++ * a pause until the main pack catches up, not a fault.
++ */
++#define STAGE_ONE_MA 300
++#define STAGE_ONE_MS 180000
++#define STAGE_STEP_MA 60
++#define STAGE_STEP_MS 10000
++#define STAGE_GAP_MV 60
++#define STAGE_FLIP_MV 4400
++#define PAUSE_MS 30000
++
++struct stage {
++	unsigned long long started, stepped, paused;
++	int ma, held;
++};
++
++static inline void stage_start(struct stage *g, unsigned long long ms)
++{
++	*g = (struct stage){ .started = ms, .stepped = ms, .ma = STAGE_ONE_MA };
++}
++
++/* d is the full policy, not yet capped. Returns the ceiling now in force. */
++static inline int stage_ceiling(struct stage *g, const struct reading *s,
++				const struct demand *d, unsigned long long ms)
++{
++	/* A falling policy limit is final for this charge. No flapping. */
++	if (d->ma && d->ma < g->ma) {
++		g->ma = d->ma;
++		g->held = 1;
++	}
++	if (!g->held && ms - g->started >= STAGE_ONE_MS &&
++	    ms - g->stepped >= STAGE_STEP_MS && g->ma + STAGE_STEP_MA <= d->ma &&
++	    ocv_gap(s) <= STAGE_GAP_MV && s->flip_mv <= STAGE_FLIP_MV) {
++		g->ma += STAGE_STEP_MA;
++		g->stepped = ms;
++	}
++	return g->ma;
++}
++
++/* The charger takes input limits in steps of 100 mA. */
++static inline void cap_stage(struct demand *d, int limit)
++{
++	int input = (limit + 99) / 100 * 100;
++
++	if (d->ma > limit)
++		d->ma = limit;
++	if (d->input_ma > input)
++		d->input_ma = input;
++}
++
++static inline void stage_pause(struct stage *g, unsigned long long ms)
++{
++	/* Then stage one again, from its beginning. */
++	g->paused = ms;
++	g->started = ms;
++	if (g->ma > STAGE_ONE_MA)
++		g->ma = STAGE_ONE_MA;
++}
++
++/* Resume only with margin. The voltage falls by the same 0.6 ohm at a stop. */
++static inline int stage_waiting(const struct stage *g, const struct reading *s,
++				unsigned long long ms)
++{
++	return g->paused && (ms - g->paused < PAUSE_MS || paired_limit(ocv_gap(s)) < 600);
++}
++
+ /* This revision admits just the reviewed trial profile. */
+ static inline int trial_limit_ma(int cells, unsigned int ua)
+ {

@@ -36,16 +36,16 @@ boot_uuid() { echo "$kernel-$boots"; }
 inspect() {
   echo "$1" >> "$OUT/events"
   touch "$OUT/$1.txt"
+  if [ "$1" = before ]; then echo "4077 0 351 75" > "$OUT/reference"; fi
   [ "$fail" != "$1" ]
 }
 S() {
   case "$1" in
-    *qcom-battmgr-bat/capacity)
-      case "$kernel-$fail" in
-        base-invalid) echo unknown ;;
-        trial-high) echo 61 ;;
-        base-*) echo 56 ;;
-        *) echo 60 ;;
+    *qcom-battmgr-bat/voltage_now)
+      case "$fail" in
+        invalid) echo unknown ;;
+        high) echo 4050000 ;;
+        *) echo 3991000 ;;
       esac ;;
     *df*) echo 1000 ;;
     *journalctl*) echo kernel ;;
@@ -70,6 +70,7 @@ for fail in invalid high before stage reboot rehearsal trial ready after none; d
     fi
   else
     [ "$rc" = 1 ] && ! grep -qx handoff "$OUT/events" || { cat "$OUT/log"; exit 1; }
+    if [[ $fail = invalid || $fail = high ]]; then ! grep -qx ram "$OUT/events" && [ ! -e "$OUT/session" ] || exit 1; fi
     grep -q '^STOP ' "$OUT/log" || { cat "$OUT/log"; exit 1; }
   fi
 done
@@ -91,6 +92,8 @@ sed "s|/run/flip58|$root/run/flip58|g;s|/sys/|$root/sys/|g;s|/etc/|$root/etc/|g;
   cp reader stop.py oneli-packs "$root/var/lib/oneli-margay4-flip/"
   sed -n '/^\[Service\]/,/^END$/{ /^END$/!p; }' "$root/phone" > "$root/etc/systemd/system/oneli-flip-watch.service.d/58-margay4-flip3.conf"
   echo '0 0 0 0 1' > "$root/sys/class/power_supply/oneli-flip/trial"
+  bash "$root/phone" ready
+  echo '0 0 0 0 3' > "$root/sys/class/power_supply/oneli-flip/trial"
   bash "$root/phone" ready
   echo '1 1 300 0 0' > "$root/sys/class/power_supply/oneli-flip/trial"
   if bash "$root/phone" ready 2>/dev/null; then exit 1; fi

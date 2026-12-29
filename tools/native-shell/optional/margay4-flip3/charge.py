@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Supervise one charge and first use. Run in the foreground on the phone with wall power."""
+"""Supervise first use, then one charge. Run in the foreground on the phone, on battery."""
 import contextlib
 import io
 import json
@@ -52,32 +52,35 @@ def numbers(root=PS.parent):
           f"current_max {maximum} mA, input_current_limit {limit} mA, spare {spare} mA")
     print(f"Main {milli(bat, 'current_now')} mA, {milli(bat, 'voltage_now')} mV, "
           f"temperature {read(bat, 'temp')} tenths C")
-    print(f"Main capacity {read(bat, 'capacity')} %. Start needs at most 60%. Main voltage limit 4400 mV.")
-    print("Start needs main current >= 0 and spare >= 400 mA for the minimum 200 mA input grant.")
+    print(f"Main capacity {read(bat, 'capacity')} %. Charging needs main current >= 0 and spare >= 400 mA.")
     print("Driver sample (v1 flip dC, die dC, mA, mV, %, state, main dC, mA, flags, latch, history, fault)",
           (root / "oneli-flip/monitor").read_text().strip())
     print("U502 REG01 02 08 0B 05 04 0F", (root / "oneli-flip/registers").read_text().strip())
 
 
-def main_capacity():
-    return int((PS.parent / "qcom-battmgr-bat/capacity").read_text())
-
-
-def eligible():
-    flags = state()
-    if flags != [0, 0, 0, 0, 1] or not 0 <= main_capacity() <= 60:
-        print("Trial used, active, set mA, stop pending, eligible", *flags)
-        numbers()
-        raise ValueError("no safe grant")
+def may(bit):
+    """Bit 1: the next use step may start. Bit 2: the charge may start."""
+    active, setting, retry, allowed = state()[1:]
+    return not (active or setting or retry) and bool(allowed & bit)
 
 
 def consent():
     terminal()
-    eligible()
+    row = phase()
+    need(row[2], "no fresh reading, run the command again")
     ma, mv, t, pct, charging = sample()
     need(not charging, "charger already active")
-    print(f"Flip {ma:+d} mA  {mv} mV  {t/10:.1f} C  {pct}%")
-    return input("Wall charger connected? Allow up to 300 mA for 10 minutes? Type y only. ") == "y"
+    lead = mv - row[5]
+    print(f"Flip battery {mv} mV, {pct}%, {t/10:.1f} C. Main battery {row[5]} mV. "
+          f"The flip battery is {abs(lead)} mV {'higher' if lead >= 0 else 'lower'}.")
+    if row[3] or row[4]:
+        raise ValueError("unplug every cable first, then run the command again")
+    if not may(1):
+        numbers()
+        raise ValueError("the flip battery has to be at least 20 mV higher than the main one. "
+                         "Use the phone on battery for a while, then run the command again")
+    return input("Let the flip battery help power the phone for about four minutes? "
+                 "Keep all cables out. Type y only. ") == "y"
 
 
 def control(command):
@@ -88,13 +91,13 @@ def state():
     return list(map(int, TRIAL.read_text().split()))
 
 
-def sample():
+def sample(limit=330):
     version, *data = (PS / "monitor").read_text().split()
     need(version == "v1", "no fresh reading")
     t, die, ma, mv, soc, charging, main, load, flags, latch, history, live = map(int, data)
     need(not (latch or live) and flags & 0xc03a == 8 and 0 <= t < 450 and
          0 <= main < 450 and 3000 <= mv <= 4480 and 0 < soc <= 100 and
-         -30 <= ma <= 330, "pack, temperature, current or driver fault")
+         -30 <= ma <= limit, "pack, temperature, current or driver fault")
     return ma, mv, t, soc, charging
 
 
@@ -123,7 +126,7 @@ def pulse(fd):
 
 
 def off_between(fd, expected):
-    end = now() + 6
+    end = now() + 15
     while now() < end:
         pulse(fd)
         row = phase()
@@ -138,17 +141,19 @@ def off_between(fd, expected):
 
 
 def run_phase(fd, command, step, seconds):
+    """Returns the strongest flip current seen for each path, in mA."""
     pulse(fd)
     control(command)
     start = now()
     report = start
     previous = None
+    seen = {}
     while now() < start + seconds + 3:
         pulse(fd)
         row = phase()
         if row[0] == step + 1:
             off_between(fd, step + 1)
-            return
+            return seen
         need(row[0] == step, "unexpected phase")
         if now() < start + seconds:
             try:
@@ -158,14 +163,19 @@ def run_phase(fd, command, step, seconds):
                     raise
                 continue
         if row[2] and row[1] >= 0:
-            if step == 1:
-                sample()
+            if step == 5:
+                sample(1260)
             else:
                 need(not any(row[3:5]), "power returned while using the pack")
+            if row[1] == previous:
+                pick = max if step == 5 else min
+                seen[row[1]] = pick(seen.get(row[1], row[9]), row[9])
             if previous != row[1] or now() >= report:
-                reason = ("Wall charger permitted" if step == 1 else
-                          ("Waiting for the safe voltage window", "Limiting current through the resistor",
-                           "Both voltage gaps allow the direct path")[row[1]])
+                setting = state()[2]
+                reason = ((f"Charging, {setting} mA allowed" if setting else
+                           "Charge paused until the main battery catches up") if step == 5 else
+                          ("Batteries apart", "Connected through the resistor",
+                           "Connected directly")[row[1]])
                 describe(row, reason)
                 report = now() + 10
                 previous = row[1]
@@ -173,11 +183,12 @@ def run_phase(fd, command, step, seconds):
     raise ValueError("driver missed its stop deadline")
 
 
-def use_consent(fd):
+def plug_consent(fd):
     import termios
     termios.tcflush(0, termios.TCIFLUSH)
-    print("Disconnect wall power. Keep it disconnected. Allow resistor then direct use if safe? Type y and Enter.", flush=True)
-    end = now() + 120
+    print("Now connect the wall charger. Charge the flip battery for ten minutes, 300 mA first, "
+          "then in steps up to 1200 mA? Type y and Enter.", flush=True)
+    end = now() + 300
     while now() < end:
         pulse(fd)
         if select.select([0], [], [], 0.5)[0]:
@@ -185,28 +196,41 @@ def use_consent(fd):
     return False
 
 
-def supervise(fd):
-    time.sleep(1.1)
-    pulse(fd)
-    eligible()
-    check_off("trial", outputs(), registers(True))
-    need(sample()[-1] == 0, "charger already active")
-    run_phase(fd, "start", 1, 600)
-    if not use_consent(fd):
-        return "Charge finished. Pack use declined or timed out."
-    end = now() + 12
+def wait_for(fd, bit, seconds):
+    end = now() + seconds
     while now() < end:
         pulse(fd)
-        row = phase()
-        if row[:5] == (2, 0, 1, 0, 0) and abs(row[9]) <= 30:
-            describe(row, "Both inputs report unplugged")
-            break
+        if may(bit):
+            return True
         time.sleep(0.5)
+    return False
+
+
+def used(name, seen, path):
+    return (f"{name}: never connected." if path not in seen else
+            f"{name}: the flip battery gave up to {max(0, -seen[path])} mA.")
+
+
+def supervise(fd):
+    result = []
+    time.sleep(1.1)
+    pulse(fd)
+    need(may(1), "the flip battery is no longer the higher one")
+    check_off("trial", outputs(), registers(True))
+    result.append(used("Resistor", run_phase(fd, "resistor", 1, 35), 1))
+    if wait_for(fd, 1, 60):
+        result.append(used("Direct", run_phase(fd, "paired", 3, 210), 2))
     else:
-        raise ValueError("no fresh unplugged reading")
-    run_phase(fd, "resistor", 3, 35)
-    run_phase(fd, "paired", 5, 210)
-    return "Charge and both pack paths finished with verified stops."
+        result.append("Direct: skipped, the flip battery was no longer the higher one.")
+    print("\n".join(result), flush=True)
+    if not plug_consent(fd):
+        return "\n".join(result + ["Charge: declined or no answer."])
+    if not wait_for(fd, 2, 60):
+        numbers()
+        return "\n".join(result + ["Charge: not started, see the numbers above."])
+    seen = run_phase(fd, "start", 5, 600)
+    result.append(f"Charge: up to {max(seen.values(), default=0)} mA.")
+    return "\n".join(result)
 
 
 def stop(fd):
@@ -225,17 +249,10 @@ def stop(fd):
 
 
 REASONS = {
-    "unconfirmed": "the interval ended without confirmed current flow, a valid sample and live supervision",
-    "unsafe-end": "the last sample failed the safety checks",
-    "no-flow": "the resistor did not show increased discharge before the direct step",
     "power-returned": "external power or charging was detected, or the input check failed",
-    "use-current": "current reversed or flip discharge reached 1200 mA",
-    "use-gap": "the pack voltage difference left the permitted range",
-    "direct-gap": "the direct path lost its safe voltage window",
-    "no-low": "the resistor could not safely connect or stay connected",
-    "no-direct": "the packs did not get close enough for direct use",
-    "use-time": "the pack use interval ended",
-    "main-over-4400": "main battery voltage exceeded 4400 mV",
+    "use-current": "flip current left the range of -1200 to +300 mA",
+    "use-gap": "the voltage difference between the batteries was too large",
+    "main-too-high": "main battery voltage exceeded 4450 mV",
     "pack-range": "a battery reading was outside the allowed range",
     "protection": "battery voltage or current protection tripped",
     "cooling": "thermal protection blocked charging",
@@ -266,7 +283,7 @@ REASONS = {
     "latched": "a previous protection fault remained active",
     "bridge-request": "the policy requested a forbidden pack connection",
     "no-demand": "the policy allowed no charge current",
-    "flip-current": "flip current was outside −30 to +330 mA",
+    "flip-current": "flip current was more than 60 mA above its setting, or negative",
     "apply": "setting or checking the charger failed",
     "slow-apply": "the control cycle took at least one second",
     "not-running": "the battery controller was unavailable",
@@ -289,12 +306,12 @@ def first_stop(lines, since):
                 continue
             fields = dict(item.split("=", 1) for item in
                           entry["MESSAGE"].split("flip-stop ", 1)[1].split() if "=" in item)
-            if fields.get("requested") != "300":
+            if int(fields["requested"]) <= 0:
                 continue
         except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             continue
         reason = fields.get("reason")
-        if reason in ("ten-minutes", "use-time") and fields.get("next") in ("2", "4", "6"):
+        if reason in ("ten-minutes", "use-time", "evened-out", "full") and fields.get("next") in ("2", "4", "6"):
             continue
         if reason == "supervisor":
             return None
@@ -306,7 +323,7 @@ def first_stop(lines, since):
         detail = ""
         if reason == "watchcat-stale":
             detail = f" (observed {fields.get('watch_ms', '?')} ms)"
-        elif reason == "main-over-4400":
+        elif reason == "main-too-high":
             detail = f" (observed {fields.get('main_mV_mA_dC', '?').split('/')[0]} mV)"
         elif reason == "flip-current" and "/" in fields.get("flip_mV_mA_dC_pct", ""):
             detail = f" (observed {fields['flip_mV_mA_dC_pct'].split('/')[1]} mA)"
@@ -332,16 +349,14 @@ def main():
     for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGTSTP):
         signal.signal(sig, interrupt)
     terminal()
-    eligible()
     subprocess.run(["bash", "phone", "ready"], check=True)
     subprocess.run(["bash", "phone", "last"], check=True)
-    # Atomically consume the boot-specific handoff. No second prompt.
-    checked.unlink()
     if not consent():
-        print("No charge. Restart normally when ready.")
+        print("Nothing started. Run the command again or restart normally.")
         return
     terminal()
-    eligible()
+    # Consumed only after the yes. A refusal above can be repeated.
+    checked.unlink()
     subprocess.run(["bash", "phone", "ready"], check=True)
     need(CPU.read_text().strip() == "0-7" and not ID.exists(), "unexpected watchdog state")
     subprocess.run(["insmod", "/run/watchcat/oneli-core-wdt.ko", "timeout=10"], check=True)

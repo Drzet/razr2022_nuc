@@ -51,7 +51,7 @@ class Check(unittest.TestCase):
                                "MESSAGE": f"oneli-flip: flip-stop reason={reason} err={err} "
                                           f"inhibit=0 requested={limit} applied=300 watch_ms=2513 "
                                           "main_mV_mA_dC=4421/869/310"})
-        rows = [row(1, "main-over-4400", -125, 300), "broken",
+        rows = [row(1, "main-too-high", -125, 300), "broken",
                 row(3, "watchcat-stale", -125, 300), row(4, "locked", -1, 0),
                 row(5, "supervisor", 0, 0)]
         reason = charge.first_stop(rows, 2)
@@ -170,12 +170,14 @@ class Check(unittest.TestCase):
             self.assertIn(b"\x00\xff", log.read_bytes())
 
     def test_loop(self):
-        # #58 8201488289 and 8202147891 for charge, stop and installed pins.
-        # Discharge and elapsed time are constructed boundary cases.
-        for fail in ("arm", "closed", "interrupt", "fault", "early", "off", "replug", "decline", "ok"):
+        # Voltages of 29 December (#58): main 3991 at 69 %, flip 4077 at 75 %.
+        # Currents during use are from the model in sim.c, not measured.
+        for fail in ("arm", "closed", "interrupt", "fault", "early", "off", "replug", "lower",
+                     "level", "decline", "nocharger", "ok"):
             ticks = [0.]
             controls = []
             starts = {}
+            plugged = []
             def terminal():
                 if ticks[0] > 12 and fail == "closed":
                     raise ValueError
@@ -184,47 +186,66 @@ class Check(unittest.TestCase):
             def feed(fd):
                 if fail == "arm":
                     raise ValueError
+            def running():
+                if not controls:
+                    return 0, 0.
+                cmd = controls[-1]
+                step, seconds = {"resistor": (1,35), "paired": (3,210), "start": (5,600)}[cmd]
+                gone = ticks[0] - starts[cmd]
+                return (step + 1, gone) if gone >= seconds else (step, gone)
             def control(cmd):
                 if cmd != "ping":
                     controls.append(cmd)
                     starts[cmd] = ticks[0]
+                elif fail == "fault" and ticks[0] > 15:
+                    raise PermissionError
             def phase():
-                cmd = controls[-1]
-                elapsed = ticks[0] - starts[cmd]
-                step, seconds = {"start": (1,600), "resistor": (3,35), "paired": (5,210)}[cmd]
-                if fail == "early" and elapsed > 120:
-                    raise ValueError
-                if elapsed >= seconds:
-                    return step+1, 0, 1, 0, 0, 4060, -136, 310, 4081, 0, 351, 13
-                if step == 1:
-                    return 1, 0, 1, 1, 1, 4335, 1985, 310, 4273, 291, 351, 46
-                path = 0 if elapsed < 15 else 2 if step == 5 and elapsed >= 30 else 1
-                return step, path, 1, 0, int(fail == "replug" and path), 4060, -136, 310, 4081, -5, 351, 13
-            def sample():
-                if ticks[0] > 15 and fail == "fault":
-                    raise ValueError
-                return [291, 4273, 351, 75, 2] if controls else [0,4035,349,72,0]
+                step, gone = running()
+                if fail == "early" and step == 3 and gone > 60:
+                    raise ValueError("driver ended the session")
+                usb = int(bool(plugged))
+                if not step % 2:
+                    return step, 0, 1, usb, usb, 3991, -188, 310, 4077, 0, 351, 75
+                if step == 5:
+                    return 5, 0, 1, 1, 1, 4335, 1985, 310, 4273, 291, 351, 46
+                path = 0 if gone < 5 else 2 if step == 3 and gone >= 15 else 1
+                return (step, path, 1, 0, int(fail == "replug" and path), 3991, -188, 310,
+                        4060, (0, -25, -170)[path], 351, 60)
+            def state():
+                step, _ = running()
+                active = step in (1, 3, 5)
+                able = 2 if plugged else 1
+                if fail == "lower" or fail == "nocharger" and plugged or fail == "level" and step == 2 and not plugged:
+                    able = 0
+                return [1, int(active), 300 if step == 5 else 0, 0, 0 if active else able]
             def pins():
                 return [1, int(bool(controls) and fail == "off"), 0]
+            def plug(_):
+                if fail == "decline":
+                    return False
+                plugged.append(1)
+                return True
             with patch.multiple(charge, now=lambda: ticks[0], control=control, feed=feed,
-                                sample=sample, outputs=pins, registers=lambda _: OFF,
-                                phase=phase, use_consent=lambda _: fail != "decline",
-                                terminal=terminal, main_capacity=lambda: 50,
-                                state=lambda: [1,0,0,0,0] if controls else [0,0,0,0,1]), \
+                                sample=lambda limit=330: [291, 4273, 351, 75, 2], outputs=pins,
+                                registers=lambda _: OFF, phase=phase, plug_consent=plug,
+                                numbers=lambda: None, terminal=terminal, state=state), \
                  patch.object(charge.time, "sleep", lambda s: ticks.__setitem__(0, ticks[0]+s)), \
                  contextlib.redirect_stdout(io.StringIO()) as log:
-                if fail == "ok":
-                    self.assertIn("finished", charge.supervise(99))
-                    self.assertEqual(controls, ["start", "resistor", "paired"])
-                    self.assertIn("resistor and direct", log.getvalue())
-                    self.assertAlmostEqual(ticks[0], 846.1)
-                elif fail == "decline":
-                    self.assertIn("declined", charge.supervise(99))
-                    self.assertEqual(controls, ["start"])
+                if fail in ("ok", "level", "decline", "nocharger"):
+                    result = charge.supervise(99)
+                    self.assertIn("gave up to 25 mA", result)
+                    self.assertEqual("gave up to 170 mA" in result, fail != "level")
+                    self.assertEqual("Charge: up to 291 mA" in result, fail in ("ok", "level"))
+                    self.assertEqual(controls, ["resistor", "paired", "start"][:3 if fail == "ok" else 2]
+                                     if fail != "level" else ["resistor", "start"])
+                    if fail == "ok":
+                        self.assertIn("Connected directly", log.getvalue())
+                        self.assertIn("300 mA allowed", log.getvalue())
                 else:
-                    self.assertRaises((ValueError, InterruptedError), charge.supervise, 99)
-                    self.assertNotIn("paired", controls)
-                self.assertEqual(controls.count("start"), int(fail != "arm"))
+                    self.assertRaises((ValueError, InterruptedError, PermissionError), charge.supervise, 99)
+                    self.assertNotIn("start", controls)
+                    if fail in ("arm", "lower"):
+                        self.assertEqual(controls, [])
 
     def test_no_disarm_on_bad_stop(self):
         for bad in [True, False]:
@@ -240,28 +261,25 @@ class Check(unittest.TestCase):
                     write.assert_called_once_with(99, b"V")
 
     def test_consent(self):
-        with patch.object(charge, "terminal"), patch.object(charge, "sample", return_value=[5,4047,310,73,0]), \
+        # A refusal must come before the question and must not use up the start.
+        good = [0, 0, 1, 0, 0, 3991, -188, 310, 4077, 0, 351, 75]
+        with patch.object(charge, "terminal"), patch.object(charge, "sample", return_value=[0,4077,351,75,0]), \
              patch.object(charge, "state", return_value=[0,0,0,0,1]) as state, \
-             patch.object(charge, "main_capacity", return_value=50), patch("builtins.input") as reply, patch.object(charge, "numbers") as numbers, \
-             contextlib.redirect_stdout(io.StringIO()):
-            state.return_value = [0]*5
-            self.assertRaises(ValueError, charge.consent)
-            reply.assert_not_called()
-            numbers.assert_called_once()
-            state.return_value[-1] = 1
+             patch.object(charge, "phase", return_value=good) as phase, \
+             patch("builtins.input") as reply, patch.object(charge, "numbers"), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
             for value in ["", "y ", "Y", "yes", "y"]:
                 reply.return_value = value
                 self.assertEqual(charge.consent(), value == "y")
-
-    def test_start_capacity(self):
-        with patch.object(charge, "state", return_value=[0,0,0,0,1]), patch.object(charge, "numbers"), \
-             patch.object(charge, "main_capacity") as capacity, contextlib.redirect_stdout(io.StringIO()):
-            for pct in (0, 1, 20, 39, 40, 60):
-                capacity.return_value = pct
-                charge.eligible()
-            for pct in (-1, 61, 100):
-                capacity.return_value = pct
-                self.assertRaises(ValueError, charge.eligible)
+            self.assertIn("86 mV higher", out.getvalue())
+            reply.reset_mock()
+            for busy in ([0,0,0,0,0], [0,0,0,0,2], [1,1,300,0,1], [0,0,0,1,1]):
+                state.return_value = busy
+                self.assertRaisesRegex(ValueError, "20 mV higher", charge.consent)
+            state.return_value = [0,0,0,0,1]
+            phase.return_value = good[:3] + [1, 1] + good[5:]
+            self.assertRaisesRegex(ValueError, "unplug every cable", charge.consent)
+            reply.assert_not_called()
 
     def test_wall_temperature(self):
         old = [4047, 5, 310, 73]
@@ -287,7 +305,6 @@ class Check(unittest.TestCase):
             charge.numbers(root)
             self.assertIn("spare -297 mA", out.getvalue())
             self.assertIn("Main -188 mA", out.getvalue())
-            self.assertIn("4400 mV", out.getvalue())
 
     def test_terminal_signals(self):
         # Real controlling pty, isolated child. No watchdog or sysfs.
