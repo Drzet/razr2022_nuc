@@ -1,6 +1,6 @@
 --- a/drivers/power/supply/oneli_flip.c
 +++ b/drivers/power/supply/oneli_flip.c
-@@ -17,7 +17,13 @@
+@@ -17,7 +17,15 @@
  #define SAMPLE_MS 1000
  #define EXPIRE_MS 3000
  
@@ -11,10 +11,12 @@
 +	enum step step;
 +	struct use use;
 +	struct stage stage;
++	int higher_ma;
++	s64 lower_until;
  	struct i2c_client *sgm, *bq;
  	struct gpio_desc *gpio[LINE_COUNT];
  	struct control ctl;
-@@ -58,12 +64,17 @@ static s64 watch_age(void)
+@@ -58,12 +66,17 @@ static s64 watch_age(void)
  	return ms;
  }
  
@@ -33,7 +35,7 @@
  	if (now >= f->lease)
  		return "lease-expired";
  	if (age < 0)
-@@ -80,11 +91,21 @@ static int set_line(struct control *ctl, enum line id, int value)
+@@ -80,11 +93,21 @@ static int set_line(struct control *ctl, enum line id, int value)
  {
  	struct flip *f = container_of(ctl, struct flip, ctl);
  
@@ -57,7 +59,7 @@
  }
  
  static int read_chip(struct control *ctl, int reg)
-@@ -98,9 +119,9 @@ static int write_chip(struct control *ctl, int reg, int value)
+@@ -98,9 +121,9 @@ static int write_chip(struct control *ctl, int reg, int value)
  {
  	struct flip *f = container_of(ctl, struct flip, ctl);
  
@@ -69,7 +71,7 @@
  		return -EPERM;
  	return i2c_smbus_write_byte_data(f->sgm, reg, value);
  }
-@@ -236,6 +257,24 @@ static int read_charger(struct flip *f, struct reading *s)
+@@ -236,6 +259,24 @@ static int read_charger(struct flip *f, struct reading *s)
  	return 0;
  }
  
@@ -94,7 +96,7 @@
  /* Log after inhibition. A read failure leaves a partial sample. Never
   * substitute an older good sample for that failed acquisition.
   */
-@@ -245,12 +284,22 @@ static int stop_outputs(struct flip *f, const char *why, int err,
+@@ -245,12 +286,22 @@ static int stop_outputs(struct flip *f, const char *why, int err,
  	s64 now = now_ms();
  	int ret, requested = f->limit_ma;
  	int applied = f->ctl.valid ? f->ctl.applied.ma : -1;
@@ -119,7 +121,7 @@
  		 s == &f->last ? "last" : "poll", now - f->last_ms,
  		 s->main_mv, s->main_ma, s->main_dc, s->flip_mv, s->flip_ma,
  		 s->flip_dc, s->soc, s->usb_mv, s->usb_ma, s->reported_ma,
-@@ -309,7 +358,8 @@ static void cutoff(struct work_struct *work)
+@@ -309,7 +360,8 @@ static void cutoff(struct work_struct *work)
  	if (f->limit_ma) {
  		left = min(f->lease, f->until) - now_ms();
  		if (left <= 0)
@@ -129,7 +131,7 @@
  				     -ETIMEDOUT, &f->last, watch_age());
  		else
  			mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(left));
-@@ -336,6 +386,16 @@ static void expire(struct work_struct *work)
+@@ -336,6 +388,28 @@ static void expire(struct work_struct *work)
  	mutex_unlock(&f->lock);
  }
  
@@ -143,10 +145,22 @@
 +		(!f->ctl.applied.ma && !strcmp(f->guard.denied, "initial-deficit")));
 +}
 +
++/* The gauge averages over a second. After a lower setting it still shows the
++ * higher current for a moment.
++ */
++static int current_bound(struct flip *f)
++{
++	int ma = f->ctl.applied.ma;
++
++	if (now_ms() < f->lower_until)
++		ma = max(ma, f->higher_ma);
++	return max(330, ma + 60);
++}
++
  static void poll_pack(struct work_struct *work)
  {
  	struct flip *f = container_of(to_delayed_work(work), struct flip, poll);
-@@ -392,21 +452,57 @@ static void poll_pack(struct work_struct *work)
+@@ -392,21 +466,60 @@ static void poll_pack(struct work_struct *work)
  	if (f->limit_ma) {
  		bool deficit = !!f->guard.deficit_until_ms;
  
@@ -171,7 +185,7 @@
 +			d = decide(&f->guard, &s, now_ms());
 +			if (!why && d.path != ISOLATE)
 +				why = "bridge-request";
-+			if (s.flip_ma < -30 || s.flip_ma > max(330, f->ctl.applied.ma + 60))
++			if (s.flip_ma < -30 || s.flip_ma > current_bound(f))
 +				why = "flip-current";
 +			if (!d.ma && can_wait(f)) {
 +				if (!f->stage.paused) {
@@ -185,7 +199,10 @@
 +				why = f->guard.denied ?: "no-demand";
 +			}
 +			if (stage_waiting(&f->stage, &s, now_ms())) {
++				/* Nothing is drawn, so nothing counts as a deficit. */
 +				d = (struct demand){ 0 };
++				f->guard.budget_ma = 0;
++				f->guard.deficit_until_ms = 0;
 +			} else if (d.ma) {
 +				f->stage.paused = 0;
 +				f->limit_ma = stage_ceiling(&f->stage, &s, &d, now_ms());
@@ -215,16 +232,21 @@
  			defer_sample(f, -ECANCELED, why, &s, age);
  			goto out;
  		}
-@@ -420,8 +516,6 @@ static void poll_pack(struct work_struct *work)
+@@ -420,8 +533,11 @@ static void poll_pack(struct work_struct *work)
  			f->next_report = now_ms() + 10000;
  		}
  	}
 -	if (d.ma && f->ctl.valid && f->ctl.applied.ma)
 -		d.ma = min(d.ma, f->ctl.applied.ma);
++	if (f->step == CHARGE && f->ctl.valid && d.ma < f->ctl.applied.ma) {
++		f->higher_ma = now_ms() < f->lower_until ?
++			       max(f->higher_ma, f->ctl.applied.ma) : f->ctl.applied.ma;
++		f->lower_until = now_ms() + 3000;
++	}
  	ret = apply_demand(&f->ctl, d);
  	if (ret || now_ms() - start >= SAMPLE_MS) {
  		/* Failed writes or a changed profile require independent review. */
-@@ -433,6 +527,18 @@ static void poll_pack(struct work_struct *work)
+@@ -433,6 +549,18 @@ static void poll_pack(struct work_struct *work)
  			     &s, age);
  		goto out;
  	}
@@ -243,7 +265,7 @@
  	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state)
  		power_supply_changed(f->psy);
  	f->last = s;
-@@ -502,7 +608,13 @@ static int supply_event(struct notifier_block *nb, unsigned long evt, void *ptr)
+@@ -502,7 +630,13 @@ static int supply_event(struct notifier_block *nb, unsigned long evt, void *ptr)
  
  static irqreturn_t chip_irq(int irq, void *data)
  {
@@ -258,7 +280,7 @@
  	return IRQ_HANDLED;
  }
  
-@@ -571,19 +683,51 @@ static DEVICE_ATTR_RO(registers);
+@@ -571,19 +705,51 @@ static DEVICE_ATTR_RO(registers);
  /* No generic power flag and no automatic resume. The root supervisor
   * owns watchcat and renews only from the live foreground terminal.
   */
@@ -280,13 +302,7 @@
  	struct demand d;
 -	s64 now = now_ms();
 +	int ok = 0;
- 
--	if (!running(f) || f->used || f->latched || f->retry_stop || !f->fresh ||
--	    now - f->last_ms >= EXPIRE_MS || !f->ctl.valid || f->ctl.applied.ma ||
--	    f->last.charge_state || abs(f->last.flip_ma) > 30)
--		return false;
--	d = decide(&copy, &f->last, now);
--	return d.ma && d.path == ISOLATE && !copy.locked;
++
 +	if (!rested(f) || f->step == LOW_TEST || f->step == PAIR_TEST || f->step >= CHARGE)
 +		return 0;
 +	if (f->step != PLUG_IN && !protected_now(&copy, &f->last, now_ms()) &&
@@ -304,7 +320,13 @@
 +	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
 +	struct reading *s = &f->last;
 +	ssize_t n;
-+
+ 
+-	if (!running(f) || f->used || f->latched || f->retry_stop || !f->fresh ||
+-	    now - f->last_ms >= EXPIRE_MS || !f->ctl.valid || f->ctl.applied.ma ||
+-	    f->last.charge_state || abs(f->last.flip_ma) > 30)
+-		return false;
+-	d = decide(&copy, &f->last, now);
+-	return d.ma && d.path == ISOLATE && !copy.locked;
 +	mutex_lock(&f->lock);
 +	n = sysfs_emit(buf, "%d %d %d %d %d %d %d %d %d %d %d %d\n",
 +		       f->step, f->ctl.valid ? (int)f->ctl.applied.path : -1,
@@ -318,7 +340,7 @@
  
  static ssize_t trial_show(struct device *dev, struct device_attribute *attr, char *buf)
  {
-@@ -602,6 +746,8 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
+@@ -602,6 +768,8 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
  {
  	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
  	bool start = sysfs_streq(buf, "start");
@@ -327,7 +349,7 @@
  	ssize_t ret = -EPERM;
  	s64 now, age;
  	const char *why;
-@@ -613,7 +759,7 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
+@@ -613,7 +781,7 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
  		ret = stop_outputs(f, "supervisor", 0, &f->last, age) ? -EIO : (ssize_t)count;
  		goto out;
  	}
@@ -336,7 +358,7 @@
  	if (!why && (age < 0 || age >= 2500))
  		why = age < 0 ? "watchcat-off" : "watchcat-stale";
  	if (!why && (!running(f) || f->latched || f->retry_stop))
-@@ -621,20 +767,28 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
+@@ -621,20 +789,28 @@ static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
  	if (!why && (!f->fresh || now - f->last_ms >= EXPIRE_MS))
  		why = "sample-expired";
  	if (!why && !sane(&f->last))
@@ -371,7 +393,7 @@
  		goto fail;
  	}
  	f->lease = now + 3000;
-@@ -653,6 +807,7 @@ static struct attribute *flip_attrs[] = {
+@@ -653,6 +829,7 @@ static struct attribute *flip_attrs[] = {
  	&dev_attr_monitor.attr,
  	&dev_attr_registers.attr,
  	&dev_attr_trial.attr,

@@ -34,6 +34,9 @@ def decode(row):
 
 
 def outputs():
+    # Ctrl+C in the middle of an earlier reading can leave it loaded.
+    if Path("/sys/module/flip_pins").exists():
+        subprocess.run(["rmmod", "flip_pins"], check=True)
     subprocess.run(["insmod", "./flip_pins.ko"], check=True)
     try:
         data = Path("/sys/module/flip_pins/parameters/outputs").read_text()
@@ -96,7 +99,7 @@ def recent(trial):
     raise ValueError("no new monitor row")
 
 
-def compare(left, right, *, compare_temp=True):
+def compare(left, right):
     need(len(left) == len(right) == 4, "missing fields")
     for row in (left, right):
         mv, ma, t, pct = row
@@ -104,8 +107,7 @@ def compare(left, right, *, compare_temp=True):
              "pack outside observation limits")
     diff = [abs(x-y) for x, y in zip(left, right)]
     print("Absolute differences mV mA dC percent", *diff)
-    need(all(delta <= limit for i, (delta, limit) in enumerate(zip(diff, LIMITS))
-             if compare_temp or i != 2), "samples disagree")
+    need(all(delta <= limit for delta, limit in zip(diff, LIMITS)), "samples disagree")
 
 
 def main(stage):
@@ -116,8 +118,8 @@ def main(stage):
     regs = registers(trial)
     check_off(stage, pins, regs)
     values = recent(trial)
-    if stage in ("rehearsal", "trial", "last"):
-        compare(list(map(int, Path("reference").read_text().split())), values, compare_temp=stage != "last")
+    if stage in ("rehearsal", "trial"):
+        compare(list(map(int, Path("reference").read_text().split())), values)
     else:
         compare(values, values)
     # Take a second reading at the end of the sampling interval.

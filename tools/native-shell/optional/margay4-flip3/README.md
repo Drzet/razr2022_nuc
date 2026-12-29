@@ -1,6 +1,6 @@
 # One RAM session, use then charge · #58
 
-Order of the owner, 29 December: Android's limits, charge in two stages, no separate second trial. Written by `flip`, reworked by the coordinator while `flip` was offline. Source only. The [first session](../margay4-flip/README.md) has to be finished with its own `back`. The separate flip2 session is skipped.
+Order of the owner, 29 December: Android's limits, charge in two stages, no separate second trial. Written by `flip`, reworked by the coordinator while `flip` was offline, then corrected after an independent review. Source only. The [first session](../margay4-flip/README.md) has to be finished with its own `back`. The separate flip2 session is skipped.
 
 ## The session
 
@@ -22,18 +22,18 @@ Use comes first because the main pack is the higher one after a fast charge. If 
 | Discharge protection | 1500 mA | 1200 mA |
 
 * **Why current and not the gap once connected.** Both terminals are then tied by some 25 mΩ. Their difference is within reading error.
-* **Resistance of the flip pack.** The first charge raised it by 181 mV within ten seconds at 291 mA and it fell by 152 mV within four seconds after the stop, so 0.5 to 0.6 Ω at the gauge. The correction uses 40 mΩ, as Android's fallback. With 0.6 Ω the direct path carries well below 1 A at 400 mV. The resistance in the first milliseconds is not known and may be lower. U900 limits to 2.13 A nominal.
-* **The first charge.** `[INFERRED]` It probably ended because the gap went beyond 150 mV: 4262 mV corrected on the flip side, and a main pack of 4231 mV or less at +1985 mA is enough. That main voltage was not recorded. The policy then allows 0 mA, the first driver took that as the end.
+* **Resistance of the flip pack.** The first charge raised it by 181 mV within ten seconds at 291 mA and it fell by 152 mV within four seconds after the stop. That is 0.5 to 0.6 Ω after seconds, more than the 40 mΩ of the correction, Android's fallback. The value in the first moment is not known. With 0.15 Ω instead, 400 mV would drive about 1.5 A until the 1200 mA limit opens the path one or two seconds later. U900 limits to 2.13 A nominal. With the 86 mV of 29 December less than 0.6 A is expected.
+* **The first charge.** The cause of its end is not known. A gap above 150 mV fits, with the main pack at 4231 mV or less at that moment, but that voltage was not recorded. A stale watchcat, one negative main reading, too little USB reserve or a flip current out of range gave the same code. All of these are now told apart in the log. A gap is a pause, a short deficit has 30 s.
 * Main pack up to 4450 mV is accepted as a reading. Motorola charges it to 4400 mV. This driver does not charge it.
 * The heat steps of 900, 600 and 300 mA at 36, 39 and 42 °C are our own. Android's values were not found. They matter only above 600 mA.
 
 ## If something freezes
 
-[Board evidence](../../../../docs/evidence/flip-battery-58.md). U900 blocks reverse current and limits forward current. The resistor branch conducts both ways through at least 1 to 4 Ω, so some hundred mA at most. Both packs stay within their charge voltages. `[INFERRED]` A freeze with closed paths is therefore bounded by hardware while no charge runs. A freeze during the charge leaves it running until watchcat resets the phone. After ten seconds without feeding it asks for a reset. That the charger stops by itself in this reset is not shown, the startup stop acts only in Debian. The pack's own protection is the last barrier, as decided by the owner.
+[Board evidence](../../../../docs/evidence/flip-battery-58.md). U900 blocks reverse current and limits forward current. The resistor branch conducts both ways through at least 1 to 4 Ω, so some hundred mA at most. Both packs stay within their charge voltages. `[INFERRED]` A freeze with closed paths is therefore bounded by hardware while no charge runs. A freeze during the charge leaves it running, now with up to 1200 mA instead of 300, without anyone watching the temperature. After ten seconds without feeding, watchcat asks for a reset. That the charger stops in this reset is not shown, the startup stop acts only in Debian. The pack's own protection is the last barrier, as decided by the owner. After a reset during the charge restart once more normally before `back`.
 
 ## Offline checks
 
-`./check-recipe source`, `./test-policy`, `python3 -B test.py`, `./test-session`. `./test-policy OUTPUT` also compiles the three ARM64 objects. `sim.c` runs the real polling, steps, stops and register writes against a model of both packs and asserts at every moment that charging and connecting exclude each other. The model is not a measurement.
+`./check-recipe source`, `./test-policy`, `python3 -B test.py`, `./test-session`. `./test-policy OUTPUT` also compiles the three ARM64 objects. `sim.c` runs the real polling, steps, stops and register writes against a model of both packs and asserts at every moment that charging and connecting exclude each other. The gauge in it lags by up to two seconds. No bus delays, no charger faults at plug-in, one resistance per pack. The model is not a measurement.
 
 `unattended.h` and `normal.c` are an offline model for a later normal kernel. Not part of this kernel.
 

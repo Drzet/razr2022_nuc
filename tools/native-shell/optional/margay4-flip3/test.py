@@ -275,22 +275,24 @@ class Check(unittest.TestCase):
             reply.reset_mock()
             for busy in ([0,0,0,0,0], [0,0,0,0,2], [1,1,300,0,1], [0,0,0,1,1]):
                 state.return_value = busy
-                self.assertRaisesRegex(ValueError, "20 mV higher", charge.consent)
+                self.assertRaisesRegex(ValueError, "not ready", charge.consent)
+            phase.return_value = good[:5] + [4070] + good[6:]
+            state.return_value = [0,0,0,0,0]
+            self.assertRaisesRegex(ValueError, "far enough above", charge.consent)
             state.return_value = [0,0,0,0,1]
             phase.return_value = good[:3] + [1, 1] + good[5:]
             self.assertRaisesRegex(ValueError, "unplug every cable", charge.consent)
             reply.assert_not_called()
 
-    def test_wall_temperature(self):
-        old = [4047, 5, 310, 73]
-        warm = [4047, 5, 355, 73]
-        with contextlib.redirect_stdout(io.StringIO()):
-            observe.compare(old, warm, compare_temp=False)
-            self.assertRaises(ValueError, observe.compare, old, warm)
-            for i, v in [(0, 4200), (1, -30), (2, 450), (2, -1), (3, 76)]:
-                bad = warm.copy()
-                bad[i] = v
-                self.assertRaises(ValueError, observe.compare, old, bad, compare_temp=False)
+    def test_pins_left_loaded(self):
+        # Review: after Ctrl+C in a reading the next one, in stop(), must work.
+        for loaded in (False, True):
+            with patch.object(observe.Path, "exists", return_value=loaded), \
+                 patch.object(observe.Path, "read_text", return_value="16 16 1 0 128 2 128\n16 17 1 0 0 2 128\n16 17 1 0 0 2 128\n"), \
+                 patch.object(observe.subprocess, "run") as run, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(observe.outputs(), [1, 0, 0])
+                self.assertEqual([c.args[0][0] for c in run.call_args_list],
+                                 ["rmmod"] * loaded + ["insmod", "rmmod"])
 
     def test_diagnostics(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:

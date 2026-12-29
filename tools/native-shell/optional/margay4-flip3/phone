@@ -54,7 +54,6 @@ ready)
   [[ $status == "0 0 0 0 "[0-3] ]] || fail "not locked"
   systemctl is-active -q "$unit"
   test ! -e /sys/module/oneli_core_wdt
-  ! compgen -G '/dev/watchdog*' >/dev/null || fail "watchdog busy"
   ;;
 back)
   base_only

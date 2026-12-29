@@ -77,8 +77,10 @@ def consent():
         raise ValueError("unplug every cable first, then run the command again")
     if not may(1):
         numbers()
-        raise ValueError("the flip battery has to be at least 20 mV higher than the main one. "
-                         "Use the phone on battery for a while, then run the command again")
+        if lead < 40:
+            raise ValueError("the flip battery is not far enough above the main one. "
+                             "Use the phone on battery for a while, then run the command again")
+        raise ValueError("the driver is not ready. Wait ten seconds, then run the command again")
     return input("Let the flip battery help power the phone for about four minutes? "
                  "Keep all cables out. Type y only. ") == "y"
 

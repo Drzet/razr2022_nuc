@@ -29,5 +29,5 @@ d982dcf55aed0b6cc44907a35ae6dc73fae3bbfb arch/arm64/boot/dts/qcom/sm8475-motorol
 842fba293ef889d66df097f9e8d06e153c07da87 drivers/power/supply/Kconfig
 86f5d674114e2247c5585dbb53c5f94793fc12e2 drivers/power/supply/Makefile
 12c0a9f0bcbc81ffdc9eee6ad407bdc4c4514e6c drivers/power/supply/oneli_control.h
-319e03219016393fa353857a8dd0864caa1fc822 drivers/power/supply/oneli_flip.c
+47f6a5c0c630ea7cca926408d114eedac57c06e9 drivers/power/supply/oneli_flip.c
 e9199625a04dc4848629dcf089ca8d76757ed26c drivers/power/supply/oneli_policy.h

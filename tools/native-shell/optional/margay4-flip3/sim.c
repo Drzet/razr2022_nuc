@@ -51,7 +51,9 @@ static int reg[16];
 static struct gpio_desc line[3];
 static double soc_m, soc_f, slow;	/* percent, percent, slow part in mV */
 static double im, jf, vm, vf;		/* mA into each pack, terminal mV */
-static double load = 350, wall, dip;
+static double load = 350, wall, dip, heat = 350;
+static double sum, shown;		/* the gauge gives the average of its last second */
+static int usb = 700, phase_ms;
 static bool vbus;
 
 static s64 clock_ms(void) { return tick; }
@@ -100,7 +102,7 @@ static int power_supply_get_property(struct power_supply *p, enum power_supply_p
 	case POWER_SUPPLY_PROP_ONLINE: v->intval = vbus; break;
 	case POWER_SUPPLY_PROP_TEMP: v->intval = 310; break;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW: v->intval = p->main ? (int)vm * 1000 : 8800000; break;
-	case POWER_SUPPLY_PROP_CURRENT_NOW: v->intval = p->main ? (int)im * 1000 : 700000; break;
+	case POWER_SUPPLY_PROP_CURRENT_NOW: v->intval = p->main ? (int)im * 1000 : usb * 1000; break;
 	default: v->intval = 3000000;
 	}
 	return 0;
@@ -112,10 +114,10 @@ static int i2c_smbus_read_word_data(struct i2c_client *c, int r)
 		return -EIO;
 	switch (r) {
 	case 0x04: return (int)vf;
-	case 0x10: return (uint16_t)(int)jf;
+	case 0x10: return (uint16_t)(int)shown;
 	case 0x1c: return (int)soc_f;
 	case 0x06: return 0x188;
-	default: return 2731 + 350;
+	default: return 2731 + (int)heat;
 	}
 }
 static bool charging(void) { return vbus && line[0].val && (reg[1] & 0x10) && (reg[2] & 63); }
@@ -196,6 +198,11 @@ static void run(s64 ms, bool fed)
 	while (tick < end) {
 		tick += 50;
 		physics(50);
+		sum += jf / 20;
+		if (tick % 1000 == phase_ms) {
+			shown = sum;
+			sum = 0;
+		}
 		if (fed && !(tick % 500)) {
 			watch_look = tick;
 			if (f.limit_ma)
@@ -235,6 +242,9 @@ static void fresh_start(double m, double fl)
 	load = 350;
 	wall = 2300;
 	dip = 0;
+	heat = 350;
+	usb = 700;
+	sum = shown = 0;
 	pauses = 0;
 	lastwhy[0] = firstwhy[0] = 0;
 	watch_on = true;
@@ -321,6 +331,47 @@ int main(int argc, char **argv)
 		assert(f.step == CHARGE);
 	}
 	assert(charging());
+	/* Review: the gauge lags. Lower the current at every moment of its second */
+	for (int how = 0; how < 3; how++) {
+		for (phase_ms = 0; phase_ms < 1000; phase_ms += 50) {
+			fresh_start(80, 70);
+			vbus = true;
+			run(5000, true);
+			assert(begin("start"));
+			run(300000, true);
+			assert(f.step == CHARGE && f.ctl.applied.ma > 400);
+			if (how == 0)
+				soc_m -= 25;
+			else if (how == 1)
+				heat = 425;
+			else
+				usb = 2850;
+			run(8000, true);
+			assert(f.step == CHARGE && f.ctl.applied.ma <= 300);
+			/* The excuse for the old current lasts three seconds only */
+			assert(now_ms() >= f.lower_until);
+		}
+	}
+	phase_ms = 0;
+	/* Review: a waiting charge draws nothing, a weak charger must not end it */
+	fresh_start(58, 74);
+	vbus = true;
+	run(5000, true);
+	assert(begin("start"));
+	while (!pauses && f.step == CHARGE)
+		run(1000, true);
+	dip = 2500;
+	run(60000, true);
+	assert(f.step == CHARGE && !charging());
+	dip = 0;
+	run(90000, true);
+	assert(f.step == CHARGE);
+
+	fresh_start(80, 70);
+	vbus = true;
+	run(5000, true);
+	assert(begin("start"));
+	run(60000, true);
 	/* A weak charger for good: charging is off after 30 s at the latest */
 	dip = 2500;
 	run(33000, true);
