@@ -43,6 +43,13 @@ inspect() {
 }
 S() {
   case "$1" in
+    *qcom-battmgr-bat/capacity)
+      case "$kernel-$fail" in
+        base-low) echo 39 ;;
+        trial-high) echo 61 ;;
+        base-*) echo 40 ;;
+        *) echo 60 ;;
+      esac ;;
     *df*) echo 1000 ;;
     *journalctl*) echo kernel ;;
     *'phone ready'*) [ "$fail" != ready ] && echo handoff >> "$OUT/events" ;;
@@ -53,8 +60,8 @@ S() {
     *) return 0 ;;
   esac
 }
-for fail in before stage reboot rehearsal trial desktop kernel ready after none; do
-  kernel=base; boots=0; OUT=$t/$fail; mkdir "$OUT"
+for fail in low high before stage reboot rehearsal trial desktop kernel ready after none; do
+  kernel=base; boots=0; OUT=$t/$fail; mkdir "$OUT"; touch "$OUT/events"
   (go) > "$OUT/log" 2>&1; rc=$?
   if [[ $fail = none || $fail = after ]]; then
     [ "$rc" = 0 ] && [ "$(xargs < "$OUT/events")" = "before reboot rehearsal ram trial handoff" ] || { cat "$OUT/log"; exit 1; }
@@ -70,4 +77,4 @@ for fail in before stage reboot rehearsal trial desktop kernel ready after none;
     grep -q '^STOP ' "$OUT/log" || { cat "$OUT/log"; exit 1; }
   fi
 done
-echo "PASS one RAM start, eight blocked handoffs, no retry, later return and failed return"
+echo "PASS one RAM start, ten blocked handoffs, no retry, later return and failed return"

@@ -51,15 +51,20 @@ def numbers(root=PS.parent):
           f"current_max {maximum} mA, input_current_limit {limit} mA, spare {spare} mA")
     print(f"Main {milli(bat, 'current_now')} mA, {milli(bat, 'voltage_now')} mV, "
           f"temperature {read(bat, 'temp')} tenths C")
+    print(f"Main capacity {read(bat, 'capacity')} %. Start needs 40 to 60 %. Main voltage limit 4400 mV.")
     print("Start needs main current >= 0 and spare >= 400 mA for the minimum 200 mA input grant.")
     print("Driver sample (v1 flip dC, die dC, mA, mV, %, state, main dC, mA, flags, latch, history, fault)",
           (root / "oneli-flip/monitor").read_text().strip())
     print("U502 REG01 02 08 0B 05 04 0F", (root / "oneli-flip/registers").read_text().strip())
 
 
+def main_capacity():
+    return int((PS.parent / "qcom-battmgr-bat/capacity").read_text())
+
+
 def eligible():
     flags = state()
-    if flags != [0, 0, 0, 0, 1]:
+    if flags != [0, 0, 0, 0, 1] or not 40 <= main_capacity() <= 60:
         print("Trial used, active, set mA, stop pending, eligible", *flags)
         numbers()
         raise ValueError("no safe grant")

@@ -81,6 +81,12 @@ rehearse() {
   inspect rehearsal || halt "startup stop or pack check failed. $WAYBACK"
   [ "$(boot_uuid)" = "$new" ] || halt "unexpected restart. $WAYBACK"
 }
+main_pack() {
+  local pct
+  pct=$(S 'cat /sys/class/power_supply/qcom-battmgr-bat/capacity') || halt "cannot read main battery"
+  [[ $pct =~ ^([45][0-9]|60)$ ]] || halt "main battery $pct %, need 40 to 60 % $1"
+  echo "Main battery $pct %"
+}
 go() {
   local recipe
   recipe=$("$D/check-recipe" source | sed -n 's/^RECIPE //p') || halt "source check failed"
@@ -90,9 +96,9 @@ go() {
   baseline
   IMG4=$(cat "$W4/margay4-flip.image") && SET4=$(cat "$W4/margay4-flip.set") || halt "missing trial files"
   (cd "$W4" && sha256sum --quiet -c margay4-flip.sha256) || halt "trial image changed"
-  ask "Unfolded, direct cat5 USB, backup verified, work saved, no dock? [y/n]" || halt "not ready"
+  ask "Main battery 40 to 60 %, unfolded, direct cat5 USB, backup verified, work saved, no dock? [y/n]" || halt "not ready"
   reach 3 && debian 3 || halt "Debian not reachable"
-  base_phone; packs
+  base_phone; main_pack "at start"; packs
   send base; inspect before || halt "no baseline, no RAM start"
   [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free"
   (set -C; echo "$recipe" > "$OUT/session") || halt "cannot reserve session"
@@ -105,8 +111,9 @@ go() {
     echo "Checks only. No charge release. $WAYBACK"
     return
   fi
+  main_pack "at handoff. $WAYBACK"
   S "bash /run/flip58/phone ready && (set -C; echo '$trial_boot' > /run/flip58/checked)" || halt "no handoff. $WAYBACK"
-  echo "Unplug cat5, connect the wall charger and wait for power to settle."
+  echo "Keep the main battery at 40 to 60 % for the start. Unplug cat5, connect the wall charger and wait for power to settle."
   echo "In a terminal on the phone run this once"
   echo "sudo /usr/bin/python3 -IuB /run/flip58/charge.py"
   echo "After verified stop, restart normally when ready. Reconnect cat5 and run ./run-margay4-flip back."

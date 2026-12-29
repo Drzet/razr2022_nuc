@@ -110,7 +110,7 @@ class Check(unittest.TestCase):
                 return [250, 4050, 310, 73, 2 if controls else 0]
             with patch.multiple(charge, now=lambda: ticks[0], control=controls.append, feed=feed,
                                 sample=sample, outputs=lambda: [1, 0, 0], registers=lambda _: OFF,
-                                terminal=terminal, state=lambda: [1, 1, 300, 0, 0] if controls else [0, 0, 0, 0, 1]), \
+                                terminal=terminal, main_capacity=lambda: 50, state=lambda: [1, 1, 300, 0, 0] if controls else [0, 0, 0, 0, 1]), \
                  patch.object(charge.time, "sleep", lambda s: ticks.__setitem__(0, ticks[0]+s)), \
                  contextlib.redirect_stdout(io.StringIO()) as log:
                 if fail == "ok":
@@ -137,7 +137,7 @@ class Check(unittest.TestCase):
     def test_consent(self):
         with patch.object(charge, "terminal"), patch.object(charge, "sample", return_value=[5,4047,310,73,0]), \
              patch.object(charge, "state", return_value=[0,0,0,0,1]) as state, \
-             patch("builtins.input") as reply, patch.object(charge, "numbers") as numbers, \
+             patch.object(charge, "main_capacity", return_value=50), patch("builtins.input") as reply, patch.object(charge, "numbers") as numbers, \
              contextlib.redirect_stdout(io.StringIO()):
             state.return_value = [0]*5
             self.assertRaises(ValueError, charge.consent)
@@ -147,6 +147,27 @@ class Check(unittest.TestCase):
             for value in ["", "y ", "Y", "yes", "y"]:
                 reply.return_value = value
                 self.assertEqual(charge.consent(), value == "y")
+
+    def test_start_capacity(self):
+        with patch.object(charge, "state", return_value=[0,0,0,0,1]), patch.object(charge, "numbers"), \
+             patch.object(charge, "main_capacity") as capacity, contextlib.redirect_stdout(io.StringIO()):
+            for pct in (40, 60):
+                capacity.return_value = pct
+                charge.eligible()
+            for pct in (39, 61, 100):
+                capacity.return_value = pct
+                self.assertRaises(ValueError, charge.eligible)
+
+    def test_wall_temperature(self):
+        old = [4047, 5, 310, 73]
+        warm = [4047, 5, 355, 73]
+        with contextlib.redirect_stdout(io.StringIO()):
+            observe.compare(old, warm, compare_temp=False)
+            self.assertRaises(ValueError, observe.compare, old, warm)
+            for i, v in [(0, 4200), (1, -30), (2, 450), (2, -1), (3, 76)]:
+                bad = warm.copy()
+                bad[i] = v
+                self.assertRaises(ValueError, observe.compare, old, bad, compare_temp=False)
 
     def test_diagnostics(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as out:
@@ -161,6 +182,7 @@ class Check(unittest.TestCase):
             charge.numbers(root)
             self.assertIn("spare -297 mA", out.getvalue())
             self.assertIn("Main -188 mA", out.getvalue())
+            self.assertIn("4400 mV", out.getvalue())
 
     def test_terminal_signals(self):
         # Real controlling pty, isolated child. No watchdog or sysfs.
