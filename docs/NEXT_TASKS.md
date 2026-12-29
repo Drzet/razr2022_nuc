@@ -10,6 +10,15 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Now
 
+**First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Everything else waits for the phone, offline work may go on.
+
+1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3 · owner. Does the phone restart by itself?
+2. Install `margay4`, the base for the next step · `kernel`, owner.
+3. Test kernel from RAM: `margay4` with the flip driver, all charging off, and the watchdog built for it · `flip`. It has to show: values right, charger off at the start **and after a watchdog restart** (CE_N), monitor takes over.
+4. One charge at 300 mA with the owner present. Released separately by `coordinator`.
+
+### The other work
+
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65). `kernel` has handed the phone back on 28 December, #41 and #42 are only watched. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
@@ -26,7 +35,6 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` | First attempt spent. Root repaired and verified offline. [9 s warning and 10 s reset](../tools/native-shell/optional/flip-watchdog/split/README.md) ready for review only. External backup and separate release required. No remount. Charging blocked, CE_N unverified |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
