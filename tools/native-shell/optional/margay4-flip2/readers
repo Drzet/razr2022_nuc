@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+cp "$D/../pack-telemetry/oneli-flip-watch" previous
+patch --batch --fuzz=0 previous < "$D/../margay4-flip/alerts.patch"
+cp previous monitor
+cp previous reader
+sed "s/alarms, errors = Alarms(), 0/alarms, errors, positive = Alarms(), 0, 0/" "$D/../flip-battery/review/monitor.patch" | patch --batch --fuzz=0 reader
+python3 -IB - "$D/csv58.py" <<'PY'
+from pathlib import Path
+import sys
+for path in map(Path, ("monitor", "reader")):
+    src = path.read_text()
+    a = src.index('        with open(o.summary')
+    b = src.index('        return', a)
+    src = src[:a] + '        print("\\n".join(summary(list(complete_rows(o.summary or logs[-1], FIELDS)))))\n' + src[b:]
+    src = src.replace("def write(logs,", Path(sys.argv[1]).read_text() + "\n\ndef write(logs,")
+    src = src.replace('    with p.open("a",', '    separate_tail(p)\n    with p.open("a",')
+    compile(src, str(path), "exec")
+    path.write_text(src)
+PY

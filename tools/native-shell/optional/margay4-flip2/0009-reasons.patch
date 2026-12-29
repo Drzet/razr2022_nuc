@@ -1,0 +1,477 @@
+Subject: flip: report trial stops and use the normal USB deficit window
+SPDX-License-Identifier: GPL-2.0-only
+
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -13,6 +13,7 @@
+ 	int flip_mv, flip_ma, flip_dc, flags, soc;
+ 	int cooling, die_dc, charge_state;
+ 	int online, usb_ma, usb_max_ma, usb_mv, vbus, ready, done;
++	int reported_ma, input_limit_ma;
+ };
+ 
+ struct demand {
+@@ -22,6 +23,7 @@
+ 
+ struct protection {
+ 	enum trip reason;
++	const char *denied;
+ 	unsigned long long until_ms;
+ 	int full;
+ 	enum bridge path;
+@@ -176,6 +178,12 @@
+ 	return (dc >= 360) + (dc >= 390) + (dc >= 420) + (dc >= 450);
+ }
+ 
++static inline struct demand deny(struct protection *p, const char *why)
++{
++	p->denied = why;
++	return (struct demand){ 0 };
++}
++
+ static inline struct demand request_pack(struct protection *p, const struct reading *s,
+ 				   unsigned long long ms)
+ {
+@@ -183,12 +191,20 @@
+ 	static const int thermal_ma[] = { 1200, 900, 600, 300, 0 };
+ 	int gap, cap, spare, state;
+ 
+-	if (protected_now(p, s, ms) || !sane(s) || s->cooling < 0 || s->cooling >= 4)
+-		return d;
++	p->denied = NULL;
++	if (protected_now(p, s, ms))
++		return deny(p, "protection");
++	if (!sane(s))
++		return deny(p, s->main_mv > 4400 ? "main-over-4400" : "pack-range");
++	if (s->cooling < 0 || s->cooling >= 4)
++		return deny(p, "cooling");
+ 	gap = ocv_gap(s);
+-	if (s->online != s->vbus || gap > 800)
+-		return d;
++	if (s->online != s->vbus)
++		return deny(p, "vbus-mismatch");
++	if (gap > 800)
++		return deny(p, "pack-gap");
+ 	if (!s->online) {
++		p->denied = "offline";
+ 		d.path = discharge(p, s, gap, ms);
+ 		return d;
+ 	}
+@@ -200,11 +216,17 @@
+ 		p->full = 0;
+ 	/* A fourth loss of budget requires a confirmed unplug. */
+ 	if (p->usb_stops > 3 || ms < p->retry_usb_ms)
+-		return d;
+-	if (p->full || !s->ready || s->usb_ma <= 0 || s->usb_ma > 5000 ||
+-	    s->usb_max_ma < 200 || s->usb_max_ma > 5000 ||
+-	    s->usb_mv < 4500 || s->usb_mv > 12000)
+-		return d;
++		return deny(p, "usb-backoff");
++	if (p->full)
++		return deny(p, "full");
++	if (!s->ready)
++		return deny(p, "charger-not-ready");
++	if (s->usb_ma <= 0 || s->usb_ma > 5000)
++		return deny(p, "usb-current");
++	if (s->usb_max_ma < 200 || s->usb_max_ma > 5000)
++		return deny(p, "usb-limit");
++	if (s->usb_mv < 4500 || s->usb_mv > 12000)
++		return deny(p, "usb-voltage");
+ 
+ 	/* Grace applies only to a running charge with valid measurements.
+ 	 * Either deficit keeps the same deadline. IRQs cannot extend it.
+@@ -212,13 +234,13 @@
+ 	spare = s->usb_max_ma - s->usb_ma;
+ 	if (s->main_ma < 0 || spare < 200) {
+ 		if (!p->budget_ma)
+-			return d;
++			return deny(p, "initial-deficit");
+ 		if (!p->deficit_until_ms)
+ 			p->deficit_until_ms = ms + 30000;
+ 		if (ms >= p->deficit_until_ms) {
+ 			p->usb_stops++;
+ 			p->retry_usb_ms = ms + 180000;
+-			return d;
++			return deny(p, "deficit-30s");
+ 		}
+ 		/* Lowest supported active input profile, FCC rounds to 180. */
+ 		if (spare < 200)
+@@ -228,7 +250,7 @@
+ 	}
+ 	spare = usb_grant(p, spare);
+ 	if (spare < 200)
+-		return d;
++		return deny(p, "usb-grant");
+ 	cap = zone_limit(s->flip_dc, s->flip_mv);
+ 	state = heat_state(s->flip_dc > s->main_dc ? s->flip_dc : s->main_dc);
+ 	if (s->cooling > state)
+@@ -240,7 +262,7 @@
+ 	if (cap > spare)
+ 		cap = spare;
+ 	if (!cap)
+-		return d;
++		return deny(p, "paired-gap");
+ 	d.ma = cap / 60 * 60;
+ 	d.input_ma = spare;
+ 	/* 50 mV early step-down. Round each float target down to a
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -26,7 +26,7 @@
+ 	struct mutex lock; /* serializes outputs, state and teardown */
+ 	struct delayed_work poll, expiry, cutoff;
+ 	bool used;
+-	s64 until, lease;
++	s64 until, lease, next_report;
+ 	struct notifier_block nb;
+ 	struct power_supply *psy;
+ 	s64 last_ms, sample_start;
+@@ -44,25 +44,36 @@
+ 	return ktime_to_ms(ktime_get_boottime());
+ }
+ 
+-extern bool oneli_watchcat_active(void);
+-
+-static bool watched(void)
+-{
+-	bool (*active)(void) = symbol_get(oneli_watchcat_active);
+-	bool ok;
+-
+-	if (!active)
+-		return false;
+-	ok = active();
+-	symbol_put(oneli_watchcat_active);
+-	return ok;
++extern s64 oneli_watchcat_age_ms(void);
++
++static s64 watch_age(void)
++{
++	s64 (*age)(void) = symbol_get(oneli_watchcat_age_ms);
++	s64 ms;
++
++	if (!age)
++		return -1;
++	ms = age();
++	symbol_put(oneli_watchcat_age_ms);
++	return ms;
++}
++
++static const char *blocked(struct flip *f, s64 now, s64 age)
++{
++	if (!f->limit_ma)
++		return "locked";
++	if (now >= f->until)
++		return "ten-minutes";
++	if (now >= f->lease)
++		return "lease-expired";
++	if (age < 0)
++		return "watchcat-off";
++	return age >= 2500 ? "watchcat-stale" : NULL;
+ }
+ 
+ static bool permitted(struct flip *f)
+ {
+-	s64 now = now_ms();
+-
+-	return f->limit_ma && now < f->lease && now < f->until && watched();
++	return f->limit_ma && !blocked(f, now_ms(), watch_age());
+ }
+ 
+ static int set_line(struct control *ctl, enum line id, int value)
+@@ -126,10 +137,10 @@
+ 	if (!ret)
+ 		ret = get_value(bat, POWER_SUPPLY_PROP_TEMP, &s->main_dc);
+ 	power_supply_put(bat);
++	s->main_mv /= 1000;
++	s->main_ma /= 1000;
+ 	if (ret)
+ 		return ret;
+-	s->main_mv /= 1000;
+-	s->main_ma /= 1000;
+ 
+ 	usb = power_supply_get_by_name("qcom-battmgr-usb");
+ 	if (!usb)
+@@ -145,19 +156,22 @@
+ 		if (!ret)
+ 			ret = get_value(usb, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+ 					&limit);
+-		if (!ret)
++		if (!ret) {
++			s->reported_ma = s->usb_max_ma / 1000;
++			s->input_limit_ma = limit / 1000;
+ 			s->usb_max_ma = min(s->usb_max_ma, limit);
++		}
+ 		if (!ret)
+ 			ret = get_value(usb, POWER_SUPPLY_PROP_VOLTAGE_NOW, &s->usb_mv);
+ 	}
+ 	if (!ret)
+ 		ret = get_value(usb, POWER_SUPPLY_PROP_ONLINE, &s->online);
+ 	power_supply_put(usb);
+-	if (ret)
+-		return ret;
+ 	s->usb_ma /= 1000;
+ 	s->usb_max_ma /= 1000;
+ 	s->usb_mv /= 1000;
++	if (ret)
++		return ret;
+ 	return online == s->online ? 0 : -EAGAIN;
+ }
+ 
+@@ -222,12 +236,27 @@
+ 	return 0;
+ }
+ 
+-static int stop_outputs(struct flip *f)
+-{
+-	int ret;
++/* Log after inhibition. A read failure leaves a partial sample. Never
++ * substitute an older good sample for that failed acquisition.
++ */
++static int stop_outputs(struct flip *f, const char *why, int err,
++			const struct reading *s, s64 age)
++{
++	s64 now = now_ms();
++	int ret, requested = f->limit_ma;
++	int applied = f->ctl.valid ? f->ctl.applied.ma : -1;
+ 
+ 	f->limit_ma = 0;
+ 	ret = inhibit(&f->ctl);
++	dev_warn(&f->sgm->dev,
++		 "flip-stop reason=%s err=%d inhibit=%d requested=%d applied=%d watch_ms=%lld lease_left=%lld until_left=%lld sample=%s last_age_ms=%lld main_mV_mA_dC=%d/%d/%d flip_mV_mA_dC_pct=%d/%d/%d/%d usb_mV_mA_max_limit=%d/%d/%d/%d online=%d vbus=%d ready=%d state=%d flags=%#x cooling=%d latch=%d fault=%#x history=%#x trip=%d deficit_until=%llu\n",
++		 why, err, ret, requested, applied, age, f->lease - now, f->until - now,
++		 s == &f->last ? "last" : "poll", now - f->last_ms,
++		 s->main_mv, s->main_ma, s->main_dc, s->flip_mv, s->flip_ma,
++		 s->flip_dc, s->soc, s->usb_mv, s->usb_ma, s->reported_ma,
++		 s->input_limit_ma, s->online, s->vbus, s->ready, s->charge_state,
++		 s->flags, s->cooling, f->latched, f->live_fault, f->fault_history,
++		 f->guard.reason, f->guard.deficit_until_ms);
+ 
+ 	f->fresh = false;
+ 	f->generation++;
+@@ -251,14 +280,15 @@
+ /* Only called under lock. Notifications may not bypass the backoff.
+  * Even after an actuator latch we keep watching temperatures and current.
+  */
+-static void defer_sample(struct flip *f, int err)
++static void defer_sample(struct flip *f, int err, const char *why,
++			 const struct reading *s, s64 age)
+ {
+ 	unsigned int delay = retry_delay(f->failures);
+ 
+ 	if (f->failures < 65535)
+ 		f->failures++;
+ 	f->last_error = err;
+-	stop_outputs(f);
++	stop_outputs(f, why, err, s, age);
+ 	f->retry_at = now_ms() + delay;
+ 	power_supply_changed(f->psy);
+ 	dev_warn_ratelimited(&f->sgm->dev,
+@@ -279,7 +309,8 @@
+ 	if (f->limit_ma) {
+ 		left = min(f->lease, f->until) - now_ms();
+ 		if (left <= 0)
+-			stop_outputs(f);
++			stop_outputs(f, now_ms() >= f->until ? "ten-minutes" : "lease-expired",
++				     -ETIMEDOUT, &f->last, watch_age());
+ 		else
+ 			mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(left));
+ 	}
+@@ -292,7 +323,7 @@
+ 
+ 	mutex_lock(&f->lock);
+ 	if (running(f) && f->retry_stop) {
+-		stop_outputs(f);
++		stop_outputs(f, "inhibit-retry", -EIO, &f->last, watch_age());
+ 	} else if (running(f) && f->fresh) {
+ 		s64 remaining = f->last_ms + EXPIRE_MS - now_ms();
+ 
+@@ -300,7 +331,7 @@
+ 			mod_delayed_work(system_unbound_wq, &f->expiry,
+ 					 msecs_to_jiffies(remaining));
+ 		else
+-			defer_sample(f, -ETIMEDOUT);
++			defer_sample(f, -ETIMEDOUT, "sample-expired", &f->last, watch_age());
+ 	}
+ 	mutex_unlock(&f->lock);
+ }
+@@ -311,7 +342,8 @@
+ 	struct reading s = { 0 };
+ 	struct demand d = { 0 };
+ 	unsigned int generation;
+-	s64 start, wait;
++	s64 start, wait, age;
++	const char *why = "read-main";
+ 	int ret;
+ 
+ 	mutex_lock(&f->lock);
+@@ -331,8 +363,10 @@
+ 	 * Never apply the old sample after such an interruption.
+ 	 */
+ 	ret = read_main(&s);
+-	if (!ret)
++	if (!ret) {
++		why = "read-gauge";
+ 		ret = read_gauge(f, &s);
++	}
+ 	mutex_lock(&f->lock);
+ 	if (!running(f))
+ 		goto out;
+@@ -340,27 +374,50 @@
+ 		mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(SAMPLE_MS));
+ 		goto out;
+ 	}
+-	if (!ret)
++	if (!ret) {
++		why = "read-charger";
+ 		ret = read_charger(f, &s);
++	}
+ 	if (ret == -EUCLEAN)
+ 		f->latched = true;
+ 	if (ret || now_ms() - start >= SAMPLE_MS ||
+ 	    (f->fresh && now_ms() - f->last_ms >= EXPIRE_MS)) {
+-		defer_sample(f, ret ?: -ETIMEDOUT);
++		if (!ret)
++			why = now_ms() - start >= SAMPLE_MS ? "slow-read" : "sample-expired";
++		defer_sample(f, ret ?: -ETIMEDOUT, why, &s, watch_age());
+ 		goto out;
+ 	}
+ 	f->sample_start = start;
+ 	s.cooling = f->cooling;
+ 	if (f->limit_ma) {
++		bool deficit = !!f->guard.deficit_until_ms;
++
+ 		d = decide(&f->guard, &s, now_ms());
+ 		cap_trial(&d, f->limit_ma);
+ 		if (f->guard.locked)
+ 			f->latched = true;
+-		if (f->latched || !permitted(f) || d.path != ISOLATE || !d.ma ||
+-		    s.flip_ma > 330 || s.flip_ma < -30 || s.main_ma < 0 ||
+-		    s.usb_max_ma - s.usb_ma < d.input_ma) {
+-			defer_sample(f, -ECANCELED);
++		age = watch_age();
++		why = blocked(f, now_ms(), age);
++		if (!why && f->latched)
++			why = "latched";
++		if (!why && d.path != ISOLATE)
++			why = "bridge-request";
++		if (!why && !d.ma)
++			why = f->guard.denied ?: "no-demand";
++		if (!why && (s.flip_ma > 330 || s.flip_ma < -30))
++			why = "flip-current";
++		if (why) {
++			defer_sample(f, -ECANCELED, why, &s, age);
+ 			goto out;
++		}
++		if (now_ms() >= f->next_report || deficit != !!f->guard.deficit_until_ms) {
++			dev_info(&f->sgm->dev,
++				 "flip-budget main_mV_mA=%d/%d flip_mV_mA=%d/%d usb_mV_mA_max_limit=%d/%d/%d/%d spare=%d grace=%d watch_ms=%lld read_ms=%lld\n",
++				 s.main_mv, s.main_ma, s.flip_mv, s.flip_ma, s.usb_mv,
++				 s.usb_ma, s.reported_ma, s.input_limit_ma,
++				 s.usb_max_ma - s.usb_ma, !!f->guard.deficit_until_ms,
++				 age, now_ms() - start);
++			f->next_report = now_ms() + 10000;
+ 		}
+ 	}
+ 	if (d.ma && f->ctl.valid && f->ctl.applied.ma)
+@@ -370,7 +427,10 @@
+ 		/* Failed writes or a changed profile require independent review. */
+ 		if (ret && ret != -ETIMEDOUT && ret != -EAGAIN)
+ 			f->latched = true;
+-		defer_sample(f, ret ?: -ETIMEDOUT);
++		age = watch_age();
++		why = ret == -EPERM ? blocked(f, now_ms(), age) : NULL;
++		defer_sample(f, ret ?: -ETIMEDOUT, why ?: (ret ? "apply" : "slow-apply"),
++			     &s, age);
+ 		goto out;
+ 	}
+ 	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state)
+@@ -509,7 +569,7 @@
+ }
+ static DEVICE_ATTR_RO(registers);
+ /* No generic power flag and no automatic resume. The root supervisor
+- * owns watchcat and only renews on a fresh round trip to cat5.
++ * owns watchcat and renews only from the live foreground terminal.
+  */
+ static bool eligible(struct flip *f)
+ {
+@@ -543,17 +603,28 @@
+ 	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
+ 	bool start = sysfs_streq(buf, "start");
+ 	ssize_t ret = -EPERM;
+-	s64 now;
++	s64 now, age;
++	const char *why;
+ 
+ 	mutex_lock(&f->lock);
+ 	now = now_ms();
++	age = watch_age();
+ 	if (sysfs_streq(buf, "stop")) {
+-		ret = stop_outputs(f) ? -EIO : (ssize_t)count;
++		ret = stop_outputs(f, "supervisor", 0, &f->last, age) ? -EIO : (ssize_t)count;
+ 		goto out;
+ 	}
+-	if (!watched() || !running(f) || f->latched || f->retry_stop || !f->fresh ||
+-	    now - f->last_ms >= EXPIRE_MS || !sane(&f->last) ||
+-	    !f->last.online || !f->last.vbus || !f->last.ready)
++	why = start ? NULL : blocked(f, now, age);
++	if (!why && (age < 0 || age >= 2500))
++		why = age < 0 ? "watchcat-off" : "watchcat-stale";
++	if (!why && (!running(f) || f->latched || f->retry_stop))
++		why = "not-running";
++	if (!why && (!f->fresh || now - f->last_ms >= EXPIRE_MS))
++		why = "sample-expired";
++	if (!why && !sane(&f->last))
++		why = f->last.main_mv > 4400 ? "main-over-4400" : "pack-range";
++	if (!why && (!f->last.online || !f->last.vbus || !f->last.ready))
++		why = "input-lost";
++	if (why)
+ 		goto fail;
+ 	if (start && eligible(f)) {
+ 		f->used = true;
+@@ -562,14 +633,15 @@
+ 		f->generation++;
+ 		mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(3000));
+ 		mod_delayed_work(system_unbound_wq, &f->poll, 0);
+-	} else if (!sysfs_streq(buf, "ping") || !permitted(f)) {
++	} else if (!sysfs_streq(buf, "ping")) {
++		why = start ? "start-refused" : "bad-command";
+ 		goto fail;
+ 	}
+ 	f->lease = now + 3000;
+ 	ret = count;
+ 	goto out;
+ fail:
+-	stop_outputs(f);
++	stop_outputs(f, why, -EPERM, &f->last, age);
+ out:
+ 	mutex_unlock(&f->lock);
+ 	return ret;
+@@ -643,9 +715,9 @@
+ 	mutex_lock(&f->lock);
+ 	f->stopped |= permanent;
+ 	f->suspended = true;
+-	ret = stop_outputs(f);
++	ret = stop_outputs(f, permanent ? "shutdown" : "suspend", 0, &f->last, watch_age());
+ 	if (ret)
+-		ret = stop_outputs(f);
++		ret = stop_outputs(f, permanent ? "shutdown" : "suspend", 0, &f->last, watch_age());
+ 	if (ret && !permanent) {
+ 		f->suspended = false;
+ 		mod_delayed_work(system_unbound_wq, &f->expiry, 0);
+@@ -685,7 +757,7 @@
+ 	mutex_lock(&f->lock);
+ 	f->suspended = false;
+ 	if (f->retry_stop)
+-		stop_outputs(f);
++		stop_outputs(f, "resume-retry", -EIO, &f->last, watch_age());
+ 	mutex_unlock(&f->lock);
+ 	refresh(f);
+ 	return 0;
+@@ -739,7 +811,7 @@
+ 	}
+ 	ret = inhibit(&f->ctl);
+ 	if (ret)
+-		return ret;
++		return dev_err_probe(dev, ret, "initial inhibit failed\n");
+ 	f->suspended = true;
+ 	f->first_fault_read = true;
+ 	if (of_property_read_bool(dev->of_node, "motorola,paired-power") ||

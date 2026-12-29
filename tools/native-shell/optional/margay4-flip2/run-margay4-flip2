@@ -1,0 +1,150 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, direct USB. The only fastboot operation beyond enumeration is boot.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/common.sh"
+set +e
+if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then
+  LOGGED=1 "$0" "$@" 2>&1 | tee -a "$OUT/run.txt"; exit "${PIPESTATUS[0]}"
+fi
+BAD=
+WAYBACK="Run ./run-margay4-flip2 back. If unreachable restart normally first."
+no() { BAD="$BAD $1"; echo "  NOT $2"; }
+debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
+base_phone() {
+  runs "$R1" && flashed "$IMG1" "$I1" || halt "expected installed margay4"
+  addr; "$C/camset" phone "$SET1" "$A" > "$OUT/installed.txt" 2>&1 || halt "installed modules or build ID differ"
+}
+send() {
+  local side=$1
+  (cd "$OUT" && sha256sum --quiet -c external.sha256) || halt "external modules or reader changed"
+  tar -C "$D" -cf - phone observe.py charge.py csv58.py -C "$D/../margay4-flip" stop.py flip58-stop.service -C "$D/../pack-telemetry" oneli-flip-watch oneli-packs -C "$OUT" reader monitor previous -C "$OUT/$side" flip_pins.ko |
+    P 'set -e; mkdir -p -m 700 /run/flip58; tar -C /run/flip58 --no-same-owner -xf -' || halt "transfer failed. $WAYBACK"
+  if [ "$side" = trial ]; then
+    tar -C "$OUT/trial" -cf - oneli-core-wdt.ko |
+      P 'set -e; mkdir -m 700 /run/watchcat; tar -C /run/watchcat --no-same-owner -xf -' || halt "watchcat transfer. $WAYBACK"
+  fi
+}
+inspect() {
+  local stage=$1 ref=$OUT/reference
+  echo "Flip observations ($stage)"
+  if [ "$stage" != before ]; then
+    P 'cat > /run/flip58/reference' < "$ref" || halt "reference missing"
+  fi
+  S "bash /run/flip58/phone $stage" | tee "$OUT/$stage.txt" || return 1
+  if [ "$stage" = before ]; then
+    sed -n 's/^SAMPLE //p' "$OUT/before.txt" > "$ref"
+    [ "$(wc -w < "$ref")" = 4 ] || return 1
+  fi
+}
+cleanup() {
+  S 'bash /run/flip58/phone back' || halt "monitor rollback failed"
+  if [ -s "$W4/margay4-flip2.set" ]; then
+    addr; "$C/camset" unpush "$(cat "$W4/margay4-flip2.set")" "$A" > "$OUT/unpush.txt" 2>&1 || halt "trial modules not removed"
+  fi
+  rm -f "$OUT/session"
+  echo "Installed margay4 and its monitor are back"
+}
+back() {
+  [ -f "$OUT/session" ] || halt "no session"
+  baseline
+  reach 20 && debian 20 || halt "unreachable. Restart normally and repeat back"
+  flashed "$IMG1" "$I1" || halt "boot_a differs, do not restart"
+  if runs "$R4"; then
+    S 'test ! -e /sys/module/oneli_core_wdt && sync' || halt "watchcat state unknown. Unplug USB and check the phone first"
+    S 'systemctl reboot' || true
+    sleep "${FIRST:-40}"
+    reach 80 && debian 80 || halt "waiting for installed margay4. $WAYBACK"
+  fi
+  base_phone; send base
+  if [ -d "$OUT/attempt" ]; then
+    settle
+    inspect after || halt "return check failed. Stop service retained. Report the readings."
+  fi
+  cleanup
+}
+boot_uuid() {
+  local id
+  id=$(boot_id) && [[ $id =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]] || return 1
+  echo "$id"
+}
+rehearse() {
+  local old new
+  old=$(boot_uuid) || halt "no installed boot ID"
+  echo "Restarting normally into installed margay4 to verify the startup stop"
+  S 'sync && systemctl reboot' || true
+  sleep "${FIRST:-40}"
+  reach 80 && debian 80 || halt "margay4 did not return. $WAYBACK"
+  new=$(boot_uuid) && [ "$old" != "$new" ] || halt "no new installed boot. $WAYBACK"
+  base_phone; send base; settle
+  inspect rehearsal || halt "startup stop or pack check failed. $WAYBACK"
+  [ "$(boot_uuid)" = "$new" ] || halt "unexpected restart. $WAYBACK"
+}
+main_pack() {
+  local pct
+  pct=$(S 'cat /sys/class/power_supply/qcom-battmgr-bat/capacity') || halt "cannot read main battery"
+  [[ $pct =~ ^([0-9]|[1-5][0-9]|60)$ ]] || halt "main battery $pct %, need at most 60% $1"
+  echo "Main battery $pct %"
+}
+go() {
+  local recipe
+  recipe=$("$D/check-recipe" source | sed -n 's/^RECIPE //p') || halt "source check failed"
+  [[ $recipe =~ ^[a-f0-9]{64}$ ]] && grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "no RAM release"
+  [ ! -e "$HOME/oneli/private/margay4-flip/session" ] || halt "finish the first trial with its own back command"
+  [ ! -e "$OUT/session" ] && [ ! -e "$OUT/attempt" ] || halt "attempt spent"
+  "$D/build" || halt "build not accepted"
+  baseline
+  IMG4=$(cat "$W4/margay4-flip2.image") && SET4=$(cat "$W4/margay4-flip2.set") || halt "missing trial files"
+  (cd "$W4" && sha256sum --quiet -c margay4-flip2.sha256) || halt "trial image changed"
+  ask "Main battery at most 60%, direct cat5 USB, backup verified and work saved? [y/n]" || halt "not ready"
+  reach 3 && debian 3 || halt "Debian not reachable"
+  base_phone; main_pack "at start"
+  send base; inspect before || halt "no baseline, no RAM start"
+  S 'cat /usr/local/lib/oneli-packs/oneli-flip-watch' > "$OUT/original" || halt "cannot save old monitor"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free"
+  (set -C; echo "$recipe" > "$OUT/session") || halt "cannot reserve session"
+  addr; "$C/camset" push "$SET4" "$A" > "$OUT/push.txt" 2>&1 || halt "module staging. $WAYBACK"
+  late "state $R4" >/dev/null || halt "late drivers. $WAYBACK"
+  S 'bash /run/flip58/phone stage' || halt "monitor staging. $WAYBACK"
+  rehearse
+  ram
+  if ! grep -Fxq "charge $recipe" "$D/released-starts"; then
+    echo "Checks only. No charge release. $WAYBACK"
+    return
+  fi
+  main_pack "at handoff. $WAYBACK"
+  S "bash /run/flip58/phone ready && (set -C; echo '$trial_boot' > /run/flip58/checked)" || halt "no handoff. $WAYBACK"
+  echo "Keep the main battery at most 60% for the start. Unplug cat5, connect the wall charger and wait for power to settle."
+  echo "In a terminal on the phone run this once"
+  echo "sudo /usr/bin/python3 -IuB /run/flip58/charge.py"
+  echo "After verified stop, restart normally when ready. Reconnect cat5 and run ./run-margay4-flip2 back."
+}
+ram() {
+  (cd "$W4" && sha256sum --quiet -c margay4-flip2.sha256) || halt "changed trial"
+  fb; [ "$($FB devices | grep -cw fastboot)" = 1 ] || halt "expected exactly one phone"
+  mkdir "$OUT/attempt" || halt "RAM attempt already used"
+  $FB boot "$IMG4" || halt "RAM boot refused. $WAYBACK"
+  sleep "${FIRST:-25}"
+  reach 80 && debian 80 && runs "$R4" || halt "RAM kernel did not come up. $WAYBACK"
+  flashed "$IMG1" "$I1" || halt "boot_a has changed. Do not restart"
+  addr; "$C/camset" phone "$SET4" "$A" > "$OUT/trial.txt" 2>&1 || halt "wrong trial modules. $WAYBACK"
+  send trial
+  S 'modprobe oneli_flip' || halt "flip module did not load. $WAYBACK"
+  trial_boot=$(boot_uuid) || halt "missing trial boot ID"
+  settle
+  inspect trial || halt "trial observation failed. $WAYBACK"
+  S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel.log" && [ -s "$OUT/kernel.log" ] || no log "missing journal"
+  if grep -iE 'EXT4-fs.*(error|orphan)' "$OUT/kernel.log"; then no journal "filesystem errors"; fi
+  [ -z "$BAD" ] && [ "$(boot_uuid)" = "$trial_boot" ] || halt "failed checks:$BAD. $WAYBACK"
+}
+case "${1:-}" in
+  build) "$D/build" ;;
+  go) go ;;
+  back) back ;;
+  restore-monitor)
+    [ -s "$OUT/original" ] && [ ! -e "$OUT/session" ] || halt "finish back first"
+    baseline; base_phone; send base
+    P 'cat > /run/flip58/original' < "$OUT/original" && S 'bash /run/flip58/phone restore' || halt "monitor restore failed" ;;
+  *) echo "Use build, go or back"; exit 2 ;;
+esac
