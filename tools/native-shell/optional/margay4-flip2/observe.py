@@ -13,6 +13,7 @@ complete_rows = runpy.run_path(str(Path(__file__).with_name("csv58.py")))["compl
 COLUMNS = ("time uptime_s flip_c gauge_chip_c flip_ma flip_mv flip_pct charger "
            "main_c main_ma cpu_max_c gpu_max_c linux_throttle error").split()
 BASE = "7.3.0-rc6-margay4"
+TRIAL_RELEASE = BASE + "-flip2"
 PS = Path("/sys/class/power_supply/oneli-flip")
 FIELDS = ("flip_mv", "flip_ma", "flip_c", "flip_pct")
 # Across boots, engineering screening limits only (mV, mA, tenths C, %).
@@ -110,7 +111,7 @@ def compare(left, right, *, compare_temp=True):
 def main(stage):
     need(stage in ("before", "rehearsal", "trial", "last", "after"), "unknown stage")
     trial = stage in ("trial", "last")
-    need(os.uname().release == BASE + ("-flip" if trial else ""), "wrong kernel")
+    need(os.uname().release == (TRIAL_RELEASE if trial else BASE), "wrong kernel")
     pins = outputs()
     regs = registers(trial)
     check_off(stage, pins, regs)

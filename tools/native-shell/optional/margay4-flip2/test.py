@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 import contextlib
 import io
+import json
 import os
 import pty
 import select
@@ -24,6 +25,43 @@ OFF = [10, 128, 164, 108, 143, 161, 0]
 
 
 class Check(unittest.TestCase):
+    def test_stage_releases(self):
+        trial = next(line.split("=")[1] for line in (D / "common.sh").read_text().splitlines()
+                     if line.startswith("R4="))
+        base = trial.removesuffix("-flip2")
+        self.assertEqual(charge.TRIAL_RELEASE, trial)
+        with patch.object(observe.os, "uname") as uname, \
+             patch.object(observe, "outputs", return_value=[1, 0, 0]), \
+             patch.object(observe, "registers", return_value=OFF) as reads, \
+             patch.object(observe, "recent", return_value=[4050, 0, 311, 73]), \
+             patch.object(Path, "read_text", return_value="4050 0 311 73"), \
+             contextlib.redirect_stdout(io.StringIO()):
+            for stage in ("before", "rehearsal", "trial", "last", "after"):
+                ram = stage in ("trial", "last")
+                uname.return_value.release = trial if ram else base
+                observe.main(stage)
+                reads.assert_called_with(ram)
+                for wrong in (base + "-flip", base if ram else trial):
+                    uname.return_value.release = wrong
+                    self.assertRaisesRegex(ValueError, "wrong kernel", observe.main, stage)
+
+    def test_first_driver_stop(self):
+        def row(t, reason, err, limit):
+            return json.dumps({"__MONOTONIC_TIMESTAMP": str(t),
+                               "MESSAGE": f"oneli-flip: flip-stop reason={reason} err={err} "
+                                          f"inhibit=0 requested={limit} applied=300 watch_ms=2513 "
+                                          "main_mV_mA_dC=4421/869/310"})
+        rows = [row(1, "main-over-4400", -125, 300), "broken",
+                row(3, "watchcat-stale", -125, 300), row(4, "locked", -1, 0),
+                row(5, "supervisor", 0, 0)]
+        reason = charge.first_stop(rows, 2)
+        self.assertIn("watchcat", reason)
+        self.assertIn("2513 ms", reason)
+        self.assertIn("-125", reason)
+        self.assertIn("4421 mV", charge.first_stop(rows, 1))
+        self.assertIsNone(charge.first_stop(rows, 4))
+        self.assertIsNone(charge.first_stop([row(5, "supervisor", 0, 300)], 2))
+
     def test_off(self):
         pins = [1, 0, 0]
         with contextlib.redirect_stdout(io.StringIO()):

@@ -3,6 +3,7 @@
 """Supervise one charge. Run in the foreground on the phone with wall power."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import select
@@ -12,7 +13,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from observe import BASE, PS, need, check_off, outputs, registers
+from observe import TRIAL_RELEASE, PS, need, check_off, outputs, registers
 
 TRIAL = PS / "trial"
 CPU = Path("/sys/devices/system/cpu/online")
@@ -148,11 +149,98 @@ def stop(fd):
     return report.getvalue()
 
 
+REASONS = {
+    "main-over-4400": "main battery voltage exceeded 4400 mV",
+    "pack-range": "a battery reading was outside the allowed range",
+    "protection": "battery voltage or current protection tripped",
+    "cooling": "thermal protection blocked charging",
+    "vbus-mismatch": "USB and the charger disagreed about input power",
+    "pack-gap": "the estimated pack voltage difference exceeded 800 mV",
+    "paired-gap": "the estimated pack voltage difference exceeded 150 mV",
+    "offline": "external power was disconnected",
+    "usb-backoff": "the USB recovery interval was still active",
+    "full": "the pack reached the charge cutoff",
+    "charger-not-ready": "the charger was not ready",
+    "usb-current": "USB current was outside the allowed range",
+    "usb-limit": "the reported USB current limit was invalid or too low",
+    "usb-voltage": "USB voltage was outside 4500–12000 mV",
+    "initial-deficit": "there was insufficient power to start",
+    "deficit-30s": "the main pack was discharging or USB spare current was below 200 mA for 30 seconds",
+    "usb-grant": "insufficient USB current was available",
+    "locked": "charging permission was already closed",
+    "ten-minutes": "the ten-minute limit was reached",
+    "lease-expired": "the supervisor missed its three-second deadline",
+    "watchcat-off": "watchcat was unavailable",
+    "watchcat-stale": "watchcat progress was at least 2500 ms old",
+    "inhibit-retry": "the previous attempt to switch charging off failed",
+    "sample-expired": "the last battery sample was at least three seconds old",
+    "read-main": "the main battery or USB reading failed",
+    "read-gauge": "the flip gauge reading failed",
+    "read-charger": "the charger reported a fault or could not be read",
+    "slow-read": "reading the batteries took at least one second",
+    "latched": "a previous protection fault remained active",
+    "bridge-request": "the policy requested a forbidden pack connection",
+    "no-demand": "the policy allowed no charge current",
+    "flip-current": "flip current was outside −30 to +330 mA",
+    "apply": "setting or checking the charger failed",
+    "slow-apply": "the control cycle took at least one second",
+    "not-running": "the battery controller was unavailable",
+    "input-lost": "input power or charger readiness was lost",
+    "start-refused": "the start conditions were no longer met",
+    "bad-command": "the controller rejected a command",
+    "shutdown": "the phone was shutting down",
+    "suspend": "the phone was entering sleep",
+    "resume-retry": "the previous stop needed another attempt after sleep",
+}
+
+
+def first_stop(lines, since):
+    # stop_outputs records the old limit before clearing it. Later pings
+    # and cleanup therefore have requested=0, even if the first row was lost.
+    for line in lines:
+        try:
+            entry = json.loads(line)
+            if int(entry["__MONOTONIC_TIMESTAMP"]) < since:
+                continue
+            fields = dict(item.split("=", 1) for item in
+                          entry["MESSAGE"].split("flip-stop ", 1)[1].split() if "=" in item)
+            if fields.get("requested") != "300":
+                continue
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            continue
+        reason = fields.get("reason")
+        if reason == "supervisor":
+            return None
+        why = REASONS.get(reason, "the cause was not recognized")
+        try:
+            code = int(fields["err"])
+        except (ValueError, KeyError):
+            return "The driver stopped charging. The stop record was incomplete."
+        detail = ""
+        if reason == "watchcat-stale":
+            detail = f" (observed {fields.get('watch_ms', '?')} ms)"
+        elif reason == "main-over-4400":
+            detail = f" (observed {fields.get('main_mV_mA_dC', '?').split('/')[0]} mV)"
+        elif reason == "flip-current" and "/" in fields.get("flip_mV_mA_dC_pct", ""):
+            detail = f" (observed {fields['flip_mV_mA_dC_pct'].split('/')[1]} mA)"
+        return f"The driver stopped charging because {why}{detail} (driver code {code})."
+    return None
+
+
+def driver_stop(since):
+    try:
+        rows = subprocess.run(["journalctl", "-k", "-b", "--no-pager", "-o", "json",
+                               "--grep=flip-stop "], capture_output=True, timeout=5, check=True)
+        return first_stop(rows.stdout.splitlines(), since)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def main():
     os.chdir(Path(__file__).resolve().parent)
     checked = Path("checked")
     boot = checked.read_text().strip()
-    need(os.uname().release == BASE + "-flip2" and BOOT.read_text().strip() == boot,
+    need(os.uname().release == TRIAL_RELEASE and BOOT.read_text().strip() == boot,
          "different boot")
     for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM, signal.SIGTSTP):
         signal.signal(sig, interrupt)
@@ -176,12 +264,12 @@ def main():
          int(ID.with_name("cpu").read_text()) == 1, "wrong watchcat")
     os.sync()
     fd = os.open("/dev/" + device, os.O_WRONLY | os.O_CLOEXEC)
-    cause = "time limit"
+    since = time.monotonic_ns() // 1000
+    failure = None
     try:
         supervise(fd)
     except Exception as exc:
-        cause = str(exc)
-        raise
+        failure = exc
     finally:
         try:
             evidence = stop(fd)
@@ -191,10 +279,22 @@ def main():
         need(CPU.read_text().strip() == "0-7", "watchcat did not release core")
         subprocess.run(["rmmod", "oneli_core_wdt"], check=True)
         print(evidence, end="")
-        print("Supervisor stop", cause)
+    reason = driver_stop(since)
+    try:
         subprocess.run(["journalctl", "-k", "-b", "--no-pager", "-o", "short-monotonic",
                         "--grep=flip-(stop|budget)", "-n", "12"], check=False)
+    except OSError:
+        pass
+    if failure is not None:
+        print("Stop verified. Watchcat off. Unplug power, restart normally and use back on cat5.")
+        if reason:
+            sys.exit(reason)
+        if isinstance(failure, PermissionError):
+            sys.exit("Charge permission was denied. No matching driver stop reason was available.")
+        sys.exit(f"Supervisor stopped charging. {failure}")
     print("STOP VERIFIED, watchcat off. Restart normally when ready, then use back on cat5.", flush=True)
+    if reason:
+        print(reason)
 
 
 if __name__ == "__main__":
