@@ -4,6 +4,7 @@
  * No GPIO request, pinctrl selection, write, or general debugfs walk.
  */
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
