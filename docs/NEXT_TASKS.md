@@ -13,7 +13,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 **First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Everything else waits for the phone, offline work may go on.
 
 1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
-2. Install `margay4`, the base for the next step · `kernel`, owner.
+2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
 3. Test kernel from RAM: `margay4` with the flip driver, all charging off, and the watchdog built for it · `flip`. It has to show: values right, charger off at the start **and after a watchdog restart** (CE_N), monitor takes over.
 4. One charge at 300 mA with the owner present. Released separately by `coordinator`.
 
@@ -22,7 +22,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65). `kernel` has handed the phone back on 28 December, #41 and #42 are only watched. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
-4. **Next kernel `margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** margay3 plus the volume up key and a torch button on the taskbar, 200 mA, on and off. Seen on 28 December from RAM: volume up works, light and button work with patch 0004. Also in: a kernel that has stopped for good restarts after 5 s (`PANIC_TIMEOUT=5`, panic for a hard lockup). The crash of one driver does not restart the phone, and this is no watchdog for #58 (owner, 28 December). Recipe `f0fb6a6d`, final and released. The cameras are suspended, it does not wait for them. **Next, the owner,** in `tools/native-shell/optional/margay4`: `./run-margay4 back`, `./run-margay4 go`, after its PASS `./install-margay4 go`. `flip`'s modules are made for margay3 and need a build of their own for it.
+4. **`margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** Installed on 29 December: volume up, torch button, restart of a dead kernel after 5 s. [STATUS](STATUS.md) and [HARDWARE](HARDWARE.md) have to follow.
 
 5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** [Research](evidence/cellular-esim-2026-12-29.md) read and accepted, 29 December. Starts on the phone after `margay4` is installed and works. Order:
    1. Offline now: a run script like `run-margay4` for `margay4-cellular`, **without** `CELLULAR_IPA`, start from RAM only, `boot_a` never written. Plus the build steps for `rmtfs`, `tqftpserv` and `lpac` on the phone, `rmtfs.service` masked first, nothing starts by itself.
