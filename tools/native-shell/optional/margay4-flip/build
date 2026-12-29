@@ -1,0 +1,86 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, touches no phone. Builds margay4-flip in its own folder and checks it against margay4.
+# Run again after a STOP: a finished build from the same recipe is only checked again.
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+[ "$(uname -m)" = aarch64 ] || halt "build on cat5"
+LOG=$W4/build-margay4-flip.log; mkdir -p "$W4"
+[ -z "$(git -C "$T" status --porcelain --untracked-files=no)" ] || halt "this checkout has local changes"
+"$D/check-recipe" source > "$OUT/source.txt" || { cat "$OUT/source.txt"; halt "not the accepted recipe, nothing was built"; }
+RECIPE=$(sed -n 's/^RECIPE //p' "$OUT/source.txt"); echo "  ok  recipe ${RECIPE:0:16}"
+# The coordinator writes the recipe's number into this file after his review
+[ -n "$RECIPE" ] && [ "$(head -n 1 "$D/released-build" 2>/dev/null)" = "$RECIPE" ] || halt "The coordinator has not released this recipe for a build. Nothing was built"
+echo "  ok  released for a build by the coordinator"; baseline
+art=$(realpath -e "${ART:-$HOME/oneli/dp-art2}") || halt "the producer's settings are missing: ~/oneli/dp-art2"
+for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s "$HOME/oneli/$f" ] || halt "$HOME/oneli/$f is missing, the desktop needs it"; done
+busy() { local p; for p in /proc/[0-9]*; do case "$(readlink "$p/cwd" 2>/dev/null)" in "$1"|"$1"/*) return 0;; esac; done; return 1; }
+finished() { [ "$(cat "$W4/margay4-flip.built" 2>/dev/null)" = "$RECIPE" ] && N=$(sed -n 's/^DONE: //p' "$LOG" 2>/dev/null | tail -1) && [ -s "${N:-/none}" ] && [ "$(sha256sum < "$N" | cut -c1-8)" = "$(basename "$N" .img | sed 's/.*-//')" ]; }
+if finished; then echo "finished build used again, nothing is compiled"; else
+  : > "$W4/margay4-flip.built"
+  [ "$(df --output=avail -m "$HOME/oneli" | tail -1)" -gt "${MIN_FREE_MB:-12000}" ] || halt "less than ${MIN_FREE_MB:-12000} MB free on cat5"
+  for f in gpufw btfw wififw; do [ ! -e "$HOME/oneli/$f" ] || ln -sfn "$HOME/oneli/$f" "$HOME4/oneli/$f"; done
+  # margay4's kernel folder and tools, copied on this disk: nothing is downloaded, little is compiled
+  seed=$K1
+  if [ ! -e "$K4" ] && [ -s "$seed/out/.config" ]; then ! busy "$seed" || halt "a build is running in $seed"
+    part=$(mktemp -d "$HOME4/oneli/copy.XXXXXX"); echo "copying margay4's kernel folder on this disk ($(du -sh "$seed" | cut -f1)), no download"; cp -a --reflink=auto "$seed/." "$part/"; mv "$part" "$K4"; fi
+  for f in busybox-1.36.1.tar.bz2 busybox-1.36.1 dropbear gen_init_cpio.c; do [ -e "$W4/$f" ] || [ ! -e "$W1/$f" ] || cp -a --reflink=auto "$W1/$f" "$W4/"; done
+  [ ! -d "$K4/.git" ] || git -C "$K4" clean -qfd -e /out     # files that patches added
+  echo "building, log $LOG"; s=$SECONDS
+  ( unset BASE KCOMMIT PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH NAME LOCALVERSION
+    export HOME="$HOME4" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
+  echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W4/margay4-flip.built"; finished || halt "no image"
+fi
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 115 ] || halt "patches applied: $n, not 115"
+grep -qxF "kernel release $R4" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R4"
+# The image does not show which driver sources were compiled. git blobs of base plus all 115 patches
+while read -r h f; do [ "$(git hash-object "$K4/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done < "$D/accepted"
+echo "  ok  driver sources, exactly the accepted ones"
+"$D/check-recipe" build "$IMG1" "$N" | tee "$OUT/build.txt" | grep -vE '^  ok  ' || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
+grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"
+dtb=$K4/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; "$T/../fingerprint/check-shared" "$dtb" > "$OUT/shared.txt" || { tail -3 "$OUT/shared.txt"; halt "fingerprint pins"; }
+python3 "$D/../monitoring/module-diff" "$W1/modules-$R1.tar" "$W4/modules-$R4.tar"
+# What the kernel has, from its finished modules and device tree, into the module folder. camset checks it
+has=$("$T/kernel-features" add "$W4/modules-$R4.tar" "$dtb") || halt "the list of what the kernel has was not written"
+[ "$(sed 1d <<< "$has" | xargs)" = "has cameras has cover-screen has cover-touch has decoder has fingerprint has fold-line has inner-screen has inner-touch has sound" ] || halt "something is missing, margay4's list was expected: $(xargs <<< "$has")"
+echo "  ok  $(sed 1d <<< "$has" | cut -d" " -f2 | xargs)"
+# After charging mode the drivers come late. Is every device that would be lost then covered?
+"$D/../margay2/check-late" "$dtb" "$W4/modules-$R4.tar" > "$OUT/late.txt" || { grep -E 'NOT|RESULT|STOP' "$OUT/late.txt" | tail -4; halt "a device would be lost in a start out of charging mode"; }; echo "  ok  late start: every device in a power domain from a module is covered"
+python3 "$T/iris/check.py" --archive "$W4/modules-$R4.tar"
+have=$(tar -tf "$W4/modules-$R4.tar")
+for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
+# Only the flip module may be added to Debian. Watchcat stays in RAM.
+names() { sed -nE 's|.*/([^/]+)\.ko$|\1|p' | tr _ - | LC_ALL=C sort; }
+d=$(diff <(tar -tf "$W1/modules-$R1.tar" | names) <(names <<< "$have") | grep '^[<>]' | xargs) || true
+[ "$d" = "> oneli-flip" ] || halt "the drivers are not those of margay4 (< missing, > too many): $d"; echo "  ok  margay4 plus only oneli_flip"
+c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W4" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
+"$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG1" "$I1" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from margay4"; }
+echo "$N" > "$W4/margay4-flip.image"; echo "$RECIPE" > "$W4/margay4-flip.recipe"; echo "$c" > "$W4/margay4-flip.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W4/margay4-flip.set"
+(cd "$W4" && sha256sum "$(basename "$N")" "modules-$R4.tar" "modules-$R4.id" | tee margay4-flip.sha256); cp "$LOG" "$W4"/margay4-flip.* "$dtb" "$OUT/"; baseline
+# Use a separate Kbuild directory for each release. No modules_install.
+for side in base trial; do
+  k=$K1; rel=$R1; setfile=$SET1
+  if [ "$side" = trial ]; then k=$K4; rel=$R4; setfile=$(cat "$W4/margay4-flip.set"); fi
+  [ "$(cat "$k/out/include/config/kernel.release")" = "$rel" ] || halt "wrong output for $rel"
+  [ "$(readelf -n "$k/out/vmlinux" | awk '/Build ID:/ {print $3}')" = "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_id"])' "$setfile")" ] || halt "build ID differs for $rel"
+  dir=$(mktemp -d "$OUT/ext.XXXXXXXX")
+  cp "$D/flip_pins.c" "$dir/"
+  echo 'obj-m := flip_pins.o' > "$dir/Makefile"
+  if [ "$side" = trial ]; then
+    cp "$D/../core-watchdog/oneli-core-wdt.c" "$dir/"
+    cat "$D/watchcat.inc" >> "$dir/oneli-core-wdt.c"
+    echo 'obj-m += oneli-core-wdt.o' >> "$dir/Makefile"
+  fi
+  make -s -C "$k" O=out ARCH=arm64 M="$dir" W=1 modules || halt "external modules for $rel"
+  mkdir -p "$OUT/$side"
+  for file in "$dir"/*.ko; do
+    [[ $(modinfo -F vermagic "$file") == "$rel "* ]] || halt "wrong external module"
+    install -m 600 "$file" "$OUT/$side/"
+  done
+  rm -rf -- "${dir:?}"
+done
+# Build a separate copy of the reader in private storage, never patch the checkout.
+cp "$D/../pack-telemetry/oneli-flip-watch" "$OUT/monitor"
+(cd "$OUT" && patch --batch --fuzz=0 monitor < "$D/alerts.patch" && cp monitor reader && sed "s/alarms, errors = Alarms(), 0/alarms, errors, positive = Alarms(), 0, 0/" "$D/../flip-battery/review/monitor.patch" | patch --batch --fuzz=0 reader) || halt "monitor patches"
+(cd "$OUT" && sha256sum base/flip_pins.ko trial/flip_pins.ko trial/oneli-core-wdt.ko reader monitor > external.sha256)
+echo "RESULT: PASS, built and checked. Nothing on the phone has changed"

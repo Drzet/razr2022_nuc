@@ -1,0 +1,289 @@
+Subject: flip: locked one-shot RAM trial, no bridge
+SPDX-License-Identifier: GPL-2.0-only
+
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -1038,3 +1038,9 @@
+ 	bias-pull-up;
+ };
+ #include "sm8475-motorola-oneli-sound.dtsi"
++
++#include "sm8475-motorola-oneli-flip.dtsi"
++
++&flip_charger {
++	status = "okay";
++};
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -1,5 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-/* Motorola Oneli flip pack. No generic SGM binding or userspace controls. */
++/* Motorola Oneli flip pack. One supervised RAM trial. */
++#include <linux/module.h>
+ #include <linux/thermal.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+@@ -23,7 +24,9 @@
+ 	struct protection guard;
+ 	struct reading last;
+ 	struct mutex lock; /* serializes outputs, state and teardown */
+-	struct delayed_work poll, expiry;
++	struct delayed_work poll, expiry, cutoff;
++	bool used;
++	s64 until, lease;
+ 	struct notifier_block nb;
+ 	struct power_supply *psy;
+ 	s64 last_ms, sample_start;
+@@ -41,10 +44,33 @@
+ 	return ktime_to_ms(ktime_get_boottime());
+ }
+ 
++extern bool oneli_watchcat_active(void);
++
++static bool watched(void)
++{
++	bool (*active)(void) = symbol_get(oneli_watchcat_active);
++	bool ok;
++
++	if (!active)
++		return false;
++	ok = active();
++	symbol_put(oneli_watchcat_active);
++	return ok;
++}
++
++static bool permitted(struct flip *f)
++{
++	s64 now = now_ms();
++
++	return f->limit_ma && now < f->lease && now < f->until && watched();
++}
++
+ static int set_line(struct control *ctl, enum line id, int value)
+ {
+ 	struct flip *f = container_of(ctl, struct flip, ctl);
+ 
++	if (value && (id != CE || !permitted(f)))
++		return -EPERM;
+ 	if (value && now_ms() - f->sample_start >= SAMPLE_MS)
+ 		return -ETIMEDOUT;
+ 	return gpiod_set_value_cansleep(f->gpio[id], value) ? -EIO : 0;
+@@ -61,6 +87,10 @@
+ {
+ 	struct flip *f = container_of(ctl, struct flip, ctl);
+ 
++	if (reg == ENABLE && ((value & 0x20) || ((value & 0x10) && !permitted(f))))
++		return -EPERM;
++	if (reg == FCC && ((value & 63) > 5 || ((value & 63) && !permitted(f))))
++		return -EPERM;
+ 	return i2c_smbus_write_byte_data(f->sgm, reg, value);
+ }
+ 
+@@ -194,7 +224,10 @@
+ 
+ static int stop_outputs(struct flip *f)
+ {
+-	int ret = inhibit(&f->ctl);
++	int ret;
++
++	f->limit_ma = 0;
++	ret = inhibit(&f->ctl);
+ 
+ 	f->fresh = false;
+ 	f->generation++;
+@@ -234,6 +267,25 @@
+ 	mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(delay));
+ }
+ 
++/* Independent of gauge polling. Neither a GLINK stall nor an IRQ flood
++ * may renew the host lease or extend the absolute deadline.
++ */
++static void cutoff(struct work_struct *work)
++{
++	struct flip *f = container_of(to_delayed_work(work), struct flip, cutoff);
++	s64 left;
++
++	mutex_lock(&f->lock);
++	if (f->limit_ma) {
++		left = min(f->lease, f->until) - now_ms();
++		if (left <= 0)
++			stop_outputs(f);
++		else
++			mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(left));
++	}
++	mutex_unlock(&f->lock);
++}
++
+ static void expire(struct work_struct *work)
+ {
+ 	struct flip *f = container_of(to_delayed_work(work), struct flip, expiry);
+@@ -299,11 +351,17 @@
+ 	}
+ 	f->sample_start = start;
+ 	s.cooling = f->cooling;
+-	if (f->limit_ma && !f->latched) {
++	if (f->limit_ma) {
+ 		d = decide(&f->guard, &s, now_ms());
+ 		cap_trial(&d, f->limit_ma);
+ 		if (f->guard.locked)
+ 			f->latched = true;
++		if (f->latched || !permitted(f) || d.path != ISOLATE || !d.ma ||
++		    s.flip_ma > 330 || s.flip_ma < -30 || s.main_ma < 0 ||
++		    s.usb_max_ma - s.usb_ma < d.input_ma) {
++			defer_sample(f, -ECANCELED);
++			goto out;
++		}
+ 	}
+ 	if (d.ma && f->ctl.valid && f->ctl.applied.ma)
+ 		d.ma = min(d.ma, f->ctl.applied.ma);
+@@ -428,10 +486,101 @@
+ 	mutex_unlock(&f->lock);
+ 	return n;
+ }
++/* Observe configuration under the driver lock. Do not consume REG09. */
++static ssize_t registers_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct power_supply *psy = dev_get_drvdata(dev);
++	struct flip *f = power_supply_get_drvdata(psy);
++	static const int regs[] = { ENABLE, FCC, STATUS1, PART, TIMERS, FLOAT_V, TRIM };
++	int val[ARRAY_SIZE(regs)];
++	unsigned int i;
++
++	mutex_lock(&f->lock);
++	for (i = 0; i < ARRAY_SIZE(regs); i++) {
++		val[i] = read_chip(&f->ctl, regs[i]);
++		if (val[i] < 0) {
++			mutex_unlock(&f->lock);
++			return val[i];
++		}
++	}
++	mutex_unlock(&f->lock);
++	return sysfs_emit(buf, "%d %d %d %d %d %d %d\n", val[0], val[1], val[2],
++			  val[3], val[4], val[5], val[6]);
++}
++static DEVICE_ATTR_RO(registers);
++/* No generic power flag and no automatic resume. The root supervisor
++ * owns watchcat and only renews on a fresh round trip to cat5.
++ */
++static bool eligible(struct flip *f)
++{
++	struct protection copy = f->guard;
++	struct demand d;
++	s64 now = now_ms();
++
++	if (!running(f) || f->used || f->latched || f->retry_stop || !f->fresh ||
++	    now - f->last_ms >= EXPIRE_MS || !f->ctl.valid || f->ctl.applied.ma ||
++	    f->last.charge_state || abs(f->last.flip_ma) > 30)
++		return false;
++	d = decide(&copy, &f->last, now);
++	return d.ma && d.path == ISOLATE && !copy.locked;
++}
++
++static ssize_t trial_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
++	ssize_t n;
++
++	mutex_lock(&f->lock);
++	n = sysfs_emit(buf, "%d %d %d %d %d\n", f->used, permitted(f),
++		       f->ctl.valid ? f->ctl.applied.ma : 0, f->retry_stop, eligible(f));
++	mutex_unlock(&f->lock);
++	return n;
++}
++
++static ssize_t trial_store(struct device *dev, struct device_attribute *attr,
++			   const char *buf, size_t count)
++{
++	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
++	bool start = sysfs_streq(buf, "start");
++	ssize_t ret = -EPERM;
++	s64 now;
++
++	mutex_lock(&f->lock);
++	now = now_ms();
++	if (sysfs_streq(buf, "stop")) {
++		ret = stop_outputs(f) ? -EIO : (ssize_t)count;
++		goto out;
++	}
++	if (!watched() || !running(f) || f->latched || f->retry_stop || !f->fresh ||
++	    now - f->last_ms >= EXPIRE_MS || !sane(&f->last) ||
++	    !f->last.online || !f->last.vbus || !f->last.ready)
++		goto fail;
++	if (start && eligible(f)) {
++		f->used = true;
++		f->limit_ma = 300;
++		f->until = now + 600000;
++		f->generation++;
++		mod_delayed_work(system_unbound_wq, &f->cutoff, msecs_to_jiffies(3000));
++		mod_delayed_work(system_unbound_wq, &f->poll, 0);
++	} else if (!sysfs_streq(buf, "ping") || !permitted(f)) {
++		goto fail;
++	}
++	f->lease = now + 3000;
++	ret = count;
++	goto out;
++fail:
++	stop_outputs(f);
++out:
++	mutex_unlock(&f->lock);
++	return ret;
++}
++static struct device_attribute dev_attr_trial = __ATTR(trial, 0600, trial_show, trial_store);
+ static DEVICE_ATTR_RO(monitor);
+ 
+ static struct attribute *flip_attrs[] = {
+ 	&dev_attr_monitor.attr,
++	&dev_attr_registers.attr,
++	&dev_attr_trial.attr,
+ 	NULL,
+ };
+ ATTRIBUTE_GROUPS(flip);
+@@ -507,6 +656,7 @@
+ 	mutex_unlock(&f->lock);
+ 	cancel_delayed_work_sync(&f->poll);
+ 	cancel_delayed_work_sync(&f->expiry);
++	cancel_delayed_work_sync(&f->cutoff);
+ 	return ret;
+ }
+ 
+@@ -551,6 +701,7 @@
+ 	struct thermal_cooling_device *cdev;
+ 	struct thermal_zone_device *tz;
+ 	struct flip *f;
++	u32 ua;
+ 	int i, ret;
+ 
+ 	if (!of_machine_is_compatible("motorola,oneli") || client->addr != 0x6b ||
+@@ -569,6 +720,7 @@
+ 	mutex_init(&f->lock);
+ 	INIT_DELAYED_WORK(&f->poll, poll_pack);
+ 	INIT_DELAYED_WORK(&f->expiry, expire);
++	INIT_DELAYED_WORK(&f->cutoff, cutoff);
+ 	i2c_set_clientdata(client, f);
+ 	if (expect_bits(&f->ctl, PART, 0x78, 0x68))
+ 		return -ENODEV;
+@@ -590,19 +742,11 @@
+ 		return ret;
+ 	f->suspended = true;
+ 	f->first_fault_read = true;
+-	/* Separate release from binding. Absent in the review fragment. */
+-	if (of_property_read_bool(dev->of_node, "motorola,paired-power")) {
+-		const char *key = "constant-charge-current-max-microamp";
+-		u32 ua;
+-		int cells;
+-
+-		cells = of_property_count_u32_elems(dev->of_node, key);
+-		if (of_property_read_u32(dev->of_node, key, &ua))
+-			return -EINVAL;
+-		f->limit_ma = trial_limit_ma(cells, ua);
+-		if (!f->limit_ma)
+-			return -EINVAL;
+-	}
++	if (of_property_read_bool(dev->of_node, "motorola,paired-power") ||
++	    of_property_count_u32_elems(dev->of_node, "constant-charge-current-max-microamp") != 1 ||
++	    of_property_read_u32(dev->of_node, "constant-charge-current-max-microamp", &ua) ||
++	    trial_limit_ma(1, ua) != 300)
++		return -EINVAL;
+ 	cfg.attr_grp = flip_groups;
+ 	cfg.drv_data = f;
+ 	f->psy = devm_power_supply_register(dev, &supply, &cfg);

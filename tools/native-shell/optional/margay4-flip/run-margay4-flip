@@ -1,0 +1,191 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, direct USB. The only fastboot operation beyond enumeration is boot.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/common.sh"
+set +e
+if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then
+  LOGGED=1 "$0" "$@" 2>&1 | tee -a "$OUT/run.txt"; exit "${PIPESTATUS[0]}"
+fi
+BAD=
+WAYBACK="Run ./run-margay4-flip back. If unreachable restart normally first."
+no() { BAD="$BAD $1"; echo "  NOT $2"; }
+debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
+tries() { # what this kernel is for, by the owner's eyes. K: the part for the phone
+  local K='bash /run/keys-torch/phone'; echo; screen_state || no lines "the inner screen does not use its own compression ranges"
+  sound_state || no amplifiers "the loudspeakers' amplifiers"
+  new_send && S "$K state" || { no new "the new parts are not there"; return; }
+  echo "Press volume up on the phone once now. You have 30 seconds."; S "$K key" || no key "volume up"
+  if ! ask "Press the torch button on the phone once. Does the rear light come on? [y/n]"; then no torch "the torch"; S "$K dark; "'journalctl -k -b -o cat --no-pager | grep -iE "flash|torch" | tail -5'
+  elif ! ask "Press it again. Is the light off? [y/n]"; then no off "the torch does not go off"; S "$K dark"; fi; }
+base_phone() {
+  runs "$R1" && flashed "$IMG1" "$I1" || halt "expected installed margay4"
+  addr; "$C/camset" phone "$SET1" "$A" > "$OUT/installed.txt" 2>&1 || halt "installed modules or build ID differ"
+}
+send() {
+  local side=$1
+  (cd "$OUT" && sha256sum --quiet -c external.sha256) || halt "external modules or reader changed"
+  tar -C "$D" -cf - phone observe.py stop.py charge.py flip58-stop.service -C "$D/../pack-telemetry" oneli-flip-watch oneli-packs -C "$OUT" reader monitor -C "$OUT/$side" flip_pins.ko |
+    P 'set -e; mkdir -p -m 700 /run/flip58; tar -C /run/flip58 --no-same-owner -xf -' || halt "transfer failed. $WAYBACK"
+  if [ "$side" = trial ]; then
+    tar -C "$D/../core-watchdog" -cf - phone -C "$OUT/trial" oneli-core-wdt.ko |
+      P 'set -e; mkdir -m 700 /run/watchcat; tar -C /run/watchcat --no-same-owner -xf -' || halt "watchcat transfer. $WAYBACK"
+  fi
+}
+inspect() {
+  local stage=$1 ref=$OUT/reference
+  echo "Flip observations ($stage)"
+  if [ "$stage" != before ]; then
+    P 'cat > /run/flip58/reference' < "$ref" || halt "reference missing"
+  fi
+  S "bash /run/flip58/phone $stage" | tee "$OUT/$stage.txt" || return 1
+  if [ "$stage" = before ]; then
+    sed -n 's/^SAMPLE //p' "$OUT/before.txt" > "$ref"
+    [ "$(wc -w < "$ref")" = 4 ] || return 1
+  fi
+}
+cleanup() {
+  S 'bash /run/flip58/phone back' || halt "monitor rollback failed"
+  if [ -s "$W4/margay4-flip.set" ]; then
+    addr; "$C/camset" unpush "$(cat "$W4/margay4-flip.set")" "$A" > "$OUT/unpush.txt" 2>&1 || halt "trial modules not removed"
+  fi
+  rm -f "$OUT/session"
+  echo "Installed margay4 and its monitor are back"
+}
+back() {
+  [ -f "$OUT/session" ] || halt "no session"
+  baseline
+  reach 20 && debian 20 || halt "unreachable. Restart normally and repeat back"
+  flashed "$IMG1" "$I1" || halt "boot_a differs, do not restart"
+  if runs "$R4"; then
+    S 'test ! -e /sys/module/oneli_core_wdt && sync' || halt "watchcat state unknown. Unplug USB and check the phone first"
+    S 'systemctl reboot' || true
+    sleep "${FIRST:-40}"
+    reach 80 && debian 80 || halt "waiting for installed margay4. $WAYBACK"
+  fi
+  base_phone; send base; cleanup
+}
+boot_uuid() {
+  local id
+  id=$(boot_id) && [[ $id =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]] || return 1
+  echo "$id"
+}
+watchcat() {
+  local b now i ended=0 result=0
+  ask "External backup verified, work saved and apps closed? watchcat can reset even during its check. [y/n]" || halt "$WAYBACK"
+  S 'bash /run/flip58/phone ready && sync' || halt "another watchdog or sync failed"
+  b=$(boot_uuid) && [ "$b" = "$trial_boot" ] || halt "no boot ID"
+  mkdir "$OUT/attempt" || halt "attempt already used"
+  echo "watchcat on and off, ten second limit"
+  S 'systemd-run --quiet --wait --pipe --unit=watchcat-check bash /run/watchcat/phone check' || halt "watchcat check failed. $WAYBACK"
+  ask "Allow the one watchcat reset now? Leave the cable connected. [y/n]" || halt "$WAYBACK"
+  inspect last || halt "last safety check failed. $WAYBACK"
+  [ "$(boot_uuid)" = "$b" ] || halt "unexpected restart"
+  S 'sync && systemd-run --quiet --wait --unit=watchcat-expire bash /run/watchcat/phone expire' || halt "expiry launch uncertain. Never retry. $WAYBACK"
+  echo "watchcat left unfed. Do not touch the phone."
+  for i in {1..60}; do
+    now=$(boot_uuid 2>/dev/null) && [ "$now" = "$b" ] || { ended=1; break; }
+    sleep 1
+  done
+  [ "$ended" = 1 ] || halt "no reset observed. $WAYBACK"
+  reach 100 && debian 100 || halt "no automatic return. $WAYBACK"
+  now=$(boot_uuid) && [ "$now" != "$b" ] && runs "$R1" || halt "no confirmed return to margay4. $WAYBACK"
+  # Read on the installed kernel before any cleanup or change of monitor.
+  send base
+  settle
+  inspect after || result=1
+  S 'cat /proc/bootconfig /proc/cmdline | grep -aoE "(powerup_reason|bootreason)[[:blank:]]*=[[:blank:]]*\"?[[:alnum:]_-]+"' | tee "$OUT/reason" || result=1
+  grep -Eq '^powerup_reason *= *"?0x0*4000$' "$OUT/reason" && grep -Eq '^bootreason *= *"?reboot$' "$OUT/reason" || result=1
+  S 'journalctl -k -b -o cat --no-pager' > "$OUT/return.log" && [ -s "$OUT/return.log" ] || result=1
+  if grep -iE 'EXT4-fs.*(error|orphan)|orphan file' "$OUT/return.log"; then result=1; fi
+  base_phone
+  [ "$result" = 0 ] || halt "return evidence negative or incomplete. Keep charge blocked and report"
+  ask "One unassisted reset and normal desktop? [y/n]" || halt "restart unconfirmed"
+  echo "Unloaded checks passed, installed stop verified."
+}
+go() {
+  local recipe
+  recipe=$("$D/check-recipe" source | sed -n 's/^RECIPE //p') || halt "source check failed"
+  [[ $recipe =~ ^[a-f0-9]{64}$ ]] && grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "no RAM release"
+  [ ! -e "$OUT/session" ] && [ ! -e "$OUT/attempt" ] || halt "attempt spent"
+  "$D/build" || halt "build not accepted"
+  baseline
+  IMG4=$(cat "$W4/margay4-flip.image") && SET4=$(cat "$W4/margay4-flip.set") || halt "missing trial files"
+  (cd "$W4" && sha256sum --quiet -c margay4-flip.sha256) || halt "trial image changed"
+  ask "Unfolded, direct cat5 USB, backup verified, work saved, no dock? [y/n]" || halt "not ready"
+  reach 3 && debian 3 || halt "Debian not reachable"
+  base_phone; packs
+  send base; inspect before || halt "no baseline, no RAM start"
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "less than 800 MB free"
+  (set -C; echo "$recipe" > "$OUT/session") || halt "cannot reserve session"
+  addr; "$C/camset" push "$SET4" "$A" > "$OUT/push.txt" 2>&1 || halt "module staging. $WAYBACK"
+  late "state $R4" >/dev/null || halt "late drivers. $WAYBACK"
+  S 'bash /run/flip58/phone stage' || halt "monitor staging. $WAYBACK"
+  ram
+  watchcat
+  if ! grep -Fxq "charge $recipe" "$D/released-starts"; then
+    cleanup
+    echo "Unloaded checks only. No charge release."
+    return
+  fi
+  mkdir "$OUT/first" || halt "old evidence"
+  mv "$OUT"/{trial.txt,last.txt,kernel.log,faults.txt,sound-state.txt} "$OUT/first/" || halt "keep first evidence"
+  ram
+  first_charge
+  back
+}
+ram() {
+  (cd "$W4" && sha256sum --quiet -c margay4-flip.sha256) || halt "changed trial"
+  fb; [ "$($FB devices | grep -cw fastboot)" = 1 ] || halt "expected exactly one phone"
+  $FB boot "$IMG4" || halt "RAM boot refused. $WAYBACK"
+  sleep "${FIRST:-25}"
+  reach 80 && debian 80 && runs "$R4" || halt "RAM kernel did not come up. $WAYBACK"
+  flashed "$IMG1" "$I1" || halt "boot_a has changed. Do not restart"
+  addr; "$C/camset" phone "$SET4" "$A" > "$OUT/trial.txt" 2>&1 || halt "wrong trial modules. $WAYBACK"
+  send trial
+  S 'modprobe oneli_flip' || halt "flip module did not load. $WAYBACK"
+  trial_boot=$(boot_uuid) || halt "missing trial boot ID"
+  settle
+  inspect trial || halt "trial observation failed. $WAYBACK"
+  ask "Do you see the login window or your desktop on the inner screen? [y/n]" || no dark "the inner screen is dark"
+  login; checks_send && S 'python3 -I /run/margay4/checks kernel' || no kernel "kernel"
+  tries
+  S "sh $Y/phone faults" > "$OUT/faults.txt" 2>&1 && [ ! -s "$OUT/faults.txt" ] && echo "  ok  no sound fault in the kernel log" || { no log "sound faults in the kernel log:"; tail -8 "$OUT/faults.txt" | cut -c1-170; }
+  S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel.log" && [ -s "$OUT/kernel.log" ] || no log "missing journal"
+  if grep -iE 'Timeout waiting for GMU|timed out waiting for response|hangcheck|EXT4-fs.*(error|orphan)' "$OUT/kernel.log"; then no journal "graphics or filesystem errors"; fi
+  [ -z "$BAD" ] && [ "$(boot_uuid)" = "$trial_boot" ] || halt "failed checks:$BAD. $WAYBACK"
+}
+# The phone makes each challenge. No queue of heartbeats survives a disconnect.
+supervise() (
+  local pid rx tx line ok=0
+  coproc LINK { P "cd /run/flip58 && exec python3 -IuB charge.py $trial_boot"; }
+  pid=$LINK_PID; rx=${LINK[0]}; tx=${LINK[1]}
+  trap 'exit 130' INT TERM HUP
+  while IFS= read -r -t 12 -u "$rx" line; do
+    if [[ $line =~ ^ACK[[:space:]]([0-9a-f]{32})$ ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}" >&"$tx" || exit 1
+    else
+      echo "$line"
+      if [ "$line" = "STOP VERIFIED, watchcat off" ]; then ok=1; break; fi
+    fi
+  done
+  [ "$ok" = 1 ] && wait "$pid"
+)
+first_charge() {
+  local answer=
+  inspect last && S 'bash /run/flip58/phone eligible && sync' && [ "$(boot_uuid)" = "$trial_boot" ] || halt "preflight failed. $WAYBACK"
+  IFS= read -r -p "Allow one supervised flip charge, up to 300 mA for 10 minutes? Type y only. " answer < "$TTY" || return 0
+  [ "$answer" = y ] || { echo "No charge"; return 0; }
+  [ "$(boot_uuid)" = "$trial_boot" ] && S 'bash /run/flip58/phone eligible' || halt "state changed. $WAYBACK"
+  supervise || halt "charge interrupted. Unplug USB. Check for restart before back."
+  [ "$(boot_uuid)" = "$trial_boot" ] || halt "unexpected restart"
+  echo "Ten-minute session complete. Returning to installed margay4."
+}
+case "${1:-}" in
+  build) "$D/build" ;;
+  go) go ;;
+  back) back ;;
+  restore-monitor) [ -s "$OUT/push.txt" ] || halt "no session recorded"; baseline; base_phone; send base; S 'bash /run/flip58/phone restore' ;;
+  *) echo "Use build, go or back"; exit 2 ;;
+esac
