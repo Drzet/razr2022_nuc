@@ -14,8 +14,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
 2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
-3. `flip` · [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md), offline for review. Verify the startup stop on a normal margay4 restart, then one RAM start. Check the desktop, monitors, CE_N and switches.
-4. In that session only after all checks, separate coordinator release and the owner's `y` · one supervised charge on the phone with wall power and watchcat, up to 300 mA for ten minutes. Verify off, then check the later return with cat5. No build or start released here.
+3. `flip` · [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md), reviewed, released for one build and one session. Verify the startup stop on a normal margay4 restart, then one RAM start. Check the desktop, monitors, CE_N and switches.
+4. In that session only after all checks, separate coordinator release and the owner's `y` · one supervised charge on the phone with wall power and watchcat, up to 300 mA for ten minutes. Verify off, then check the later return with cat5.
 
 ### The other work
 
