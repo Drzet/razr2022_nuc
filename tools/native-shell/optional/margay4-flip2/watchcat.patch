@@ -1,0 +1,45 @@
+--- a/oneli-core-wdt.c
++++ b/oneli-core-wdt.c
+@@ -290,7 +290,7 @@
+ 	}
+ 	set_limit(w->timeout);
+ 	last_alive = READ_ONCE(sh->alive);
+-	last_look = ktime_get();
++	WRITE_ONCE(last_look, ktime_get());
+ 	pr_info("CPU%u watches, %u s\n", cpu, w->timeout);
+ 	return 0;
+ }
+@@ -314,7 +314,7 @@
+ 	u64 a = READ_ONCE(sh->alive);
+ 
+ 	put(&sh->beat, READ_ONCE(sh->beat) + 1);
+-	if (ktime_ms_delta(ktime_get(), last_look) < 1000)
++	if (a == last_alive && ktime_ms_delta(ktime_get(), last_look) < 1000)
+ 		return 0;
+ 	/* Who watches the watchdog: a second without a single round */
+ 	if (a == last_alive) {
+@@ -322,7 +322,7 @@
+ 		return -EIO;
+ 	}
+ 	last_alive = a;
+-	last_look = ktime_get();
++	WRITE_ONCE(last_look, ktime_get());
+ 	return 0;
+ }
+ 
+@@ -439,3 +439,15 @@
+ 
+ MODULE_DESCRIPTION("Watchdog on a spare processor core, for the Motorola razr 2022");
+ MODULE_LICENSE("GPL");
++
++
++/* Query only. Count every observed advance, even on sub-second feeds. */
++s64 oneli_watchcat_age_ms(void);
++s64 oneli_watchcat_age_ms(void)
++{
++	if (!READ_ONCE(watching) || READ_ONCE(sh->state) != 1 ||
++	    READ_ONCE(wdd.timeout) != 10)
++		return -1;
++	return ktime_ms_delta(ktime_get(), READ_ONCE(last_look));
++}
++EXPORT_SYMBOL_GPL(oneli_watchcat_age_ms);
