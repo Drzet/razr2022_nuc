@@ -62,12 +62,28 @@ class Check(unittest.TestCase):
         self.assertIsNone(charge.first_stop(rows, 4))
         self.assertIsNone(charge.first_stop([row(5, "supervisor", 0, 300)], 2))
 
+    def test_installed_return(self):
+        # #58, installed margay4 on 29 December. CE_N low, neither switch driven.
+        pins = [0, None, None]
+        regs = [0x0a, 0x80, 0xa4, *OFF[3:]]
+        with contextlib.redirect_stdout(io.StringIO()):
+            for stage in ("rehearsal", "after"):
+                observe.check_off(stage, pins, regs)
+                for bad in ([0, 1, None], [0, None, 1], [0, None]):
+                    self.assertRaises(ValueError, observe.check_off, stage, bad, regs)
+                for i, bit in ((0, 0x10), (0, 0x20), (1, 1), (2, 8), (2, 16)):
+                    active = regs.copy()
+                    active[i] |= bit
+                    self.assertRaises(ValueError, observe.check_off, stage, pins, active)
+            for stage in ("trial", "last"):
+                self.assertRaises(ValueError, observe.check_off, stage, pins, regs)
+
     def test_off(self):
         pins = [1, 0, 0]
         with contextlib.redirect_stdout(io.StringIO()):
             observe.check_off("after", pins, OFF)
             for bad in ([0, 0, 0], [1, 1, 0], [1, 0, 1], [1, None, 0]):
-                self.assertRaises(ValueError, observe.check_off, "after", bad, OFF)
+                self.assertRaises(ValueError, observe.check_off, "last", bad, OFF)
             for i, bit in [(0, 16), (0, 32), (1, 1), (2, 8), (3, 8)]:
                 regs = OFF.copy()
                 regs[i] ^= bit
