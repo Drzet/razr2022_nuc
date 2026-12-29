@@ -14,6 +14,7 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 | `sound` | loudspeaker, microphones, DisplayPort sound | `oneli-sound` | Claude | audio agent |
 | `housekeeping` | docs, issues, old files, clean kernel branch | `oneli-housekeeping` | Claude | housekeeping agent |
 | `flip` | flip battery and its charger | `oneli-flip` | not recorded | nothing, new since 27 December |
+| `cellular` | modem, eSIM, mobile data | `oneli-cellular` | Claude | nothing, new since 29 December |
 | `on-phone` | runs commands on the phone itself, guides the owner there | `oneli-on-phone` | Claude | local agent |
 
 - **Until 25 December the coordinator was another agent, also called Astra.** What she decided still holds. "Astra" in any older record, commit, pull request or branch name means the coordinator of that day, never `camera`.

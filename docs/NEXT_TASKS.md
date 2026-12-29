@@ -15,6 +15,13 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 4. **Next kernel `margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** margay3 plus the volume up key and a torch button on the taskbar, 200 mA, on and off. Seen on 28 December from RAM: volume up works, light and button work with patch 0004. Also in: a kernel that has stopped for good restarts after 5 s (`PANIC_TIMEOUT=5`, panic for a hard lockup). The crash of one driver does not restart the phone, and this is no watchdog for #58 (owner, 28 December). Recipe `f0fb6a6d`, final and released. The cameras are suspended, it does not wait for them. **Next, the owner,** in `tools/native-shell/optional/margay4`: `./run-margay4 back`, `./run-margay4 go`, after its PASS `./install-margay4 go`. `flip`'s modules are made for margay3 and need a build of their own for it.
 
+5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** [Research](evidence/cellular-esim-2026-12-29.md) read and accepted, 29 December. Starts on the phone after `margay4` is installed and works. Order:
+   1. Offline now: a run script like `run-margay4` for `margay4-cellular`, **without** `CELLULAR_IPA`, start from RAM only, `boot_a` never written. Plus the build steps for `rmtfs`, `tqftpserv` and `lpac` on the phone, `rmtfs.service` masked first, nothing starts by itself.
+   2. `rmtfs` only with `-r` and `-o` on a folder of copies, never `-P` or `-s`. The script stops if a real partition is open for it.
+   3. One session with the owner: modem runs 10 minutes, then the eSIM is asked for its number. Modem kept out of radio use, recovery off, charger and dock off.
+   4. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
+   `coordinator` reads step 1 before the phone is used.
+
 ## Waiting
 
 | What | Waits for |

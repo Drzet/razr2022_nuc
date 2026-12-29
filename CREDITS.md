@@ -56,3 +56,7 @@ All 100 commits carry the name Drzet. These are by others:
 Read but not copied: [fotlim/xiaomi-thor-mainline](https://github.com/fotlim/xiaomi-thor-mainline), it has no licence.
 
 Firmware of Motorola and Qualcomm is not part of this repository.
+
+## Optional cellular research
+
+`tools/native-shell/optional/cellular/ipa` holds `0030` to `0042` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) `e6dca26`, unchanged, by Nazar Kompanets (ZXlieC) and royka1. Not built into any kernel here.
