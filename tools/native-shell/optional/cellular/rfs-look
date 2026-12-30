@@ -1,0 +1,20 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, reads only. Which files of its own does the modem find in Android, and not in our Linux?
+# Android serves /readwrite from persist:/rfs/msm/mpss and /readonly/vendor/fsg from fsg. Shows names, sizes and dates.
+# Of files it shows no content, but for the modem's own two reports from our session: there every longer number is hidden.
+set -uo pipefail
+ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 'bash -s' <<'R' || echo "the phone did not answer"
+PATH=$PATH:/usr/sbin:/sbin; L=/dev/disk/by-partlabel; echo "kernel: $(uname -r)"
+tree() { # image, folder, depth. debugfs opens read-only unless told otherwise
+  local n m s d; while read -r m s d n; do case $n in .|..|lost+found|'') continue;; esac; echo "$2/$n  $s  $d"; [[ $m != 4* ]] || [ "$3" = 0 ] || tree "$1" "$2/$n" $(($3 - 1))
+  done < <(debugfs -R "ls -l $2" "$1" 2>/dev/null | awk 'NF >= 9 {print $2, $6, $7, $9}'); }
+p=$L/persist; echo "== persist ($(blkid -o value -s TYPE $p 2>/dev/null || echo 'type unknown'))"
+tree $p /rfs/msm/mpss 3 | head -60; echo "-- shared"; tree $p /rfs/shared 2 | head -15; tree $p /hlos_rfs 2 | head -15
+echo "== partitions with such names"; ls $L | grep -iE 'hob|datablock|persist|cid|pds|^sp$|utag|^hw$|mdm|dsp' | xargs
+f=/var/lib/oneli-cellular/efs/fsg.ext4; [ -s $f ] || f=/var/lib/oneli-cellular/efs/modem_fsg
+echo "== fsg, folders"; for d in oneli mcfg_sw mcfg_hw; do tree $f /$d 3; done | head -60; echo "packed settings: $(debugfs -R 'ls -p /' $f 2>/dev/null | cut -d/ -f6 | grep -E 'img\.gz$' | xargs)"
+echo "== our folder"; (cd /var/lib/tqftpserv 2>/dev/null && find . -type f -printf '%p  %s\n' | sort)
+for r in hob_report.txt dhob_report.txt; do echo "-- $r"; tr -cd '[:print:]\n' < /var/lib/tqftpserv/$r 2>/dev/null | sed -E 's/[0-9A-Fa-f]{6,}/.../g' | cut -c1-140 | head -25; done
+R
+echo "== end"

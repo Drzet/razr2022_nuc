@@ -108,7 +108,18 @@ Motorola mounts `fsg` as a file system. When the modem asks for `modem_fsg`, `ve
 
 - **SIM count is `dsds`:** `init.qcom.rc` sets it when `ro.vendor.hw.dualsim` is true. `vhw.xml` has true for `oneli` unless set otherwise, and the stock capture calls this phone `dn`, dual SIM with NFC. One tray and an eSIM count as two.
 - Carrier, region and revision come from the bootloader (`androidboot.fsg-id`, `radio`, `revision`).
-- **Did it matter? Open.** The same program notes "modemst1, modemst2 were erased" when the modem *reads* `modem_fsg`. A modem whose own storage is whole may never read it. [`fsg-look`](../../tools/native-shell/optional/cellular/fsg-look) shows it from the third session's log.
+- **Did it matter? No.** Log of the third session: the modem opened `modem_fs1` and `modem_fs2`, read the second whole, wrote both back into memory, and **never opened `modem_fsg`**. Its own storage is whole.
+- Read on the way: the bootloader says region `PRC`, carrier `retgb`, revision `pvt`. In `fsg` the folder for `oneli` holds only `prc`, so that region says nothing about where the phone was sold `[INFERRED]`.
+
+**What the same log does show: the modem asked for files that Android has and we do not serve.**
+
+| Asked for | In Android | Here |
+|---|---|---|
+| `/readonly/vendor/fsg/mcfg_sw/mbn_sw.dig` | in `fsg`, 32 bytes | refused, `tqftpserv` does not know `/readonly/vendor/fsg/` |
+| `/readonly/vendor/fsg/mcfg_hw/mbn_hw.dig` | no such folder in `fsg` | refused, probably also missing in Android |
+| `/readwrite/datablock/id_00`, `slid_00`, `shob.bin`, `dhob.bin`, `mot_rfs/imei_sv`, `ota_firewall/ruleset` | in `persist`, `/rfs/msm/mpss`. Which exist is open | an empty folder, not found |
+
+Whether one of them decides about the card slots is not known. [`rfs-look`](../../tools/native-shell/optional/cellular/rfs-look) lists what the phone has, by name only.
 
 `phone prepare` now follows this rule on a copy and says which file it took. Without a fitting name it stops.
 
