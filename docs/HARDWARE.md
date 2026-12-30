@@ -216,7 +216,7 @@ Full build with 4 jobs on 23 December (phone): chip 95.5 °C, estimate 50.7 °C,
 | Pins GPIO80 (Wi-Fi on), 81, 82, 204. Bluetooth on UART20 | our tree, phone |
 | Two antennas, about 10 dB apart | phone |
 | Amplifier: the board file is fixed to "epa", so S3E is most likely not needed | driver, guess |
-| Modem runs in trials with Motorola's files from `persist`. eSIM in slot 2, read on 30 December, **it needs the NFC chip's power** (NXP at I2C 0x28, pin 34) | board, owner |
+| Modem runs in trials with Motorola's files from `persist`. Data over 4G and 5G through IPA v5.1. eSIM in slot 2, **it needs the NFC chip's power** (NXP at I2C 0x28, pin 34) | board, owner |
 
 ## Graphics and video
 

@@ -177,4 +177,5 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
 - **Motorola's modem needs its own files from `persist`** (`/rfs/msm/mpss`), or it runs and blocks itself.
   `tqftpserv` starts with an empty folder and says nothing. Read `hob_report.txt` and `dhob_report.txt` in it.
 - **The eSIM is dark without the NFC chip.** The modem then calls its slot empty, the same as an empty tray.
-  Power the chip as Motorola does ([`nfc-power`](../tools/native-shell/optional/cellular/nfc-power)), then switch the cards off and on.
+  Power the chip as Motorola does ([`nfc-power`](../tools/native-shell/optional/cellular/nfc-power)) **before the modem starts**. Later it helps only after switching the cards off and on.
+- **This eSIM takes a profile only in pieces of 255 bytes** (`LPAC_CUSTOM_ES10X_MSS=255`). With `lpac`'s 120 it refuses with `invalidSignature`, and `lpac` says `unknown,unknown`.

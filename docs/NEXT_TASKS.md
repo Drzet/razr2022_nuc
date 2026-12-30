@@ -26,9 +26,9 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 4. **`margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** Installed on 29 December: volume up, torch button, restart of a dead kernel after 5 s. [STATUS](STATUS.md) and [HARDWARE](HARDWARE.md) have to follow.
 
 5. **Mobile data works from Linux · `cellular`.** 30 December, 22:53, recipe `8e467bf895db`, started from RAM: profile loaded onto the eSIM, network found (roaming), **10 MB over 4G at 39 Mbit/s, over 5G at 59 Mbit/s**, IPv4 only. No crash, partitions unchanged, batteries at most 34 °C. Text messages not tried, the plan has data only. All starts spent.
-   - **Loading a profile needs `LPAC_CUSTOM_ES10X_MSS=255`.** With lpac's 120 bytes the chip refused every package at the first step (`initialiseSecureChannel`, `invalidSignature`), and lpac only said `unknown,unknown`. Seen three times, gone with 255. On the phone a small wrapper around `lpac` sets it, the script has to follow.
+   - **Loading a profile needs `LPAC_CUSTOM_ES10X_MSS=255`.** With lpac's 120 bytes the chip refused every package at the first step (`initialiseSecureChannel`, `invalidSignature`), and lpac only said `unknown,unknown`. Seen three times, gone with 255. The script sets it now.
    - The eSIM answers with the radio off when the NFC chip has power before the modem starts.
-   - **Next, offline:** record the two parts, take the 255 into the script, then a plan for the permanent kernel: modem, NFC power and data as services, with the flip pack working in the same kernel and the [battery gauges](../tools/native-shell/optional/margay4-gauges/README.md) of PR 124. Mobile data in KDE's network menu.
+   - Recorded, and the script sets the 255. **Next:** [plan for the permanent kernel](evidence/cellular-permanent-plan-2026-12-30.md), waits for `coordinator`.
 6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
