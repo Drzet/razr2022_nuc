@@ -1,0 +1,22 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, phone on cat5 USB with the normal desktop. For issue 105: free memory before the reader
+# opens, and a lock screen that takes the finger for as long as it is locked. No restart.
+#   fp-update         builds the small login module and brings it to the phone
+#   fp-update back    the state before
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); X=/root/oneli-fp-update
+halt() { echo "STOP: $1" >&2; exit 1; }
+S() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+case "${1:-}" in ""|back) ;; *) sed -n '3,6p' "$0"; exit 2 ;; esac
+S true </dev/null || halt "phone not reachable on cat5 USB"
+W=$(mktemp -d); trap 'rm -r "${W:?}"' EXIT; cp "$HERE"/{phone-setup,prepare,oneli-finger-login} "$W/"; mode=update-back
+if [ -z "${1:-}" ]; then
+  mode=update; need=(); for p in gcc libpam0g-dev libsystemd-dev; do dpkg-query -W -f='${db:Status-Abbrev}' $p 2>/dev/null | grep -q ^ii || need+=("$p"); done
+  [ ${#need[@]} = 0 ] || { echo "installing on cat5: ${need[*]}"; sudo apt-get install -y -qq --no-install-recommends "${need[@]}" > /dev/null || halt "build tools missing: ${need[*]}"; }
+  gcc -shared -fPIC -O2 -Wall -I"$HERE/../pam" -o "$W/pam_fprintd_wait.so" "$HERE/../pam/pam_fprintd.c" -lpam -lsystemd || halt "the login module was not built"
+fi
+tar -C "$W" -c . | S "rm -rf /root/oneli-fp-update; mkdir -m 700 $X && tar -C $X --no-same-owner -m -xf -" || halt "files not copied"
+S "$X/phone-setup $mode; r=\$?; rm -rf /root/oneli-fp-update; exit \$r" </dev/null || halt "not done, see the line above"
+echo "RESULT: ${1:-update} done"

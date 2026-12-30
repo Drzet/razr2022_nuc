@@ -105,12 +105,22 @@ o=; echo $R3 > "$X/rel"; echo -2 > "$X/jb"; t "boot -2: Linux version $RT" logs;
 rm "$X/jb"; t "left no journal" logs
 "$G/desktop/add-firmware" "$FP/desktop-fw.img" "$X/twice" "$X/home/oneli" > "$X/o" && grep -q already "$X/o" && cmp -s "$FP/desktop-fw.img" "$X/twice" && echo "ok   not added twice" || { echo FAIL twice; bad=1; }
 mv "$X/home/oneli/btfw" "$X/away"; ! "$G/desktop/add-firmware" "$K/oneli-shell-aaaaaaaa.img" "$X/no" "$X/home/oneli" 2> "$X/o" && grep -q "hpbtfw21.tlv is missing" "$X/o" && echo "ok   missing Bluetooth firmware stops" || { echo FAIL missing; bad=1; }
+# fp-update on an installed reader
+cp "$R/desktop/fp-update" "$G/desktop/"; cp -r "$R/pam" "$G/"; u() { o=$("$G/desktop/fp-update" "$@" 2>&1); }; WS=$PH/usr/local/lib/oneli-fingerprint/pam_fprintd_wait.so
+fresh; u; has "not installed here"
+fresh; touch "$X/infb"; printf '@include common-auth\n' > "$PH/etc/pam.d/sudo"; g checkout -q -- . 2>/dev/null; mkdir -p "$L" "$PH/usr/local/sbin"; echo lib > "$L/libfprint-2.so.2"; echo "old prepare" > "$L/prepare"; cp "$R/desktop/oneli-finger-login" "$W"; echo "# older" >> "$W"; cp "$W" "$X/w.old"
+printf 'auth required pam_nologin.so\nauth\trequired\tpam_fprintd.so\n' > "$PH/usr/lib/pam.d/kde-fingerprint"; ROOT=$PH "$W" on > /dev/null
+u; has "unlock the screen by finger: on, as long as it is locked"; has "RESULT: update done"; is "lock screen uses the waiting module, sudo Debian's" 'grep -q "pam_fprintd_wait.so timeout=604800$" "$k" && [ "$(grep -c "^auth" "$k")" = 2 ] && grep -q "pam_fprintd.so max-tries" "$PH/etc/pam.d/sudo"'
+u; is "twice: the first version is still kept" 'grep -q "old prepare" "$L/prepare.old"'
+u back; has "RESULT: back done"; is "back: everything as before" '[ ! -e "$WS" ] && [ ! -e "$k" ] && grep -q "old prepare" "$L/prepare" && cmp -s "$W" "$X/w.old" && ! ls "$L"/*.old >/dev/null 2>&1'
+ROOT=$PH "$W" off screen > /dev/null; u; has "is off and stays off"; w off; rm "$PH/usr/lib/pam.d/kde-fingerprint"
 # prepare: waits for the devices, keeps the storage awake only meanwhile
 u=$PH/sys/devices/platform/soc@0/1d84000.ufshc/power; mkdir -p "$u" "$PH/dev"; echo auto > "$u/control"; printf '#!/bin/bash\nshift; echo "$*" > $X/mods; touch $PH/dev/fpc1020 $PH/dev/teepriv1\n' > "$X/bin/modprobe"; chmod +x "$X/bin/modprobe"
 mkdir -p "$PH/proc/sys/vm"; z=$PH/proc/sys/vm/compact_memory; : > "$z"
 mem() { printf 'Free pages count per migrate type at order 0 1 10\nNode    0, zone      DMA, type    Unmovable 1 1 9\nNode    0, zone   Normal, type    Unmovable 5 3 %s\nNode    0, zone   Normal, type      Movable 5 3 %s\nNode    0, zone   Normal, type   HighAtomic 0 0 7\nNode    0, zone   Normal, type          CMA 0 0 8\n\nNumber of blocks type Unmovable Movable\nNode 0, zone   Normal 70 900\n' $1 $2 > "$PH/proc/pagetypeinfo"; }
 mem 1 4; o=$(ROOT=$PH "$R/desktop/prepare" on); is "enough free memory in one piece: left alone" '[ ! -s "$z" ] && [ -z "$o" ]'
-mem 0 1; o=$(ROOT=$PH "$R/desktop/prepare" on); is "too few pieces, reserved ones not counted: tidied and logged" '[ "$(cat "$z")" = 1 ] && grep -q "free 4 MB pieces 1, now 1," <<< "$o"'
+g=$PH/sys/devices/system/node/node0/reclaim; mkdir -p "$(dirname "$g")"; : > "$g"; echo "MemFree:  86000 kB" > "$PH/proc/meminfo"
+mem 0 1; o=$(ROOT=$PH "$R/desktop/prepare" on); is "too few pieces, reserved ones not counted: cache given up, tidied, logged" '[ "$(cat "$z")" = 1 ] && [ "$(cat "$g")" = "512M swappiness=0" ] && grep -q "free 4 MB pieces 1, now 1, up to 896 MB of cache given up, free 83 MB" <<< "$o"'
 rm "$PH/proc/pagetypeinfo"; : > "$z"; ROOT=$PH "$R/desktop/prepare" on > /dev/null 2>&1; r=$?; is "no numbers: tidied, start goes on" '[ $r = 0 ] && [ "$(cat "$z")" = 1 ]'
 rm "$z"; mkdir "$z"; ROOT=$PH "$R/desktop/prepare" on > /dev/null 2>&1; r=$?; is "tidying refused: start goes on" '[ $r = 0 ]'; rmdir "$z"
 ROOT=$PH "$R/desktop/prepare" on; is "drivers loaded, storage awake" '[ "$(cat "$X/mods")" = "qcomtee qseecomtee fpc1264_tee" ] && [ "$(cat "$u/control")" = on ]'; ROOT=$PH "$R/desktop/prepare" off; is "storage may sleep again" '[ "$(cat "$u/control")" = auto ]'
