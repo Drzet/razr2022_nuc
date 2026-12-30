@@ -1,0 +1,313 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""How much current does slow memory save? One run on the phone as root, about 13 minutes, then it restarts by itself.
+  sudo python3 -IB measure           the run: screen off, no cable, hands off
+  sudo python3 -IB measure result    shows the report again, after the restart
+Six minutes with memory as it is, then the start requests are released and six minutes with slow memory (issue 76)."""
+import fcntl, glob, os, pwd, re, signal, statistics, subprocess, sys, time
+
+R = os.environ.get("ROOT", "")
+OUT = R + "/var/lib/oneli-memory/report.txt"
+PS, DBG = R + "/sys/class/power_supply/", R + "/sys/kernel/debug/"
+FLIP, MAIN, UNIT = PS + "oneli-flip/", PS + "qcom-battmgr-bat/", "oneli-paired.service"
+KERNEL, SKIP, LENGTH, STEP, TRIES, LIMIT, FULL, START = r"7\.3\.0-rc6-margay(4-paired|5)", 60, 300, 5, 3, 15, 3000, 2 ** 31 - 1
+sleep = time.sleep
+
+
+class Stop(Exception):
+    pass
+
+
+class Wake(Exception):
+    pass
+
+
+def need(ok, why):
+    if not ok:
+        raise Stop(why)
+
+
+def rd(path):
+    with open(path) as f:
+        return f.read().strip()
+
+
+def say(text, show=True):
+    """Into the report first, on the disk, then on the screen."""
+    with open(OUT, "a") as f:
+        f.write(text + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    if show:
+        try:
+            print(text, flush=True)
+        except OSError:
+            pass
+
+
+def run(*cmd, secs=45):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=secs)
+
+
+def do(why, *cmd):
+    r = run(*cmd)
+    need(r.returncode == 0, why)
+    return r.stdout
+
+
+def waiting():
+    """The interconnects whose start requests are still held, and how many there are at all."""
+    found = [p for base in ("platform/", "platform/soc@0/") for p in glob.glob(R + "/sys/devices/" + base + "*interconnect*/state_synced")]
+    return [p for p in found if rd(p) == "0"], len(found)
+
+
+def asked():
+    m = re.search(r"^ebi(?:@\S+)? +(\d+) +(\d+)$", rd(DBG + "interconnect/interconnect_summary"), re.M)
+    need(m, "what is asked of the memory cannot be read")
+    return max(map(int, m.groups()))
+
+
+def ddr():
+    """Ticks per memory clock in MHz, 0: asleep."""
+    t = rd(DBG + "qcom_stats/ddr_stats")
+    d = {0: sum(map(int, re.findall(r"LPM Stat.*:(\d+)$", t, re.M)))}
+    for mhz, ticks in re.findall(r"DDR Freq (\d+)Mhz:.*:(\d+)$", t, re.M):
+        d[int(mhz)] = d.get(int(mhz), 0) + int(ticks)
+    need(len(d) > 1, "the memory's clock cannot be read")
+    return d
+
+
+def shares(a, b):
+    d = {k: max(0, b[k] - a.get(k, 0)) for k in b}
+    n = sum(d.values())
+    need(n, "the memory's clock counters stand still")
+    return {k: 100 * v / n for k, v in sorted(d.items()) if v}
+
+
+def busy():
+    v = list(map(int, rd(R + "/proc/stat").split("\n")[0].split()[1:9]))
+    return sum(v) - v[3] - v[4], sum(v)
+
+
+def milliamps(pack):
+    for i in range(4):   # a reading can be out of date for a moment
+        try:
+            return int(rd(pack + "current_now")) / 1000
+        except OSError:
+            if i == 3:
+                raise Stop("a battery's current cannot be read")
+            sleep(1)
+
+
+def cable():
+    return any(rd(p) != "0" for p in glob.glob(PS + "qcom-battmgr-[uw]*/online"))
+
+
+def screens():
+    p = glob.glob(R + "/sys/class/drm/card*-DSI-*/dpms")
+    need(p, "the screens' state cannot be read")
+    return [rd(x) for x in p]
+
+
+def dark():
+    return all(x == "Off" for x in screens())
+
+
+def desktop():
+    s = [p for p in glob.glob(R + "/run/user/[1-9]*/wayland-*") if not p.endswith(".lock")]
+    need(len(s) == 1, "exactly one desktop has to be logged in")
+    uid = int(s[0].split("/")[-2])
+    need(uid >= 1000, "log in to the desktop first")
+    return ["runuser", "-u", pwd.getpwuid(uid).pw_name, "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}", "WAYLAND_DISPLAY=" + os.path.basename(s[0]), "QT_QPA_PLATFORM=wayland", "kscreen-doctor", "--dpms"]
+
+
+def darken(screen):
+    if not dark():
+        run(*screen, "off")
+        for _ in range(10):
+            if dark():
+                return
+            sleep(1)
+        raise Stop("the screens do not go dark")
+
+
+def saving(iface):
+    m = re.search(r"Power save: (on|off)", do("Wi-Fi's power saving cannot be read", "iw", "dev", iface, "get", "power_save"))
+    need(m, "Wi-Fi's power saving cannot be read")
+    return m[1]
+
+
+def steady(iface):
+    need(not cable(), "a charger or cable is plugged in")
+    need(rd(FLIP + "state").split()[0] == "disabled", "the flip pack is no longer switched off: " + rd(FLIP + "state").split()[0])
+    need(saving(iface) == "on", "Wi-Fi's power saving went off")
+
+
+def half(name, iface):
+    """One minute left out, then five minutes: mean current of both packs, and the memory's clock in that time."""
+    say(f"{name}: begins {time.strftime('%H:%M:%S')}")
+    for _ in range(SKIP // STEP):
+        sleep(STEP)
+        if not dark():
+            raise Wake
+    steady(iface)
+    a, c, rows = ddr(), busy(), []
+    for _ in range(LENGTH // STEP):
+        sleep(STEP)
+        if not dark():
+            raise Wake
+        main, flip = milliamps(MAIN), milliamps(FLIP)
+        rows.append(-main - flip)
+        say(f"  {name} main {main:.0f} flip {flip:.0f} mA", False)
+        need(not cable(), "a charger or cable is plugged in")
+    steady(iface)
+    b, d = shares(a, ddr()), busy()
+    load = 100 * (d[0] - c[0]) / max(1, d[1] - c[1])
+    minutes = [statistics.mean(rows[i:i + 60 // STEP]) for i in range(0, len(rows), 60 // STEP)]
+    say(f"{name}: {statistics.mean(rows):.0f} mA, by the minute {' '.join(f'{x:.0f}' for x in minutes)}, processor busy {load:.1f} %")
+    say(f"{name}: memory " + ", ".join(f"{'asleep' if not k else f'{k} MHz'} {v:.0f} %" for k, v in b.items() if v >= 0.5))
+    need(statistics.mean(rows) > 0, "no current out of the packs, the reading is wrong")
+    return statistics.mean(rows), sum(v for k, v in b.items() if k >= FULL), load, max(minutes) - min(minutes)
+
+
+def quiet(name, iface, screen):
+    for _ in range(TRIES):
+        try:
+            darken(screen)
+            return half(name, iface)
+        except Wake:
+            say(f"{name}: a screen came on, once more from the beginning")
+    raise Stop(f"a screen came on {TRIES} times")
+
+
+def facts(name):
+    say(f"== {name}", False)
+    for p in sorted(glob.glob(R + "/sys/devices/system/cpu/cpufreq/policy*/scaling_*_frequencies")):
+        say(f"{p.split('/')[-2]} {p.split('/')[-1]}: {rd(p)}", False)
+    for f in ("interconnect/interconnect_summary", "qcom_stats/ddr_stats", "pm_genpd/pm_genpd_summary"):
+        say(f"-- {f}\n{rd(DBG + f)}", False)
+
+
+def release():
+    held, n = waiting()
+    say(f"releasing {len(held)} of {n}: " + " ".join(p.split("/")[-2] for p in held))
+    for p in held:
+        with open(p, "wb", buffering=0) as f:
+            f.write(b"1")   # a line end would be refused
+    sleep(2)
+    left, _ = waiting()
+    say(f"after it: {len(left)} still wait, asked of the memory: {asked()} kB/s")
+    facts("after the release")
+    return not left and asked() < START
+
+
+def verdict(a, b):
+    save = a[0] - b[0]
+    if a[1] < 90:
+        return f"NO RESULT: memory was not at full speed before the release, only {a[1]:.0f} % of the time"
+    if b[1] > 10:
+        return f"NO RESULT: memory did not go down, full speed {b[1]:.0f} % of the time after the release"
+    if abs(a[2] - b[2]) > 2 or max(a[3], b[3]) > 30:
+        return f"NOT SURE: {save:+.0f} mA saved, but something else changed the current in between, see the minutes and the processor"
+    return f"RESULT: slow memory saves {save:.0f} mA of {a[0]:.0f}, " + (f"the limit is {LIMIT}: go on" if save >= LIMIT else f"less than {LIMIT}: stop here")
+
+
+def check():
+    need(os.geteuid() == 0 or R, "start it with sudo")
+    need(re.fullmatch(KERNEL, os.uname().release if not R else rd(R + "/release")), "not the installed kernel with the flip pack")
+    need(not cable(), "unplug the charger, the dock and cat5 first")
+    need(int(rd(MAIN + "capacity")) >= 30, "charge the phone to 30 % first")
+    screens()
+    asked()
+    ddr()
+    held, _ = waiting()
+    need(held and asked() >= START, "the start requests are already gone, restart the phone first")
+    w = [p.split("/")[-2] for p in glob.glob(R + "/sys/class/net/*/phy80211") if rd(p[:-8] + "operstate") == "up"]
+    need(len(w) == 1, "Wi-Fi has to be connected")
+    need(rd(FLIP + "state").split()[0] not in ("fault", "off-unconfirmed", "out-of-range"), "the flip pack reports a fault")
+    return desktop(), w[0]
+
+
+def measure():
+    screen, iface = check()
+    os.makedirs(os.path.dirname(OUT), exist_ok=True)
+    with open(OUT, "w"):
+        pass
+    say("Memory speed, how much current it costs. About 13 minutes, then the phone RESTARTS BY ITSELF.\n"
+        "The screen goes dark and stays dark. SAVE YOUR WORK FIRST. Do not touch the phone, plug nothing in.\n"
+        "If it hangs: hold the power key until it restarts. Every reading so far is saved.\n"
+        "Stop with Ctrl-C within the next 15 seconds.")
+    sleep(15)
+    before, released, code = saving(iface), False, 1
+    say(f"{rd(R + '/release') if R else os.uname().release}, {time.strftime('%F %T')}, up {rd(R + '/proc/uptime').split('.')[0]} s, battery {rd(MAIN + 'capacity')} %, Wi-Fi saving was {before}")
+    try:
+        do("the flip pack could not be switched off", "systemctl", "stop", UNIT)
+        do("Wi-Fi's power saving does not go on", "iw", "dev", iface, "set", "power_save", "on")
+        for _ in range(15):
+            if rd(FLIP + "state").split()[0] == "disabled":
+                break
+            sleep(1)
+        steady(iface)
+        facts("as it is")
+        a = quiet("full speed", iface, screen)
+        # From here on only a restart brings full speed back. A second way to it, in case this program dies
+        do("the safety restart could not be set", "systemd-run", "--on-active=1800", "--unit=oneli-memory-restart", "systemctl", "reboot")
+        released = True
+        if release():
+            say(verdict(a, quiet("slow", iface, screen)))
+            code = 0
+        else:
+            say("NO RESULT: the start requests are still there after the release")
+    except KeyboardInterrupt:
+        say("NO RESULT: stopped by hand")
+    except (Stop, OSError, ValueError, subprocess.SubprocessError) as e:
+        say(f"NO RESULT: {e}")
+    finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if released:
+            say("Restarting now, that brings everything back. Afterwards: the same command with the word result")
+            if run("systemctl", "reboot").returncode:
+                say("NOT RESTARTED: please restart the phone, until then it is slow")
+        else:
+            for cmd in (("iw", "dev", iface, "set", "power_save", before), ("systemctl", "start", UNIT), (*screen, "on")):
+                try:
+                    if run(*cmd).returncode:
+                        say("NOT put back: " + " ".join(cmd[-3:]))
+                except (OSError, subprocess.SubprocessError):
+                    say("NOT put back: " + " ".join(cmd[-3:]))
+            say("Nothing was released, the phone is as before. No restart needed")
+    return code
+
+
+def result():
+    need(os.path.exists(OUT), "no report on this phone")
+    print(re.search(r"^7\..*", rd(OUT), re.M)[0])
+    print("\n".join(re.findall(r"^(?:full speed|slow|releasing|after it|NO RESULT|NOT SURE|RESULT|NOT RESTARTED).*", rd(OUT), re.M)))
+    print("clocks:\n" + "\n".join(re.findall(r"^(?:policy\d.*)", rd(OUT).split("== after")[0], re.M)))
+    back = asked() >= START and bool(waiting()[0])
+    print("Now: memory " + ("at full speed again, as before" if back else "is STILL released, restart the phone") + f"\nWhole report: {OUT}")
+    return 0 if back else 1
+
+
+def main(args):
+    if args == ["result"]:
+        return result()
+    if args:
+        raise SystemExit(__doc__)
+    with open(R + "/run/oneli-memory.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Stop("it is already running")
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+        return measure()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Stop as e:
+        sys.exit(f"NOT STARTED: {e}")
+    except KeyboardInterrupt:
+        sys.exit("Stopped, nothing was changed")
