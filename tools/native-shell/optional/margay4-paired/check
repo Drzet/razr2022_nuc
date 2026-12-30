@@ -1,0 +1,29 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd)
+. "$D/options.sh"
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+cd "$t"
+base="$D/../margay4-flip3"
+for p in $EXTRA_PATCHES; do
+  if [[ $p = */0011-normal.patch ]]; then
+    for f in drivers/power/supply/oneli_*; do
+      grep -Fxq "$(git hash-object "$f") $f" "$base/accepted"
+    done
+  fi
+  git apply --whitespace=error --include='drivers/power/supply/oneli_*' "$D/../../patches/$p"
+done
+cp drivers/power/supply/oneli_* .
+cp "$D/../core-watchdog/oneli-core-wdt.c" copy
+patch --batch --fuzz=0 copy < "$base/watchcat.patch"
+patch --batch --fuzz=0 copy < "$D/private.patch"
+cmp copy oneli_watchcat.inc
+cc -I. -std=c11 -Wall -Wextra -Werror "$D/test.c" -o test
+./test
+if [ "$#" = 1 ]; then
+  echo 'obj-m := oneli_flip.o' > Makefile
+  make -C "$1" M="$t" ARCH=arm64 W=1 KCFLAGS=-Werror oneli_flip.o
+  file oneli_flip.o
+fi
