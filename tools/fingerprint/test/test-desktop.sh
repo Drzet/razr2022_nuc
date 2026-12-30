@@ -107,6 +107,12 @@ rm "$X/jb"; t "left no journal" logs
 mv "$X/home/oneli/btfw" "$X/away"; ! "$G/desktop/add-firmware" "$K/oneli-shell-aaaaaaaa.img" "$X/no" "$X/home/oneli" 2> "$X/o" && grep -q "hpbtfw21.tlv is missing" "$X/o" && echo "ok   missing Bluetooth firmware stops" || { echo FAIL missing; bad=1; }
 # prepare: waits for the devices, keeps the storage awake only meanwhile
 u=$PH/sys/devices/platform/soc@0/1d84000.ufshc/power; mkdir -p "$u" "$PH/dev"; echo auto > "$u/control"; printf '#!/bin/bash\nshift; echo "$*" > $X/mods; touch $PH/dev/fpc1020 $PH/dev/teepriv1\n' > "$X/bin/modprobe"; chmod +x "$X/bin/modprobe"
+mkdir -p "$PH/proc/sys/vm"; z=$PH/proc/sys/vm/compact_memory; : > "$z"
+mem() { printf 'Free pages count per migrate type at order 0 1 10\nNode    0, zone      DMA, type    Unmovable 1 1 9\nNode    0, zone   Normal, type    Unmovable 5 3 %s\nNode    0, zone   Normal, type      Movable 5 3 %s\nNode    0, zone   Normal, type   HighAtomic 0 0 7\nNode    0, zone   Normal, type          CMA 0 0 8\n\nNumber of blocks type Unmovable Movable\nNode 0, zone   Normal 70 900\n' $1 $2 > "$PH/proc/pagetypeinfo"; }
+mem 1 4; o=$(ROOT=$PH "$R/desktop/prepare" on); is "enough free memory in one piece: left alone" '[ ! -s "$z" ] && [ -z "$o" ]'
+mem 0 1; o=$(ROOT=$PH "$R/desktop/prepare" on); is "too few pieces, reserved ones not counted: tidied and logged" '[ "$(cat "$z")" = 1 ] && grep -q "free 4 MB pieces 1, now 1," <<< "$o"'
+rm "$PH/proc/pagetypeinfo"; : > "$z"; ROOT=$PH "$R/desktop/prepare" on > /dev/null 2>&1; r=$?; is "no numbers: tidied, start goes on" '[ $r = 0 ] && [ "$(cat "$z")" = 1 ]'
+rm "$z"; mkdir "$z"; ROOT=$PH "$R/desktop/prepare" on > /dev/null 2>&1; r=$?; is "tidying refused: start goes on" '[ $r = 0 ]'; rmdir "$z"
 ROOT=$PH "$R/desktop/prepare" on; is "drivers loaded, storage awake" '[ "$(cat "$X/mods")" = "qcomtee qseecomtee fpc1264_tee" ] && [ "$(cat "$u/control")" = on ]'; ROOT=$PH "$R/desktop/prepare" off; is "storage may sleep again" '[ "$(cat "$u/control")" = auto ]'
 is "no command could make a new identity" '! grep -rn "ONELI_GK_CREATE=" "$R/desktop"'
 grep FORBIDDEN "$X/calls" && bad=1; exit $bad
