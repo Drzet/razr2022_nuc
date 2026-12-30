@@ -1,0 +1,14 @@
+[Unit]
+Description=Modem and eSIM
+ConditionPathExists=/sys/bus/platform/devices/3f40000.ipa
+Requires=oneli-nfc.service oneli-tqftpserv.service oneli-rmtfs.service
+After=oneli-nfc.service oneli-tqftpserv.service oneli-rmtfs.service oneli-flip-watch.service NetworkManager.service
+
+[Service]
+Type=notify
+NotifyAccess=all
+ExecStart=/usr/local/sbin/oneli-modem run
+# Also after a failed start: radio off, modem off, while its two helpers still run
+ExecStopPost=/usr/local/sbin/oneli-modem down
+TimeoutStartSec=420
+TimeoutStopSec=90

@@ -1,0 +1,114 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The files for the phone and "phone" against a stand-in system. The stand-ins are those of optional/cellular/test-phone,
+# changed where margay5 differs. Knows no phone, starts no modem. A fault is a file in $X: on when it has content.
+set -uo pipefail
+own=$(cd "$(dirname "$0")" && pwd); cell=$own/../cellular; n0=$(grep -n '^s() {' "$cell/test-phone" | cut -d: -f1)
+# shellcheck disable=SC1090
+. <(sed -n "1,$((n0 - 1))p" "$cell/test-phone" | sed "s|^here=[^;]*;|here=$cell;|")
+eval "$(declare -f new | sed '1s/new/new_cell/')"; export EVERY=0.05 READY=60 UP=20 CARDS=1 LONG=4 SHORT=4
+cat > "$t/bin/systemctl" <<'P'
+#!/bin/bash
+X=$ROOT/x; echo "systemctl $*" >> $X/calls; S=$ROOT/etc/systemd/system; case "$*" in
+"-q is-active "*) [ -s $X/unit-${3%.service} ];; "show -p MainPID --value "*) cat $X/unit-${5%.service} 2>/dev/null || echo 0;;
+"start --no-block ModemManager.service") echo $((200 + $(cat $X/mmstarts 2>/dev/null | wc -l))) > $X/unit-ModemManager; echo 1 >> $X/mmstarts;; "stop ModemManager.service") rm -f $X/unit-ModemManager;;
+"stop oneli-modem.service") rm -f $X/unit-ModemManager $X/unit-oneli-modem; $ROOT/usr/local/sbin/oneli-modem down >> $X/calls; rm -f $X/unit-oneli-{rmtfs,tqftpserv,nfc};;
+"unmask "*) rm -f $S/ModemManager.service;; "mask ModemManager.service") ln -sfn /dev/null $S/ModemManager.service;; "enable oneli-modem.timer") [ -s $S/oneli-modem.timer ];; esac
+P
+cat > "$t/bin/nmcli" <<'P'
+#!/bin/bash
+X=$ROOT/x; printf '%s ' nmcli "$@" >> $X/calls; echo >> $X/calls; N=$ROOT/sys/class/net/wwan0; case "$*" in
+"radio wwan on") [ -s $X/badapn ] || { mkdir -p $N/statistics; echo 1000 > $N/statistics/rx_bytes; echo online > $X/mode; }; [ ! -s $X/mmcrash ] || echo 999 > $X/unit-ModemManager;;
+"radio wwan off") rm -rf $N; [ -s $X/radiostays ] || echo low-power > $X/mode;; *IP-IFACE*) [ ! -d $N ] || echo wwan0;; "connection show Mobile") [ -e $X/con ];; "connection add "*) : > $X/con;; "connection delete Mobile") rm -f $X/con;; esac
+P
+cat > "$t/bin/curl" <<'P'
+#!/bin/bash
+X=$ROOT/x; echo "curl $*" >> $X/calls; I=$ROOT/sys/class/net/wwan0/statistics/rx_bytes; case "$*" in *__down*) [ -s $X/wifionly ] || echo $(($(cat $I) + 10400000)) > $I; [ ! -s $X/loses ] || cp $X/loses $ROOT/sys/class/power_supply/oneli-flip/state; echo "10000000 2500000";; *) [ ! -s $X/offline ];; esac
+P
+cat > "$t/bin/dmesg" <<'P'
+#!/bin/bash
+echo "[    0.0] first"; echo "[    0.1] ramoops: using 0x400000"; [ ! -s $ROOT/x/dmesg ] || { echo "oneli-modem: loading IPA"; cat $ROOT/x/dmesg; }; [ ! -s $ROOT/x/oops ] || echo "[   70.0] Internal error: Oops: 1 [#1]"
+P
+printf '#!/bin/bash\n[ "$1" != --ready ] || echo 1 > $ROOT/x/ready\n' > "$t/bin/systemd-notify"; printf '#!/bin/bash\necho "    energy-full: 12 Wh"\n' > "$t/bin/upower"; printf '#!/bin/bash\ncat $ROOT/x/uname\n' > "$t/bin/uname"
+printf '#!/bin/bash\necho "message ${@: -1}" >> $ROOT/x/calls\n' > "$t/bin/runuser"; chmod +x "$t"/bin/*
+A1=a0000005591010ffffffff8900001100; A2=a0000005591010ffffffff8900001200
+new() { # a phone with margay4-paired, the modem's tools and copies, two plans, no file of margay5
+  new_cell; mkdir -p "$F"/usr/local/{sbin,lib/oneli-packs} "$F/etc/systemd/system/oneli-flip-watch.service.d" "$F"/sys/class/power_supply/{oneli-flip,qcom-battmgr-bat,qcom-battmgr-usb} "$F/run/user"
+  echo 7.3.0-rc6-margay4-paired > "$X/uname"; K=$F/run/work; mkdir -p "$K/old"; cp -r "$own/phone" "$own/files" "$K/"; cp "$cell/nfc-power" "$K/"; cp "$cell/phone" "$K/cellular-phone"; echo reader > "$K/paired-reader"; cp "$own"/../margay4-paired/{oneli-paired.service,paired-reader.conf} "$K/old/"
+  cp "$K/old/oneli-paired.service" "$F/etc/systemd/system/"; cp "$K/old/paired-reader.conf" "$F/etc/systemd/system/oneli-flip-watch.service.d/58-paired.conf"; cp "$K/paired-reader" "$F/usr/local/lib/oneli-packs/"
+  P=$F/sys/class/power_supply; echo "direct enabled=1 fcc_ma=0 input_ma=0 watch=0 " > "$P/oneli-flip/state"; echo 7 > "$X/unit-oneli-paired"; echo 1 > "$P/qcom-battmgr-usb/online"
+  for x in qcom-battmgr-bat/charge_full:2600000 qcom-battmgr-bat/charge_full_design:2660000 oneli-flip/charge_now:498000 oneli-flip/charge_full:630000 oneli-flip/charge_full_design:712000; do echo "${x#*:}" > "$P/${x%:*}"; done
+  printf '%s\n' "$A1 enabled giffgaff" "$A2 disabled Travel 8944000000000000002" > "$X/plans"; echo 1 > "$X/enabled"
+  cat > "$T/lpac/bin/lpac" <<'P'
+#!/bin/bash
+X=$ROOT/x; [ "$1" != version ] || { echo '{"payload":{"code":0}}'; exit; }; echo "lpac $* slot $LPAC_APDU_QMI_UIM_SLOT mss ${LPAC_CUSTOM_ES10X_MSS:-120}" >> $X/calls; [ ! -s $X/unit-ModemManager ] || [ "$2" = list ] || echo "WITH MODEMMANAGER" >> $X/calls
+say() { echo "{\"type\":\"lpa\",\"payload\":{\"code\":$1,\"message\":\"$2\",\"data\":${3:-null}}}"; [ "$1" = 0 ]; }; [ "${LPAC_CUSTOM_ES10X_MSS:-120}" = 255 ] || { say -1 "$2" '"unknown,unknown"'; exit 1; }
+sets() { sed -i -E "s/^($1) [a-z]+/\1 $2/" $X/plans; grep -q ' enabled ' $X/plans && echo 1 > $X/enabled || : > $X/enabled; }
+case "$1 $2" in "profile list") [ ! -s $X/silent ] || { say -1 euicc_init; exit 1; }; d=; while read -r a s n; do d="$d,{\"iccid\":\"8944000000000000001\",\"isdpAid\":\"$a\",\"profileState\":\"$s\",\"profileClass\":\"operational\",\"serviceProviderName\":\"$n\"}"; done < $X/plans; say 0 success "[{\"isdpAid\":\"a0000005591010ffffffff8900000800\",\"profileState\":\"disabled\",\"profileClass\":\"test\"}$d]";;
+"profile enable") [ -s $X/noenable ] || { sets '[a-f0-9]+' disabled; sets "$3" enabled; }; say 0 success;; "profile disable") if [ -s $X/nodisable ]; then say -1 es10c_disable_profile '"disallowed by policy"'; else sets "$3" disabled; say 0 success; fi;;
+"profile delete") grep -q "^$3 disabled" $X/plans && [ ! -s $X/nodelete ] || { say -1 es10c_delete_profile '"disallowed by policy"'; exit 1; }; sed -i "/^$3 /d" $X/plans; say 0 success;;
+"profile download") cat ${4#@} > $X/gotcode; stat -c 'code file %a' ${4#@} >> $X/calls; [ "${5:-}" != -c ] || cat ${6#@} > $X/gotconfirm; [ ! -s $X/refused ] || { say -1 es9p_authenticate_client '"8.2.6 refused SECRET-1"'; exit 1; }; echo "a0000005591010ffffffff8900001300 disabled Newplan" >> $X/plans; say 0 success;;
+"notification process") [ ! -s $X/untold ] && say 0 success || { say -1 es9p_handle_notification; exit 1; };; esac
+P
+  chmod +x "$T/lpac/bin/lpac"; echo online > "$X/mode"; }
+runs_() { out=$(PATH="$t/bin:$PATH" /usr/bin/timeout 60 "$@" 2>&1); rc=$?; }
+ph() { runs_ bash "$K/phone" "$@"; }
+is() { # name, status, text
+  if [ $((rc != 0)) = "$2" ] && grep -qF -- "$3" <<< "$out"; then echo "ok    $1"; else wrong "$1 (status $rc)"; tail -8 <<< "$out"; fi
+  ! grep -qE '89[0-9]{10}|356789|SECRET|9876' <<< "$out" || wrong "$1: shows a number or a code"; ! grep -qE 'SECRET|9876' "$X/calls" || wrong "$1: a code in a command line"; ! grep -q "WITH MODEMMANAGER" "$X/calls" || wrong "$1: chip changed while ModemManager runs"; }
+order() { local a=0 b x; for x; do b=$(grep -nE -- "$x" "$X/calls" | awk -F: -v a=$a '$1 > a {print $1; exit}'); [ -n "$b" ] || { wrong "order: $x is missing after line $a"; return; }; a=$b; done; }
+
+# Units, as systemd reads them. The programs exist only on the phone, so a stand-in root holds empty ones
+u=$t/u; mkdir -p "$u/etc/systemd/system/ModemManager.service.d" "$u"/usr/{bin,local/sbin,local/lib/oneli-cellular} "$u/usr/lib/systemd/system"; cp /usr/lib/systemd/system/*.target "$u/usr/lib/systemd/system/" 2>/dev/null; cp "$own"/files/*.service "$own"/files/*.timer "$u/etc/systemd/system/"; cp "$own/files/modemmanager.conf" "$u/etc/systemd/system/ModemManager.service.d/oneli.conf"
+printf '[Service]\nExecStart=/usr/bin/true\n' | tee "$u/etc/systemd/system/ModemManager.service" "$u/etc/systemd/system/oneli-flip-watch.service" > "$u/etc/systemd/system/NetworkManager.service"; for x in bin/{true,mkdir,python3,stdbuf,sh} local/sbin/oneli-modem local/lib/oneli-cellular/{rmtfs,tqftpserv}; do printf '#!/bin/sh\n' > "$u/usr/$x"; chmod +x "$u/usr/$x"; done; ln -s usr/bin "$u/bin"
+out=$(systemd-analyze --root="$u" --man=no verify oneli-modem.service oneli-modem.timer oneli-paired.service ModemManager.service 2>&1 | grep -E 'oneli|ModemManager'); [ -z "$out" ] && echo "ok    the units, as systemd reads them" || wrong "units: $out"
+for x in nfc tqftpserv rmtfs modem; do grep -qx 'ConditionPathExists=/sys/bus/platform/devices/3f40000.ipa' "$own/files/oneli-$x.service" || wrong "$x would start without the modem's node"; done; grep -qE -- '-P|-s ' <(grep ^ExecStart= "$own/files/oneli-rmtfs.service") && wrong "rmtfs with -P or -s"
+# The monitor's line: only a kernel with the module gets the new reader. A driver that does not bind stops it
+for x in "0 ok new" "1 ok old" "0 broken fails"; do read -r mod drv want <<< "$x"; d=$t/reader-$mod$drv; mkdir -p "$d/bin" "$d/ps"; printf '#!/bin/sh\nexit %s\n' "$mod" > "$d/bin/modinfo"; printf '#!/bin/sh\n[ %s = broken ] || echo x > %s/ps/state\n' "$drv" "$d" > "$d/bin/modprobe"; printf '#!/bin/sh\necho new\n' > "$d/new"; printf '#!/bin/sh\necho old\n' > "$d/old"; chmod +x "$d"/bin/* "$d/new" "$d/old"
+  got=$(export PATH="$d/bin:$PATH"; for k in ExecStartPre 'ExecStart=/'; do c=$(grep "^$k" "$own/files/paired-reader.conf" | sed -E "s/^[^']*'(.*)'$/\1/; s|/sys/class/power_supply/oneli-flip|$d/ps|; s|/usr/bin/python3 -IB [^;]*/paired-reader|$d/new|; s|/usr/local/lib/oneli-packs/oneli-flip-watch|$d/old|"); sh -ec "$c" 2>/dev/null || { echo fails; break; }; done); [ "$got" = "$want" ] && echo "ok    flip monitor: module $mod, driver $drv: $want" || wrong "flip monitor: $x: $got"; done
+
+# before, stage, back
+staged() { new; ph before; [ $rc = 0 ] || wrong "before: $out"; out=$(PATH="$t/bin:$PATH" bash "$K/phone" stage <<< "${1:-giffgaff.com user pw}" 2>&1); rc=$?; }
+staged; is "before and stage" 0 "services are in place"; grep -q "gsm.auto-config no gsm.apn giffgaff.com gsm.username user gsm.password pw" "$X/calls" || wrong "APN"; [ ! -e "$F/etc/systemd/system/ModemManager.service" ] && [ ! -e "$F/etc/modprobe.d/oneli-cellular.conf" ] || wrong "mask or old setting left"; ! grep -q started "$X/calls" || wrong "MODEM STARTED"
+ph placed; is "placed" 0 ""; ph before; is "before, when it is there already" 1 "First: ./run back"; ph back; is "back" 0 "those of margay4-paired"; ph before; is "as before the stage" 0 "copies of the modem"; [ -z "$(ls "$F/usr/local/sbin")" ] && [ ! -e "$F/usr/local/lib/oneli-modem" ] || wrong "files left"; done_
+new; echo x >> "$F/etc/systemd/system/oneli-paired.service"; ph before; is "other flip services" 1 "not those of margay4-paired"; done_; new; echo "fault enabled=0" > "$P/oneli-flip/state"; ph before; is "flip pack with a fault" 1 "does not work"; done_; new; rm "$T/built"; ph before; is "no tools" 1 "run-cellular tools"; done_; new; echo 7.3.0-rc6-margay4 > "$X/uname"; ph before; is "margay4 runs" 1 "not margay4-paired"; done_
+
+# The modem service. As systemd does it: prepare, helpers, run, and "down" after every end
+m5() { staged; done_; echo 7.3.0-rc6-margay5 > "$X/uname"; : > "$X/calls"; rm -f "$X/con"; : > "$X/con"; : > "$X/on"; "$t/bin/modem" & }
+up() { SB=$F/usr/local/sbin; PATH="$t/bin:$PATH" "$SB/oneli-modem" prepare > "$X/log" 2>&1 || { echo prepare failed; return 1; }; echo 11 > "$X/unit-oneli-rmtfs"; echo 12 > "$X/unit-oneli-tqftpserv"; echo 13 > "$X/unit-oneli-nfc"; mkdir -p "$F/proc/11/fd"; [ -s "$X/nochip" ] || echo "ON chip=a3" > "$F/run/oneli-modem/nfc"
+  rm -f "$X/ready"; (PATH="$t/bin:$PATH" "$SB/oneli-modem" run >> "$X/log" 2>&1; echo $? > "$X/ended"; rm -f "$X/unit-ModemManager" "$X/unit-oneli-modem"; PATH="$t/bin:$PATH" "$SB/oneli-modem" down >> "$X/log" 2>&1) 2>/dev/null & J=$!
+  for _ in $(seq 300); do [ ! -s "$X/ready" ] && [ ! -s "$X/ended" ] || break; sleep 0.05; done; [ ! -s "$X/ready" ] || echo 20 > "$X/unit-oneli-modem"; }
+gone() { for _ in $(seq 200); do [ ! -s "$X/ended" ] || break; sleep 0.05; done; [ -s "$X/ended" ] || pkill -f "$F/usr/local/sbin/oneli-modem run"; wait $J 2>/dev/null; out=$(cat "$X/log" "$F/run/oneli-modem/state"); rc=$(cat "$X/ended" 2>/dev/null || echo 9); }
+off_() { [ "$(cat "$F/sys/class/remoteproc/remoteproc1/state")" = offline ] || [ -s "$X/nostop" ] || wrong "$1: modem left on"; [ "$(cat "$X/mode")" != online ] || wrong "$1: radio left on"; }
+m5; up; out=$(cat "$X/log"); rc=0; is "modem service" 0 "on"; [ "$(cat "$F/run/oneli-modem/state")" = on ] && [ "$(cat "$X/mode")" = low-power ] && [ -s "$X/unit-ModemManager" ] || wrong "not on, radio on or no ModemManager"; [ "$(cat "$F/sys/class/remoteproc/remoteproc1/recovery")" = disabled ] || wrong "recovery"
+order 'modprobe rmtfs_mem' 'modprobe -a rmnet ipa' '^started$' 'provisioning-session=slot=2,' 'start --no-block ModemManager'; "$t/bin/flipline" 43.0 30; gone; is "43 C while it runs" 1 "failed: a battery reached 43 C"; off_ hot
+PATH="$t/bin:$PATH" "$SB/oneli-modem" run > "$X/log" 2>&1; rc=$?; out=$(cat "$X/log"); is "no second run in the same start" 1 "Restart the phone"; done_
+m_() { local f=$1 name=$2 want=$3; m5; [ "$f" = - ] || on "$f"; eval "${4:-}"; up; [ -z "${5:-}" ] || eval "$5"; gone; is "$name" 1 "failed: $want"; off_ "$name"; done_; }
+m_ - "monitor falls silent" "the temperature of the batteries has been unknown" "" 'echo "1100.0 2" > "$F/proc/uptime"'; m_ - "warm before" "a battery is at 43 C" '"$t/bin/flipline" 30 43.5'; ! grep -q ^started "$X/calls" || wrong "started warm"; m_ - "no temperature" "no temperature of both" 'rm "$F"/var/log/oneli-flip/*'
+m_ - "modem crashes" "the modem crashed" "" 'echo 1 > "$X/crash"'; m_ - "rmtfs ends" "rmtfs or tqftpserv ended" "" 'rm "$X/unit-oneli-rmtfs"'; m_ - "a disk is open" "a disk was open" "" 'ln -sfn /dev/sdf7 "$F/proc/11/fd/4"'
+m_ nochip "no NFC chip" "the NFC chip has no power"; m_ noipa "no IPA" "IPA is not set up"; m_ nonet "no data path" "no data path"; m_ blockedm "modem blocks itself" "the modem blocks itself"; m_ mute "no answer" "the modem runs, but does not answer"; m_ stuck "radio does not go off" "the radio cannot be switched off" "" ': > "$X/stuck"; echo low-power > "$X/mode"'
+m5; echo x >> "$F/var/lib/oneli-cellular/efs/modem_fs1"; up > "$X/o"; grep -q "prepare failed" "$X/o" && grep -q "copies of the modem's storage are damaged" "$X/log" && echo "ok    damaged copies" || wrong "damaged copies"; done_; m5; : > "$X/enabled"; up; [ "$(cat "$F/run/oneli-modem/state")" = "on, no plan is switched on" ] && echo "ok    no plan in use" || wrong "no plan: $(cat "$X/log")"; pkill -f "$F/usr/local/sbin/oneli-modem run"; gone; done_
+
+# eSIM. Answers come line by line, as typed
+CODE='LPA:1$smdp.example.com$SECRET-1'; stop_() { pkill -f "$F/usr/local/sbin/oneli-modem run"; gone; done_; }
+es() { local in=$1; shift; out=$(printf "$in" | PATH="$t/bin:$PATH" /usr/bin/timeout 60 "$SB/oneli-esim" "$@" 2>&1); rc=$?; [ -s "$X/unit-ModemManager" ] || wrong "$1: ModemManager is not back"; ! ls -d "$F"/run/oneli-modem/esim.?????? 2>/dev/null || wrong "$1: files left"; }
+m5; up; es "" list; is "list" 0 "1  in use    giffgaff"; grep -q "2 .*Travel \.\.\.$" <<< "$out" || wrong "list: $out"; es "wap.travel\n" use 2; is "use another plan" 0 'is in use. Switch mobile data on'; grep -q "^$A2 enabled" "$X/plans" && grep -q "gsm.apn wap.travel" "$X/calls" || wrong "use"; : > "$X/calls"; es "" use 1; is "back to the first" 0 "is in use"; es "" use 2; is "APN is known now" 0 "is in use"; [ "$(grep -c "gsm.apn wap.travel" "$X/calls")" = 1 ] || wrong "APN not kept"
+: > "$X/calls"; es "nonsense\n${CODE//\\/}\n\nnew.apn\n" add; is "add" 0 '"Newplan" is in use'; grep -q "not an activation code" <<< "$out" && [ "$(cat "$X/gotcode")" = "$CODE" ] && grep -q "code file 600" "$X/calls" || wrong "add"; order 'stop ModemManager' 'profile download -a @' 'profile enable' 'uim-sim-power-off' 'gsm.apn new.apn' 'notification process -a -r' 'provisioning-session=slot=2' 'start --no-block ModemManager'
+es "no\n" delete 3; is "delete, not confirmed" 1 "nothing was changed"; grep -q Newplan "$X/plans" || wrong "DELETED"; : > "$X/calls"; es "delete\n" delete 2; is "delete a plan that is not in use" 0 "The operator was told"; ! grep -q "^$A2" "$X/plans" && ! grep -q 'profile disable\|power-off' "$X/calls" || wrong "delete 2"; : > "$X/calls"; es "delete\n" delete 2; is "delete the plan in use" 0 '"Newplan" is deleted'; order 'profile disable' 'profile delete' 'notification process'; [ "$(cat "$X/plans" | wc -l)" = 1 ] || wrong "plans"
+on untold; es "delete\n" delete 1; is "deleted, operator not told" 1 "Later: sudo oneli-esim tell"; es "" list; is "nothing left" 0 "No plan is on the eSIM"; : > "$X/untold"; es "" tell; is "told later" 0 "The operator was told"; stop_
+e_() { local f=$1 name=$2 want=$3 in=$4; shift 4; m5; up; on "$f"; b=$(cat "$X/plans"); es "$in" "$@"; is "$name" 1 "$want"; [ "$(cut -d' ' -f1 "$X/plans")" = "$(cut -d' ' -f1 <<< "$b")" ] || wrong "$name: a plan is gone"; stop_; }
+e_ refused "server refuses" "the plan was not loaded: es9p_authenticate_client" "$CODE\n\n" add; e_ offline "add without Wi-Fi" "no internet over Wi-Fi" "$CODE\n\n" add; ! grep -q download "$X/calls" || wrong "code used"; e_ offline "delete without Wi-Fi" "Nothing was changed" "delete\n" delete 1; e_ nodisable "cannot be switched off" "It is still there" "delete\n" delete 1; e_ nodelete "chip refuses to delete" "was not deleted" "delete\n" delete 2; e_ noenable "chip does not switch" "was not switched on" "x\n" use 2; e_ silent "chip is silent" "does not answer" "" list; e_ x "no such plan" "there is no plan 7" "" use 7
+m5; up; stop_; out=$(PATH="$t/bin:$PATH" "$SB/oneli-esim" list 2>&1); rc=$?; is "modem is off" 1 "the modem is not on"
+
+# At cat5, then without it. A small process plays cable and flip pack
+desk_() { m5; up; ph desk; }; desk_; is "desk" 0 "ModemManager is the same process"; grep -q "oneli-flip/charge_full 630 mAh" <<< "$out" && [ "$(cat "$X/mode")" = online ] || wrong "desk: $out"; ph desk; is "desk again" 0 "has passed before"
+plays() { (for _ in $(seq 200); do grep -q "radio wwan on" "$X/calls" && break; sleep 0.05; done; sleep 0.2; [ -s "$X/stays" ] || echo 0 > "$P/qcom-battmgr-usb/online"; sleep 0.3; [ -s "$X/nodirect" ] || echo "direct enabled=1 watch=0 " > "$P/oneli-flip/state"; for _ in $(seq 200); do grep -q "WALL CHARGER" "$X/calls" "$X/said" 2>/dev/null && break; sleep 0.05; done; sleep 0.2; echo "$1" > "$P/oneli-flip/state") & }
+ses() { : > "$X/calls"; echo "qualifying enabled=1 watch=0 " > "$P/oneli-flip/state"; plays "${1:-charge-enabled enabled=1 fcc_ma=300 watch=1 }"; PATH="$t/bin:$PATH" /usr/bin/timeout 60 bash "$K/phone" session "r i b" > "$X/said" 2>&1; rc=$?; out=$(cat "$X/said" "$F/run/oneli-margay5-work/result"); }
+ses; is "session" 0 "PASS"; [ "$(head -1 "$F/var/lib/oneli-margay5/pass")" = "r i b" ] && [ "$(tail -1 "$F/var/lib/oneli-margay5/pass")" = PASS ] && [ "$(wc -l < "$F/var/lib/oneli-margay5/pass")" = 4 ] && grep -q "core 1 taken, and 10 MB, 20 Mbit/s" "$F/var/lib/oneli-margay5/pass" || wrong "pass: $(cat "$F/var/lib/oneli-margay5/pass")"; off_ session; order 'radio wwan off' 'stop oneli-modem.service' '^stopped$'; stop_
+x_() { local name=$1 want=$2; desk_; eval "$3"; ses "${4:-}"; is "$name" 0 "$want"; [ ! -e "$F/var/lib/oneli-margay5/pass" ] || wrong "$name: PASSED"; stop_; }
+x_ "cat5 stays connected" "AGAIN: cat5 was not unplugged" 'on stays'; x_ "flip pack does not connect" "AGAIN: the flip pack did not connect" 'on nodirect'; x_ "flip pack is full" "AGAIN: the flip pack did not charge" "" "full enabled=1 watch=0 "; x_ "flip pack faults" "FAIL: flip pack fault" "" "fault enabled=0 "; x_ "charging without core 1" "AGAIN: the flip pack did not charge" "" "charge-enabled enabled=1 watch=0 "
+x_ "disconnects during the download" "AGAIN: the flip pack disconnected" 'echo "paused enabled=1 watch=0 " > "$X/loses"'; x_ "data only over Wi-Fi" "AGAIN: 10 MB did not come" 'on wifionly'; x_ "kernel error" "FAIL: an error in the kernel log" 'on oops'; x_ "partition changed" "FAIL: a partition" 'echo z > "$F/dev/disk/by-partlabel/modemst1"'; x_ "modem gets hot" "FAIL: modem failed: a battery reached 43 C" '"$t/bin/flipline" 44 30'
+d_() { m5; up; eval "$3"; ph desk; is "$1" 1 "$2"; [ ! -e "$F/run/oneli-margay5-work/desk" ] || wrong "$1: passed"; stop_; }
+d_ "ModemManager crashes" "ModemManager crashed" 'on mmcrash'; d_ "wrong APN" "Is the APN right" 'on badapn'; d_ "radio stays on" "mobile data does not go off" 'on radiostays'; d_ "no charge of the flip pack" "does not say oneli-flip/charge_now" 'rm "$P/oneli-flip/charge_now"'; d_ "flip pack off" "the flip pack does not work" 'echo "disabled enabled=0" > "$P/oneli-flip/state"'; d_ "a changed file" "not as they were sent" 'echo >> "$F/etc/systemd/system/oneli-rmtfs.service"'; d_ "kernel error at cat5" "an error in the kernel log" 'on oops'
+m5; up; ph installed; is "installed" 0 "no error in the kernel log"; stop_
+pkill -f "$t/" 2>/dev/null; rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

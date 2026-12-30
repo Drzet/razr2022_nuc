@@ -194,7 +194,7 @@ def main(path):
             if not supply():
                 raise Fault("its 1.8 V supply S10B went off")
             say(path, "ON " + who)
-            time.sleep(0.5)
+            time.sleep(float(os.environ.get("NFC_EVERY", "0.5")))
     except (Fault, OSError) as e:
         say(path, f"NOT {e}")
         return 1

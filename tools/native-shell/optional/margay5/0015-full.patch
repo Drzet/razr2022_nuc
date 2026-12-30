@@ -1,0 +1,19 @@
+Subject: [PATCH] power: supply: oneli_flip: up to 5 percent above full is full
+
+Right after a full charge the gauge's remaining charge can be a little above its full charge. Both values disappeared then.
+For display only, no decision uses them.
+---
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+index 87c9d0a19..3f0812a99 100644
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -373,6 +373,9 @@ static void poll_pack(struct work_struct *work)
+ 	if (!ret) {
+ 		remaining = i2c_smbus_read_word_data(f->bq, 0x0c);
+ 		full = i2c_smbus_read_word_data(f->bq, 0x0e);
++		/* Right after a full charge the gauge counts a little past full */
++		if (full > 0 && remaining > full && remaining <= full + full / 20)
++			remaining = full;
+ 		if (remaining < 0 || full <= 0 || remaining > full ||
+ 		    full > 2 * FLIP_DESIGN_MAH) {
+ 			remaining = 0;

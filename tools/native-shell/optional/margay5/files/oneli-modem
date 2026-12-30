@@ -1,0 +1,45 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The modem as a service, see oneli-modem.service. The radio stays off here, KDE's network menu switches mobile data.
+#   status     one line
+#   run        NFC chip, IPA, modem, SIM, then ModemManager. Watches both batteries and the modem while it runs
+#   prepare, down     for the services
+# It starts once after a restart of the phone. After an end, whatever the reason, the modem stays off until the next restart
+set -uo pipefail
+. "${ROOT:-}/usr/local/lib/oneli-modem/common"
+note() { echo "$1" > "$RUN/state.new"; mv "$RUN/state.new" "$RUN/state"; echo "$1"; }
+fail() { note "failed: $1"; exit 1; }     # the service switches off, see "down"
+since() { dmesg | sed '1,/oneli-modem: loading IPA/d'; }
+disk_open() { local u p; for u in oneli-rmtfs oneli-tqftpserv; do p=$(systemctl show -p MainPID --value $u)
+  [ "${p:-0}" = 0 ] || ! find "$R/proc/$p/fd" -type l \( -lname '/dev/sd*' -o -lname '/dev/disk/*' -o -lname '/dev/block/*' -o -lname '/dev/mapper/*' \) 2>/dev/null | grep -q . || return 0; done; return 1; }
+prepare() { # fresh files for the modem from the copies, and the shared memory
+  local x m r; umask 077; mkdir -p -m 700 "$RUN"; (cd "$E" && sha256sum --quiet -c SHA256SUMS) || { echo "the copies of the modem's storage are damaged"; exit 1; }
+  rm -rf "${TFTP:?}"; mkdir -p -m 700 "$TFTP" && cp -a "$V/rfs/." "$TFTP/" && [ -s "$TFTP/dhob.bin" ] || { echo "the modem's own files are missing"; exit 1; }; for r in $REPORTS; do rm -f "${TFTP:?}/$r"; done
+  modprobe rmtfs_mem; for _ in $(seq 20); do [ ! -e "$R/dev/qcom_rmtfs_mem1" ] || break; sleep "${TICK:-1}"; done
+  x=$(cat "$R/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr" 2>/dev/null); m=$(cat "$R/sys/class/rmtfs/qcom_rmtfs_mem1/size" 2>/dev/null)
+  [[ $x =~ ^0x[0-9a-f]+$ && $m =~ ^0x[0-9a-f]+$ ]] && ((x >= 0xc0001000 && x + m < 0xe0000000 && m == 0x280000)) || { echo "the shared memory is not where it belongs"; exit 1; }; }
+run() {
+  local d m r t; umask 077; mkdir -p -m 700 "$RUN"; [ ! -e "$RUN/ran" ] || fail "it ran before in this start. Restart the phone"
+  note "starting"; d=$(rproc) || fail "the kernel does not know the modem"; [ "$(cat "$d/state")" = offline ] || fail "the modem is not off"
+  for _ in $(seq 60); do ! heat || break; sleep "${TICK:-2}"; done; heat || fail "no temperature of both batteries"; ! hot || fail "a battery is at $LIMIT C or more"
+  for _ in $(seq 30); do [ ! -s "$RUN/nfc" ] || break; sleep "${TICK:-1}"; done; [[ $(cat "$RUN/nfc" 2>/dev/null) = "ON "* ]] || fail "the NFC chip has no power: $(cat "$RUN/nfc" 2>/dev/null)"
+  echo disabled > "$d/recovery"; [ "$(cat "$d/recovery")" = disabled ] || fail "recovery cannot be switched off"     # a crashed modem stays off
+  : > "$RUN/ran"; echo "oneli-modem: loading IPA" > "$R/dev/kmsg"; modprobe -a rmnet ipa || fail "IPA does not load"
+  for _ in $(seq "${WAIT:-30}"); do ! since | grep -q 'ipa .*setup completed successfully' || break; sleep "${TICK:-1}"; done; since | grep -q 'ipa .*setup completed successfully' || fail "IPA is not set up"
+  timeout 90 sh -c "echo start > '$d/state'" || fail "the modem did not start"; t=$(date +%s)
+  while m=$(mode); [ -z "$m" ]; do [ "$(cat "$d/state")" = running ] || fail "the modem ended while it started"; [ $(($(date +%s) - t)) -lt "${ANSWER:-120}" ] || fail "the modem runs, but does not answer"; sleep "${TICK:-1}"; done
+  case "$m" in *low-power|offline) ;; *) qmi --dms-set-operating-mode=low-power > /dev/null 2>&1; m=$(mode); [[ $m = *low-power ]] || fail "the radio cannot be switched off" ;; esac
+  for _ in $(seq "${WAIT:-30}"); do [ ! -e "$R/sys/class/net/rmnet_ipa0" ] || break; sleep "${TICK:-1}"; done; [ -e "$R/sys/class/net/rmnet_ipa0" ] || fail "no data path to the modem"
+  for r in $REPORTS; do ! grep -aqE 'FATAL|Failed to read HOB|functionality blocked' "$TFTP/$r" 2>/dev/null || fail "the modem blocks itself, see $TFTP/$r"; done
+  sim "${CARDS:-30}"; case $CARD in none) m="on, no plan is switched on" ;; refused) m="on, the SIM was refused" ;; *) m="on" ;; esac
+  note "$m"; systemd-notify --ready; systemctl start --no-block ModemManager.service
+  while :; do sleep "${EVERY:-10}"     # the monitor's lines may be a minute old, not more
+    heat || fail "the temperature of the batteries has been unknown for a minute"; ! hot || fail "a battery reached $LIMIT C (flip and main: $HEAT). The modem stays off until the next restart"
+    m=$(cat "$d/state"); [ "$m" = running ] || fail "the modem crashed. It stays off until the next restart"
+    unit oneli-rmtfs && unit oneli-tqftpserv || fail "rmtfs or tqftpserv ended"; ! disk_open || fail "a disk was open for the modem"; done; }
+down() { # radio first, then the modem, cleanly: it writes back while it stops
+  local d s; d=$(rproc) || return 0
+  if [ "$(cat "$d/state")" = running ]; then for _ in 1 2 3; do qmi --dms-set-operating-mode=low-power > /dev/null 2>&1; [[ $(mode) != *low-power ]] || break; done; fi
+  [ "$(cat "$d/state")" = offline ] || timeout 60 sh -c "echo stop > '$d/state'"; s=$(cat "$d/state"); [ "$s" = offline ] || { note "failed: the modem does not stop, it says $s"; exit 1; }
+  [[ $(state) = failed* ]] || note "off"; }
+case "${1:-}" in run|prepare|down) "$1" ;; status) state ;; *) sed -n '4,6p' "$0"; exit 2 ;; esac

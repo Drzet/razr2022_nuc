@@ -1,0 +1,14 @@
+[Unit]
+Description=Storage for the modem, copies only
+ConditionPathExists=/sys/bus/platform/devices/3f40000.ipa
+# That one loads the shared memory's driver. Its device has to be there before DeviceAllow is read
+Requires=oneli-tqftpserv.service
+After=oneli-tqftpserv.service
+
+[Service]
+# Never -P (real partitions), never -s (starts the modem)
+ExecStart=/usr/bin/stdbuf -oL /usr/local/lib/oneli-cellular/rmtfs -r -o /var/lib/oneli-cellular/efs -v
+DevicePolicy=closed
+DeviceAllow=/dev/qcom_rmtfs_mem1 rw
+ProtectSystem=strict
+ProtectHome=yes

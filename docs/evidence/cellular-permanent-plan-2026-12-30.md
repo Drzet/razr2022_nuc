@@ -51,7 +51,17 @@ If all five pass, `install` writes `boot_a` after a release, and the same servic
 
 **Not in it:** calls, text messages (not tried, the plan has data only), GPS, suspend, the patch for [#101](https://github.com/Drzet/razr2022_nuc/issues/101).
 
-## Questions to `coordinator`
+## Step 1, written on 30 December
 
-1. Is the name `margay5` right?
-2. May I change the two conditions of the flip pack's services and write the small gauge patch, with `flip` reviewing? Otherwise `flip` does both first.
+**Recipe `d569aa54a302`** in [`margay5/`](../../tools/native-shell/optional/margay5/README.md). `coordinator` agreed to the name, and that `cellular` changes the flip pack's two services and writes the small gauge patch.
+
+| Differs from the plan above | Why |
+|---|---|
+| The flip pack's services look for the driver, not for the node | the driver is what they need, and `margay4` has none |
+| `oneli-esim delete` and `tell` | the owner moves plans between phones |
+| Unplugging and the charger: messages on the phone's screen | cat5 is not connected then |
+| No window for the eSIM yet | see below |
+
+**The window, `lpa-gtk`:** it is in Debian's testing (0.3-1), **not in Debian 13**, so it would be built from source at a fixed commit. Its page names GTK4, libadwaita, Python and `lpac`, and says that only Qualcomm phones over QRTR are supported. Whether it needs root, writes codes into a log and lets the modem take the new card is **open**: codeberg.org is closed to `cellular`'s tools, the source was not read. It needs the source as a file, or that address allowed. It does not hold up the kernel. ModemManager has to rest while the chip is changed, `oneli-esim` does that, a window has to do it too.
+
+**Tested offline:** 128 patches on a clean tree, all changed drivers and the device tree compile without a warning (clang), the tree is the one of the data test byte for byte, the flip driver's own battery model with the gauge patch, the units as systemd reads them, 146 cases with stand-ins. **Not tested:** a whole kernel, modem and `oneli_flip` together, KDE's switch, `profile delete` on this chip.

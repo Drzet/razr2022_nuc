@@ -1,0 +1,11 @@
+[Unit]
+Description=Files for the modem, copies only
+ConditionPathExists=/sys/bus/platform/devices/3f40000.ipa
+
+[Service]
+ExecStartPre=+/usr/local/sbin/oneli-modem prepare
+ExecStart=/usr/bin/stdbuf -oL /usr/local/lib/oneli-cellular/tqftpserv
+DevicePolicy=closed
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/tqftpserv

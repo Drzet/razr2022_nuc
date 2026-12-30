@@ -1,0 +1,10 @@
+[Unit]
+Description=Power for the NFC chip, the eSIM needs it
+# The modem's data path. Only kernels with the modem have it
+ConditionPathExists=/sys/bus/platform/devices/3f40000.ipa
+
+[Service]
+Environment=NFC_EVERY=30
+ExecStartPre=/usr/bin/mkdir -p -m 700 /run/oneli-modem
+ExecStart=/usr/bin/python3 -I /usr/local/lib/oneli-modem/nfc-power /run/oneli-modem/nfc
+ProtectHome=yes

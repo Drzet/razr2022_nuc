@@ -1,0 +1,24 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The flip driver's real code in the battery model of margay4-paired, with the gauge cases of margay4-gauges and those of 0015.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); G=$D/../margay4-gauges; P=$D/../margay4-paired; t=$(mktemp -d); trap 'rm -rf -- "${t:?}"' EXIT; cd "$t"; f=drivers/power/supply/oneli_flip.c
+for p in $(. "$P/options.sh"; echo "$EXTRA_PATCHES"); do git apply --whitespace=error --include='drivers/power/supply/oneli_*' "$D/../../patches/$p"; done
+for p in "$G/0014-flip.patch" "$D/0015-full.patch"; do git apply --whitespace=error "$p"; done
+grep -Fxq "$(git hash-object $f) $f" "$D/accepted"; cp drivers/power/supply/oneli_* .
+{ sed -n '/^#define SAMPLE_MS/,/^static int max_cooling/p' oneli_flip.c | sed '$d; /^#include "oneli_watchcat.inc"/d'
+  sed -n '/^static irqreturn_t chip_irq(/,/^}/p; /^static int set_enabled(/,/^}/p; /^static const char \*pack_state(/,/^}/p; /^static int quiesce(/,/^}/p' oneli_flip.c; } > driver.inc
+sed -n '/^static int flip_property(/,/^}/p' oneli_flip.c > getter.inc
+eval "$(sed -n '/^sed -e .\/\^enum power_supply_property/,/> sim.c$/p' "$G/check")"
+# 5 percent above full is full, one more is no reading
+sed '/tick = f.last_ms + expiry_ms(&f);/i\
+	int above[][2] = { { 631, 630000 }, { 661, 630000 }, { 662, -ENODATA }, { 630, 630000 } };\
+	for (unsigned int i = 0; i < 4; i++) {\
+		rm = above[i][0];\
+		fcc = 630;\
+		refresh(\&f);\
+		run(100);\
+		assert(read_prop(POWER_SUPPLY_PROP_CHARGE_NOW) == above[i][1]);\
+	}\
+	puts("PASS remaining charge above full: up to 5 percent is full, more is discarded");' "$G/test.inc" >> sim.c
+cc -I. -std=gnu11 -O2 -Wall -Werror -Wno-unused-function -Wno-declaration-after-statement sim.c -lm -o sim; ./sim
