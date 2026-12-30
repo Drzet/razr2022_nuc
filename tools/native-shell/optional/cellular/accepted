@@ -1,0 +1,11 @@
+6b75e9adb9b1d4c6f74005113a5f818f55b0700a arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+d4995c2e8ca023c5bf534d75f439038d5efc3056 drivers/net/ipa/Makefile
+dde33bd6f31e1ea33e96fedf91bbb3a01ae9fdcb drivers/net/ipa/data/ipa_data-v5.1.c
+a57072ba4bef6f52c045ea57e1ef6f6b25393be4 drivers/net/ipa/gsi_reg.c
+fe6f7d5bfe88c96d9ef20b1a1de257e33c30444f drivers/net/ipa/ipa_data.h
+84bec461d22cda46518f81a189f52b8f72cbb4b8 drivers/net/ipa/ipa_main.c
+5f22ca6295b1655e20aabeeba7609d7112d4a0b9 drivers/net/ipa/ipa_reg.c
+a005546c265d0eccbdd6a984b04e88c3089ba690 drivers/remoteproc/qcom_q6v5_pas.c
+710e94912c33b6282399b41e57c8b68119d2a358 drivers/soc/qcom/qcom_pd_mapper.c
+342c0845134ebc1e74ae9bf610154ac727a4732f drivers/soc/qcom/rmtfs_mem.c
+45cb8e8c36ca24b7c8651dc43966b10493e3f393 net/qrtr/af_qrtr.c

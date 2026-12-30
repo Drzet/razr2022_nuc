@@ -59,6 +59,6 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 
 ## Optional cellular research
 
-`tools/native-shell/optional/cellular/ipa` holds `0030` to `0042` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) `e6dca26`, unchanged, by Nazar Kompanets (ZXlieC) and royka1. Not built into any kernel here.
+`tools/native-shell/optional/cellular/ipa` holds three patches of version 3 of `b4/sm8450-ipa` from [esteuwu/linux-patches](https://github.com/esteuwu/linux-patches) `1129a02c8209`, unchanged but for the file names, by Esteban Urrutia with Nazar Kompanets. Patches to Linux, GPL-2.0. How the SIM session is activated follows `diting-modem-setup` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) by royka1, written anew.
 
 `0004` in that folder is `743b5c86276b` of Linux 7.4-rc2, unchanged, by Joonhoe Kim. GPL-2.0.

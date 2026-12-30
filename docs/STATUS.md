@@ -29,7 +29,7 @@
 | Flip battery | read every 10 s, never charged or used by Linux | iris3-cover2 |
 | Temperature | chip, board and both batteries logged. The chip slows down at about 95 °C. **No limit by case temperature, so no long full load** | iris3-cover2 |
 | Suspend | **does not wake up**, switched off | |
-| Volume keys, torch, vibration, flash | volume down only. Volume up and the torch are in `margay4`, built and started once from RAM on 28 December, not installed. Volume up and the torch button work there, the torch with a repair that needs one more build ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)). Vibration and camera flash not started | |
+| Volume keys, torch, vibration, flash | both volume keys, and a torch button with 200 mA ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)). Vibration and camera flash not started | volume up and torch: `margay4`, 29 Dec |
 | Modem, eSIM | in trials: modem runs, Linux reads the eSIM. No data yet, nothing installed | 30 Dec |
 | GPS, NFC | not started | |
 

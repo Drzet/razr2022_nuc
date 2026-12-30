@@ -1,65 +1,87 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
-"""Is this the recipe of margay4-cellular, and is this the kernel that it describes? Builds nothing.
+"""Is this the recipe of margay4-paired-cellular, and is this the kernel that it describes? Builds nothing.
   check-recipe source                             every input of the build, by content. Never says PASS
-  check-recipe build MARGAY4.img SHA256 NEW.img   the same, then the finished image against margay4:
+  check-recipe build PAIRED.img SHA256 NEW.img    the same, then the finished image against margay4-paired:
                                                   name, settings, device tree, start files. Says PASS
-margay4's image has no fixed number here. build-cellular takes it from margay4's own record on cat5."""
-import importlib.machinery, importlib.util, re, sys
+  check-recipe trees PAIRED.dtb NEW.dtb           only the two device trees
+What a start from RAM changes against margay4-paired: the modem's node is on, three nodes are new (shared memory, IPA and
+its tables), one is moved with the same addresses inside (IMEM), and qrtr sends its services after the modem's greeting."""
+import contextlib, importlib.machinery, importlib.util, io, re, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 D = Path(__file__).resolve().parent
 OPT = D.parent
-RECIPE4 = "f0fb6a6dcc5bb975ed3795380a7e045fd5a940b6a0290b87fbd061ae9ad8cdba"
-NEW = {"../optional/cellular/0001-oneli-modem.patch": "7455e225911f1ef334107c9e6f8c7f15f6a539a39fd77a7c39e3c39096cc3fe0",
-       "../optional/cellular/0003-oneli-why-no-storage.patch": "60c495e7e1faed1de4ac0c22c8939c76a8c1e04f453609fe2bf1a110b41edcd0",
-       "../optional/cellular/0004-net-qrtr-announce-services-after-hello.patch": "bdc82b500c20043e3781bf3545cb2c2ca26aa0277d646d1b598cb7b7546bc217"}
-NAME4, NAME5, RELEASE = '"-margay4"', '"-margay4-cellular"', "7.3.0-rc6-margay4-cellular"
-MPSS, MEM = "/soc@0/remoteproc@4080000", "/reserved-memory/memory@c0000000"
+# margay4-paired's kernel: its patches and settings by content, without its scripts, those may change
+KERNEL4 = "bb81e1f7a767ce6fc58bca837e56148dc7275691a01d9e8077aa2acc201cf926"
+C = "../optional/cellular/"
+NEW = {C + "ipa/0001-dt-bindings-net-qcom-ipa-Add-SM8450-compatible.patch": "7741d8e8876e5efde2197d0973aba141037cce198f1268342baa7d0cd78412d8",
+       C + "ipa/0002-net-ipa-Add-IPA-v5.1-configuration-data.patch": "e8da7fdb5fbab1d3c7898eeff3bcbd4b7de43771b25eb8638cab0a6f5f2d0773",
+       C + "ipa/0003-arm64-dts-qcom-sm8450-Add-IPA-node.patch": "b7eca5df0b2e4b735ed733f1738b3963ed49b282f40ed962bffd445279103ad0",
+       C + "0001-oneli-modem.patch": "dc968d638a34f2bb6c3895f5ef10396cd59309bcb236a583e4cdd8d3dd356327",
+       C + "0003-oneli-why-no-storage.patch": "60c495e7e1faed1de4ac0c22c8939c76a8c1e04f453609fe2bf1a110b41edcd0",
+       C + "0004-net-qrtr-announce-services-after-hello.patch": "bdc82b500c20043e3781bf3545cb2c2ca26aa0277d646d1b598cb7b7546bc217"}
+NAME4, NAME5, RELEASE = '"-margay4-paired"', '"-margay4-paired-cellular"', "7.3.0-rc6-margay4-paired-cellular"
+MPSS, MEM, IPA = "/soc@0/remoteproc@4080000", "/reserved-memory/memory@c0000000", "/soc@0/ipa@3f40000"
+OLD, IMEM = "/soc@0/sram@146aa000", "/soc@0/sram@14680000"
 u32 = lambda *v: b"".join(x.to_bytes(4, "big") for x in v)
 # Shared memory: 0x280000 and a guard page on each side, for Linux and the modem. The address has to be fixed: without one
 # the kernel refuses this tree and runs on Motorola's, without storage and USB (30 December). tree-check looks for that
 SHARED = {"compatible": b"qcom,rmtfs-mem\0", "reg": u32(0, 0xc0000000, 0, 0x282000),
           "no-map": b"", "qcom,use-guard-pages": b"", "qcom,client-id": u32(1), "qcom,vmid": u32(15)}
-_l = importlib.machinery.SourceFileLoader("m4", str(OPT / "margay4/check-recipe"))
-m4 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m4", _l))
-_l.exec_module(m4)
+_l = importlib.machinery.SourceFileLoader("p4", str(OPT / "margay4-paired/check-recipe"))
+p4 = importlib.util.module_from_spec(importlib.util.spec_from_loader("p4", _l))
+_l.exec_module(p4)
+m4 = p4.m4
 m2, in2, Wrong, need, sha = m4.m2, m4.in2, m4.Wrong, m4.need, m4.sha
 
 
 def source():
-    need(m4.source() == RECIPE4, "together the recipe of margay4")
-    (p4, c4), (p5, c5) = m2.options("margay4"), m2.options("cellular")
-    need(p5 == p4 + list(NEW), "margay4-cellular: those 107 patches, then the modem, the reason on the screen and the repaired greeting. No data path")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        p4.source()
+    need(f"KERNEL {KERNEL4}\n" in out.getvalue(), "patches and settings of margay4-paired, the installed kernel")
+    (a, c4), (b, c5) = m2.options("margay4-paired"), m2.options("cellular")
+    need(b == a + list(NEW), "margay4-paired-cellular: those 119 patches, then three for IPA, the modem, the reason on the screen, the repaired greeting")
     h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
-    need(h == list(NEW.values()), "the 3 new patches are the accepted ones, by content")
+    need(h == list(NEW.values()), "the 6 new patches are the accepted ones, by content")
     need(c4.count(NAME4) == 1 and c5 == c4.replace(NAME4, NAME5), "settings: the name, nothing else")
-    return sha("\n".join([RECIPE4, *h, *p5, c5, "LOCALVERSION="]).encode())
+    return sha("\n".join([KERNEL4, *h, *b, c5, "LOCALVERSION="]).encode())
 
 
 def trees(a, b):
-    need(b.keys() - a.keys() == {MEM} and not a.keys() - b.keys(), "device tree: one new node, the modem's shared memory")
+    kids = lambda t, n: {k[len(n) + 1:] for k in t if k.startswith(n + "/")}
+    need(kids(a, OLD) == {"minidump-sram@1c", "pil-reloc@94c"} and kids(b, IMEM) == {"modem-tables@28000", "minidump-sram@2a01c", "pil-reloc@2a94c"}, "IMEM: the two known parts and the modem's tables")
+    gone, new = {n for n in a if n == OLD or n.startswith(OLD + "/")}, {n for n in b if n == IMEM or n.startswith(IMEM + "/")}
+    need(b.keys() - a.keys() == {MEM, IPA} | new and a.keys() - b.keys() == gone, "device tree: shared memory, IPA and the moved IMEM, no other node")
     need({k: v for k, v in b[MEM].items() if k != "phandle"} == SHARED, "shared memory: place, size, guard pages, for the modem")
+    word = lambda v, i: int.from_bytes(v[4 * i:4 * i + 4], "big")
+    for old, now in (("minidump-sram@1c", "minidump-sram@2a01c"), ("pil-reloc@94c", "pil-reloc@2a94c")):
+        x, y = a[f"{OLD}/{old}"], b[f"{IMEM}/{now}"]
+        need(0x146aa000 + word(x["reg"], 0) == 0x14680000 + word(y["reg"], 0) and x["reg"][4:] == y["reg"][4:] and x.get("compatible") == y.get("compatible"), f"IMEM: {old} keeps its address and size")
+    need(a[OLD]["compatible"] == b[IMEM]["compatible"] and b[IMEM]["ranges"] == u32(0, 0, 0x14680000, 0x40000), "IMEM: the same kind, only larger")
     need(a[MPSS]["status"] == b"disabled\0" and "firmware-name" not in a[MPSS] and b[MPSS]["status"] == b"okay\0" and b[MPSS]["firmware-name"] == b"modem.mdt\0", "modem: switched on, firmware modem.mdt")
-    need(not any(n.startswith("/soc@0/ipa@") for n in b), "no data path (IPA) in the tree")
-    # The rest must be the same. Handles may be numbered anew: a changed word has to be a handle on both sides, of the same node
     ha, hb = ({p["phandle"]: n for n, p in t.items() if "phandle" in p} for t in (a, b))
+    i = b[IPA]
+    need(i["compatible"] == b"qcom,sm8450-ipa\0" and i["status"] == b"okay\0" and i["firmware-name"] == b"ipa_fws.mdt\0" and i["qcom,gsi-loader"] == b"self\0" and hb[i["memory-region"]].endswith("/memory@8b910000") and hb[i["sram"]] == IMEM + "/modem-tables@28000", "IPA: on, stock firmware into Motorola's region 8b910000")
+    # The rest must be the same. Handles may be numbered anew: a changed word has to be a handle on both sides, of the same node
+    moved = {OLD: IMEM, OLD + "/minidump-sram@1c": IMEM + "/minidump-sram@2a01c", OLD + "/pil-reloc@94c": IMEM + "/pil-reloc@2a94c"}
     bad = []
-    for n in a:
+    for n in a.keys() - gone:
         for k in a[n].keys() | b[n].keys():
             x, y = a[n].get(k), b[n].get(k)
-            if x == y or n.startswith("/__") or n == MPSS and k in ("status", "firmware-name") or k == "phandle" and x and y:
+            if x == y or n.startswith("/__") or n == MPSS and k in ("status", "firmware-name") or k == "phandle" and y:
                 continue
-            if x is None or y is None or len(x) != len(y) or len(x) % 4 or any(x[i:i + 4] != y[i:i + 4] and (x[i:i + 4] not in ha or ha[x[i:i + 4]] != hb.get(y[i:i + 4])) for i in range(0, len(x), 4)):
+            if x is None or y is None or len(x) != len(y) or len(x) % 4 or any(x[j:j + 4] != y[j:j + 4] and (x[j:j + 4] not in ha or moved.get(ha[x[j:j + 4]], ha[x[j:j + 4]]) != hb.get(y[j:j + 4])) for j in range(0, len(x), 4)):
                 bad.append((n, k))
-    need(not bad, "everything else in the device tree as in margay4" + (f". NOT: {bad[:5]}" if bad else ""))
+    need(not bad, "everything else in the device tree as in margay4-paired" + (f". NOT: {bad[:5]}" if bad else ""))
 
 
 def build(old, want, new):
     raw = [Path(p).read_bytes() for p in (old, new)]
-    need(re.fullmatch("[0-9a-f]{64}", want) and sha(raw[0]) == want, "the first image is the margay4 of cat5's record")
+    need(re.fullmatch("[0-9a-f]{64}", want) and sha(raw[0]) == want, "the first image is the margay4-paired of cat5's record")
     names = [set(re.findall(rb"Linux version (\S+) ", r)) for r in raw]
-    need(names == [{m4.RELEASE.encode()}, {RELEASE.encode()}], f"the kernels' names are {m4.RELEASE} and {RELEASE}")
+    need(names == [{p4.RELEASE.encode()}, {RELEASE.encode()}], f"the kernels' names are {p4.RELEASE} and {RELEASE}")
     ci = in2.load("ci", OPT / "monitoring/compare-image")
     a, b = ci.image(old), ci.image(new)
     need(a["cmdline"] == b["cmdline"], "same command line")
@@ -79,14 +101,19 @@ def build(old, want, new):
 
 if __name__ == "__main__":
     v = sys.argv[1:]
-    if not (v == ["source"] or (len(v) == 4 and v[0] == "build")):
+    if not (v == ["source"] or (len(v) == 4 and v[0] == "build") or (len(v) == 3 and v[0] == "trees")):
         sys.exit(__doc__)
     try:
+        if v[0] == "trees":
+            f = in2.load("ci", OPT / "monitoring/compare-image").fdt
+            trees(*(f(Path(p).read_bytes()) for p in v[1:]))
+            print("The two trees differ only where they should")
+            sys.exit()
         print("RECIPE " + source())
         if v[0] == "source":
             print("The sources are those of the list. This says nothing about a finished kernel")
         else:
             build(*v[1:])
             print("RESULT: PASS")
-    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError) as e:
         sys.exit(f"RESULT: FAIL, not true: {e}")

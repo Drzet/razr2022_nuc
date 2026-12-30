@@ -2,7 +2,7 @@
 
 **Goal:** data and SMS on an eSIM added from Linux. No voice calls: the sister phones have no sound in them or only 3G calls. **This phone must not be anybody's only phone for emergency calls.**
 
-**Done:** the modem runs with its own files, Linux reads the eSIM ([record](cellular-esim-2026-12-29.md)). **Nothing here is released, no activation code yet.**
+**Done:** the modem runs with its own files, Linux reads the eSIM ([record](cellular-esim-2026-12-29.md)). **Nothing here is released, no activation code yet.** Step 0 is written, see the end.
 
 ## It can work on this chip
 
@@ -30,7 +30,7 @@ Every start from RAM, `boot_a` untouched, partitions compared, modem on copies, 
 | | What | Plan needed | Passed when | If not |
 |---|---|---|---|---|
 | **0** | Offline: recipe, scripts for `margay4-paired`, `lpac` with HTTP, stand-in tests. One PR | no | your review | |
-| **1** | Build, then **start A:** NFC chip on, IPA loaded, then the modem. Radio off, then on | no | `rmnet_ipa0` is there, 10 minutes without a crash, eSIM read, networks seen | without IPA nothing below makes sense: stop, look at the log |
+| **1** | Build, then **start A:** NFC chip on, IPA loaded, then the modem. Radio off, then on | no | `rmnet_ipa0` is there, 5 minutes without a crash, eSIM read | without IPA nothing below makes sense: stop, look at the log |
 | **2** | The owner gets a plan. **Start B:** profile on the chip, then connect | **yes, only now** | registered, a page and 10 MB over mobile data with Wi-Fi off, SMS both ways, temperature noted | the profile stays on the chip, a repeat needs no new code |
 | **3** | Permanent: services, kernel installed | | its own plan and release | |
 
@@ -44,7 +44,7 @@ Every start from RAM, `boot_a` untouched, partitions compared, modem on copies, 
 
 - **A plan with a number, if SMS is wanted.** Many travel eSIMs carry data only.
 - The smallest monthly or prepaid plan is enough. Codes often work once, so buy it when start A has passed.
-- **The code is typed on the phone, into a prompt that does not show it.** Not into the chat, GitHub or a command line.
+- **The code is typed or pasted at cat5, into a prompt of `run-cellular plan` that does not show it.** Not into the chat, GitHub or a command line.
 
 ## New risks
 
@@ -54,7 +54,34 @@ Every start from RAM, `boot_a` untouched, partitions compared, modem on copies, 
 - The radio is on for longer in start B. The script reads the temperatures and ends the test at the limit that you set.
 - Settings are forgotten at each start (`rmtfs -r`). For step 3 it writes into the copies, never into the partitions.
 
-## Questions to `coordinator`
+## Answers of `coordinator`, 30 December
 
-1. The flip battery's service belongs to the kernel name `margay4-paired`. In a RAM start of another name: leave the flip pack switched off, or let `flip` allow the name?
-2. Which temperature ends start B?
+- **Flip battery stays off** in this kernel. `oneli_flip` must not load, the monitor has to run, nothing may charge the pack.
+- **Stop at 43 °C in either battery**, radio first, then the modem. No limit for the chip.
+- 5 minutes for part A. Part B only after part A has passed with the same recipe.
+
+## Step 0: what was written
+
+**Recipe `8e467bf895db`** in [`cellular/`](../../tools/native-shell/optional/cellular), name `margay4-paired-cellular`: the 119 patches of `margay4-paired`, three for IPA, `0001` (modem and IPA in a file of their own), `0003`, `0004`.
+
+What a start from RAM changes against `margay4-paired`, and `check-recipe` allows nothing else:
+
+| Device tree | |
+|---|---|
+| `remoteproc@4080000` | on, firmware `modem.mdt` |
+| `memory@c0000000` | new, memory shared with the modem |
+| `ipa@3f40000` | new, firmware `ipa_fws.mdt` into `8b910000` |
+| `sram@146aa000` | becomes `sram@14680000`, with the modem's tables. The two parts inside keep their addresses |
+
+| Command on cat5 | |
+|---|---|
+| `run-cellular build`, `tools` | as before. `tools` also brings ModemManager, masked, and `lpac` with HTTP |
+| `run-cellular go` | part A. When it has passed, the phone waits up to two hours, radio off |
+| `run-cellular plan` | part B, in the same start or in a new one. What fails can be tried again without a restart |
+| `run-cellular back` | ends a waiting session, back to `margay4-paired` |
+
+- **The activation code** goes from the prompt over the cable into a file in the phone's memory, root only, and is deleted after use. `lpac` got a small change so that it reads the file: the process list shows `@code`. Tried with the real program and a made-up code. The number for the test message is visible there for some seconds, for the owner only.
+- **`lpac` does not check the server's certificate**, its default. The eSIM itself checks the server's signature before it takes a profile.
+- **Mobile data is proven by the interface's own counter**, Wi-Fi may stay on.
+
+**Tested offline:** 125 patches on a clean tree, every changed file compiled without a warning (clang, not cat5's gcc), the kernel joins the tree, `check-recipe` against the two real trees and four wrong ones, 155 cases with stand-ins. **Not tested:** a whole kernel, IPA on this phone, ModemManager with this modem, loading a real profile.
