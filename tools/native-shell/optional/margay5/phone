@@ -1,0 +1,91 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, sent there by run. Its folder also holds the files for the phone and the flip pack's old ones.
+#   before             on margay4-paired: is all there that margay5 needs?
+#   stage              on margay4-paired: put the services in place. They do nothing in that kernel. The APN comes on stdin
+#   desk               on margay5 at cat5: services, gauges, mobile data on, off and on
+#   session IDENTITY   then without cat5: flip pack in use with data, wall charger with data, clean end. Saves the pass
+#   installed          on the installed margay5
+#   back               on margay4-paired: everything of margay5 away
+set -uo pipefail
+R=${ROOT:-}; HERE=$(cd "$(dirname "$0")" && pwd); F=$HERE/files; SYS=$R/etc/systemd/system; LIB=$R/usr/local/lib/oneli-modem; SBIN=$R/usr/local/sbin; S5=$R/var/lib/oneli-margay5; W=$R/run/oneli-margay5-work
+CONF=$R/etc/modprobe.d/oneli-modem.conf; DROP=$SYS/oneli-flip-watch.service.d/58-paired.conf; MM=$SYS/ModemManager.service.d/oneli.conf; PS=$R/sys/class/power_supply; FLIP=$PS/oneli-flip
+UNITS="oneli-nfc.service oneli-tqftpserv.service oneli-rmtfs.service oneli-modem.service oneli-modem.timer"
+no() { echo "  NOT $1"; exit 1; }
+ok() { echo "  ok  $1"; }
+. "$F/common"
+kernel() { [ "$(uname -r)" = "7.3.0-rc6-$1" ] || no "the phone runs $(uname -r), not $1"; }
+flip_files() { cmp -s "$1/oneli-paired.service" "$SYS/oneli-paired.service" && cmp -s "$1/paired-reader.conf" "$DROP" && cmp -s "$HERE/paired-reader" "$R/usr/local/lib/oneli-packs/paired-reader"; }
+flip_put() { install -m 644 "$1/oneli-paired.service" "$SYS/oneli-paired.service.new" && mv "$SYS/oneli-paired.service.new" "$SYS/oneli-paired.service" && install -m 644 "$1/paired-reader.conf" "$DROP.new" && mv "$DROP.new" "$DROP"; }
+flip_works() { unit oneli-flip-watch && unit oneli-paired && [ -s "$FLIP/state" ] && ! grep -qE '^(fault|off-unconfirmed|out-of-range|disabled) ' "$FLIP/state"; }
+before() {
+  kernel margay4-paired
+  local f; for f in "$LIB" "$S5" "$CONF" "$MM" "$SBIN/oneli-modem" "$SBIN/oneli-esim"; do [ ! -e "$f" ] || no "there is already ${f#"$R"}. First: ./run back"; done
+  flip_files "$HERE/old" || no "the flip pack's services are not those of margay4-paired"; flip_works || no "the flip pack does not work: $(cat "$FLIP/state" 2>/dev/null)"
+  bash "$HERE/cellular-phone" prepare && bash "$HERE/cellular-phone" loose || no "the modem's tools or copies are not complete. First: run-cellular tools"; }
+placed() { local f; for f in $UNITS; do cmp -s "$F/$f" "$SYS/$f" || return 1; done; cmp -s "$F/common" "$LIB/common" && cmp -s "$HERE/nfc-power" "$LIB/nfc-power" && cmp -s "$F/oneli-modem" "$SBIN/oneli-modem" && cmp -s "$F/oneli-esim" "$SBIN/oneli-esim" && cmp -s "$F/modemmanager.conf" "$MM" && cmp -s "$F/modprobe.conf" "$CONF" && flip_files "$F"; }
+stage() {
+  local f a='' u='' p=''; kernel margay4-paired; read -r a u p || true
+  mkdir -p "$LIB" "${MM%/*}" "$SBIN" && mkdir -p -m 700 "$S5" || no "no folders"
+  for f in $UNITS; do install -m 644 "$F/$f" "$SYS/" || no "$f was not written"; done
+  install -m 644 "$F/common" "$HERE/nfc-power" "$LIB/" && install -m 755 "$F/oneli-modem" "$F/oneli-esim" "$SBIN/" && install -m 644 "$F/modemmanager.conf" "$MM" && install -m 644 "$F/modprobe.conf" "$CONF" && flip_put "$F" || no "a file was not written"
+  # ModemManager gets its mask off. It is not enabled: oneli-modem starts it, and only where the modem is
+  systemctl unmask ModemManager.service > /dev/null 2>&1; systemctl disable ModemManager.service > /dev/null 2>&1; systemctl daemon-reload && systemctl enable oneli-modem.timer > /dev/null 2>&1 || no "the modem's timer was not enabled"
+  nmcli connection show "$NET" > /dev/null 2>&1 || nmcli connection add type gsm con-name "$NET" ifname '*' > /dev/null || no "KDE's connection was not made"
+  if [ -n "$a" ]; then nmcli connection modify "$NET" gsm.auto-config no gsm.apn "$a" gsm.username "$u" gsm.password "$p"; else nmcli connection modify "$NET" gsm.auto-config yes; fi || no "the APN was not taken"
+  nmcli radio wwan off; sync; placed || no "the files are not as they were sent"; flip_works || no "the flip pack stopped working"
+  ok "services are in place, mobile data is off. In margay4-paired they do nothing"; }
+errors() { dmesg | grep -cE '(^|[^a-z])Oops:|BUG:|Kernel panic|Internal error|SError|EXT4-fs.*error'; }     # "ramoops:" is no error
+modem_ready() { for _ in $(seq "${READY:-100}"); do [[ $(state) != on* && $(state) != failed* ]] || break; sleep "${TICK:-3}"; done; [ "$(state)" = on ] && unit ModemManager; }
+link() { nmcli -g GENERAL.IP-IFACE connection show "$NET" 2>/dev/null; }
+data_on() { nmcli radio wwan on; for _ in $(seq "${UP:-90}"); do IF=$(link); [ -z "$IF" ] || [ ! -e "$R/sys/class/net/$IF" ] || return 0; sleep "${TICK:-2}"; done; return 1; }
+data_off() { nmcli radio wwan off; for _ in $(seq "${UP:-45}"); do [[ -n $(link) || $(mode) != *low-power ]] || return 0; sleep "${TICK:-2}"; done; return 1; }
+ten() { # 10 MB over the mobile interface alone, its own counter has to agree. Sets SPEED
+  local a b n s; for _ in 1 2; do IF=$(link); [ -n "$IF" ] || { sleep "${TICK:-10}"; continue; }; a=$(cat "$R/sys/class/net/$IF/statistics/rx_bytes" 2>/dev/null)
+    read -r n s < <(curl -sS --interface "$IF" -m 120 -o /dev/null -w '%{size_download} %{speed_download}\n' 'https://speed.cloudflare.com/__down?bytes=10000000' 2>/dev/null); b=$(cat "$R/sys/class/net/$IF/statistics/rx_bytes" 2>/dev/null)
+    [ "${n:-}" != 10000000 ] || [ $((${b:-0} - ${a:-0})) -lt 9500000 ] || { SPEED=$(awk -v s="$s" 'BEGIN {printf "%.0f Mbit/s", s * 8 / 1e6}'); return 0; }; sleep "${TICK:-5}"; done; return 1; }
+value() { cat "$PS/$1" 2>/dev/null; }
+# The kernel holds the memory at full speed since the start, as long as one device waits for a driver. IPA is a new user there.
+# Without that request memory falls to a fraction, without a message (LESSONS, crypto@1dfa000)
+memory() { local v; v=$(cat "$R"/sys/devices/platform/{soc@0/,}1700000.interconnect/state_synced 2>/dev/null | head -1)
+  case "$v" in 0) ok "memory: the start request for full speed is still there" ;; 1) no "the start request for memory speed is gone, memory is slow now" ;; *) no "it cannot be read whether memory keeps its speed" ;; esac; }
+desk() {
+  local p v f; kernel margay5; placed || no "the files are not as they were sent"; mkdir -p -m 700 "$W"; [ ! -e "$W/desk" ] || { cat "$W/desk"; return; }
+  modem_ready || no "the modem did not come up by itself: $(state)"; ok "the modem came up by itself, radio $(mode)"; [[ $(mode) = *low-power ]] || no "the radio is on although mobile data is off"
+  flip_works || no "the flip pack does not work: $(cat "$FLIP/state" 2>/dev/null)"; ok "flip pack: $(cut -d' ' -f1 "$FLIP/state")"
+  for f in qcom-battmgr-bat/charge_full qcom-battmgr-bat/charge_full_design oneli-flip/charge_now oneli-flip/charge_full oneli-flip/charge_full_design; do v=$(value $f); [[ $v =~ ^[0-9]+$ ]] || no "the gauge does not say $f"; echo "      $f $((v / 1000)) mAh"; done
+  echo "      what KDE gets: $(upower -d 2>/dev/null | sed -nE 's/^ *(energy-full|energy-full-design|percentage): *(.*)/\1 \2/p' | xargs)"
+  memory; p=$(systemctl show -p MainPID --value ModemManager.service); data_on || no "mobile data does not come up. Is the APN right? Modem: $(state)"; ten || no "connected, but 10 MB did not come over mobile data"; ok "10 MB over mobile data, $SPEED"
+  data_off || no "mobile data does not go off, the radio says $(mode)"; ok "mobile data off, radio off"; data_on && ten || no "mobile data does not come back after off and on"
+  [ "$(systemctl show -p MainPID --value ModemManager.service)" = "$p" ] || no "ModemManager crashed and started again"; ok "on again, 10 MB, $SPEED. ModemManager is the same process"
+  [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; echo "  ok  the part at cat5 has passed before" > "$W/desk"; }
+tell_owner() { # on the screen, stays until it is closed. The session goes on without it
+  local d u; echo "$1"; for d in "$R"/run/user/[0-9]*; do u=${d##*/}; [ "$u" -ge 1000 ] 2>/dev/null && [ -S "$d/bus" ] || continue; timeout 10 runuser -u "$(id -un "$u")" -- env XDG_RUNTIME_DIR="$d" DBUS_SESSION_BUS_ADDRESS="unix:path=$d/bus" notify-send -u critical -a oneli "margay5" "$1" 2>/dev/null; done; }
+stopped() { echo "$1" > "$W/result.new"; mv "$W/result.new" "$W/result"; echo "$1"; tell_owner "$2"; exit 0; }
+CABLE="Unplug the charger, connect cat5."
+phase() { cut -d' ' -f1 "$FLIP/state" 2>/dev/null; }
+healthy() { [ "$(state)" = on ] || stopped "FAIL: modem $(state)" "The test has ended: the modem stopped. $CABLE"
+  case "$(phase)" in fault|off-unconfirmed|out-of-range|'') stopped "FAIL: flip pack $(cat "$FLIP/state" 2>/dev/null)" "The test has ended: the flip pack reported a fault. $CABLE";; esac; }
+await() { local t; t=$(date +%s); while healthy; ! "$2"; do [ $(($(date +%s) - t)) -lt "$1" ] || return 1; sleep "${TICK:-2}"; done; }     # seconds, test
+unplugged() { [ "$(value qcom-battmgr-usb/online)" = 0 ]; }
+direct() { [ "$(phase)" = direct ]; }
+charging() { [ "$(phase)" = charge-enabled ] && grep -q ' watch=1' "$FLIP/state"; }     # core 1 watches then
+session() {
+  local x; kernel margay5; umask 077; rm -f "${W:?}/result"; [ -e "$W/desk" ] || no "the part at cat5 has not passed"; data_on || stopped "AGAIN: no mobile data" "No mobile data. Connect cat5."
+  await "${LONG:-900}" unplugged || stopped "AGAIN: cat5 was not unplugged" "cat5 was not unplugged, nothing was tested."
+  await "${SHORT:-240}" direct || stopped "AGAIN: the flip pack did not connect in 4 minutes, it says $(cat "$FLIP/state")" "The flip pack did not connect. Connect cat5."
+  ten || stopped "AGAIN: 10 MB did not come while the flip pack was in use" "Mobile data failed. Connect cat5."; await 0 direct || stopped "AGAIN: the flip pack disconnected during the download" "The flip pack disconnected. Connect cat5."
+  x="flip pack in use and 10 MB, $SPEED"; echo "$x"; tell_owner "Connect the WALL CHARGER now, not cat5."
+  await "${LONG:-900}" charging || stopped "AGAIN: the flip pack did not charge, it says $(cat "$FLIP/state")" "The flip pack did not charge. $CABLE"
+  ten || stopped "AGAIN: 10 MB did not come while the flip pack was charging" "Mobile data failed. $CABLE"; await 0 charging || stopped "AGAIN: charging ended during the download" "Charging ended. $CABLE"
+  x="$x · flip pack charging, core 1 taken, and 10 MB, $SPEED"; nmcli radio wwan off; heat || HEAT='? ?'
+  systemctl stop oneli-modem.service; [ "$(cat "$(rproc)/state")" = offline ] || stopped "FAIL: the modem does not stop" "The modem does not stop. $CABLE"
+  same || stopped "FAIL: a partition of the modem is not what it was. Do nothing else" "Do nothing else. $CABLE"; [ "$(errors)" = 0 ] || stopped "FAIL: an error in the kernel log" "An error in the kernel log. $CABLE"
+  printf '%s\n%s\n%s\nPASS\n' "$1" "$x" "modem off cleanly, partitions unchanged, no error in the kernel log, flip and main $HEAT C" > "$S5/pass.new"; sync; mv "$S5/pass.new" "$S5/pass"; sync; stopped "PASS" "The test has PASSED. $CABLE"; }
+installed() { kernel margay5; placed || no "the files are not as they were sent"; modem_ready || no "the modem did not come up by itself: $(state)"; ok "modem: $(state), radio $(mode)"; flip_works || no "the flip pack does not work"; ok "flip pack: $(phase)"; memory; [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; ok "no error in the kernel log"; }
+back() {
+  local f; kernel margay4-paired; systemctl disable --now oneli-modem.timer > /dev/null 2>&1; for f in $UNITS; do rm -f "${SYS:?}/${f:?}"; done
+  for f in "$MM" "$CONF" "$SBIN/oneli-modem" "$SBIN/oneli-esim" "$LIB/common" "$LIB/nfc-power" "$S5/pass" "$S5/pass.new" "$V/apn"; do [ ! -f "$f" ] || rm -f "${f:?}"; done; rmdir "${MM%/*}" "$LIB" "$S5" 2>/dev/null
+  systemctl mask ModemManager.service > /dev/null 2>&1; nmcli connection delete "$NET" > /dev/null 2>&1; flip_put "$HERE/old" || no "the flip pack's old services were not written"
+  systemctl daemon-reload; sync; flip_files "$HERE/old" && flip_works || no "the flip pack's services are not as before"; ok "the services of margay5 are gone, the flip pack's are those of margay4-paired"; }
+case "${1:-}" in before|stage|desk|installed|back|placed) "$1" ;; session) session "$2" ;; *) sed -n '4,9p' "$0"; exit 2 ;; esac

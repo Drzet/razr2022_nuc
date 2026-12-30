@@ -1,0 +1,30 @@
+# shellcheck shell=bash disable=SC2034
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, sourced by oneli-modem and oneli-esim. The parts are those of optional/cellular/phone, tried on 30 December.
+R=${ROOT:-}; V=$R/var/lib/oneli-cellular; T=$R/usr/local/lib/oneli-cellular; E=$V/efs; RUN=$R/run/oneli-modem
+PL=$R/dev/disk/by-partlabel; Q=qrtr://0; TFTP=$R/var/lib/tqftpserv; SLOT=2; LIMIT=43; NET=Mobile
+PARTS="modem_fs1:modemst1 modem_fs2:modemst2 modem_fsc:fsc fsg.ext4:fsg_a"
+REPORTS="hob_report.txt dhob_report.txt datablock_report.txt simlock_report.txt"
+hide() { sed -E '/(EID|ICCID|IMEI|IMSI|eidValue)/d; s/[0-9A-Fa-f]{12,}/.../g'; }     # nothing that names this phone or a card
+unit() { systemctl -q is-active "$1"; }
+qmi() { timeout 20 qmicli -d $Q "$@"; }
+mode() { qmi --dms-get-operating-mode 2>/dev/null | sed -n "s/^[[:space:]]*Mode: '\(.*\)'/\1/p"; }
+state() { cat "$RUN/state" 2>/dev/null || echo off; }
+rproc() { local d; for d in "$R"/sys/class/remoteproc/remoteproc*; do case "$(readlink -f "$d/device")" in */4080000.remoteproc) echo "$d"; return;; esac; done; return 1; }
+same() { local x; for x in $PARTS; do cmp -s "$PL/${x#*:}" "$E/${x%:*}" || return 1; done; }     # partitions against copies
+# 255: with lpac's own 120 bytes a piece this chip refuses every profile
+lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_CUSTOM_ES10X_MSS=255 LPAC_APDU=qmi_qrtr LPAC_APDU_QMI_UIM_SLOT=$SLOT LPAC_HTTP=curl timeout "${LT:-60}" "$T/lpac/bin/lpac" "$@"; }
+turn() { local p; for p in 1 2; do qmi --uim-sim-power-off=$p > /dev/null 2>&1; done; sleep "${TICK:-2}"; for p in 1 2; do qmi --uim-sim-power-on=$p > /dev/null 2>&1; done; sleep "${TICK:-10}"; }
+# The modem uses a SIM only after its application is chosen. The eSIM first, then a card in the tray. Sets CARD
+sim() { # seconds to wait
+  local t cs s app; CARD=none; t=$(date +%s)
+  while :; do cs=$(qmi --uim-get-card-status 2>&1)
+    for s in $SLOT 1; do app=$(awk -v s="Slot [$s]:" '/^Slot \[/ {on = $0 == s; u = 0} on && /Application type:.*usim/ {u = 1} on && u && /Application ID:/ {getline; gsub(/[ \t]/, ""); print; exit}' <<< "$cs"); [ -z "$app" ] || break 2; done
+    [ $(($(date +%s) - t)) -lt "$1" ] || return 1; sleep "${TICK:-2}"; done
+  grep -q "Primary GW: *slot '$s'" <<< "$cs" || qmi --uim-change-provisioning-session="slot=$s,activate=yes,session-type=primary-gw-provisioning,aid=$app" > /dev/null 2>&1 || { CARD=refused; return 1; }
+  CARD=$s; qmi --nas-set-system-selection-preference='lte|5gnr' > /dev/null 2>&1 || true; }
+# Both batteries from the flip monitor's log, it writes a line every 10 s. Newest line with both values, at most a minute old
+heat() {
+  local f up; f=$(ls -t "$R"/var/log/oneli-flip/*.csv 2>/dev/null | head -1); [ -n "$f" ] || return 1; read -r up _ < "$R/proc/uptime"
+  HEAT=$(tail -n 8 "$f" | awk -F, -v up="${up%.*}" '$2 ~ /^[0-9]+$/ && $3 ~ /^-?[0-9.]+$/ && $9 ~ /^-?[0-9.]+$/ && up >= $2 && up - $2 <= 60 {l = $3 " " $9} END {print l}'); [ -n "$HEAT" ]; }
+hot() { awk -v l="$LIMIT" '{exit !($1 >= l || $2 >= l)}' <<< "$HEAT"; }

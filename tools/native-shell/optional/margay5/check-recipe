@@ -1,0 +1,57 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the recipe of margay5, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                             every input of the build and every file for the phone, by content
+  check-recipe build PAIRED.img SHA256 NEW.img    the same, then the finished image against margay4-paired:
+                                                  name, settings, device tree, start files. Says PASS
+The device tree has to be the one of the data test on 30 December, its check is the one of optional/cellular."""
+import contextlib, importlib.machinery, importlib.util, io, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT = D.parent
+G, M = "../optional/margay4-gauges/", "../optional/margay5/"
+GAUGES = {G + "0013-main.patch": "03a39069e1b3e4e4a619e38f58053045b6da70b02b05d09b51433bc6ebe190ea", G + "0014-flip.patch": "f0b6b9b51b734ca5900a3d1cd0f6c0152fd6deded697d0bdccb6122041e420f5", M + "0015-full.patch": "f2671e4f7e3de373d4c837d1489c0f7c3ee01d7da5af76aad6babf00d4e66cb0"}
+_l = importlib.machinery.SourceFileLoader("cel", str(OPT / "cellular/check-recipe"))
+cel = importlib.util.module_from_spec(importlib.util.spec_from_loader("cel", _l))
+_l.exec_module(cel)
+cel.NAME5, cel.RELEASE = '"-margay5"', "7.3.0-rc6-margay5"
+need, sha = cel.need, cel.sha
+# What goes to the phone or decides about it. Tests and documents are not in it
+FILES = """options.sh common.sh build run phone accepted check-recipe
+           files/common files/oneli-modem files/oneli-esim files/oneli-nfc.service files/oneli-tqftpserv.service
+           files/oneli-rmtfs.service files/oneli-modem.service files/oneli-modem.timer files/modemmanager.conf
+           files/modprobe.conf files/oneli-paired.service files/paired-reader.conf
+           ../cellular/phone ../cellular/nfc-power ../cellular/common.sh ../cellular/check-recipe ../cellular/tree-check.c
+           ../cellular/stock-memory.dts ../margay4-paired/oneli-paired.service ../margay4-paired/paired-reader.conf""".split()
+
+
+def source():
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        cel.p4.source()
+    need(f"KERNEL {cel.KERNEL4}\n" in out.getvalue(), "patches and settings of margay4-paired, the installed kernel")
+    (a, c4), (b, c5) = cel.m2.options("margay4-paired"), cel.m2.options("margay5")
+    new = {**GAUGES, **cel.NEW}
+    need(b == a + list(new), "margay5: those 119 patches, two for the gauges, one for a full gauge, then the modem's six")
+    h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in new]
+    need(h == list(new.values()), "the 9 new patches are the accepted ones, by content")
+    need(c4.count(cel.NAME4) == 1 and c5 == c4.replace(cel.NAME4, cel.NAME5), "settings: the name, nothing else")
+    kernel = sha("\n".join([cel.KERNEL4, *h, *b, c5, "LOCALVERSION="]).encode())
+    print("KERNEL " + kernel)
+    return sha((kernel + "".join(sha((D / f).read_bytes()) for f in FILES)).encode())
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 4 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        print("RECIPE " + source())
+        if v[0] == "source":
+            print("The sources are those of the list. This says nothing about a finished kernel")
+        else:
+            cel.build(*v[1:])
+            print("RESULT: PASS")
+    except (cel.Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

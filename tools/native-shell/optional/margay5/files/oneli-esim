@@ -1,0 +1,69 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Mobile plans on the eSIM. As root:  sudo oneli-esim
+#   list       the plans on the chip
+#   add        load a plan and use it. Asks for the activation code, needs Wi-Fi
+#   use N      use plan N of the list
+#   delete N   delete plan N for good and tell the operator, so that it can move to another phone. Needs Wi-Fi
+#   tell       tell the operators what was not told before
+# No code and no card number is shown, logged or in a command line. ModemManager rests while the chip is changed
+set -uo pipefail
+. "${ROOT:-}/usr/local/lib/oneli-modem/common"
+no() { echo "NOT done: $1" >&2; exit 1; }
+plans() { # number, address on the chip, state, name. Test profiles are left out
+  lpac profile list > "$W/list" 2>/dev/null; python3 -I - "$W/list" <<'PY'
+import json, re, sys
+for l in open(sys.argv[1], errors="replace"):
+    try:
+        p = json.loads(l)["payload"]
+    except (ValueError, KeyError, TypeError):
+        continue
+    if p.get("code") == 0 and isinstance(p.get("data"), list):
+        n = 0
+        for x in p["data"]:
+            a = x.get("isdpAid") or ""
+            if x.get("profileClass") != "operational" or not re.fullmatch("[0-9A-Fa-f]{10,32}", a):
+                continue
+            n += 1
+            name = " · ".join(dict.fromkeys(v for v in (x.get("profileNickname"), x.get("serviceProviderName"), x.get("profileName")) if v))
+            name = re.sub(r"\d{8,}", "...", re.sub(r"[^\w .,+()·&-]", "", name))[:60]
+            print(n, a, x.get("profileState"), name or "without a name")
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+failed() { local m d; m=$(grep -oE '"message":"[^"]*"' "$1" | tail -1 | cut -d'"' -f4); d=$(grep -oE '"data":"[^"]*"' "$1" | tail -1 | cut -d'"' -f4); [ -z "${2:-}" ] || [[ $d != *"$2"* ]] || d=''; hide <<< "${m:-no answer}${d:+, $d}"; }
+read_plans() { LIST=$(plans) || no "the chip does not answer: $(failed "$W/list")"; }
+show() { [ -n "$LIST" ] || { echo "No plan is on the eSIM."; return; }; while read -r n _ s name; do echo "$n  $([ "$s" = enabled ] && echo "in use  " || echo "        ")  $name"; done <<< "$LIST"; }
+pick() { [[ ${1:-} =~ ^[0-9]+$ ]] || no "which one? See: oneli-esim list"; AID=$(awk -v n="$1" '$1 == n {print $2}' <<< "$LIST"); NAME=$(sed -nE "s/^$1 [^ ]+ [^ ]+ //p" <<< "$LIST"); [ -n "$AID" ] || no "there is no plan $1"; }
+wifi() { curl -sS -m 20 -o /dev/null https://www.debian.org/ 2>/dev/null || no "the phone has no internet over Wi-Fi. Nothing was changed"; }
+rest() { CHANGED=1; systemctl stop ModemManager.service; }     # until "end"
+end() { rm -rf "${W:?}"; [ -z "${CHANGED:-}" ] || { [ -z "${CARDS_CHANGED:-}" ] || { turn; [ -n "${EMPTY:-}" ] || sim "${CARDS:-60}" || echo "The modem does not take the SIM yet. A restart of the phone helps."; }; ! unit oneli-modem || systemctl start --no-block ModemManager.service; }; }
+tell() { if LT=120 lpac notification process -a -r > "$W/tell" 2>/dev/null; then echo "The operator was told."; else echo "The operator was NOT told: $(failed "$W/tell"). Later: sudo oneli-esim tell"; return 1; fi; }
+# The APN of every plan is kept by its address on the chip, KDE's connection gets that of the plan in use
+apn_ask() { local a; read -rp "APN of the plan. With name and password: all three with spaces between. Empty to try the known one: " a || a=''; (umask 077; touch "$V/apn"; grep -v "^$AID " "$V/apn" > "$V/apn.new"; echo "$AID $a" >> "$V/apn.new"; mv "$V/apn.new" "$V/apn"); }
+apn_set() { local a u p; read -r _ a u p < <(grep "^$AID " "$V/apn"); nmcli connection show "$NET" > /dev/null 2>&1 || nmcli connection add type gsm con-name "$NET" ifname '*' > /dev/null || { echo "KDE's connection was not made"; return 1; }
+  if [ -n "$a" ]; then nmcli connection modify "$NET" gsm.auto-config no gsm.apn "$a" gsm.username "$u" gsm.password "$p"; else nmcli connection modify "$NET" gsm.apn '' gsm.username '' gsm.password '' gsm.auto-config yes; fi; }
+use() { # AID, NAME
+  if ! grep -q "$AID enabled" <<< "$LIST"; then CARDS_CHANGED=1; lpac profile enable "$AID" > "$W/on" 2>/dev/null; sleep "${TICK:-5}"; turn; read_plans; grep -q "$AID enabled" <<< "$LIST" || no "plan \"$NAME\" is on the chip, but was not switched on: $(failed "$W/on")"; fi
+  grep -q "^$AID " "$V/apn" 2>/dev/null || apn_ask; apn_set; echo "\"$NAME\" is in use. Switch mobile data on in the network menu."; }
+add() {
+  local code confirm id before; wifi; read_plans; before=$(awk '{print $2}' <<< "$LIST" | sort)
+  while read -rsp "Activation code, it is not shown: " code || no "no code"; echo; code=${code//[[:space:]]/}; [ -n "$code" ] || no "no code"; ! [[ $code =~ ^([Ll][Pp][Aa]:)?1\$[A-Za-z0-9.:-]+\$[A-Za-z0-9-]*(\$[0-9.]*(\$1?)?)?$ ]]; do echo "That is not an activation code. It looks like LPA:1\$address\$letters"; done
+  read -rsp "Confirmation code, only if the provider gave one. Not shown. Else Enter: " confirm || confirm=''; echo
+  id=$(cut -d'$' -f3 <<< "$code"); printf '%s\n' "$code" > "$W/code"; printf '%s\n' "$confirm" > "$W/confirm"; code=''; set --; [ -z "$confirm" ] || set -- -c "@$W/confirm"; confirm=''
+  echo "Loading, up to five minutes. Leave it alone."; rest; CARDS_CHANGED=1; LT=300 lpac profile download -a "@$W/code" "$@" > "$W/load" 2>/dev/null; rm -f "$W/code" "$W/confirm"
+  read_plans; AID=$(comm -13 <(echo "$before") <(awk '{print $2}' <<< "$LIST" | sort) | head -1); [ -n "$AID" ] || no "the plan was not loaded: $(failed "$W/load" "$id")"
+  NAME=$(sed -nE "s/^[0-9]+ $AID [^ ]+ //p" <<< "$LIST"); apn_ask; use; tell || true; }
+delete() {
+  local a; read_plans; pick "$1"; wifi; echo "\"$NAME\" will be deleted from the eSIM. This cannot be undone. Many codes work only once: ask the operator first whether the plan can be loaded again."
+  read -rp "Type the word delete to go on: " a || a=''; [ "$a" = delete ] || no "nothing was changed"; rest
+  if grep -q "$AID enabled" <<< "$LIST"; then CARDS_CHANGED=1; EMPTY=1; lpac profile disable "$AID" > "$W/off" 2>/dev/null; sleep "${TICK:-5}"; turn; read_plans; ! grep -q "$AID enabled" <<< "$LIST" || no "the plan in use was not switched off: $(failed "$W/off"). It is still there"; fi
+  lpac profile delete "$AID" > "$W/del" 2>/dev/null; read_plans; ! grep -q "$AID" <<< "$LIST" || no "the plan was not deleted: $(failed "$W/del")"
+  [ ! -e "$V/apn" ] || sed -i "/^$AID /d" "$V/apn"; echo "\"$NAME\" is deleted."; tell; }
+case "${1:-}" in list|add|use|delete|tell) ;; *) sed -n '4,9p' "$0"; exit 2 ;; esac
+[ -n "$R" ] || [ "$(id -u)" = 0 ] || no "as root: sudo oneli-esim $*"
+[[ $(state) = on* ]] || no "the modem is not on: $(state)"
+umask 077; exec 9> "$RUN/esim.lock"; flock -n 9 || no "another oneli-esim is running"
+W=$(mktemp -d "$RUN/esim.XXXXXX") || no "no space"; trap end EXIT; trap 'exit 1' INT TERM HUP
+case "$1" in list) read_plans; show ;; use) read_plans; pick "${2:-}"; rest; use ;; delete) delete "${2:-}" ;; tell) wifi; rest; tell ;; add) add ;; esac
