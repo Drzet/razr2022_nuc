@@ -89,9 +89,15 @@ Recipe `d8c90022af51`. **Patch `0004` works: the modem ran the full 600 s and st
 | Supply | S10B, 1.8 V, 157 mA. In our tree it is `oneli_s10b`, shared with Wi-Fi and USB | the same |
 | Pins | power (VEN) 34, firmware 45, clock request 35, interrupt 46, bus 32 and 33 | the same, bus in `qcom/waipio-pinctrl.dtsi`, `qupv3_se9_i2c_active` |
 | Order | 1. VEN low, firmware pin low. 2. S10B. 3. VEN 1, 0, 1, 10 ms each. 4. reset message `20 00 01 00`, the chip answers with its type. **VEN stays on** | Motorola's [driver](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/acdc8968ca056d043b66453321d1557787923d0b/drivers/nfc/sn1xx), `nfc_i2c_dev_probe`, `nfcc_hw_check` |
-| Is the eSIM in this chip? | **Open.** Motorola's `vendor` has settings for SN100 and SN220, each also as `-UICC`. The lines for `oneli` in `vhw.xml` are still to be read. No release before that | [`esim-files`](../../tools/native-shell/optional/cellular/esim-files) prints the lines from Motorola's `vendor` |
+| Is the eSIM in this chip? | **Not shown.** `vhw.xml` 1.1 gives every `oneli` the value `ese_nq`: this chip, with a secure element. No line names the eSIM. The start file of the sister `eqs` has a value of its own for it, `esim_st`, and `oneli` allows only `ese_nq`. That speaks rather against it `[INFERRED]` | Motorola's `vendor`, read by [`esim-files`](../../tools/native-shell/optional/cellular/esim-files) on cat5 |
 
 Our kernel has no driver for this chip, so its power pin was never switched on.
+
+## Second lead: the modem may have had the wrong factory settings
+
+- Motorola mounts `fsg` as a file system (`fstab.qcom`: ext4 at `/vendor/fsg`). Its `rmt_storage` answers a request for `modem_fsg` with **one unpacked file from it** (`mot_open_gzfsg`, `/fsg/….img.gz`), chosen by device, radio, carrier and **SIM count**. Read from the program's texts, 30 December.
+- Our `rmtfs` handed out the raw partition. If the modem read it, it got no usable settings, and the card slots are among such settings `[INFERRED]`. If it only used `modemst1` and `modemst2`, this changes nothing.
+- [`fsg-look`](../../tools/native-shell/optional/cellular/fsg-look) answers it from the third session's log. **This has to be settled before the last test.**
 
 ## The last test (script only, same kernel image, not released)
 
@@ -103,6 +109,7 @@ Our kernel has no driver for this chip, so its power pin was never switched on.
 
 **`ESIM-NO` is final and ends cellular. It needs all of this, read back after the last question:**
 
+- the question of the factory settings above is settled
 - a fresh start, the modem still running
 - the NFC chip answered, its power pin reads 1, S10B is on
 - the radio reads `online`, for at least 30 s and until the end
