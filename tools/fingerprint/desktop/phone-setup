@@ -84,9 +84,21 @@ touches)
   [ $other = 0 ] || halt "a finger that was not saved was accepted. No login use. Tell the fingerprint agent"
   [ $own -ge 4 ] || { echo "RESULT: other fingers are refused, but the saved one is not reliable enough yet"; exit 0; }
   echo "RESULT: PASS" ;;
+update) # new prepare, switch and login module for an installed reader; nothing is restarted
+  [ -s "$L/libfprint-2.so.2" ] || halt "the fingerprint reader is not installed here"
+  LC_ALL=C ldd "$HERE/pam_fprintd_wait.so" | grep -q "not found" && halt "the login module does not fit this system"
+  W=$S/usr/local/sbin/oneli-finger-login
+  for f in prepare oneli-finger-login; do t=$L/$f; [ $f = prepare ] || t=$W; [ ! -e "$t" ] || cmp -s "$HERE/$f" "$t" || cp -p "$t" "$L/$f.old"; install -m 755 "$HERE/$f" "$t"; done
+  install -m 644 "$HERE/pam_fprintd_wait.so" "$L/"
+  case "$("$W")" in *"screen by finger: on"*) "$W" on screen ;; *) echo "unlocking by finger is off and stays off. On: sudo oneli-finger-login on screen" ;; esac; sync ;;
+update-back)
+  W=$S/usr/local/sbin/oneli-finger-login; was=$("$W"); rm -f "$L/pam_fprintd_wait.so"
+  case "$was" in *"screen by finger: on"*) "$W" on screen > /dev/null ;; esac
+  for f in prepare oneli-finger-login; do t=$L/$f; [ $f = prepare ] || t=$W; [ ! -e "$L/$f.old" ] || mv "$L/$f.old" "$t"; done
+  sync; "$W" ;;
 remove)
   systemctl stop fprintd oneli-rpmb 2>/dev/null || true
-  rm -f "$U/fprintd.service.d/oneli.conf" "$U/oneli-rpmb.service" "$C" "$L"/{prepare,oneli-rpmb,libfprint-2.so.2}
+  rm -f "$U/fprintd.service.d/oneli.conf" "$U/oneli-rpmb.service" "$C" "$L"/{prepare,oneli-rpmb,libfprint-2.so.2,pam_fprintd_wait.so} "$L"/*.old
   rmdir "$U/fprintd.service.d" "$L" 2>/dev/null || true
   # Last, when no sensor is left.
   if [ -x "$S/usr/local/sbin/oneli-finger-login" ]; then "$S/usr/local/sbin/oneli-finger-login" off > /dev/null; rm -f "$S/usr/local/sbin/oneli-finger-login"; fi

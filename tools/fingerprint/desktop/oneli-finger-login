@@ -15,11 +15,17 @@ halt() { echo "STOP: $1" >&2; exit 1; }
 put() { local t; t=$(mktemp "$S/etc/pam.d/.$M.XXXXXX"); cat > "$t"; chmod 644 "$t"; mv "$t" "$1"; }
 sudo_files() { local f; for f in "$S/etc/pam.d/sudo" "$S/etc/pam.d/sudo-i"; do [ ! -f "$f" ] || echo "$f"; done; }
 ours() { grep -qsE "$M|oneli-fingerprint-trial" "$1"; }
+# Debian's login module stops listening after 30 seconds, and KDE does not ask it again until
+# the next lock. The sensor can wait as long as the screen is locked, as in Android. Our copy of
+# the module takes a longer time, a week here (issue 105, ../pam/README).
+WAIT=/usr/local/lib/oneli-fingerprint/pam_fprintd_wait.so; LONG="$WAIT timeout=604800"
 screen_on() {
   [ ! -e "$K" ] || ours "$K" || halt "$K is not ours, not changed"
+  local mod=pam_fprintd.so; [ ! -s "$S$WAIT" ] || mod=$LONG
   # KDE's own service, where the package brings one. Otherwise the same thing from us.
-  if [ -s "$V" ]; then rm -f "$K"
-  else printf '# %s\nauth requisite pam_nologin.so\nauth required pam_succeed_if.so user != root quiet_success\nauth required pam_fprintd.so\n@include common-account\npassword required pam_deny.so\n@include common-session\n' "$M" | put "$K"; fi
+  if [ -s "$V" ] && [ "$mod" = pam_fprintd.so ]; then rm -f "$K"
+  elif [ -s "$V" ]; then { echo "# $M: copy of $V, only the module changed"; sed -E "s#^(auth[[:space:]].*)pam_fprintd\.so.*#\1$mod#" "$V"; } | put "$K"
+  else printf '# %s\nauth requisite pam_nologin.so\nauth required pam_succeed_if.so user != root quiet_success\nauth required %s\n@include common-account\npassword required pam_deny.so\n@include common-session\n' "$M" "$mod" | put "$K"; fi
 }
 screen_off() {
   [ ! -e "$K" ] || ours "$K" || halt "$K is not ours, not changed"
@@ -55,6 +61,7 @@ state() {
   local s=off u=off a=off f
   if [ -e "$K" ]; then ! grep -q '^[^#]*pam_fprintd' "$K" || s=on; elif [ -s "$V" ]; then s=on; fi
   for f in $(sudo_files); do ! grep -q '^[^#]*pam_fprintd' "$f" || u=on; done
+  [ $s = off ] || ! grep -qs "$WAIT" "$K" || s="on, as long as it is locked"
   echo "unlock the screen by finger: $s"; ! grep -qs '^[^#]*pam_fprintd' "$AE" || a=on
   echo "sudo by finger: $u"; echo "admin windows by finger: $a"; echo "The password always works."
 }

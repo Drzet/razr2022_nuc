@@ -3,13 +3,23 @@
 # prepare on|off   before and after the storage service, as root
 S=${ROOT:-}
 # Issue 105: loading the application needs one free piece of 4 MB. After hours of use there is
-# often none. Then memory is tidied first. Reserved kinds (CMA, HighAtomic) do not count, this
-# request cannot have them, although /proc/buddyinfo shows them as free.
+# often none: nearly all memory holds cached files, and tidying needs free room to move things
+# into (seen on 30 December: 84 MB free, tidying alone changed nothing). So a little of that
+# cache is given up first, then memory is tidied, more only if that was not enough. Programs are
+# not swapped out. Reserved kinds (CMA, HighAtomic) do not count, this request cannot have
+# them, although /proc/buddyinfo shows them as free.
 pieces() { awk '$4 == "Normal," && $5 == "type" && $6 ~ /^(Unmovable|Movable|Reclaimable)$/ { n += $NF } END { print n + 0 }' "$S/proc/pagetypeinfo" 2>/dev/null || echo 0; }
+free() { awk '/^MemFree:/ { print int($2 / 1024) }' "$S/proc/meminfo" 2>/dev/null; }
+give() { for f in $S/sys/devices/system/node/node0/reclaim $S/sys/fs/cgroup/user.slice/memory.reclaim; do [ ! -e "$f" ] || { echo "$1M swappiness=0" > "$f"; return 0; }; done; }
 tidy() {
   n=$(pieces); [ "${n:-0}" -lt 2 ] || return 0
-  t=$(date +%s%N); echo 1 > "$S/proc/sys/vm/compact_memory" || return 0
-  echo "memory tidied: free 4 MB pieces $n, now $(pieces), $(( ($(date +%s%N) - t) / 1000000 )) ms"
+  t=$(date +%s%N); m=$(free); sum=0
+  for mb in 128 256 512; do
+    # Fewer given up than asked for is reported as an error, and is good enough.
+    give $mb 2>/dev/null || true; sum=$((sum + mb)); echo 1 > "$S/proc/sys/vm/compact_memory" || break
+    [ "$(pieces)" -lt 2 ] || break
+  done
+  echo "memory tidied: free 4 MB pieces $n, now $(pieces), up to $sum MB of cache given up, free $m MB, now $(free) MB, $(( ($(date +%s%N) - t) / 1000000 )) ms"
 }
 power() { for p in $S/sys/devices/platform/soc@0/1d84000.ufs*/power/control $S/sys/class/scsi_device/*:49476/device/power/control; do [ ! -e "$p" ] || echo "$1" > "$p"; done; }
 case "$1" in

@@ -1,0 +1,7 @@
+pam_fprintd.c, fingerprint-strings.h and pam_fprintd_autoptrs.h are fprintd 1.94.3's own files
+(https://gitlab.freedesktop.org/libfprint/fprintd, GPL-2.0-or-later), taken from Ubuntu's source
+package. One line is changed, marked "oneli": the option timeout= was ignored when it had more
+than two digits. KDE's lock screen asks this module once per lock, so the finger was only
+accepted for the first 30 seconds (issue 105).
+Built by desktop/fp-update as pam_fprintd_wait.so, used only by the lock screen. Debian's own
+module stays as it is, for sudo and admin windows.
