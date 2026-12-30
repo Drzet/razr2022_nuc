@@ -1,0 +1,99 @@
+Subject: [PATCH] power: supply: oneli: publish the flip pack charge in uAh
+SPDX-License-Identifier: GPL-2.0-only
+
+By flip. TI SLUUBB0, standard commands RM and FCC. Design value from
+Motorola kernel-devicetree 90fa7be1, as in pack-telemetry/oneli-packs.
+Reject implausible readings beyond twice design as a data check only.
+
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+index 5c77ffe7caed171e148835d73cf42c1f195209d7..87c9d0a1942181768ecb6f686a4b280642dd6f98 100644
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -19,7 +19,11 @@
+ #include "oneli_watchcat.inc"
+ #include "oneli_auto.h"
+ 
++/* Motorola cape-oneli-common-overlay.dtsi, flip pack only. */
++#define FLIP_DESIGN_MAH 712
++
+ struct flip {
++	int remaining_mah, full_mah;
+ 	struct automatic cycle;
+ 	struct notifier_block pm;
+ 	bool authorized, ready;
+@@ -336,6 +340,7 @@ static void poll_pack(struct work_struct *work)
+ 	struct reading s = { 0 };
+ 	struct demand d = { 0 };
+ 	unsigned int generation;
++	int remaining = 0, full = 0;
+ 	s64 start, wait;
+ 	const char *why = "read-main";
+ 	int ret;
+@@ -361,6 +366,19 @@ static void poll_pack(struct work_struct *work)
+ 		why = "read-gauge";
+ 		ret = read_gauge(f, &s);
+ 	}
++	/* BQ27426 RM and FCC are for display only. Keep I2C outside the
++	 * output lock and inside the existing sample deadline. Never let
++	 * a property read trigger a transfer or reuse a failed pair.
++	 */
++	if (!ret) {
++		remaining = i2c_smbus_read_word_data(f->bq, 0x0c);
++		full = i2c_smbus_read_word_data(f->bq, 0x0e);
++		if (remaining < 0 || full <= 0 || remaining > full ||
++		    full > 2 * FLIP_DESIGN_MAH) {
++			remaining = 0;
++			full = 0;
++		}
++	}
+ 	mutex_lock(&f->lock);
+ 	if (!running(f))
+ 		goto out;
+@@ -459,9 +477,12 @@ static void poll_pack(struct work_struct *work)
+ 			"flip-normal path=%d set=%d main=%d/%d/%d flip=%d/%d/%d\n",
+ 			d.path, d.ma, s.main_mv, s.main_ma, s.main_dc,
+ 			s.flip_mv, s.flip_ma, s.flip_dc);
+-	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state ||
++	if (!f->fresh || full != f->full_mah || s.soc != f->last.soc ||
++	    s.charge_state != f->last.charge_state ||
+ 	    (s.flip_ma < 0) != (f->last.flip_ma < 0))
+ 		power_supply_changed(f->psy);
++	f->remaining_mah = remaining;
++	f->full_mah = full;
+ 	f->last = s;
+ 	f->fresh = true;
+ 	if (!f->healthy_since)
+@@ -714,6 +735,8 @@ static const enum power_supply_property properties[] = {
+ 	POWER_SUPPLY_PROP_SCOPE, POWER_SUPPLY_PROP_STATUS, POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW, POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_TEMP, POWER_SUPPLY_PROP_HEALTH,
++	POWER_SUPPLY_PROP_CHARGE_NOW, POWER_SUPPLY_PROP_CHARGE_FULL,
++	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
+ };
+ 
+ static int flip_property(struct power_supply *psy, enum power_supply_property prop,
+@@ -725,6 +748,8 @@ static int flip_property(struct power_supply *psy, enum power_supply_property pr
+ 	mutex_lock(&f->lock);
+ 	if (prop == POWER_SUPPLY_PROP_SCOPE) {
+ 		val->intval = POWER_SUPPLY_SCOPE_DEVICE;
++	} else if (prop == POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN) {
++		val->intval = FLIP_DESIGN_MAH * 1000;
+ 	} else if (prop == POWER_SUPPLY_PROP_HEALTH) {
+ 		val->intval = f->latched ? POWER_SUPPLY_HEALTH_UNSPEC_FAILURE :
+ 			      POWER_SUPPLY_HEALTH_UNKNOWN;
+@@ -751,6 +776,15 @@ static int flip_property(struct power_supply *psy, enum power_supply_property pr
+ 		case POWER_SUPPLY_PROP_CURRENT_NOW:
+ 			val->intval = f->last.flip_ma * 1000;
+ 			break;
++		case POWER_SUPPLY_PROP_CHARGE_NOW:
++		case POWER_SUPPLY_PROP_CHARGE_FULL:
++			if (!f->full_mah)
++				ret = -ENODATA;
++			else if (prop == POWER_SUPPLY_PROP_CHARGE_NOW)
++				val->intval = f->remaining_mah * 1000;
++			else
++				val->intval = f->full_mah * 1000;
++			break;
+ 		case POWER_SUPPLY_PROP_CAPACITY:
+ 			val->intval = f->last.soc;
+ 			break;

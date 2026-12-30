@@ -1,0 +1,53 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Offline. Supply a kernel source directory and optionally prepared arm64 output.
+set -euo pipefail
+trap 'echo "STOP: gauge source or test failed at line $LINENO" >&2' ERR
+D=$(cd "$(dirname "$0")" && pwd)
+P=$D/../margay4-paired
+src=$(realpath "${1:?give the kernel source directory}")
+out=${2:+$(realpath "$2")}
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+"$P/check-recipe" source > paired
+grep -qx 'RECIPE f18811241ad5e6ab32da1ccbeac186b57b88867a5b6cc59c9b7702f6f61e6022' paired
+. "$P/options.sh"
+old=$EXTRA_PATCHES
+cfg=$EXTRA_CONFIG
+. "$D/options.sh"
+test "$EXTRA_PATCHES" = "$old ../optional/margay4-gauges/0013-main.patch ../optional/margay4-gauges/0014-flip.patch"
+test "$EXTRA_CONFIG" = "${cfg/-margay4-paired/-margay4-gauges}"
+dir=drivers/power/supply
+for patch in $old; do
+    git apply --whitespace=error --include="$dir/oneli_*" "$D/../../patches/$patch"
+done
+for f in "$dir"/oneli_*; do grep -Fxq "$(git hash-object "$f") $f" "$P/accepted"; done
+cp "$src/$dir/qcom_battmgr.c" "$dir/"
+for patch in "$D"/001{3-main,4-flip}.patch; do
+    file=$(awk '/^--- a\// {print substr($2,3)}' "$patch")
+    ids=$(awk '/^index / {print $2}' "$patch")
+    test "$(git hash-object "$file")" = "${ids%..*}"
+    git apply --whitespace=error "$patch"
+    test "$(git hash-object "$file")" = "${ids#*..}"
+done
+cp "$dir"/* .
+{
+    sed -n '/^#define SAMPLE_MS/,/^static int max_cooling/p' oneli_flip.c | sed '$d; /^#include "oneli_watchcat.inc"/d'
+    sed -n '/^static irqreturn_t chip_irq(/,/^}/p; /^static int set_enabled(/,/^}/p; /^static const char \*pack_state(/,/^}/p; /^static int quiesce(/,/^}/p' oneli_flip.c
+} > driver.inc
+sed -n '/^static int flip_property(/,/^}/p' oneli_flip.c > getter.inc
+sed -e '/^enum power_supply_property {/a\ POWER_SUPPLY_PROP_SCOPE, POWER_SUPPLY_PROP_STATUS, POWER_SUPPLY_PROP_CAPACITY, POWER_SUPPLY_PROP_HEALTH, POWER_SUPPLY_PROP_CHARGE_FULL, POWER_SUPPLY_PROP_CHARGE_NOW, POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,' \
+    -e '/^static int i2c_smbus_read_word_data/i static int rm = 498, fcc = 630, fcc_delay;' \
+    -e '/case 0x1c: return (int)soc_f;/a\ case 0x0c: return rm; case 0x0e: tick += fcc_delay; fcc_delay = 0; return fcc;' \
+    -e 's/^int main(void)/static void paired_tests(void)/' "$P/sim.c" > sim.c
+cat "$D/test.inc" >> sim.c
+cc -I. -std=gnu11 -O2 -Wall -Werror -Wno-unused-function sim.c -lm -o sim
+./sim
+if [ -n "$out" ]; then
+    echo 'obj-m := oneli_flip.o qcom_battmgr.o' > Makefile
+    make -C "$out" M="$tmp" ARCH=arm64 W=1 KCFLAGS=-Werror oneli_flip.o qcom_battmgr.o
+    file oneli_flip.o qcom_battmgr.o
+fi
+cd "$D"
+{ grep '^RECIPE ' "$tmp/paired"; sha256sum options.sh 0013-main.patch 0014-flip.patch check test.inc; } | sha256sum | awk '{print "RECIPE " $1}'
