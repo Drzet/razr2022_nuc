@@ -5,7 +5,7 @@ set -uo pipefail
 here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-runc.XXXXXX); bad=0; no=0
 export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 FIRST=0 SETTLE=0 POLL=0 SECS=60 TTY=$t/tty; unset LOGGED
 wrong() { bad=1; echo "WRONG: $*"; }; on() { echo 1 > "$PF/$1"; }; s() { sha256sum < "$1" | cut -c1-64; }
-mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors,fold,fingerprint} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/cellular
+mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors,fold,fingerprint} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/cellular; rm -f "$X"/released-*
 export R4=7.3.0-rc6-margay4 R5=7.3.0-rc6-margay4-cellular; W1=$HOME/oneli/margay3/home/oneli/shell; W4=$HOME/oneli/margay4/home/oneli/shell; W5=$HOME/oneli/cellular/home/oneli/shell; OUT=$HOME/oneli/private/cellular; mkdir -p "$W1" "$W4" "$W5"
 old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
   (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }

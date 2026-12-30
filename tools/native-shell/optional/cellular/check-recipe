@@ -12,7 +12,8 @@ D = Path(__file__).resolve().parent
 OPT = D.parent
 RECIPE4 = "f0fb6a6dcc5bb975ed3795380a7e045fd5a940b6a0290b87fbd061ae9ad8cdba"
 NEW = {"../optional/cellular/0001-oneli-modem.patch": "7455e225911f1ef334107c9e6f8c7f15f6a539a39fd77a7c39e3c39096cc3fe0",
-       "../optional/cellular/0003-oneli-why-no-storage.patch": "60c495e7e1faed1de4ac0c22c8939c76a8c1e04f453609fe2bf1a110b41edcd0"}
+       "../optional/cellular/0003-oneli-why-no-storage.patch": "60c495e7e1faed1de4ac0c22c8939c76a8c1e04f453609fe2bf1a110b41edcd0",
+       "../optional/cellular/0004-net-qrtr-announce-services-after-hello.patch": "bdc82b500c20043e3781bf3545cb2c2ca26aa0277d646d1b598cb7b7546bc217"}
 NAME4, NAME5, RELEASE = '"-margay4"', '"-margay4-cellular"', "7.3.0-rc6-margay4-cellular"
 MPSS, MEM = "/soc@0/remoteproc@4080000", "/reserved-memory/memory@c0000000"
 u32 = lambda *v: b"".join(x.to_bytes(4, "big") for x in v)
@@ -29,9 +30,9 @@ m2, in2, Wrong, need, sha = m4.m2, m4.in2, m4.Wrong, m4.need, m4.sha
 def source():
     need(m4.source() == RECIPE4, "together the recipe of margay4")
     (p4, c4), (p5, c5) = m2.options("margay4"), m2.options("cellular")
-    need(p5 == p4 + list(NEW), "margay4-cellular: those 107 patches, then the modem and the reason on the screen. No data path")
+    need(p5 == p4 + list(NEW), "margay4-cellular: those 107 patches, then the modem, the reason on the screen and the repaired greeting. No data path")
     h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
-    need(h == list(NEW.values()), "the 2 new patches are the accepted ones, by content")
+    need(h == list(NEW.values()), "the 3 new patches are the accepted ones, by content")
     need(c4.count(NAME4) == 1 and c5 == c4.replace(NAME4, NAME5), "settings: the name, nothing else")
     return sha("\n".join([RECIPE4, *h, *p5, c5, "LOCALVERSION="]).encode())
 

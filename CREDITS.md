@@ -60,3 +60,5 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 ## Optional cellular research
 
 `tools/native-shell/optional/cellular/ipa` holds `0030` to `0042` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) `e6dca26`, unchanged, by Nazar Kompanets (ZXlieC) and royka1. Not built into any kernel here.
+
+`0004` in that folder is `743b5c86276b` of Linux 7.4-rc2, unchanged, by Joonhoe Kim. GPL-2.0.
