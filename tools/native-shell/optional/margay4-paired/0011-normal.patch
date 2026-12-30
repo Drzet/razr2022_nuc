@@ -1,3 +1,105 @@
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -12,8 +12,7 @@
+ 	int main_mv, main_ma, main_dc;
+ 	int flip_mv, flip_ma, flip_dc, flags, soc;
+ 	int cooling, die_dc, charge_state;
+-	int online, usb_ma, usb_max_ma, usb_mv, vbus, ready, done;
+-	int reported_ma, input_limit_ma;
++	int online, usb_max_ma, usb_mv, vbus, ready, done;
+ };
+ 
+ struct demand {
+@@ -99,10 +98,10 @@
+ 	return 1214;
+ }
+ 
+-/* Motorola charges the main pack to 4400 mV. Allow for reading error. This
+- * driver does not charge that pack, so it is a plausibility limit only.
+- */
+-#define MAIN_MAX_MV 4450
++/* Plausibility only. 4453 mV observed while the main pack took 2052 mA.
++ * Match the existing overvoltage sanity boundary, never a charge target.
++ */
++#define MAIN_MAX_MV 4600
+ 
+ static inline int sane(const struct reading *s)
+ {
+@@ -116,23 +115,18 @@
+ 	       (s->flags & 0xc03a) == 0x08;
+ }
+ 
+-/* Deliberately no estimate of flip input from battery-side current.
+- * When starting, reserve another whole grant in case USB_CURRENT_NOW
+- * includes us. Once active we can only reduce the initial grant. Never
+- * add an unmeasured current back to the USB budget.
+- */
+-static inline int usb_grant(const struct protection *p, int spare)
+-{
+-	int grant;
+-
+-	if (spare <= 0)
+-		return 0;
+-	grant = p->budget_ma ? p->budget_ma : spare / 2;
+-	if (grant > spare)
+-		grant = spare;
++/* USB current_now is not a meter on this board. Bound the charger input
++ * to half the lower advertised limit. Never grow a running grant.
++ */
++static inline int input_budget(const struct protection *p, int limit)
++{
++	int grant = limit / 2;
++
++	if (p->budget_ma && grant > p->budget_ma)
++		grant = p->budget_ma;
+ 	if (grant > 1200)
+ 		grant = 1200;
+-	return grant < 200 ? 0 : grant / 100 * 100;
++	return grant / 100 * 100;
+ }
+ 
+ static inline void move_to(struct protection *p, enum bridge next,
+@@ -226,18 +220,16 @@
+ 		return deny(p, "full");
+ 	if (!s->ready)
+ 		return deny(p, "charger-not-ready");
+-	if (s->usb_ma <= 0 || s->usb_ma > 5000)
+-		return deny(p, "usb-current");
+-	if (s->usb_max_ma < 200 || s->usb_max_ma > 5000)
++	if (s->usb_max_ma < 400 || s->usb_max_ma > 5000)
+ 		return deny(p, "usb-limit");
+ 	if (s->usb_mv < 4500 || s->usb_mv > 12000)
+ 		return deny(p, "usb-voltage");
+ 
+-	/* Grace applies only to a running charge with valid measurements.
+-	 * Either deficit keeps the same deadline. IRQs cannot extend it.
++	/* Negative main current reduces input immediately. A continuous
++	 * deficit ends the charge. Never spend the grace while isolated.
+ 	 */
+-	spare = s->usb_max_ma - s->usb_ma;
+-	if (s->main_ma < 0 || spare < 200) {
++	spare = input_budget(p, s->usb_max_ma);
++	if (s->main_ma < 0) {
+ 		if (!p->budget_ma)
+ 			return deny(p, "initial-deficit");
+ 		if (!p->deficit_until_ms)
+@@ -247,15 +239,10 @@
+ 			p->retry_usb_ms = ms + 180000;
+ 			return deny(p, "deficit-30s");
+ 		}
+-		/* Lowest supported active input profile, FCC rounds to 180. */
+-		if (spare < 200)
+-			spare = 200;
++		spare = 200;
+ 	} else {
+ 		p->deficit_until_ms = 0;
+ 	}
+-	spare = usb_grant(p, spare);
+-	if (spare < 200)
+-		return deny(p, "usb-grant");
+ 	cap = zone_limit(s->flip_dc, s->flip_mv);
+ 	state = heat_state(s->flip_dc > s->main_dc ? s->flip_dc : s->main_dc);
+ 	if (s->cooling > state)
 --- a/drivers/power/supply/oneli_flip.c
 +++ b/drivers/power/supply/oneli_flip.c
 @@ -1,6 +1,5 @@
@@ -8,7 +110,7 @@
  #include <linux/thermal.h>
  #include <linux/gpio/consumer.h>
  #include <linux/i2c.h>
-@@ -17,31 +16,31 @@
+@@ -17,31 +16,26 @@
  #define SAMPLE_MS 1000
  #define EXPIRE_MS 3000
  
@@ -16,12 +118,6 @@
 -enum step { LOCKED, LOW_TEST, CHECK_OFF, PAIR_TEST, PLUG_IN, CHARGE, FINISHED, ABORTED };
 +#include "oneli_watchcat.inc"
 +#include "oneli_auto.h"
-+
-+/* No default enable. The normal boot path must supply both gates.
-+ * The release DT intentionally omits the authorization property.
-+ */
-+static bool normal_boot;
-+module_param(normal_boot, bool, 0400);
  
  struct flip {
 -	enum step step;
@@ -31,7 +127,8 @@
 -	s64 lower_until;
 +	struct automatic cycle;
 +	struct notifier_block pm;
-+	bool authorized;
++	bool authorized, ready;
++	const char *reason;
  	struct i2c_client *sgm, *bq;
  	struct gpio_desc *gpio[LINE_COUNT];
  	struct control ctl;
@@ -52,7 +149,7 @@
  	unsigned int failures, generation;
  	s64 retry_at;
  	int last_error;
-@@ -52,52 +51,32 @@
+@@ -52,52 +46,32 @@
  	return ktime_to_ms(ktime_get_boottime());
  }
  
@@ -114,7 +211,7 @@
  	if (value && id != CE) {
  		int bus = i2c_smbus_read_byte_data(f->sgm, STATUS2);
  
-@@ -121,9 +100,13 @@
+@@ -121,9 +95,13 @@
  {
  	struct flip *f = container_of(ctl, struct flip, ctl);
  
@@ -130,7 +227,35 @@
  		return -EPERM;
  	return i2c_smbus_write_byte_data(f->sgm, reg, value);
  }
-@@ -259,59 +242,25 @@
+@@ -172,25 +150,18 @@
+ 	if (!ret && online != 0 && online != 1)
+ 		ret = -ENODATA;
+ 	if (!ret && online) {
+-		ret = get_value(usb, POWER_SUPPLY_PROP_CURRENT_NOW, &s->usb_ma);
+-		if (!ret)
+-			ret = get_value(usb, POWER_SUPPLY_PROP_CURRENT_MAX,
+-					&s->usb_max_ma);
++		ret = get_value(usb, POWER_SUPPLY_PROP_CURRENT_MAX, &s->usb_max_ma);
+ 		if (!ret)
+ 			ret = get_value(usb, POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
+ 					&limit);
+-		if (!ret) {
+-			s->reported_ma = s->usb_max_ma / 1000;
+-			s->input_limit_ma = limit / 1000;
++		if (!ret)
+ 			s->usb_max_ma = min(s->usb_max_ma, limit);
+-		}
+ 		if (!ret)
+ 			ret = get_value(usb, POWER_SUPPLY_PROP_VOLTAGE_NOW, &s->usb_mv);
+ 	}
+ 	if (!ret)
+ 		ret = get_value(usb, POWER_SUPPLY_PROP_ONLINE, &s->online);
+ 	power_supply_put(usb);
+-	s->usb_ma /= 1000;
+ 	s->usb_max_ma /= 1000;
+ 	s->usb_mv /= 1000;
+ 	if (ret)
+@@ -259,59 +230,39 @@
  	return 0;
  }
  
@@ -172,6 +297,7 @@
 -	f->limit_ma = 0;
 +	int ret;
 +
++	f->reason = why;
 +	reset_cycle(&f->cycle, now_ms());
  	ret = inhibit(&f->ctl);
 -	if (requested || ret || !strcmp(why, "supervisor") ||
@@ -189,10 +315,23 @@
 -
 +	if (!ret)
 +		ret = confirm(&f->ctl, (struct demand){0});
-+	if (!ret && watching)
-+		ret = expect_bits(&f->ctl, STATUS1, 0x18, 0);
++	if (!ret && watching) {
++		/* Allow the charge-state indication to settle after inhibit. */
++		int i;
++
++		for (i = 0; i < 6; i++) {
++			ret = expect_bits(&f->ctl, STATUS1, 0x18, 0);
++			if (!ret)
++				break;
++			msleep(50);
++		}
++	}
 +	if (!ret && watching)
 +		ret = core_stop(&wdd);
++	if (!ret) {
++		f->ctl.applied = (struct demand){0};
++		f->ctl.valid = 1;
++	}
 +	dev_info_ratelimited(&f->sgm->dev,
 +		"flip-stop reason=%s err=%d inhibit=%d watch_ms=%lld main=%d/%d/%d flip=%d/%d/%d\n",
 +		why, err, ret, age, s->main_mv, s->main_ma, s->main_dc,
@@ -203,7 +342,7 @@
  	f->detected = false;
  	f->retry_stop = ret != 0;
  	if (ret) {
-@@ -348,27 +297,6 @@
+@@ -348,27 +299,6 @@
  	mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(delay));
  }
  
@@ -231,7 +370,7 @@
  static void expire(struct work_struct *work)
  {
  	struct flip *f = container_of(to_delayed_work(work), struct flip, expiry);
-@@ -388,35 +316,13 @@
+@@ -388,35 +318,13 @@
  	mutex_unlock(&f->lock);
  }
  
@@ -268,7 +407,7 @@
  	const char *why = "read-main";
  	int ret;
  
-@@ -463,104 +369,54 @@
+@@ -463,105 +371,73 @@
  	}
  	f->sample_start = start;
  	s.cooling = f->cooling;
@@ -303,7 +442,26 @@
 -				}
 -			} else if (!d.ma && (!why || good_end(why))) {
 -				why = f->guard.denied ?: "no-demand";
--			}
++	if (!f->ctl.applied.ma && (s.charge_state == 1 || s.charge_state == 2)) {
++		f->latched = true;
++		defer_sample(f, -EIO, "unexpected-charge", &s, watch_age());
++		goto out;
++	}
++	if (f->authorized && !f->latched) {
++		why = auto_demand(&f->cycle, &s, &d, now_ms());
++		if (why) {
++			if (f->cycle.policy.locked || !strcmp(why, "flip-current") ||
++			    !strcmp(why, "use-current") || !strcmp(why, "no-charge") || !strcmp(why, "protection"))
++				f->latched = true;
++			if (!strcmp(why, "source-change") || !strcmp(why, "evened-out") ||
++			    !strcmp(why, "full") || !strcmp(why, "paired-gap") ||
++			    !strcmp(why, "deficit-30s")) {
++				stop_outputs(f, why, 0, &s, watch_age());
++				mod_delayed_work(system_unbound_wq, &f->poll,
++						 msecs_to_jiffies(SAMPLE_MS));
++			} else {
++				defer_sample(f, -ECANCELED, why, &s, watch_age());
+ 			}
 -			if (stage_waiting(&f->stage, &s, now_ms())) {
 -				/* Nothing is drawn, so nothing counts as a deficit. */
 -				d = (struct demand){ 0 };
@@ -319,9 +477,7 @@
 -			f->latched = true;
 -		if (f->latched && (!why || good_end(why)))
 -			why = "latched";
-+	if (f->authorized && !f->latched) {
-+		why = auto_demand(&f->cycle, &s, &d, now_ms());
- 		if (why) {
+-		if (why) {
 -			if (good_end(why)) {
 -				/* This sample is good. completed() asks for a fresh one. */
 -				f->last = s;
@@ -332,10 +488,6 @@
 -				goto out;
 -			}
 -			defer_sample(f, -ECANCELED, why, &s, age);
-+			if (f->cycle.policy.locked || !strcmp(why, "flip-current") ||
-+			    !strcmp(why, "use-current") || !strcmp(why, "no-charge") || !strcmp(why, "protection"))
-+				f->latched = true;
-+			defer_sample(f, -ECANCELED, why, &s, watch_age());
  			goto out;
  		}
 -		if (now_ms() >= f->next_report || deficit != !!f->guard.deficit_until_ms) {
@@ -363,6 +515,8 @@
 +		f->fresh = false;
 +		/* Starting the core applied no settings. */
 +		f->cycle.previous = 0;
++		f->cycle.policy.budget_ma = 0;
++		f->cycle.policy.deficit_until_ms = 0;
 +		stage_start(&f->cycle.stage, now_ms());
 +		mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(500));
 +		goto out;
@@ -403,6 +557,9 @@
 -			 d.path ? "resistor path closed" :
 -			 using_pack(f) ? "waiting in isolation" : "charge paused, main pack has to catch up");
 -	}
+-	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state)
++	if (watching)
++		f->reason = NULL;
 +	if (using_pack(f))
 +		use_moved(&f->cycle.use, d.path, now_ms());
 +	if (watching)
@@ -410,12 +567,117 @@
 +			"flip-normal path=%d set=%d main=%d/%d/%d flip=%d/%d/%d\n",
 +			d.path, d.ma, s.main_mv, s.main_ma, s.main_dc,
 +			s.flip_mv, s.flip_ma, s.flip_dc);
- 	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state)
++	if (!f->fresh || s.soc != f->last.soc || s.charge_state != f->last.charge_state ||
++	    (s.flip_ma < 0) != (f->last.flip_ma < 0))
  		power_supply_changed(f->psy);
  	f->last = s;
-@@ -702,134 +558,11 @@
+ 	f->fresh = true;
+@@ -633,7 +509,7 @@
+ 	struct flip *f = data;
+ 
+ 	mutex_lock(&f->lock);
+-	if (using_pack(f) && expect_bits(&f->ctl, STATUS2, 0x84, 0))
++	if (running(f) && using_pack(f) && expect_bits(&f->ctl, STATUS2, 0x84, 0))
+ 		stop_outputs(f, "power-returned", -EIO, &f->last, watch_age());
+ 	mutex_unlock(&f->lock);
+ 	refresh(f);
+@@ -701,141 +577,113 @@
+ 	return sysfs_emit(buf, "%d %d %d %d %d %d %d\n", val[0], val[1], val[2],
  			  val[3], val[4], val[5], val[6]);
  }
++/* A single boot-scoped switch. Writing zero invalidates any in-flight poll. */
++static int set_enabled(struct flip *f, bool on)
++{
++	int ret = 0;
++
++	mutex_lock(&f->lock);
++	if (!on) {
++		f->authorized = false;
++		if (running(f))
++			ret = stop_outputs(f, "disabled", 0, &f->last, watch_age());
++		else if (f->retry_stop || watching)
++			ret = -EIO;
++	} else if (!f->ready || !running(f) || f->latched || f->retry_stop) {
++		ret = -EBUSY;
++	} else if (!f->authorized) {
++		f->generation++;
++		f->authorized = true;
++		f->reason = NULL;
++		reset_cycle(&f->cycle, now_ms());
++		mod_delayed_work(system_unbound_wq, &f->poll, 0);
++	}
++	mutex_unlock(&f->lock);
++	return ret;
++}
++
++static ssize_t enabled_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
++	ssize_t ret;
++
++	mutex_lock(&f->lock);
++	ret = sysfs_emit(buf, "%d\n", f->authorized);
++	mutex_unlock(&f->lock);
++	return ret;
++}
++
++static ssize_t enabled_store(struct device *dev, struct device_attribute *attr,
++			     const char *buf, size_t count)
++{
++	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
++	int ret;
++
++	if (!sysfs_streq(buf, "0") && !sysfs_streq(buf, "1"))
++		return -EINVAL;
++	ret = set_enabled(f, sysfs_streq(buf, "1"));
++	return ret ? ret : (ssize_t)count;
++}
++static DEVICE_ATTR_RW(enabled);
++
++static const char *pack_state(struct flip *f)
++{
++	if (f->retry_stop)
++		return "off-unconfirmed";
++	if (f->latched)
++		return "fault";
++	if (!f->authorized)
++		return "disabled";
++	if (f->suspended)
++		return "suspended";
++	if (!f->fresh || now_ms() - f->last_ms >= EXPIRE_MS)
++		return "unavailable";
++	if (!sane(&f->last))
++		return "out-of-range";
++	if (f->ctl.applied.path == BOTH)
++		return "direct";
++	if (f->ctl.applied.path == RESISTIVE)
++		return "resistor";
++	if (f->ctl.applied.ma)
++		return "charge-enabled";
++	if (f->cycle.policy.full)
++		return "full";
++	if (f->cycle.pending)
++		return "qualifying";
++	if (f->cycle.retry || now_ms() < f->cycle.rest_until ||
++	    f->cycle.policy.usb_stops > 3 || now_ms() < f->cycle.policy.retry_usb_ms)
++		return "paused";
++	return "idle";
++}
++
++static ssize_t state_show(struct device *dev, struct device_attribute *attr, char *buf)
++{
++	struct flip *f = power_supply_get_drvdata(dev_get_drvdata(dev));
++	ssize_t ret;
++
++	mutex_lock(&f->lock);
++	ret = sysfs_emit(buf, "%s enabled=%d fcc_ma=%d input_ma=%d watch=%d last_stop=%s\n",
++			 pack_state(f), f->authorized, f->ctl.valid ? f->ctl.applied.ma : -1,
++			 f->ctl.valid ? f->ctl.applied.input_ma : -1, watching, f->reason ?: "none");
++	mutex_unlock(&f->lock);
++	return ret;
++}
++static DEVICE_ATTR_RO(state);
++
  static DEVICE_ATTR_RO(registers);
 -/* No generic power flag and no automatic resume. The root supervisor
 - * owns watchcat and renews only from the live foreground terminal.
@@ -541,6 +803,8 @@
  static DEVICE_ATTR_RO(monitor);
  
  static struct attribute *flip_attrs[] = {
++	&dev_attr_enabled.attr,
++	&dev_attr_state.attr,
  	&dev_attr_monitor.attr,
  	&dev_attr_registers.attr,
 -	&dev_attr_trial.attr,
@@ -548,7 +812,42 @@
  	NULL,
  };
  ATTRIBUTE_GROUPS(flip);
-@@ -905,7 +638,6 @@
+ 
+ static const enum power_supply_property properties[] = {
+-	POWER_SUPPLY_PROP_SCOPE, POWER_SUPPLY_PROP_VOLTAGE_NOW,
++	POWER_SUPPLY_PROP_SCOPE, POWER_SUPPLY_PROP_STATUS, POWER_SUPPLY_PROP_VOLTAGE_NOW,
+ 	POWER_SUPPLY_PROP_CURRENT_NOW, POWER_SUPPLY_PROP_CAPACITY,
+ 	POWER_SUPPLY_PROP_TEMP, POWER_SUPPLY_PROP_HEALTH,
+ };
+@@ -857,6 +705,18 @@
+ 		ret = -ENODATA;
+ 	} else {
+ 		switch (prop) {
++		case POWER_SUPPLY_PROP_STATUS:
++			if (f->latched || f->retry_stop)
++				val->intval = POWER_SUPPLY_STATUS_UNKNOWN;
++			else if (f->ctl.applied.path && f->last.flip_ma < 0)
++				val->intval = POWER_SUPPLY_STATUS_DISCHARGING;
++			else if (f->cycle.policy.full)
++				val->intval = POWER_SUPPLY_STATUS_FULL;
++			else if (f->ctl.applied.ma && f->last.charge_state && f->last.flip_ma > 0)
++				val->intval = POWER_SUPPLY_STATUS_CHARGING;
++			else
++				val->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
++			break;
+ 		case POWER_SUPPLY_PROP_VOLTAGE_NOW:
+ 			val->intval = f->last.flip_mv * 1000;
+ 			break;
+@@ -891,6 +751,8 @@
+ 
+ 	mutex_lock(&f->lock);
+ 	f->stopped |= permanent;
++	if (permanent)
++		f->authorized = false;
+ 	f->suspended = true;
+ 	ret = stop_outputs(f, permanent ? "shutdown" : "suspend", 0, &f->last, watch_age());
+ 	if (ret)
+@@ -905,7 +767,6 @@
  	mutex_unlock(&f->lock);
  	cancel_delayed_work_sync(&f->poll);
  	cancel_delayed_work_sync(&f->expiry);
@@ -556,7 +855,7 @@
  	return ret;
  }
  
-@@ -918,13 +650,9 @@
+@@ -918,13 +779,9 @@
  {
  	struct flip *f = i2c_get_clientdata(client);
  
@@ -571,7 +870,7 @@
  }
  
  static int resume_flip(struct device *dev)
-@@ -940,7 +668,23 @@
+@@ -940,7 +797,23 @@
  	return 0;
  }
  
@@ -596,7 +895,7 @@
  
  static int probe_flip(struct i2c_client *client)
  {
-@@ -969,7 +713,6 @@
+@@ -969,7 +842,6 @@
  	mutex_init(&f->lock);
  	INIT_DELAYED_WORK(&f->poll, poll_pack);
  	INIT_DELAYED_WORK(&f->expiry, expire);
@@ -604,7 +903,7 @@
  	i2c_set_clientdata(client, f);
  	if (expect_bits(&f->ctl, PART, 0x78, 0x68))
  		return -ENODEV;
-@@ -1016,6 +759,14 @@
+@@ -1016,6 +888,15 @@
  	ret = power_supply_reg_notifier(&f->nb);
  	if (ret)
  		return ret;
@@ -614,12 +913,13 @@
 +		power_supply_unreg_notifier(&f->nb);
 +		return ret;
 +	}
-+	f->authorized = normal_boot && of_property_read_bool(dev->of_node,
-+							"motorola,normal-power");
++	mutex_lock(&f->lock);
++	f->ready = true;
++	mutex_unlock(&f->lock);
  	return resume_flip(dev);
  }
  
-@@ -1029,13 +780,31 @@
+@@ -1029,13 +910,31 @@
  	.driver = {
  		.name = "oneli-flip",
  		.of_match_table = flip_ids,

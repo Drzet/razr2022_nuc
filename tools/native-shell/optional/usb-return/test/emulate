@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The kernel's connector driver against a pretended power firmware, in the emulator, no phone.
+# test/emulate KERNEL_SOURCE PREPARED_OUTPUT (arm64, with Image, see README). The source is the kernel without this patch.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); K=$(realpath "${1:?kernel source}"); OUT=$(realpath "${2:?prepared output}"); t=$(mktemp -d /tmp/usb-return.XXXXXX); bad=0; trap 'rm -rf "${t:?}"' EXIT
+export ARCH=arm64; [ "$(uname -m)" = aarch64 ] && C= || C=aarch64-linux-gnu-
+drv() { # name, patch or none, change with sed: the driver as a module of its own
+  mkdir -p "$t/$1/drivers/usb/typec"; cp -r "$K/drivers/usb/typec/ucsi" "$t/$1/drivers/usb/typec/"; local d=$t/$1/drivers/usb/typec/ucsi; find "$d" \( -name '*.o' -o -name '.*.cmd' \) -delete
+  [ -z "$2" ] || patch -s -d "$t/$1" -p1 < "$2" || exit 1
+  [ -z "${3:-}" ] || { cp "$d/ucsi.c" "$t/before"; sed -i -E "$3" "$d/ucsi.c"; ! cmp -s "$t/before" "$d/ucsi.c" || { echo "WRONG: change without effect: $1"; bad=1; }; }
+  cp "$here/ppm.c" "$d/"; printf 'obj-m := typec_ucsi.o ppm.o\ntypec_ucsi-y := ucsi.o trace.o psy.o\nccflags-y := -I$(src)\nCFLAGS_trace.o := -I$(src)\n' > "$d/Makefile"
+  make -s -C "$K" O="$OUT" M="$d" CROSS_COMPILE=$C KBUILD_MODPOST_WARN=1 modules > "$t/$1.log" 2>&1 || { tail -30 "$t/$1.log"; exit 1; }; }
+${C}gcc -static -O1 -o "$t/init" "$here/init.c" 2> /dev/null || exit 1
+run() { local r=$t/r-$1-$RANDOM d=$t/$1/drivers/usb/typec/ucsi; mkdir -p "$r"/{proc,sys,dev}; cp "$t/init" "$r/"; cp "$d/typec_ucsi.ko" "$d/ppm.ko" "$r/"; [ -z "${2:-}" ] || echo -n "$2" > "$r/first"
+  (cd "$r" && find . | cpio -o -H newc --quiet) > "$r.cpio"; timeout 300 qemu-system-aarch64 -M virt -cpu max,pauth-impdef=on -smp 4 -m 512 -nographic -no-reboot -kernel "$OUT/arch/arm64/boot/Image" -initrd "$r.cpio" -append "console=ttyAMA0 loglevel=${LOUD:-4} panic=-1" < /dev/null 2>&1 | tr -d '\r'; }
+count() { grep -c "^$2" <<< "$1"; }
+clean() { grep -q '^END' <<< "$1" && ! grep -qE "WARNING:|BUG:|Unable to handle|possible recursive|INFO: task" <<< "$1"; }
+verdict() { # name, log, faults that must be there, one per line (none: no fault but the last, not covered one)
+  local ok=1 x f; f=$(grep '^FAULT' <<< "$2" | grep -v 'not covered'); clean "$2" || { ok=0; echo "      kernel warning or no end"; }
+  if [ -z "$3" ]; then [ -z "$f" ] || { ok=0; echo "$f"; }; else while IFS= read -r x; do grep -qF "$x" <<< "$f" || { ok=0; echo "      not noticed: $x"; }; done <<< "$3"; fi
+  [ $ok = 1 ] && echo "ok    $1" || { bad=1; echo "WRONG $1"; [ -z "${SHOW:-}" ] || echo "$2" | tail -60; }; }
+P=$here/../ucsi-late-partner-type.patch; D="1 0 3 0 0 0"
+drv old ""; drv new "$P"
+l=$(run old); grep -E '^(GOOD|FAULT)' <<< "$l" | sed 's/^/      old: /'; verdict "without the patch: the fault is there" "$l" $'computer after the charger, type between\ncomputer after that\ncomputer, type 6 s later\ndock, type between'
+l=$(run new); grep -E '^(GOOD|FAULT)' <<< "$l" | sed 's/^/      new: /'; verdict "with the patch: every type that comes late is seen" "$l" ""
+[ "$(count "$l" GOOD)" -ge 22 ] || { bad=1; echo "WRONG: not all steps ran"; }
+verdict "without the patch: a dock that was there at the start stays unseen" "$(run old "$D")" "dock there at the start"
+verdict "with the patch it is seen" "$(run new "$D")" ""
+drv wrong1 "$P" 's/UCSI_TYPE_RETRIES, HZ/1, HZ/'; verdict "looking only twice is noticed" "$(run wrong1)" "computer, type 6 s later"
+drv wrong3 "$P" 's/!!UCSI_CONSTAT\(con, CONNECTED\) != !!con->partner/UCSI_CONSTAT(con, CONNECTED) \&\& !con->partner/'; verdict "not noticing the unplugging is noticed" "$(run wrong3)" "computer after that"
+drv wrong2 "$P" 's/!= con->role_type\) \{/!= con->role_type \&\& 0) {/'; verdict "looking without telling is noticed" "$(run wrong2)" $'computer after the charger, type between\ndock, type between'
+[ $bad = 0 ] && echo "RESULT: pass" || { echo "RESULT: FAIL"; exit 1; }

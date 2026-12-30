@@ -383,7 +383,7 @@ diff --git a/drivers/power/supply/oneli_auto.h b/drivers/power/supply/oneli_auto
 new file mode 100644
 --- /dev/null
 +++ b/drivers/power/supply/oneli_auto.h
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,109 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/* Normal boot only. Reuse the merged trial's policy and stage functions. */
 +enum operation { IDLE, WALL, USE_PACK };
@@ -392,17 +392,17 @@ new file mode 100644
 +	struct stage stage;
 +	struct use use;
 +	enum operation mode, pending;
-+	unsigned long long since, lower_until, retry;
++	unsigned long long since, lower_until, retry, rest_until;
 +	int previous, higher, input_cap, ceiling, seen;
 +};
 +
 +static inline void reset_cycle(struct automatic *a, unsigned long long ms)
 +{
 +	struct protection p = a->policy;
-+	unsigned long long retry = a->retry;
++	unsigned long long retry = a->retry, rest = a->rest_until;
 +
 +	interrupted(&p, ms);
-+	*a = (struct automatic){.policy = p, .retry = retry};
++	*a = (struct automatic){.policy = p, .retry = retry, .rest_until = rest};
 +}
 +
 +/* An off decision returns no grant, even if the caller logged an error. */
@@ -423,6 +423,11 @@ new file mode 100644
 +		return "protection";
 +	if (!sane(s) || s->cooling < 0 || s->cooling >= 4)
 +		return "pack-range";
++	/* Remember full even when it was first observed at rest. */
++	if (s->done || s->soc == 100 || (s->flags & 512) || s->flip_mv >= 4480)
++		a->policy.full = 1;
++	else if (s->flip_mv < 4280)
++		a->policy.full = 0;
 +	if (a->mode == IDLE) {
 +		struct protection probe = a->policy;
 +
@@ -434,7 +439,7 @@ new file mode 100644
 +		if (s->charge_state || s->flip_ma < -30 || s->flip_ma > 30 ||
 +		    (wanted == WALL ? (!decide(&probe, s, ms).ma || ms < a->retry ||
 +		     (a->retry && paired_limit(ocv_gap(s)) < 600)) :
-+		     (ocv_gap(s) < USE_MIN_MV || ocv_gap(s) > USE_MAX_MV ||
++		     (ms < a->rest_until || ocv_gap(s) < USE_MIN_MV || ocv_gap(s) > USE_MAX_MV ||
 +		      s->flip_mv - s->main_mv < USE_MIN_MV ||
 +		      s->flip_mv - s->main_mv > USE_MAX_MV || (s->flags & 4)))) {
 +			a->pending = IDLE;
@@ -465,7 +470,7 @@ new file mode 100644
 +				a->retry = ms + PAUSE_MS;
 +			return why;
 +		}
-+		if (s->charge_state == 2 && s->flip_ma > 30)
++		if (s->charge_state && s->flip_ma > 30)
 +			a->seen = 1;
 +		if (ms - a->stage.started >= STAGE_ONE_MS && !a->seen)
 +			return "no-charge";
@@ -480,6 +485,8 @@ new file mode 100644
 +		a->input_cap = d.input_ma;
 +	} else {
 +		why = use_pack(&a->use, s, 1, ms, &d.path);
++		if (why && !strcmp(why, "evened-out"))
++			a->rest_until = ms + 60000;
 +		if (why || !d.path)
 +			return why ? why : "use-ended";
 +	}

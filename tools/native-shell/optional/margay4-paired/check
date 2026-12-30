@@ -22,6 +22,13 @@ patch --batch --fuzz=0 copy < "$D/private.patch"
 cmp copy oneli_watchcat.inc
 cc -I. -std=c11 -Wall -Wextra -Werror "$D/test.c" -o test
 ./test
+# Compile the real controller and its power decisions into the battery model.
+{ sed -n '/^#define SAMPLE_MS/,/^static int max_cooling/p' oneli_flip.c | sed '$d; /^#include "oneli_watchcat.inc"/d'
+  sed -n '/^static irqreturn_t chip_irq(/,/^}/p; /^static int set_enabled(/,/^}/p; /^static const char \*pack_state(/,/^}/p; /^static int quiesce(/,/^}/p' oneli_flip.c
+} > driver.inc
+cc -I. -std=gnu11 -O2 -Wall -Werror -Wno-unused-function "$D/sim.c" -lm -o sim
+./sim
+bash "$D/reader-check" "$t"
 if [ "$#" = 1 ]; then
   echo 'obj-m := oneli_flip.o' > Makefile
   make -C "$1" M="$t" ARCH=arm64 W=1 KCFLAGS=-Werror oneli_flip.o

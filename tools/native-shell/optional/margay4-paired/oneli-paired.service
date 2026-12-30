@@ -1,0 +1,15 @@
+[Unit]
+Description=Automatic flip battery control
+ConditionKernelVersion=7.3.0-rc6-margay4-paired
+BindsTo=oneli-flip-watch.service
+After=oneli-flip-watch.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/bin/sh -ec 'pid=$$(systemctl show -p MainPID --value oneli-flip-watch.service); for i in 1 2 3 4 5; do grep -Fzxq /usr/local/lib/oneli-packs/paired-reader "/proc/$$pid/cmdline" && exit 0; sleep 1; done; exit 1'
+ExecStart=/bin/sh -ec 'test -s /usr/local/lib/oneli-packs/paired-reader && echo 1 > /sys/class/power_supply/oneli-flip/enabled'
+ExecStopPost=/bin/sh -ec 'echo 0 > /sys/class/power_supply/oneli-flip/enabled'
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,28 @@
+--- a/reader
++++ b/reader
+@@ -42,6 +42,7 @@
+     r["time"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+     r["uptime_s"] = round(time.clock_gettime(time.CLOCK_BOOTTIME))
+     bad = []
++    r["expected"] = text(root / "sys/class/power_supply/oneli-flip/state").startswith("charge-enabled enabled=1 ")
+     row = text(root / "sys/class/power_supply/oneli-flip/monitor").split()
+     try:
+         if len(row) != 13 or row[0] != "v1":
+@@ -84,6 +85,8 @@
+         return "hot", "FLIP BATTERY %.1f C. Stop the load." % r["flip_c"]
+     if r["main_c"] != "" and r["main_c"] >= WARN:
+         return "hot", "MAIN BATTERY %.1f C. Stop the load." % r["main_c"]
++    if r.get("expected") and not r["error"] and r["charger"] in ("pre-charge", "fast"):
++        return None
+     if r["charger"] in ("pre-charge", "fast"):
+         return "charging", "The flip battery is charging (%s mA). Unplug if unexpected." % (r["flip_ma"],)
+     if positive >= 3:
+@@ -249,7 +252,7 @@
+     while True:
+         started = time.monotonic()
+         r = sample()
+-        write(LOGS, r)
++        write(LOGS, {k: r[k] for k in FIELDS})
+         print(line(r), flush=True)
+         errors = errors + 1 if r["error"] or r["flip_c"] == "" else 0
+         positive = streak(r, positive)
