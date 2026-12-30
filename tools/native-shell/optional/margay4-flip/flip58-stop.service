@@ -1,0 +1,16 @@
+[Unit]
+Description=Inhibit flip charger after return to installed margay4
+ConditionKernelVersion=7.3.0-rc6-margay4
+After=local-fs.target
+Before=oneli-flip-watch.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /var/lib/oneli-margay4-flip/stop.py
+RemainAfterExit=yes
+TimeoutStartSec=30
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

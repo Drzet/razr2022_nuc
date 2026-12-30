@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, sent there by core-watchdog. Nothing stays after a restart.
+#   check    armed for 10 s, fed for 15 s, off again, the core is back. No restart
+#   expire   armed for 10 s, fed three times, then nobody feeds: the phone has to restart by itself
+#   left     nothing of it runs any more
+C=${ROOT:-}/sys/devices/system/cpu; M=${ROOT:-}/sys/module/oneli_core_wdt; HERE=$(cd "$(dirname "$0")" && pwd)
+no() { echo "  NOT $1"; exit 1; }
+said() { journalctl -k -b -o cat --no-pager | grep oneli_core_wdt | tail -"$1" | sed 's/^/      /'; }
+load() { [ ! -e "$M" ] || rmmod oneli_core_wdt || no "an earlier try is still loaded"; [ "$(cat "$C/online")" = 0-7 ] || no "not all eight cores are there: $(cat "$C/online")"
+  insmod "$HERE/oneli-core-wdt.ko" timeout=10 || no "the module does not start"; W=${ROOT:-}/dev/watchdog$(cat "$M/parameters/id"); for _ in 1 2 3 4 5; do [ ! -e "$W" ] || return 0; sleep 1; done; no "no watchdog device"; }
+arm() { { exec 3> "$W"; } 2>/dev/null || { said 3; no "it cannot be armed, core 1: $(cat "$C/cpu1/online")"; }; [ "$(cat "$C/online")" = 0,2-7 ] || no "core 1 is still with Linux"; }
+case "${1:-}" in
+check) load; arm; echo "  ok  core 1 watches and answers"; for i in 1 2 3 4 5; do sleep 3; echo x >&3 || no "it does not take the sign of life"; done; echo "  ok  fed for 15 s with a limit of 10 s, no restart"
+  printf V >&3; exec 3>&-; sleep 1; [ "$(cat "$C/online")" = 0-7 ] || { said 3; no "core 1 did not come back"; }; rmmod oneli_core_wdt || no "it cannot be unloaded"; echo "  ok  off again, all eight cores are back"; ! said 20 | grep -E "stands still|lost|not started|does not" ;;
+expire) load; sync; arm; for _ in 1 2 3; do sleep 1; sync; echo x >&3; done; echo "oneli-core-watchdog: last sign of life" > "${ROOT:-}/dev/kmsg"; sync; exit 0 ;;   # closed without V: it goes on counting
+left) [ ! -e "$M" ] && [ "$(cat "$C/online")" = 0-7 ] ;;
+*) sed -n '4,6p' "$0"; exit 2 ;;
+esac

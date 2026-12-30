@@ -69,6 +69,8 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
 
 - **USB-C got stuck** because the firmware reports a partner without a "connected" event, and once with type 0.
   Patch 0010. USB host starts only after the change to DisplayPort, patch 0026, because the dock restarts its hub then.
+- **`usb_role` says `device` even when the controller was told "none"**, and `data_role` keeps its last value. Neither shows that the controller knows of a cable.
+  The network's state and the session signal do: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), issue 101.
 - **Reset when docking while USB data is waiting:** 3 of 3, without data 0 of 4. Open, issue 44.
   End SSH over USB before docking.
 - **Switching the USB port off and on after undocking broke the dock** (`deb-usb3-hotplug`, deleted), and loading `pmic_glink_altmode` again by hand breaks monitor detection.

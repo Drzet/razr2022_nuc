@@ -1,0 +1,113 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Check source or compare the built trial kernel against installed margay4."""
+import importlib.machinery, importlib.util, re, sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT = D.parent
+BASE = "f0fb6a6dcc5bb975ed3795380a7e045fd5a940b6a0290b87fbd061ae9ad8cdba"
+RELEASE = "7.3.0-rc6-margay4-flip"
+CHANGED = {"CONFIG_LOCALVERSION": ('"-margay4"', '"-margay4-flip"'), "CONFIG_CHARGER_ONELI_FLIP": (None, "m")}
+_l = importlib.machinery.SourceFileLoader("m4", str(OPT / "margay4/check-recipe"))
+m4 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m4", _l))
+_l.exec_module(m4)
+in2, Wrong, need, sha, u32 = m4.in2, m4.Wrong, m4.need, m4.sha, m4.u32
+
+
+def source():
+    need(m4.source() == BASE, "installed margay4 recipe")
+    old, cfg = m4.m2.options("margay4")
+    new, test = m4.m2.options(D.name)
+    trial = OPT / "flip-battery/trial"
+    paths = []
+    for line in (trial / "series.sha256").read_text().splitlines():
+        digest, name = line.split()
+        path = (trial / name).resolve()
+        need(sha(path.read_bytes()) == digest, name)
+        paths.append("../optional/" + str(path.relative_to(OPT)))
+    need(len(paths) == 7 and new == old + paths + ["../optional/margay4-flip/0008-session.patch"], "seven patches then locked trial")
+    need(test == cfg.replace('"-margay4"', '"-margay4-flip"') + " CONFIG_CHARGER_ONELI_FLIP=m", "only the module and release name")
+    files = """options.sh 0008-session.patch check-recipe common.sh build run-margay4-flip accepted
+               flip_pins.c watchcat.inc observe.py phone charge.py alerts.patch stop.py flip58-stop.service ../flip-battery/trial/series.sha256 ../flip-battery/review/monitor.patch
+               ../pack-telemetry/oneli-flip-watch ../pack-telemetry/oneli-packs ../core-watchdog/oneli-core-wdt.c
+               ../margay4/build-margay4 ../margay4/common.sh ../margay2/checks
+               ../margay2/late-start ../margay2/check-late ../../../oneli-camera/camset ../monitoring/compare-image
+               ../monitoring/module-diff ../margay1/common.sh ../margay2/common.sh ../margay3/common.sh
+               ../../kernel-features ../../../fingerprint/check-shared ../../iris/check.py""".split()
+    return sha((BASE + test + "".join(sha((D / f).read_bytes()) for f in files)).encode())
+
+
+def trees(a, b):
+    bus = "/soc@0/geniqup@9c0000/i2c@988000"
+    ce = "/soc@0/spmi@c400000/pmic@2/gpio@8800"
+    loads = ce.replace("pmic@2", "pmic@3")
+    chip = bus + "/charger@6b"
+    zone = "/thermal-zones/flip-pack-thermal"
+    irq, = [n for n in b if n.endswith("/flip-irq-state")]
+    mux = ce + "/flip-ce-state"
+    pins = loads + "/flip-load-state"
+    new = {chip, mux, pins, irq, zone, zone+"/trips", zone+"/cooling-maps"}
+    for i in range(1, 5):
+        new.update({zone+f"/trips/pack-trip-{i}",zone+f"/cooling-maps/map{i}"})
+    need(b.keys() - a.keys() == new and not a.keys() - b.keys(), "only flip nodes added")
+    c = b[chip]
+    need(c["status"] == b"okay\0" and c["compatible"] == b"motorola,oneli-flip\0" and
+         c["reg"] == u32(0x6b) and c["constant-charge-current-max-microamp"] == u32(300000)
+         and not any("motorola,paired-power" in props for props in b.values()), "locked trial")
+    need(c["charge-enable-gpios"] == b[ce]["phandle"] + u32(2,1) and
+         c["low-load-gpios"] == b[loads]["phandle"] + u32(1,0) and
+         c["high-load-gpios"] == b[loads]["phandle"] + u32(3,0) and
+         b[ce]["pinctrl-0"] == b[mux]["phandle"] and b[ce]["pinctrl-names"] == b"default\0" and
+         c["pinctrl-0"] == b[pins]["phandle"] + b[irq]["phandle"] and
+         b[mux]["pins"] == b"gpio2\0" and b[pins]["pins"] == b"gpio1\0gpio3\0" and
+         "output-high" in b[mux] and "output-low" in b[pins], "CE high and both switches low")
+    ha, hb = ({p["phandle"]: n for n, p in t.items() if "phandle" in p} for t in (a, b))
+    bad = []
+    for n in a:
+        for k in a[n].keys() | b[n].keys():
+            x, y = a[n].get(k), b[n].get(k)
+            if x == y or (n == ce and k in ("pinctrl-names","pinctrl-0") and x is None) or k == "phandle" and y and (x or n == loads):
+                continue
+            if x is None or y is None or len(x) != len(y) or len(x) % 4 or any(x[i:i + 4] != y[i:i + 4] and (x[i:i + 4] not in ha or ha.get(x[i:i + 4]) != hb.get(y[i:i + 4])) for i in range(0, len(x), 4)):
+                if not n.startswith("/__"):
+                    bad.append((n, k))
+    need(not bad, "everything else in the device tree as in margay4" + (f". NOT: {bad[:5]}" if bad else ""))
+
+
+def build(old, new):
+    raw = [Path(p).read_bytes() for p in (old, new)]
+    need(sha(raw[0]).startswith("70f17625"), "the first image is margay4")
+    names = set(re.findall(rb"Linux version (\S+) ", raw[1]))
+    need(names == {RELEASE.encode()}, f"the kernel's name is {RELEASE}" + ("" if names == {RELEASE.encode()} else f". NOT: {sorted(names)}"))
+    ci = in2.load("ci", OPT / "monitoring/compare-image")
+    a, b = ci.image(old), ci.image(new)
+    need(a["cmdline"] == b["cmdline"], "same command line")
+    c = {k: (a["config"].get(k), b["config"].get(k)) for k in a["config"].keys() | b["config"].keys() if a["config"].get(k) != b["config"].get(k)}
+    for k in [k for k in c if in2.TOOLS.match(k)]:
+        print(f"  NOTE another build tool: {k} {c.pop(k)}")
+    need(c == CHANGED, "settings inside the image: the name and the flip module, nothing else" + ("" if c == CHANGED else f". NOT: {c}"))
+    need(all(b["config"].get(k) == "y" for k in m4.DETECTORS), "both lockup detectors are in")
+    trees(ci.fdt(a["dtb"]), ci.fdt(b["dtb"]))
+    own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
+    d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))
+    for n in [n for n in d if n in in2.BUILT]:
+        print(f"  NOTE built again, not byte for byte the same: {n}")
+        need(n in a["files"] and n in b["files"] and a["files"][n][:5] == b["files"][n][:5], f"{n} is there, same rights")
+    d = [n for n in d if n not in in2.BUILT]
+    need(not d, "start files outside the modules are identical" + (f". NOT: {d}" if d else ""))
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 3 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        print("RECIPE " + source())
+        if v[0] == "source":
+            print("The sources are those of the list. This says nothing about a finished kernel")
+        else:
+            build(*v[1:])
+            print("RESULT: PASS")
+    except (Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

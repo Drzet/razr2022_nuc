@@ -10,23 +10,28 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Now
 
+**First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Everything else waits for the phone, offline work may go on.
+
+1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
+2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
+3. First charge, first use: **passed, 29 and 30 December**, with [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md) and [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md). Both packs powered the phone for over three minutes, the charge reached 480 mA. It ended early at a wrong limit for the main pack, not at a fault. Phone back on `margay4`, all starts spent.
+4. `flip` · **One normal kernel that charges and uses the pack by itself**, PR #104. Offline, along the [results and requirements of 30 December](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8226143371). Then an independent review, then the owner. No further trial session planned.
+
+### The other work
+
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65). `kernel` has handed the phone back on 28 December, #41 and #42 are only watched. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
-4. **Next kernel `margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** margay3 plus the volume up key and a torch button on the taskbar, 200 mA, on and off. Seen on 28 December from RAM: volume up works, light and button work with patch 0004. Also in: a kernel that has stopped for good restarts after 5 s (`PANIC_TIMEOUT=5`, panic for a hard lockup). The crash of one driver does not restart the phone, and this is no watchdog for #58 (owner, 28 December). Recipe `f0fb6a6d`, final and released. The cameras are suspended, it does not wait for them. **Next, the owner,** in `tools/native-shell/optional/margay4`: `./run-margay4 back`, `./run-margay4 go`, after its PASS `./install-margay4 go`. `flip`'s modules are made for margay3 and need a build of their own for it.
+4. **`margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** Installed on 29 December: volume up, torch button, restart of a dead kernel after 5 s. [STATUS](STATUS.md) and [HARDWARE](HARDWARE.md) have to follow.
 
-5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** [Research](evidence/cellular-esim-2026-12-29.md) read and accepted, 29 December. Starts on the phone after `margay4` is installed and works. Order:
-   1. Offline now: a run script like `run-margay4` for `margay4-cellular`, **without** `CELLULAR_IPA`, start from RAM only, `boot_a` never written. Plus the build steps for `rmtfs`, `tqftpserv` and `lpac` on the phone, `rmtfs.service` masked first, nothing starts by itself.
-   2. `rmtfs` only with `-r` and `-o` on a folder of copies, never `-P` or `-s`. The script stops if a real partition is open for it.
-   3. One session with the owner: modem runs 10 minutes, then the eSIM is asked for its number. Modem kept out of radio use, recovery off, charger and dock off.
-   4. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
-   **Step 1 is written and tested offline, 29 December:** [`optional/cellular`](../tools/native-shell/optional/cellular/run-cellular), nothing released. `coordinator` reads it before the build and before the phone is used.
+5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** Scripts accepted, PR #92: [`run-cellular`](../tools/native-shell/optional/cellular/run-cellular), rules and commands in the [record](evidence/cellular-esim-2026-12-29.md). **Not released:** waits for the owner's yes to a radio that is on for some seconds and to cat5's cable staying in, then for the phone.
+   One session: 10 minutes of modem from RAM, then the question. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
+6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
 
 | What | Waits for |
 |---|---|
-| Flip battery [#58](https://github.com/Drzet/razr2022_nuc/issues/58) · `flip` | First attempt spent. Root repaired and verified offline. [9 s warning and 10 s reset](../tools/native-shell/optional/flip-watchdog/split/README.md) ready for review only. External backup and separate release required. No remount. Charging blocked, CE_N unverified |
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
 | Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |

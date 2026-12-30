@@ -1,0 +1,120 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+cd /run/flip58
+base=7.3.0-rc6-margay4
+unit=oneli-flip-watch.service
+dir=/etc/systemd/system/$unit.d
+drop=$dir/58-margay4-flip2.conf
+aux=/var/lib/oneli-margay4-flip
+stop=/etc/systemd/system/flip58-stop.service
+old=/usr/local/lib/oneli-packs
+fail() { echo "STOP: $1" >&2; exit 1; }
+trap 'fail "monitor or inspection failed. Do not proceed to watchcat."' ERR
+config() {
+  cat <<'END'
+[Service]
+ExecStart=
+ExecStart=/bin/sh -c 'if grep -qxF 7.3.0-rc6-margay4-flip2 /proc/sys/kernel/osrelease; then exec /usr/bin/python3 -IB /var/lib/oneli-margay4-flip/reader; else exec /usr/local/lib/oneli-packs/oneli-flip-watch; fi'
+END
+}
+base_only() { [ "$(uname -r)" = "$base" ] || fail "expected installed margay4"; }
+verify() {
+  cmp flip58-stop.service "$stop"
+  for f in reader stop.py oneli-packs; do cmp "$f" "$aux/$f"; done
+  config | cmp - "$drop"
+  systemctl is-enabled -q flip58-stop.service
+  systemctl is-enabled -q "$unit"
+}
+case "$1" in
+stage)
+  base_only
+  test ! -e "$stop" && test ! -e "$drop" && test ! -e "$aux" || fail "previous session present, use back"
+  systemctl is-enabled -q "$unit"
+  install -d -m 755 "$dir"
+  mkdir -m 700 "$aux"
+  install -m 600 reader stop.py oneli-packs "$aux/"
+  install -m 644 flip58-stop.service "$stop"
+  cmp -s previous "$old/oneli-flip-watch" || cmp oneli-flip-watch "$old/oneli-flip-watch"
+  install -m 755 monitor "$aux/monitor"
+  install -m 755 monitor "$old/.flip58-new"
+  mv -T "$old/.flip58-new" "$old/oneli-flip-watch"
+  (set -C; config > "$drop")
+  systemctl daemon-reload
+  systemctl enable --now flip58-stop.service
+  verify
+  systemctl is-active -q flip58-stop.service
+  systemctl restart "$unit"
+  sync ;;
+ready)
+  verify
+  cmp monitor "$old/oneli-flip-watch"
+  [ "$(uname -r)" = "$base-flip2" ]
+  status=$(cat /sys/class/power_supply/oneli-flip/trial)
+  [[ $status == "0 0 0 0 "[01] ]] || fail "not locked"
+  systemctl is-active -q "$unit"
+  test ! -e /sys/module/oneli_core_wdt
+  ! compgen -G '/dev/watchdog*' >/dev/null || fail "watchdog busy"
+  ;;
+back)
+  base_only
+  if [ -e "$stop" ]; then
+    cmp flip58-stop.service "$stop"
+    systemctl is-active -q flip58-stop.service || fail "startup stop missing, keep it installed"
+    timeout 12 python3 -IB stop.py
+    systemctl disable --now flip58-stop.service
+    rm -- "$stop"
+    systemctl daemon-reload
+  fi
+  if [ -e "$drop" ]; then
+    config | cmp - "$drop"
+    rm -- "$drop"
+    systemctl daemon-reload
+    systemctl restart "$unit"
+  fi
+  if [ -d "$aux" ]; then
+    for f in reader monitor stop.py oneli-packs; do
+      if [ -e "$aux/$f" ]; then cmp "$f" "$aux/$f"; rm -- "$aux/$f"; fi
+    done
+    rmdir "$aux"
+  fi
+  systemctl is-active -q "$unit"
+  echo "Installed monitor active" ;;
+restore)
+  base_only
+  test ! -e "$drop"
+  cmp monitor "$old/oneli-flip-watch"
+  cmp -s original previous || cmp original oneli-flip-watch
+  install -m 755 original "$old/.flip58-new"
+  mv -T "$old/.flip58-new" "$old/oneli-flip-watch"
+  systemctl restart "$unit" ;;
+before|rehearsal|trial|last|after)
+  systemctl is-active -q "$unit"
+  pid=$(systemctl show -p MainPID --value "$unit")
+  [[ $pid =~ ^[1-9][0-9]*$ ]] || fail "monitor has no PID"
+  case "$1" in
+    trial|last)
+      [ "$(uname -r)" = "$base-flip2" ] || fail "wrong RAM kernel"
+      cmp reader "$aux/reader"
+      grep -Fzxq "$aux/reader" "/proc/$pid/cmdline"
+      [ -e /sys/class/power_supply/oneli-flip/monitor ] || fail "driver not bound" ;;
+    *)
+      base_only
+      cmp oneli-packs "$old/oneli-packs"
+      if [ "$1" != before ]; then
+        verify
+        systemctl is-active -q flip58-stop.service
+        journalctl -b -u flip58-stop.service -o short-monotonic --no-pager
+        echo "Startup first settings $(cat /run/flip58-start)"
+        cmp monitor "$old/oneli-flip-watch"
+      else
+        cmp -s previous "$old/oneli-flip-watch" || cmp oneli-flip-watch "$old/oneli-flip-watch"
+      fi
+      grep -Fzxq "$old/oneli-flip-watch" "/proc/$pid/cmdline" ;;
+  esac
+  python3 -IB observe.py "$1"
+  if [ "$1" = rehearsal ] || [ "$1" = after ]; then
+    [ "$(cat /run/flip58-start)" = clear ] || fail "charger settings changed or initial read failed during reset"
+  fi ;;
+*) fail "unknown action" ;;
+esac
