@@ -11,7 +11,7 @@
 set -uo pipefail
 R=${ROOT:-}; V=$R/var/lib/oneli-cellular; T=$R/usr/local/lib/oneli-cellular; E=$V/efs; RUN=$R/run/oneli-cellular-session; CONF=$R/etc/modprobe.d/oneli-cellular.conf
 PL=$R/dev/disk/by-partlabel; Q=qrtr://0; TFTP=$R/var/lib/tqftpserv
-RMTFS=b30a3eb38f9af283f18dbd3c7755653efc52c094; TQFTP=eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b; LPAC=b93436bd0cf3729f4553bffebce360137468c087
+RMTFS=b30a3eb38f9af283f18dbd3c7755653efc52c094; TQFTP=eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b; LPAC=b93436bd0cf3729f4553bffebce360137468c087; BUILT="$RMTFS $TQFTP $LPAC fsg-folder"
 # Name of the copy, partition. The first three are what the modem asks for. fsg_a and fsg_b were identical on 26 December
 PARTS="modem_fs1:modemst1 modem_fs2:modemst2 modem_fsc:fsc fsg.ext4:fsg_a"
 PACKS="git ca-certificates gcc make pkg-config meson ninja-build cmake libudev-dev libqrtr-dev libzstd-dev liblzma-dev libcjson-dev libqmi-glib-dev libqrtr-glib-dev libqmi-utils"
@@ -24,6 +24,8 @@ fetch() { # name, address, commit: git itself checks the content against the com
 build() { # Programs only, copied by hand: no "make install", so no service file comes along
   local w=$1 n=$2; cd "$w" || return 1
   make -C rmtfs rmtfs && install -m 755 rmtfs/rmtfs "$n/" || return 1
+  # Android also serves the modem the folder /vendor/fsg, tqftpserv refuses it. Here it is the copy of that folder
+  sed -i 's|^\tfprintf(stderr, "invalid path %s, rejecting.n", path);|\tif (!strncmp(path, "/readonly/vendor/fsg/", 21)) { char p[PATH_MAX]; snprintf(p, sizeof(p), "/var/lib/oneli-cellular/fsg/%s", path + 21); return open(p, O_RDONLY); }\n&|' tqftpserv/translate.c && grep -q 'oneli-cellular/fsg/' tqftpserv/translate.c || return 1
   meson setup tq tqftpserv && ninja -j 2 -C tq tqftpserv && install -m 755 tq/tqftpserv "$n/" || return 1
   # lpac forgets to set a value to zero and crashes when it ends. Without HTTP it cannot load a profile
   sed -i 's/malloc(sizeof(struct qmi_data))/calloc(1, sizeof(struct qmi_data))/' lpac/driver/apdu/qmi_qrtr.c && grep -q 'calloc(1, sizeof(struct qmi_data))' lpac/driver/apdu/qmi_qrtr.c || return 1
@@ -33,7 +35,7 @@ tools() {
   local s w p new; mkdir -p -m 700 "$V"
   systemctl mask rmtfs.service tqftpserv.service > /dev/null 2>&1; masked || no "rmtfs.service and tqftpserv.service are not masked. Nothing was installed"
   ok "rmtfs.service and tqftpserv.service are masked"
-  if [ "$(cat "$T/built" 2>/dev/null)" = "$RMTFS $TQFTP $LPAC" ]; then have_tools; return; fi
+  if [ "$(cat "$T/built" 2>/dev/null)" = "$BUILT" ]; then have_tools; return; fi
   apt-get update > "$V/apt.log" 2>&1 || no "no package lists. Is the phone in a network?"
   # shellcheck disable=SC2086
   s=$(LC_ALL=C apt-get -s install --no-install-recommends $PACKS 2>&1) || { tail -4 <<< "$s"; no "the packages do not fit. Nothing was installed"; }
@@ -48,10 +50,10 @@ tools() {
   w=$(mktemp -d "$R/var/tmp/oneli-cellular.XXXXXX") && new=$(mktemp -d "$T.XXXXXX") && chmod 755 "$new" || no "no folder to build in"
   (cd "$w" && fetch rmtfs https://github.com/linux-msm/rmtfs $RMTFS && fetch tqftpserv https://github.com/linux-msm/tqftpserv $TQFTP && fetch lpac https://github.com/estkme-group/lpac $LPAC) > "$V/build.log" 2>&1 || no "sources not fetched, see $V/build.log"
   echo "      building"; (build "$w" "$new") >> "$V/build.log" 2>&1 || { tail -5 "$V/build.log"; no "not built, see $V/build.log"; }
-  echo "$RMTFS $TQFTP $LPAC" > "$new/built"; [ ! -e "$T" ] || mv "$T" "$w/old"; mv "$new" "$T"; rm -rf "${w:?}"; have_tools; }
+  echo "$BUILT" > "$new/built"; [ ! -e "$T" ] || mv "$T" "$w/old"; mv "$new" "$T"; rm -rf "${w:?}"; have_tools; }
 lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_APDU=qmi_qrtr LPAC_HTTP=stdio timeout "${LT:-60}" "$T/lpac/bin/lpac" "$@"; }
 have_tools() {
-  [ "$(cat "$T/built" 2>/dev/null)" = "$RMTFS $TQFTP $LPAC" ] && [ -x "$T/rmtfs" ] && [ -x "$T/tqftpserv" ] && [ -s "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so" ] && command -v qmicli > /dev/null || no "the tools are not complete. First: run-cellular tools"
+  [ "$(cat "$T/built" 2>/dev/null)" = "$BUILT" ] && [ -x "$T/rmtfs" ] && [ -x "$T/tqftpserv" ] && [ -s "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so" ] && command -v qmicli > /dev/null || no "the tools are not complete. First: run-cellular tools"
   masked || no "rmtfs.service or tqftpserv.service is not masked"
   lpac version 2>/dev/null | grep -q '"code":0' || no "lpac does not start"
   ok "rmtfs, tqftpserv, lpac and qmicli are there, nothing starts them by itself"; }
@@ -80,6 +82,22 @@ copies() { # reads the partitions, never writes them
   have_copies || no "the copies are damaged"; same || no "a copy differs from its partition"
   ok "copies of the modem's four storage partitions, identical, for root only"
   ok "factory settings for the modem: $(cat "$E/picked")"; }
+# The modem's own files. Android serves it persist:/rfs/msm/mpss as /readwrite. Without them it writes "blank dhob in trusted
+# mode, functionality blocked" (30 December). They hold calibration and the phone's identity: root only, never shown.
+# debugfs opens the partition read-only. The modem gets a copy of the copy, so nothing that it writes comes back here
+own_files() {
+  local a b; a=$(mktemp -d "$V/new.XXXXXX") && b=$(mktemp -d "$V/new.XXXXXX") && mkdir "$a/fsg" || no "no folder for the modem's own files"
+  debugfs -R "rdump /rfs/msm/mpss $a" "$PL/persist" > /dev/null 2>&1; debugfs -R "rdump /rfs/msm/mpss $b" "$PL/persist" > /dev/null 2>&1; debugfs -R "rdump / $a/fsg" "$E/fsg.ext4" > /dev/null 2>&1
+  [ -s "$a/mpss/shob.bin" ] && [ -s "$a/mpss/dhob.bin" ] && [ -s "$a/mpss/datablock/id_00" ] && diff -r "$a/mpss" "$b/mpss" > /dev/null || { rm -rf "${a:?}" "${b:?}"; no "the modem's own files were not read from persist"; }
+  [ -s "$a/fsg/mcfg_sw/mbn_sw.dig" ] || { rm -rf "${a:?}" "${b:?}"; no "the folder fsg was not unpacked"; }
+  rm -rf "${V:?}/rfs" "${V:?}/fsg"; mv "$a/mpss" "$V/rfs" && mv "$a/fsg" "$V/fsg" && chmod -R u+rwX,go= "$V/rfs" "$V/fsg" || no "the modem's own files were not stored"; rm -rf "${a:?}" "${b:?}"
+  ok "copies of the modem's own files: $(find "$V/rfs" -type f | wc -l) from persist, and the folder fsg"; }
+REPORTS="hob_report.txt dhob_report.txt datablock_report.txt simlock_report.txt"
+serve() { # a fresh copy for this session. Without the old reports, so that what is there afterwards is of this session
+  local r; rm -rf "${TFTP:?}"; mkdir -p -m 700 "$TFTP" && cp -a "$V/rfs/." "$TFTP/" || return 1; for r in $REPORTS; do rm -f "${TFTP:?}/$r"; done; [ -s "$TFTP/dhob.bin" ]; }
+blocked() { local r; for r in $REPORTS; do ! grep -aqE 'FATAL|Failed to read HOB|functionality blocked' "$TFTP/$r" 2>/dev/null || return 0; done; return 1; }
+reports() { local r; for r in $REPORTS; do [ -s "$TFTP/$r" ] || { echo "      $r: none"; continue; }; echo "      $r: $(wc -l < "$TFTP/$r") lines, trouble in $(grep -acE 'FATAL|ERR|[Ff]ail' "$TFTP/$r")"
+  tr -cd '[:print:]\n' < "$TFTP/$r" | grep -E 'FATAL|ERR|[Ff]ail' | sed -E 's/[0-9A-Fa-f]{6,}/.../g' | cut -c1-120 | head -8 | sed 's/^/        /'; done; }
 firmware() { # the same path that the kernel uses
   local p; p=$(cat "$R/sys/module/firmware_class/parameters/path"); p=$R$p; [ -s "$p/modem.mdt" ] && [ "$(find -L "$p" -maxdepth 1 -name 'modem.b[0-9]*' -size +0 2>/dev/null | wc -l)" -gt 5 ] || no "modem.mdt and its parts are not at $p"
   ok "modem firmware is at ${p#"$R"}"; }
@@ -92,7 +110,7 @@ room() { # The shared memory's place, on the running margay4: inside memory, and
   a=$(od -An -tx8 --endian=big "$t/chosen/linux,initrd-start" | tr -d ' '); s=$(od -An -tx8 --endian=big "$t/chosen/linux,initrd-end" | tr -d ' '); [ -n "$a" ] && [ -n "$s" ] && ! ((0x$a < e && 0x$s > b)) || no "the ramdisk lies at 0xc0000000, or its place is unknown"
   ok "the place of the shared memory is free on this phone"; }
 prepare() {
-  have_tools; room; copies; firmware
+  have_tools; room; copies; own_files; firmware
   printf '# oneli cellular: only run-cellular loads these\nblacklist rmtfs_mem\nblacklist ipa\n' > "$CONF" && sync || no "$CONF was not written"
   ok "the modem's memory driver does not load by itself"; }
 rproc() { local d; for d in "$R"/sys/class/remoteproc/remoteproc*; do case "$(readlink -f "$d/device")" in */4080000.remoteproc) echo "$d"; return;; esac; done; return 1; }
@@ -133,7 +151,7 @@ session() {
   local secs=$1 most=$2 d x p t0 now m radio='' last=0 slot n
   mkdir -p -m 700 "$RUN"; : > "$RUN/result"
   case "$(uname -r)" in *-margay4-cellular) ;; *) bad "this kernel has no modem: $(uname -r)";; esac
-  (have_tools; copies; firmware) || bad "the preparation is not complete"
+  (have_tools; copies; own_files; firmware) || bad "the preparation is not complete"
   d=$(rproc) || bad "the kernel does not know the modem"; [ "$(cat "$d/state")" = offline ] || bad "the modem is not off: $(cat "$d/state")"
   # A "no" ends cellular, so it has to come from a fresh start
   ! dmesg | grep -q 'oneli-cellular: starting the modem' || bad "the modem has run before in this start. First: run-cellular back, then go"
@@ -144,7 +162,7 @@ session() {
   x=$(cat "$R/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr" 2>/dev/null); m=$(cat "$R/sys/class/rmtfs/qcom_rmtfs_mem1/size" 2>/dev/null)
   [[ $x =~ ^0x[0-9a-f]+$ && $m =~ ^0x[0-9a-f]+$ ]] && ((x >= 0xc0001000 && x + m < 0xe0000000 && m == 0x280000)) || bad "the shared memory is not where it belongs: ${x:-none} ${m:-}"
   ok "shared memory at $x, size $m"
-  systemctl reset-failed oneli-rmtfs oneli-tqftpserv oneli-radio-off 2>/dev/null; mkdir -p -m 700 "$TFTP"
+  systemctl reset-failed oneli-rmtfs oneli-tqftpserv oneli-radio-off 2>/dev/null; serve || bad "the modem's own files are not in their place"
   # No device but the shared memory, no write access but tqftpserv's own folder. Never -P (real partitions), never -s (starts the modem)
   systemd-run -q --unit=oneli-tqftpserv -p DevicePolicy=closed -p ProtectSystem=strict -p ProtectHome=yes -p "ReadWritePaths=$TFTP" stdbuf -oL "$T/tqftpserv" || bad "tqftpserv does not start"
   systemd-run -q --unit=oneli-rmtfs -p DevicePolicy=closed -p "DeviceAllow=/dev/qcom_rmtfs_mem1 rw" -p ProtectSystem=strict -p ProtectHome=yes stdbuf -oL "$T/rmtfs" -r -o "$E" -v || end MODEM "rmtfs does not start. The modem was not started"
@@ -170,6 +188,7 @@ session() {
     journalctl --sync 2>/dev/null; sync -f "$V"; sleep "${TICK:-1}"; done
   [ -n "$radio" ] || end MODEM "the modem ran, but never said whether its radio is on"
   ok "the modem ran for $secs s"
+  reports; if blocked; then echo "  NOT accepted: the modem still misses something of its own"; else ok "the modem reports nothing missing"; fi
   # First with the radio off. The SIM card in the tray is the control: only when it is seen do the slots work at all
   slots; show; slot=$(awk '/Physical slot/ {n = $3 + 0} /Slot status:/ {a[n] = $3} /Is eUICC: yes/ {if (!f) f = n} END {if (f) print f, a[f]}' <<< "$ST")
   if [ "${slot#* }" = inactive ]; then echo "      the eSIM is in slot ${slot% *}, which is not in use. Switching to it, only until the modem stops"
@@ -178,7 +197,8 @@ session() {
   listed || end ESIM-UNDECIDED "the modem does not list two slots"
   ! silent || end ESIM-UNDECIDED "the modem sees the eSIM, but lpac gets no answer from it"
   case "$(seen)" in
-  0) end ESIM-UNDECIDED "the SIM card in the tray is not seen either. So the slots do not work yet: their settings or their supply. This says nothing about the eSIM" ;;
+  0) ! blocked || end ESIM-UNDECIDED "no card is seen, and the modem says that it is blocked, see its reports above"
+     end ESIM-UNDECIDED "the SIM card in the tray is not seen either. So the slots do not work yet: their settings or their supply. This says nothing about the eSIM" ;;
   1) ok "the SIM card is seen, the other slot is empty" ;;
   *) end ESIM-UNDECIDED "the modem sees a card in both slots, but lpac gets no answer from the eSIM" ;; esac
   [ "$most" -gt 0 ] || end ESIM-UNDECIDED "the SIM card is seen, the eSIM is not. The radio was not to be switched on"
@@ -191,6 +211,7 @@ session() {
   show; ask; slots; [ "$(seen)" != 2 ] || { echo "      a second card is there now, asking once more"; sleep "${TICK:-4}"; ask; slots; }; show; m=$(mode); now=$(($(date +%s) - T1)); x=$(cat "$d/state")
   # What counts as the final no: everything below is true, read after the last question. Anything missing is undecided
   [ "$x" = running ] || end MODEM "the modem ended while the eSIM was asked: $(why)"
+  ! blocked || end ESIM-UNDECIDED "no answer, but the modem says that it is blocked, see its reports above"
   [ "$m" = online ] && [ $now -lt "$most" ] || end ESIM-UNDECIDED "no answer, but the radio was not on until the end: ${m:-no answer} after $now s"
   ! silent || end ESIM-UNDECIDED "the modem sees the eSIM with the radio on, but lpac gets no answer from it"
   listed && [ "$(seen)" = 1 ] || end ESIM-UNDECIDED "no answer, but the modem does not show exactly one card, the one in the tray"

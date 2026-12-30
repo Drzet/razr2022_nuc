@@ -17,7 +17,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 
 ```
 ./run-cellular build     # the phone is not needed
-./run-cellular tools     # rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
+./run-cellular tools     # again once, tqftpserv has changed: rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
 ./run-cellular go        # one start from RAM, 2 minutes of modem, the question. See "The next test"
 ./run-cellular back      # margay4 again. "remove" takes tools and copies off as well
 ```
@@ -119,20 +119,28 @@ Motorola mounts `fsg` as a file system. When the modem asks for `modem_fsg`, `ve
 | `/readonly/vendor/fsg/mcfg_hw/mbn_hw.dig` | no such folder in `fsg` | refused, probably also missing in Android |
 | `/readwrite/datablock/id_00`, `slid_00`, `shob.bin`, `dhob.bin`, `mot_rfs/imei_sv`, `ota_firewall/ruleset` | in `persist`, `/rfs/msm/mpss`. Which exist is open | an empty folder, not found |
 
-Whether one of them decides about the card slots is not known. [`rfs-look`](../../tools/native-shell/optional/cellular/rfs-look) lists what the phone has, by name only.
+**The modem says itself that this blocked it.** Its two reports of the third session (`rfs-look`, longer numbers hidden):
 
-`phone prepare` now follows this rule on a copy and says which file it took. Without a fitting name it stops.
+> `Failed to read HOB file` · `FATAL: decryption failed` · `DHOB authentication failed` · `FATAL: blank dhob in trusted mode` · `FATAL: dhob functionality blocked`
+
+HOB and DHOB are Motorola's hardware and calibration files. **All of them are on the phone**, in `persist`: `shob.bin`, `dhob.bin`, `datablock/id_00`, `id_01`, `slid_00`, `mot_rfs/imei_sv`, `cal_rfs/`. That a blocked modem also leaves its card slots off is `[INFERRED]`. It is now the first suspect, before radio, `fsg` and NFC.
+
+So `phone prepare` copies them, reading `persist` only (`debugfs`, root only, never shown), and every session gives the modem a fresh copy of that copy. What the modem writes stays in it. `/readonly/vendor/fsg/` is served from a copy as well, with one added line in `tqftpserv`. **The tools have to be built again on the phone once** (`run-cellular tools`, needs a network). After the session the script shows the reports' trouble lines. While the modem says it is blocked, there is no `ESIM-NO`.
+
+Not known: whether the modem would write a new state into `dhob.bin` that Android later misses. On the phone that file is unchanged since November 2022.
+
+For `modem_fsg`, `phone prepare` now follows the rule above on a copy (`onelipvt_dsds_prc.img.gz` is there) and says which file it took. Without a fitting name it stops.
 
 ## The next test (script only, same kernel image, not released)
 
 `go` uses the finished image and compiles nothing. It needs `1` in `released-starts`. **A SIM card is in the tray, any card: the control.** So far no card was ever seen.
 
-1. Right factory settings. 2 minutes of modem, radio off.
+1. The modem has its own files. 2 minutes of modem, radio off. Its reports are read.
 2. Both slots are read and the eSIM is asked, the cards are switched on once, the same again.
    - SIM card not seen either: `ESIM-UNDECIDED`, the slots do not work yet.
    - **SIM card seen, eSIM not: only then the radio goes on, for at most 60 s in total.** Another phone of this chip family shows empty slots with its modem not online, and its author names that as a thing to test ([issue 106](https://github.com/omnipha/linux-qualcomm-sm8450/issues/106)). 30 s for the card to appear, the rest for the questions. A timer of its own switches the radio off if the script hangs. `RADIO=0` leaves this out.
 
-**`ESIM-NO` means: Linux does not get to it.** It ends cellular and needs all of this, read back after the last question: a fresh start, the modem running, Motorola's settings file in use, the SIM card in the tray seen, the other slot empty, the cards switched on with the radio on, the radio `online` for at least 30 s and until the end. Anything missing is `ESIM-UNDECIDED`.
+**`ESIM-NO` means: Linux does not get to it.** It ends cellular and needs all of this, read back after the last question: a fresh start, the modem running and not reporting that it is blocked, Motorola's settings file in use, the SIM card in the tray seen, the other slot empty, the cards switched on with the radio on, the radio `online` for at least 30 s and until the end. Anything missing is `ESIM-UNDECIDED`.
 
 **The NFC chip is not touched.** `nfc-power` and `test-nfc` stay in the folder for later, nothing calls them.
 

@@ -27,7 +27,7 @@ P
 cat > "$t/bin/modem" <<'P'
 #!/bin/bash
 X=$ROOT/x; S=$ROOT/sys/class/remoteproc/remoteproc1/state; while [ -e $X/on ]; do case "$(cat $S 2>/dev/null)" in
-start) if [ -s $X/nostart ]; then echo offline > $S; else echo running > $S; date +%s%N > $X/up; fi; echo started >> $X/calls;;
+start) echo "own $(cat $ROOT/var/lib/tqftpserv/dhob.bin 2>&1), report $(ls $ROOT/var/lib/tqftpserv | grep -c report)" >> $X/calls; echo "x.c, 1: s_hob_init" > $ROOT/var/lib/tqftpserv/hob_report.txt; [ ! -s $X/blockedm ] || echo "x.c, 2: FATAL: blank dhob 356789012345678" > $ROOT/var/lib/tqftpserv/dhob_report.txt; if [ -s $X/nostart ]; then echo offline > $S; else echo running > $S; date +%s%N > $X/up; fi; echo started >> $X/calls;;
 stop) if [ -s $X/nostop ]; then echo running > $S; else echo offline > $S; fi; echo stopped >> $X/calls;;
 running) [ ! -s $X/crash ] || echo crashed > $S; [ ! -s $X/diskopens ] || ln -sfn /dev/sdf7 $ROOT/proc/11/fd/4; [ ! -s $X/writes ] || echo other > $ROOT/dev/disk/by-partlabel/modemst1;; esac; sleep 0.01; done
 P
@@ -56,17 +56,19 @@ printf '#!/bin/bash\nsed "s/^/ii /" $ROOT/x/dpkg\n' > "$t/bin/dpkg-query"; chmod
 SLOT1=$'  Physical slot 1:\n     Card status: absent\n     Slot status: active\n    Logical slot: 1'
 two() { printf '%s\n  Physical slot 2:\n     Card status: present\n     Slot status: %s\n           ICCID: 89440000000000000001\n       Is eUICC: %s\n             EID: 89049032000000000000000000000001\n' "$SLOT1" "$1" "$2"; }
 cell() { local f=$1 h; h=00000000${2}00000000$3; printf "$(sed 's/../\\x&/g' <<< "$h")" > "$f"; }     # address and size, as in a device tree
-fsg() { rm -rf "$t/g" "$1"; mkdir "$t/g"; local f=$1 x; shift; for x; do echo "settings $x" | gzip > "$t/g/$x.img.gz"; done; echo x > "$t/g/readme"; mkfs.ext4 -q -d "$t/g" "$f" 2M > /dev/null 2>&1; }     # as Motorola's partition
+fsg() { rm -rf "$t/g" "$1"; mkdir "$t/g"; local f=$1 x; shift; for x; do echo "settings $x" | gzip > "$t/g/$x.img.gz"; done; mkdir -p "$t/g/mcfg_sw" "$t/g/oneli/prc"; echo dig > "$t/g/mcfg_sw/mbn_sw.dig"; echo mbn > "$t/g/a.mbn"; ln -s ../../a.mbn "$t/g/oneli/prc/a.mbn"; mkfs.ext4 -q -d "$t/g" "$f" 2M > /dev/null 2>&1; }     # as Motorola's partition
+persist() { local f=$1 x; shift; rm -rf "$t/g"; mkdir -p "$t/g/rfs/msm/mpss/datablock"; for x; do echo "$x of 2022" > "$t/g/rfs/msm/mpss/$x"; done; mkfs.ext4 -q -d "$t/g" "$f" 2M > /dev/null 2>&1; }
+persist "$t/persist" shob.bin dhob.bin datablock/id_00 dhob_report.txt
 fsg "$t/fsg" onelipvt_dsds_row oneli_dsds_row onelipvt_dsds_na oneli_ss_row row 0
 new() { # a phone with tools, copies and modem firmware
   n=$((n + 1)); export ROOT=$t/f$n; F=$ROOT; X=$F/x; mkdir -p "$X" "$F"/{dev/disk/by-partlabel,etc/modprobe.d,etc/systemd/system,run,var/tmp,proc,fw,soc/4080000.remoteproc,soc/3000000.remoteproc,sys/module/firmware_class/parameters,sys/class/rmtfs/qcom_rmtfs_mem1} "$F"/sys/class/remoteproc/remoteproc{0,1}
-  for p in modemst1 modemst2 fsc; do echo "$p" > "$F/dev/disk/by-partlabel/$p"; done; for p in fsg_a fsg_b; do cp "$t/fsg" "$F/dev/disk/by-partlabel/$p"; done; printf '%s' "console=x androidboot.radio=ROW androidboot.serialno=SECRET0123456789" > "$F/proc/cmdline"; printf 'androidboot.revision = "pvt"\nandroidboot.fsg-id = "reteu"\n' > "$F/proc/bootconfig"; echo /fw > "$F/sys/module/firmware_class/parameters/path"; for p in mdt b00 b01 b02 b03 b04 b05 b06; do echo x > "$F/fw/modem.$p"; done
+  for p in modemst1 modemst2 fsc; do echo "$p" > "$F/dev/disk/by-partlabel/$p"; done; for p in fsg_a fsg_b; do cp "$t/fsg" "$F/dev/disk/by-partlabel/$p"; done; cp "$t/persist" "$F/dev/disk/by-partlabel/persist"; printf '%s' "console=x androidboot.radio=ROW androidboot.serialno=SECRET0123456789" > "$F/proc/cmdline"; printf 'androidboot.revision = "pvt"\nandroidboot.fsg-id = "reteu"\n' > "$F/proc/bootconfig"; echo /fw > "$F/sys/module/firmware_class/parameters/path"; for p in mdt b00 b01 b02 b03 b04 b05 b06; do echo x > "$F/fw/modem.$p"; done
   ln -s ../../../../soc/3000000.remoteproc "$F/sys/class/remoteproc/remoteproc0/device"; ln -s ../../../../soc/4080000.remoteproc "$F/sys/class/remoteproc/remoteproc1/device"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"; echo offline > "$F/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$F/sys/class/remoteproc/remoteproc1/recovery"
   echo 0x00000000c0001000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr"; echo 0x0000000000280000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/size"
   B=$F/sys/firmware/devicetree/base; mkdir -p "$B"/{memory,chosen,reserved-memory/{memory@bb000000,firmware@b8000000}}; cell "$B/memory/reg" 80000000 80000000; cell "$B/reserved-memory/memory@bb000000/reg" bb000000 05000000; cell "$B/reserved-memory/firmware@b8000000/reg" b8000000 02b00000
   printf '\0\0\0\0\xb7\x23\x60\0' > "$B/chosen/linux,initrd-start"; printf '\0\0\0\0\xb7\xff\xf0\xe8' > "$B/chosen/linux,initrd-end"
   T=$F/usr/local/lib/oneli-cellular; mkdir -p "$T/lpac/bin" "$T/lpac/lib/lpac/driver"; for p in rmtfs tqftpserv; do printf '#!/bin/bash\n' > "$T/$p"; chmod +x "$T/$p"; ln -s /dev/null "$F/etc/systemd/system/$p.service"; done; echo x > "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so"
-  echo "$(sed -nE 's/^RMTFS=([0-9a-f]*); TQFTP=([0-9a-f]*); LPAC=([0-9a-f]*)$/\1 \2 \3/p' "$here/phone")" > "$T/built"
+  echo "$(sed -nE 's/^RMTFS=([0-9a-f]*); TQFTP=([0-9a-f]*); LPAC=([0-9a-f]*);.*$/\1 \2 \3 fsg-folder/p' "$here/phone")" > "$T/built"
   cat > "$T/lpac/bin/lpac" <<'P'
 #!/bin/bash
 X=$ROOT/x; [ "$1" != version ] || { echo '{"payload":{"code":0}}'; exit; }; echo "lpac slot $LPAC_APDU_QMI_UIM_SLOT" >> $X/calls; a=$(cat $X/answers); [ "$a" != power ] || { [ ! -s $X/powered ] || a=1; }; [ "$a" != radio ] || { [ "$(cat $X/mode)" != online ] || a=2; }; [ "$a" != switched ] || { [ ! -s $X/active ] || a=1; }
@@ -95,6 +97,10 @@ nocard() { sim; sed -i 's/present/absent/;/ICCID/d' "$X/slots"; }
 both() { sed 's/absent/present/' "$X/slots"; echo "       Is eUICC: yes"; }
 new; sim; s "SIM seen, eSIM not, radio tried: the final no" "ESIM-NO: Linux does not get to the eSIM: the SIM card is seen, the eSIM's slot stays empty, factory settings onelipvt_dsds_row.img.gz, radio on for" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"; grep -q -- '--on-active=6 --timer-property=AccuracySec=1s' "$X/calls" || wrong "no timer for the radio"
 grep -q 'radio is off again, it was on for [3-6] s' <<< "$out" || wrong "radio time: $(grep radio <<< "$out")"
+grep -qx "own dhob.bin of 2022, report 0" "$X/calls" || wrong "the modem did not find its own files: $(grep own "$X/calls")"; [ "$(stat -c %a "$F/var/lib/oneli-cellular/rfs" "$F/var/lib/tqftpserv" | xargs)" = "700 700" ] || wrong "rights of the modem's files"; cmp -s "$t/persist" "$F/dev/disk/by-partlabel/persist" || wrong "PERSIST CHANGED"
+[ "$(cat "$F/var/lib/oneli-cellular/fsg/oneli/prc/a.mbn")" = mbn ] && [ "$(cat "$F/var/lib/oneli-cellular/fsg/mcfg_sw/mbn_sw.dig")" = dig ] || wrong "folder fsg"
+new; nocard; on blockedm; s "no card, the modem says blocked" "ESIM-UNDECIDED: no card is seen, and the modem says that it is blocked" started; grep -q "FATAL: blank dhob ...$" <<< "$out" || wrong "report not shown or not hidden"
+new; sim; on blockedm; s "SIM seen, the modem says blocked: no final no" "ESIM-UNDECIDED: no answer, but the modem says" started
 new; nocard; s "SIM not seen either" "ESIM-UNDECIDED: the SIM card in the tray is not seen" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
 new; sim; both > "$X/s2"; mv "$X/s2" "$X/slots"; s "both seen, eSIM silent" "ESIM-UNDECIDED: the modem sees the eSIM, but" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
 new; sim; echo 2 > "$X/answers"; s "SIM in slot 1, eSIM answers in slot 2" "ESIM-YES: Linux reads the eSIM, in slot 2, with the radio low-power" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
@@ -127,6 +133,7 @@ new; fsg "$F/dev/disk/by-partlabel/fsg_a" onelipvt_reteu_dsds_row onelipvt_dsds_
 new; fsg "$F/dev/disk/by-partlabel/fsg_a" row 0 onelipvt_dsds_na; p_ "only the region" row; new; fsg "$F/dev/disk/by-partlabel/fsg_a" 0; p_ "the last one" 0
 new; fsg "$F/dev/disk/by-partlabel/fsg_a" eqs_dsds_row; t_ 1 "none of Motorola's names" "no name fits" prepare; new; echo raw > "$F/dev/disk/by-partlabel/fsg_a"; t_ 1 "no packed settings" "not a file system" prepare
 new; : > "$F/proc/cmdline"; t_ 1 "does not say region" "region unknown" prepare; ! grep -q SECRET <<< "$out" || wrong "serial shown"; new; sed -i /fsg-id/d "$F/proc/bootconfig"; fsg "$F/dev/disk/by-partlabel/fsg_a" onelipvt_reteu_dsds_row onelipvt_dsds_row; t_ 1 "settings per carrier" "carrier unknown" prepare
+new; persist "$F/dev/disk/by-partlabel/persist" shob.bin; t_ 1 "own files were not read" "own files missing" prepare; new; rm "$F/dev/disk/by-partlabel/persist"; t_ 1 "own files were not read" "no persist" prepare; ! ls -d "$F"/var/lib/oneli-cellular/new.* > /dev/null 2>&1 || wrong "folders left"
 new; rm "$F/dev/disk/by-partlabel/fsc"; t_ 1 "fsc not found" "partition missing" prepare
 new; run prepare; echo meson > "$F/var/lib/oneli-cellular/added"; echo meson >> "$X/dpkg"; on needed; run remove; grep -q "other packages need" <<< "$out" && [ -e "$T" ] && : > "$X/needed" && run remove; done_; [ ! -e "$T" ] && [ ! -e "$F/var/lib/oneli-cellular" ] && [ ! -e "$F/etc/modprobe.d/oneli-cellular.conf" ] && ! grep -q meson "$X/dpkg" && [ "$(cat "$F/dev/disk/by-partlabel/fsc")" = fsc ] && echo "ok    remove" || wrong "remove: $out"
 rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

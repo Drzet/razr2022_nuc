@@ -174,3 +174,5 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
   The other verdicts are in the [table](evidence/sister-ports-comparison-2026-12-26.md).
 - **M4, cache-coherent Wi-Fi and USB:** a wrong entry damages data without a message.
   Only alone, with a test of large transfers.
+- **Motorola's modem needs its own files from `persist`** (`/rfs/msm/mpss`), or it runs and blocks itself.
+  `tqftpserv` starts with an empty folder and says nothing. Read `hob_report.txt` and `dhob_report.txt` in it.
