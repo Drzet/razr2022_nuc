@@ -45,6 +45,8 @@ static int system_unbound_wq;
 static s64 tick, watch_look;
 static bool watching, verbose;
 static bool gauge_dead;
+static double r_flip = .55;
+static int delay_read, delay_confirm;
 static char lastwhy[64], firstwhy[64];
 static int pauses;
 static int reg[16];
@@ -110,6 +112,7 @@ static int power_supply_get_property(struct power_supply *p, enum power_supply_p
 static int i2c_smbus_read_word_data(struct i2c_client *c, int r)
 {
 	(void)c;
+	tick += delay_read; delay_read = 0;
 	if (gauge_dead)
 		return -EIO;
 	switch (r) {
@@ -124,6 +127,7 @@ static bool charging(void) { return vbus && line[0].val && (reg[1] & 0x10) && (r
 static int i2c_smbus_read_byte_data(struct i2c_client *c, int r)
 {
 	(void)c;
+	if (r == 2) { tick += delay_confirm; delay_confirm = 0; }
 	if (r == 8)
 		return vbus ? 0xa4 | (charging() ? 0x10 : 0) : 0;
 	if (r == 10)
@@ -158,7 +162,7 @@ static double peak_low, peak_high, peak_charge, back;
 
 static void physics(double ms)
 {
-	double ef = 4077 + (soc_f - 75) * 14, em = 4010 + (soc_m - 69) * 12, rf = .55, rm = .15;
+	double ef = 4077 + (soc_f - 75) * 14, em = 4010 + (soc_m - 69) * 12, rf = r_flip, rm = .15;
 	double g = (line[1].val ? 1 / 4. : 0), out = 0, top;
 	bool direct = line[2].val;
 
@@ -167,7 +171,9 @@ static void physics(double ms)
 	assert(!line[0].val || f.cycle.mode == WALL);
 	assert(!line[2].val || f.cycle.mode == USE_PACK);
 	assert(!line[1].val || f.cycle.mode == USE_PACK);
-	assert(!(direct || g || line[0].val) || (watching && f.authorized && !f.suspended));
+	assert(!(direct || g || line[0].val) || (f.authorized && !f.suspended));
+	assert(!line[0].val || watching);
+	assert(!(direct || g) || !watching);
 	if (charging())
 		assert(((reg[0] & 31) + 1) * 100 <= limit / 2);
 	assert((reg[2] & 63) <= 20);
@@ -352,7 +358,7 @@ int main(void)
 	off();
 	run(20000);
 	assert(line[2].val);
-	tick += 3001;
+	tick += expiry_ms(&f) + 1;
 	expire(&f.expiry.work);
 	off();
 	fresh_start(60, 0);
@@ -363,4 +369,62 @@ int main(void)
 	run(120000);
 	off();
 	puts("PASS evened-out hold, retry, expiry and empty pack");
+	/* Lower simulated series resistance to exercise the use-current trip
+	 * under 3 A total load. This is a stress case, not a pack estimate.
+	 */
+	fresh_start(64, 74);
+	assert(!set_enabled(&f, true));
+	run(60000);
+	assert(line[2].val && !watching && f.interval_ms == 10000);
+	r_flip = .23;
+	for (int i = 0; i < 2; i++) {
+		load = 3000;
+		run(1500);
+		assert(shown <= -1200 && shown > -1500);
+		refresh(&f);
+		run(1500);
+		off();
+		assert(!f.latched && f.failures == i + 1);
+		load = 350;
+		run(10000);
+		off();
+		run(40000);
+		assert(line[2].val && !watching);
+	}
+	r_flip = .55;
+	/* A blocked worker still has independent expiry on a live kernel.
+	 * With all work frozen the pins remain driven until Linux resumes.
+	 */
+	tick += 30000;
+	assert(line[2].val && !watching);
+	expire(&f.expiry.work);
+	off();
+	run(45000);
+	assert(line[2].val && !f.latched);
+	cable(true);
+	run(30000);
+	assert(charging() && watching && f.interval_ms == 1000);
+	delay_read = 1500;
+	run(2000);
+	off();
+	assert(!f.latched && !delay_read);
+	run(55000);
+	assert(charging() && watching);
+	delay_confirm = 1500;
+	run(2000);
+	off();
+	assert(!f.latched && !delay_confirm);
+	run(55000);
+	assert(charging() && watching);
+	watch_look = tick - 2500;
+	poll_pack(&f.poll.work);
+	off();
+	assert(!f.latched && !strcmp(f.reason, "permission-ended"));
+	run(60000);
+	assert(charging() && watching);
+	reg[2] ^= 1;
+	run(1500);
+	off();
+	assert(f.latched);
+	puts("PASS charge-only watchcat, steady 10 s, two 3 A peaks, frozen poll, 1.5 s reads, real readback fault");
 }

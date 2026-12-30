@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Run idle.py against a private monitor and a simulated clock. Never call systemctl."""
+from contextlib import redirect_stdout
+from pathlib import Path
+from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+import io
+import runpy
+
+script = Path(__file__).with_name("idle.py")
+
+
+def exercise(root, failure):
+    ns = runpy.run_path(str(script))["main"].__globals__
+    ps = root / "oneli-flip"
+    ps.mkdir()
+    usb = root / "online"
+    usb.write_text("0")
+    (ps / "registers").write_text("0 0 0 104 136 0 0")
+    (root / "boot").write_text("same-boot")
+    events = []
+    clock = 0
+    panel = root / "card0-DSI-1/dpms"
+    panel.parent.mkdir()
+    panel.write_text("Off")
+
+    def switch(action):
+        events.append(action)
+        on = action == "start"
+        charge = on and usb.read_text() == "1"
+        mode = "charge-enabled" if charge else "direct" if on else "disabled"
+        (ps / "state").write_text(f"{mode} enabled={int(on)} fcc_ma=0 input_ma=0 watch={int(charge)} interval_ms=10000")
+        ma = 290 if charge else -100 if on else 0
+        main = 500 if charge else -130 if on else -220
+        (ps / "monitor").write_text(f"v1 320 320 {ma} 4000 70 {2 if charge else 0} 310 {main} 8 0 0 0")
+
+    def sleep(s):
+        nonlocal clock
+        clock += s
+        if clock >= 400 and usb.read_text() == "0":
+            usb.write_text("1")
+            assert events[-1] == "start"
+            switch("start")
+            events.pop()
+        if failure == "wake" and clock >= 300:
+            panel.write_text("On")
+        if failure == "lost" and clock >= 403:
+            (ps / "monitor").write_text("error")
+
+    def path(p):
+        if p == "/proc/sys/kernel/random/boot_id":
+            return root / "boot"
+        assert p == "/sys/class/drm"
+        return panel.parent.parent
+
+    ns.update(ROOT=root, USB=usb, FLIP=ps, Path=path, system=switch,
+              os=SimpleNamespace(uname=lambda: SimpleNamespace(release="7.3.0-rc6-margay4-paired")),
+              signal=SimpleNamespace(SIGHUP=1, SIGTERM=15, signal=lambda *args: None),
+              time=SimpleNamespace(monotonic=lambda: clock, sleep=sleep))
+    switch("stop")
+    try:
+        with redirect_stdout(io.StringIO()):
+            ns["main"]()
+    except RuntimeError as e:
+        assert failure and ("Screen on" if failure == "wake" else "No fresh") in str(e)
+    assert events[-1] == "stop"
+    assert (root / "pass").exists() == (not failure)
+    if not failure:
+        assert events == ["stop", "start", "stop", "start", "stop"]
+        assert "change +10.0" in (root / "result").read_text()
+
+
+for scenario in ("", "wake", "lost"):
+    with TemporaryDirectory() as d:
+        exercise(Path(d), scenario)
+print("PASS two idle windows, switch, wall charge, screen wake and missing sample")
