@@ -176,3 +176,5 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
   Only alone, with a test of large transfers.
 - **Motorola's modem needs its own files from `persist`** (`/rfs/msm/mpss`), or it runs and blocks itself.
   `tqftpserv` starts with an empty folder and says nothing. Read `hob_report.txt` and `dhob_report.txt` in it.
+- **The eSIM is dark without the NFC chip.** The modem then calls its slot empty, the same as an empty tray.
+  Power the chip as Motorola does ([`nfc-power`](../tools/native-shell/optional/cellular/nfc-power)), then switch the cards off and on.

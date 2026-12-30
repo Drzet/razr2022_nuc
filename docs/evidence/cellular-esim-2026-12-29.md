@@ -1,6 +1,6 @@
 # Cellular and eSIM: offline research, 29 December 2026
 
-Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and four starts on 30 December.** Since the fourth the modem runs with all its own files. No eSIM has answered yet, always with the radio off and the NFC chip never switched on by Linux. That is undecided. The next test is written, nothing is released.
+Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and five starts on 30 December. In the fifth Linux read the eSIM.** Nothing is released.
 
 **Goal:** mobile data and SMS on an eSIM added from Linux. No voice calls. If the eSIM cannot be read, stop.
 
@@ -18,7 +18,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 ```
 ./run-cellular build     # the phone is not needed
 ./run-cellular tools     # again once, tqftpserv has changed: rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
-./run-cellular go        # one start from RAM, about 6 minutes, the question in four steps. See "The next test"
+./run-cellular go        # one start from RAM, about 6 minutes, the question in four steps. See the fifth start
 ./run-cellular back      # margay4 again. "remove" takes tools and copies off as well
 ```
 
@@ -32,7 +32,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 | charger and dock off | the phone has one USB-C socket, and cat5's cable is in it. cat5 itself gives a little current |
 | last words after a reset | the kernel log is copied to cat5 while it happens |
 
-The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` ends cellular. The next test cannot give it. The eSIM's number stays on the phone.
+The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` would have ended cellular. The eSIM's number stays on the phone.
 
 ## Checked offline
 
@@ -142,18 +142,25 @@ Without a SIM card, by the owner's choice: he could not insert one. So there was
 
 It is a UK phone (owner). That the eSIM's chip is there rests on that, on the specifications and on what he saw in Android. A deleted plan does not matter: the chip answers without one.
 
-## The next test (script only, same kernel image, not released)
+## 30 December, fifth start: Linux reads the eSIM
 
-`go` uses the finished image and compiles nothing. It needs `1` in `released-starts`. The SIM tray is empty, so every card that the modem sees is the eSIM. About 6 minutes. **Each step changes one thing, the first answer ends the session:**
+20:40, recipe `d8c90022af51`, SIM tray empty. **`ESIM-YES`, slot 2.** Taken from the coordinator's record, the session's own output is on cat5.
 
-1. Radio off, after 60 s of modem.
-2. Radio on, up to 30 s for a card to appear.
-3. NFC chip on as well, by [`nfc-power`](../../tools/native-shell/optional/cellular/nfc-power), the order above.
-4. Modem stopped cleanly and started once more with the NFC chip already on, as in Android. Radio off, then on.
+One start, one change at a time, the first answer ended it:
 
-In every step: slots, card state with its error code, `lpac` on both slots, cards off and on, all of it again. The radio is on for at most 5 minutes in all, a timer of its own switches it off if the script hangs.
+| Step | Answer |
+|---|---|
+| Radio off | none (the script would have ended there), also after cards off and on |
+| Radio on | none, also after cards off and on |
+| **NFC chip on as well** | **yes, after cards off and on** |
+| Second start of the modem with the chip already on | not needed, so not tried |
 
-**Without a SIM card there is no `ESIM-NO`.** The result is `ESIM-YES` with the step, or `ESIM-UNDECIDED` with what was tried. The script names the files that the modem opened and did not find. As before: copies only, no profile is changed, the eSIM's number stays on the phone.
+- **The eSIM depends on the NFC chip's power** (pin 34, S10B, Motorola's order). The cards had been switched off and on twice before without an answer, so the chip is what made the difference.
+- **Open:** whether the radio has to be on, and whether switching the cards is needed when the chip has power before the modem starts.
+- The sister phone `bronco` (ThinkPhone) has the same fault, unsolved: its notes say that starting the NFC chip changes nothing there.
+- Partitions unchanged. All starts spent.
+
+**Next:** [plan for the data path](cellular-data-plan-2026-12-30.md).
 
 ## Before the first start
 
@@ -164,11 +171,7 @@ In every step: slots, card state with its error code, `lpac` on both slots, card
 
 ## Stages
 
-1. **Modem starts.** `tqftpserv` (it reads `firmware_class.path`), `rmtfs -r -o <copy folder> -v`, then start it by hand under `/sys/class/remoteproc/`. Look at `/proc/iomem` first. Pass: `running` for 10 minutes, services in `qrtr-lookup`. `ramoops` gives nothing back, so save the journal every second.
-2. **eSIM read, go or no-go.** `LPAC_APDU=qmi_qrtr LPAC_APDU_QMI_UIM_SLOT=1 lpac chip info`, or slot 2. One other Qualcomm phone answers `NotSupported` here. **No activation code from the carrier before this passes.** The EID stays private.
-3. **Data path.** `CELLULAR_IPA=1`. Keep `ipa` from loading at boot for the first try. Upstream SM8450 IPA support was not merged in September 2026, take it instead once it is.
-4. **eSIM added.** `lpac profile download`, `profile enable`, `notification process`, over Wi-Fi or the dock. Debian's wiki passes the IMEI with `-i`. The profile is stored on the chip.
-5. **Connect** with ModemManager. As on diting, expect per start: activate the SIM session and allow 4G and 5G (`-r` forgets them). A carrier file (MBN) may be needed, loaded after the start.
+Stages 1 and 2, modem and eSIM, are done. The rest is in the [plan for the data path](cellular-data-plan-2026-12-30.md).
 
 ## Tools
 
