@@ -4,7 +4,7 @@
 # A fault is a file in $F/x: on when it has content.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d /tmp/test-cellphone.XXXXXX); bad=0; n=0; mkdir "$t/bin"
-export TICK=0.05; wrong() { bad=1; echo "WRONG: $*"; }
+export TICK=0.05 SECOND=1; wrong() { bad=1; echo "WRONG: $*"; }
 cat > "$t/bin/systemctl" <<'P'
 #!/bin/bash
 X=$ROOT/x; echo "systemctl $*" >> $X/calls
@@ -15,19 +15,19 @@ case "$*" in
 "-q is-active ModemManager.service") [ -s $X/mm ];;
 "-q is-active "*) [ -s $X/unit-$3 ];;
 "show -p MainPID --value "*) cat $X/unit-$5 2>/dev/null || echo 0;;
-"stop oneli-radio-off.timer oneli-rmtfs oneli-tqftpserv") cp $ROOT/sys/class/remoteproc/remoteproc1/state $X/modem-at-stop; rm -f $X/unit-*;; esac
+"stop oneli-radio-off.timer oneli-rmtfs oneli-tqftpserv oneli-nfc") cp $ROOT/sys/class/remoteproc/remoteproc1/state $X/modem-at-stop; rm -f $X/unit-*;; esac
 P
 cat > "$t/bin/systemd-run" <<'P'
 #!/bin/bash
 X=$ROOT/x; echo "systemd-run $*" >> $X/calls; u=$(sed 's/.*--unit=\([a-z-]*\).*/\1/' <<< "$*")
-[ ! -s $X/norun-$u ] || exit 1; case $u in oneli-radio-off) exit;; esac; case $u in oneli-rmtfs) p=11;; *) p=12;; esac; echo $p > $X/unit-$u; mkdir -p $ROOT/proc/$p/fd; while [[ $1 != $ROOT/usr/* ]]; do shift; done
+[ ! -s $X/norun-$u ] || exit 1; case $u in oneli-radio-off) exit;; oneli-nfc) [ -s $X/nochip ] && echo "NOT no NFC chip answers" > "${@: -1}" || { echo "ON chip=a3 fw=1.10.3c" > "${@: -1}"; echo 13 > $X/unit-$u; }; exit;; esac; case $u in oneli-rmtfs) p=11;; *) p=12;; esac; echo $p > $X/unit-$u; mkdir -p $ROOT/proc/$p/fd; while [[ $1 != $ROOT/usr/* ]]; do shift; done
 [ ! -s $X/options ] || set -- "$1" -P -r; printf '%s\0' "$@" > $ROOT/proc/$p/cmdline; ln -sfn /dev/qcom_rmtfs_mem1 $ROOT/proc/$p/fd/3; [ ! -s $X/diskopen ] || ln -sfn /dev/sdf7 $ROOT/proc/$p/fd/4; [ ! -s $X/dies-$u ] || rm $X/unit-$u
 P
 # "echo start > state": the kernel answers. A small process plays the modem
 cat > "$t/bin/modem" <<'P'
 #!/bin/bash
 X=$ROOT/x; S=$ROOT/sys/class/remoteproc/remoteproc1/state; while [ -e $X/on ]; do case "$(cat $S 2>/dev/null)" in
-start) echo "own $(cat $ROOT/var/lib/tqftpserv/dhob.bin 2>&1), report $(ls $ROOT/var/lib/tqftpserv | grep -c report)" >> $X/calls; echo "x.c, 1: s_hob_init" > $ROOT/var/lib/tqftpserv/hob_report.txt; [ ! -s $X/blockedm ] || echo "x.c, 2: FATAL: blank dhob 356789012345678" > $ROOT/var/lib/tqftpserv/dhob_report.txt; if [ -s $X/nostart ]; then echo offline > $S; else echo running > $S; date +%s%N > $X/up; fi; echo started >> $X/calls;;
+start) echo "own $(cat $ROOT/var/lib/tqftpserv/dhob.bin 2>&1), report $(ls $ROOT/var/lib/tqftpserv | grep -c report)" >> $X/calls; echo "x.c, 1: s_hob_init" > $ROOT/var/lib/tqftpserv/hob_report.txt; [ ! -s $X/blockedm ] || echo "x.c, 2: FATAL: blank dhob 356789012345678" > $ROOT/var/lib/tqftpserv/dhob_report.txt; echo shutting-down > $X/mode; [ ! -s $X/no2 ] || ! grep -qx started $X/calls || echo 1 > $X/nostart; if [ -s $X/nostart ]; then echo offline > $S; else echo running > $S; date +%s%N > $X/up; fi; echo started >> $X/calls;;
 stop) if [ -s $X/nostop ]; then echo running > $S; else echo offline > $S; fi; echo stopped >> $X/calls;;
 running) [ ! -s $X/crash ] || echo crashed > $S; [ ! -s $X/diskopens ] || ln -sfn /dev/sdf7 $ROOT/proc/11/fd/4; [ ! -s $X/writes ] || echo other > $ROOT/dev/disk/by-partlabel/modemst1;; esac; sleep 0.01; done
 P
@@ -42,11 +42,11 @@ X=$ROOT/x; echo "qmicli $*" >> $X/calls; case "$*" in
 *--dms-get-operating-mode) [ ! -s $X/mute ] || exit 1; printf "[qrtr://0] Operating mode retrieved:\n\tMode: '%s'\n\tHW restricted: 'no'\n" "$(cat $X/mode)";;
 *--dms-set-operating-mode=low-power) [ -s $X/stuck ] || echo low-power > $X/mode;;
 *--dms-set-operating-mode=online) [ -s $X/noradio ] || echo online > $X/mode; echo online >> $X/calls; [ ! -s $X/radiofalls ] || (/bin/sleep 1.5; echo low-power > $X/mode) & [ ! -s $X/appears ] || cp $X/slots-on $X/slots;;
-*--uim-get-slot-status) echo "slots $(cat $X/mode)" >> $X/calls; [ -s $X/slots ] || { echo "error: could not get slots status"; exit 1; }; cat $X/slots;; *--uim-switch-slot=2) echo 2 > $X/active;; *--uim-sim-power-on=*) echo 1 > $X/powered;; esac
+*--uim-get-slot-status) echo "slots $(cat $X/mode)" >> $X/calls; [ -s $X/slots ] || { echo "error: could not get slots status"; exit 1; }; cat $X/slots;; *--uim-get-card-status) printf "Slot [1]:\n\tCard state: 'absent'\n\tUPIN state: 'x'\nSlot [2]:\n\tCard state: '%s'\n" "$(cat $X/cs 2>/dev/null || echo "error: no-atr-received (3)")";; *--uim-switch-slot=2) echo 2 > $X/active;; *--uim-sim-power-on=*) echo 1 > $X/powered;; esac
 P
 printf '#!/bin/bash\n[ -s $ROOT/x/uname ] && cat $ROOT/x/uname || echo 7.3.0-rc6-margay4-cellular\n' > "$t/bin/uname"
 printf '#!/bin/bash\necho "modprobe $*" >> $ROOT/x/calls; : > $ROOT/dev/qcom_rmtfs_mem1\n' > "$t/bin/modprobe"; printf '#!/bin/bash\n[ ! -s $ROOT/x/ranbefore ] || echo "oneli-cellular: starting the modem"\necho "remoteproc 4080000: fatal error 0123456789abcdef"\n' > "$t/bin/dmesg"
-printf '#!/bin/bash\n' > "$t/bin/journalctl"; cp "$t/bin/journalctl" "$t/bin/sync"
+printf '#!/bin/bash\n' > "$t/bin/sync"; printf '#!/bin/bash\ncat $ROOT/x/journal 2>/dev/null; true\n' > "$t/bin/journalctl"
 cat > "$t/bin/apt-get" <<'P'
 #!/bin/bash
 X=$ROOT/x; echo "apt-get $*" >> $X/calls; case "$*" in update) [ ! -s $X/nonet ];; "-s install"*) [ ! -s $X/remv ] || echo "Remv kwin [1]"; [ ! -s $X/mmcomes ] || echo "Inst modemmanager (1)"; echo "Inst meson (1)";;
@@ -71,7 +71,7 @@ new() { # a phone with tools, copies and modem firmware
   echo "$(sed -nE 's/^RMTFS=([0-9a-f]*); TQFTP=([0-9a-f]*); LPAC=([0-9a-f]*);.*$/\1 \2 \3 fsg-folder/p' "$here/phone")" > "$T/built"
   cat > "$T/lpac/bin/lpac" <<'P'
 #!/bin/bash
-X=$ROOT/x; [ "$1" != version ] || { echo '{"payload":{"code":0}}'; exit; }; echo "lpac slot $LPAC_APDU_QMI_UIM_SLOT" >> $X/calls; a=$(cat $X/answers); [ "$a" != power ] || { [ ! -s $X/powered ] || a=1; }; [ "$a" != radio ] || { [ "$(cat $X/mode)" != online ] || a=2; }; [ "$a" != switched ] || { [ ! -s $X/active ] || a=1; }
+X=$ROOT/x; [ "$1" != version ] || { echo '{"payload":{"code":0}}'; exit; }; echo "lpac slot $LPAC_APDU_QMI_UIM_SLOT" >> $X/calls; a=$(cat $X/answers); [ "$a" != power ] || { [ ! -s $X/powered ] || a=1; }; [ "$a" != radio ] || { [ "$(cat $X/mode)" != online ] || a=2; }; [ "$a" != nfc ] || { [ ! -s $X/unit-oneli-nfc ] || a=2; }; [ "$a" != again ] || { [ ! -s $X/unit-oneli-nfc ] || [ $(grep -cx started $X/calls) != 2 ] || a=2; }; [ "$a" != againon ] || { [ $(grep -cx started $X/calls) != 2 ] || [ "$(cat $X/mode)" != online ] || a=2; }; [ "$a" != switched ] || { [ ! -s $X/active ] || a=1; }
 [ "$LPAC_APDU_QMI_UIM_SLOT" = "$a" ] && echo '{"type":"lpa","payload":{"code":0,"message":"success","data":{"eidValue":"89049032000000000000000000000001"}}}' || { echo 'error: open logical channel failed' >&2; echo '{"type":"lpa","payload":{"code":-1,"message":"euicc_init","data":""}}'; }
 P
   chmod +x "$T/lpac/bin/lpac"; echo online > "$X/mode"; echo 1 > "$X/mm"; echo 1 > "$X/answers"; two active yes > "$X/slots"; echo base > "$X/dpkg"; : > "$X/calls"; : > "$X/on"; "$t/bin/modem" & }
@@ -79,40 +79,44 @@ on() { echo 1 > "$X/$1"; }
 run() { out=$(PATH="$t/bin:$PATH" /usr/bin/timeout 60 bash "$here/phone" "$@" 2>&1); rc=$?; }
 done_() { rm -f "$X/on"; wait 2>/dev/null; }
 s() { # name, start of the result, further checks: started (the modem was), notstarted
-  run session "${SECONDS_:-2}" "${RADIO:-6}"; r=$(cat "$F/run/oneli-cellular-session/result" 2>/dev/null); done_
+  run session "${SECONDS_:-1}" "${RADIO:-40}"; r=$(cat "$F/run/oneli-cellular-session/result" 2>/dev/null); done_
   if [[ $r == $2* ]]; then echo "ok    $1"; else wrong "$1: $r"; tail -8 <<< "$out"; fi
   case $3 in started) grep -qx started "$X/calls" || wrong "$1: modem not started";; notstarted) ! grep -qx started "$X/calls" || wrong "$1: MODEM STARTED";; esac
   [ -s "$X/nostop" ] || [ "$(cat "$F/sys/class/remoteproc/remoteproc1/state")" != running ] || wrong "$1: modem left on"
   ! ls "$X"/unit-* > /dev/null 2>&1 || wrong "$1: services left on"; ! grep -qE '89[0-9]{10}' <<< "$out$r" || wrong "$1: shows a card number"; ! grep -qE 'rmtfs .*-[Ps]' "$X/calls" || wrong "$1: rmtfs with -P or -s"; }
 new; run prepare; [ $rc = 0 ] && grep -qx 'blacklist rmtfs_mem' "$F/etc/modprobe.d/oneli-cellular.conf" && cmp -s "$F/var/lib/oneli-cellular/efs/fsg.ext4" "$F/dev/disk/by-partlabel/fsg_a" && [ "$(cat "$F/var/lib/oneli-cellular/efs/modem_fsg")" = "settings onelipvt_dsds_row" ] && ! grep -q SECRET <<< "$out" && echo "ok    prepare" || wrong "prepare: $out"
-s "eSIM answers in slot 1" "ESIM-YES: Linux reads the eSIM, in slot 1" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"; [ "$(cat "$X/modem-at-stop")" = offline ] || wrong "services stopped before the modem"
+s "eSIM answers in slot 1" "ESIM-YES: Linux reads the eSIM, in slot 1" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"; [ "$(cat "$X/modem-at-stop")" = offline ] || wrong "services stopped before the modem"
 [ "$(cat "$F/sys/class/remoteproc/remoteproc1/recovery")" = disabled ] || wrong "recovery on"; [ ! -s "$X/mm" ] || wrong "ModemManager on"; [ "$(stat -c %a "$F/var/lib/oneli-cellular/chip-info.json" "$F/var/lib/oneli-cellular/efs" | xargs)" = "600 700" ] || wrong "rights"
 grep -q 'DevicePolicy=closed.*DeviceAllow=/dev/qcom_rmtfs_mem1 rw.*rmtfs -r -o .*/efs -v$' "$X/calls" || wrong "rmtfs is not locked in"
 new; echo 2 > "$X/answers"; s "answers in slot 2" "ESIM-YES: Linux reads the eSIM, in slot 2" started
 new; echo switched > "$X/answers"; two inactive yes > "$X/slots"; s "eSIM in the unused slot: switched" "ESIM-YES" started; grep -q 'switch-slot=2' "$X/calls" || wrong "not switched"
 new; echo power > "$X/answers"; s "answers after power-on" "ESIM-YES" started
-# The SIM card in the tray, slot 1, and an empty second slot. "nocard": both empty
-sim() { printf '  Physical slot 1:\n     Card status: present\n     Slot status: active\n    Logical slot: 1\n           ICCID: 89440000000000000001\n  Physical slot 2:\n     Card status: absent\n     Slot status: active\n    Logical slot: 2\n' > "$X/slots"; echo none > "$X/answers"; }
-nocard() { sim; sed -i 's/present/absent/;/ICCID/d' "$X/slots"; }
-both() { sed 's/absent/present/' "$X/slots"; echo "       Is eUICC: yes"; }
-new; sim; s "SIM seen, eSIM not, radio tried: the final no" "ESIM-NO: Linux does not get to the eSIM: the SIM card is seen, the eSIM's slot stays empty, factory settings onelipvt_dsds_row.img.gz, radio on for" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"; grep -q -- '--on-active=6 --timer-property=AccuracySec=1s' "$X/calls" || wrong "no timer for the radio"
-grep -q 'radio is off again, it was on for [3-6] s' <<< "$out" || wrong "radio time: $(grep radio <<< "$out")"
+# The tray is empty: both slots without a card
+none() { printf '  Physical slot 1:\n     Card status: absent\n     Slot status: active\n    Logical slot: 1\n  Physical slot 2:\n     Card status: absent\n     Slot status: active\n    Logical slot: 2\n' > "$X/slots"; echo none > "$X/answers"; }
+starts() { [ "$(grep -cx started "$X/calls")" = "$1" ] || wrong "modem started $(grep -cx started "$X/calls") times, not $1"; }
+quick() { sed 's/try "\([^"]*\)" 30/try "\1" 1/;s/on as well" 10/on as well" 1/' "$here/phone" > "$t/part/phone"; }; mkdir "$t/part"; cp "$here/nfc-power" "$t/part/"; quick; here=$t/part
+new; none; s "nothing in any step" "ESIM-UNDECIDED: no eSIM in any step. NFC chip: ON chip=a3 fw=1.10.3c. Tried: radio off; radio on; NFC chip on as well; second start of the modem, NFC chip on before it, radio off; the same, radio on" started; starts 2; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"
+grep -q "card state: Slot \[1\]: Card state: 'absent' Slot \[2\]: Card state: 'error: no-atr-received (3)'" <<< "$out" || wrong "card state not shown"; grep -q "no report of trouble" <<< "$out" || wrong "report line"; [ "$(grep -c 'on-active=' "$X/calls")" = 2 ] || wrong "timers"
+a=$(sed -n 's/.*on-active=\([0-9]*\) .*/\1/p' "$X/calls" | xargs); set -- $a; [ "$1" = 40 ] && [ "$2" -lt 40 ] || wrong "the radio's times are not counted together: $a"
+[ "$(grep -n 'unit=oneli-nfc' "$X/calls" | cut -d: -f1)" -lt "$(grep -nx started "$X/calls" | tail -1 | cut -d: -f1)" ] && [ "$(grep -n 'unit=oneli-nfc' "$X/calls" | cut -d: -f1)" -gt "$(grep -nx online "$X/calls" | head -1 | cut -d: -f1)" ] || wrong "order of the steps"
 grep -qx "own dhob.bin of 2022, report 0" "$X/calls" || wrong "the modem did not find its own files: $(grep own "$X/calls")"; [ "$(stat -c %a "$F/var/lib/oneli-cellular/rfs" "$F/var/lib/tqftpserv" | xargs)" = "700 700" ] || wrong "rights of the modem's files"; cmp -s "$t/persist" "$F/dev/disk/by-partlabel/persist" || wrong "PERSIST CHANGED"
 [ "$(cat "$F/var/lib/oneli-cellular/fsg/oneli/prc/a.mbn")" = mbn ] && [ "$(cat "$F/var/lib/oneli-cellular/fsg/mcfg_sw/mbn_sw.dig")" = dig ] || wrong "folder fsg"
-new; nocard; on blockedm; s "no card, the modem says blocked" "ESIM-UNDECIDED: no card is seen, and the modem says that it is blocked" started; grep -q "FATAL: blank dhob ...$" <<< "$out" || wrong "report not shown or not hidden"
-new; sim; on blockedm; s "SIM seen, the modem says blocked: no final no" "ESIM-UNDECIDED: no answer, but the modem says" started
-new; nocard; s "SIM not seen either" "ESIM-UNDECIDED: the SIM card in the tray is not seen" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
-new; sim; both > "$X/s2"; mv "$X/s2" "$X/slots"; s "both seen, eSIM silent" "ESIM-UNDECIDED: the modem sees the eSIM, but" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
-new; sim; echo 2 > "$X/answers"; s "SIM in slot 1, eSIM answers in slot 2" "ESIM-YES: Linux reads the eSIM, in slot 2, with the radio low-power" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
-new; sim; echo radio > "$X/answers"; s "answers only with the radio on" "ESIM-YES: Linux reads the eSIM, in slot 2, with the radio online" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"
-new; sim; on appears; both > "$X/slots-on"; s "the eSIM appears with the radio, silent" "ESIM-UNDECIDED: the modem sees the eSIM with the radio on" started
-new; sim; on appears; sed 's/present/absent/' "$X/slots" > "$X/slots-on"; s "the SIM disappears with the radio" "ESIM-UNDECIDED: no answer, but the modem does not show exactly one" started
-new; sim; RADIO=0 s "radio not allowed" "ESIM-UNDECIDED: the SIM card is seen, the eSIM is not. The radio was not" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
-new; sim; on noradio; s "radio does not go on" "ESIM-UNDECIDED: the radio does not go on" started; new; sim; on radiofalls; s "radio goes off too early" "ESIM-UNDECIDED: no answer, but the radio was not on" started
-new; sim; on norun-oneli-radio-off; s "no timer, no radio" "ESIM-UNDECIDED: no timer" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
+new; none; printf '%s\n' '/readwrite/shob.bin opened for reading from 0:32' '/readwrite/shob.bin opened for reading from 0:31' '/readonly/vendor/fsg/mcfg_sw/mbn_sw.dig opened for reading from 0:122' '/readwrite/ticf.bin opened for writing from 0:60' '/readonly/firmware/image/modem_pr/so/350_0_0.mbn opened for reading from 0:57' 'unable to open /readwrite/ota_firewall/ruleset (2), reject' > "$X/journal"; echo 1 > "$X/answers"; s "opened files are named" "ESIM-YES" started
+grep -q "that it opened: mcfg_sw/mbn_sw.dig shob.bin$" <<< "$out" && grep -q "not found: ota_firewall/ruleset$" <<< "$out" || wrong "files: $(grep -E 'opened|not found' <<< "$out")"
+new; none; echo radio > "$X/answers"; s "answers with the radio on" "ESIM-YES: Linux reads the eSIM, in slot 2. Step: radio on" started; starts 1; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"; ! grep -q oneli-nfc.*status "$X/calls" || wrong "NFC chip switched on"; ! grep -q 'unit=oneli-nfc' "$X/calls" || wrong "NFC chip switched on"
+new; none; echo nfc > "$X/answers"; s "answers with the NFC chip on" "ESIM-YES: Linux reads the eSIM, in slot 2. Step: NFC chip on as well" started; starts 1
+new; none; echo again > "$X/answers"; s "answers after the second start" "ESIM-YES: Linux reads the eSIM, in slot 2. Step: second start" started; starts 2; new; none; echo againon > "$X/answers"; s "second start and the radio" "ESIM-YES: Linux reads the eSIM, in slot 2. Step: the same, radio on" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"
+new; none; on appears; two active yes > "$X/slots-on"; s "a card appears with the radio, silent" 'ESIM-UNDECIDED: the modem sees a card, first in the step "radio on", but lpac' started; starts 1
+new; none; echo present > "$X/cs"; s "only the card status shows it" 'ESIM-UNDECIDED: the modem sees a card, first in the step "radio off"' started
+new; none; on nochip; s "NFC chip does not answer" "ESIM-UNDECIDED: no eSIM. The NFC chip has no power or does not answer: NOT no NFC chip answers. Tried: radio off; radio on" started; starts 1
+new; none; on no2; s "no second start" "ESIM-UNDECIDED: no eSIM in the first three steps. The second start of the modem: the modem " started
+new; none; on blockedm; s "the modem says blocked" "ESIM-UNDECIDED: no eSIM in any step" started; grep -q "FATAL: blank dhob ...$" <<< "$out" && grep -q "NOT accepted" <<< "$out" || wrong "report not shown or not hidden"
+new; none; RADIO=0 s "radio not allowed" "ESIM-UNDECIDED: no eSIM with the radio off, and it was not" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
+new; none; on noradio; s "radio does not go on" "ESIM-UNDECIDED: no eSIM in any step. NFC chip: ON chip=a3 fw=1.10.3c. Tried: radio off; radio on FAILED" started
+new; none; on norun-oneli-radio-off; s "no timer, no radio" "ESIM-UNDECIDED: no eSIM in any step" started; ! grep -qx online "$X/calls" || wrong "RADIO SWITCHED ON"
+new; none; on radiofalls; s "radio goes off in between" "ESIM-UNDECIDED" started; grep -q "went off in between" <<< "$r" || wrong "not said"
 new; on ranbefore; s "modem ran before in this start" "MODEM: the modem has run before" notstarted
-new; echo none > "$X/answers"; s "seen, but silent" "ESIM-UNDECIDED: the modem sees the eSIM, but" started; new; echo none > "$X/answers"; : > "$X/slots"; s "no list of slots" "ESIM-UNDECIDED: the modem does not list two" started
-new; sim; echo offline > "$X/mode"; on noradio; s "modem offline" "ESIM-UNDECIDED: the radio does not go on" started
+new; echo none > "$X/answers"; s "seen, but silent" "ESIM-UNDECIDED: the modem sees a card, first in the step" started; new; echo none > "$X/answers"; : > "$X/slots"; s "no list of slots" "ESIM-UNDECIDED: no eSIM in any step" started
 new; on crash; s "modem crashes" "MODEM: the modem ended after" started; new; on nostart; s "modem does not start" "MODEM: the modem " started
 new; on stuck; s "radio stays on" "MODEM: the radio cannot be switched off" started; new; on mute; s "does not tell its radio" "MODEM: the modem ran, but never" started
 new; on diskopen; s "a disk is open before" "PARTITION: a disk is open" notstarted; new; on diskopens; s "a disk is opened later" "PARTITION: a disk was open" started; new; on writes; s "a partition changed" "PARTITION: a partition is not" started
