@@ -1,0 +1,188 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""measure against a pretended phone with its own clock, and wrong versions of it that have to be noticed."""
+import contextlib, importlib.machinery, importlib.util, io, os, pathlib, subprocess, sys, tempfile
+HERE = pathlib.Path(__file__).resolve().parent
+START = 2 ** 31 - 1
+
+
+class Phone:
+    def __init__(self, text, **bad):
+        self.t = tempfile.TemporaryDirectory()
+        self.r = pathlib.Path(self.t.name)
+        self.bad, self.now, self.calls, self.seen, self.slow, self.ticks = bad, 0, [], [], False, {200: 5, 768: 10, 3196: 1000}
+        os.environ["ROOT"] = str(self.r)
+        spec = importlib.util.spec_from_loader("measure", importlib.machinery.SourceFileLoader("measure", "x"))
+        self.m = importlib.util.module_from_spec(spec)
+        exec(compile(text, "measure", "exec"), self.m.__dict__)
+        self.m.sleep, self.m.run = self.sleep, self.run
+        self.m.signal = type("S", (), {k: 0 for k in ("SIGINT", "SIG_IGN", "SIGHUP", "SIGTERM")} | {"signal": staticmethod(lambda *a: None)})
+        for p, v in {"release": bad.get("kernel", "7.3.0-rc6-margay4-paired"), "proc/uptime": "900.1 1", "sys/class/power_supply/qcom-battmgr-usb/online": bad.get("usb", 0), "sys/class/power_supply/qcom-battmgr-wls/online": 0,
+                     "sys/class/power_supply/qcom-battmgr-bat/capacity": bad.get("battery", 80), "sys/class/power_supply/oneli-flip/state": "direct enabled=1", "sys/class/drm/card0-DSI-1/dpms": "On", "sys/class/drm/card0-DSI-2/dpms": "Off",
+                     "sys/class/net/wlp1s0/phy80211/x": 1, "sys/class/net/wlp1s0/operstate": "up", "sys/devices/platform/soc@0/1700000.interconnect/state_synced": bad.get("held", 0), "sys/devices/platform/interconnect-1/state_synced": bad.get("held", 0),
+                     "sys/devices/platform/soc@0/1500000.interconnect/state_synced": 1, "sys/devices/platform/soc@0/100000.clock-controller/state_synced": 0, "sys/devices/system/cpu/cpufreq/policy0/scaling_available_frequencies": "300000 2016000",
+                     "sys/kernel/debug/pm_genpd/pm_genpd_summary": "cx on 128", "run/user/1000/wayland-0": "", "run/user/1000/wayland-0.lock": "", "run/x": ""}.items():
+            f = self.r / p
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(str(v))
+        self.m.pwd = type("P", (), {"getpwuid": staticmethod(lambda u: type("U", (), {"pw_name": "owner"}))})
+        self.power, self.busy = "off", [100, 1000]
+        self.update(0)
+
+    def put(self, p, v):
+        (self.r / p).write_text(str(v))
+
+    def get(self, p):
+        return (self.r / p).read_text()
+
+    def update(self, dt):
+        synced = [self.r / "sys/devices/platform" / p / "state_synced" for p in ("soc@0/1700000.interconnect", "interconnect-1")]
+        if all(p.read_bytes() == b"1" for p in synced) and not self.bad.get("refuse"):
+            self.slow = True
+        screen = "On" in self.get("sys/class/drm/card0-DSI-1/dpms")
+        self.ticks[200] += dt * 100
+        self.ticks[768 if self.slow and not self.bad.get("stays") else 3196] += dt * 900
+        self.busy[0] += dt * (50 if self.slow and self.bad.get("work") else 10)
+        self.busy[1] += dt * 1000
+        ma = 196 + (124 if self.power == "off" else 0) + (300 if screen else 0) - (self.bad.get("saves", 40) if self.slow else 0)
+        flip = "direct" in self.get("sys/class/power_supply/oneli-flip/state")
+        self.put("sys/class/power_supply/qcom-battmgr-bat/current_now", -int((ma - 50 * flip) * 1000))
+        self.put("sys/class/power_supply/oneli-flip/current_now", -50000 * flip)
+        self.put("proc/stat", f"cpu {self.busy[0]:.0f} 0 0 {self.busy[1] - self.busy[0]:.0f} 0 0 0 0 0 0\nx")
+        ebi = 2500000 if self.slow else START
+        self.put_deep("sys/kernel/debug/interconnect/interconnect_summary", f" node  tag avg peak\n----\nllcc_mc {9:12} {9:12}\n  a600000.usb 0 1 1\n{self.bad.get('ebi', 'ebi'):42} {ebi:12} {ebi:12}\n  a600000.usb 0 1000000 2500000\n")
+        self.put_deep("sys/kernel/debug/qcom_stats/ddr_stats", f"DDR LPM Stat Name:0xd4\tcount:5\tDuration (ticks):{self.ticks[200]:.0f}\n" + "".join(f"DDR Freq {k}Mhz:\tCP IDX:3\tcount:2\tDuration (ticks):{self.ticks[k]:.0f}\n" for k in (768, 3196)))
+
+    def put_deep(self, p, v):
+        (self.r / p).parent.mkdir(parents=True, exist_ok=True)
+        self.put(p, v)
+
+    def sleep(self, s):
+        self.now += s
+        self.update(s)
+        for at, what in self.bad.get("at", {}).items():
+            if self.now - s < at <= self.now:
+                if what == "wake":
+                    self.put("sys/class/drm/card0-DSI-1/dpms", "On")
+                elif what == "cable":
+                    self.put("sys/class/power_supply/qcom-battmgr-usb/online", 1)
+                elif what == "ctrl-c":
+                    raise KeyboardInterrupt
+                elif what == "flip on":
+                    self.put("sys/class/power_supply/oneli-flip/state", "direct enabled=1")
+
+    def run(self, *c, secs=0):
+        text = " ".join(c)
+        self.calls.append(text)
+        out, rc = "", 0
+        if "kscreen-doctor" in text:
+            self.put("sys/class/drm/card0-DSI-1/dpms", "On" if c[-1] == "on" else "Off")
+        elif text.endswith("get power_save"):
+            out = "Power save: " + self.power
+        elif "set power_save" in text:
+            self.power = c[-1]
+        elif text.startswith("systemctl stop"):
+            self.put("sys/class/power_supply/oneli-flip/state", "disabled enabled=0")
+        elif text.startswith("systemctl start"):
+            self.put("sys/class/power_supply/oneli-flip/state", "idle enabled=1")
+        elif text.startswith("systemd-run"):
+            rc = int(self.bad.get("norestart", 0))
+            self.seen.append(("armed", self.slow))
+        elif text == "systemctl reboot":
+            self.seen.append(("reboot", self.slow, "RESULT" in self.report()))
+        self.update(0)
+        return subprocess.CompletedProcess(c, rc, out)
+
+    def report(self):
+        f = self.r / "var/lib/oneli-memory/report.txt"
+        return f.read_text() if f.exists() else ""
+
+    def go(self, *args):
+        o = io.StringIO()
+        with contextlib.redirect_stdout(o):
+            try:
+                rc = self.m.main(list(args))
+            except self.m.Stop as e:
+                rc = f"NOT STARTED: {e}"
+            except KeyboardInterrupt:
+                rc = "Stopped, nothing was changed"
+        return rc, o.getvalue()
+
+
+def cases(text):
+    wrong = []
+
+    def is_(name, ok, p=None):
+        if not ok:
+            wrong.append(name + (("\n      " + "\n      ".join([l for l in p.report().split("\n") if not l.startswith("  ")][-8:])) if p else ""))
+
+    def back(p):
+        return p.power == "off" and "enabled=1" in p.get("sys/class/power_supply/oneli-flip/state") and "On" in p.get("sys/class/drm/card0-DSI-1/dpms") and "systemctl reboot" not in p.calls and not p.slow
+
+    p = Phone(text)
+    rc, o = p.go()
+    is_("a good run: 40 of 196 mA", rc == 0 and "RESULT: slow memory saves 40 mA of 196, the limit is 15: go on" in o, p)
+    is_("both halves equal, about 12 to 13 minutes", 720 <= p.now <= 780)
+    is_("the safety restart is set before the release, the restart comes last with the result saved", p.seen == [("armed", False), ("reboot", True, True)], p)
+    is_("only interconnects are released", p.get("sys/devices/platform/soc@0/100000.clock-controller/state_synced") == "0")
+    is_("both packs are counted, the flip pack is off", "flip 0 mA" in p.report() and "systemctl stop oneli-paired.service" in p.calls)
+    is_("clocks and requests are in the report", all(x in p.report() for x in ("policy0 scaling_available_frequencies: 300000 2016000", "a600000.usb", "cx on 128")))
+    is_("it says how long, the restart and the power key", all(x in o for x in ("13 minutes", "RESTARTS BY ITSELF", "power key", "SAVE YOUR WORK")))
+    is_("result before the restart says so", "STILL released" in p.go("result")[1])
+    for x in ("soc@0/1700000.interconnect", "interconnect-1"):
+        p.put(f"sys/devices/platform/{x}/state_synced", 0)
+    p.slow = False
+    p.update(0)
+    rc, o = p.go("result")
+    is_("result after the restart", rc == 0 and "saves 40 mA" in o and "at full speed again" in o and "300000 2016000" in o)
+    is_("too little: stop", "RESULT: slow memory saves 6 mA of 196, less than 15: stop here" in Phone(text, saves=6).go()[1])
+    is_("the other way to write the memory's name", "saves 40 mA" in Phone(text, ebi="ebi@interconnect-1").go()[1])
+    p = Phone(text, stays=1)
+    is_("memory that stays fast is no result, restart", "NO RESULT: memory did not go down" in p.go()[1] and "systemctl reboot" in p.calls, p)
+    p = Phone(text, refuse=1)
+    is_("a release without effect is no result, restart", "still there after the release" in p.go()[1] and "systemctl reboot" in p.calls, p)
+    is_("other work in one half only: not sure", "NOT SURE: +40 mA" in Phone(text, work=1).go()[1])
+    p = Phone(text, at={200: "wake"})
+    is_("a screen that comes on in the first half: that half again", "saves 40 mA of 196" in p.go()[1] and "once more" in p.report(), p)
+    p = Phone(text, at={600: "wake"})
+    is_("the same in the second half", "saves 40 mA of 196" in p.go()[1] and "slow: a screen came on" in p.report(), p)
+    p = Phone(text, at={k: "wake" for k in (100, 300, 500, 700)})
+    is_("a screen that keeps coming on: all put back, no release", p.go()[0] == 1 and back(p) and "3 times" in p.report(), p)
+    p = Phone(text, at={200: "cable"})
+    is_("a cable in the first half: all put back", p.go()[0] == 1 and back(p) and "NO RESULT: a charger" in p.report(), p)
+    p = Phone(text, at={600: "cable"})
+    is_("a cable in the second half: restart", p.go()[0] == 1 and "systemctl reboot" in p.calls and "NO RESULT: a charger" in p.report(), p)
+    p = Phone(text, at={200: "flip on"})
+    is_("the flip pack back on: no result", "no longer switched off" in p.go()[1], p)
+    p = Phone(text, at={300: "ctrl-c"})
+    is_("Ctrl-C in the first half: all put back", p.go()[0] == 1 and back(p), p)
+    p = Phone(text, at={600: "ctrl-c"})
+    is_("Ctrl-C in the second half: restart", p.go()[0] == 1 and "systemctl reboot" in p.calls, p)
+    p = Phone(text, at={10: "ctrl-c"})
+    is_("Ctrl-C at once: nothing changed", p.go()[0] == "Stopped, nothing was changed" and not [c for c in p.calls if "set" in c or "stop" in c])
+    p = Phone(text, norestart=1)
+    is_("no safety restart, no release", p.go()[0] == 1 and back(p), p)
+    for name, bad, why in (("other kernel", {"kernel": "7.3.0-rc6-margay4"}, "not the installed"), ("cable in", {"usb": 1}, "unplug"), ("battery low", {"battery": 20}, "30 %"), ("already released", {"held": 1}, "already gone")):
+        p = Phone(text, **bad)
+        is_("not started: " + name, why in str(p.go()[0]) and not [c for c in p.calls if "set" in c or "stop" in c], p)
+    return wrong
+
+
+text = (HERE / "measure").read_text()
+w = cases(text)
+print("\n".join("WRONG " + x for x in w) or "ok    all cases")
+bad = bool(w)
+for name, a, b in (("line end written", 'f.write(b"1")', 'f.write(b"1\\n")'), ("restart forgotten", "        released = True\n", ""), ("clock not looked at", "if b[1] > 10:", "if b[1] > 101:"), ("one pack only", "rows.append(-main - flip)", "rows.append(-flip)"),
+                   ("Wi-Fi not put back", '("iw", "dev", iface, "set", "power_save", before), ', ""), ("flip pack not put back", '("systemctl", "start", UNIT), ', ""), ("clocks released too", '"*interconnect*/state_synced")]', '"*/state_synced")]'),
+                   ("screen not watched", "        if not dark():\n            raise Wake\n        main", "        main"), ("cable not watched", 'return any(rd(p) != "0"', 'return any(rd(p) == "x"'), ("other work not looked at", "abs(a[2] - b[2]) > 2", "abs(a[2] - b[2]) > 200"),
+                   ("safety restart unchecked", 'do("the safety restart could not be set", ', "run("), ("halves of unequal length", 'verdict(a, quiet("slow"', 'verdict(a, (globals().update(LENGTH=100), quiet)[1]("slow"')):
+    if text.count(a) != 1:
+        print("WRONG change without effect:", name, text.count(a))
+        bad = True
+    elif not cases(text.replace(a, b)):
+        print("WRONG not noticed:", name)
+        bad = True
+    else:
+        print("ok    noticed:", name)
+print("RESULT:", "FAIL" if bad else "pass")
+sys.exit(bad)

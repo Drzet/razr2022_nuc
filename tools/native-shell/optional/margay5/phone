@@ -45,13 +45,17 @@ ten() { # 10 MB over the mobile interface alone, its own counter has to agree. S
     read -r n s < <(curl -sS --interface "$IF" -m 120 -o /dev/null -w '%{size_download} %{speed_download}\n' 'https://speed.cloudflare.com/__down?bytes=10000000' 2>/dev/null); b=$(cat "$R/sys/class/net/$IF/statistics/rx_bytes" 2>/dev/null)
     [ "${n:-}" != 10000000 ] || [ $((${b:-0} - ${a:-0})) -lt 9500000 ] || { SPEED=$(awk -v s="$s" 'BEGIN {printf "%.0f Mbit/s", s * 8 / 1e6}'); return 0; }; sleep "${TICK:-5}"; done; return 1; }
 value() { cat "$PS/$1" 2>/dev/null; }
+# The kernel holds the memory at full speed since the start, as long as one device waits for a driver. IPA is a new user there.
+# Without that request memory falls to a fraction, without a message (LESSONS, crypto@1dfa000)
+memory() { local v; v=$(cat "$R"/sys/devices/platform/{soc@0/,}1700000.interconnect/state_synced 2>/dev/null | head -1)
+  case "$v" in 0) ok "memory: the start request for full speed is still there" ;; 1) no "the start request for memory speed is gone, memory is slow now" ;; *) no "it cannot be read whether memory keeps its speed" ;; esac; }
 desk() {
   local p v f; kernel margay5; placed || no "the files are not as they were sent"; mkdir -p -m 700 "$W"; [ ! -e "$W/desk" ] || { cat "$W/desk"; return; }
   modem_ready || no "the modem did not come up by itself: $(state)"; ok "the modem came up by itself, radio $(mode)"; [[ $(mode) = *low-power ]] || no "the radio is on although mobile data is off"
   flip_works || no "the flip pack does not work: $(cat "$FLIP/state" 2>/dev/null)"; ok "flip pack: $(cut -d' ' -f1 "$FLIP/state")"
   for f in qcom-battmgr-bat/charge_full qcom-battmgr-bat/charge_full_design oneli-flip/charge_now oneli-flip/charge_full oneli-flip/charge_full_design; do v=$(value $f); [[ $v =~ ^[0-9]+$ ]] || no "the gauge does not say $f"; echo "      $f $((v / 1000)) mAh"; done
   echo "      what KDE gets: $(upower -d 2>/dev/null | sed -nE 's/^ *(energy-full|energy-full-design|percentage): *(.*)/\1 \2/p' | xargs)"
-  p=$(systemctl show -p MainPID --value ModemManager.service); data_on || no "mobile data does not come up. Is the APN right? Modem: $(state)"; ten || no "connected, but 10 MB did not come over mobile data"; ok "10 MB over mobile data, $SPEED"
+  memory; p=$(systemctl show -p MainPID --value ModemManager.service); data_on || no "mobile data does not come up. Is the APN right? Modem: $(state)"; ten || no "connected, but 10 MB did not come over mobile data"; ok "10 MB over mobile data, $SPEED"
   data_off || no "mobile data does not go off, the radio says $(mode)"; ok "mobile data off, radio off"; data_on && ten || no "mobile data does not come back after off and on"
   [ "$(systemctl show -p MainPID --value ModemManager.service)" = "$p" ] || no "ModemManager crashed and started again"; ok "on again, 10 MB, $SPEED. ModemManager is the same process"
   [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; echo "  ok  the part at cat5 has passed before" > "$W/desk"; }
@@ -78,7 +82,7 @@ session() {
   systemctl stop oneli-modem.service; [ "$(cat "$(rproc)/state")" = offline ] || stopped "FAIL: the modem does not stop" "The modem does not stop. $CABLE"
   same || stopped "FAIL: a partition of the modem is not what it was. Do nothing else" "Do nothing else. $CABLE"; [ "$(errors)" = 0 ] || stopped "FAIL: an error in the kernel log" "An error in the kernel log. $CABLE"
   printf '%s\n%s\n%s\nPASS\n' "$1" "$x" "modem off cleanly, partitions unchanged, no error in the kernel log, flip and main $HEAT C" > "$S5/pass.new"; sync; mv "$S5/pass.new" "$S5/pass"; sync; stopped "PASS" "The test has PASSED. $CABLE"; }
-installed() { kernel margay5; placed || no "the files are not as they were sent"; modem_ready || no "the modem did not come up by itself: $(state)"; ok "modem: $(state), radio $(mode)"; flip_works || no "the flip pack does not work"; ok "flip pack: $(phase)"; [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; ok "no error in the kernel log"; }
+installed() { kernel margay5; placed || no "the files are not as they were sent"; modem_ready || no "the modem did not come up by itself: $(state)"; ok "modem: $(state), radio $(mode)"; flip_works || no "the flip pack does not work"; ok "flip pack: $(phase)"; memory; [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; ok "no error in the kernel log"; }
 back() {
   local f; kernel margay4-paired; systemctl disable --now oneli-modem.timer > /dev/null 2>&1; for f in $UNITS; do rm -f "${SYS:?}/${f:?}"; done
   for f in "$MM" "$CONF" "$SBIN/oneli-modem" "$SBIN/oneli-esim" "$LIB/common" "$LIB/nfc-power" "$S5/pass" "$S5/pass.new" "$V/apn"; do [ ! -f "$f" ] || rm -f "${f:?}"; done; rmdir "${MM%/*}" "$LIB" "$S5" 2>/dev/null
