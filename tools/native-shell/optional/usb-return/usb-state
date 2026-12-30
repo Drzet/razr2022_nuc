@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, as root, for issue 101: cat5 does not see the phone. cat5's cable stays plugged in.
+#   usb-state        only reads: who knows about the cable, and who does not
+#   usb-state log    writes the connector's messages to the kernel log from now on, until the next restart
+#   usb-state wake   tells the USB controller once that a computer is there. Only in that state, only without a dock
+R=${ROOT:-}; S=$R/sys; U=$S/class/udc/a600000.usb/state; G=$S/kernel/debug/usb/a600000.usb; P=$S/class/typec/port0; W=$S/class/usb_role/a600000.usb-role-switch/role; C=$R/proc/dynamic_debug/control
+v() { cat "$1" 2>/dev/null || echo "?"; }
+# The signal "a cable with a computer is there" of the controller, as dwc3-qcom sets it. Read only while the controller runs
+session() { [ "$(v "$S/devices/platform/soc@0/a600000.usb/power/runtime_status")" = active ] || { echo "? the controller sleeps"; return; }
+  python3 -I - "${MEM:-/dev/mem}" "${AT:-0xa6f8000}" <<'P' 2>/dev/null || echo "? not readable"
+import mmap, os, sys
+f = os.open(sys.argv[1], os.O_RDONLY | os.O_SYNC); m = memoryview(mmap.mmap(f, 4096, mmap.MAP_SHARED, mmap.PROT_READ, offset=int(sys.argv[2], 0))).cast("I")
+hs, ss = m[0x810 // 4], m[0x830 // 4]
+print("on" if hs >> 20 & 1 else "off", f"(hs {hs:08x} ss {ss:08x})")
+P
+}
+partner() { [ -e "$P-partner" ] && echo yes || echo no; }
+[ "$(id -u)" = 0 ] || [ -n "$R" ] || { echo "as root: sudo sh $0"; exit 2; }
+case "${1:-}" in
+"") s=$(session); u=$(v "$U"); p=$(partner)
+  echo "usb-state on $(uname -r), up $(cut -d. -f1 "$R/proc/uptime") s"
+  echo "firmware, power on the cable: $(v "$S/class/power_supply/qcom-battmgr-usb/online"), connector driver: $(cat "$S"/class/power_supply/ucsi-source-psy-*/online 2>/dev/null || echo "?")"
+  echo "connector: partner $p, data $(v "$P/data_role"), power $(v "$P/power_role"), $(v "$P/power_operation_mode"), $(v "$P/orientation")"
+  echo "controller: session $s, link $(v "$G/link_state"), network $u, sleep $(v "$S/devices/platform/soc@0/a600000.usb/power/control")"
+  grep -E '^(GSTS|DCTL|DSTS|OSTS|GUSB2PHYCFG\(0\)) ' "$G/regdump" 2>/dev/null | tr -s ' ' | tr '\n' ' '; echo
+  echo "last messages:"; { if [ -n "$R" ]; then cat "$R/dmesg"; else dmesg; fi; } | grep -E 'oneli-ucsi (status|role-re|partner-|connector-(work|pend))|without an event|ucsi.*(fail|time)|dwc3|PPM' | tail -25
+  case "$u/$p/$s" in
+  configured/*) echo "RESULT: the computer sees the phone, nothing to look for" ;;
+  */no/*) echo "RESULT: A, Linux was never told that a cable is in" ;;
+  */yes/off*) echo "RESULT: B, Linux knows the cable, but nobody told the controller" ;;
+  */yes/on*) echo "RESULT: C, the controller was told and still does nothing" ;;
+  *) echo "RESULT: not clear" ;; esac ;;
+log) echo 'format "oneli-ucsi" +p' > "$C" || { echo "NOT: the kernel does not take it"; exit 1; }; echo "logging until the next restart" ;;
+wake) [ "$(v "$U")" = "not attached" ] || { echo "NOT: the network is $(v "$U")"; exit 1; }; [ "$(v "$W")" = device ] || { echo "NOT: the phone is host, unplug the dock"; exit 1; }
+  echo "before: session $(session)"; echo device > "$W" || exit 1; i=0; while [ $i -lt 10 ] && [ "$(v "$U")" != configured ]; do sleep "${NAP:-1}"; i=$((i + 1)); done
+  echo "after:  session $(session), network $(v "$U")"; [ "$(v "$U")" = configured ] && echo "RESULT: cat5 sees the phone again" || { echo "RESULT: no change"; exit 1; } ;;
+*) sed -n '3,6p' "$0"; exit 2 ;;
+esac

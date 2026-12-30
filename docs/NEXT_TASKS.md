@@ -30,6 +30,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
    3. One session with the owner: modem runs 10 minutes, then the eSIM is asked for its number. Modem kept out of radio use, recovery off, charger and dock off.
    4. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
    `coordinator` reads step 1 before the phone is used.
+6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
 
