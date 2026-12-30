@@ -10,12 +10,12 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Now
 
-**First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Everything else waits for the phone, offline work may go on.
+**First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Installed on 30 December, the phone is free.
 
 1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
 2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
 3. First charge, first use: **passed, 29 and 30 December**, with [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md) and [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md). Both packs powered the phone for over three minutes, the charge reached 480 mA. It ended early at a wrong limit for the main pack, not at a fault. Phone back on `margay4`, all starts spent.
-4. `flip` · [PR #104](https://github.com/Drzet/razr2022_nuc/pull/104) addresses the [independent review](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8229824085). [Paired kernel](../tools/native-shell/optional/margay4-paired/README.md) read by `coordinator`, recipe `f18811241ad5`. **Check from RAM passed on 30 December:** charge started by itself (293 mA), both paths connected by themselves, switched off cleanly. Released for the installation. Open: idle drain was 256 mA with the pack and 198 mA without, once, not a fair comparison. Measure for some hours after the installation.
+4. `flip` · **[`margay4-paired`](../tools/native-shell/optional/margay4-paired/README.md) is installed since 30 December, 20:45.** Recipe `f18811241ad5`, image `cb736ae920b3`. The flip pack charges and is used by itself. Way back: `./run back` to `margay4`. **Open:** idle drain was 256 mA with the pack and 198 mA without, three minutes each, not a fair comparison. Measure over hours. With the next recipe: the search for `Oops:` in `run` also matches `ramoops:`, a false stop.
 
 ### The other work
 
@@ -24,8 +24,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 4. **`margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** Installed on 29 December: volume up, torch button, restart of a dead kernel after 5 s. [STATUS](STATUS.md) and [HARDWARE](HARDWARE.md) have to follow.
 
-5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** Scripts accepted, PR #92: [`run-cellular`](../tools/native-shell/optional/cellular/run-cellular), rules and commands in the [record](evidence/cellular-esim-2026-12-29.md). Four starts on 30 December, all spent. The modem had blocked itself without Motorola's files. **Since the fourth start it has them and runs unblocked**, but both slots stay empty, so far always with the radio off.
-   **Next test, script only, same image, no SIM card needed** (agreed by `coordinator`, PR 117): radio on, then the NFC chip on, then the modem once more with the chip already on. Read by `coordinator`, released for one start, to be done before `margay4-paired` is installed. Without a SIM card the answer is yes or undecided, never no. Answer: data path next, as its own plan. No activation code before that.
+5. **Cellular: Linux reads the eSIM · `cellular`.** Fifth start, 30 December, 20:40: `ESIM-YES`, slot 2, recipe `d8c90022af51`. It needs Motorola's own files from `persist`, the NFC chip on, and the cards switched off and on after that. The radio was on as well, whether it is needed is open. Partitions unchanged, phone back on the installed kernel. All starts spent. [Record](evidence/cellular-esim-2026-12-29.md), the fifth start has to be added.
+   **Next, offline:** a plan for the data path. The installed kernel is now `margay4-paired`, scripts and base have to follow. The owner allows the radio in these tests, no need to ask again. No activation code before the plan is read.
 6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
