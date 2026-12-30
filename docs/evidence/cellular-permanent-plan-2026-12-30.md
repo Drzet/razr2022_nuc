@@ -60,9 +60,21 @@ If all five pass, `install` writes `boot_a` after a release, and the same servic
 | The flip pack's services look for the driver, not for the node | the driver is what they need, and `margay4` has none |
 | `oneli-esim delete` and `tell` | the owner moves plans between phones |
 | Unplugging and the charger: messages on the phone's screen | cat5 is not connected then |
-| No window for the eSIM yet | see below |
+| No window for the eSIM yet | see below, it comes after the installation |
 | The start also checks that the start request for full memory speed is still there | IPA is a new user of the memory path ([plan](memory-speed-plan-2026-12-30.md)) |
 
-**The window, `lpa-gtk`:** it is in Debian's testing (0.3-1), **not in Debian 13**, so it would be built from source at a fixed commit. Its page names GTK4, libadwaita, Python and `lpac`, and says that only Qualcomm phones over QRTR are supported. Whether it needs root, writes codes into a log and lets the modem take the new card is **open**: codeberg.org is closed to `cellular`'s tools, the source was not read. It needs the source as a file, or that address allowed. It does not hold up the kernel. ModemManager has to rest while the chip is changed, `oneli-esim` does that, a window has to do it too.
+**The window, [`lpa-gtk`](https://codeberg.org/lucaweiss/lpa-gtk):** source read, `35e272af3840`, version 0.4, GPL-3.0-only, from an archive that the owner attached. Not built or started. **It can be used, with a small part of ours between it and `lpac`.** It comes after the installation of `margay5`.
+
+| Question | Answer from the source |
+|---|---|
+| Debian 13? | not as a package, only in testing. From source: libadwaita 1.7 or newer, GTK4, Python 3.12 or newer. To build: meson and blueprint-compiler. Whether Debian 13's versions are enough, `apt` on the phone has to say |
+| Root? | the window itself asks for none. It runs whatever `lpac` is first in its path. ModemManager's rest and the card switching do need root, so **only our part runs as root** |
+| Does the modem take the new card? | **no.** It only calls `lpac profile enable`. Our part has to do the rest, as `oneli-esim` does |
+| Does "delete" tell the operator? | yes, by itself: it sends all waiting notifications each time the list is shown, with internet. It asks before deleting |
+| Codes or card numbers in a log? | **yes.** The code is an argument of `lpac`, so the process list shows it. Card numbers are arguments too, and are printed, on a desktop that means the user's journal |
+
+- **Our part:** a stand-in called `lpac`, only in the window's path, that hands a short list of allowed commands to a root helper. Slot 2 only, the 255, code over a pipe. For the code a small patch in `src/esim.py` is needed. The window's printed output goes nowhere.
+- **Do not preset `LPAC_APDU_QMI_UIM_SLOT` for the window:** it does not overwrite it, and then shows the same chip as slot 1 and slot 2.
+- **What stays missing:** no confirmation codes, no APN. If switching or deleting fails, the window does not say so. It stands still while a plan is switched, with our part perhaps for a minute. `oneli-esim` can do all of that.
 
 **Tested offline:** 128 patches on a clean tree, all changed drivers and the device tree compile without a warning (clang), the tree is the one of the data test byte for byte, the flip driver's own battery model with the gauge patch, the units as systemd reads them, 148 cases with stand-ins. **Not tested:** a whole kernel, modem and `oneli_flip` together, KDE's switch, `profile delete` on this chip.
