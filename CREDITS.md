@@ -62,3 +62,7 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 `tools/native-shell/optional/cellular/ipa` holds three patches of version 3 of `b4/sm8450-ipa` from [esteuwu/linux-patches](https://github.com/esteuwu/linux-patches) `1129a02c8209`, unchanged but for the file names, by Esteban Urrutia with Nazar Kompanets. Patches to Linux, GPL-2.0. How the SIM session is activated follows `diting-modem-setup` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) by royka1, written anew.
 
 `0004` in that folder is `743b5c86276b` of Linux 7.4-rc2, unchanged, by Joonhoe Kim. GPL-2.0.
+
+## Battery gauges
+
+`margay4-gauges/0013-main.patch` backports [Alexandru Andrieș’s Qualcomm unit fix](https://lore.kernel.org/r/20261119-upstream-qcom-battmgr-fixes-v1-v1-1-ca83700c08c1@gmail.com), GPL-2.0-only. The flip gauge commands follow [TI SLUUBB0](https://www.ti.com/lit/ug/sluubb0/sluubb0.pdf) and the board data already used by `pack-telemetry/oneli-packs`.

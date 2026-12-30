@@ -1,0 +1,21 @@
+From: Alexandru Andrieș
+Subject: [PATCH] power: supply: qcom_battmgr: set mAh unit for SM8350 and SM8550
+SPDX-License-Identifier: GPL-2.0-only
+Origin: https://lore.kernel.org/r/20261119-upstream-qcom-battmgr-fixes-v1-v1-1-ca83700c08c1@gmail.com
+
+Backport by flip to 6ae444199945. The property response is already in
+microamp-hours. Select the charge branch without scaling the reply.
+
+diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
+index 7716eb9e1aff58c32911a03f855d6b1e164973ed..993db84d3328de8e4d734639bda2df46df375805 100644
+--- a/drivers/power/supply/qcom_battmgr.c
++++ b/drivers/power/supply/qcom_battmgr.c
+@@ -1690,6 +1690,8 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
+ 			return dev_err_probe(dev, PTR_ERR(battmgr->wls_psy),
+ 					     "failed to register wireless charing power supply\n");
+ 	} else {
++		battmgr->unit = QCOM_BATTMGR_UNIT_mAh;
++
+ 		if (battmgr->variant == QCOM_BATTMGR_SM8550)
+ 			psy_desc = &sm8550_bat_psy_desc;
+ 		else
