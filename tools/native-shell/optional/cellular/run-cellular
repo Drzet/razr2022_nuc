@@ -4,21 +4,22 @@
 # margay4 is installed. Phone on cat5's cable: it has one USB-C socket, so no charger and no dock is on it then.
 #   run-cellular build    only the build, the phone is not needed
 #   run-cellular tools    rmtfs, tqftpserv and lpac on the phone, in margay4. The phone needs a network for it
-#   run-cellular go       one start from RAM, 10 minutes of modem with the radio off, then the question
+#   run-cellular go       one start from RAM, NFC chip on, 2 minutes of modem with the radio off, the question. No answer:
+#                         radio on for at most one minute, the question again. Uses the finished build, compiles nothing
 #   run-cellular back     margay4 again, the modules of margay4-cellular removed. Tools and copies stay
 #   run-cellular remove   tools, copies and their packages off the phone as well
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then (umask 077; mkdir -p "$HOME/oneli/private/cellular"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/cellular/run.txt"; exit "${PIPESTATUS[0]}"; fi
 . "$HERE/common.sh"; set +e
-SECS=${SECS:-600}; WAYBACK="Way back to margay4: run-cellular back"
+SECS=${SECS:-120}; RADIO=${RADIO:-60}; WAYBACK="Way back to margay4: run-cellular back"
 debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
 released() { [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" = 1 ] || halt "The coordinator has not released the phone for this. Nothing was done"; }
 on4() { reach 3 || halt "phone not reachable on cat5 USB"; runs "$R4" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not margay4"; flashed "$IMG4" "$I4" || halt "boot_a is not the installed margay4"; echo "  ok  margay4 runs and is in boot_a"; }
 tools() { released; installed_here; on4; [ "$(S 'df --output=avail -m / | tail -1')" -gt 2500 ] || halt "less than 2500 MB free on the phone"; packs
   part_send && S "bash $X/phone tools" || halt "the tools are not on the phone. Nothing starts by itself, margay4 is as before"; echo "RESULT: the tools are on the phone. The modem was not started"; }
 go() {
-  local live n u r='' last='' miss=0; released; "$D/build-cellular" || halt "margay4-cellular was not built. The phone was not touched"
+  local live n u r='' last='' miss=0; released
   installed_here; cellular_here; echo
   read -rp "Phone on cat5's cable, unfolded, work saved. Then Enter. " _ < "$TTY"; reach 3 || halt "phone not reachable on cat5 USB"
   if ! runs "$R5"; then
@@ -35,9 +36,9 @@ go() {
   # The session runs on the phone by itself. Its kernel log is copied here while it happens: this phone keeps nothing after a reset
   part_send || halt "the phone's part was not sent. The modem was not started"; S 'rm -f /run/oneli-cellular-session/result'
   (umask 077; S 'journalctl -k -b -f -n 200 -o short-monotonic --no-pager' > "$OUT/live.log" 2>/dev/null) & live=$!
-  S "systemd-run -q --unit=oneli-cellular-session bash $X/phone session $SECS" || { kill $live; halt "the session did not start. $WAYBACK"; }
-  echo "The modem runs for $((SECS / 60)) minutes now, radio off. Leave phone and cable alone. This goes on by itself."
-  for n in $(seq $(((SECS + 420) / 10))); do sleep "${POLL:-10}"
+  S "systemd-run -q --unit=oneli-cellular-session bash $X/phone session $SECS $RADIO" || { kill $live; halt "the session did not start. $WAYBACK"; }
+  echo "The modem runs for about 5 minutes now. The radio stays off at first, and may go on for up to $RADIO s near the end. Leave phone and cable alone. This goes on by itself."
+  for n in $(seq $(((SECS + 600) / 10))); do sleep "${POLL:-10}"
     # Two minutes without an answer, or another kernel: it froze or restarted, waiting longer does not help
     if u=$(S 'uname -r' 2>/dev/null); then miss=0; [ "$u" = "$R5" ] || break; else miss=$((miss + 1)); [ $miss -lt 8 ] || break; continue; fi
     r=$(S "bash $X/phone result" 2>/dev/null); [ -z "$r" ] || break
@@ -60,4 +61,4 @@ back() {
   if [ -s "$W5/cellular.set" ]; then addr; "$C/camset" unpush "$(cat "$W5/cellular.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay4-cellular were not removed"; }; fi
   echo "RESULT: margay4 runs again, modules of margay4-cellular removed"; }
 remove() { back; part_send && S "bash $X/phone remove" || halt "not everything was removed from the phone"; echo "RESULT: the phone is as it was before run-cellular"; }
-case "${1:-}" in build) "$D/build-cellular" ;; tools|go|back|remove) "$1" ;; *) sed -n '5,9p' "$0"; exit 2 ;; esac
+case "${1:-}" in build) "$D/build-cellular" ;; tools|go|back|remove) "$1" ;; *) sed -n '5,10p' "$0"; exit 2 ;; esac

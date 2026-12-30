@@ -3,12 +3,13 @@
 # On the phone, as root, sent there by run-cellular. The modem starts only in "session".
 #   tools      rmtfs, tqftpserv and lpac, built here from fixed commits. Their services are masked first. Needs network
 #   prepare    before the start from RAM: copies of the modem's storage, firmware, the memory driver does not load by itself
-#   session S  S seconds of modem with the radio off, then the question to the eSIM, then the modem is stopped
+#   session S R  NFC chip on, S seconds of modem with the radio off, the question to the eSIM. No answer: the radio on for at
+#              most R seconds and the question again. Then modem and NFC chip off
 #   result     the last session's answer
 #   loose      the setting of "prepare" away
 #   remove     tools, copies, settings and the packages that "tools" brought away
 set -uo pipefail
-R=${ROOT:-}; V=$R/var/lib/oneli-cellular; T=$R/usr/local/lib/oneli-cellular; E=$V/efs; RUN=$R/run/oneli-cellular-session; CONF=$R/etc/modprobe.d/oneli-cellular.conf
+R=${ROOT:-}; HERE=$(cd "$(dirname "$0")" && pwd); V=$R/var/lib/oneli-cellular; T=$R/usr/local/lib/oneli-cellular; E=$V/efs; RUN=$R/run/oneli-cellular-session; CONF=$R/etc/modprobe.d/oneli-cellular.conf
 PL=$R/dev/disk/by-partlabel; Q=qrtr://0; TFTP=$R/var/lib/tqftpserv
 RMTFS=b30a3eb38f9af283f18dbd3c7755653efc52c094; TQFTP=eb4b9a04ff92d2753ededf32cc3b6ed287f6e29b; LPAC=b93436bd0cf3729f4553bffebce360137468c087
 # Name that the modem asks for, partition. fsg_a and fsg_b were identical on 26 December
@@ -48,7 +49,7 @@ tools() {
   (cd "$w" && fetch rmtfs https://github.com/linux-msm/rmtfs $RMTFS && fetch tqftpserv https://github.com/linux-msm/tqftpserv $TQFTP && fetch lpac https://github.com/estkme-group/lpac $LPAC) > "$V/build.log" 2>&1 || no "sources not fetched, see $V/build.log"
   echo "      building"; (build "$w" "$new") >> "$V/build.log" 2>&1 || { tail -5 "$V/build.log"; no "not built, see $V/build.log"; }
   echo "$RMTFS $TQFTP $LPAC" > "$new/built"; [ ! -e "$T" ] || mv "$T" "$w/old"; mv "$new" "$T"; rm -rf "${w:?}"; have_tools; }
-lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_APDU=qmi_qrtr LPAC_HTTP=stdio timeout 60 "$T/lpac/bin/lpac" "$@"; }
+lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_APDU=qmi_qrtr LPAC_HTTP=stdio timeout "${LT:-60}" "$T/lpac/bin/lpac" "$@"; }
 have_tools() {
   [ "$(cat "$T/built" 2>/dev/null)" = "$RMTFS $TQFTP $LPAC" ] && [ -x "$T/rmtfs" ] && [ -x "$T/tqftpserv" ] && [ -s "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so" ] && command -v qmicli > /dev/null || no "the tools are not complete. First: run-cellular tools"
   masked || no "rmtfs.service or tqftpserv.service is not masked"
@@ -88,10 +89,10 @@ mode() { timeout 20 qmicli -d $Q --dms-get-operating-mode 2>/dev/null | sed -n "
 hide() { sed -E '/(EID|ICCID|IMEI|IMSI|eidValue)/d; s/[0-9A-Fa-f]{12,}/.../g'; }     # nothing that names this phone or a card
 why() { dmesg | grep -E '4080000|rmtfs' | tail -2 | hide | xargs -d '\n'; }
 stop() { # modem first, it writes back while it stops, then its services. At every end of a session
-  local d s; d=$(rproc) || return 0
+  local d s; d=$(rproc) || return 0; [ -z "${RADIO_ON:-}" ] || radio_off || echo "  NOT off: the radio. The modem is stopped now, that ends it"
   if [ "$(cat "$d/state")" != offline ]; then echo "stopping the modem"; timeout 60 sh -c "echo stop > '$d/state'" 2>/dev/null; fi
   s=$(cat "$d/state"); if [ "$s" = offline ]; then ok "modem is off"; else echo "  NOT off: the modem says $s. The restart may hang, then hold the power key"; fi
-  systemctl stop oneli-rmtfs oneli-tqftpserv 2>/dev/null; }
+  systemctl stop oneli-radio-off.timer oneli-rmtfs oneli-tqftpserv oneli-nfc 2>/dev/null; }
 asked() { # did the modem ever talk to its two helpers? The first question after a stalled start
   local l; l=$(journalctl -b -u oneli-rmtfs -u oneli-tqftpserv -o cat --no-pager 2>/dev/null)
   echo "      the modem asked for: storage $(grep -cE '\[RMTFS\] (open|iovec|alloc)' <<< "$l") times, files $(grep -cE 'opened for|unable to open|invalid filename' <<< "$l") times"; }
@@ -100,12 +101,26 @@ end() { # word, sentence
   if have_copies; then ok "the copies are unchanged as well"; else echo "      note: the copies have changed"; fi
   echo "$1: $2" > "$RUN/result.new"; sync; mv "$RUN/result.new" "$RUN/result"; exit 0; }
 bad() { echo "MODEM: $1. The modem was not started" > "$RUN/result"; exit 1; }
+nfc() { cat "$RUN/nfc" 2>/dev/null; }
+powered() { unit oneli-nfc && [[ $(nfc) = "ON "* ]]; }
+radio_off() { local i; for i in 1 2 3; do timeout 10 qmicli -d $Q --dms-set-operating-mode=low-power > /dev/null 2>&1; case "$(mode)" in *low-power) RADIO_ON=; ok "radio is off again, it was on for $(($(date +%s) - T1)) s"; return 0;; esac; done; return 1; }
+slots() { ST=$(timeout 10 qmicli -d $Q --uim-get-slot-status 2>&1); }
+absent() { [ "$(grep -c 'Physical slot' <<< "$ST")" = 2 ] && [ "$(grep -c 'Card status: absent' <<< "$ST")" = 2 ]; }     # both listed, both without a card
+show() { hide <<< "$ST" | grep -E 'Physical slot|Card status|Slot status|eUICC|error' | sed 's/^[[:space:]]*//' | xargs -d '\n' | sed 's/^/      /'; }
+cards() { local p; for p in 1 2; do timeout 10 qmicli -d $Q --uim-sim-power-on=$p > /dev/null 2>&1; done; }
+ask() { # lpac on both slots. An answer ends the session
+  local p out m; for p in 1 2; do out=$(LPAC_APDU_QMI_UIM_SLOT=$p lpac chip info 2> "$RUN/lpac.err")
+    if grep -q '"code":0' <<< "$out" && grep -qE '"eidValue":"[0-9]{32}"' <<< "$out"; then (umask 077; echo "$out" > "$V/chip-info.json"); m=$(mode)
+      end ESIM-YES "Linux reads the eSIM, in slot $p, with the radio ${m:-in an unknown state}. NFC chip: $(nfc). The eSIM's number has 32 digits and stays on the phone"; fi
+    echo "      slot $p: $(hide < "$RUN/lpac.err" | tail -1) $(grep -oE '"message":"[^"]*"' <<< "$out" | head -1)"; done; }
 session() {
-  local secs=$1 d x p t0 now m radio='' last=0 out st slot
+  local secs=$1 most=$2 d x p t0 now m radio='' last=0 slot n
   mkdir -p -m 700 "$RUN"; : > "$RUN/result"
   case "$(uname -r)" in *-margay4-cellular) ;; *) bad "this kernel has no modem: $(uname -r)";; esac
   (have_tools; copies; firmware) || bad "the preparation is not complete"
   d=$(rproc) || bad "the kernel does not know the modem"; [ "$(cat "$d/state")" = offline ] || bad "the modem is not off: $(cat "$d/state")"
+  # A "no" ends cellular, so it has to come from a fresh start
+  ! dmesg | grep -q 'oneli-cellular: starting the modem' || bad "the modem has run before in this start. First: run-cellular back, then go"
   # ModemManager would take the modem and switch the radio on. Only until the next restart
   systemctl mask --runtime --now ModemManager.service > /dev/null 2>&1; ! unit ModemManager.service || bad "ModemManager still runs"
   ok "ModemManager does not run"
@@ -121,6 +136,12 @@ session() {
   p=$(tr '\0' ' ' < "$R/proc/$(pid oneli-rmtfs)/cmdline"); [ "$p" = "$T/rmtfs -r -o $E -v " ] || end MODEM "rmtfs runs with other options: $p. The modem was not started"
   ! disk_open || end PARTITION "a disk is open for rmtfs. The modem was not started"
   ok "rmtfs works on the copies, no disk is open"
+  # The NFC chip before the modem, as in Android: there its driver switches it on at every start and leaves it on
+  rm -f "$RUN/nfc"; systemctl reset-failed oneli-nfc oneli-radio-off 2>/dev/null
+  systemd-run -q --unit=oneli-nfc -p ProtectHome=yes python3 -I "$HERE/nfc-power" "$RUN/nfc" || end ESIM-UNDECIDED "the NFC chip was not switched on. The modem was not started"
+  for x in $(seq 20); do [ ! -s "$RUN/nfc" ] || break; sleep "${TICK:-1}"; done
+  powered || end ESIM-UNDECIDED "the NFC chip has no power or does not answer: $(nfc). The modem was not started"
+  ok "NFC chip: 1.8 V on, power pin read back as on, it answers: $(nfc)"
   echo disabled > "$d/recovery"; [ "$(cat "$d/recovery")" = disabled ] || end MODEM "recovery cannot be switched off. The modem was not started"
   ok "recovery is off: a crashed modem stays off"; journalctl --sync 2>/dev/null; sync
   echo "starting the modem"; echo "oneli-cellular: starting the modem" > "$R/dev/kmsg"; timeout 90 sh -c "echo start > '$d/state'" || end MODEM "the modem did not start: $(why)"
@@ -128,6 +149,7 @@ session() {
     x=$(cat "$d/state"); [ "$x" = running ] || end MODEM "the modem ended after $now s, it says $x: $(why)"
     unit oneli-rmtfs && unit oneli-tqftpserv || end MODEM "rmtfs or tqftpserv ended after $now s"
     ! disk_open || end PARTITION "a disk was open for rmtfs after $now s"
+    powered || end ESIM-UNDECIDED "the NFC chip lost its power after $now s: $(nfc)"
     # The radio: off as soon as the modem can be asked, then looked at once a minute
     if [ -z "$radio" ] || [ $((now - last)) -ge 60 ]; then m=$(mode); last=$now
       case "$m" in
@@ -139,22 +161,26 @@ session() {
     journalctl --sync 2>/dev/null; sync -f "$V"; sleep "${TICK:-1}"; done
   [ -n "$radio" ] || end MODEM "the modem ran, but never said whether its radio is on"
   ok "the modem ran for $secs s"
-  # Now the eSIM. "No answer" ends cellular, so every known way is tried before
-  st=$(timeout 30 qmicli -d $Q --uim-get-slot-status 2>&1); hide <<< "$st" | sed 's/^/      /'
-  slot=$(awk '/Physical slot/ {n = $3 + 0} /Slot status:/ {a[n] = $3} /Is eUICC: yes/ {if (!f) f = n} END {if (f) print f, a[f]}' <<< "$st")
+  # First with the radio off
+  slots; show; slot=$(awk '/Physical slot/ {n = $3 + 0} /Slot status:/ {a[n] = $3} /Is eUICC: yes/ {if (!f) f = n} END {if (f) print f, a[f]}' <<< "$ST")
   if [ "${slot#* }" = inactive ]; then echo "      the eSIM is in slot ${slot% *}, which is not in use. Switching to it, only until the modem stops"
     timeout 30 qmicli -d $Q --uim-switch-slot="${slot% *}" 2>&1 | hide | sed 's/^/      /'; sleep "${TICK:-15}"; fi
-  for x in ask power; do
-    [ $x = ask ] || { echo "      no answer yet, switching the cards on once"; for p in 1 2; do timeout 20 qmicli -d $Q --uim-sim-power-on=$p > /dev/null 2>&1; done; sleep "${TICK:-10}"; }
-    for p in 1 2; do out=$(LPAC_APDU_QMI_UIM_SLOT=$p lpac chip info 2> "$RUN/lpac.err")
-      if grep -q '"code":0' <<< "$out" && grep -qE '"eidValue":"[0-9]{32}"' <<< "$out"; then (umask 077; echo "$out" > "$V/chip-info.json"); m=$(mode)
-        end ESIM-YES "Linux reads the eSIM, in slot $p. Its number has 32 digits and stays on the phone. Radio: ${m:-no answer}"; fi
-      echo "      slot $p: $(hide < "$RUN/lpac.err" | tail -1) $(grep -oE '"message":"[^"]*"' <<< "$out" | head -1)"; done; done
-  [ "$(cat "$d/state")" = running ] || end MODEM "the modem ended while the eSIM was asked: $(why)"
-  ! grep -q 'Is eUICC: yes' <<< "$st" || end ESIM-UNDECIDED "the modem sees an eSIM, but lpac gets no answer from it"
-  grep -q 'Physical slot' <<< "$st" || end ESIM-UNDECIDED "the modem does not list its card slots"
-  [[ $radio = *low-power ]] || end ESIM-UNDECIDED "no answer, but the modem was $radio, and cards may have no power then"
-  end ESIM-NO "the modem runs and lists its slots, but no eSIM answers in slot 1 or 2"; }
+  ask; echo "      no answer with the radio off, switching the cards on once"; cards; sleep "${TICK:-10}"; slots; show; ask
+  [ "$most" -gt 0 ] || end ESIM-UNDECIDED "no answer with the radio off, and it was not to be switched on"
+  # Then with the radio on. A timer of its own switches it off after $most s, whatever happens to this script
+  systemd-run -q --unit=oneli-radio-off --on-active="$most" --timer-property=AccuracySec=1s timeout 20 qmicli -d $Q --dms-set-operating-mode=low-power || end ESIM-UNDECIDED "no timer for the radio, so it was not switched on"
+  RADIO_ON=1; T1=$(date +%s); LT=10; timeout 20 qmicli -d $Q --dms-set-operating-mode=online > /dev/null 2>&1; m=$(mode)
+  [ "$m" = online ] || end ESIM-UNDECIDED "the radio does not go on, the modem says: ${m:-nothing}"
+  ok "radio is on, read back: $m. At most $most s"; n=0
+  while now=$(($(date +%s) - T1)); [ $now -lt $((most / 2)) ]; do slots; absent || break; [ $now -lt $((most / 6)) ] || [ $n = 1 ] || { cards; n=1; }; sleep "${TICK:-2}"; done
+  show; ask; slots; absent || { echo "      a card is there now, asking once more"; sleep "${TICK:-4}"; ask; slots; }; show; m=$(mode); now=$(($(date +%s) - T1)); x=$(cat "$d/state")
+  # What counts as the final no: everything below is true, read after the last question. Anything missing is undecided
+  [ "$x" = running ] || end MODEM "the modem ended while the eSIM was asked: $(why)"
+  [ "$m" = online ] && [ $now -lt "$most" ] || end ESIM-UNDECIDED "no answer, but the radio was not on until the end: ${m:-no answer} after $now s"
+  powered || end ESIM-UNDECIDED "no answer, but the NFC chip lost its power: $(nfc)"
+  absent || end ESIM-UNDECIDED "no answer, but the modem does not say of both slots that they have no card"
+  [ $n = 1 ] && [ $now -ge $((most / 2)) ] || end ESIM-UNDECIDED "no answer, but the time was too short: $now s"
+  end ESIM-NO "NFC chip on ($(nfc)), radio on for $now s, cards switched on, and both slots have no card. Cellular ends here"; }
 loose() { rm -f "$CONF"; ok "the setting for the memory driver is gone"; }
 remove() {
   local d a s; d=$(rproc) && [ "$(cat "$d/state")" != offline ] && no "the modem is not off. First: run-cellular back"
@@ -168,7 +194,7 @@ remove() {
   systemctl unmask rmtfs.service tqftpserv.service > /dev/null 2>&1; ok "tools, copies and settings removed"; }
 case "${1:-}" in
 tools|prepare|loose|remove) "$1" ;;
-session) session "${2:?}" ;;
+session) session "${2:?}" "${3:?}" ;;
 result) cat "$RUN/result" 2>/dev/null ;;
-*) sed -n '4,9p' "$0"; exit 2 ;;
+*) sed -n '4,10p' "$0"; exit 2 ;;
 esac

@@ -1,0 +1,149 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""nfc-power against a stand-in chip that listens to the two wires. Also the sizes of the kernel's structures. Knows no phone."""
+import importlib.machinery, importlib.util, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+_l = importlib.machinery.SourceFileLoader("n", str(Path(__file__).resolve().parent / "nfc-power"))
+n = importlib.util.module_from_spec(importlib.util.spec_from_loader("n", _l))
+_l.exec_module(n)
+
+
+class Chip:
+    """A listener at 0x28: takes the reset, then has an answer and a notice ready."""
+
+    def __init__(self, addr=0x28, dead=False, sleepy=0, hold=False, short=False):
+        self.m = {n.SDA: 1, n.SCL: 1}
+        self.mine, self.addr, self.dead, self.sleepy, self.hold = 1, addr, dead, sleepy, hold
+        self.ven, self.out, self.state, self.log = 0, [], "idle", []
+        self.queue = [b"\x40\x00\x01\x00", b"\x60\x00\x0a" + bytes([2, 1, 0x20, 4, 5, 0, 0xa3 if not short else 1, 1, 0x10, 0x3c])]
+
+    def wire(self, p):
+        if p == n.SCL and self.hold:
+            return 0
+        return self.m[p] & (self.mine if p == n.SDA else 1)
+
+    def move(self, p, v):
+        old = (self.wire(n.SDA), self.m[n.SCL])
+        self.m[p] = v
+        sda, scl = self.wire(n.SDA), self.m[n.SCL]
+        if not self.ven or self.dead:
+            return
+        if old[1] and scl and old[0] != sda:
+            self.state, self.bits, self.mine = ("addr", [], 1) if not sda else ("idle", [], 1)
+            if sda and self.out:
+                self.out = []
+            if sda and getattr(self, "got", None):
+                self.log.append(bytes(self.got))
+                self.got = []
+            return
+        if scl and not old[1] and self.state != "idle":
+            self.bits.append(sda)
+        if old[1] and not scl and self.state != "idle":
+            self.fall()
+
+    def fall(self):
+        k = len(self.bits)
+        if self.state == "send":
+            if k == 9:
+                if self.bits[8]:
+                    self.state, self.mine = "idle", 1
+                    return
+                self.bits, k = [], 0
+                self.cur = self.out.pop(0) if self.out else 0xff
+            self.mine = self.cur >> (7 - k) & 1 if k < 8 else 1
+            return
+        if k == 8:
+            b = int("".join(map(str, self.bits)), 2)
+            if self.state == "addr":
+                ok = b >> 1 == self.addr and not (self.sleepy and not b & 1)
+                self.sleepy -= bool(self.sleepy)
+                self.next = "idle" if not ok else "send" if b & 1 else "take"
+                self.got = []
+            else:
+                self.got.append(b)
+                ok = True
+            self.mine = 0 if ok else 1
+        elif k == 9:
+            self.bits, self.mine = [], 1
+            if self.state == "addr":
+                self.state = self.next
+                if self.state == "send":
+                    if not getattr(self, "rest", b""):
+                        self.rest = self.queue.pop(0)
+                        self.out, self.rest = list(self.rest[:3]), self.rest[3:]
+                    else:
+                        self.out, self.rest = list(self.rest), b""
+                    self.cur = self.out.pop(0)
+                    self.mine = self.cur >> 7
+
+    irq = property(lambda s: int(bool(s.log and s.queue and s.ven)))
+
+
+class Line:
+    chip = None
+
+    def __init__(self, _, pin, flags, value=0):
+        self.pin = pin
+        self.config(flags) if pin in (n.SDA, n.SCL) else self.set(value)
+
+    def config(self, flags):
+        assert flags in (n.IN | n.UP, n.OUT), "a wire is driven high"
+        self.chip.move(self.pin, 1 if flags & n.IN else 0)
+
+    def set(self, v):
+        if self.pin == n.VEN:
+            self.chip.ven, self.chip.steps = v, getattr(self.chip, "steps", []) + [v]
+
+    def get(self):
+        return self.chip.wire(self.pin) if self.pin in (n.SDA, n.SCL) else self.chip.irq if self.pin == n.IRQ else (self.chip.ven and not getattr(self.chip, "stuck", 0))
+
+
+bad = 0
+
+
+def try_(name, want, chip, power=lambda: True, after=None):
+    global bad
+    Line.chip, n.Line, n.tlmm, n.supply = chip, Line, lambda: 0, power
+    count, real = [0], n.time.sleep
+
+    def sleep(s):
+        if s >= 0.5:
+            count[0] += 1
+            if after:
+                after(chip)
+            if count[0] > 2:
+                raise SystemExit
+    n.time.sleep = sleep
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            n.main(d + "/s")
+        except SystemExit:
+            pass
+        r = Path(d + "/s").read_text().strip()
+    n.time.sleep = real
+    ok = r.startswith(want) and (not getattr(chip, "steps", None) or chip.steps[-1] == 0)
+    bad |= not ok
+    print(f"ok    {name}: {r}" if ok else f"WRONG {name}: {r}, not {want}; pin {getattr(chip, 'steps', None)}")
+
+
+c = Chip()
+try_("the chip answers", "ON chip=a3 fw=1.10.3c", c)
+if c.steps[:4] != [0, 1, 0, 1] or c.log != [b"\x20\x00\x01\x00"]:
+    bad = 1
+    print("WRONG order or question", c.steps, c.log)
+try_("asleep at the first try", "ON chip=a3", Chip(sleepy=1))
+try_("no chip", "NOT no NFC chip answers", Chip(dead=True))
+try_("another address", "NOT no NFC chip answers", Chip(addr=0x2b))
+try_("clock held", "NOT the NFC chip holds", Chip(hold=True))
+c = Chip(); c.stuck = 1
+try_("the pin stays low", "NOT the power pin does not go to 1", c)
+try_("no supply", "NOT its 1.8 V supply", Chip(), power=lambda: False)
+try_("pin goes low later", "NOT the power pin went low", Chip(), after=lambda c: setattr(c, "ven", 0))
+# gpio_v2_line_config 272 bytes, gpio_v2_line_request 592, the numbers from include/uapi/linux/gpio.h
+s = (len(n.config(n.IN)), len(n.config(n.OUT, 1)), 64 * 4 + 32 + 272 + 32)
+if s != (272, 272, 592):
+    bad = 1
+    print("WRONG sizes", s)
+print("RESULT: FAIL" if bad else "RESULT: pass")
+sys.exit(bad)
