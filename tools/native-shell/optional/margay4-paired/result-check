@@ -16,6 +16,8 @@ halt() { exit 1; }
 baseline() { IMG1=base; SET1=base; I1=base; }
 S() {
   case "$*" in
+    "test ! -e /var/lib/oneli-margay4-flip/paired.pass") test ! -f pass ;;
+    "df --output=avail -m / | tail -1") echo 900 ;;
     "cat /var/lib/oneli-margay4-flip/paired.pass") cat pass ;;
     "bash /run/paired58/phone "*) echo "${1##* }" >> actions ;;
     *) exit 1 ;;
@@ -45,8 +47,16 @@ echo "{\"image_sha256\":\"$digest\",\"release\":\"new\"}" > set
 echo "$recipe $digest" >out/session
 printf '%036d\n' 0 >out/attempt/boot
 boot=$(cat out/attempt/boot)
-printf '%s\n' "$recipe $digest $boot" 'direct evened-out' 'Total measured' 'Charging measured' PASS >good
+printf '%s\n' "$recipe $digest $boot" 'Connected direct' 'Switch verified' 'Charging measured' PASS >good
 reject() { if bash pair/run "$1" >/dev/null 2>&1; then exit 1; fi; }
+echo old >running
+echo "ram $recipe" >pair/released-starts
+for i in 1 2; do bash pair/run ram >/dev/null; done
+test "$(grep -cx retry actions)" = 2
+test "$(grep -cx reached actions)" = 2
+rm actions
+cp good pass
+reject ram
 for kernel in new old; do
   echo "$kernel" >running
   if [ "$kernel" = new ]; then echo "$boot" >id; else printf '%036d\n' 1 >id; fi
@@ -57,12 +67,20 @@ for kernel in new old; do
     awk -v f="$field" 'NR==1 {$f="other"}1' good >pass
     reject install
   done
+  for required in Connected Switch Charging; do
+    grep -v "^$required" good >pass
+    reject install
+  done
   head -4 good >pass
   reject install
   ! grep -qx install actions || exit 1
   cp good pass
   bash pair/run result >/dev/null
   cmp pass out/result
+  test -f "out/passed-$recipe"
+  rm pass
+  reject ram
+  cp good pass
   bash pair/run install >/dev/null
   grep -qx install actions
   grep -qx reached actions

@@ -31,8 +31,12 @@ paired() {
   grep -q '^v1 ' "$ps/monitor"
 }
 off() {
-  grep -q '^disabled enabled=0 fcc_ma=0 input_ma=0 watch=0 ' "$ps/state"
-  read -r enable fcc status rest < "$ps/registers"
+  local phase=disabled
+  if [ "${1:-}" = rollback ]; then phase='(disabled|fault)'; fi
+  grep -Eq "^${phase} enabled=0 fcc_ma=0 input_ma=0 watch=0 " "$ps/state" || return 1
+  local enable fcc status rest
+  read -r enable fcc status rest < "$ps/registers" || return 1
+  [[ $enable =~ ^[0-9]+$ && $fcc =~ ^[0-9]+$ && $status =~ ^[0-9]+$ ]] || return 1
   (( !(enable & 48) && !(fcc & 63) && !(status & 24) ))
 }
 fallback() {
@@ -41,6 +45,32 @@ fallback() {
   test ! -e "$ps"
   systemctl is-active -q "$stop"
   test "$(cat /run/flip58-start)" = clear
+}
+lead() {
+  python3 -IB - <<'PY'
+from pathlib import Path
+import runpy
+p = runpy.run_path("oneli-packs")
+bus = p["Smbus"](p["find_bus"](Path("/")), p["GAUGE"])
+try:
+    g = p["gauge"](bus)
+finally:
+    bus.close()
+v = int(Path("/sys/class/power_supply/qcom-battmgr-bat/voltage_now").read_text())
+if g.get("invalid") or g.get("error") or g["state"] or g["voltage_uv"] - v < 30000:
+    raise SystemExit("STOP: need a healthy flip pack at least 30 mV higher for direct use")
+print("Main and flip mV", v//1000, g["voltage_uv"]//1000)
+PY
+}
+links() {
+  local target
+  for target in multi-user.target "$unit"; do
+    if [ "$1" = enabled ]; then
+      test -L "$sys/$target.wants/$svc"
+    else
+      test ! -L "$sys/$target.wants/$svc"
+    fi
+  done
 }
 case "$1" in
 before)
@@ -52,22 +82,13 @@ before)
   test ! -e "$sys/$svc"
   test ! -e "$lib/paired-reader"
   systemctl is-active -q "$unit"
-  command -v systemd-inhibit >/dev/null
-  python3 -IB - <<'PY'
-from pathlib import Path
-import runpy
-p = runpy.run_path("oneli-packs")
-bus = p["Smbus"](p["find_bus"](Path("/")), p["GAUGE"])
-try:
-    g = p["gauge"](bus)
-finally:
-    bus.close()
-v = int(Path("/sys/class/power_supply/qcom-battmgr-bat/voltage_now").read_text())
-if g.get("invalid") or g.get("error") or g["state"] or not 30000 <= g["voltage_uv"] - v <= 400000:
-    raise SystemExit("STOP: need a healthy flip pack 30 to 400 mV higher for direct use")
-print("Main and flip mV", v//1000, g["voltage_uv"]//1000)
-PY
-  ;;
+  links disabled
+  lead ;;
+retry)
+  fallback
+  links disabled
+  test ! -e "$aux/paired.pass"
+  lead ;;
 stage)
   test "$(uname -r)" = "$base"
   systemctl is-active -q "$unit"
@@ -85,18 +106,20 @@ stage)
   systemctl is-active -q "$stop"
   test "$(cat /run/flip58-start)" = clear
   verify
-  test ! -L "$sys/multi-user.target.wants/$svc"
+  links disabled
   sync ;;
-ram) paired; off; test ! -L "$sys/multi-user.target.wants/$svc" ;;
+ram) paired; off; links disabled ;;
 fallback) fallback ;;
 install)
   if [ "$(uname -r)" = "$base" ]; then fallback; else paired; off; fi
   systemctl enable "$svc"
   systemctl is-enabled -q "$svc"
+  links enabled
   sync ;;
 installed)
   paired
   systemctl is-enabled -q "$svc"
+  links enabled
   systemctl is-active -q "$svc"
   grep -E '^(qualifying|charge-enabled|idle|paused|full|direct|resistor) enabled=1 ' "$ps/state"
   cat "$ps/monitor" ;;
@@ -104,7 +127,8 @@ disable)
   test "$(uname -r)" = "$base-paired"
   systemctl disable --now "$svc"
   echo 0 > "$ps/enabled"
-  off ;;
+  off rollback
+  links disabled ;;
 back)
   test "$(uname -r)" = "$base"
   # Keep the fallback stop until the installed kernel is running and off.

@@ -12,4 +12,4 @@ ExecStart=/bin/sh -ec 'test -s /usr/local/lib/oneli-packs/paired-reader && echo 
 ExecStopPost=/bin/sh -ec 'echo 0 > /sys/class/power_supply/oneli-flip/enabled'
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target oneli-flip-watch.service

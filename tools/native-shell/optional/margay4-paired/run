@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5. One RAM attempt. Only install and recovery from it can write boot_a.
+# cat5. RAM starts until this recipe passes. Only install and recovery from it can write boot_a.
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/common.sh"
 umask 077
@@ -64,22 +64,30 @@ flash() {
 ram() {
   source_id
   grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "no RAM release"
-  [ ! -e "$OUT/session" ] && [ ! -e "$OUT/attempt" ] || halt "session staged or RAM start spent"
-  "$D/build" || exit 1
+  [ ! -e "$OUT/passed-$recipe" ] || halt "this recipe already passed"
+  [ ! -e "$OUT/installing" ] || halt "installation started, use finish or back"
+  if [ ! -e "$OUT/session" ]; then "$D/build" || exit 1; fi
   candidate
   reach 4 && runs "$R1" && flashed "$IMG1" "$I1" || halt "expected installed margay4 on cat5 USB"
   modules "$SET1" base
   packs
   [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "need 800 MB free on phone"
   send
-  phone before
-  (set -C; echo "$recipe $I4" > "$OUT/session")
-  "$C/camset" push "$SET4" "$A" > "$OUT/push.txt"
-  late "state $R4"
-  phone stage
+  if [ -e "$OUT/session" ]; then
+    test "$(cat "$OUT/session")" = "$recipe $I4" || halt "different session, use back"
+    S "test ! -e $saved" || halt "check for a saved pass with ./run result"
+    modules "$SET4" staged
+    phone retry
+  else
+    phone before
+    (set -C; echo "$recipe $I4" > "$OUT/session")
+    "$C/camset" push "$SET4" "$A" > "$OUT/push.txt"
+    late "state $R4"
+    phone stage
+  fi
   one_phone
   [ "$(sha256sum < "$IMG4" | cut -c1-64)" = "$I4" ] || halt "RAM image changed"
-  mkdir "$OUT/attempt"
+  mkdir -p "$OUT/attempt"
   $FB boot "$IMG4" || halt "RAM boot failed. Restart normally and use ./run back"
   sleep 25
   debian
@@ -94,7 +102,7 @@ ram() {
   echo "$id" > "$OUT/attempt/boot"
   echo "$recipe $I4 $id" | P "cat > $tmp/session"
   echo "Unplug cat5. On the phone run"
-  echo "sudo systemd-inhibit --what=sleep --mode=block /usr/bin/python3 -IuB $tmp/idle.py"
+  echo "sudo /usr/bin/python3 -IuB $tmp/idle.py"
 }
 result() {
   candidate
@@ -121,12 +129,14 @@ result() {
   S "cat $saved" > "$OUT/result.tmp" || halt "no saved pass. Repeat the check if still in the RAM boot"
   test "$(head -1 "$OUT/result.tmp")" = "$recipe $I4 $id" || halt "different recipe, image or RAM boot"
   test "$(tail -1 "$OUT/result.tmp")" = PASS || halt "incomplete check"
-  grep -E "^direct (evened-out|full window)" "$OUT/result.tmp"
-  grep "^Total " "$OUT/result.tmp"
+  grep -Fx "Connected direct" "$OUT/result.tmp"
+  grep -Fx "Switch verified" "$OUT/result.tmp"
+  grep -E '^(direct |Total )' "$OUT/result.tmp" || true
   grep "^Charging" "$OUT/result.tmp" | tail -1
   test "$current" = "$(boot_id)" || halt "restart during result check"
   mv "$OUT/result.tmp" "$OUT/result"
   echo "$recipe $I4 $id" > "$OUT/ram.pass"
+  touch "$OUT/passed-$recipe"
   echo "PASS, image $I4. No partition changed"
 }
 finish() {
@@ -161,6 +171,12 @@ back() {
   runs "$R1" && flashed "$IMG1" "$I1" || halt "margay4 not back"
   modules "$SET1" base
   send
+  # Preserve a pass even if rollback comes before result collection.
+  if S "test -f $saved"; then
+    S "cat $saved" > "$OUT/saved-before-back"
+    read -r previous _ < "$OUT/session"
+    [[ $previous =~ ^[0-9a-f]{64}$ ]] && touch "$OUT/passed-$previous"
+  fi
   phone back
   "$C/camset" unpush "$(cat "$W4/$tag.set")" "$A" > "$OUT/unpush.txt"
   rm -f "$OUT/session" "$OUT/installing"

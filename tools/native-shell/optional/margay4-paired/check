@@ -32,6 +32,7 @@ cc -I. -std=gnu11 -O2 -Wall -Werror -Wno-unused-function "$D/sim.c" -lm -o sim
 bash "$D/reader-check" "$t"
 python3 -IB "$D/session-check"
 bash "$D/result-check"
+bash "$D/service-check"
 for script in run build phone common.sh; do bash -n "$D/$script"; done
 if [ "$#" = 1 ]; then
   echo 'obj-m := oneli_flip.o' > Makefile

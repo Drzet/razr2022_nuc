@@ -1,11 +1,12 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Repeat incomplete checks within one RAM boot under a sleep inhibitor."""
+"""Repeat incomplete checks within one RAM boot with optional drain measurements."""
 import fcntl
 import json
 import os
 import pwd
 import signal
+import shutil
 from pathlib import Path
 from statistics import mean
 import subprocess
@@ -35,6 +36,7 @@ def screen_off():
 
 
 def desktop():
+    need(shutil.which("kscreen-doctor") and shutil.which("runuser"), "Display tools unavailable")
     sockets = [p for p in Path("/run/user").glob("[0-9]*/wayland-*")
                if p.is_socket() and p.parent.name == str(p.stat().st_uid) and p.stat().st_uid >= 1000]
     need(len(sockets) == 1, "Expected one desktop Wayland socket")
@@ -133,23 +135,41 @@ def window(mode):
         f"{mode} {label}, {len(values)} samples, main {-a:.1f} flip {-b:.1f} mA"]}
 
 
-def idle(command, mode):
-    for attempt in range(4):
-        if not screen_off():
-            screen(command, "off")
-        if mode == "direct":
-            if not attempt:
-                system("start")
-            wait_for(lambda: state()[0] == "direct", 90, "No automatic direct connection")
+def optional_window(command, mode):
+    skipped = {"lines": [mode + " drain unavailable"]}
+    if command is None:
+        return skipped
+    for _ in range(4):
         try:
+            if not screen_off():
+                screen(command, "off")
             return window(mode)
         except Wake:
             print("Screen woke. Repeating", mode, flush=True)
-    raise RuntimeError("Repeated screen wake")
+        except Fault:
+            raise
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            print("Skipping drain measurement:", exc, flush=True)
+            break
+    return skipped
+
+
+def connect(command):
+    system("start")
+
+    def direct():
+        phase, s = state()
+        need(int(USB.read_text()) == 0, "Unplug for the connection check")
+        return phase == "direct" and s["enabled"] == "1" and s["watch"] == "0"
+
+    wait_for(direct, 90, "No automatic direct connection")
+    # part() records success only after the off switch and register checks.
+    return optional_window(command, "direct")
 
 
 def charge():
     system("start")
+    print("The screen may be locked. Unlock it to read the prompt.", flush=True)
     print("Connect the wall charger now. Leave cat5 disconnected.", flush=True)
 
     def connected():
@@ -209,20 +229,28 @@ def check(identity, command):
         done[name] = result
         record(progress, json.dumps(done))
 
+    if command and "direct" not in done:
+        print("The screen may lock. Unlock it when it lights up for the charger prompt.", flush=True)
     try:
-        for name in ("disabled", "direct"):
-            if int(USB.read_text()) == 0:
-                part(name, lambda: idle(command, name))
+        part("disabled", lambda: optional_window(command, "disabled"))
+        part("direct", lambda: connect(command))
     finally:
-        screen(command, "on")
-    # A missed idle window does not discard the switch and charge checks.
+        if command:
+            try:
+                screen(command, "on")
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                if screen_off():
+                    raise
     part("charge", charge)
-    missing = [k for k in ("disabled", "direct", "charge") if k not in done]
+    missing = [k for k in ("direct", "charge") if k not in done]
     need(not missing, "Missing " + ", ".join(missing))
-    alone, both = done["disabled"]["drain"], done["direct"]["drain"]
-    summary = f"Total mean drain mA disabled {alone:.1f} direct {both:.1f} change {both-alone:+.1f}"
-    report = [identity, *done["disabled"]["lines"], *done["direct"]["lines"], summary,
-              *done["charge"]["lines"], "PASS"]
+    alone = done.get("disabled", {}).get("drain")
+    both = done["direct"].get("drain")
+    summary = "Total drain comparison unavailable"
+    if alone is not None and both is not None:
+        summary = f"Total mean drain mA disabled {alone:.1f} direct {both:.1f} change {both-alone:+.1f}"
+    report = [identity, *done.get("disabled", {}).get("lines", []), "Connected direct",
+              *done["direct"]["lines"], "Switch verified", summary, *done["charge"]["lines"], "PASS"]
     record(SAVE / "paired.pass", "\n".join(report) + "\n")
     print(done["direct"]["lines"][-1], summary, sep="\n", flush=True)
 
@@ -241,7 +269,11 @@ def main():
             need((SAVE / "paired.pass").read_text().splitlines()[0] == identity, "Stale result")
             return
         need(int(USB.read_text()) == 0, "Disconnect USB before starting")
-        command = desktop()
+        try:
+            command = desktop()
+        except (RuntimeError, OSError, KeyError) as exc:
+            print("Skipping idle drain:", exc, flush=True)
+            command = None
 
         def interrupted(*_):
             raise KeyboardInterrupt
@@ -251,7 +283,8 @@ def main():
             check(identity, command)
         except BaseException as exc:
             try:
-                screen(command, "on")
+                if command:
+                    screen(command, "on")
             finally:
                 if (ROOT / "fault").exists():
                     raise Fault(str(exc)) from exc

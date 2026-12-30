@@ -48,12 +48,15 @@ def exercise(root, event):
 
     def switch(action):
         events.append(action)
+        if event == "no-connect" and action == "start" and events.count("start") == 1:
+            status("idle")
+            return
         status("disabled" if action == "stop" else "charge-enabled" if usb.read_text() == "1" else "direct")
 
     def sleep(s):
         nonlocal clock, fired
         clock += s
-        if panel.read_text() == "On" and events[-1] == "start" and screens[-1] == "on":
+        if panel.read_text() == "On" and events[-1] == "start" and (not screens or screens[-1] == "on"):
             if usb.read_text() == "0":
                 usb.write_text("1")
                 status("charge-enabled")
@@ -61,7 +64,9 @@ def exercise(root, event):
                 fired = True
                 (ps / "monitor").write_text("error")
             return
-        if not fired and clock >= 225 and event != "lost":
+        if event == "no-connect" and not fired and events[-1] == "start":
+            status("idle")
+        if not fired and clock >= 225 and event not in ("lost", "no-connect"):
             fired = True
             if event == "wake":
                 panel.write_text("On")
@@ -80,7 +85,7 @@ def exercise(root, event):
         return root
 
     ns.update(ROOT=root, SAVE=root, USB=usb, FLIP=ps, Path=path, system=switch,
-              desktop=lambda: ["display"], subprocess=SimpleNamespace(run=display, SubprocessError=Exception),
+              desktop=lambda: None if event == "no-display" else ["display"], subprocess=SimpleNamespace(run=display, SubprocessError=Exception),
               time=SimpleNamespace(monotonic=lambda: clock, sleep=sleep))
     switch("stop")
     passed = root / "paired.pass"
@@ -98,19 +103,25 @@ def exercise(root, event):
                 return
             raise AssertionError("repeated after a fault")
         except RuntimeError:
-            assert event in ("early", "lost", "read"), event
+            assert event in ("lost", "no-connect"), event
             assert events[-1] == "stop" and screens[-1] == "on" and not passed.exists()
             progress = (root / "progress").read_text()
             assert '"disabled"' in progress
             assert ('"charge"' in progress) == (event != "lost")
             usb.write_text("0")
+            fired = True
             ns["main"]()
-        assert events[-1] == "stop" and screens[-1] == "on"
+        assert events[-1] == "stop" and (not screens or screens[-1] == "on")
         lines = passed.read_text().splitlines()
         assert lines[0] == identity and lines[-1] == "PASS"
-        assert any("change +10.0" in row for row in lines)
+        assert "Connected direct" in lines and "Switch verified" in lines
+        if event in ("early", "read", "no-display"):
+            assert "Total drain comparison unavailable" in lines
+        else:
+            assert any("change +10.0" in row for row in lines)
         assert sum(row.startswith("Charging ") for row in lines) == 10
-        assert sum(row.startswith("disabled ") for row in lines) == 41
+        if event != "no-display":
+            assert sum(row.startswith("disabled ") for row in lines) == 41
         if event == "paused":
             assert any("evened-out" in row for row in lines)
         if event == "wake":
@@ -121,7 +132,7 @@ def exercise(root, event):
         assert len(events) == count
 
 
-for scenario in ("ok", "wake", "paused", "lost", "read", "early", "fault", "off-unconfirmed", "out-of-range"):
+for scenario in ("ok", "no-display", "no-connect", "wake", "paused", "lost", "read", "early", "fault", "off-unconfirmed", "out-of-range"):
     with TemporaryDirectory() as d:
         exercise(Path(d), scenario)
 print("PASS screen wake, evened-out, partial retry, early cable, saved pass and three terminal states")

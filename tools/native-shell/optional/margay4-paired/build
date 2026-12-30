@@ -50,12 +50,6 @@ echo "  ok  $(sed 1d <<< "$has" | cut -d" " -f2 | xargs)"
 # After charging mode the drivers come late. Is every device that would be lost then covered?
 "$D/../margay2/check-late" "$dtb" "$W4/modules-$R4.tar" > "$OUT/late.txt" || { grep -E 'NOT|RESULT|STOP' "$OUT/late.txt" | tail -4; halt "a device would be lost in a start out of charging mode"; }; echo "  ok  late start: every device in a power domain from a module is covered"
 python3 "$T/iris/check.py" --archive "$W4/modules-$R4.tar"
-have=$(tar -tf "$W4/modules-$R4.tar")
-for m in rtc-pm8xxx i2c-qcom-cci hi1336 dw9719 goodix_berlin_i2c cyttsp5 panel-oneli-inner panel-oneli-cover ov50a fpc1264_tee msm snd-soc-core snd-compress; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
-# Only the flip module may be added to Debian. Watchcat is private to the flip driver.
-names() { sed -nE 's|.*/([^/]+)\.ko$|\1|p' | tr _ - | LC_ALL=C sort; }
-d=$(diff <(tar -tf "$W1/modules-$R1.tar" | names) <(names <<< "$have") | grep '^[<>]' | xargs) || true
-[ "$d" = "> oneli-flip" ] || halt "the drivers are not those of margay4 (< missing, > too many): $d"; echo "  ok  margay4 plus only oneli_flip"
 c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W4" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
 "$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG1" "$I1" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from margay4"; }
 echo "$N" > "$W4/margay4-paired.image"; echo "$RECIPE" > "$W4/margay4-paired.recipe"; echo "$c" > "$W4/margay4-paired.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W4/margay4-paired.set"

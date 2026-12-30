@@ -49,7 +49,7 @@ static double r_flip = .55;
 static int delay_read, delay_confirm;
 static char lastwhy[64], firstwhy[64];
 static int pauses;
-static int reg[16];
+static int reg[16], history_once;
 static struct gpio_desc line[3];
 static double soc_m, soc_f, slow;	/* percent, percent, slow part in mV */
 static double im, jf, vm, vf;		/* mA into each pack, terminal mV */
@@ -131,10 +131,16 @@ static int i2c_smbus_read_byte_data(struct i2c_client *c, int r)
 	if (r == 8)
 		return vbus ? 0xa4 | (charging() ? 0x10 : 0) : 0;
 	if (r == 10)
-		return vbus ? 0x80 : 0;
+		return (vbus ? 0x80 : 0) | reg[10];
 	if (r == 14)
 		return 0x80;
-	return r == 9 ? 0 : reg[r];
+	if (r == 9 && history_once) {
+		int v = history_once;
+
+		history_once = 0;
+		return v;
+	}
+	return reg[r];
 }
 static int i2c_smbus_write_byte_data(struct i2c_client *c, int r, int v) { (void)c; reg[r] = v; return 0; }
 struct flip;
@@ -427,4 +433,51 @@ int main(void)
 	off();
 	assert(f.latched);
 	puts("PASS charge-only watchcat, steady 10 s, two 3 A peaks, frozen poll, 1.5 s reads, real readback fault");
+	/* Inject live and historical REG09 input fault, REG0A ACOV and
+	 * a source redetection between two polls. Each must inhibit first. */
+	for (int event = 0; event < 8; event++) {
+		fresh_start(62, 75);
+		assert(!set_enabled(&f, true));
+		cable(true);
+		run(25000);
+		assert(charging() && watching);
+		switch (event) {
+		case 0: reg[9] = 0x10; break;
+		case 1: history_once = 0x10; break;
+		case 2: reg[10] = 4; break;
+		case 3: reg[0] ^= 1; break;
+		case 4: reg[9] = 0x18; break; /* battery OVP as well */
+		case 5: reg[0] ^= 1; reg[2] ^= 1; break;
+		case 6: reg[0] ^= 0x81; break; /* HiZ changed too */
+		case 7: reg[10] = 4; reg[9] = 0x20; break;
+		}
+		poll_pack(&f.poll.work);
+		off();
+		assert(f.latched == (event >= 4));
+		reg[9] = reg[10] = 0;
+		run(7000);
+		off();
+		run(20000);
+		if (event < 4)
+			assert(charging() && watching);
+		else
+			off();
+		assert(!set_enabled(&f, false));
+		off();
+	}
+	fresh_start(62, 75);
+	assert(!set_enabled(&f, true));
+	cable(true);
+	run(25000);
+	assert(charging());
+	vbus = false;
+	history_once = 0x10;
+	refresh(&f);
+	run(3000);
+	off();
+	run(45000);
+	assert(!f.latched && line[2].val && !watching);
+	assert(!set_enabled(&f, false));
+	off();
+	puts("PASS input fault, ACOV, input limit retry, unplug to use, mixed faults and HiZ latch");
 }
