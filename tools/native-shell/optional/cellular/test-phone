@@ -54,11 +54,14 @@ P
 printf '#!/bin/bash\nsed "s/^/ii /" $ROOT/x/dpkg\n' > "$t/bin/dpkg-query"; chmod +x "$t"/bin/*
 SLOT1=$'  Physical slot 1:\n     Card status: absent\n     Slot status: active\n    Logical slot: 1'
 two() { printf '%s\n  Physical slot 2:\n     Card status: present\n     Slot status: %s\n           ICCID: 89440000000000000001\n       Is eUICC: %s\n             EID: 89049032000000000000000000000001\n' "$SLOT1" "$1" "$2"; }
+cell() { local f=$1 h; h=00000000${2}00000000$3; printf "$(sed 's/../\\x&/g' <<< "$h")" > "$f"; }     # address and size, as in a device tree
 new() { # a phone with tools, copies and modem firmware
   n=$((n + 1)); export ROOT=$t/f$n; F=$ROOT; X=$F/x; mkdir -p "$X" "$F"/{dev/disk/by-partlabel,etc/modprobe.d,etc/systemd/system,run,var/tmp,proc,fw,soc/4080000.remoteproc,soc/3000000.remoteproc,sys/module/firmware_class/parameters,sys/class/rmtfs/qcom_rmtfs_mem1} "$F"/sys/class/remoteproc/remoteproc{0,1}
   for p in modemst1 modemst2 fsc fsg_a fsg_b; do echo "$p" > "$F/dev/disk/by-partlabel/$p"; done; echo /fw > "$F/sys/module/firmware_class/parameters/path"; for p in mdt b00 b01 b02 b03 b04 b05 b06; do echo x > "$F/fw/modem.$p"; done
   ln -s ../../../../soc/3000000.remoteproc "$F/sys/class/remoteproc/remoteproc0/device"; ln -s ../../../../soc/4080000.remoteproc "$F/sys/class/remoteproc/remoteproc1/device"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"; echo offline > "$F/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$F/sys/class/remoteproc/remoteproc1/recovery"
-  echo 0x00000000dfd7f000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr"; echo 0x0000000000280000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/size"
+  echo 0x00000000c0001000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr"; echo 0x0000000000280000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/size"
+  B=$F/sys/firmware/devicetree/base; mkdir -p "$B"/{memory,chosen,reserved-memory/{memory@bb000000,firmware@b8000000}}; cell "$B/memory/reg" 80000000 80000000; cell "$B/reserved-memory/memory@bb000000/reg" bb000000 05000000; cell "$B/reserved-memory/firmware@b8000000/reg" b8000000 02b00000
+  printf '\0\0\0\0\xb7\x23\x60\0' > "$B/chosen/linux,initrd-start"; printf '\0\0\0\0\xb7\xff\xf0\xe8' > "$B/chosen/linux,initrd-end"
   T=$F/usr/local/lib/oneli-cellular; mkdir -p "$T/lpac/bin" "$T/lpac/lib/lpac/driver"; for p in rmtfs tqftpserv; do printf '#!/bin/bash\n' > "$T/$p"; chmod +x "$T/$p"; ln -s /dev/null "$F/etc/systemd/system/$p.service"; done; echo x > "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so"
   echo "$(sed -nE 's/^RMTFS=([0-9a-f]*); TQFTP=([0-9a-f]*); LPAC=([0-9a-f]*)$/\1 \2 \3/p' "$here/phone")" > "$T/built"
   cat > "$T/lpac/bin/lpac" <<'P'
@@ -98,6 +101,8 @@ t_() { local want=$1 text=$2 name=$3; run "$4"; done_; [ $((rc != 0)) = "$want" 
 new; t_ 0 "nothing starts them" "tools are there already" tools; ! grep -q apt-get "$X/calls" || wrong "apt again"
 new; rm "$T/built"; on nomask; rm "$F"/etc/systemd/system/*; t_ 1 "Nothing was installed" "no mask, no installation" tools; ! grep -q apt-get "$X/calls" || wrong "apt without mask"
 new; rm "$T/built"; on nonet; t_ 1 "in a network" "no network" tools; new; rm "$T/built"; on remv; t_ 1 "would be removed" "a package would go" tools; ! grep -q 'install -y' "$X/calls" || wrong "installed"; new; rm "$T/built"; on mmcomes; t_ 1 "must not come" "ModemManager would come" tools; ! grep -q 'install -y' "$X/calls" || wrong "installed"
+new; t_ 0 "place of the shared memory is free" "place is free" prepare; new; cell "$B/memory/reg" 80000000 40000000; t_ 1 "no memory at 0xc0000000" "no memory there" prepare; new; mkdir "$B/reserved-memory/firmware@c0100000"; cell "$B/reserved-memory/firmware@c0100000/reg" c0100000 00001000; t_ 1 "belongs to firmware@c0100000" "place is taken" prepare
+new; printf '\0\0\0\0\xc0\0\0\0' > "$B/chosen/linux,initrd-start"; printf '\0\0\0\0\xc1\0\0\0' > "$B/chosen/linux,initrd-end"; t_ 1 "ramdisk lies" "ramdisk lies there" prepare; new; rm -r "$B/reserved-memory"; t_ 1 "no list of reserved" "no list" prepare
 new; rm "$F/dev/disk/by-partlabel/fsc"; t_ 1 "fsc not found" "partition missing" prepare
 new; run prepare; echo meson > "$F/var/lib/oneli-cellular/added"; echo meson >> "$X/dpkg"; on needed; run remove; grep -q "other packages need" <<< "$out" && [ -e "$T" ] && : > "$X/needed" && run remove; done_; [ ! -e "$T" ] && [ ! -e "$F/var/lib/oneli-cellular" ] && [ ! -e "$F/etc/modprobe.d/oneli-cellular.conf" ] && ! grep -q meson "$X/dpkg" && [ "$(cat "$F/dev/disk/by-partlabel/fsc")" = fsc ] && echo "ok    remove" || wrong "remove: $out"
 rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

@@ -24,9 +24,16 @@ echo build >> $PF/calls; [ ! -s $PF/buildfail ] || { echo "error: broken"; exit 
 for p in $EXTRA_PATCHES; do [ "$p" = "$(cat $PF/skip 2>/dev/null)" ] || echo "applying $p"; done; [ ! -s $PF/more ] || echo "applying more"
 d=$(mktemp -d $KEEP/m.XXXXXX); mkdir -p $d/lib/modules/$R5; for m in $MODS $(cat $PF/extra 2>/dev/null); do [ $m = "$(cat $PF/lack 2>/dev/null)" ] || echo $m > $d/lib/modules/$R5/$m.ko; done
 tar -C $d -cf modules-$R5.tar lib; echo id5 > modules-$R5.id; echo cellular > i; h=$(sha256sum i | cut -c1-8); mv i oneli-shell-$h.img; k=$HOME/oneli/linux-ncm; mkdir -p $k/out/arch/arm64/boot/dts/qcom; echo dtb > $k/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+mkdir -p $k/out/scripts/dtc; printf '#!/bin/bash\nwhile [ "$1" != -o ]; do shift; done; echo stock > "$2"\n' > $k/out/scripts/dtc/dtc; chmod +x $k/out/scripts/dtc/dtc
 for f in $(cat $KEEP/files); do mkdir -p $k/${f%/*}; echo src > $k/$f; done; [ ! -s $PF/oldsrc ] || echo old > $k/$(cat $PF/oldsrc); echo "DONE: $W/oneli-shell-$h.img"
 P
 cat "$O/margay4/build-margay4" "$X/build-cellular" | sed -nE 's/^[0-9a-f]{40} //p' > "$t/files"; [ "$(wc -l < "$t/files")" = 29 ] || wrong "driver sources"; h=$(echo src | git hash-object --stdin); sed -i -E "s/^[0-9a-f]{40} /$h /" "$O/margay4/build-margay4" "$X/build-cellular"
+# Compiler and dtc: the finished tree-check says what the fault file wants
+mkdir "$t/bin"; cat > "$t/bin/gcc" <<'P'
+#!/bin/bash
+while [ "$1" != -o ]; do shift; done; printf '#!/bin/bash\n[ -s "$1" ] && [ -s "$2" ] || exit 2; [ ! -s $PF/refused ] || { echo "REFUSED 12"; exit 1; }; echo JOINED\n' > "$2"; chmod +x "$2"
+P
+chmod +x "$t/bin/gcc"; export PATH="$t/bin:$PATH"
 sed -i 's|bash "\$T/build-combined.sh"|bash "$T/build-combined.sh.fake"|' "$X/build-cellular"; printf '#!/bin/bash\n[ ! -s $PF/shared ]\n' > "$t/r/tools/fingerprint/check-shared"; printf '#!/bin/bash\n[ ! -s $PF/lost ] || { echo "RESULT: FAIL"; exit 1; }\n' > "$O/margay2/check-late"
 printf '#!/bin/bash\necho "release $R5"; for f in cameras cover-screen cover-touch decoder fingerprint fold-line inner-screen inner-touch sound; do [ $f = "$(cat $PF/nofeature 2>/dev/null)" ] || echo "has $f"; done\n' > "$t/r/tools/native-shell/kernel-features"
 printf '#!/bin/bash\ncase $1 in record) echo "{}" > $2/camera-set-new.json; echo "SET $2/camera-set-new.json";; check) [[ $2 != *new.json ]] || [ ! -s $PF/baseline ] || { echo "STOP, not true"; exit 1; };; esac\n' > "$t/r/tools/oneli-camera/camset"
@@ -39,10 +46,10 @@ new; try 1 "has not released this recipe" "no release"; nobuild release; echo f0
 sed -n 's/^RECIPE //p' "$t/source" > "$X/released-build"; new; on badsource; try 1 "nothing was built" "wrong recipe"; nobuild recipe
 echo >> "$X/options.sh"; new; try 1 "has local changes" "a changed file in the checkout"; nobuild dirty; git -C "$t/r" checkout -q -- "$X/options.sh"
 echo x >> "$W4/modules-$R4.id"; new; try 1 "margay4 has changed since its check" "margay4 on cat5 is damaged"; nobuild m4; echo id > "$W4/modules-$R4.id"
-new; on buildfail; try 1 "build failed" "build fails"; new; echo + > "$PF/plus"; try 1 "the kernel is called" "a plus in the name"; new; echo ../optional/cellular/0001-oneli-modem.patch > "$PF/skip"; try 1 "not applied" "the modem's patch not applied"; new; on more; try 1 "patches applied: 109, not 108" "a patch too many"
+new; on buildfail; try 1 "build failed" "build fails"; new; echo + > "$PF/plus"; try 1 "the kernel is called" "a plus in the name"; new; echo ../optional/cellular/0001-oneli-modem.patch > "$PF/skip"; try 1 "not applied" "the modem's patch not applied"; new; on more; try 1 "patches applied: 110, not 109" "a patch too many"
 for x in drivers/remoteproc/qcom_q6v5_pas.c drivers/soc/qcom/rmtfs_mem.c drivers/leds/flash/leds-qcom-flash.c; do new; echo $x > "$PF/oldsrc"; try 1 "not built from the accepted source: $x" "old source: $x"; done
 new; on lost; try 1 "would be lost" "late start"; new; on shared; try 1 "fingerprint pins" "fingerprint pins"; new; echo sound > "$PF/nofeature"; try 1 "something is missing" "feature missing"; new; echo rmtfs_mem > "$PF/lack"; try 1 "rmtfs_mem is not in" "memory driver missing"
-new; echo qcrypto > "$PF/extra"; try 1 "not those of margay4.*> qcrypto" "driver of the crypto engine: the trap"; new; on badimage; try 1 "not the accepted recipe" "another image"; new; on baseline; try 1 "differ from margay4" "another start program"
+new; echo qcrypto > "$PF/extra"; try 1 "not those of margay4.*> qcrypto" "driver of the crypto engine: the trap"; new; on badimage; try 1 "not the accepted recipe" "another image"; new; on refused; try 1 "would refuse this device tree: REFUSED" "a tree that the kernel refuses"; new; on baseline; try 1 "differ from margay4" "another start program"
 s1=$(cat "$W4"/* | sha256sum); new; try 0 "RESULT: PASS, built" "good build, without the data path"; new; try 0 "used again" "good, used again"; nobuild again
 [ "$(cat "$W4"/* | sha256sum)" = "$s1" ] && [ ! -e "$H4/linux-ncm/drivers" ] || wrong "margay4's folder was changed"; [ "$(cat "$W5/cellular.recipe")" = "$(cat "$X/released-build")" ] && (cd "$W5" && sha256sum --quiet -c cellular.sha256) || wrong "records"
 rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

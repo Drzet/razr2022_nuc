@@ -37,6 +37,8 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
   Never change the table of `sde`.
 - **A ramdisk with zstd hangs at the M logo, a 265 MB one resets.** Images with header version 2 are refused.
   lz4, small, header version 4.
+- **A reserved memory region without a fixed address makes the kernel refuse our whole device tree.** It then runs on Motorola's: name on the screen, no storage, no USB (30 December).
+  Always give `reg`, and run `optional/cellular/tree-check` on every tree with a new region.
 - **`CONFIG_BOOT_CONFIG` does not go together with our way of handing over the device tree.**
   It stays off, patch 0024 shows `/proc/bootconfig`.
 - **BusyBox `modprobe` takes one module at a time,** the rest are read as parameters.

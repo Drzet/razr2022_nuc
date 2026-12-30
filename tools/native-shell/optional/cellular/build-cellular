@@ -29,7 +29,7 @@ if finished; then echo "finished build used again, nothing is compiled"; else
     export HOME="$HOME5" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
   echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W5/cellular.built"; finished || halt "no image"
 fi
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 108 ] || halt "patches applied: $n, not 108"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 109 ] || halt "patches applied: $n, not 109"
 grep -qxF "kernel release $R5" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R5"
 # The image does not show which driver sources were compiled. margay4's list, and the three drivers of the modem's start
 n=0; while read -r h f; do n=$((n + 1)); [ "$(git hash-object "$K5/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done < <(grep -E '^[0-9a-f]{40} ' "$M4/build-margay4"; cat <<'SOURCES'
@@ -41,7 +41,11 @@ SOURCES
 [ "$n" = 29 ] || halt "$n driver sources compared, not 29"; echo "  ok  driver sources, exactly the accepted ones"
 "$D/check-recipe" build "$IMG4" "$I4" "$N" > "$OUT/build.txt" || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
 grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"; grep NOTE "$OUT/build.txt" || true; echo "  ok  the image: margay4, the modem's two nodes and the name, nothing else"
-dtb=$K5/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb; "$T/../fingerprint/check-shared" "$dtb" > "$OUT/shared.txt" || { tail -3 "$OUT/shared.txt"; halt "fingerprint pins"; }
+dtb=$K5/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
+# The kernel joins its tree with the bootloader's and falls back to Motorola's when it does not like ours. Ask that code here
+fd=$K5/scripts/dtc/libfdt; "$K5/out/scripts/dtc/dtc" -q -I dts -O dtb -o "$W5/stock-memory.dtb" "$D/stock-memory.dts" && gcc -O1 -w -I "$fd" -I "$K5/arch/arm64/kernel/pi" -o "$W5/tree-check" "$D/tree-check.c" "$fd"/fdt{,_ro,_rw,_wip,_sw,_empty_tree}.c || halt "tree-check was not built"
+r=$("$W5/tree-check" "$dtb" "$W5/stock-memory.dtb") || halt "the kernel would refuse this device tree: $r"; echo "  ok  the kernel accepts this device tree: $r"
+"$T/../fingerprint/check-shared" "$dtb" > "$OUT/shared.txt" || { tail -3 "$OUT/shared.txt"; halt "fingerprint pins"; }
 has=$("$T/kernel-features" add "$W5/modules-$R5.tar" "$dtb") || halt "the list of what the kernel has was not written"
 [ "$(sed 1d <<< "$has" | xargs)" = "has cameras has cover-screen has cover-touch has decoder has fingerprint has fold-line has inner-screen has inner-touch has sound" ] || halt "something is missing, margay4's list was expected: $(xargs <<< "$has")"
 "$D/../margay2/check-late" "$dtb" "$W5/modules-$R5.tar" > "$OUT/late.txt" || { grep -E 'NOT|RESULT|STOP' "$OUT/late.txt" | tail -4; halt "a device would be lost in a late start"; }; echo "  ok  late start: every device in a power domain from a module is covered"
