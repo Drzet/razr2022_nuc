@@ -24,7 +24,6 @@ a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255; Y="bash /run
 case "$a" in true|"test -d /run/systemd/system"|"timeout 90"*|"rm -f /run/oneli-cellular-session/result"|"systemctl stop oneli-cellular-session") ;; "uname -r") cat $PF/runs;; "sync; systemctl reboot") echo reboot >> $PF/calls; echo $R4 > $PF/runs;;
  "df "*) cat $PF/free 2>/dev/null || echo 9000;; *power_supply*) cat $PF/charge 2>/dev/null || echo 70;; "cat > /run/late-start") cat > /dev/null;; "sh /run/late-start state $R5") [ ! -s $PF/late ];;
  "rm -rf /run/oneli-cellular; mkdir"*) cmp -s - "$KEEP/r/tools/native-shell/optional/cellular/phone" || echo "another part sent" >> $KEEP/unknown;;
- "cat > /run/oneli-cellular/nfc-power") cmp -s - "$KEEP/r/tools/native-shell/optional/cellular/nfc-power" || echo "another NFC part sent" >> $KEEP/unknown;;
  "$Y tools") echo tools >> $PF/calls; [ ! -s $PF/notools ];; "$Y prepare") echo prepare >> $PF/calls; [ ! -s $PF/noprepare ];; "$Y loose") echo loose >> $PF/calls;; "$Y remove") echo remove >> $PF/calls; [ ! -s $PF/noremove ];;
  "systemd-run -q --unit=oneli-cellular-session $Y session 60 60") echo session >> $PF/calls; ! [ -s $PF/reset ] || echo $R4 > $PF/runs; ! [ -s $PF/dies ] || echo 1 > $PF/dead;;
  "$Y result") [ -s $PF/silent ] || [ -s $PF/reset ] || { n=$(($(cat $PF/asked 2>/dev/null || echo 0) + 1)); echo $n > $PF/asked; [ $n -lt 3 ] || cat $PF/answer; };;

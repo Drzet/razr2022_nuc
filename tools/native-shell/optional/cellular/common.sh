@@ -18,4 +18,4 @@ cellular_here() {
   (cd "$W5" && sha256sum --quiet -c cellular.sha256) || halt "margay4-cellular has changed since its check"
   "$C/camset" check "$SET5" --baseline "$IMG4" "$I4" > "$OUT/cellular.txt" 2>&1 || { tail -4 "$OUT/cellular.txt"; halt "image, modules and margay4 do not fit together"; }
   echo "  ok  margay4-cellular on cat5: ${IMG5##*/}, checked, same start program and firmware as margay4"; }
-part_send() { P "rm -rf $X; mkdir -m 700 $X && cat > $X/phone" < "$D/phone" && P "cat > $X/nfc-power" < "$D/nfc-power"; }
+part_send() { P "rm -rf $X; mkdir -m 700 $X && cat > $X/phone" < "$D/phone"; }

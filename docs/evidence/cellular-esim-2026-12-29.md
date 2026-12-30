@@ -1,6 +1,6 @@
 # Cellular and eSIM: offline research, 29 December 2026
 
-Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and three starts on 30 December.** In the third the modem ran for 10 minutes and no eSIM answered, with the radio off and the NFC chip never switched on by Linux. That is undecided. One more test is written, nothing is released.
+Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and three starts on 30 December.** In the third the modem ran for 10 minutes and no eSIM answered, with the radio off and the NFC chip never switched on by Linux. That is undecided. The next test is written, nothing is released.
 
 **Goal:** mobile data and SMS on an eSIM added from Linux. No voice calls. If the eSIM cannot be read, stop.
 
@@ -18,7 +18,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 ```
 ./run-cellular build     # the phone is not needed
 ./run-cellular tools     # rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
-./run-cellular go        # one start from RAM, NFC chip on, 2 minutes of modem, the question. See "The last test"
+./run-cellular go        # one start from RAM, 2 minutes of modem, the question. See "The next test"
 ./run-cellular back      # margay4 again. "remove" takes tools and copies off as well
 ```
 
@@ -32,7 +32,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 | charger and dock off | the phone has one USB-C socket, and cat5's cable is in it. cat5 itself gives a little current |
 | last words after a reset | the kernel log is copied to cat5 while it happens |
 
-The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` ends cellular, its conditions are in "The last test". The eSIM's number stays on the phone.
+The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` ends cellular, its conditions are in "The next test". The eSIM's number stays on the phone.
 
 ## Checked offline
 
@@ -93,32 +93,39 @@ Recipe `d8c90022af51`. **Patch `0004` works: the modem ran the full 600 s and st
 
 Our kernel has no driver for this chip, so its power pin was never switched on.
 
-## Second lead: the modem may have had the wrong factory settings
+## The modem's factory settings: we gave it the wrong thing
 
-- Motorola mounts `fsg` as a file system (`fstab.qcom`: ext4 at `/vendor/fsg`). Its `rmt_storage` answers a request for `modem_fsg` with **one unpacked file from it** (`mot_open_gzfsg`, `/fsg/….img.gz`), chosen by device, radio, carrier and **SIM count**. Read from the program's texts, 30 December.
-- Our `rmtfs` handed out the raw partition. If the modem read it, it got no usable settings, and the card slots are among such settings `[INFERRED]`. If it only used `modemst1` and `modemst2`, this changes nothing.
-- [`fsg-look`](../../tools/native-shell/optional/cellular/fsg-look) answers it from the third session's log. **This has to be settled before the last test.**
+The eSIM was visible in Android on this phone (owner, 30 December). So it works, and "absent" is a fault of our setup.
 
-## The last test (script only, same kernel image, not released)
+Motorola mounts `fsg` as a file system. When the modem asks for `modem_fsg`, `vendor/bin/rmt_storage` (`mot_open_gzfsg`) unpacks **one file of it**. Our `rmtfs` handed out the raw partition. Motorola's rule, read from the program's machine code (LineageOS' copy for SM8475, `TheMuppets/proprietary_vendor_motorola_sm8475-common` `bd24306`; that the phone's own copy is the same is `[INFERRED]`):
 
-`go` uses the finished image and compiles nothing. It needs `1` in `released-starts`.
+| Order | Name, small letters, `.img.gz` | Here |
+|---|---|---|
+| 1 | model+revision, carrier, SIM count, region | `onelipvt_<carrier>_dsds_<region>` |
+| 2 | without the carrier | `onelipvt_dsds_<region>` |
+| 3 | without the revision | `oneli_dsds_<region>` |
+| 4, 5 | region alone, then `0` | `<region>`, `0` |
 
-1. [`nfc-power`](../../tools/native-shell/optional/cellular/nfc-power) does the order above, before the modem starts, and keeps the pin on. The chip's bus is off in our device tree, so the script moves its two wires itself, only for the reset message. S10B is only looked at.
-2. The modem runs for 2 minutes with the radio off. The eSIM is asked, the cards are switched on, it is asked again.
-3. **Only without an answer: radio on, for at most 60 s in total.** Another phone of this chip family shows the same picture with the modem not online, and its author names that as a thing to test ([issue 106](https://github.com/omnipha/linux-qualcomm-sm8450/issues/106)). The cards get 30 s to appear, the rest is for the questions. A timer of its own switches the radio off if the script hangs. `RADIO=0` leaves this step out, then a "no" is impossible.
+- **SIM count is `dsds`:** `init.qcom.rc` sets it when `ro.vendor.hw.dualsim` is true. `vhw.xml` has true for `oneli` unless set otherwise, and the stock capture calls this phone `dn`, dual SIM with NFC. One tray and an eSIM count as two.
+- Carrier, region and revision come from the bootloader (`androidboot.fsg-id`, `radio`, `revision`).
+- **Did it matter? Open.** The same program notes "modemst1, modemst2 were erased" when the modem *reads* `modem_fsg`. A modem whose own storage is whole may never read it. [`fsg-look`](../../tools/native-shell/optional/cellular/fsg-look) shows it from the third session's log.
 
-**`ESIM-NO` is final and ends cellular. It needs all of this, read back after the last question:**
+`phone prepare` now follows this rule on a copy and says which file it took. Without a fitting name it stops.
 
-- the question of the factory settings above is settled
-- a fresh start, the modem still running
-- the NFC chip answered, its power pin reads 1, S10B is on
-- the radio reads `online`, for at least 30 s and until the end
-- the cards were switched on with the radio on
-- the modem lists two slots, both `absent`
+## The next test (script only, same kernel image, not released)
 
-Anything missing is `ESIM-UNDECIDED`. So is a slot with a card that does not answer.
+`go` uses the finished image and compiles nothing. It needs `1` in `released-starts`. **A SIM card is in the tray, any card: the control.** So far no card was ever seen.
 
-As before: copies only, no profile is changed, the eSIM's number stays on the phone.
+1. Right factory settings. 2 minutes of modem, radio off.
+2. Both slots are read and the eSIM is asked, the cards are switched on once, the same again.
+   - SIM card not seen either: `ESIM-UNDECIDED`, the slots do not work yet.
+   - **SIM card seen, eSIM not: only then the radio goes on, for at most 60 s in total.** Another phone of this chip family shows empty slots with its modem not online, and its author names that as a thing to test ([issue 106](https://github.com/omnipha/linux-qualcomm-sm8450/issues/106)). 30 s for the card to appear, the rest for the questions. A timer of its own switches the radio off if the script hangs. `RADIO=0` leaves this out.
+
+**`ESIM-NO` means: Linux does not get to it.** It ends cellular and needs all of this, read back after the last question: a fresh start, the modem running, Motorola's settings file in use, the SIM card in the tray seen, the other slot empty, the cards switched on with the radio on, the radio `online` for at least 30 s and until the end. Anything missing is `ESIM-UNDECIDED`.
+
+**The NFC chip is not touched.** `nfc-power` and `test-nfc` stay in the folder for later, nothing calls them.
+
+As before: copies only, no profile is changed, the numbers of eSIM and SIM card stay on the phone.
 
 ## Before the first start
 

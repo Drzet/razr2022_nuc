@@ -12,10 +12,11 @@ echo "== files: found and not found"
 [ -s "$L" ] && grep -iE 'unable|fail|invalid|not found|opened' "$L" | grep -v RMTFS | hide | sort | uniq -c | sort -rn | head -45
 echo "== fsg on the phone, names only"
 ssh -o ConnectTimeout=5 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 'bash -s' <<'R' || echo "the phone did not answer, that part can wait"
-f=/var/lib/oneli-cellular/efs/modem_fsg; PATH=$PATH:/usr/sbin:/sbin; [ -s $f ] || { echo "no copy at $f"; exit 0; }
+f=/var/lib/oneli-cellular/efs/fsg.ext4; [ -s $f ] || f=${f%/*}/modem_fsg; PATH=$PATH:/usr/sbin:/sbin; [ -s $f ] || { echo "no copy at $f"; exit 0; }
 echo "kind: $(blkid -o value -s TYPE $f 2>/dev/null || echo unknown)"
 debugfs -R 'ls -l /' $f 2>/dev/null | awk '{print $6, $NF}' | grep -vE ' \.{1,2}$' | head -60
 for d in $(debugfs -R 'ls -p /' $f 2>/dev/null | awk -F/ '$3 ~ /^04/ && $6 !~ /^(\.|\.\.|lost\+found)$/ {print $6}'); do echo "folder $d:"; debugfs -R "ls -l /$d" $f 2>/dev/null | awk '{print $6, $NF}' | grep -vE ' \.{1,2}$' | head -40; done
-echo "settings the bootloader gave: $( (cat /proc/cmdline; tr '\0' ' ' < /proc/device-tree/chosen/bootargs) 2>/dev/null | tr ' ' '\n' | grep -E '^androidboot\.(fsg-id|radio|device|hwrev|carrier|revision|dualsim)=' | sort -u | xargs)"
+v() { { tr '\0 ' '\n\n' < /proc/cmdline; echo; tr '\0' '\n' < /proc/bootconfig; echo; tr '\0 ' '\n\n' < /proc/device-tree/chosen/bootargs; } 2>/dev/null | sed -nE "s/^androidboot\.$1 *= *\"?([^\" ]*).*/\1/p" | head -1; }
+echo "from the bootloader: $(for k in radio revision hardware.revision fsg-id carrier device dualsim hardware.sku; do echo "$k=$(v $k)"; done | xargs)"
 R
 echo "== end"

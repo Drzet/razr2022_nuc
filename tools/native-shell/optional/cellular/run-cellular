@@ -4,8 +4,8 @@
 # margay4 is installed. Phone on cat5's cable: it has one USB-C socket, so no charger and no dock is on it then.
 #   run-cellular build    only the build, the phone is not needed
 #   run-cellular tools    rmtfs, tqftpserv and lpac on the phone, in margay4. The phone needs a network for it
-#   run-cellular go       one start from RAM, NFC chip on, 2 minutes of modem with the radio off, the question. No answer:
-#                         radio on for at most one minute, the question again. Uses the finished build, compiles nothing
+#   run-cellular go       one start from RAM, 2 minutes of modem with the radio off. A SIM card has to be in the tray, as
+#                         the control. Card seen, eSIM not: radio on for at most one minute, once more. Uses the finished build, compiles nothing
 #   run-cellular back     margay4 again, the modules of margay4-cellular removed. Tools and copies stay
 #   run-cellular remove   tools, copies and their packages off the phone as well
 set -uo pipefail
@@ -21,7 +21,7 @@ tools() { released; installed_here; on4; [ "$(S 'df --output=avail -m / | tail -
 go() {
   local live n u r='' last='' miss=0; released
   installed_here; cellular_here; echo
-  read -rp "Phone on cat5's cable, unfolded, work saved. Then Enter. " _ < "$TTY"; reach 3 || halt "phone not reachable on cat5 USB"
+  read -rp "A SIM card in the phone's tray, any card. Phone on cat5's cable, unfolded, work saved. Then Enter. " _ < "$TTY"; reach 3 || halt "phone not reachable on cat5 USB"
   if ! runs "$R5"; then
     on4; margay4_modules || { tail -2 "$OUT/phone-margay4.txt"; halt "the modules of margay4 on the phone are not complete, no way back"; }; echo "  ok  modules of margay4 on the phone, every file"
     [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on the phone"; packs
