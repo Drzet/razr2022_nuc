@@ -1,29 +1,27 @@
 From: cellular research <noreply@anthropic.com>
 Subject: [PATCH] arm64: dts: qcom: oneli: enable the modem
 
-Shared memory for rmtfs and the modem's remoteproc. It does not start by itself.
+Shared memory for rmtfs at a fixed address and the modem's remoteproc. It does not start by itself.
 ---
 diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-index 257b12bd3..9c32e5e27 100644
+index 257b12bd3..cde9861bb 100644
 --- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-@@ -1038,3 +1038,28 @@ &qup_i2c2_data_clk {
+@@ -1038,3 +1038,26 @@ &qup_i2c2_data_clk {
  	bias-pull-up;
  };
  #include "sm8475-motorola-oneli-sound.dtsi"
 +
 +/*
-+ * Cellular, stage 1: modem only. Never booted. Stock places the modem's shared memory at run time, so it is
-+ * allocated here too. The range stays clear of the stock regions this tree does not declare.
++ * Cellular, stage 1: modem only. The kernel joins this tree with the bootloader's (pi/oneli-fdt-test.h) and refuses it
++ * whole when a reserved region has no fixed address. The phone then runs on Motorola's tree, without storage and USB.
 + */
 +/ {
 +	reserved-memory {
-+		rmtfs_mem: rmtfs {
++		/* 0x280000 for the modem plus one guard page each side. Free in the stock tree, behind oem_vm */
++		rmtfs_mem: memory@c0000000 {
 +			compatible = "qcom,rmtfs-mem";
-+			/* 0x280000 for the modem plus one guard page each side */
-+			size = <0x0 0x282000>;
-+			alignment = <0x0 0x1000>;
-+			alloc-ranges = <0x0 0xc0000000 0x0 0x20000000>;
++			reg = <0x0 0xc0000000 0x0 0x282000>;
 +			no-map;
 +			qcom,use-guard-pages;
 +			qcom,client-id = <1>;

@@ -1,6 +1,6 @@
 # Cellular and eSIM: offline research, 29 December 2026
 
-Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **Nothing was run on the phone except the backup of `fsg`. No kernel was built, nothing is released.** Modem never started.
+Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and one failed start on 30 December.** Modem never started, nothing is released.
 
 **Goal:** mobile data and SMS on an eSIM added from Linux. No voice calls. If the eSIM cannot be read, stop.
 
@@ -10,7 +10,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **Nothing wa
 
 | | |
 |---|---|
-| default | `0001`: shared memory for `rmtfs` and the modem node. The modem does not start by itself |
+| default | `0001`: shared memory for `rmtfs` and the modem node. The modem does not start by itself. `0003`: the reason on the screen |
 | `CELLULAR_IPA=1` | also the data path: diting `0030` to `0042` (IPA v5.1) and `0002` |
 
 **First start, written and tested offline on 29 December, not released.** `coordinator` writes the recipe's number (`check-recipe source`) into `released-build`, and `1` into `released-starts` for the phone. Then the owner, on cat5 in that folder:
@@ -38,15 +38,30 @@ The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent
 
 | Item | Result |
 |---|---|
-| Patches | both variants apply to `6ae44419` with the whole `margay4` list (108 and 122 patches) |
+| Patches | both variants apply to `6ae44419` with the whole `margay4` list (109 and 123 patches since 30 December) |
 | Compile | `rmtfs_mem`, `pd-mapper`, `q6v5_pas`, device tree, and IPA with `CELLULAR_IPA=1`, no warnings. Single files, clang 18, not cat5's gcc |
 | Settings | put together as in `build-lynx.sh` with `configs/kernel.config`. `QRTR`, `RMTFS_MEM`, `Q6V5_PAS`, `PD_MAPPER`, `IPA`, `RMNET` are modules already |
 | `pd-mapper` | the base kernel already knows `qcom,sm8475`, `oneli-up` loads it |
 | Modem memory | mainline `mpss_mem` 0x8bc00000, size 0x13200000, matches the stock map. So do the IPA regions |
 | Firmware | `image/modem.mdt` and `image/ipa_fws.mdt` are in the stock file inventory (`modem_a`) |
-| Shared memory | stock places 0x280000 (client 1) at run time. The tree here does the same, between 0xc0000000 and 0xe0000000 |
+| Shared memory | stock places 0x280000 (client 1) at run time. The tree here gives it a fixed place at 0xc0000000, see below |
 
-That the chosen place is safe on the hardware is `[INFERRED]`. The two fixed stock regions that the oneli tree does not declare (`mmi_annotate` 0xadfff000, `splash` 0xb8000000) lie outside the range.
+That the chosen place is safe on the hardware is `[INFERRED]`. No stock region, the kernel or the recorded ramdisk lies there.
+
+## 30 December: the first start had neither storage nor USB
+
+**Cause, shown offline: the kernel refused its own device tree.** At every start, `arch/arm64/kernel/pi/oneli-fdt-test.h` joins our tree with the bootloader's. It accepts a reserved region only with a fixed address (`reg`). The shared memory had none, it was to be placed at start. The code then returns `ONELI_TEMPLATE` (12) and the kernel **goes on with Motorola's tree**. Mainline's drivers find neither storage nor USB in that one, the splash screen works without a tree. That is the picture of 30 December.
+
+| Tree, run through that same code on a computer | Answer |
+|---|---|
+| `margay4` | joined |
+| `margay4-cellular` of 30 December | **refused, 12** |
+| `margay4-cellular` now, region at 0xc0000000 | joined |
+
+Only the photo of a phone can show the code 12 itself, the start left no log. Not the cause: the modem node. Nothing in the tree depends on it, and its driver was not loaded yet at that point.
+
+- **Before every start:** `build-cellular` runs [`tree-check`](../../tools/native-shell/optional/cellular/tree-check.c), the kernel's own code against the stock memory map. `run-cellular go` checks on the running `margay4` that the place is memory and belongs to nobody.
+- **On the screen:** patch `0003` prints, a minute after a start without storage, whether the tree was refused, the waiting devices and the last errors. Tried in the emulator, with and without a disk. It is part of the kernel, because the start program must stay the same in all kernels. Other kernels can take it.
 
 ## Before the first start
 

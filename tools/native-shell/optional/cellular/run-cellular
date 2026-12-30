@@ -28,7 +28,7 @@ go() {
     addr; "$C/camset" push "$SET5" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay4-cellular were not copied"; }; echo "  ok  modules of margay4-cellular copied, those of margay4 untouched"
     late "state $R5" > /dev/null || halt "the driver order on the phone does not fit margay4-cellular. No start was made"
     fb; $FB boot "$IMG5" || halt "fastboot did not take the image. Restart the phone without pressing keys. $WAYBACK"
-    echo "started, waiting for the phone"; sleep "${FIRST:-25}"; reach 80 && debian 80 || halt "margay4-cellular does not come up. Restart the phone without pressing keys, margay4 comes back. Then: run-cellular back"; settle; fi
+    echo "started, waiting for the phone"; sleep "${FIRST:-25}"; reach 80 && debian 80 || halt "margay4-cellular does not come up. If the screen says why (after one to two minutes), take a photo. Restart the phone without pressing keys, margay4 comes back. Then: run-cellular back"; settle; fi
   runs "$R5" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not margay4-cellular. $WAYBACK"
   addr; "$C/camset" phone "$SET5" $A > "$OUT/phone-cellular.txt" 2>&1 || { tail -2 "$OUT/phone-cellular.txt"; halt "kernel or modules are not this margay4-cellular. The modem was not started. $WAYBACK"; }; echo "  ok  runs exactly this kernel, every module file"
   flashed "$IMG4" "$I4" || halt "boot_a has changed. Paste this, do not restart"; packs

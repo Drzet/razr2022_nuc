@@ -66,8 +66,16 @@ copies() { # reads the partitions, never writes them
 firmware() { # the same path that the kernel uses
   local p; p=$(cat "$R/sys/module/firmware_class/parameters/path"); p=$R$p; [ -s "$p/modem.mdt" ] && [ "$(find -L "$p" -maxdepth 1 -name 'modem.b[0-9]*' -size +0 2>/dev/null | wc -l)" -gt 5 ] || no "modem.mdt and its parts are not at $p"
   ok "modem firmware is at ${p#"$R"}"; }
+cells() { od -An -v -tx8 --endian=big -w16 "$1" 2>/dev/null; }     # address and size, one pair a line
+room() { # The shared memory's place, on the running margay4: inside memory, and in nobody's region, ramdisk or the bootloader's tree
+  local b=$((0xc0000000)) e=$((0xc0282000)) a s f in='' t=$R/sys/firmware/devicetree/base
+  while read -r a s; do ((0x$a <= b && 0x$a + 0x$s >= e)) && in=1; done < <(for f in "$t"/memory*/reg; do cells "$f"; done)
+  [ -n "$in" ] || no "there is no memory at 0xc0000000"
+  for f in "$t"/reserved-memory/*/reg; do [ -e "$f" ] || no "no list of reserved memory"; while read -r a s; do ! ((0x$a < e && 0x$a + 0x$s > b)) || no "0xc0000000 belongs to $(basename "$(dirname "$f")")"; done < <(cells "$f"); done
+  a=$(od -An -tx8 --endian=big "$t/chosen/linux,initrd-start" | tr -d ' '); s=$(od -An -tx8 --endian=big "$t/chosen/linux,initrd-end" | tr -d ' '); [ -n "$a" ] && [ -n "$s" ] && ! ((0x$a < e && 0x$s > b)) || no "the ramdisk lies at 0xc0000000, or its place is unknown"
+  ok "the place of the shared memory is free on this phone"; }
 prepare() {
-  have_tools; copies; firmware
+  have_tools; room; copies; firmware
   printf '# oneli cellular: only run-cellular loads these\nblacklist rmtfs_mem\nblacklist ipa\n' > "$CONF" && sync || no "$CONF was not written"
   ok "the modem's memory driver does not load by itself"; }
 rproc() { local d; for d in "$R"/sys/class/remoteproc/remoteproc*; do case "$(readlink -f "$d/device")" in */4080000.remoteproc) echo "$d"; return;; esac; done; return 1; }

@@ -11,13 +11,14 @@ sys.dont_write_bytecode = True
 D = Path(__file__).resolve().parent
 OPT = D.parent
 RECIPE4 = "f0fb6a6dcc5bb975ed3795380a7e045fd5a940b6a0290b87fbd061ae9ad8cdba"
-NEW = "../optional/cellular/0001-oneli-modem.patch"
-HASH = "301e6ec6ccf4d1a4679e7349fa8b0fc8145a5561de8cdf3c1fbcb17552fcd2c2"
+NEW = {"../optional/cellular/0001-oneli-modem.patch": "7455e225911f1ef334107c9e6f8c7f15f6a539a39fd77a7c39e3c39096cc3fe0",
+       "../optional/cellular/0003-oneli-why-no-storage.patch": "60c495e7e1faed1de4ac0c22c8939c76a8c1e04f453609fe2bf1a110b41edcd0"}
 NAME4, NAME5, RELEASE = '"-margay4"', '"-margay4-cellular"', "7.3.0-rc6-margay4-cellular"
-MPSS, MEM = "/soc@0/remoteproc@4080000", "/reserved-memory/rmtfs"
+MPSS, MEM = "/soc@0/remoteproc@4080000", "/reserved-memory/memory@c0000000"
 u32 = lambda *v: b"".join(x.to_bytes(4, "big") for x in v)
-# Shared memory: 0x280000 and a guard page on each side, anywhere from 0xc0000000 to 0xe0000000, for Linux and the modem
-SHARED = {"compatible": b"qcom,rmtfs-mem\0", "size": u32(0, 0x282000), "alignment": u32(0, 0x1000), "alloc-ranges": u32(0, 0xc0000000, 0, 0x20000000),
+# Shared memory: 0x280000 and a guard page on each side, for Linux and the modem. The address has to be fixed: without one
+# the kernel refuses this tree and runs on Motorola's, without storage and USB (30 December). tree-check looks for that
+SHARED = {"compatible": b"qcom,rmtfs-mem\0", "reg": u32(0, 0xc0000000, 0, 0x282000),
           "no-map": b"", "qcom,use-guard-pages": b"", "qcom,client-id": u32(1), "qcom,vmid": u32(15)}
 _l = importlib.machinery.SourceFileLoader("m4", str(OPT / "margay4/check-recipe"))
 m4 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m4", _l))
@@ -28,16 +29,16 @@ m2, in2, Wrong, need, sha = m4.m2, m4.in2, m4.Wrong, m4.need, m4.sha
 def source():
     need(m4.source() == RECIPE4, "together the recipe of margay4")
     (p4, c4), (p5, c5) = m2.options("margay4"), m2.options("cellular")
-    need(p5 == p4 + [NEW], "margay4-cellular: those 107 patches, then the modem. No data path")
-    h = sha((D / "0001-oneli-modem.patch").read_bytes())
-    need(h == HASH, "the new patch is the accepted one, by content")
+    need(p5 == p4 + list(NEW), "margay4-cellular: those 107 patches, then the modem and the reason on the screen. No data path")
+    h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
+    need(h == list(NEW.values()), "the 2 new patches are the accepted ones, by content")
     need(c4.count(NAME4) == 1 and c5 == c4.replace(NAME4, NAME5), "settings: the name, nothing else")
-    return sha("\n".join([RECIPE4, h, *p5, c5, "LOCALVERSION="]).encode())
+    return sha("\n".join([RECIPE4, *h, *p5, c5, "LOCALVERSION="]).encode())
 
 
 def trees(a, b):
     need(b.keys() - a.keys() == {MEM} and not a.keys() - b.keys(), "device tree: one new node, the modem's shared memory")
-    need({k: v for k, v in b[MEM].items() if k != "phandle"} == SHARED, "shared memory: size, range, guard pages, for the modem")
+    need({k: v for k, v in b[MEM].items() if k != "phandle"} == SHARED, "shared memory: place, size, guard pages, for the modem")
     need(a[MPSS]["status"] == b"disabled\0" and "firmware-name" not in a[MPSS] and b[MPSS]["status"] == b"okay\0" and b[MPSS]["firmware-name"] == b"modem.mdt\0", "modem: switched on, firmware modem.mdt")
     need(not any(n.startswith("/soc@0/ipa@") for n in b), "no data path (IPA) in the tree")
     # The rest must be the same. Handles may be numbered anew: a changed word has to be a handle on both sides, of the same node
