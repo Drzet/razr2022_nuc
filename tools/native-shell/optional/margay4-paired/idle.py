@@ -1,7 +1,10 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""One RAM check on the phone, foreground under a sleep inhibitor."""
+"""Repeat incomplete checks within one RAM boot under a sleep inhibitor."""
+import fcntl
+import json
 import os
+import pwd
 import signal
 from pathlib import Path
 from statistics import mean
@@ -9,6 +12,7 @@ import subprocess
 import time
 
 ROOT = Path("/run/paired58")
+SAVE = Path("/var/lib/oneli-margay4-flip")
 PS = Path("/sys/class/power_supply")
 FLIP = PS / "oneli-flip"
 USB = PS / "qcom-battmgr-usb/online"
@@ -30,9 +34,29 @@ def screen_off():
     return all(p.read_text().strip() == "Off" for p in paths)
 
 
+def desktop():
+    sockets = [p for p in Path("/run/user").glob("[0-9]*/wayland-*")
+               if p.is_socket() and p.parent.name == str(p.stat().st_uid) and p.stat().st_uid >= 1000]
+    need(len(sockets) == 1, "Expected one desktop Wayland socket")
+    sock, = sockets
+    user = pwd.getpwuid(sock.stat().st_uid).pw_name
+    return ["runuser", "-u", user, "--", "env", f"XDG_RUNTIME_DIR={sock.parent}",
+            f"WAYLAND_DISPLAY={sock.name}", "QT_QPA_PLATFORM=wayland", "kscreen-doctor", "--dpms"]
+
+
+def screen(command, action):
+    subprocess.run([*command, action], check=True, timeout=10)
+    wait_for(lambda: screen_off() == (action == "off"), 10, "Screen did not turn " + action)
+
+
+class Fault(RuntimeError):
+    pass
+
+
 def state():
     tokens = (FLIP / "state").read_text().split()
-    need(tokens[0] not in ("fault", "off-unconfirmed", "out-of-range"), " ".join(tokens))
+    if tokens[0] in ("fault", "off-unconfirmed", "out-of-range"):
+        raise Fault(" ".join(tokens))
     return tokens[0], dict(t.split("=", 1) for t in tokens[1:])
 
 
@@ -40,11 +64,23 @@ def sample():
     fields = (FLIP / "monitor").read_text().split()
     need(len(fields) == 13 and fields[0] == "v1", "No fresh battery sample")
     temp, _, ma, mv, _, ch, main, load, _, latch, _, live = map(int, fields[1:])
-    need(not latch and not live and 0 <= temp < 450 and 0 <= main < 450, "Battery fault or temperature")
+    if latch or live or not (0 <= temp < 450 and 0 <= main < 450):
+        raise Fault("Battery fault or temperature")
     return load, ma, mv, ch
 
 
 def off():
+    # Capture a fault before disabling hides a range error. Always attempt stop.
+    try:
+        try:
+            state()
+        finally:
+            isolate()
+    except Exception as exc:
+        raise Fault(f"Check stopped at isolation: {exc}") from exc
+
+
+def isolate():
     system("stop")
     mode, s = state()
     need(mode == "disabled" and all(s[k] == "0" for k in ("enabled", "watch", "fcc_ma", "input_ma")),
@@ -62,42 +98,65 @@ def wait_for(test, seconds, why):
     raise RuntimeError(why)
 
 
-def idle(mode):
+class Wake(Exception):
+    pass
+
+
+def window(mode):
     rows = []
-    for _ in range(36):
-        time.sleep(5)
-        need(screen_off() and int(USB.read_text()) == 0, "Screen on or cable connected during idle")
+    lines = []
+    short = False
+    # Read at direct entry too. Even a short connection has a first sample.
+    for i in range(40):
+        if i:
+            time.sleep(5)
         phase, s = state()
+        need(int(USB.read_text()) == 0, "Cable connected early")
+        if not screen_off():
+            raise Wake
+        if mode == "direct" and phase == "paused" and s.get("last_stop") == "evened-out" and rows:
+            short = True
+            break
         need(phase == mode and s["watch"] == "0", "Idle interrupted by " + phase)
         a, b, mv, ch = sample()
-        need(not ch and (mode != "disabled" or abs(b) <= 30), "Unexpected current while isolated")
+        if ch or (mode == "disabled" and abs(b) > 30):
+            raise Fault("Unexpected current during idle")
         rows.append((a, b))
-        with (ROOT / "result").open("a") as log:
-            print(mode, a, b, mv, s["interval_ms"], file=log)
-        print(mode, a, b, mv, flush=True)
-    a, b = map(mean, zip(*rows))
-    need(a < 0 and (mode != "direct" or b < 0), "No measured discharge from the expected packs")
-    print(f"{mode} mean drain mA main {-a:.1f} flip {-b:.1f} total {-a-b:.1f}", flush=True)
-    return -a-b
+        lines.append(f"{mode} {a} {b} {mv} {s['interval_ms']}")
+    # Discard the first 15 s only for a full window.
+    values = rows if short else rows[4:]
+    a, b = map(mean, zip(*values))
+    if not short:
+        need(a < 0 and (mode != "direct" or b < 0), "Expected discharge missing")
+    label = "evened-out" if short else "full window"
+    return {"drain": -a-b, "lines": lines + [
+        f"{mode} {label}, {len(values)} samples, main {-a:.1f} flip {-b:.1f} mA"]}
 
 
-def check():
-    need(int(USB.read_text()) == 0, "Disconnect USB before the check")
-    print("Turn the screen off now. Leave it off for nine minutes, then wake it and follow the prompt.", flush=True)
-    wait_for(screen_off, 120, "Screen stayed on")
-    time.sleep(15)
-    alone = idle("disabled")
+def idle(command, mode):
+    for attempt in range(4):
+        if not screen_off():
+            screen(command, "off")
+        if mode == "direct":
+            if not attempt:
+                system("start")
+            wait_for(lambda: state()[0] == "direct", 90, "No automatic direct connection")
+        try:
+            return window(mode)
+        except Wake:
+            print("Screen woke. Repeating", mode, flush=True)
+    raise RuntimeError("Repeated screen wake")
+
+
+def charge():
     system("start")
-    wait_for(lambda: state()[0] == "direct", 90, "No automatic direct connection")
-    time.sleep(15)
-    together = idle("direct")
-    with (ROOT / "result").open("a") as log:
-        print(f"Total mean drain mA disabled {alone:.1f} direct {together:.1f} change {together-alone:+.1f}", file=log)
-    print(f"Change in total drain with both packs {together-alone:+.1f} mA", flush=True)
-    off()
-    system("start")
-    print("Switch verified. Connect the wall charger now. Leave cat5 disconnected.", flush=True)
-    wait_for(lambda: int(USB.read_text()) == 1, 300, "No charger")
+    print("Connect the wall charger now. Leave cat5 disconnected.", flush=True)
+
+    def connected():
+        state()
+        return int(USB.read_text()) == 1
+
+    wait_for(connected, 300, "No charger")
 
     def charging():
         phase, s = state()
@@ -107,33 +166,103 @@ def check():
         return current > 30 and status in (1, 2)
 
     wait_for(charging, 120, "No automatic charge")
+    lines = []
     for _ in range(10):
         time.sleep(1)
         need(charging(), "Charge interrupted")
-        with (ROOT / "result").open("a") as log:
-            print("Charging, main mA, flip mA, flip mV, charger state", *sample(), file=log)
-        print("Charging, main mA, flip mA, flip mV, charger state", *sample(), flush=True)
+        lines.append("Charging main mA, flip mA, flip mV, charger state " + " ".join(map(str, sample())))
+    return {"lines": lines}
+
+
+def record(path, text):
+    tmp = path.with_suffix(".new")
+    with tmp.open("w") as out:
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
+    tmp.replace(path)
+    fd = os.open(path.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def check(identity, command):
+    progress = ROOT / "progress"
+    done = json.loads(progress.read_text()) if progress.exists() else {}
+
+    def part(name, operation):
+        if name in done:
+            return
+        try:
+            try:
+                result = operation()
+            finally:
+                off()
+        except Fault:
+            (ROOT / "fault").touch()
+            raise
+        except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+            print(f"Incomplete {name}: {exc}", flush=True)
+            return
+        done[name] = result
+        record(progress, json.dumps(done))
+
+    try:
+        for name in ("disabled", "direct"):
+            if int(USB.read_text()) == 0:
+                part(name, lambda: idle(command, name))
+    finally:
+        screen(command, "on")
+    # A missed idle window does not discard the switch and charge checks.
+    part("charge", charge)
+    missing = [k for k in ("disabled", "direct", "charge") if k not in done]
+    need(not missing, "Missing " + ", ".join(missing))
+    alone, both = done["disabled"]["drain"], done["direct"]["drain"]
+    summary = f"Total mean drain mA disabled {alone:.1f} direct {both:.1f} change {both-alone:+.1f}"
+    report = [identity, *done["disabled"]["lines"], *done["direct"]["lines"], summary,
+              *done["charge"]["lines"], "PASS"]
+    record(SAVE / "paired.pass", "\n".join(report) + "\n")
+    print(done["direct"]["lines"][-1], summary, sep="\n", flush=True)
 
 
 def main():
     need(os.uname().release == "7.3.0-rc6-margay4-paired", "Wrong kernel")
-    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    need((ROOT / "boot").read_text().strip() == boot, "Wrong RAM boot")
-    (ROOT / "attempt").mkdir()
-    def interrupted(*_):
-        raise KeyboardInterrupt
-    for sig in (signal.SIGHUP, signal.SIGTERM):
-        signal.signal(sig, interrupted)
-    try:
-        check()
-    finally:
-        off()
-    (ROOT / "pass").write_text(boot + "\n")
-    print("PASS. Both paths off. Reconnect cat5 and run ./run result.", flush=True)
+    identity = (ROOT / "session").read_text().strip()
+    recipe, image, boot = identity.split()
+    need(boot == Path("/proc/sys/kernel/random/boot_id").read_text().strip(), "Wrong RAM boot")
+    os.umask(0o077)
+    with (ROOT / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if (ROOT / "fault").exists():
+            raise Fault("Previous fault in this boot")
+        if (SAVE / "paired.pass").exists():
+            need((SAVE / "paired.pass").read_text().splitlines()[0] == identity, "Stale result")
+            return
+        need(int(USB.read_text()) == 0, "Disconnect USB before starting")
+        command = desktop()
+
+        def interrupted(*_):
+            raise KeyboardInterrupt
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, interrupted)
+        try:
+            check(identity, command)
+        except BaseException as exc:
+            try:
+                screen(command, "on")
+            finally:
+                if (ROOT / "fault").exists():
+                    raise Fault(str(exc)) from exc
+            raise
 
 
 if __name__ == "__main__":
     try:
         main()
+        print("PASS. Reconnect cat5 for ./run result. Restart normally if USB does not return.")
+    except Fault as exc:
+        raise SystemExit(f"STOP: {exc}. Unplug and use ./run back. Do not repeat.")
     except (Exception, KeyboardInterrupt) as exc:
-        raise SystemExit(f"STOP: {exc}. Unplug the charger and use ./run back on cat5.")
+        raise SystemExit(f"STOP: {exc}. Unplug and repeat the same command in this RAM boot.")

@@ -9,6 +9,7 @@ exec 9>"$OUT/lock"
 flock -n 9 || halt "another paired operation is running"
 tag=margay4-paired
 tmp=/run/paired58
+saved=/var/lib/oneli-margay4-flip/paired.pass
 phone() { S "bash $tmp/phone $1"; }
 send() {
   (cd "$OUT" && sha256sum --quiet -c reader.sha256) || halt "reader changed"
@@ -91,24 +92,40 @@ ram() {
   id=$(boot_id)
   [[ $id =~ ^[a-f0-9-]{36}$ ]] || halt "missing RAM boot ID"
   echo "$id" > "$OUT/attempt/boot"
-  P "cat > $tmp/boot" < "$OUT/attempt/boot"
-  echo "Unplug cat5. On the phone run once"
+  echo "$recipe $I4 $id" | P "cat > $tmp/session"
+  echo "Unplug cat5. On the phone run"
   echo "sudo systemd-inhibit --what=sleep --mode=block /usr/bin/python3 -IuB $tmp/idle.py"
 }
 result() {
   candidate
   test "$(cat "$OUT/session")" = "$recipe $I4"
-  reach 4 && runs "$R4" && flashed "$IMG1" "$I1" || halt "expected the same RAM boot on cat5 USB"
+  reach 4 || halt "USB unavailable. Restart normally into margay4, reconnect and repeat this command"
+  flashed "$IMG1" "$I1" || halt "expected installed margay4"
   id=$(cat "$OUT/attempt/boot")
   [[ $id =~ ^[a-f0-9-]{36}$ ]]
-  test "$id" = "$(boot_id)"
-  S "cat $tmp/result" > "$OUT/result"
-  grep "^Total " "$OUT/result"
-  grep "^Charging" "$OUT/result" | tail -1
-  test "$id" = "$(S "cat $tmp/pass")" || halt "no successful phone check"
+  local current
+  current=$(boot_id)
+  [[ $current =~ ^[a-f0-9-]{36}$ ]]
+  if runs "$R4"; then
+    test "$id" = "$current" || halt "unrecognised RAM boot"
+    phone ram
+  elif runs "$R1"; then
+    test "$id" != "$current" || halt "missing restart into margay4"
+    send
+    phone fallback
+  else
+    halt "expected the checked RAM kernel or installed margay4"
+  fi
   modules "$SET4" ram
   modules "$SET1" base
-  phone ram
+  S "cat $saved" > "$OUT/result.tmp" || halt "no saved pass. Repeat the check if still in the RAM boot"
+  test "$(head -1 "$OUT/result.tmp")" = "$recipe $I4 $id" || halt "different recipe, image or RAM boot"
+  test "$(tail -1 "$OUT/result.tmp")" = PASS || halt "incomplete check"
+  grep -E "^direct (evened-out|full window)" "$OUT/result.tmp"
+  grep "^Total " "$OUT/result.tmp"
+  grep "^Charging" "$OUT/result.tmp" | tail -1
+  test "$current" = "$(boot_id)" || halt "restart during result check"
+  mv "$OUT/result.tmp" "$OUT/result"
   echo "$recipe $I4 $id" > "$OUT/ram.pass"
   echo "PASS, image $I4. No partition changed"
 }

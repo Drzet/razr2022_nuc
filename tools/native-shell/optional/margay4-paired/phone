@@ -35,6 +35,13 @@ off() {
   read -r enable fcc status rest < "$ps/registers"
   (( !(enable & 48) && !(fcc & 63) && !(status & 24) ))
 }
+fallback() {
+  test "$(uname -r)" = "$base"
+  verify
+  test ! -e "$ps"
+  systemctl is-active -q "$stop"
+  test "$(cat /run/flip58-start)" = clear
+}
 case "$1" in
 before)
   test "$(uname -r)" = "$base"
@@ -81,7 +88,12 @@ stage)
   test ! -L "$sys/multi-user.target.wants/$svc"
   sync ;;
 ram) paired; off; test ! -L "$sys/multi-user.target.wants/$svc" ;;
-install) paired; off; systemctl enable "$svc"; systemctl is-enabled -q "$svc"; sync ;;
+fallback) fallback ;;
+install)
+  if [ "$(uname -r)" = "$base" ]; then fallback; else paired; off; fi
+  systemctl enable "$svc"
+  systemctl is-enabled -q "$svc"
+  sync ;;
 installed)
   paired
   systemctl is-enabled -q "$svc"
@@ -108,6 +120,7 @@ back)
   remove paired-reader "$lib/paired-reader"
   if [ -d "$aux" ]; then
     for f in stop.py oneli-packs; do remove "$f" "$aux/$f"; done
+    rm -f -- "$aux/paired.pass" "$aux/paired.new"
     rmdir "$aux"
   fi
   systemctl daemon-reload

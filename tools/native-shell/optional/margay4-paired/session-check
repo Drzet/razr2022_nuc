@@ -1,77 +1,127 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Run idle.py against a private monitor and a simulated clock. Never call systemctl."""
+"""Real session control with a simulated clock, panels and power supplies."""
 from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 import io
+import os
 import runpy
+import signal
+from unittest.mock import patch
 
-script = Path(__file__).with_name("idle.py")
 
-
-def exercise(root, failure):
-    ns = runpy.run_path(str(script))["main"].__globals__
+def exercise(root, event):
+    ns = runpy.run_path(str(Path(__file__).with_name("idle.py")))["main"].__globals__
     ps = root / "oneli-flip"
     ps.mkdir()
     usb = root / "online"
     usb.write_text("0")
     (ps / "registers").write_text("0 0 0 104 136 0 0")
+    identity = "recipe image same-boot"
+    (root / "session").write_text(identity)
     (root / "boot").write_text("same-boot")
-    events = []
+    events, screens = [], []
     clock = 0
     panel = root / "card0-DSI-1/dpms"
     panel.parent.mkdir()
-    panel.write_text("Off")
+    panel.write_text("On")
+    cover = root / "card0-DSI-2/dpms"
+    cover.parent.mkdir()
+    cover.write_text("Off")
+    fired = False
 
-    def switch(action):
-        events.append(action)
-        on = action == "start"
-        charge = on and usb.read_text() == "1"
-        mode = "charge-enabled" if charge else "direct" if on else "disabled"
-        (ps / "state").write_text(f"{mode} enabled={int(on)} fcc_ma=0 input_ma=0 watch={int(charge)} interval_ms=10000")
+    def display(args, **kwargs):
+        assert args[:-1] == ["display"]
+        screens.append(args[-1])
+        panel.write_text(args[-1].title())
+
+    def status(mode):
+        on = mode != "disabled"
+        charge = mode == "charge-enabled"
+        reason = "evened-out" if mode == "paused" else "none"
+        (ps / "state").write_text(f"{mode} enabled={int(on)} fcc_ma=0 input_ma=0 watch={int(charge)} interval_ms=10000 last_stop={reason}")
         ma = 290 if charge else -100 if on else 0
         main = 500 if charge else -130 if on else -220
         (ps / "monitor").write_text(f"v1 320 320 {ma} 4000 70 {2 if charge else 0} 310 {main} 8 0 0 0")
 
+    def switch(action):
+        events.append(action)
+        status("disabled" if action == "stop" else "charge-enabled" if usb.read_text() == "1" else "direct")
+
     def sleep(s):
-        nonlocal clock
+        nonlocal clock, fired
         clock += s
-        if clock >= 400 and usb.read_text() == "0":
-            usb.write_text("1")
-            assert events[-1] == "start"
-            switch("start")
-            events.pop()
-        if failure == "wake" and clock >= 300:
-            panel.write_text("On")
-        if failure == "lost" and clock >= 403:
-            (ps / "monitor").write_text("error")
+        if panel.read_text() == "On" and events[-1] == "start" and screens[-1] == "on":
+            if usb.read_text() == "0":
+                usb.write_text("1")
+                status("charge-enabled")
+            elif event == "lost" and not fired:
+                fired = True
+                (ps / "monitor").write_text("error")
+            return
+        if not fired and clock >= 225 and event != "lost":
+            fired = True
+            if event == "wake":
+                panel.write_text("On")
+            if event == "early":
+                usb.write_text("1")
+                status("charge-enabled")
+            if event in ("paused", "fault", "off-unconfirmed", "out-of-range"):
+                status(event)
+            if event == "read":
+                (ps / "monitor").write_text("error")
 
     def path(p):
         if p == "/proc/sys/kernel/random/boot_id":
             return root / "boot"
         assert p == "/sys/class/drm"
-        return panel.parent.parent
+        return root
 
-    ns.update(ROOT=root, USB=usb, FLIP=ps, Path=path, system=switch,
-              os=SimpleNamespace(uname=lambda: SimpleNamespace(release="7.3.0-rc6-margay4-paired")),
-              signal=SimpleNamespace(SIGHUP=1, SIGTERM=15, signal=lambda *args: None),
+    ns.update(ROOT=root, SAVE=root, USB=usb, FLIP=ps, Path=path, system=switch,
+              desktop=lambda: ["display"], subprocess=SimpleNamespace(run=display, SubprocessError=Exception),
               time=SimpleNamespace(monotonic=lambda: clock, sleep=sleep))
     switch("stop")
-    try:
-        with redirect_stdout(io.StringIO()):
+    passed = root / "paired.pass"
+    with patch.object(os, "uname", return_value=SimpleNamespace(release="7.3.0-rc6-margay4-paired")), \
+         patch.object(signal, "signal"), redirect_stdout(io.StringIO()):
+        try:
             ns["main"]()
-    except RuntimeError as e:
-        assert failure and ("Screen on" if failure == "wake" else "No fresh") in str(e)
-    assert events[-1] == "stop"
-    assert (root / "pass").exists() == (not failure)
-    if not failure:
-        assert events == ["stop", "start", "stop", "start", "stop"]
-        assert "change +10.0" in (root / "result").read_text()
+        except ns["Fault"]:
+            assert event in ("fault", "off-unconfirmed", "out-of-range")
+            assert events[-1] == "stop" and screens[-1] == "on" and not passed.exists()
+            try:
+                ns["main"]()
+            except ns["Fault"] as exc:
+                assert "Previous fault" in str(exc)
+                return
+            raise AssertionError("repeated after a fault")
+        except RuntimeError:
+            assert event in ("early", "lost", "read"), event
+            assert events[-1] == "stop" and screens[-1] == "on" and not passed.exists()
+            progress = (root / "progress").read_text()
+            assert '"disabled"' in progress
+            assert ('"charge"' in progress) == (event != "lost")
+            usb.write_text("0")
+            ns["main"]()
+        assert events[-1] == "stop" and screens[-1] == "on"
+        lines = passed.read_text().splitlines()
+        assert lines[0] == identity and lines[-1] == "PASS"
+        assert any("change +10.0" in row for row in lines)
+        assert sum(row.startswith("Charging ") for row in lines) == 10
+        assert sum(row.startswith("disabled ") for row in lines) == 41
+        if event == "paused":
+            assert any("evened-out" in row for row in lines)
+        if event == "wake":
+            assert screens.count("off") == 2 and clock >= 425
+            assert sum(row.startswith("direct ") for row in lines) == 41
+        count = len(events)
+        ns["main"]()
+        assert len(events) == count
 
 
-for scenario in ("", "wake", "lost"):
+for scenario in ("ok", "wake", "paused", "lost", "read", "early", "fault", "off-unconfirmed", "out-of-range"):
     with TemporaryDirectory() as d:
         exercise(Path(d), scenario)
-print("PASS two idle windows, switch, wall charge, screen wake and missing sample")
+print("PASS screen wake, evened-out, partial retry, early cable, saved pass and three terminal states")
