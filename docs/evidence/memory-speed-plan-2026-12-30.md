@@ -2,7 +2,7 @@
 
 **Goal:** memory runs slowly at rest and fast under load, instead of at 3196 MHz all the time ([#76](https://github.com/Drzet/razr2022_nuc/issues/76)). Read from sources only. **Nothing here is built, tried or released.**
 
-**It exists already for our chip.** The tablet `liuqin` (SM8475) has it in [liuqin-nixos](https://github.com/Seeker0472/liuqin-nixos) `ed3f04c`, with the numbers from Motorola's and Xiaomi's common base. Its notes give no measured saving. We take it over instead of writing our own. The comparison of 26 December did not have this port.
+**It exists already for our chip.** The tablet `liuqin` (SM8475) has it in [liuqin-nixos](https://github.com/Seeker0472/liuqin-nixos) `ed3f04c`. Its steps match Motorola's `cape.dtsi`. Its notes give no measured saving. We take it over instead of writing our own. The comparison of 26 December did not have this port.
 
 ## What goes into the kernel, on top of `margay5`
 
