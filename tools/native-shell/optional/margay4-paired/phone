@@ -1,0 +1,155 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+set -euo pipefail
+cd /run/paired58
+base=7.3.0-rc6-margay4
+unit=oneli-flip-watch.service
+svc=oneli-paired.service
+sys=/etc/systemd/system
+drop=$sys/$unit.d/58-paired.conf
+lib=/usr/local/lib/oneli-packs
+aux=/var/lib/oneli-margay4-flip
+ps=/sys/class/power_supply/oneli-flip
+stop=flip58-stop.service
+trap 'echo "STOP: paired service check failed at line $LINENO. Keep the fallback and use ./run back." >&2' ERR
+verify() {
+  cmp "$stop" "$sys/$stop"
+  cmp "$svc" "$sys/$svc"
+  cmp paired-reader.conf "$drop"
+  cmp paired-reader "$lib/paired-reader"
+  for f in stop.py oneli-packs; do cmp "$f" "$aux/$f"; done
+  systemctl is-enabled -q "$stop"
+  systemctl is-active -q "$unit"
+}
+paired() {
+  test "$(uname -r)" = "$base-paired"
+  verify
+  test ! -e /sys/module/oneli_core_wdt
+  local pid
+  pid=$(systemctl show -p MainPID --value "$unit")
+  grep -Fzxq "$lib/paired-reader" "/proc/$pid/cmdline"
+  grep -q '^v1 ' "$ps/monitor"
+}
+off() {
+  local phase=disabled
+  if [ "${1:-}" = rollback ]; then phase='(disabled|fault)'; fi
+  grep -Eq "^${phase} enabled=0 fcc_ma=0 input_ma=0 watch=0 " "$ps/state" || return 1
+  local enable fcc status rest
+  read -r enable fcc status rest < "$ps/registers" || return 1
+  [[ $enable =~ ^[0-9]+$ && $fcc =~ ^[0-9]+$ && $status =~ ^[0-9]+$ ]] || return 1
+  (( !(enable & 48) && !(fcc & 63) && !(status & 24) ))
+}
+fallback() {
+  test "$(uname -r)" = "$base"
+  verify
+  test ! -e "$ps"
+  systemctl is-active -q "$stop"
+  test "$(cat /run/flip58-start)" = clear
+}
+lead() {
+  python3 -IB - <<'PY'
+from pathlib import Path
+import runpy
+p = runpy.run_path("oneli-packs")
+bus = p["Smbus"](p["find_bus"](Path("/")), p["GAUGE"])
+try:
+    g = p["gauge"](bus)
+finally:
+    bus.close()
+v = int(Path("/sys/class/power_supply/qcom-battmgr-bat/voltage_now").read_text())
+if g.get("invalid") or g.get("error") or g["state"] or g["voltage_uv"] - v < 30000:
+    raise SystemExit("STOP: need a healthy flip pack at least 30 mV higher for direct use")
+print("Main and flip mV", v//1000, g["voltage_uv"]//1000)
+PY
+}
+links() {
+  local target
+  for target in multi-user.target "$unit"; do
+    if [ "$1" = enabled ]; then
+      test -L "$sys/$target.wants/$svc"
+    else
+      test ! -L "$sys/$target.wants/$svc"
+    fi
+  done
+}
+case "$1" in
+before)
+  test "$(uname -r)" = "$base"
+  test ! -e "$ps"
+  test ! -e "$aux"
+  test ! -e "$sys/$stop"
+  test ! -e "$drop"
+  test ! -e "$sys/$svc"
+  test ! -e "$lib/paired-reader"
+  systemctl is-active -q "$unit"
+  links disabled
+  lead ;;
+retry)
+  fallback
+  links disabled
+  test ! -e "$aux/paired.pass"
+  lead ;;
+stage)
+  test "$(uname -r)" = "$base"
+  systemctl is-active -q "$unit"
+  systemctl is-enabled -q "$unit"
+  for path in "$sys/$stop" "$sys/$svc" "$lib/paired-reader" "$drop" "$aux"; do
+    test ! -e "$path" && test ! -L "$path" || { echo "STOP: previous files at $path"; exit 1; }
+  done
+  mkdir -m 700 "$aux"
+  install -m 600 stop.py oneli-packs "$aux/"
+  install -m 644 "$stop" "$svc" "$sys/"
+  install -m 600 paired-reader "$lib/"
+  install -D -m 644 paired-reader.conf "$drop"
+  systemctl daemon-reload
+  systemctl enable --now "$stop"
+  systemctl is-active -q "$stop"
+  test "$(cat /run/flip58-start)" = clear
+  verify
+  links disabled
+  sync ;;
+ram) paired; off; links disabled ;;
+fallback) fallback ;;
+install)
+  if [ "$(uname -r)" = "$base" ]; then fallback; else paired; off; fi
+  systemctl enable "$svc"
+  systemctl is-enabled -q "$svc"
+  links enabled
+  sync ;;
+installed)
+  paired
+  systemctl is-enabled -q "$svc"
+  links enabled
+  systemctl is-active -q "$svc"
+  grep -E '^(qualifying|charge-enabled|idle|paused|full|direct|resistor) enabled=1 ' "$ps/state"
+  cat "$ps/monitor" ;;
+disable)
+  test "$(uname -r)" = "$base-paired"
+  systemctl disable --now "$svc"
+  echo 0 > "$ps/enabled"
+  off rollback
+  links disabled ;;
+back)
+  test "$(uname -r)" = "$base"
+  # Keep the fallback stop until the installed kernel is running and off.
+  timeout 15 python3 -IB stop.py
+  remove() {
+    if [ -e "$2" ]; then cmp "$1" "$2"; rm -- "$2"; fi
+  }
+  for u in "$svc" "$stop"; do
+    if [ -f "$sys/$u" ]; then cmp "$u" "$sys/$u"; systemctl disable --now "$u"; fi
+    remove "$u" "$sys/$u"
+  done
+  remove paired-reader.conf "$drop"
+  remove paired-reader "$lib/paired-reader"
+  if [ -d "$aux" ]; then
+    for f in stop.py oneli-packs; do remove "$f" "$aux/$f"; done
+    rm -f -- "$aux/paired.pass" "$aux/paired.new"
+    rmdir "$aux"
+  fi
+  systemctl daemon-reload
+  systemctl restart "$unit"
+  systemctl is-active -q "$unit"
+  sync ;;
+*) exit 2 ;;
+esac

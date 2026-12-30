@@ -15,7 +15,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
 2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
 3. First charge, first use: **passed, 29 and 30 December**, with [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md) and [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md). Both packs powered the phone for over three minutes, the charge reached 480 mA. It ended early at a wrong limit for the main pack, not at a fault. Phone back on `margay4`, all starts spent.
-4. `flip` · **One normal kernel that charges and uses the pack by itself**, PR #104. Offline, along the [results and requirements of 30 December](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8226143371). Then an independent review, then the owner. No further trial session planned.
+4. `flip` · [PR #104](https://github.com/Drzet/razr2022_nuc/pull/104) addresses the [independent review](https://github.com/Drzet/razr2022_nuc/issues/58#issuecomment-8229824085). [Paired kernel](../tools/native-shell/optional/margay4-paired/README.md) ready for a second look at the changes. No build or phone release.
 
 ### The other work
 

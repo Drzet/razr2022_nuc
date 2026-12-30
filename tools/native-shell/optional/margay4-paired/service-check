@@ -1,0 +1,49 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Use only a private unit directory and stand-in sysfs. No live services.
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+cd "$t"
+unit=oneli-flip-watch.service
+svc=oneli-paired.service
+sys=$t/etc/systemd/system
+ps=$t/pack
+mkdir -p "$sys" "$ps"
+cp "$d/$svc" "$d/../pack-telemetry/$unit" "$sys/"
+printf '[Unit]\nDescription=Test boot target\n' > "$sys/multi-user.target"
+# Extract the actual readback and link checks and the disable arm.
+sed -n '/^off() {/,/^}/p; /^links() {/,/^}/p' "$d/phone" > checks
+sed -n '/^disable)/,/;;$/p' "$d/phone" | sed '1d; $s/ ;;$//' >> checks
+base=7.3.0-rc6-margay4
+uname() { echo "$base-paired"; }
+# --root cannot stop a live unit. Check the exact command, remove the real
+# wants links offline and represent ExecStopPost with its sysfs write.
+systemctl() {
+  [ "$*" = "disable --now $svc" ] || exit 1
+  command systemctl --root="$t" --quiet disable "$svc"
+  echo 0 > "$ps/enabled"
+}
+grep -Fxq 'Restart=on-failure' "$sys/$unit"
+grep -Fxq "BindsTo=$unit" "$sys/$svc"
+grep -q '^ExecStopPost=.*echo 0 > /sys/class/power_supply/oneli-flip/enabled' "$sys/$svc"
+command systemctl --root="$t" --quiet enable "$svc"
+for target in multi-user.target "$unit"; do
+  test -L "$sys/$target.wants/$svc"
+done
+echo 'fault enabled=0 fcc_ma=0 input_ma=0 watch=0 interval_ms=1000 last_stop=disabled' > "$ps/state"
+echo '0 0 0 104 136 0 0' > "$ps/registers"
+echo 1 > "$ps/enabled"
+. ./checks
+test "$(cat "$ps/enabled")" = 0
+links disabled
+if off; then exit 1; fi
+for bad in 'missing 0 0' '16 0 0' '0 1 0' '0 0 8'; do
+  echo "$bad 104 136 0 0" > "$ps/registers"
+  if off rollback; then exit 1; fi
+done
+echo '0 0 0 104 136 0 0' > "$ps/registers"
+sed -i 's/^fault/off-unconfirmed/' "$ps/state"
+if off rollback; then exit 1; fi
+echo "PASS monitor restart links, disable removes both, fault rollback requires verified isolation"

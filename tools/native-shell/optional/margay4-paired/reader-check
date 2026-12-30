@@ -1,0 +1,33 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Private output directory supplied by check. Never install or touch live services.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+bash "$D/../margay4-flip3/readers" "$PWD"
+patch --batch --fuzz=0 reader < "$D/reader.patch"
+mv reader paired-reader
+python3 -IB - <<'PY'
+from pathlib import Path
+import runpy
+m = runpy.run_path("paired-reader")
+p = Path("sys/class/power_supply/oneli-flip")
+p.mkdir(parents=True)
+(p/"monitor").write_text("v1 330 325 474 4409 80 2 310 2052 392 0 0 0")
+for state, kind in (("charge-enabled", None), ("disabled", "charging"), ("fault", "charging")):
+    (p/"state").write_text(state + " enabled=1 fcc_ma=300")
+    row = m["sample"](Path("."))
+    alarm = m["alarm"](row, 0, 3)
+    assert (alarm[0] if alarm else None) == kind
+(p/"monitor").write_text("v1 451 325 474 4409 80 2 310 2052 392 0 0 0")
+(p/"state").write_text("charge-enabled enabled=1")
+assert m["alarm"](m["sample"](Path(".")))[0] == "hot"
+print("PASS paired reader, expected charge, unexpected charge, temperature")
+PY
+if command -v systemd-analyze >/dev/null; then
+  cp "$D/../pack-telemetry/oneli-flip-watch.service" .
+  mkdir oneli-flip-watch.service.d
+  cp "$D/paired-reader.conf" oneli-flip-watch.service.d/
+  cp "$D/oneli-paired.service" .
+  systemd-analyze verify ./oneli-flip-watch.service ./oneli-paired.service
+fi

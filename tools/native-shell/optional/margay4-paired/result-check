@@ -1,0 +1,90 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Isolated cat5 result/installation gates. No USB, SSH, boot tools or services.
+set -euo pipefail
+d=$(cd "$(dirname "$0")" && pwd)
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+cd "$t"
+mkdir -p out/attempt w margay4-flip pack-telemetry pair
+cp "$d/run" pair/
+touch pair/{phone,idle.py,oneli-paired.service,paired-reader.conf} margay4-flip/{stop.py,flip58-stop.service} pack-telemetry/oneli-packs
+(cd out && touch paired-reader && sha256sum paired-reader > reader.sha256)
+cat > pair/common.sh <<'SRC'
+D=$PWD/pair; C=$PWD; OUT=$PWD/out; W4=$PWD/w; A=fake; R1=old; R4=new
+halt() { exit 1; }
+baseline() { IMG1=base; SET1=base; I1=base; }
+S() {
+  case "$*" in
+    "test ! -e /var/lib/oneli-margay4-flip/paired.pass") test ! -f pass ;;
+    "df --output=avail -m / | tail -1") echo 900 ;;
+    "cat /var/lib/oneli-margay4-flip/paired.pass") cat pass ;;
+    "bash /run/paired58/phone "*) echo "${1##* }" >> actions ;;
+    *) exit 1 ;;
+  esac
+}
+reach() { true; }
+runs() { test "$1" = "$(cat running)"; }
+flashed() { test "$1" = base; }
+boot_id() { cat id; }
+addr() { true; }
+packs() { true; }
+P() { cat >/dev/null; }
+# End just before fastboot. Never start it.
+fb() { echo reached >>actions; exit 0; }
+SRC
+recipe=$(printf '%064d' 1)
+echo "echo RECIPE $recipe" > pair/check-recipe
+echo 'exit 0' > camset
+chmod +x camset pair/check-recipe
+echo image >w/image
+echo "$recipe" >w/margay4-paired.recipe
+echo w/image >w/margay4-paired.image
+echo set >w/margay4-paired.set
+(cd w && sha256sum image >margay4-paired.sha256)
+digest=$(cut -c1-64 w/margay4-paired.sha256)
+echo "{\"image_sha256\":\"$digest\",\"release\":\"new\"}" > set
+echo "$recipe $digest" >out/session
+printf '%036d\n' 0 >out/attempt/boot
+boot=$(cat out/attempt/boot)
+printf '%s\n' "$recipe $digest $boot" 'Connected direct' 'Switch verified' 'Charging measured' PASS >good
+reject() { if bash pair/run "$1" >/dev/null 2>&1; then exit 1; fi; }
+echo old >running
+echo "ram $recipe" >pair/released-starts
+for i in 1 2; do bash pair/run ram >/dev/null; done
+test "$(grep -cx retry actions)" = 2
+test "$(grep -cx reached actions)" = 2
+rm actions
+cp good pass
+reject ram
+for kernel in new old; do
+  echo "$kernel" >running
+  if [ "$kernel" = new ]; then echo "$boot" >id; else printf '%036d\n' 1 >id; fi
+  cp good pass
+  reject install
+  echo "recipe $recipe" >pair/released-boot_a
+  for field in 1 2 3; do
+    awk -v f="$field" 'NR==1 {$f="other"}1' good >pass
+    reject install
+  done
+  for required in Connected Switch Charging; do
+    grep -v "^$required" good >pass
+    reject install
+  done
+  head -4 good >pass
+  reject install
+  ! grep -qx install actions || exit 1
+  cp good pass
+  bash pair/run result >/dev/null
+  cmp pass out/result
+  test -f "out/passed-$recipe"
+  rm pass
+  reject ram
+  cp good pass
+  bash pair/run install >/dev/null
+  grep -qx install actions
+  grep -qx reached actions
+  if [ "$kernel" = old ]; then grep -qx fallback actions; else grep -qx ram actions; fi
+  rm actions out/installing pair/released-boot_a
+done
+echo "PASS result and install gates in RAM and after restart, mismatched or incomplete pass rejected"

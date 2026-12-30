@@ -1,0 +1,202 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5. RAM starts until this recipe passes. Only install and recovery from it can write boot_a.
+set -euo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/common.sh"
+umask 077
+trap 'halt "paired step failed at line $LINENO. Do not repeat a start. Use ./run back if staged."' ERR
+exec 9>"$OUT/lock"
+flock -n 9 || halt "another paired operation is running"
+tag=margay4-paired
+tmp=/run/paired58
+saved=/var/lib/oneli-margay4-flip/paired.pass
+phone() { S "bash $tmp/phone $1"; }
+send() {
+  (cd "$OUT" && sha256sum --quiet -c reader.sha256) || halt "reader changed"
+  tar -C "$D" -cf - phone idle.py oneli-paired.service paired-reader.conf -C "$OUT" paired-reader \
+    -C "$D/../margay4-flip" stop.py flip58-stop.service -C "$D/../pack-telemetry" oneli-packs |
+    P "set -e; mkdir -p -m 700 $tmp; tar -C $tmp --no-same-owner -xf -"
+}
+modules() {
+  addr
+  "$C/camset" phone "$1" "$A" > "$OUT/modules-$2.txt" 2>&1 || halt "module set or running build ID differs for $2"
+}
+debian() {
+  local i
+  for i in $(seq 1 80); do
+    if S 'test -d /run/systemd/system' 2>/dev/null; then settle; return; fi
+    sleep 3
+  done
+  halt "Debian did not start. Use ./run back"
+}
+source_id() {
+  recipe=$("$D/check-recipe" source | sed -n 's/^RECIPE //p')
+  [[ $recipe =~ ^[0-9a-f]{64}$ ]] || halt "missing recipe"
+}
+candidate() {
+  baseline
+  source_id
+  test "$(cat "$W4/$tag.recipe")" = "$recipe" || halt "different build recipe"
+  SET4=$(cat "$W4/$tag.set")
+  IMG4=$(cat "$W4/$tag.image")
+  I4=$(sha256sum < "$IMG4" | cut -c1-64)
+  (cd "$W4" && sha256sum --quiet -c "$tag.sha256") || halt "build changed"
+  "$C/camset" boot "$SET4" --baseline "$IMG1" "$I1" > "$OUT/verified"
+  python3 -IB - "$SET4" "$I4" "$R4" <<'PY'
+import json,sys
+s=json.load(open(sys.argv[1]))
+sys.exit(0 if (s["image_sha256"],s["release"]) == tuple(sys.argv[2:]) else 1)
+PY
+}
+one_phone() {
+  fb "$@"
+  [ "$($FB devices | grep -cw fastboot)" = 1 ] || halt "expected one phone"
+}
+flash() {
+  local img=$1 digest=$2
+  one_phone "${3:-}"
+  [ "$(sha256sum < "$img" | cut -c1-64)" = "$digest" ] || halt "image changed"
+  $FB flash boot_a "$img" || halt "flash failed. Stay in fastboot and use ./run back"
+  $FB reboot || halt "restart normally and check with ./run finish or ./run back"
+  sleep 30
+  debian
+}
+ram() {
+  source_id
+  grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "no RAM release"
+  [ ! -e "$OUT/passed-$recipe" ] || halt "this recipe already passed"
+  [ ! -e "$OUT/installing" ] || halt "installation started, use finish or back"
+  if [ ! -e "$OUT/session" ]; then "$D/build" || exit 1; fi
+  candidate
+  reach 4 && runs "$R1" && flashed "$IMG1" "$I1" || halt "expected installed margay4 on cat5 USB"
+  modules "$SET1" base
+  packs
+  [ "$(S 'df --output=avail -m / | tail -1')" -gt 800 ] || halt "need 800 MB free on phone"
+  send
+  if [ -e "$OUT/session" ]; then
+    test "$(cat "$OUT/session")" = "$recipe $I4" || halt "different session, use back"
+    S "test ! -e $saved" || halt "check for a saved pass with ./run result"
+    modules "$SET4" staged
+    phone retry
+  else
+    phone before
+    (set -C; echo "$recipe $I4" > "$OUT/session")
+    "$C/camset" push "$SET4" "$A" > "$OUT/push.txt"
+    late "state $R4"
+    phone stage
+  fi
+  one_phone
+  [ "$(sha256sum < "$IMG4" | cut -c1-64)" = "$I4" ] || halt "RAM image changed"
+  mkdir -p "$OUT/attempt"
+  $FB boot "$IMG4" || halt "RAM boot failed. Restart normally and use ./run back"
+  sleep 25
+  debian
+  runs "$R4" && flashed "$IMG1" "$I1" || halt "wrong RAM start. Use ./run back"
+  modules "$SET4" ram
+  send
+  phone ram
+  S 'journalctl -k -b --no-pager' > "$OUT/ram.log"
+  [ -s "$OUT/ram.log" ] && ! grep -Ei 'EXT4-fs.*(error|orphan)|Kernel panic|BUG:|Oops:' "$OUT/ram.log" || halt "check RAM log and use ./run back"
+  id=$(boot_id)
+  [[ $id =~ ^[a-f0-9-]{36}$ ]] || halt "missing RAM boot ID"
+  echo "$id" > "$OUT/attempt/boot"
+  echo "$recipe $I4 $id" | P "cat > $tmp/session"
+  echo "Unplug cat5. On the phone run"
+  echo "sudo /usr/bin/python3 -IuB $tmp/idle.py"
+}
+result() {
+  candidate
+  test "$(cat "$OUT/session")" = "$recipe $I4"
+  reach 4 || halt "USB unavailable. Restart normally into margay4, reconnect and repeat this command"
+  flashed "$IMG1" "$I1" || halt "expected installed margay4"
+  id=$(cat "$OUT/attempt/boot")
+  [[ $id =~ ^[a-f0-9-]{36}$ ]]
+  local current
+  current=$(boot_id)
+  [[ $current =~ ^[a-f0-9-]{36}$ ]]
+  if runs "$R4"; then
+    test "$id" = "$current" || halt "unrecognised RAM boot"
+    phone ram
+  elif runs "$R1"; then
+    test "$id" != "$current" || halt "missing restart into margay4"
+    send
+    phone fallback
+  else
+    halt "expected the checked RAM kernel or installed margay4"
+  fi
+  modules "$SET4" ram
+  modules "$SET1" base
+  S "cat $saved" > "$OUT/result.tmp" || halt "no saved pass. Repeat the check if still in the RAM boot"
+  test "$(head -1 "$OUT/result.tmp")" = "$recipe $I4 $id" || halt "different recipe, image or RAM boot"
+  test "$(tail -1 "$OUT/result.tmp")" = PASS || halt "incomplete check"
+  grep -Fx "Connected direct" "$OUT/result.tmp"
+  grep -Fx "Switch verified" "$OUT/result.tmp"
+  grep -E '^(direct |Total )' "$OUT/result.tmp" || true
+  grep "^Charging" "$OUT/result.tmp" | tail -1
+  test "$current" = "$(boot_id)" || halt "restart during result check"
+  mv "$OUT/result.tmp" "$OUT/result"
+  echo "$recipe $I4 $id" > "$OUT/ram.pass"
+  touch "$OUT/passed-$recipe"
+  echo "PASS, image $I4. No partition changed"
+}
+finish() {
+  candidate
+  reach 5 && runs "$R4" && flashed "$IMG4" "$I4" || halt "paired kernel not installed. Use ./run back"
+  test "$(boot_id)" != "$(cat "$OUT/attempt/boot")" || halt "still running from RAM"
+  modules "$SET4" installed
+  modules "$SET1" base
+  send
+  phone installed
+  echo "PASS, paired kernel installed. Way back is ./run back"
+}
+back() {
+  test -s "$OUT/session" || halt "no paired session"
+  baseline
+  if ! reach 4; then
+    test -f "$OUT/installing" || halt "restart normally into margay4, reconnect and repeat ./run back"
+    flash "$IMG1" "$I1" now
+  else
+    debian
+    modules "$SET1" base
+    if runs "$R4"; then send; phone disable; else runs "$R1" || halt "unrecognised kernel"; fi
+    if ! flashed "$IMG1" "$I1"; then
+      test -f "$OUT/installing" || halt "unexpected boot_a, no write"
+      flash "$IMG1" "$I1"
+    elif ! runs "$R1"; then
+      S 'sync && systemctl reboot' || true
+      sleep 30
+      debian
+    fi
+  fi
+  runs "$R1" && flashed "$IMG1" "$I1" || halt "margay4 not back"
+  modules "$SET1" base
+  send
+  # Preserve a pass even if rollback comes before result collection.
+  if S "test -f $saved"; then
+    S "cat $saved" > "$OUT/saved-before-back"
+    read -r previous _ < "$OUT/session"
+    [[ $previous =~ ^[0-9a-f]{64}$ ]] && touch "$OUT/passed-$previous"
+  fi
+  phone back
+  "$C/camset" unpush "$(cat "$W4/$tag.set")" "$A" > "$OUT/unpush.txt"
+  rm -f "$OUT/session" "$OUT/installing"
+  echo "PASS, installed margay4 and its original monitor are back"
+}
+case "${1:-}" in
+  build) exec "$D/build" ;;
+  ram) ram ;;
+  result) result ;;
+  install)
+    source_id
+    grep -Fxq "recipe $recipe" "$D/released-boot_a" 2>/dev/null || halt "no installation release"
+    [ ! -e "$OUT/installing" ] || halt "installation already attempted. Use finish or back"
+    result
+    packs
+    phone install
+    echo "$I4" > "$OUT/installing"
+    flash "$IMG4" "$I4"
+    finish ;;
+  finish) finish ;;
+  back) back ;;
+  *) halt "choose build, ram, result, install, finish or back" ;;
+esac

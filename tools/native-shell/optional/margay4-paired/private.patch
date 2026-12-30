@@ -1,0 +1,133 @@
+--- a/oneli_watchcat.inc
++++ b/oneli_watchcat.inc
+@@ -15,8 +15,6 @@
+  * Not covered: whatever stops this core as well, a stuck bus or a stuck
+  * hypervisor.
+  */
+-
+-#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
+ #include <linux/arm-smccc.h>
+ #include <linux/cpu.h>
+@@ -124,17 +122,6 @@
+ 	      offsetof(struct shared, state) == 40);
+ 
+ static unsigned int cpu = 1;
+-module_param(cpu, uint, 0444);
+-MODULE_PARM_DESC(cpu, "core that watches, not 0");
+-
+-static unsigned int timeout = 30;
+-module_param(timeout, uint, 0444);
+-MODULE_PARM_DESC(timeout, "seconds, 5 to 120");
+-
+-/* This kernel shows no names below /sys/class/watchdog */
+-static int id = -1;
+-module_param(id, int, 0444);
+-MODULE_PARM_DESC(id, "read only: the number of its /dev/watchdog");
+ 
+ static bool use_hvc, watching, lost;
+ static struct page *code_page, *data_page;
+@@ -326,44 +313,6 @@
+ 	return 0;
+ }
+ 
+-static int core_set_timeout(struct watchdog_device *w, unsigned int s)
+-{
+-	w->timeout = s;
+-	if (watching) {
+-		put(&sh->beat, READ_ONCE(sh->beat) + 1);
+-		set_limit(s);
+-	}
+-	return 0;
+-}
+-
+-static const struct watchdog_info info = {
+-	.identity = "oneli spare core",
+-	.options = WDIOF_SETTIMEOUT | WDIOF_KEEPALIVEPING | WDIOF_MAGICCLOSE,
+-};
+-
+-static const struct watchdog_ops ops = {
+-	.owner = THIS_MODULE,
+-	.start = core_start,
+-	.stop = core_stop,
+-	.ping = core_ping,
+-	.set_timeout = core_set_timeout,
+-};
+-
+-static struct watchdog_device wdd = {
+-	.info = &info,
+-	.ops = &ops,
+-	.min_timeout = 5,
+-	.max_timeout = 120,
+-};
+-
+-/* A sleeping Linux feeds nobody and would be restarted */
+-static int no_sleep(struct notifier_block *nb, unsigned long event, void *p)
+-{
+-	return watching && (event == PM_SUSPEND_PREPARE || event == PM_HIBERNATION_PREPARE) ? NOTIFY_BAD : NOTIFY_DONE;
+-}
+-
+-static struct notifier_block pm_nb = { .notifier_call = no_sleep };
+-
+ static int __init core_init(void)
+ {
+ 	const char *from, *to, *method = NULL;
+@@ -397,22 +346,8 @@
+ 	if (!sh)
+ 		goto free;
+ 
+-	ret = register_pm_notifier(&pm_nb);
+-	if (ret)
+-		goto unmap;
+-	wdd.timeout = clamp(timeout, wdd.min_timeout, wdd.max_timeout);
+-	watchdog_stop_on_reboot(&wdd);
+-	watchdog_stop_on_unregister(&wdd);
+-	ret = watchdog_register_device(&wdd);
+-	if (ret)
+-		goto pm;
+-	id = wdd.id;
+-	pr_info("ready as watchdog%d, CPU%u, off\n", id, cpu);
++	wdd.timeout = 10;
+ 	return 0;
+-pm:
+-	unregister_pm_notifier(&pm_nb);
+-unmap:
+-	vunmap(sh);
+ free:
+ 	if (code_page)
+ 		__free_page(code_page);
+@@ -421,10 +356,8 @@
+ 	return ret;
+ }
+ 
+-static void __exit core_exit(void)
+-{
+-	watchdog_unregister_device(&wdd);
+-	unregister_pm_notifier(&pm_nb);
++static void core_exit(void)
++{
+ 	if (watching) {
+ 		pr_crit("unloaded with a running core, its memory stays\n");
+ 		return;
+@@ -434,20 +367,10 @@
+ 	__free_page(data_page);
+ }
+ 
+-module_init(core_init);
+-module_exit(core_exit);
+-
+-MODULE_DESCRIPTION("Watchdog on a spare processor core, for the Motorola razr 2022");
+-MODULE_LICENSE("GPL");
+-
+-
+-/* Query only. Count every observed advance, even on sub-second feeds. */
+-s64 oneli_watchcat_age_ms(void);
+-s64 oneli_watchcat_age_ms(void)
++static s64 oneli_watchcat_age_ms(void)
+ {
+ 	if (!READ_ONCE(watching) || READ_ONCE(sh->state) != 1 ||
+ 	    READ_ONCE(wdd.timeout) != 10)
+ 		return -1;
+ 	return ktime_ms_delta(ktime_get(), READ_ONCE(last_look));
+ }
+-EXPORT_SYMBOL_GPL(oneli_watchcat_age_ms);
