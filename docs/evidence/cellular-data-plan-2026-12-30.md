@@ -34,6 +34,8 @@ Every start from RAM, `boot_a` untouched, partitions compared, modem on copies, 
 | **2** | The owner gets a plan. **Start B:** profile on the chip, then connect | **yes, only now** | registered, a page and 10 MB over mobile data with Wi-Fi off, SMS both ways, temperature noted | the profile stays on the chip, a repeat needs no new code |
 | **3** | Permanent: services, kernel installed | | its own plan and release | |
 
+**A and B can be one start** (the owner asked, 30 December). When A has passed, the phone stays on, the owner gets the plan, and B goes on in the same start. A second start is needed only if A fails, if the phone restarts, or if the plan comes later. So the script has two commands, and the second one works in the same start or in a fresh one.
+
 **Start A also answers, without extra starts:** is the radio needed for the eSIM, and is switching the cards needed when the chip has power first? It lists which profiles are on the chip. **Nothing is deleted.**
 
 **Start B, in this order:** list profiles · download (`lpac profile download`, over Wi-Fi) · enable · send the notifications · activate the SIM session · **4G only at first** · ModemManager with the plan's APN · test · only then 5G. `bronco` loses 4G when a roaming SIM is refused on 5G.
