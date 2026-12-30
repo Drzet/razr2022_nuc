@@ -2,13 +2,24 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # prepare on|off   before and after the storage service, as root
 S=${ROOT:-}
+# Issue 105: loading the application needs one free piece of 4 MB. After hours of use there is
+# often none. Then memory is tidied first. Reserved kinds (CMA, HighAtomic) do not count, this
+# request cannot have them, although /proc/buddyinfo shows them as free.
+pieces() { awk '$4 == "Normal," && $5 == "type" && $6 ~ /^(Unmovable|Movable|Reclaimable)$/ { n += $NF } END { print n + 0 }' "$S/proc/pagetypeinfo" 2>/dev/null || echo 0; }
+tidy() {
+  n=$(pieces); [ "${n:-0}" -lt 2 ] || return 0
+  t=$(date +%s%N); echo 1 > "$S/proc/sys/vm/compact_memory" || return 0
+  echo "memory tidied: free 4 MB pieces $n, now $(pieces), $(( ($(date +%s%N) - t) / 1000000 )) ms"
+}
 power() { for p in $S/sys/devices/platform/soc@0/1d84000.ufs*/power/control $S/sys/class/scsi_device/*:49476/device/power/control; do [ ! -e "$p" ] || echo "$1" > "$p"; done; }
 case "$1" in
 on)
   modprobe -a qcomtee qseecomtee fpc1264_tee || exit 1
   i=0; until [ -e "$S/dev/fpc1020" ] && ls "$S"/dev/teepriv* > /dev/null 2>&1; do i=$((i+1)); [ $i -lt 40 ] || { echo "sensor or TrustZone device missing" >&2; exit 1; }; sleep 0.1; done
   # Secure storage that slept may ask for attention in the middle of a write.
-  power on ;;
+  power on
+  # Never a reason to stop: without it the finger may fail, the password works.
+  tidy || true ;;
 off) power auto ;;
 *) exit 2 ;;
 esac
