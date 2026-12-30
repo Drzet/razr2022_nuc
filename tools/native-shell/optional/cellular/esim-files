@@ -15,9 +15,16 @@ debugfs -R "ls -p /lib/modules" "$V" 2>/dev/null | cut -d/ -f6 > "$t/modules.txt
 [ -d "$t/etc" ] || halt "no files found in $V"
 cd "$t" || exit 1; W='nfc|esim|euicc|uicc'
 hide() { sed -E 's/[0-9A-Fa-f]{16,}/.../g' | cut -c1-200; }
-echo "== files"; find . -type f | grep -iE "$W|vhw|secure_element" | sort | head -50; grep -iHE "$W|sn[0-9]{3}|secure" modules.txt firmware.txt hw.txt | head -20
-echo "== vhw.xml: what is fitted, per model"; f=$(find . -name 'vhw*.xml' | head -1); [ -n "$f" ] && { grep -niE "<device|<product|<hw|version=" "$f" | head -8; grep -niE -B2 -A14 "$W" "$f" | head -90; } | hide
-echo "== start files and properties"; grep -rniE "hw\.nfc|esim|euicc|libnfc" --include='*.rc' --include='*.prop' --include='*.sh' . | head -40 | hide
-echo "== NFC settings that name a card or power"; grep -rniE "uicc|esim|svdd|pwr|vdd|chip_type|_fw_name|sim_pipe" --include='libnfc*' --include='*nfc*.conf' . | grep -vE ':[0-9]+: *#' | sort -u -t: -k3 | head -60 | hide
-echo "== other files that name it"; grep -rliE "esim|euicc" . | sort | head -30
+f=$(find . -name 'vhw*.xml' | head -1); [ -n "$f" ] || halt "no vhw.xml in $V"
+echo "== vhw.xml: which phones it knows"; grep -oE '<device name="[^"]*"' "$f" | xargs
+echo "== vhw.xml, oneli only: NFC, card slots, variants"
+awk '/<device name="oneli"/ {on = 1} on {print FNR ": " $0} on && /<\/device>/ {exit}' "$f" > oneli.txt; [ -s oneli.txt ] || echo "oneli is not in it"
+grep -iE "<device|$W|dualsim|\"radio|<variant|<skus|sim" oneli.txt | hide | head -90
+echo "== the NFC service's start file"; grep -vE '^ *(#|$)' etc/init/vendor.nxp.hardware.nfc@2.0-service.rc | hide | head -60
+echo "== who chooses the -UICC files"; grep -rnE 'config_file_name|SN[0-9]+-UICC' --include='*.rc' --include='*.sh' --include='*.prop' --include='*.xml' . | hide | head -20
+strings_of() { debugfs -R "cat $1" "$V" 2>/dev/null | grep -aoE '[[:print:]]{6,}'; }
+for b in "/bin/hw/vendor.nxp.hardware.nfc@2.0-service" /lib64/nfc_nci_nxp.so /lib64/nfc_nci_nxp_snxxx.so /lib64/nfc_nci.nqx.default.hw.so; do strings_of "$b" | grep -E 'libnfc-|UICC\.conf|ro\.vendor\.hw|esim|eSIM|eUICC' | sort -u | head -25 | sed "s|^|${b##*/}: |"; done | hide
+echo "== what the -UICC files change"
+for x in SN220 mtp-SN100; do [ -s "etc/libnfc-$x.conf" ] && [ -s "etc/libnfc-$x-UICC.conf" ] && { echo "-- $x"; diff <(grep -vE '^ *(#|$)' "etc/libnfc-$x.conf") <(grep -vE '^ *(#|$)' "etc/libnfc-$x-UICC.conf") | grep '^[<>]' | cut -c1-140 | head -30; grep -niE "^#.*(esim|euicc|uicc)" "etc/libnfc-$x-UICC.conf" | cut -c1-140 | head -12; }; done
+echo "== eSIM elsewhere"; grep -rnoiE '.{0,60}(esim|euicc).{0,60}' etc/telephony_packages.xml etc/motorola etc/selinux/vendor_property_contexts 2>/dev/null | hide | sort -u | head -15
 echo "== end"
