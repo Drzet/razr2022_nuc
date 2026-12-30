@@ -29,7 +29,10 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
    - **Loading a profile needs `LPAC_CUSTOM_ES10X_MSS=255`.** With lpac's 120 bytes the chip refused every package at the first step (`initialiseSecureChannel`, `invalidSignature`), and lpac only said `unknown,unknown`. Seen three times, gone with 255. The script sets it now.
    - The eSIM answers with the radio off when the NFC chip has power before the modem starts.
    - Recorded, and the script sets the 255. **Next:** [plan for the permanent kernel](evidence/cellular-permanent-plan-2026-12-30.md), waits for `coordinator`.
-6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
+6. **Battery drain, two big ones** (owner, 30 December, measured in [#76](https://github.com/Drzet/razr2022_nuc/issues/76)). The phone lasts about 5 h with the screen off.
+   - **Wi-Fi without power saving: 320 mA becomes 196 mA with it.** No kernel needed. `oneli-local`: a small service, saving on when no screen is in use, off when one is, set again after every join, a switch to turn it off. Look out for a monitor with both phone screens dark, and for the losses of 26 December.
+   - **Memory at 3196 MHz all the time.** Cost not measured. Needs a kernel after `margay5` · `kernel`, offline now: M1 for the processor and M2 for graphics together, then release the start requests. Never one without the other, see the trap in [LESSONS](LESSONS.md). `margay5` must show with `read-votes` that the start requests are still there, IPA adds a new one.
+7. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
 
@@ -37,7 +40,6 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 |---|---|
 | `try-sound dp`: sound over DisplayPort from the desktop, and while unplugging | an evening at a monitor with speakers |
 | Phone resets when docked with USB data waiting ([#44](https://github.com/Drzet/razr2022_nuc/issues/44)) | a decision about the patches on `claude/dock-reliability` |
-| Memory speed on demand: M1 for the processor, M2 for graphics | heat, there is no limit by case temperature. **Both must be in before `crypto@1dfa000` gets a driver or is switched off**, see the trap in [LESSONS](LESSONS.md) |
 | M4, cache-coherent Wi-Fi and USB | its own test with large transfers. A wrong entry damages data without a message |
 | Other patches of the sister ports | [table](evidence/sister-ports-comparison-2026-12-26.md), verdicts "need" and "unclear" |
 | Last old tools | **The next kernel, built from a commit** ([branch](https://github.com/Drzet/linux/tree/oneli/margay3), pushed 27 December, tree checked). Then `in2`, `in3`, `margay1`, `margay2` and the patch folders below them go. First move what is still used: `in3/common.sh`, `margay1/login-quiet`, `margay2/checks`, `margay2/late-start` |
