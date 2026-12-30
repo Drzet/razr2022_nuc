@@ -29,16 +29,17 @@ if finished; then echo "finished build used again, nothing is compiled"; else
     export HOME="$HOME5" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
   echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$RECIPE" > "$W5/cellular.built"; finished || halt "no image"
 fi
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 109 ] || halt "patches applied: $n, not 109"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 110 ] || halt "patches applied: $n, not 110"
 grep -qxF "kernel release $R5" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R5"
-# The image does not show which driver sources were compiled. margay4's list, and the three drivers of the modem's start
+# The image does not show which driver sources were compiled. margay4's list, and the four sources of the modem's start
 n=0; while read -r h f; do n=$((n + 1)); [ "$(git hash-object "$K5/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done < <(grep -E '^[0-9a-f]{40} ' "$M4/build-margay4"; cat <<'SOURCES'
 a005546c265d0eccbdd6a984b04e88c3089ba690 drivers/remoteproc/qcom_q6v5_pas.c
 710e94912c33b6282399b41e57c8b68119d2a358 drivers/soc/qcom/qcom_pd_mapper.c
 342c0845134ebc1e74ae9bf610154ac727a4732f drivers/soc/qcom/rmtfs_mem.c
+45cb8e8c36ca24b7c8651dc43966b10493e3f393 net/qrtr/af_qrtr.c
 SOURCES
 )
-[ "$n" = 29 ] || halt "$n driver sources compared, not 29"; echo "  ok  driver sources, exactly the accepted ones"
+[ "$n" = 30 ] || halt "$n driver sources compared, not 30"; echo "  ok  driver sources, exactly the accepted ones"
 "$D/check-recipe" build "$IMG4" "$I4" "$N" > "$OUT/build.txt" || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
 grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"; grep NOTE "$OUT/build.txt" || true; echo "  ok  the image: margay4, the modem's two nodes and the name, nothing else"
 dtb=$K5/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb

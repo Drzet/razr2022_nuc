@@ -92,8 +92,11 @@ stop() { # modem first, it writes back while it stops, then its services. At eve
   if [ "$(cat "$d/state")" != offline ]; then echo "stopping the modem"; timeout 60 sh -c "echo stop > '$d/state'" 2>/dev/null; fi
   s=$(cat "$d/state"); if [ "$s" = offline ]; then ok "modem is off"; else echo "  NOT off: the modem says $s. The restart may hang, then hold the power key"; fi
   systemctl stop oneli-rmtfs oneli-tqftpserv 2>/dev/null; }
+asked() { # did the modem ever talk to its two helpers? The first question after a stalled start
+  local l; l=$(journalctl -b -u oneli-rmtfs -u oneli-tqftpserv -o cat --no-pager 2>/dev/null)
+  echo "      the modem asked for: storage $(grep -cE '\[RMTFS\] (open|iovec|alloc)' <<< "$l") times, files $(grep -cE 'opened for|unable to open|invalid filename' <<< "$l") times"; }
 end() { # word, sentence
-  stop; if same; then ok "the four partitions are unchanged, byte for byte"; else set -- PARTITION "a partition is not what it was before. Do nothing else, paste this"; fi
+  asked; stop; if same; then ok "the four partitions are unchanged, byte for byte"; else set -- PARTITION "a partition is not what it was before. Do nothing else, paste this"; fi
   if have_copies; then ok "the copies are unchanged as well"; else echo "      note: the copies have changed"; fi
   echo "$1: $2" > "$RUN/result.new"; sync; mv "$RUN/result.new" "$RUN/result"; exit 0; }
 bad() { echo "MODEM: $1. The modem was not started" > "$RUN/result"; exit 1; }
@@ -112,8 +115,8 @@ session() {
   ok "shared memory at $x, size $m"
   systemctl reset-failed oneli-rmtfs oneli-tqftpserv 2>/dev/null; mkdir -p -m 700 "$TFTP"
   # No device but the shared memory, no write access but tqftpserv's own folder. Never -P (real partitions), never -s (starts the modem)
-  systemd-run -q --unit=oneli-tqftpserv -p DevicePolicy=closed -p ProtectSystem=strict -p ProtectHome=yes -p "ReadWritePaths=$TFTP" "$T/tqftpserv" || bad "tqftpserv does not start"
-  systemd-run -q --unit=oneli-rmtfs -p DevicePolicy=closed -p "DeviceAllow=/dev/qcom_rmtfs_mem1 rw" -p ProtectSystem=strict -p ProtectHome=yes "$T/rmtfs" -r -o "$E" -v || end MODEM "rmtfs does not start. The modem was not started"
+  systemd-run -q --unit=oneli-tqftpserv -p DevicePolicy=closed -p ProtectSystem=strict -p ProtectHome=yes -p "ReadWritePaths=$TFTP" stdbuf -oL "$T/tqftpserv" || bad "tqftpserv does not start"
+  systemd-run -q --unit=oneli-rmtfs -p DevicePolicy=closed -p "DeviceAllow=/dev/qcom_rmtfs_mem1 rw" -p ProtectSystem=strict -p ProtectHome=yes stdbuf -oL "$T/rmtfs" -r -o "$E" -v || end MODEM "rmtfs does not start. The modem was not started"
   sleep "${TICK:-3}"; unit oneli-rmtfs && unit oneli-tqftpserv || end MODEM "rmtfs or tqftpserv ended at once. The modem was not started"
   p=$(tr '\0' ' ' < "$R/proc/$(pid oneli-rmtfs)/cmdline"); [ "$p" = "$T/rmtfs -r -o $E -v " ] || end MODEM "rmtfs runs with other options: $p. The modem was not started"
   ! disk_open || end PARTITION "a disk is open for rmtfs. The modem was not started"

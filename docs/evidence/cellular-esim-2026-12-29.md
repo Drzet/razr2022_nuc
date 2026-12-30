@@ -1,6 +1,6 @@
 # Cellular and eSIM: offline research, 29 December 2026
 
-Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and one failed start on 30 December.** Modem never started, nothing is released.
+Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and two starts on 30 December.** In the second the modem ran for 40 s. Nothing is released.
 
 **Goal:** mobile data and SMS on an eSIM added from Linux. No voice calls. If the eSIM cannot be read, stop.
 
@@ -10,7 +10,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 
 | | |
 |---|---|
-| default | `0001`: shared memory for `rmtfs` and the modem node. The modem does not start by itself. `0003`: the reason on the screen |
+| default | `0001`: shared memory for `rmtfs` and the modem node. The modem does not start by itself. `0003`: the reason on the screen. `0004`: the repaired greeting |
 | `CELLULAR_IPA=1` | also the data path: diting `0030` to `0042` (IPA v5.1) and `0002` |
 
 **First start, written and tested offline on 29 December, not released.** `coordinator` writes the recipe's number (`check-recipe source`) into `released-build`, and `1` into `released-starts` for the phone. Then the owner, on cat5 in that folder:
@@ -38,7 +38,7 @@ The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent
 
 | Item | Result |
 |---|---|
-| Patches | both variants apply to `6ae44419` with the whole `margay4` list (109 and 123 patches since 30 December) |
+| Patches | both variants apply to `6ae44419` with the whole `margay4` list (110 and 124 patches since 30 December, evening) |
 | Compile | `rmtfs_mem`, `pd-mapper`, `q6v5_pas`, device tree, and IPA with `CELLULAR_IPA=1`, no warnings. Single files, clang 18, not cat5's gcc |
 | Settings | put together as in `build-lynx.sh` with `configs/kernel.config`. `QRTR`, `RMTFS_MEM`, `Q6V5_PAS`, `PD_MAPPER`, `IPA`, `RMNET` are modules already |
 | `pd-mapper` | the base kernel already knows `qcom,sm8475`, `oneli-up` loads it |
@@ -62,6 +62,16 @@ Only the photo of a phone can show the code 12 itself, the start left no log. No
 
 - **Before every start:** `build-cellular` runs [`tree-check`](../../tools/native-shell/optional/cellular/tree-check.c), the kernel's own code against the stock memory map. `run-cellular go` checks on the running `margay4` that the place is memory and belongs to nobody.
 - **On the screen:** patch `0003` prints, a minute after a start without storage, whether the tree was refused, the waiting devices and the last errors. Tried in the emulator, with and without a disk. It is part of the kernel, because the start program must stay the same in all kernels. Other kernels can take it.
+
+## 30 December, second start: the modem ran for 40 seconds
+
+Recipe `3af98d526846`. Storage, USB and Debian fine, device tree joined. Shared memory at its place, `rmtfs` on the copies, no disk open. The modem's firmware loaded in 1.4 s and it was up. **40 s later its own watchdog ended it:** `dog_hal_common.c:178:DOG detects stalled initialization`. Recovery was off, the modem stopped cleanly, the four partitions and the copies unchanged. The eSIM was not asked, so that question is open.
+
+- **Seen:** in the part of `rmtfs`' log that was read there is no request from the modem (node 0), only the script's own `qmicli`. The modem's services never became visible.
+- **Cause `[INFERRED]`, fits exactly:** a fault of Linux 7.3. Since `544d85de4dc2` the kernel drops the list of its services when the modem greets first, and never sends it again. The modem waits for `rmtfs` and gives up after about 40 s. Upstream repaired it with `743b5c86276b` (7.4-rc2), tested on the Motorola nairo. Our kernel has the fault and not the repair. diting, where the modem works, is on 7.2 without the fault.
+- **Repair:** patch `0004`, that commit unchanged. It applies and compiles.
+- `margay2/0010` (glink keeps early messages) is in already.
+- **New in the log:** the helpers write at once instead of at the end, and the session says how often the modem asked them. If it asks and still stalls, the next lead is a file that `tqftpserv` does not find.
 
 ## Before the first start
 
