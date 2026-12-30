@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # SPDX-License-Identifier: GPL-2.0-only
-# margay4, unchanged, plus the modem. CELLULAR_IPA=1 adds its data path, for later. Research: not released, never
+# margay4, unchanged, plus the modem. CELLULAR_IPA=1 adds its data path, for later, build-cellular never sets it. Never
 # built as a kernel or booted. docs/evidence/cellular-esim-2026-12-29.md. Source in a subshell before build-combined.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/../margay4/options.sh"
 [[ $EXTRA_CONFIG == *'CONFIG_LOCALVERSION="-margay4"'* ]] || { echo "STOP: this base is not margay4" >&2; exit 1; }

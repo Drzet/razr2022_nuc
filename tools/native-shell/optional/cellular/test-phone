@@ -1,0 +1,103 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# "phone" against a stand-in system: files under $F, stand-in commands in $t/bin. Knows no phone, starts no modem.
+# A fault is a file in $F/x: on when it has content.
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); t=$(mktemp -d /tmp/test-cellphone.XXXXXX); bad=0; n=0; mkdir "$t/bin"
+export TICK=0.05; wrong() { bad=1; echo "WRONG: $*"; }
+cat > "$t/bin/systemctl" <<'P'
+#!/bin/bash
+X=$ROOT/x; echo "systemctl $*" >> $X/calls
+case "$*" in
+"mask rmtfs.service tqftpserv.service") [ -s $X/nomask ] || for u in rmtfs tqftpserv; do ln -sfn /dev/null $ROOT/etc/systemd/system/$u.service; done;;
+"unmask "*) rm -f $ROOT/etc/systemd/system/{rmtfs,tqftpserv}.service;;
+"mask --runtime --now ModemManager.service") [ -s $X/mmstays ] || : > $X/mm;;
+"-q is-active ModemManager.service") [ -s $X/mm ];;
+"-q is-active "*) [ -s $X/unit-$3 ];;
+"show -p MainPID --value "*) cat $X/unit-$5 2>/dev/null || echo 0;;
+"stop oneli-rmtfs oneli-tqftpserv") cp $ROOT/sys/class/remoteproc/remoteproc1/state $X/modem-at-stop; rm -f $X/unit-*;; esac
+P
+cat > "$t/bin/systemd-run" <<'P'
+#!/bin/bash
+X=$ROOT/x; echo "systemd-run $*" >> $X/calls; u=$(sed 's/.*--unit=\([a-z-]*\).*/\1/' <<< "$*")
+[ ! -s $X/norun-$u ] || exit 1; case $u in oneli-rmtfs) p=11;; *) p=12;; esac; echo $p > $X/unit-$u; mkdir -p $ROOT/proc/$p/fd; while [[ $1 != $ROOT/usr/* ]]; do shift; done
+[ ! -s $X/options ] || set -- "$1" -P -r; printf '%s\0' "$@" > $ROOT/proc/$p/cmdline; ln -sfn /dev/qcom_rmtfs_mem1 $ROOT/proc/$p/fd/3; [ ! -s $X/diskopen ] || ln -sfn /dev/sdf7 $ROOT/proc/$p/fd/4; [ ! -s $X/dies-$u ] || rm $X/unit-$u
+P
+# "echo start > state": the kernel answers. A small process plays the modem
+cat > "$t/bin/modem" <<'P'
+#!/bin/bash
+X=$ROOT/x; S=$ROOT/sys/class/remoteproc/remoteproc1/state; while [ -e $X/on ]; do case "$(cat $S 2>/dev/null)" in
+start) if [ -s $X/nostart ]; then echo offline > $S; else echo running > $S; date +%s%N > $X/up; fi; echo started >> $X/calls;;
+stop) if [ -s $X/nostop ]; then echo running > $S; else echo offline > $S; fi; echo stopped >> $X/calls;;
+running) [ ! -s $X/crash ] || echo crashed > $S; [ ! -s $X/diskopens ] || ln -sfn /dev/sdf7 $ROOT/proc/11/fd/4; [ ! -s $X/writes ] || echo other > $ROOT/dev/disk/by-partlabel/modemst1;; esac; sleep 0.01; done
+P
+# As in the kernel, writing "start" or "stop" returns when the modem has done it
+cat > "$t/bin/timeout" <<'P'
+#!/bin/bash
+shift; "$@"; r=$?; case "$*" in *"echo start >"*|*"echo stop >"*) while grep -qxE 'start|stop' $ROOT/sys/class/remoteproc/remoteproc1/state && [ -e $ROOT/x/on ]; do /bin/sleep 0.01; done;; esac; exit $r
+P
+cat > "$t/bin/qmicli" <<'P'
+#!/bin/bash
+X=$ROOT/x; echo "qmicli $*" >> $X/calls; case "$*" in
+*--dms-get-operating-mode) [ ! -s $X/mute ] || exit 1; printf "[qrtr://0] Operating mode retrieved:\n\tMode: '%s'\n\tHW restricted: 'no'\n" "$(cat $X/mode)";;
+*--dms-set-operating-mode=low-power) [ -s $X/stuck ] || echo low-power > $X/mode;;
+*--uim-get-slot-status) [ -s $X/slots ] || { echo "error: could not get slots status"; exit 1; }; cat $X/slots;; *--uim-switch-slot=2) echo 2 > $X/active;; *--uim-sim-power-on=*) echo 1 > $X/powered;; esac
+P
+printf '#!/bin/bash\n[ -s $ROOT/x/uname ] && cat $ROOT/x/uname || echo 7.3.0-rc6-margay4-cellular\n' > "$t/bin/uname"
+printf '#!/bin/bash\necho "modprobe $*" >> $ROOT/x/calls; : > $ROOT/dev/qcom_rmtfs_mem1\n' > "$t/bin/modprobe"; printf '#!/bin/bash\necho "remoteproc 4080000: fatal error 0123456789abcdef"\n' > "$t/bin/dmesg"
+printf '#!/bin/bash\n' > "$t/bin/journalctl"; cp "$t/bin/journalctl" "$t/bin/sync"
+cat > "$t/bin/apt-get" <<'P'
+#!/bin/bash
+X=$ROOT/x; echo "apt-get $*" >> $X/calls; case "$*" in update) [ ! -s $X/nonet ];; "-s install"*) [ ! -s $X/remv ] || echo "Remv kwin [1]"; [ ! -s $X/mmcomes ] || echo "Inst modemmanager (1)"; echo "Inst meson (1)";;
+"install -y"*) echo meson >> $X/dpkg;; "-s purge"*) echo "Purg meson [1]"; [ ! -s $X/needed ] || echo "Purg other [1]";; "purge -y"*) sed -i /meson/d $X/dpkg;; esac
+P
+printf '#!/bin/bash\nsed "s/^/ii /" $ROOT/x/dpkg\n' > "$t/bin/dpkg-query"; chmod +x "$t"/bin/*
+SLOT1=$'  Physical slot 1:\n     Card status: absent\n     Slot status: active\n    Logical slot: 1'
+two() { printf '%s\n  Physical slot 2:\n     Card status: present\n     Slot status: %s\n           ICCID: 89440000000000000001\n       Is eUICC: %s\n             EID: 89049032000000000000000000000001\n' "$SLOT1" "$1" "$2"; }
+new() { # a phone with tools, copies and modem firmware
+  n=$((n + 1)); export ROOT=$t/f$n; F=$ROOT; X=$F/x; mkdir -p "$X" "$F"/{dev/disk/by-partlabel,etc/modprobe.d,etc/systemd/system,run,var/tmp,proc,fw,soc/4080000.remoteproc,soc/3000000.remoteproc,sys/module/firmware_class/parameters,sys/class/rmtfs/qcom_rmtfs_mem1} "$F"/sys/class/remoteproc/remoteproc{0,1}
+  for p in modemst1 modemst2 fsc fsg_a fsg_b; do echo "$p" > "$F/dev/disk/by-partlabel/$p"; done; echo /fw > "$F/sys/module/firmware_class/parameters/path"; for p in mdt b00 b01 b02 b03 b04 b05 b06; do echo x > "$F/fw/modem.$p"; done
+  ln -s ../../../../soc/3000000.remoteproc "$F/sys/class/remoteproc/remoteproc0/device"; ln -s ../../../../soc/4080000.remoteproc "$F/sys/class/remoteproc/remoteproc1/device"; echo running > "$F/sys/class/remoteproc/remoteproc0/state"; echo offline > "$F/sys/class/remoteproc/remoteproc1/state"; echo enabled > "$F/sys/class/remoteproc/remoteproc1/recovery"
+  echo 0x00000000dfd7f000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr"; echo 0x0000000000280000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/size"
+  T=$F/usr/local/lib/oneli-cellular; mkdir -p "$T/lpac/bin" "$T/lpac/lib/lpac/driver"; for p in rmtfs tqftpserv; do printf '#!/bin/bash\n' > "$T/$p"; chmod +x "$T/$p"; ln -s /dev/null "$F/etc/systemd/system/$p.service"; done; echo x > "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so"
+  echo "$(sed -nE 's/^RMTFS=([0-9a-f]*); TQFTP=([0-9a-f]*); LPAC=([0-9a-f]*)$/\1 \2 \3/p' "$here/phone")" > "$T/built"
+  cat > "$T/lpac/bin/lpac" <<'P'
+#!/bin/bash
+X=$ROOT/x; [ "$1" != version ] || { echo '{"payload":{"code":0}}'; exit; }; echo "lpac slot $LPAC_APDU_QMI_UIM_SLOT" >> $X/calls; a=$(cat $X/answers); [ "$a" != power ] || { [ ! -s $X/powered ] || a=1; }; [ "$a" != switched ] || { [ ! -s $X/active ] || a=1; }
+[ "$LPAC_APDU_QMI_UIM_SLOT" = "$a" ] && echo '{"type":"lpa","payload":{"code":0,"message":"success","data":{"eidValue":"89049032000000000000000000000001"}}}' || { echo 'error: open logical channel failed' >&2; echo '{"type":"lpa","payload":{"code":-1,"message":"euicc_init","data":""}}'; }
+P
+  chmod +x "$T/lpac/bin/lpac"; echo online > "$X/mode"; echo 1 > "$X/mm"; echo 1 > "$X/answers"; two active yes > "$X/slots"; echo base > "$X/dpkg"; : > "$X/calls"; : > "$X/on"; "$t/bin/modem" & }
+on() { echo 1 > "$X/$1"; }
+run() { out=$(PATH="$t/bin:$PATH" /usr/bin/timeout 60 bash "$here/phone" "$@" 2>&1); rc=$?; }
+done_() { rm -f "$X/on"; wait 2>/dev/null; }
+s() { # name, start of the result, further checks: started (the modem was), notstarted
+  run session "${SECONDS_:-2}"; r=$(cat "$F/run/oneli-cellular-session/result" 2>/dev/null); done_
+  if [[ $r == $2* ]]; then echo "ok    $1"; else wrong "$1: $r"; tail -8 <<< "$out"; fi
+  case $3 in started) grep -qx started "$X/calls" || wrong "$1: modem not started";; notstarted) ! grep -qx started "$X/calls" || wrong "$1: MODEM STARTED";; esac
+  [ -s "$X/nostop" ] || [ "$(cat "$F/sys/class/remoteproc/remoteproc1/state")" != running ] || wrong "$1: modem left on"
+  ! ls "$X"/unit-* > /dev/null 2>&1 || wrong "$1: services left on"; ! grep -qE '89[0-9]{10}' <<< "$out$r" || wrong "$1: shows a card number"; ! grep -qE 'rmtfs .*-[Ps]' "$X/calls" || wrong "$1: rmtfs with -P or -s"; }
+new; run prepare; [ $rc = 0 ] && grep -qx 'blacklist rmtfs_mem' "$F/etc/modprobe.d/oneli-cellular.conf" && cmp -s "$F/var/lib/oneli-cellular/efs/modem_fsg" "$F/dev/disk/by-partlabel/fsg_a" && echo "ok    prepare" || wrong "prepare: $out"
+s "eSIM answers in slot 1" "ESIM-YES: Linux reads the eSIM, in slot 1" started; [ "$(cat "$X/mode")" = low-power ] || wrong "radio left on"; [ "$(cat "$X/modem-at-stop")" = offline ] || wrong "services stopped before the modem"
+[ "$(cat "$F/sys/class/remoteproc/remoteproc1/recovery")" = disabled ] || wrong "recovery on"; [ ! -s "$X/mm" ] || wrong "ModemManager on"; [ "$(stat -c %a "$F/var/lib/oneli-cellular/chip-info.json" "$F/var/lib/oneli-cellular/efs" | xargs)" = "600 700" ] || wrong "rights"
+grep -q 'DevicePolicy=closed.*DeviceAllow=/dev/qcom_rmtfs_mem1 rw.*rmtfs -r -o .*/efs -v$' "$X/calls" || wrong "rmtfs is not locked in"
+new; echo 2 > "$X/answers"; s "answers in slot 2" "ESIM-YES: Linux reads the eSIM, in slot 2" started
+new; echo switched > "$X/answers"; two inactive yes > "$X/slots"; s "eSIM in the unused slot: switched" "ESIM-YES" started; grep -q 'switch-slot=2' "$X/calls" || wrong "not switched"
+new; echo power > "$X/answers"; s "answers after power-on" "ESIM-YES" started
+new; echo none > "$X/answers"; two active no > "$X/slots"; s "no eSIM" "ESIM-NO" started
+new; echo none > "$X/answers"; s "seen, but silent" "ESIM-UNDECIDED: the modem sees" started; new; echo none > "$X/answers"; : > "$X/slots"; s "no list of slots" "ESIM-UNDECIDED: the modem does not list" started
+new; echo none > "$X/answers"; two active no > "$X/slots"; echo offline > "$X/mode"; s "silent, modem offline" "ESIM-UNDECIDED: no answer, but" started
+new; on crash; s "modem crashes" "MODEM: the modem ended after" started; new; on nostart; s "modem does not start" "MODEM: the modem " started
+new; on stuck; s "radio stays on" "MODEM: the radio cannot be switched off" started; new; on mute; s "does not tell its radio" "MODEM: the modem ran, but never" started
+new; on diskopen; s "a disk is open before" "PARTITION: a disk is open" notstarted; new; on diskopens; s "a disk is opened later" "PARTITION: a disk was open" started; new; on writes; s "a partition changed" "PARTITION: a partition is not" started
+new; on options; s "other options" "MODEM: rmtfs runs with other options" notstarted; new; on dies-oneli-rmtfs; s "rmtfs ends at once" "MODEM: rmtfs or tqftpserv ended at once" notstarted; new; on norun-oneli-rmtfs; s "rmtfs does not start" "MODEM: rmtfs does not start" notstarted
+new; echo 0x00000000b8001000 > "$F/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr"; s "memory at the wrong place" "MODEM: the shared memory is not" notstarted; new; rm "$F/sys/class/rmtfs/qcom_rmtfs_mem1/phys_addr"; s "no memory" "MODEM: the shared memory is not" notstarted
+new; echo 7.3.0-rc6-margay4 > "$X/uname"; s "wrong kernel" "MODEM: this kernel has no modem" notstarted; new; on mmstays; s "ModemManager stays" "MODEM: ModemManager still runs" notstarted
+new; rm "$F"/fw/modem.b0*; s "firmware without parts" "MODEM: the preparation" notstarted; new; rm "$F/etc/systemd/system/rmtfs.service"; s "service not masked" "MODEM: the preparation" notstarted
+new; on nostop; s "modem does not stop" "ESIM-YES" started; grep -q "NOT off" <<< "$out" || wrong "not said"
+t_() { local want=$1 text=$2 name=$3; run "$4"; done_; [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$out" && echo "ok    $name" || { wrong "$name ($rc)"; tail -5 <<< "$out"; }; }
+new; t_ 0 "nothing starts them" "tools are there already" tools; ! grep -q apt-get "$X/calls" || wrong "apt again"
+new; rm "$T/built"; on nomask; rm "$F"/etc/systemd/system/*; t_ 1 "Nothing was installed" "no mask, no installation" tools; ! grep -q apt-get "$X/calls" || wrong "apt without mask"
+new; rm "$T/built"; on nonet; t_ 1 "in a network" "no network" tools; new; rm "$T/built"; on remv; t_ 1 "would be removed" "a package would go" tools; ! grep -q 'install -y' "$X/calls" || wrong "installed"; new; rm "$T/built"; on mmcomes; t_ 1 "must not come" "ModemManager would come" tools; ! grep -q 'install -y' "$X/calls" || wrong "installed"
+new; rm "$F/dev/disk/by-partlabel/fsc"; t_ 1 "fsc not found" "partition missing" prepare
+new; run prepare; echo meson > "$F/var/lib/oneli-cellular/added"; echo meson >> "$X/dpkg"; on needed; run remove; grep -q "other packages need" <<< "$out" && [ -e "$T" ] && : > "$X/needed" && run remove; done_; [ ! -e "$T" ] && [ ! -e "$F/var/lib/oneli-cellular" ] && [ ! -e "$F/etc/modprobe.d/oneli-cellular.conf" ] && ! grep -q meson "$X/dpkg" && [ "$(cat "$F/dev/disk/by-partlabel/fsc")" = fsc ] && echo "ok    remove" || wrong "remove: $out"
+rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

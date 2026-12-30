@@ -13,7 +13,26 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **Nothing wa
 | default | `0001`: shared memory for `rmtfs` and the modem node. The modem does not start by itself |
 | `CELLULAR_IPA=1` | also the data path: diting `0030` to `0042` (IPA v5.1) and `0002` |
 
-There is no build or install script. Those and a release come later.
+**First start, written and tested offline on 29 December, not released.** `coordinator` writes the recipe's number (`check-recipe source`) into `released-build`, and `1` into `released-starts` for the phone. Then the owner, on cat5 in that folder:
+
+```
+./run-cellular build     # the phone is not needed
+./run-cellular tools     # rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
+./run-cellular go        # one start from RAM, 10 minutes of modem, the question
+./run-cellular back      # margay4 again. "remove" takes tools and copies off as well
+```
+
+| Rule | How it is kept |
+|---|---|
+| `boot_a` never written | nothing in the folder flashes. `boot_a` is compared with margay4 before and after |
+| `rmtfs` on copies only | fixed `-r -o`, checked in the running process. systemd gives it no device but the shared memory. Looked at every second, a disk open ends the session. Partitions compared byte for byte at the end |
+| nothing starts by itself | both services masked before anything is installed, no service file is installed, the memory driver is on the blacklist |
+| radio off | ModemManager masked until the restart. Low power set as soon as the modem can be asked, looked at once a minute. **Between its start and that answer the radio can be on for some seconds** |
+| recovery off | a crashed modem stays off |
+| charger and dock off | the phone has one USB-C socket, and cat5's cable is in it. cat5 itself gives a little current |
+| last words after a reset | the kernel log is copied to cat5 while it happens |
+
+The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` ends cellular. Before it says so, it switches to an unused eSIM slot and switches the cards on once. The eSIM's number stays on the phone.
 
 ## Checked offline
 
@@ -32,8 +51,8 @@ That the chosen place is safe on the hardware is `[INFERRED]`. The two fixed sto
 ## Before the first start
 
 1. **Backups: done, 26 December.** `modemst1`, `modemst2`, `fsc` passed their checksums. `fsg_a` and `fsg_b` (128 MB, identical) were added and match the phone. All private, on Lynx.
-2. Root-only copies for `rmtfs`, named `modem_fs1`, `modem_fs2`, `modem_fsc`, `modem_fsg`.
-3. **Mask `rmtfs.service` before installing the package.** The upstream unit runs `rmtfs -r -P -s`: it opens the real partitions and starts the modem. What Debian ships is not checked.
+2. (`run-cellular go` does it) Root-only copies for `rmtfs`, named `modem_fs1`, `modem_fs2`, `modem_fsc`, `modem_fsg`.
+3. **Mask `rmtfs.service` before installing the package.** The upstream unit runs `rmtfs -r -P -s`: it opens the real partitions and starts the modem. `run-cellular tools` masks it and builds the program from source, without Debian's package.
 4. Wi-Fi moves `firmware_class.path` to `/etc/oneli/wifi-b`. `deb-wifi-b` links the stock files there. Check on the phone: `ls -L /etc/oneli/wifi-b/modem.mdt`.
 
 ## Stages
@@ -46,7 +65,7 @@ That the chosen place is safe on the hardware is `[INFERRED]`. The two fixed sto
 
 ## Tools
 
-- `lpac` needs `-DLPAC_WITH_APDU_QMI_QRTR=ON`, off by default, and libqmi 1.36. It did not build in the workspace (libqmi 1.35). Debian's wiki calls the package work in progress.
+- `lpac` needs `-DLPAC_WITH_APDU_QMI_QRTR=ON`, off by default, and libqmi 1.36. Built in the workspace on 29 December with both, on x86. It crashes when it ends, because of a value that is never set. `phone tools` repairs that line. Debian's wiki calls the package work in progress.
 - A window for it exists: `lpa-gtk` (Debian unstable).
 
 ## Risks

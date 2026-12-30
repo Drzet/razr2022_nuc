@@ -24,12 +24,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 4. **`margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** Installed on 29 December: volume up, torch button, restart of a dead kernel after 5 s. [STATUS](STATUS.md) and [HARDWARE](HARDWARE.md) have to follow.
 
-5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** [Research](evidence/cellular-esim-2026-12-29.md) read and accepted, 29 December. Starts on the phone after `margay4` is installed and works. Order:
-   1. Offline now: a run script like `run-margay4` for `margay4-cellular`, **without** `CELLULAR_IPA`, start from RAM only, `boot_a` never written. Plus the build steps for `rmtfs`, `tqftpserv` and `lpac` on the phone, `rmtfs.service` masked first, nothing starts by itself.
-   2. `rmtfs` only with `-r` and `-o` on a folder of copies, never `-P` or `-s`. The script stops if a real partition is open for it.
-   3. One session with the owner: modem runs 10 minutes, then the eSIM is asked for its number. Modem kept out of radio use, recovery off, charger and dock off.
-   4. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
-   `coordinator` reads step 1 before the phone is used.
+5. **Cellular, first question only: can Linux read the eSIM? · `cellular`.** Scripts accepted, PR #92: [`run-cellular`](../tools/native-shell/optional/cellular/run-cellular), rules and commands in the [record](evidence/cellular-esim-2026-12-29.md). **Not released:** waits for the owner's yes to a radio that is on for some seconds and to cat5's cable staying in, then for the phone.
+   One session: 10 minutes of modem from RAM, then the question. **No answer from the eSIM: cellular ends there.** Answer: data path next, as its own plan. No activation code before that.
 6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
