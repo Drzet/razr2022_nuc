@@ -1,0 +1,30 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, touches no phone. What Motorola's own vendor files say about the eSIM: which chip, how it is switched on.
+# Reads the copy that own-sound/stock-audio made. Prints file names and matching lines, writes nothing outside a temporary folder.
+#   esim-files [IMAGE]
+set -uo pipefail
+V=${1:-$HOME/oneli/private/stock-audio/vendor.img}; PATH=$PATH:/usr/sbin:/sbin
+halt() { echo "STOP: $1"; exit 1; }
+[ -s "$V" ] || halt "no copy of the vendor partition at $V. First, with the phone on the cable: tools/native-shell/optional/own-sound/stock-audio phone"
+command -v debugfs > /dev/null || halt "debugfs is missing (package e2fsprogs)"
+t=$(mktemp -d) || exit 1; trap 'rm -rf "${t:?}"' EXIT
+for d in etc odm overlay app; do debugfs -R "rdump /$d $t" "$V" > /dev/null 2>&1; done
+debugfs -R "dump /build.prop $t/build.prop" "$V" > /dev/null 2>&1
+debugfs -R "ls -p /lib/modules" "$V" 2>/dev/null | cut -d/ -f6 > "$t/modules.txt"; debugfs -R "ls -p /firmware" "$V" 2>/dev/null | cut -d/ -f6 > "$t/firmware.txt"; debugfs -R "ls -p /bin/hw" "$V" 2>/dev/null | cut -d/ -f6 > "$t/hw.txt"
+[ -d "$t/etc" ] || halt "no files found in $V"
+cd "$t" || exit 1; W='nfc|esim|euicc|uicc'
+hide() { sed -E 's/[0-9A-Fa-f]{16,}/.../g' | cut -c1-200; }
+f=$(find . -name 'vhw*.xml' | head -1); [ -n "$f" ] || halt "no vhw.xml in $V"
+echo "== vhw.xml: which phones it knows"; grep -oE '<device name="[^"]*"' "$f" | xargs
+echo "== vhw.xml, oneli only: NFC, card slots, variants"
+awk '/<device name="oneli"/ {on = 1} on {print FNR ": " $0} on && /<\/device>/ {exit}' "$f" > oneli.txt; [ -s oneli.txt ] || echo "oneli is not in it"
+grep -iE "<device|$W|dualsim|\"radio|<variant|<skus|sim" oneli.txt | hide | head -90
+echo "== the NFC service's start file"; grep -vE '^ *(#|$)' etc/init/vendor.nxp.hardware.nfc@2.0-service.rc | hide | head -60
+echo "== who chooses the -UICC files"; grep -rnE 'config_file_name|SN[0-9]+-UICC' --include='*.rc' --include='*.sh' --include='*.prop' --include='*.xml' . | hide | head -20
+strings_of() { debugfs -R "cat $1" "$V" 2>/dev/null | grep -aoE '[[:print:]]{6,}'; }
+for b in "/bin/hw/vendor.nxp.hardware.nfc@2.0-service" /lib64/nfc_nci_nxp.so /lib64/nfc_nci_nxp_snxxx.so /lib64/nfc_nci.nqx.default.hw.so; do strings_of "$b" | grep -E 'libnfc-|UICC\.conf|ro\.vendor\.hw|esim|eSIM|eUICC' | sort -u | head -25 | sed "s|^|${b##*/}: |"; done | hide
+echo "== what the -UICC files change"
+for x in SN220 mtp-SN100; do [ -s "etc/libnfc-$x.conf" ] && [ -s "etc/libnfc-$x-UICC.conf" ] && { echo "-- $x"; diff <(grep -vE '^ *(#|$)' "etc/libnfc-$x.conf") <(grep -vE '^ *(#|$)' "etc/libnfc-$x-UICC.conf") | grep '^[<>]' | cut -c1-140 | head -30; grep -niE "^#.*(esim|euicc|uicc)" "etc/libnfc-$x-UICC.conf" | cut -c1-140 | head -12; }; done
+echo "== eSIM elsewhere"; grep -rnoiE '.{0,60}(esim|euicc).{0,60}' etc/telephony_packages.xml etc/motorola etc/selinux/vendor_property_contexts 2>/dev/null | hide | sort -u | head -15
+echo "== end"

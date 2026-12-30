@@ -1,6 +1,6 @@
 # Cellular and eSIM: offline research, 29 December 2026
 
-Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and two starts on 30 December.** In the second the modem ran for 40 s. Nothing is released.
+Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the phone: the backup of `fsg`, and three starts on 30 December.** In the third the modem ran for 10 minutes and no eSIM answered, with the radio off and the NFC chip never switched on by Linux. That is undecided. The next test is written, nothing is released.
 
 **Goal:** mobile data and SMS on an eSIM added from Linux. No voice calls. If the eSIM cannot be read, stop.
 
@@ -17,8 +17,8 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 
 ```
 ./run-cellular build     # the phone is not needed
-./run-cellular tools     # rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
-./run-cellular go        # one start from RAM, 10 minutes of modem, the question
+./run-cellular tools     # again once, tqftpserv has changed: rmtfs, tqftpserv, lpac on the phone, in margay4. Needs a network there
+./run-cellular go        # one start from RAM, 2 minutes of modem, the question. See "The next test"
 ./run-cellular back      # margay4 again. "remove" takes tools and copies off as well
 ```
 
@@ -32,7 +32,7 @@ Side research for the later step in [NEXT_TASKS](../NEXT_TASKS.md). **On the pho
 | charger and dock off | the phone has one USB-C socket, and cat5's cable is in it. cat5 itself gives a little current |
 | last words after a reset | the kernel log is copied to cat5 while it happens |
 
-The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` ends cellular. Before it says so, it switches to an unused eSIM slot and switches the cards on once. The eSIM's number stays on the phone.
+The result is one word: `ESIM-YES`, `ESIM-NO`, `ESIM-UNDECIDED` (seen but silent, or the question could not be put), `MODEM`, `PARTITION`. Only `ESIM-NO` ends cellular, its conditions are in "The next test". The eSIM's number stays on the phone.
 
 ## Checked offline
 
@@ -72,6 +72,79 @@ Recipe `3af98d526846`. Storage, USB and Debian fine, device tree joined. Shared 
 - **Repair:** patch `0004`, that commit unchanged. It applies and compiles.
 - `margay2/0010` (glink keeps early messages) is in already.
 - **New in the log:** the helpers write at once instead of at the end, and the session says how often the modem asked them. If it asks and still stalls, the next lead is a file that `tqftpserv` does not find.
+
+## 30 December, third start: the modem runs, the eSIM question is undecided
+
+Recipe `d8c90022af51`. **Patch `0004` works: the modem ran the full 600 s and stopped cleanly.** It asked for storage 7 times and for files 51 times. Shared memory at 0xc0001000, size 0x280000. Partitions and copies unchanged, byte for byte.
+
+- After 1 s the modem said `shutting-down`, the script set `low-power`, and it stayed there.
+- Two slots, both `Card status: absent` and `Slot status: active`. `lpac` on both, also after switching the cards on: `open logical channel operation failed: QMI protocol error (3): 'Internal'`. The SIM tray was empty (owner).
+- The script said `ESIM-NO`. **That was wrong, my mistake:** the radio was off and the NFC chip had no driver, so nothing showed that the eSIM had power. It counts as undecided.
+
+## How the eSIM gets its power
+
+| Question | Answer | Where |
+|---|---|---|
+| Chip | NXP SN series at I2C 0x28 | Motorola's [device tree](https://github.com/MotorolaMobilityLLC/kernel-devicetree/tree/90fa7be1db5bd47202673d4431408659149a7359) `qcom/cape-oneli-common-overlay.dtsi`, `nq@28` |
+| Supply | S10B, 1.8 V, 157 mA. In our tree it is `oneli_s10b`, shared with Wi-Fi and USB | the same |
+| Pins | power (VEN) 34, firmware 45, clock request 35, interrupt 46, bus 32 and 33 | the same, bus in `qcom/waipio-pinctrl.dtsi`, `qupv3_se9_i2c_active` |
+| Order | 1. VEN low, firmware pin low. 2. S10B. 3. VEN 1, 0, 1, 10 ms each. 4. reset message `20 00 01 00`, the chip answers with its type. **VEN stays on** | Motorola's [driver](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/acdc8968ca056d043b66453321d1557787923d0b/drivers/nfc/sn1xx), `nfc_i2c_dev_probe`, `nfcc_hw_check` |
+| Is the eSIM in this chip? | **Not shown.** `vhw.xml` 1.1 gives every `oneli` the value `ese_nq`: this chip, with a secure element. No line names the eSIM. The start file of the sister `eqs` has a value of its own for it, `esim_st`, and `oneli` allows only `ese_nq`. That speaks rather against it `[INFERRED]` | Motorola's `vendor`, read by [`esim-files`](../../tools/native-shell/optional/cellular/esim-files) on cat5 |
+
+Our kernel has no driver for this chip, so its power pin was never switched on.
+
+## The modem's factory settings: we gave it the wrong thing
+
+The eSIM was visible in Android on this phone (owner, 30 December). So it works, and "absent" is a fault of our setup.
+
+Motorola mounts `fsg` as a file system. When the modem asks for `modem_fsg`, `vendor/bin/rmt_storage` (`mot_open_gzfsg`) unpacks **one file of it**. Our `rmtfs` handed out the raw partition. Motorola's rule, read from the program's machine code (LineageOS' copy for SM8475, `TheMuppets/proprietary_vendor_motorola_sm8475-common` `bd24306`; that the phone's own copy is the same is `[INFERRED]`):
+
+| Order | Name, small letters, `.img.gz` | Here |
+|---|---|---|
+| 1 | model+revision, carrier, SIM count, region | `onelipvt_<carrier>_dsds_<region>` |
+| 2 | without the carrier | `onelipvt_dsds_<region>` |
+| 3 | without the revision | `oneli_dsds_<region>` |
+| 4, 5 | region alone, then `0` | `<region>`, `0` |
+
+- **SIM count is `dsds`:** `init.qcom.rc` sets it when `ro.vendor.hw.dualsim` is true. `vhw.xml` has true for `oneli` unless set otherwise, and the stock capture calls this phone `dn`, dual SIM with NFC. One tray and an eSIM count as two.
+- Carrier, region and revision come from the bootloader (`androidboot.fsg-id`, `radio`, `revision`).
+- **Did it matter? No.** Log of the third session: the modem opened `modem_fs1` and `modem_fs2`, read the second whole, wrote both back into memory, and **never opened `modem_fsg`**. Its own storage is whole.
+- Read on the way: the bootloader says region `PRC`, carrier `retgb`, revision `pvt`. In `fsg` the folder for `oneli` holds only `prc`, so that region says nothing about where the phone was sold `[INFERRED]`.
+
+**What the same log does show: the modem asked for files that Android has and we do not serve.**
+
+| Asked for | In Android | Here |
+|---|---|---|
+| `/readonly/vendor/fsg/mcfg_sw/mbn_sw.dig` | in `fsg`, 32 bytes | refused, `tqftpserv` does not know `/readonly/vendor/fsg/` |
+| `/readonly/vendor/fsg/mcfg_hw/mbn_hw.dig` | no such folder in `fsg` | refused, probably also missing in Android |
+| `/readwrite/datablock/id_00`, `slid_00`, `shob.bin`, `dhob.bin`, `mot_rfs/imei_sv`, `ota_firewall/ruleset` | in `persist`, `/rfs/msm/mpss`. Which exist is open | an empty folder, not found |
+
+**The modem says itself that this blocked it.** Its two reports of the third session (`rfs-look`, longer numbers hidden):
+
+> `Failed to read HOB file` · `FATAL: decryption failed` · `DHOB authentication failed` · `FATAL: blank dhob in trusted mode` · `FATAL: dhob functionality blocked`
+
+HOB and DHOB are Motorola's hardware and calibration files. **All of them are on the phone**, in `persist`: `shob.bin`, `dhob.bin`, `datablock/id_00`, `id_01`, `slid_00`, `mot_rfs/imei_sv`, `cal_rfs/`. That a blocked modem also leaves its card slots off is `[INFERRED]`. It is now the first suspect, before radio, `fsg` and NFC.
+
+So `phone prepare` copies them, reading `persist` only (`debugfs`, root only, never shown), and every session gives the modem a fresh copy of that copy. What the modem writes stays in it. `/readonly/vendor/fsg/` is served from a copy as well, with one added line in `tqftpserv`. **The tools have to be built again on the phone once** (`run-cellular tools`, needs a network). After the session the script shows the reports' trouble lines. While the modem says it is blocked, there is no `ESIM-NO`.
+
+Not known: whether the modem would write a new state into `dhob.bin` that Android later misses. On the phone that file is unchanged since November 2022.
+
+For `modem_fsg`, `phone prepare` now follows the rule above on a copy (`onelipvt_dsds_prc.img.gz` is there) and says which file it took. Without a fitting name it stops.
+
+## The next test (script only, same kernel image, not released)
+
+`go` uses the finished image and compiles nothing. It needs `1` in `released-starts`. **A SIM card is in the tray, any card: the control.** So far no card was ever seen.
+
+1. The modem has its own files. 2 minutes of modem, radio off. Its reports are read.
+2. Both slots are read and the eSIM is asked, the cards are switched on once, the same again.
+   - SIM card not seen either: `ESIM-UNDECIDED`, the slots do not work yet.
+   - **SIM card seen, eSIM not: only then the radio goes on, for at most 60 s in total.** Another phone of this chip family shows empty slots with its modem not online, and its author names that as a thing to test ([issue 106](https://github.com/omnipha/linux-qualcomm-sm8450/issues/106)). 30 s for the card to appear, the rest for the questions. A timer of its own switches the radio off if the script hangs. `RADIO=0` leaves this out.
+
+**`ESIM-NO` means: Linux does not get to it.** It ends cellular and needs all of this, read back after the last question: a fresh start, the modem running and not reporting that it is blocked, Motorola's settings file in use, the SIM card in the tray seen, the other slot empty, the cards switched on with the radio on, the radio `online` for at least 30 s and until the end. Anything missing is `ESIM-UNDECIDED`.
+
+**The NFC chip is not touched.** `nfc-power` and `test-nfc` stay in the folder for later, nothing calls them.
+
+As before: copies only, no profile is changed, the numbers of eSIM and SIM card stay on the phone.
 
 ## Before the first start
 

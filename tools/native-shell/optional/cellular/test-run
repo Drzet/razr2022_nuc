@@ -10,7 +10,7 @@ export R4=7.3.0-rc6-margay4 R5=7.3.0-rc6-margay4-cellular; W1=$HOME/oneli/margay
 old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
   (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }
 O4=$(old "$W4" margay4 $R4); O5=$(old "$W5" cellular $R5); for x in margay4 cellular; do printf '#!/bin/bash\necho "RECIPE %s"\n' $x > "$O/$x/check-recipe"; done; echo margay4 > "$W4/margay4.recipe"; echo cellular > "$W5/cellular.recipe"
-printf '#!/bin/bash\n[ ! -s $PF/nobuild ] && echo "RESULT: PASS, built and checked"\n' > "$X/build-cellular"
+printf '#!/bin/bash\necho "BUILD" >> $KEEP/unknown\n' > "$X/build-cellular"     # "go" never builds
 cat > "$t/r/tools/oneli-camera/camset" <<'P'
 #!/bin/bash
 [ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; run5() { grep -q cellular $PF/runs; }
@@ -25,7 +25,7 @@ case "$a" in true|"test -d /run/systemd/system"|"timeout 90"*|"rm -f /run/oneli-
  "df "*) cat $PF/free 2>/dev/null || echo 9000;; *power_supply*) cat $PF/charge 2>/dev/null || echo 70;; "cat > /run/late-start") cat > /dev/null;; "sh /run/late-start state $R5") [ ! -s $PF/late ];;
  "rm -rf /run/oneli-cellular; mkdir"*) cmp -s - "$KEEP/r/tools/native-shell/optional/cellular/phone" || echo "another part sent" >> $KEEP/unknown;;
  "$Y tools") echo tools >> $PF/calls; [ ! -s $PF/notools ];; "$Y prepare") echo prepare >> $PF/calls; [ ! -s $PF/noprepare ];; "$Y loose") echo loose >> $PF/calls;; "$Y remove") echo remove >> $PF/calls; [ ! -s $PF/noremove ];;
- "systemd-run -q --unit=oneli-cellular-session $Y session 60") echo session >> $PF/calls; ! [ -s $PF/reset ] || echo $R4 > $PF/runs; ! [ -s $PF/dies ] || echo 1 > $PF/dead;;
+ "systemd-run -q --unit=oneli-cellular-session $Y session 60 60") echo session >> $PF/calls; ! [ -s $PF/reset ] || echo $R4 > $PF/runs; ! [ -s $PF/dies ] || echo 1 > $PF/dead;;
  "$Y result") [ -s $PF/silent ] || [ -s $PF/reset ] || { n=$(($(cat $PF/asked 2>/dev/null || echo 0) + 1)); echo $n > $PF/asked; [ $n -lt 3 ] || cat $PF/answer; };;
  "journalctl"*) echo x;; *) echo "$a" >> $KEEP/unknown;; esac
 P
@@ -44,7 +44,7 @@ new; try 0 "RESULT: ESIM-YES" "all right" go; calls good "prepare push boot cell
 try 0 "RESULT: ESIM-YES" "  again in the same start" go; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"; : > "$PF/calls"; try 0 "RESULT: margay4 runs again" "  back" back; calls back "loose reboot unpush"; [ ! -s "$PF/mods5" ] || wrong "modules left"
 : > "$PF/calls"; try 0 "no restart" "  back again" back; calls back2 "loose unpush"; : > "$PF/calls"; try 0 "RESULT: the phone is as it was" "  remove" remove; calls remove "loose unpush remove"
 new; echo "ESIM-NO: none" > "$PF/answer"; try 0 "RESULT: ESIM-NO" "no eSIM is an answer too" go
-new; on nobuild; try 1 "phone was not touched" "not built" go; calls nobuild ""; new; : > "$PF/mods4"; try 1 "modules of margay4 on the phone are not complete" "way back damaged" go; calls mods ""
+new; mv "$W5/cellular.set" "$W5/away"; try 1 "First: run-cellular build" "no finished build" go; calls nobuild ""; mv "$W5/away" "$W5/cellular.set"; new; : > "$PF/mods4"; try 1 "modules of margay4 on the phone are not complete" "way back damaged" go; calls mods ""
 new; on other; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay4" "something else in boot_a" go; calls boot_a ""; new; echo 7.3.0-rc6-margay3 > "$PF/runs"; try 1 "not margay4" "margay3 runs" go; calls m3 ""
 new; echo 20 > "$PF/charge"; try 1 "above 25" "battery low" go; calls charge ""; new; on noprepare; try 1 "No start was made" "preparation fails" go; calls prepare prepare; new; on camset-push; try 1 "were not copied" "modules not copied" go; calls push prepare
 new; on late; try 1 "driver order" "driver order" go; calls late "prepare push"; new; on bootfail; try 1 "did not take the image" "image not taken" go; new; on newdead; try 1 "does not come up" "does not start" go

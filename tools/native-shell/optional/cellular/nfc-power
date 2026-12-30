@@ -1,0 +1,210 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""On the phone, as root, sent there by run-cellular. Switches the NFC chip on as Motorola's driver does and keeps it on.
+  nfc-power STATUS    writes one line to STATUS twice a second:  ON chip=.. fw=..  or  NOT reason
+Off again when it is stopped. Pins and order are Motorola's, nothing here is tried out:
+  pins     kernel-devicetree 90fa7be1, qcom/cape-oneli-common-overlay.dtsi, nq@28 on qupv3_se9_i2c
+  order    motorola-kernel-modules acdc8968, drivers/nfc/sn1xx: nfc_i2c_dev_probe, nfcc_hw_check
+The bus of this chip is off in our device tree, so its two wires are moved by hand here. The pins are asked for one by one
+through /dev/gpiochip*. /sys/kernel/debug/gpio is never read, that resets the phone."""
+import fcntl, glob, os, signal, struct, sys, time
+
+SDA, SCL, VEN, CLKREQ, FIRM, IRQ, ADDR = 32, 33, 34, 35, 45, 46, 0x28
+IN, OUT, UP, DOWN, NOBIAS = 1 << 2, 1 << 3, 1 << 8, 1 << 9, 1 << 10
+iowr = lambda n, size: 3 << 30 | size << 16 | 0xB4 << 8 | n
+SUPPLY = "oneli-s10b-radio-io-usb-dp"     # S10B, qcom,sn-vdd-1p8-supply
+
+
+class Fault(Exception):
+    pass
+
+
+def config(flags, value=0):
+    c = struct.pack("=QI20x", flags, 1 if flags & OUT else 0)
+    return (c + struct.pack("=IIQQ", 2, 0, value, 1) if flags & OUT else c).ljust(272, b"\0")
+
+
+class Line:
+    def __init__(self, chip, pin, flags, value=0):
+        r = bytearray(struct.pack("=64I32s", pin, *[0] * 63, b"oneli-nfc") + config(flags, value) + struct.pack("=II20xi", 1, 0, -1))
+        fcntl.ioctl(chip, iowr(0x07, len(r)), r)
+        self.fd = struct.unpack("=i", r[-4:])[0]
+
+    def get(self):
+        v = bytearray(struct.pack("=QQ", 0, 1))
+        fcntl.ioctl(self.fd, iowr(0x0E, 16), v)
+        return v[0] & 1
+
+    def set(self, value):
+        fcntl.ioctl(self.fd, iowr(0x0F, 16), struct.pack("=QQ", value, 1))
+
+    def config(self, flags):
+        fcntl.ioctl(self.fd, iowr(0x0D, 272), config(flags))
+
+
+def tlmm():
+    for p in sorted(glob.glob("/dev/gpiochip*")):
+        fd = os.open(p, os.O_RDWR | os.O_CLOEXEC)
+        r = bytearray(68)
+        fcntl.ioctl(fd, 2 << 30 | 68 << 16 | 0xB4 << 8 | 1, r)
+        if bytes(r[32:64]).rstrip(b"\0") == b"f100000.pinctrl":
+            return fd
+        os.close(fd)
+    raise Fault("the chip's pins are not there")
+
+
+class Bus:
+    """I2C by hand. A wire is pulled low or let go, never driven high."""
+
+    def __init__(self, sda, scl):
+        self.sda, self.scl = sda, scl
+
+    def up(self, w):
+        w.config(IN | UP)
+
+    def low(self, w):
+        w.config(OUT)
+
+    def clock(self):
+        self.up(self.scl)
+        end = time.monotonic() + 0.05
+        while not self.scl.get():     # the chip may hold the clock
+            if time.monotonic() > end:
+                raise Fault("the NFC chip holds its clock wire")
+
+    def start(self):
+        self.up(self.sda)
+        self.clock()
+        if not self.sda.get():
+            raise Fault("the NFC chip's data wire stays low")
+        self.low(self.sda)
+        self.low(self.scl)
+
+    def stop(self):
+        self.low(self.sda)
+        self.clock()
+        self.up(self.sda)
+
+    def put(self, byte):
+        for i in range(7, -1, -1):
+            (self.up if byte >> i & 1 else self.low)(self.sda)
+            self.clock()
+            self.low(self.scl)
+        self.up(self.sda)
+        self.clock()
+        ack = not self.sda.get()
+        self.low(self.scl)
+        return ack
+
+    def take(self, last):
+        self.up(self.sda)
+        b = 0
+        for _ in range(8):
+            self.clock()
+            b = b << 1 | self.sda.get()
+            self.low(self.scl)
+        if not last:
+            self.low(self.sda)
+        self.clock()
+        self.low(self.scl)
+        return b
+
+    def write(self, data):
+        self.start()
+        ok = all(self.put(b) for b in (ADDR << 1, *data))
+        self.stop()
+        return ok
+
+    def read(self, n):
+        self.start()
+        ok = self.put(ADDR << 1 | 1)
+        r = bytes(self.take(i == n - 1) for i in range(n)) if ok else b""
+        self.stop()
+        time.sleep(0.001)
+        return r
+
+
+def supply(root="/sys/class/regulator"):
+    """The 1.8 V. Shared with Wi-Fi and USB, so it is only looked at."""
+    for d in glob.glob(root + "/regulator.*"):
+        try:
+            if open(d + "/name").read().strip() == SUPPLY:
+                return open(d + "/state").read().strip() == "enabled" and int(open(d + "/microvolts").read()) == 1800000
+        except (OSError, ValueError):
+            pass
+    return False
+
+
+def ven(line, value):
+    line.set(value)
+    time.sleep(0.01)
+    if line.get() != value:
+        raise Fault(f"the power pin does not go to {value}")
+
+
+def message(bus, irq):
+    """One message of the chip: it raises its interrupt wire, then three bytes with the length, then the rest."""
+    end = time.monotonic() + 0.5
+    while not irq.get():
+        if time.monotonic() > end:
+            raise Fault("the NFC chip does not answer")
+        time.sleep(0.001)
+    h = bus.read(3)
+    if len(h) != 3:
+        raise Fault("the NFC chip does not answer when it is read")
+    return h + (bus.read(h[2]) if h[2] else b"")
+
+
+def ask(bus, irq):
+    """Motorola's question at every start: reset, keep the settings. The answer names the chip."""
+    for _ in range(3):
+        if bus.write([0x20, 0x00, 0x01, 0x00]):
+            break
+        time.sleep(0.001)
+    else:
+        raise Fault("no NFC chip answers at address 0x28")
+    for _ in range(4):
+        m = message(bus, irq)
+        if m[:2] == b"\x60\x00" and len(m) >= 8:
+            return f"chip={m[-4]:02x} fw={m[-3]:x}.{m[-2]:x}.{m[-1]:x}"
+    raise Fault("the NFC chip answers, but does not say what it is")
+
+
+def say(path, text):
+    with open(path + ".new", "w") as f:
+        f.write(text + "\n")
+    os.replace(path + ".new", path)
+
+
+def main(path):
+    v = None
+    try:
+        if not supply():
+            raise Fault("its 1.8 V supply S10B is not on")
+        c = tlmm()
+        v = Line(c, VEN, OUT | NOBIAS, 0)
+        irq, firm, clk = Line(c, IRQ, IN | DOWN), Line(c, FIRM, OUT | NOBIAS, 0), Line(c, CLKREQ, IN | NOBIAS)
+        bus = Bus(Line(c, SDA, IN | UP), Line(c, SCL, IN | UP))
+        for x in (1, 0, 1):
+            ven(v, x)
+        who = ask(bus, irq)
+        while True:
+            if not v.get():
+                raise Fault("the power pin went low")
+            if not supply():
+                raise Fault("its 1.8 V supply S10B went off")
+            say(path, "ON " + who)
+            time.sleep(0.5)
+    except (Fault, OSError) as e:
+        say(path, f"NOT {e}")
+        return 1
+    finally:
+        if v:
+            v.set(0)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    sys.exit(main(sys.argv[1]))
