@@ -56,7 +56,8 @@ tools() {
   (cd "$w" && fetch rmtfs https://github.com/linux-msm/rmtfs $RMTFS && fetch tqftpserv https://github.com/linux-msm/tqftpserv $TQFTP && fetch lpac https://github.com/estkme-group/lpac $LPAC) > "$V/build.log" 2>&1 || no "sources not fetched, see $V/build.log"
   echo "      building"; (build "$w" "$new") >> "$V/build.log" 2>&1 || { tail -5 "$V/build.log"; no "not built, see $V/build.log"; }
   echo "$BUILT" > "$new/built"; [ ! -e "$T" ] || mv "$T" "$w/old"; mv "$new" "$T"; rm -rf "${w:?}"; have_tools; }
-lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_APDU=qmi_qrtr LPAC_HTTP=curl timeout "${LT:-60}" "$T/lpac/bin/lpac" "$@"; }
+# 255: with its own 120 bytes a piece the chip refuses every profile at the first step, and lpac only says "unknown, unknown"
+lpac() { LD_LIBRARY_PATH=$T/lpac/lib LPAC_CUSTOM_ES10X_MSS=255 LPAC_APDU=qmi_qrtr LPAC_HTTP=curl timeout "${LT:-60}" "$T/lpac/bin/lpac" "$@"; }
 have_tools() {
   [ "$(cat "$T/built" 2>/dev/null)" = "$BUILT" ] && [ -x "$T/rmtfs" ] && [ -x "$T/tqftpserv" ] && [ -s "$T/lpac/lib/lpac/driver/driver_apdu_qmi_qrtr.so" ] && [ -s "$T/lpac/lib/lpac/driver/driver_http_curl.so" ] && command -v qmicli > /dev/null && command -v mmcli > /dev/null && command -v nmcli > /dev/null && command -v curl > /dev/null || no "the tools are not complete. First: run-cellular tools"
   masked || no "rmtfs, tqftpserv or ModemManager is not masked"

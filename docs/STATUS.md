@@ -30,7 +30,7 @@
 | Temperature | chip, board and both batteries logged. The chip slows down at about 95 °C. **No limit by case temperature, so no long full load** | iris3-cover2 |
 | Suspend | **does not wake up**, switched off | |
 | Volume keys, torch, vibration, flash | both volume keys, and a torch button with 200 mA ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)). Vibration and camera flash not started | volume up and torch: `margay4`, 29 Dec |
-| Modem, eSIM | in trials: modem runs, Linux reads the eSIM. No data yet, nothing installed | 30 Dec |
+| Modem, eSIM | mobile data works in a start from RAM: 4G 39 Mbit/s, 5G 59 Mbit/s, on an eSIM added from Linux. Text messages not tried, no calls. Not installed yet | 30 Dec |
 | GPS, NFC | not started | |
 
 Kernel log: `invalid ipcrouter packet` now and then, no damage seen ([#43](https://github.com/Drzet/razr2022_nuc/issues/43)).

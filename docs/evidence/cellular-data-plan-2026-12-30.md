@@ -2,7 +2,22 @@
 
 **Goal:** data and SMS on an eSIM added from Linux. No voice calls: the sister phones have no sound in them or only 3G calls. **This phone must not be anybody's only phone for emergency calls.**
 
-**Done:** the modem runs with its own files, Linux reads the eSIM ([record](cellular-esim-2026-12-29.md)). **Nothing here is released, no activation code yet.** Step 0 is written, see the end.
+**Done:** the modem runs with its own files, Linux reads the eSIM ([record](cellular-esim-2026-12-29.md)). **Mobile data works since 30 December, see the result.** What follows it is the plan as it was.
+
+## Result
+
+30 December, recipe `8e467bf895db`, started from RAM. From `coordinator`'s entry in the queue, the full output is private on cat5.
+
+| Part | Result |
+|---|---|
+| A, without a plan | passed. The eSIM answers **with the radio off** when the NFC chip has power before the modem starts |
+| B, with a plan, 22:53 | `PLAN-YES`: profile loaded, network found, roaming. **10 MB over 4G at 39 Mbit/s, over 5G at 59 Mbit/s.** IPv4 only |
+| Both | no crash, partitions unchanged, batteries at most 34 °C |
+| Not tried | text messages, the plan has data only |
+
+**Three failures before that, one cause.** `lpac` sends the profile in pieces of 120 bytes, and this chip refused the first step each time (`initialiseSecureChannel`, `invalidSignature`). `lpac` only said `unknown,unknown`. With `LPAC_CUSTOM_ES10X_MSS=255` it worked. `phone` sets that now, the wrapper on the phone does no harm. The stand-in test fails without it.
+
+**Next:** [the permanent kernel](cellular-permanent-plan-2026-12-30.md).
 
 ## It can work on this chip
 
