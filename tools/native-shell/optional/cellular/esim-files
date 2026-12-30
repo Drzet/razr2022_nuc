@@ -1,0 +1,23 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# cat5, touches no phone. What Motorola's own vendor files say about the eSIM: which chip, how it is switched on.
+# Reads the copy that own-sound/stock-audio made. Prints file names and matching lines, writes nothing outside a temporary folder.
+#   esim-files [IMAGE]
+set -uo pipefail
+V=${1:-$HOME/oneli/private/stock-audio/vendor.img}; PATH=$PATH:/usr/sbin:/sbin
+halt() { echo "STOP: $1"; exit 1; }
+[ -s "$V" ] || halt "no copy of the vendor partition at $V. First, with the phone on the cable: tools/native-shell/optional/own-sound/stock-audio phone"
+command -v debugfs > /dev/null || halt "debugfs is missing (package e2fsprogs)"
+t=$(mktemp -d) || exit 1; trap 'rm -rf "${t:?}"' EXIT
+for d in etc odm overlay app; do debugfs -R "rdump /$d $t" "$V" > /dev/null 2>&1; done
+debugfs -R "dump /build.prop $t/build.prop" "$V" > /dev/null 2>&1
+debugfs -R "ls -p /lib/modules" "$V" 2>/dev/null | cut -d/ -f6 > "$t/modules.txt"; debugfs -R "ls -p /firmware" "$V" 2>/dev/null | cut -d/ -f6 > "$t/firmware.txt"; debugfs -R "ls -p /bin/hw" "$V" 2>/dev/null | cut -d/ -f6 > "$t/hw.txt"
+[ -d "$t/etc" ] || halt "no files found in $V"
+cd "$t" || exit 1; W='nfc|esim|euicc|uicc'
+hide() { sed -E 's/[0-9A-Fa-f]{16,}/.../g' | cut -c1-200; }
+echo "== files"; find . -type f | grep -iE "$W|vhw|secure_element" | sort | head -50; grep -iHE "$W|sn[0-9]{3}|secure" modules.txt firmware.txt hw.txt | head -20
+echo "== vhw.xml: what is fitted, per model"; f=$(find . -name 'vhw*.xml' | head -1); [ -n "$f" ] && { grep -niE "<device|<product|<hw|version=" "$f" | head -8; grep -niE -B2 -A14 "$W" "$f" | head -90; } | hide
+echo "== start files and properties"; grep -rniE "hw\.nfc|esim|euicc|libnfc" --include='*.rc' --include='*.prop' --include='*.sh' . | head -40 | hide
+echo "== NFC settings that name a card or power"; grep -rniE "uicc|esim|svdd|pwr|vdd|chip_type|_fw_name|sim_pipe" --include='libnfc*' --include='*nfc*.conf' . | grep -vE ':[0-9]+: *#' | sort -u -t: -k3 | head -60 | hide
+echo "== other files that name it"; grep -rliE "esim|euicc" . | sort | head -30
+echo "== end"
