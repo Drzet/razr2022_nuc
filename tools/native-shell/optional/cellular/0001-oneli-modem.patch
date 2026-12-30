@@ -1,20 +1,22 @@
 From: cellular research <noreply@anthropic.com>
-Subject: [PATCH] arm64: dts: qcom: oneli: enable the modem
+Subject: [PATCH] arm64: dts: qcom: oneli: enable the modem and its data path
 
-Shared memory for rmtfs at a fixed address and the modem's remoteproc. It does not start by itself.
+On margay4-paired and the three patches in ipa/. Shared memory for rmtfs, the modem's remoteproc and IPA v5.1
+with the stock ipa_fws firmware of modem_a.
 ---
-diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-index 257b12bd3..cde9861bb 100644
---- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-+++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
-@@ -1038,3 +1038,26 @@ &qup_i2c2_data_clk {
- 	bias-pull-up;
- };
- #include "sm8475-motorola-oneli-sound.dtsi"
-+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cellular.dtsi b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cellular.dtsi
+new file mode 100644
+index 000000000..857c9cd91
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-cellular.dtsi
+@@ -0,0 +1,33 @@
++// SPDX-License-Identifier: GPL-2.0-only
 +/*
-+ * Cellular, stage 1: modem only. The kernel joins this tree with the bootloader's (pi/oneli-fdt-test.h) and refuses it
-+ * whole when a reserved region has no fixed address. The phone then runs on Motorola's tree, without storage and USB.
++ * The modem and its data path. Neither starts by itself: remoteproc has no auto-boot for it, and the drivers
++ * of the two memory users, rmtfs_mem and ipa, are kept from loading by run-cellular.
++ *
++ * The kernel joins this tree with the bootloader's (pi/oneli-fdt-test.h) and refuses it whole when a reserved
++ * region has no fixed address. The phone then runs on Motorola's tree, without storage and USB.
 + */
 +/ {
 +	reserved-memory {
@@ -34,3 +36,20 @@ index 257b12bd3..cde9861bb 100644
 +	firmware-name = "modem.mdt";
 +	status = "okay";
 +};
++
++/* Motorola's cape.dtsi loads ipa_fws (PAS 15) into ipa_gsi_region@8b910000, not into ipa_fw_region */
++&ipa {
++	memory-region = <&ipa_gsi_mem>;
++	firmware-name = "ipa_fws.mdt";
++	status = "okay";
++};
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index d982dcf55..6b75e9adb 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -1044,3 +1044,5 @@ &qup_i2c2_data_clk {
+ &flip_charger {
+ 	status = "okay";
+ };
++
++#include "sm8475-motorola-oneli-cellular.dtsi"

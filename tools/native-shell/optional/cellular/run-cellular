@@ -1,64 +1,83 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# cat5. One question: can Linux read the eSIM? margay4-cellular is started from RAM only, boot_a is never written.
-# margay4 is installed. Phone on cat5's cable: it has one USB-C socket, so no charger and no dock is on it then.
+# cat5. Mobile data on the eSIM, in two parts. The kernel with modem and data path is started from RAM only, boot_a is never
+# written. margay4-paired is installed. Phone on cat5's cable: it has one USB-C socket, so no charger and no dock is on it then.
 #   run-cellular build    only the build, the phone is not needed
-#   run-cellular tools    rmtfs, tqftpserv and lpac on the phone, in margay4. The phone needs a network for it
-#   run-cellular go       one start from RAM, SIM tray empty, about 6 minutes. Asks the eSIM with the radio off, radio on, NFC chip
-#                         on, and after a second start of the modem. Uses the finished build, compiles nothing
-#   run-cellular back     margay4 again, the modules of margay4-cellular removed. Tools and copies stay
-#   run-cellular remove   tools, copies and their packages off the phone as well
+#   run-cellular tools    rmtfs, tqftpserv, lpac and ModemManager on the phone, in margay4-paired. The phone needs a network for it
+#   run-cellular go       part A, no plan needed: one start from RAM, IPA, modem and eSIM for 5 minutes, about 8 in all. When it
+#                         has passed, the phone waits up to two hours for part B, with the radio off
+#   run-cellular plan     part B: asks for the activation code and the APN, loads the profile, tests data and text messages.
+#                         In the same start as part A, or in a new one when part A has passed before
+#   run-cellular back     ends a waiting session, margay4-paired again, modules of the other kernel removed. Tools and copies stay
+#   run-cellular remove   tools, copies and their packages off the phone as well. A profile stays on the eSIM
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-if [ -z "${LOGGED:-}" ] && [ "${1:-}" = go ]; then (umask 077; mkdir -p "$HOME/oneli/private/cellular"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/cellular/run.txt"; exit "${PIPESTATUS[0]}"; fi
+if [ -z "${LOGGED:-}" ] && [[ ${1:-} =~ ^(go|plan)$ ]]; then (umask 077; mkdir -p "$HOME/oneli/private/cellular"); LOGGED=1 "$0" "$@" 2>&1 | tee -a "$HOME/oneli/private/cellular/run.txt"; exit "${PIPESTATUS[0]}"; fi
 . "$HERE/common.sh"; set +e
-SECS=${SECS:-60}; RADIO=${RADIO:-300}; WAYBACK="Way back to margay4: run-cellular back"
+WAYBACK="Way back to margay4-paired: run-cellular back"; UNIT=oneli-cellular-session
 debian() { local i; for i in $(seq "$1"); do S 'test -d /run/systemd/system' 2>/dev/null && return 0; sleep "${STEP:-3}"; done; return 1; }     # the start program answers on the cable as well
 released() { [ "$(head -n 1 "$D/released-starts" 2>/dev/null)" = 1 ] || halt "The coordinator has not released the phone for this. Nothing was done"; }
-on4() { reach 3 || halt "phone not reachable on cat5 USB"; runs "$R4" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not margay4"; flashed "$IMG4" "$I4" || halt "boot_a is not the installed margay4"; echo "  ok  margay4 runs and is in boot_a"; }
+on4() { reach 3 || halt "phone not reachable on cat5 USB"; runs "$R4" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not margay4-paired"; flashed "$IMG4" "$I4" || halt "boot_a is not the installed margay4-paired"; echo "  ok  margay4-paired runs and is in boot_a"; }
 tools() { released; installed_here; on4; [ "$(S 'df --output=avail -m / | tail -1')" -gt 2500 ] || halt "less than 2500 MB free on the phone"; packs
-  part_send && S "bash $X/phone tools" || halt "the tools are not on the phone. Nothing starts by itself, margay4 is as before"; echo "RESULT: the tools are on the phone. The modem was not started"; }
-go() {
-  local live n u r='' last='' miss=0; released
-  installed_here; cellular_here; echo
-  read -rp "No SIM card in the phone's tray. Phone on cat5's cable, unfolded, work saved. Then Enter. " _ < "$TTY"; reach 3 || halt "phone not reachable on cat5 USB"
-  if ! runs "$R5"; then
-    on4; margay4_modules || { tail -2 "$OUT/phone-margay4.txt"; halt "the modules of margay4 on the phone are not complete, no way back"; }; echo "  ok  modules of margay4 on the phone, every file"
-    [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on the phone"; packs
-    part_send && S "bash $X/phone prepare" || halt "the preparation on the phone is not complete. No start was made"
-    addr; "$C/camset" push "$SET5" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of margay4-cellular were not copied"; }; echo "  ok  modules of margay4-cellular copied, those of margay4 untouched"
-    late "state $R5" > /dev/null || halt "the driver order on the phone does not fit margay4-cellular. No start was made"
-    fb; $FB boot "$IMG5" || halt "fastboot did not take the image. Restart the phone without pressing keys. $WAYBACK"
-    echo "started, waiting for the phone"; sleep "${FIRST:-25}"; reach 80 && debian 80 || halt "margay4-cellular does not come up. If the screen says why (after one to two minutes), take a photo. Restart the phone without pressing keys, margay4 comes back. Then: run-cellular back"; settle; fi
-  runs "$R5" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not margay4-cellular. $WAYBACK"
-  addr; "$C/camset" phone "$SET5" $A > "$OUT/phone-cellular.txt" 2>&1 || { tail -2 "$OUT/phone-cellular.txt"; halt "kernel or modules are not this margay4-cellular. The modem was not started. $WAYBACK"; }; echo "  ok  runs exactly this kernel, every module file"
-  flashed "$IMG4" "$I4" || halt "boot_a has changed. Paste this, do not restart"; packs
-  # The session runs on the phone by itself. Its kernel log is copied here while it happens: this phone keeps nothing after a reset
-  part_send || halt "the phone's part was not sent. The modem was not started"; S 'rm -f /run/oneli-cellular-session/result'
-  (umask 077; S 'journalctl -k -b -f -n 200 -o short-monotonic --no-pager' > "$OUT/live.log" 2>/dev/null) & live=$!
-  S "systemd-run -q --unit=oneli-cellular-session bash $X/phone session $SECS $RADIO" || { kill $live; halt "the session did not start. $WAYBACK"; }
-  echo "About 6 minutes now: radio off, radio on, NFC chip on, then the modem a second time. The radio is on for at most $((RADIO / 60)) minutes. Leave phone and cable alone. This goes on by itself."
-  for n in $(seq $(((SECS + 900) / 10))); do sleep "${POLL:-10}"
+  part_send && S "bash $X/phone tools" || halt "the tools are not on the phone. Nothing starts by itself, margay4-paired is as before"; echo "RESULT: the tools are on the phone. The modem was not started"; }
+logs() { (umask 077; S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel.log" 2>/dev/null; S 'journalctl -b -u oneli-rmtfs -u oneli-tqftpserv -o short-monotonic --no-pager' > "$OUT/services.log" 2>/dev/null; S "journalctl -b -u $UNIT -o cat --no-pager" > "$OUT/session.txt"); }
+follow() { # which result ("" or plan), seconds. Shows the session's lines as they come. Sets r
+  local n=${SHOWN:-0} u l miss=0; r=''; (umask 077; S 'journalctl -k -b -f -n 200 -o short-monotonic --no-pager' > "$OUT/live.log" 2>/dev/null) & local live=$!
+  for _ in $(seq $(($2 / 10))); do sleep "${POLL:-10}"
     # Two minutes without an answer, or another kernel: it froze or restarted, waiting longer does not help
     if u=$(S 'uname -r' 2>/dev/null); then miss=0; [ "$u" = "$R5" ] || break; else miss=$((miss + 1)); [ $miss -lt 8 ] || break; continue; fi
-    r=$(S "bash $X/phone result" 2>/dev/null); [ -z "$r" ] || break
-    [ $((n % 6)) != 0 ] || { last=$(S 'journalctl -b -u oneli-cellular-session -o cat --no-pager | tail -1' 2>/dev/null); echo "      ... $(xargs <<< "$last")"; }; done
-  kill $live 2>/dev/null; wait $live 2>/dev/null; echo
+    r=$(S "bash $X/phone result $1" 2>/dev/null); l=$(S "journalctl -b -u $UNIT -o cat --no-pager" 2>/dev/null)
+    [ -z "$l" ] || { tail -n +$((n + 1)) <<< "$l"; n=$(wc -l <<< "$l"); }; [ -z "$r" ] || break; done
+  SHOWN=$n; kill $live 2>/dev/null; wait $live 2>/dev/null; echo
   if [ -z "$r" ]; then
-    if ! reach 20; then halt "NO RESULT: the phone does not answer any more. Its last words are in $OUT/live.log. Hold the power key until it restarts, margay4 comes back. Then: run-cellular back"; fi
+    reach 20 || halt "NO RESULT: the phone does not answer any more. Its last words are in $OUT/live.log. Hold the power key until it restarts, margay4-paired comes back. Then: run-cellular back"
     runs "$R5" || halt "NO RESULT: the phone has restarted by itself and runs $(S 'uname -r'). Its last words are in $OUT/live.log. $WAYBACK"
-    S "systemctl stop oneli-cellular-session"; echo "NO RESULT in time"; fi
-  S 'journalctl -b -u oneli-cellular-session -o cat --no-pager' | tee "$OUT/session.txt"
-  (umask 077; S 'journalctl -k -b -o short-monotonic --no-pager' > "$OUT/kernel.log" 2>/dev/null; S 'journalctl -b -u oneli-rmtfs -u oneli-tqftpserv -o short-monotonic --no-pager' > "$OUT/services.log" 2>/dev/null)
-  flashed "$IMG4" "$I4" || halt "boot_a has changed. Paste this, do not restart"
-  echo; echo "RESULT: ${r:-none, see above}"; echo "Paste this output. $WAYBACK"; [ -n "$r" ]; }
+    logs; halt "NO RESULT in time. $WAYBACK"; fi
+  logs; flashed "$IMG4" "$I4" || halt "boot_a has changed. Paste this, do not restart"; echo "RESULT: $r"; }
+waiting() { runs "$R5" && S "systemctl -q is-active $UNIT" 2>/dev/null; }
+start() { # part a or plan: from margay4-paired into the kernel with the modem, then the session
+  if ! runs "$R5"; then
+    on4; installed_modules || { tail -2 "$OUT/phone-installed.txt"; halt "the modules of margay4-paired on the phone are not complete, no way back"; }; echo "  ok  modules of margay4-paired on the phone, every file"
+    [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on the phone"; packs
+    part_send && S "bash $X/phone prepare" || halt "the preparation on the phone is not complete. No start was made"
+    addr; "$C/camset" push "$SET5" $A > "$OUT/push.txt" 2>&1 || { tail -3 "$OUT/push.txt"; halt "the modules of the kernel with the modem were not copied"; }; echo "  ok  modules of the kernel with the modem copied, those of margay4-paired untouched"
+    late "state $R5" > /dev/null || halt "the driver order on the phone does not fit this kernel. No start was made"
+    fb; $FB boot "$IMG5" || halt "fastboot did not take the image. Restart the phone without pressing keys. $WAYBACK"
+    echo "started, waiting for the phone"; sleep "${FIRST:-25}"; reach 80 && debian 80 || halt "the kernel does not come up. If the screen says why (after one to two minutes), take a photo. Restart the phone without pressing keys, margay4-paired comes back. Then: run-cellular back"; settle; fi
+  runs "$R5" || halt "the phone runs $(S 'uname -r' 2>/dev/null), not the kernel with the modem. $WAYBACK"
+  addr; "$C/camset" phone "$SET5" $A > "$OUT/phone-cellular.txt" 2>&1 || { tail -2 "$OUT/phone-cellular.txt"; halt "kernel or modules are not the checked ones. The modem was not started. $WAYBACK"; }; echo "  ok  runs exactly this kernel, every module file"
+  flashed "$IMG4" "$I4" || halt "boot_a has changed. Paste this, do not restart"; packs
+  part_send || halt "the phone's part was not sent. The modem was not started"; S "systemctl reset-failed $UNIT 2>/dev/null; rm -f /run/$UNIT/result"
+  S "systemd-run -q --unit=$UNIT bash $X/phone session $RECIPE5 $1" || halt "the session did not start. $WAYBACK"; }
+go() {
+  released; installed_here; cellular_here; echo
+  read -rp "Part A. No SIM card in the phone's tray. Phone on cat5's cable, unfolded, work saved. Then Enter. " _ < "$TTY"; reach 3 || halt "phone not reachable on cat5 USB"
+  ! waiting || halt "a session runs already. Next: run-cellular plan, or run-cellular back"
+  start a; echo "About 6 minutes now. The radio is on for a moment only. Leave phone and cable alone."; follow "" 1500
+  if [[ $r = A-YES* ]]; then echo "Part A has passed. Paste this output. Get the plan now, then: run-cellular plan"; echo "The phone waits up to two hours with the radio off. Later is fine as well, then first: run-cellular back"; else echo "Paste this output. $WAYBACK"; return 1; fi; }
+plan() {
+  local code='' confirm='' apn number yes; released; installed_here; cellular_here; echo; reach 3 || halt "phone not reachable on cat5 USB"
+  [ "$(S 'cat /var/lib/oneli-cellular/passed' 2>/dev/null)" = "$RECIPE5" ] || halt "part A has not passed with this recipe. First: run-cellular go"
+  if ! waiting; then read -rp "The phone starts from RAM once more. No SIM card in its tray, on cat5's cable, unfolded, work saved. Then Enter. " _ < "$TTY"
+    start plan; echo "About 2 minutes now, then the questions."; follow "" 900; [[ $r = READY* ]] || { echo "Paste this output. $WAYBACK"; return 1; }; fi
+  # The code goes from this prompt through the cable into a file in the phone's memory, for root only, and is deleted after use
+  echo "The phone needs Wi-Fi. Codes often work once: a profile that is on the chip needs none."
+  while read -rsp "Activation code, it is not shown. Empty if the profile is on the chip already: " code < "$TTY"; echo; code=${code//[[:space:]]/}; [ -n "$code" ] && ! [[ $code =~ ^([Ll][Pp][Aa]:)?1\$[A-Za-z0-9.:-]+\$[A-Za-z0-9-]*(\$[0-9.]*(\$1?)?)?$ ]]; do echo "That is not an activation code. It looks like LPA:1\$address\$letters"; done
+  [ -z "$code" ] || read -rsp "Confirmation code, only if the provider gave one. Not shown. Else Enter: " confirm < "$TTY"; echo
+  read -rp "APN of the plan. If it has a name and password, all three with spaces between. Empty to try the known one: " apn < "$TTY"
+  read -rp "Your other phone's number for one test message, with +country. Costs one message. Empty for none: " number < "$TTY"; number=${number//[[:space:]]/}
+  [[ -z $number || $number =~ ^\+?[0-9]{3,15}$ ]] || halt "that is not a phone number. Nothing was sent to the phone, repeat"
+  read -rp "$([ -z "$code" ] && echo "The mobile radio goes on for at most 30 minutes." || echo "The profile is written to the eSIM now and stays there. The mobile radio goes on for at most 30 minutes.") Start? [yes] " yes < "$TTY"; [ "$yes" = yes ] || halt "stopped, nothing was sent to the phone"
+  waiting || halt "the session on the phone has ended meanwhile. Repeat: run-cellular plan"; SHOWN=$(S "journalctl -b -u $UNIT -o cat --no-pager" 2>/dev/null | wc -l)
+  printf '%s\n' "$code" "$confirm" "$apn" "$number" | P "rm -f /run/$UNIT/plan-result; umask 077; cat > /run/$UNIT/plan.new && mv /run/$UNIT/plan.new /run/$UNIT/plan" || halt "nothing was sent to the phone, repeat"; code=''; confirm=''
+  follow plan 1800; case $r in PLAN-YES*) echo "Paste this output. $WAYBACK" ;; PLAN-AGAIN*) echo "Paste this output. The phone waits for another run-cellular plan. $WAYBACK"; return 1 ;; *) echo "Paste this output. $WAYBACK"; return 1 ;; esac; }
 back() {
-  installed_here; reach 20 || halt "phone not reachable on cat5 USB. Restart it without pressing keys, margay4 comes back. Then repeat"
-  debian 20 || halt "Debian does not run on the phone yet. Repeat"; flashed "$IMG4" "$I4" || halt "boot_a is not margay4. run-cellular never writes it. Paste this"
-  part_send && S "bash $X/phone loose" || echo "NOTE: /etc/modprobe.d/oneli-cellular.conf may still be there. It does no harm"
-  if runs "$R4"; then echo "  ok  margay4 runs already, no restart"; else S "sync; systemctl reboot" || true; echo "restarting to margay4. If the screen stays as it is for two minutes, hold the power key"; sleep "${FIRST:-40}"; fi
-  reach 80 && debian 80 && runs "$R4" || halt "the phone does not run margay4. Restart it without pressing keys, then repeat"
-  if [ -s "$W5/cellular.set" ]; then addr; "$C/camset" unpush "$(cat "$W5/cellular.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of margay4-cellular were not removed"; }; fi
-  echo "RESULT: margay4 runs again, modules of margay4-cellular removed"; }
+  installed_here; reach 20 || halt "phone not reachable on cat5 USB. Restart it without pressing keys, margay4-paired comes back. Then repeat"
+  debian 20 || halt "Debian does not run on the phone yet. Repeat"; flashed "$IMG4" "$I4" || halt "boot_a is not margay4-paired. run-cellular never writes it. Paste this"
+  if part_send; then ! runs "$R5" || S "bash $X/phone quit" || halt "the modem does not stop. Paste this"; S "bash $X/phone loose" || echo "NOTE: /etc/modprobe.d/oneli-cellular.conf may still be there. It does no harm"; else halt "the phone's part was not sent. Repeat"; fi
+  if runs "$R4"; then echo "  ok  margay4-paired runs already, no restart"; else S "sync; systemctl reboot" || true; echo "restarting to margay4-paired. If the screen stays as it is for two minutes, hold the power key"; sleep "${FIRST:-40}"; fi
+  reach 80 && debian 80 && runs "$R4" || halt "the phone does not run margay4-paired. Restart it without pressing keys, then repeat"
+  if [ -s "$W5/cellular.set" ]; then addr; "$C/camset" unpush "$(cat "$W5/cellular.set")" $A > "$OUT/unpush.txt" 2>&1 || { tail -2 "$OUT/unpush.txt"; halt "the modules of the kernel with the modem were not removed"; }; fi
+  echo "RESULT: margay4-paired runs again, the other kernel's modules are removed"; }
 remove() { back; part_send && S "bash $X/phone remove" || halt "not everything was removed from the phone"; echo "RESULT: the phone is as it was before run-cellular"; }
-case "${1:-}" in build) "$D/build-cellular" ;; tools|go|back|remove) "$1" ;; *) sed -n '5,10p' "$0"; exit 2 ;; esac
+case "${1:-}" in build) "$D/build-cellular" ;; tools|go|plan|back|remove) "$1" ;; *) sed -n '5,13p' "$0"; exit 2 ;; esac

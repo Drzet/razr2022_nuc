@@ -6,51 +6,62 @@ here=$(cd "$(dirname "$0")/../../../.." && pwd); t=$(mktemp -d /tmp/test-runc.XX
 export HOME=$t/home PF=$t/f0 KEEP=$t STEP=0 FIRST=0 SETTLE=0 POLL=0 SECS=60 TTY=$t/tty; unset LOGGED
 wrong() { bad=1; echo "WRONG: $*"; }; on() { echo 1 > "$PF/$1"; }; s() { sha256sum < "$1" | cut -c1-64; }
 mkdir -p "$t/bin" "$t/r/tools" "$HOME" "$PF"; cp -r "$here"/tools/{native-shell,oneli-camera,sensors,fold,fingerprint} "$t/r/tools/"; O=$t/r/tools/native-shell/optional; X=$O/cellular; rm -f "$X"/released-*
-export R4=7.3.0-rc6-margay4 R5=7.3.0-rc6-margay4-cellular; W1=$HOME/oneli/margay3/home/oneli/shell; W4=$HOME/oneli/margay4/home/oneli/shell; W5=$HOME/oneli/cellular/home/oneli/shell; OUT=$HOME/oneli/private/cellular; mkdir -p "$W1" "$W4" "$W5"
-old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo '{}' > "$1/camera-set-$n.json"
+export R4=7.3.0-rc6-margay4-paired R5=7.3.0-rc6-margay4-paired-cellular; W4=$HOME/oneli/margay4-paired/home/oneli/shell; W5=$HOME/oneli/cellular-data/home/oneli/shell; OUT=$HOME/oneli/private/cellular; mkdir -p "$W4" "$W5"; export N5=$(printf 5%.0s $(seq 64)) CODE='LPA:1$smdp.example.com$SECRET-1'
+old() { local n; echo "$2" > "$1/i"; n=$(s "$1/i"); n=${n:0:8}; mv "$1/i" "$1/oneli-shell-$n.img"; echo "mods $2" > "$1/modules-$3.tar"; echo "id $2" > "$1/modules-$3.id"; echo "{\"image_sha256\": \"$(s "$1/oneli-shell-$n.img")\", \"release\": \"$3\"}" > "$1/camera-set-$n.json"
   (cd "$1" && sha256sum "oneli-shell-$n.img" "modules-$3.tar" "modules-$3.id" > "$2.sha256"); echo "$1/oneli-shell-$n.img" > "$1/$2.image"; echo "$1/camera-set-$n.json" > "$1/$2.set"; echo "$n"; }
-O4=$(old "$W4" margay4 $R4); O5=$(old "$W5" cellular $R5); for x in margay4 cellular; do printf '#!/bin/bash\necho "RECIPE %s"\n' $x > "$O/$x/check-recipe"; done; echo margay4 > "$W4/margay4.recipe"; echo cellular > "$W5/cellular.recipe"
+O4=$(old "$W4" margay4-paired $R4); O5=$(old "$W5" cellular $R5); printf '#!/bin/bash\necho "RECIPE %s"\n' $N5 > "$X/check-recipe"; echo four > "$W4/margay4-paired.recipe"; echo $N5 > "$W5/cellular.recipe"; sed -i "s/^RECIPE4=[0-9a-f]*; START4=[0-9a-f]*/RECIPE4=four; START4=$O4/" "$X/common.sh"
 printf '#!/bin/bash\necho "BUILD" >> $KEEP/unknown\n' > "$X/build-cellular"     # "go" never builds
 cat > "$t/r/tools/oneli-camera/camset" <<'P'
 #!/bin/bash
 [ ! -s $PF/camset-$1 ] || { echo "STOP, not true"; exit 1; }; run5() { grep -q cellular $PF/runs; }
 case $1 in installed) cmp -s "$2" $PF/boot_a || { echo "STOP, not true or not possible: phone: boot_a holds this image"; exit 1; };; check) ;;
-phone) case $2 in */cellular/*) [ -s $PF/mods5 ] && run5;; *) [ -s $PF/mods4 ];; esac;;
-push) [[ $2 = */cellular/* ]] || echo "push of $2" >> $KEEP/unknown; echo push >> $PF/calls; echo 1 > $PF/mods5;; unpush) [[ $2 = */cellular/* ]] && ! run5 || echo "unpush of $2" >> $KEEP/unknown; echo unpush >> $PF/calls; : > $PF/mods5;; *) echo "camset $*" >> $KEEP/unknown;; esac
+phone) case $2 in */cellular-data/*) [ -s $PF/mods5 ] && run5;; *) [ -s $PF/mods4 ];; esac;;
+push) [[ $2 = */cellular-data/* ]] || echo "push of $2" >> $KEEP/unknown; echo push >> $PF/calls; echo 1 > $PF/mods5;; unpush) [[ $2 = */cellular-data/* ]] && ! run5 || echo "unpush of $2" >> $KEEP/unknown; echo unpush >> $PF/calls; : > $PF/mods5;; *) echo "camset $*" >> $KEEP/unknown;; esac
 P
 cat > "$t/bin/ssh" <<'P'
 #!/bin/bash
 a="$*"; a="${a#*root@172.16.42.1 }"; [ ! -s $PF/dead ] || exit 255; Y="bash /run/oneli-cellular/phone"
-case "$a" in true|"test -d /run/systemd/system"|"timeout 90"*|"rm -f /run/oneli-cellular-session/result"|"systemctl stop oneli-cellular-session") ;; "uname -r") cat $PF/runs;; "sync; systemctl reboot") echo reboot >> $PF/calls; echo $R4 > $PF/runs;;
+case "$a" in true|"test -d /run/systemd/system"|"timeout 90"*|"systemctl reset-failed oneli-cellular-session 2>/dev/null; rm -f /run/oneli-cellular-session/result") ;; "uname -r") cat $PF/runs;; "sync; systemctl reboot") echo reboot >> $PF/calls; echo $R4 > $PF/runs;;
  "df "*) cat $PF/free 2>/dev/null || echo 9000;; *power_supply*) cat $PF/charge 2>/dev/null || echo 70;; "cat > /run/late-start") cat > /dev/null;; "sh /run/late-start state $R5") [ ! -s $PF/late ];;
  "rm -rf /run/oneli-cellular; mkdir"*) cmp -s - "$KEEP/r/tools/native-shell/optional/cellular/phone" || echo "another part sent" >> $KEEP/unknown;;
  "cat > /run/oneli-cellular/nfc-power") cmp -s - "$KEEP/r/tools/native-shell/optional/cellular/nfc-power" || echo "another NFC part sent" >> $KEEP/unknown;;
- "$Y tools") echo tools >> $PF/calls; [ ! -s $PF/notools ];; "$Y prepare") echo prepare >> $PF/calls; [ ! -s $PF/noprepare ];; "$Y loose") echo loose >> $PF/calls;; "$Y remove") echo remove >> $PF/calls; [ ! -s $PF/noremove ];;
- "systemd-run -q --unit=oneli-cellular-session $Y session 60 300") echo session >> $PF/calls; ! [ -s $PF/reset ] || echo $R4 > $PF/runs; ! [ -s $PF/dies ] || echo 1 > $PF/dead;;
- "$Y result") [ -s $PF/silent ] || [ -s $PF/reset ] || { n=$(($(cat $PF/asked 2>/dev/null || echo 0) + 1)); echo $n > $PF/asked; [ $n -lt 3 ] || cat $PF/answer; };;
- "journalctl"*) echo x;; *) echo "$a" >> $KEEP/unknown;; esac
+ "$Y tools") echo tools >> $PF/calls; [ ! -s $PF/notools ];; "$Y prepare") echo prepare >> $PF/calls; [ ! -s $PF/noprepare ];; "$Y quit") echo quit >> $PF/calls; : > $PF/session; [ ! -s $PF/noquit ];; "$Y loose") echo loose >> $PF/calls;; "$Y remove") echo remove >> $PF/calls; [ ! -s $PF/noremove ];;
+ "systemd-run -q --unit=oneli-cellular-session $Y session $N5 a") echo "session a" >> $PF/calls; ! [ -s $PF/reset ] || echo $R4 > $PF/runs; ! [ -s $PF/dies ] || echo 1 > $PF/dead; echo 1 > $PF/session; ! grep -q ^A-YES $PF/answer || echo $N5 > $PF/passed;;
+ "systemd-run -q --unit=oneli-cellular-session $Y session $N5 plan") echo "session plan" >> $PF/calls; echo 1 > $PF/session; echo "READY: x" > $PF/answer;;
+ "$Y result "|"$Y result") [ -s $PF/silent ] || [ -s $PF/reset ] || { n=$(($(cat $PF/asked 2>/dev/null || echo 0) + 1)); echo $n > $PF/asked; [ $n -lt 3 ] || cat $PF/answer; };; "$Y result plan") [ ! -s $PF/got ] || cat $PF/planned;;
+ "systemctl -q is-active oneli-cellular-session") [ -s $PF/session ];; "cat /var/lib/oneli-cellular/passed") cat $PF/passed;;
+ "rm -f /run/oneli-cellular-session/plan-result; umask 077; cat > /run/oneli-cellular-session/plan.new && mv "*) cat > $PF/got; echo sent >> $PF/calls;;
+ "journalctl"*) echo "  ok  a line of the session";; *) echo "$a" >> $KEEP/unknown;; esac
 P
 cat > "$t/bin/fastboot" <<'P'
 #!/bin/bash
 case $1 in devices) n=$(cat $PF/seen); echo $((n + 1)) > $PF/seen; [ $n = 0 ] || echo "x fastboot";; boot) echo "boot $(cat $2)" >> $PF/calls; [ ! -s $PF/bootfail ] || exit 1; echo $R5 > $PF/runs; [ ! -s $PF/newdead ] || echo 1 > $PF/dead;; *) echo "FASTBOOT $*" >> $KEEP/unknown;; esac
 P
 printf '#!/bin/bash\nexit 1\n' > "$t/bin/sudo"; chmod +x "$t"/bin/* "$X"/* "$O/margay4/check-recipe" "$t/r/tools/oneli-camera/camset"; sed -i 's|< "\$TTY"|<\&9|g' "$X/run-cellular" "$O/margay1/common.sh"
-new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; cp "$W4/oneli-shell-$O4.img" "$PF/boot_a"; echo $R4 > "$PF/runs"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods4; echo "ESIM-YES: Linux reads it" > "$PF/answer"; }
-try() { local want=$1 text=$2 name=$3 rc; echo 0 > "$PF/seen"; last=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/run-cellular" "$4" 2>&1 9< <(yes)); rc=$?
+new() { no=$((no + 1)); PF=$t/f$no; mkdir "$PF"; cp "$W4/oneli-shell-$O4.img" "$PF/boot_a"; echo $R4 > "$PF/runs"; echo 0 > "$PF/seen"; : > "$PF/calls"; on mods4; echo "A-YES: it ran" > "$PF/answer"; echo "PLAN-YES: data" > "$PF/planned"; }
+try() { local want=$1 text=$2 name=$3 rc; echo 0 > "$PF/seen"; last=$(cd "$t" && PATH="$t/bin:$PATH" timeout 100 bash "$X/run-cellular" "$4" 2>&1 9< <(printf "${IN:-y\\n}"; [ -n "${IN:-}" ] || yes)); rc=$?
   if [ $((rc != 0)) = "$want" ] && grep -q -- "$text" <<< "$last"; then echo "ok    $name"; else wrong "$name (status $rc)"; tail -12 <<< "$last"; fi; cmp -s "$W4/oneli-shell-$O4.img" "$PF/boot_a" || [ -s "$PF/other" ] || wrong "$name: boot_a"; }
 calls() { local o; o=$(xargs < "$PF/calls"); [ "$o" = "$2" ] || wrong "$1: $o"; }
 new; try 1 "has not released the phone" "no release: go" go; try 1 "has not released the phone" "no release: tools" tools; calls norelease ""; echo 1 > "$X/released-starts"
 new; try 0 "RESULT: the tools are on the phone" "tools" tools; calls tools tools; new; on notools; try 1 "tools are not on the phone" "tools fail" tools; new; echo 900 > "$PF/free"; try 1 "less than 2500" "no room" tools; calls room ""
-new; try 0 "RESULT: ESIM-YES" "all right" go; calls good "prepare push boot cellular session"; [ -s "$OUT/live.log" ] && [ "$(stat -c %a "$OUT/kernel.log")" = 600 ] || wrong "logs"
-try 0 "RESULT: ESIM-YES" "  again in the same start" go; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"; : > "$PF/calls"; try 0 "RESULT: margay4 runs again" "  back" back; calls back "loose reboot unpush"; [ ! -s "$PF/mods5" ] || wrong "modules left"
-: > "$PF/calls"; try 0 "no restart" "  back again" back; calls back2 "loose unpush"; : > "$PF/calls"; try 0 "RESULT: the phone is as it was" "  remove" remove; calls remove "loose unpush remove"
-new; echo "ESIM-NO: none" > "$PF/answer"; try 0 "RESULT: ESIM-NO" "no eSIM is an answer too" go
-new; mv "$W5/cellular.set" "$W5/away"; try 1 "First: run-cellular build" "no finished build" go; calls nobuild ""; mv "$W5/away" "$W5/cellular.set"; new; : > "$PF/mods4"; try 1 "modules of margay4 on the phone are not complete" "way back damaged" go; calls mods ""
-new; on other; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay4" "something else in boot_a" go; calls boot_a ""; new; echo 7.3.0-rc6-margay3 > "$PF/runs"; try 1 "not margay4" "margay3 runs" go; calls m3 ""
+new; try 0 "RESULT: A-YES" "part A" go; calls good "prepare push boot cellular session a"; [ -s "$OUT/live.log" ] && [ "$(stat -c %a "$OUT/kernel.log")" = 600 ] || wrong "logs"; [ "$(grep -c "a line of the session" <<< "$last")" = 1 ] || wrong "lines shown twice"
+try 1 "a session runs already" "  again while the session waits" go; A='LPA:1$smdp.example.com$SECRET-1\n'
+IN="$A\ngiffgaff.com user pw\n+44 7700 900123\nyes\n" try 0 "RESULT: PLAN-YES" "  part B in the same start" plan; [ "$(cat "$PF/got")" = "$CODE"$'\n\ngiffgaff.com user pw\n+447700900123' ] || wrong "request: $(cat "$PF/got")"; [ "$(grep -c ^boot "$PF/calls")" = 1 ] || wrong "started twice"
+! grep -rq "SECRET" "$OUT" "$PF/calls" <<< "" && ! grep -q SECRET <<< "$last" || wrong "CODE IN A LOG"
+: > "$PF/calls"; try 0 "RESULT: margay4-paired runs again" "  back" back; calls back "quit loose reboot unpush"; [ ! -s "$PF/mods5" ] || wrong "modules left"; : > "$PF/calls"; try 0 "no restart" "  back again" back; calls back2 "loose unpush"; : > "$PF/calls"
+IN="\n$A 9876 \n\n\nyes\n" try 0 "RESULT: PLAN-YES" "  part B in a new start" plan; calls newstart "prepare push boot cellular session plan sent"; : > "$PF/session"; echo $R4 > "$PF/runs"; : > "$PF/calls"; try 0 "RESULT: the phone is as it was" "  remove" remove; calls remove "loose unpush remove"
+new; try 1 "part A has not passed" "part B without part A" plan; calls noa ""; new; echo other > "$PF/passed"; try 1 "part A has not passed" "part A of another recipe" plan; calls othera ""
+wait_() { new; echo $R5 > "$PF/runs"; on mods5; on session; echo $N5 > "$PF/passed"; }
+wait_; IN="nonsense\nLPA:1\$x\n$A\n\n\nyes\n" try 0 "That is not an activation code" "a mistyped code is asked again" plan; ! grep -q "nonsense" <<< "$last" || wrong "shown"; wait_; IN="$A\n\n\nno\n" try 1 "nothing was sent" "not confirmed" plan; calls no ""; wait_; IN="$A\n\n12ab\n" try 1 "not a phone number" "wrong number" plan; calls number ""
+wait_; IN="\n\n\nyes\n" try 0 "RESULT: PLAN-YES" "no code: the profile is on the chip" plan; wait_; echo "PLAN-AGAIN: wrong APN" > "$PF/planned"; IN="$A\n\n\nyes\n" try 1 "waits for another run-cellular plan" "again" plan
+new; echo "CHIP: no eSIM" > "$PF/answer"; try 1 "RESULT: CHIP" "part A fails" go
+new; mv "$W5/cellular.set" "$W5/away"; try 1 "First: run-cellular build" "no finished build" go; calls nobuild ""; mv "$W5/away" "$W5/cellular.set"; new; : > "$PF/mods4"; try 1 "modules of margay4-paired on the phone are not complete" "way back damaged" go; calls mods ""
+new; on other; echo other > "$PF/boot_a"; try 1 "boot_a is not the installed margay4-paired" "something else in boot_a" go; calls boot_a ""; new; echo 7.3.0-rc6-margay4 > "$PF/runs"; try 1 "not margay4-paired" "margay4 runs" go; calls m3 ""
 new; echo 20 > "$PF/charge"; try 1 "above 25" "battery low" go; calls charge ""; new; on noprepare; try 1 "No start was made" "preparation fails" go; calls prepare prepare; new; on camset-push; try 1 "were not copied" "modules not copied" go; calls push prepare
 new; on late; try 1 "driver order" "driver order" go; calls late "prepare push"; new; on bootfail; try 1 "did not take the image" "image not taken" go; new; on newdead; try 1 "does not come up" "does not start" go
-new; on reset; try 1 "restarted by itself" "phone resets while the modem runs" go; new; on dies; try 1 "does not answer any more" "phone freezes while the modem runs" go; new; on silent; try 1 "RESULT: none" "no result" go
-new; sed -i s/margay4/margay9/ "$W4/margay4.recipe"; try 1 "margay4 was built from another recipe" "another margay4 on cat5" go; sed -i s/margay9/margay4/ "$W4/margay4.recipe"; new; echo x >> "$W5/modules-$R5.tar"; try 1 "has changed since its check" "margay4-cellular changed" go; calls changed ""
+new; on reset; try 1 "restarted by itself" "phone resets while the modem runs" go; new; on dies; try 1 "does not answer any more" "phone freezes while the modem runs" go; new; on silent; try 1 "NO RESULT in time" "no result" go
+wait_; on noquit; try 1 "the modem does not stop" "back, but the modem does not stop" back; calls noquit quit
+new; echo five > "$W4/margay4-paired.recipe"; try 1 "no record of the installed" "another margay4-paired on cat5" go; echo four > "$W4/margay4-paired.recipe"; new; echo x >> "$W5/modules-$R5.tar"; try 1 "has changed since its check" "the kernel with the modem changed" go; calls changed ""
 ! grep -qE 'fastboot flash|FB flash' "$X"/{run-cellular,build-cellular,common.sh,phone} || wrong "something could flash"
 [ ! -s "$t/unknown" ] || { wrong "commands the stand-in does not know"; sort -u "$t/unknown" | cut -c1-200; }
 rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad
