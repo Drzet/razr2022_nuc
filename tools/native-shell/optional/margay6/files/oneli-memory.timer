@@ -1,0 +1,8 @@
+[Unit]
+Description=Memory speed on demand once everything has started
+
+[Timer]
+OnBootSec=90
+
+[Install]
+WantedBy=timers.target

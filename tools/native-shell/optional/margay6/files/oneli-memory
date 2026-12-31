@@ -1,0 +1,119 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-2.0-only
+"""Memory speed on demand. The kernel starts with memory at full speed and holds it there.
+  oneli-memory release   (oneli-memory.service) ends that, but only if every part that asks for memory speed is there.
+                         If one is missing, memory stays fast. Only a restart brings full speed back
+  oneli-memory status    what holds now, and the memory's clock in the last two seconds
+Always full speed again: systemctl disable oneli-memory.timer, then restart. Why: issue 76"""
+import glob, os, re, sys, time
+
+R = os.environ.get("ROOT", "")
+START, WAIT, STEP = 2 ** 31 - 1, 60, 2
+CLOCKS = {"policy0": 16, "policy4": 20, "policy7": 21}      # as the phone lists them. Fewer: the device tree lacks some
+sleep = time.sleep
+
+
+def rd(path):
+    try:
+        with open(R + path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def requests():
+    """Interconnect node -> (what holds there now, {device: its request}), in kB/s."""
+    out, now = {}, None
+    for line in rd("/sys/kernel/debug/interconnect/interconnect_summary").split("\n")[2:]:
+        w = line.split()
+        if not line.startswith(" ") and len(w) == 3:
+            now = out[w[0].split("@")[0]] = (max(int(w[1]), int(w[2])), {})
+        elif now and len(w) == 4:
+            now[1][w[0]] = max(int(w[2]), int(w[3]), now[1].get(w[0], 0))
+    return out
+
+
+def missing():
+    """Everything that has to ask for speed before the start requests may go."""
+    r, bad = requests(), []
+    asks = lambda node, dev: r.get(node, (0, {}))[1].get(dev, 0) > 0
+    if not asks("ebi", "19091000.pmu"):
+        bad.append("the monitor for the memory")
+    if not asks("qns_llcc", "190b6400.pmu"):
+        bad.append("the monitor for the system cache")
+    if not all(asks("epss_l3_slave", c) for c in ("cpu0", "cpu4", "cpu7")):
+        bad.append("the L3 cache by the processor's clock")
+    for p, n in CLOCKS.items():
+        have = len((rd(f"/sys/devices/system/cpu/cpufreq/{p}/scaling_available_frequencies") + " " + rd(f"/sys/devices/system/cpu/cpufreq/{p}/scaling_boost_frequencies")).split())
+        if have != n:
+            bad.append(f"processor clocks, {p} has {have} of {n}")
+    if not glob.glob(R + "/sys/firmware/devicetree/base/soc@0/gpu@3d00000/opp-table/opp-900000000/opp-peak-kBps"):
+        bad.append("graphics")
+    return bad
+
+
+def waiting():
+    found = [p for base in ("platform/", "platform/soc@0/") for p in glob.glob(R + "/sys/devices/" + base + "*interconnect*/state_synced")]
+    return [p for p in found if rd(p[len(R):]) == "0"], len(found)
+
+
+def held():
+    return requests().get("ebi", (START, {}))[0] >= START
+
+
+def release():
+    if not held():
+        print("already on demand")
+        return 0
+    for _ in range(WAIT // STEP):
+        bad = missing()
+        if not bad:
+            break
+        sleep(STEP)
+    if bad:
+        print("memory stays at full speed, missing: " + ", ".join(bad))
+        return 1
+    parts, n = waiting()
+    if not parts:
+        print(f"memory stays at full speed: none of {n} interconnects waits, but the start requests are there")
+        return 1
+    for p in parts:
+        with open(p, "wb", buffering=0) as f:
+            f.write(b"1")       # a line end would be refused
+    sleep(STEP)
+    if held():
+        print("memory stays at full speed: the start requests are still there after the release")
+        return 1
+    bad = missing()
+    if bad:
+        print("RELEASED, but now missing: " + ", ".join(bad) + ". Restart the phone if it is slow")
+        return 1
+    print(f"memory on demand, {len(parts)} of {n} interconnects released, {requests()['ebi'][0] // 1000} MB/s asked for now")
+    return 0
+
+
+def clock():
+    out = {}
+    for mhz, ticks in re.findall(r"DDR Freq (\d+)Mhz:.*:(\d+)$", rd("/sys/kernel/debug/qcom_stats/ddr_stats"), re.M):
+        out[int(mhz)] = out.get(int(mhz), 0) + int(ticks)
+    return out
+
+
+def status():
+    r, bad = requests(), missing()
+    if not r:
+        sys.exit("start it with sudo")
+    print("memory: " + ("held at full speed by the start requests" if held() else "on demand"))
+    print("all parts ask for their speed" if not bad else "missing: " + ", ".join(bad))
+    print("asked of the memory: " + ", ".join(f"{d} {v // 1000} MB/s" for d, v in sorted(r["ebi"][1].items(), key=lambda x: -x[1]) if v))
+    a = clock()
+    sleep(2)
+    d = {k: v - a.get(k, 0) for k, v in clock().items() if v > a.get(k, 0)}
+    print("its clock while awake: " + (", ".join(f"{k} MHz {100 * v // sum(d.values())} %" for k, v in sorted(d.items())) or "asleep"))
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] not in (["release"], ["status"]):
+        sys.exit(__doc__)
+    sys.exit(release() if sys.argv[1] == "release" else status())

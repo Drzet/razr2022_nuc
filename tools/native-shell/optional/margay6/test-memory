@@ -1,0 +1,104 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-2.0-only
+"""oneli-memory against a pretended phone, and wrong versions of it that have to be noticed."""
+import contextlib, io, os, pathlib, sys, tempfile
+HERE = pathlib.Path(__file__).resolve().parent
+START = 2 ** 31 - 1
+
+
+class Phone:
+    def __init__(self, text, **bad):
+        self.t, self.bad, self.now, self.slow = tempfile.TemporaryDirectory(), bad, 0, bad.get("gone", False)
+        self.r = pathlib.Path(self.t.name)
+        os.environ["ROOT"] = str(self.r)
+        self.m = {"__name__": "x"}
+        exec(compile(text, "oneli-memory", "exec"), self.m)
+        self.m["sleep"] = self.sleep
+        for p, n in (("policy0", 16), ("policy4", 20), ("policy7", 21)):
+            self.put(f"sys/devices/system/cpu/cpufreq/{p}/scaling_available_frequencies", " ".join(["1"] * (n - (p == bad.get("clock")))))
+        for x in ("soc@0/1700000.interconnect", "interconnect-1"):
+            self.put(f"sys/devices/platform/{x}/state_synced", 0)
+        self.put("sys/devices/platform/soc@0/1500000.interconnect/state_synced", 1)
+        self.put("sys/devices/platform/soc@0/100000.clock-controller/state_synced", 0)
+        if not bad.get("nogpu"):
+            self.put("sys/firmware/devicetree/base/soc@0/gpu@3d00000/opp-table/opp-900000000/opp-peak-kBps", "x")
+        self.sleep(0)
+
+    def put(self, p, v):
+        f = self.r / p
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(str(v))
+
+    def sleep(self, s):
+        self.now += s
+        if all((self.r / "sys/devices/platform" / x / "state_synced").read_bytes() == b"1" for x in ("soc@0/1700000.interconnect", "interconnect-1")) and not self.bad.get("refuse"):
+            self.slow = True
+        up, no = self.now >= self.bad.get("late", 0), self.bad.get("no", ())
+        if self.slow and self.bad.get("dies"):
+            no = no + ("19091000.pmu",)
+        have = lambda d, v: v if up and d not in no else 0
+        node = lambda n, v, *d: f"{n:42} {0:12} {v:12}\n" + "".join(f"  {a:27} {3:12} {0:12} {b:12}\n" for a, b in d)
+        top = lambda v: v if self.slow else START
+        self.put("sys/kernel/debug/interconnect/interconnect_summary", " node  tag avg peak\n-----\n" + node("qns_llcc@19100000.interconnect", top(4577000), ("190b6400.pmu", have("190b6400.pmu", 4577000)), ("a600000.usb", 2500000))
+                 + node("ebi@interconnect-1" if self.bad.get("at") else "ebi", top(2929000), ("19091000.pmu", have("19091000.pmu", 2929000)), ("a600000.usb", 2500000))
+                 + node("epss_l3_slave", top(9830400), *((c, have(c, 9830400)) for c in ("cpu0", "cpu4", "cpu7"))))
+        self.put("sys/kernel/debug/qcom_stats/ddr_stats", f"DDR LPM Stat Name:0xd4\tcount:5\tDuration (ticks):5\nDDR Freq 768Mhz:\tCP IDX:3\tcount:2\tDuration (ticks):{1000 + self.now * 30}\nDDR Freq 3196Mhz:\tCP IDX:3\tcount:2\tDuration (ticks):{9000 + self.now * 10}")
+
+    def go(self, what="release"):
+        o = io.StringIO()
+        with contextlib.redirect_stdout(o):
+            rc = self.m[what]()
+        return rc, o.getvalue()
+
+
+def cases(text):
+    wrong = []
+
+    def is_(name, ok, *more):
+        if not ok:
+            wrong.append(f"{name} {more}")
+
+    def kept(name, why, **bad):
+        p = Phone(text, **bad)
+        r = p.go()
+        is_(name, r[0] == 1 and why in r[1] and "stays at full speed" in r[1] and not p.slow, r)
+        return p
+    for at in (0, 1):
+        p = Phone(text, at=at)
+        r = p.go()
+        is_("release", r[0] == 0 and p.slow and "2 of 3 interconnects released, 2929 MB/s" in r[1], r)
+        is_("only interconnects", (p.r / "sys/devices/platform/soc@0/100000.clock-controller/state_synced").read_text() == "0")
+        is_("a second time", p.go()[1] == "already on demand\n")
+    s = p.go("status")[1]
+    is_("status", "memory: on demand\nall parts" in s and "19091000.pmu 2929 MB/s, a600000.usb 2500 MB/s" in s and "768 MHz 75 %, 3196 MHz 25 %" in s, s)
+    is_("status before", "held at full speed" in Phone(text).go("status")[1])
+    p = Phone(text, late=20)
+    is_("a part that comes 20 s later is waited for", p.go()[0] == 0 and p.slow)
+    for d, why in (("19091000.pmu", "monitor for the memory"), ("190b6400.pmu", "monitor for the system cache"), ("cpu0", "L3"), ("cpu4", "L3"), ("cpu7", "L3")):
+        p = kept(d, why, no=(d,))
+        is_("waits a minute, not for ever", 50 <= p.now <= 70)
+    kept("graphics", "graphics", nogpu=1)
+    for c in ("policy0", "policy4", "policy7"):
+        kept("a lost clock", c, clock=c)
+    kept("a release without effect", "still there after the release", refuse=1)
+    r = Phone(text, dies=1).go()
+    is_("a monitor that stops", r[0] == 1 and "RELEASED, but now missing" in r[1], r)
+    return wrong
+
+
+text = (HERE / "files/oneli-memory").read_text()
+w = cases(text)
+print("\n".join("WRONG " + x for x in w) or "ok    all cases")
+bad = bool(w)
+for name, a, b in (("released without looking", "    if bad:\n        print(\"memory stays", "    if 0:\n        print(\"memory stays"), ("clocks not counted", "if have != n:", "if 0:"), ("line end written", 'f.write(b"1")', 'f.write(b"1\\n")'), ("everything released", '"*interconnect*/state_synced")]', '"*/state_synced")]'),
+                   ("effect not looked at", "    if held():\n", "    if 0:\n"), ("one processor group only", '("cpu0", "cpu4", "cpu7"))', '("cpu0",))'), ("does not wait", "        sleep(STEP)\n    if bad", "        break\n    if bad"), ("not looked at afterwards", "    bad = missing()\n    if bad:\n        print(\"RELEASED", "    if 0:\n        print(\"RELEASED")):
+    if text.count(a) != 1:
+        print("WRONG change without effect:", name, text.count(a))
+        bad = True
+    elif not cases(text.replace(a, b)):
+        print("WRONG not noticed:", name)
+        bad = True
+    else:
+        print("ok    noticed:", name)
+print("RESULT:", "FAIL" if bad else "pass")
+sys.exit(bad)

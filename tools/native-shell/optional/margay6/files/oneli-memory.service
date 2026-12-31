@@ -1,0 +1,10 @@
+[Unit]
+Description=Memory speed on demand
+# Only in a kernel that has the monitors
+ConditionPathExists=/sys/bus/platform/devices/19091000.pmu
+After=sys-kernel-debug.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/oneli-memory release
