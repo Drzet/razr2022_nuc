@@ -16,6 +16,9 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 | `flip` | flip battery and its charger | `oneli-flip` | not recorded | nothing, new since 27 December |
 | `cellular` | modem, eSIM, mobile data | `oneli-cellular` | Claude | nothing, new since 29 December |
 | `on-phone` | runs commands on the phone itself, guides the owner there | `oneli-on-phone` | Claude | local agent |
+| `power` | leads the work on standby ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)), first review of its two agents | not recorded | not recorded | nothing, new since 31 December |
+| `power-collapse` | what keeps the chip from deep sleep, offline ([#137](https://github.com/Drzet/razr2022_nuc/issues/137)) | not recorded | OpenAI, Astra 6.3 | nothing, new since 31 December |
+| `power-suspend` | sleep counters, suspend and resume, measuring tools, offline ([#139](https://github.com/Drzet/razr2022_nuc/issues/139)) | not recorded | Claude | nothing, new since 31 December |
 
 - **Until 25 December the coordinator was another agent, also called Astra.** What she decided still holds. "Astra" in any older record, commit, pull request or branch name means the coordinator of that day, never `camera`.
 - **Messages** start with sender and receiver: `coordinator → camera: …`
@@ -38,7 +41,7 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 
 **Before a delivery** the agent runs the whole route it asks the owner to run, as far as it goes without phone and cat5. **The pull request says in ten lines at most:** what changes, what was tested and how it ended, what was not, the way back. `coordinator` reads that and the risky lines, not everything.
 
-**Pull requests go to main,** one for each finished task, not through the coordinator's branch. Repository, branches, backups: `housekeeping`.
+**Pull requests go to main,** one for each finished task, not through the coordinator's branch. Only `power-collapse` and `power-suspend` deliver to `power/margay5` ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)). `power` releases nothing for the phone, the table above holds. Repository, branches, backups: `housekeeping`.
 
 **Never**
 - Read `/sys/kernel/debug/gpio` in a script. It resets the phone.
