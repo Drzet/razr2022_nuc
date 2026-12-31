@@ -1,0 +1,50 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The one USB session of #136 with one command. As root, without arguments. Everything else it does itself:
+# waits until Claude is closed, the cable out and both screens dark, then check, session, results, clear.
+# Result: usb-test.txt on the owner's desktop. The unit is in /run, a restart takes it away.
+set -uo pipefail
+C=e23cd086bc4675f698b7cad1b83134fbea82ffe1
+D=${TEST_D:-/var/lib/oneli-usb-test}; U=${TEST_U:-/run/systemd/system/oneli-usb-aba.service}; S=${TEST_S:-}
+P=$S/sys/bus/platform/devices/a600000.usb/power; T="/usr/bin/python3 -IB $D/usb-runtime/usb-aba"
+no() { echo "NOT STARTED: $1" >&2; exit 1; }
+get() { curl -fsSL -m 120 -o "$D/$1" "https://raw.githubusercontent.com/Drzet/razr2022_nuc/$C/tools/native-shell/optional/$1" && echo "$2  $D/$1" | sha256sum -c --quiet - || no "the download failed, try again"; }
+busy() { # what is still in the way, nothing if the phone is quiet
+  pgrep '^(sshd[-:]|ssh$|claude|codex|remote-control)' > /dev/null && { echo "Claude or SSH is still running"; return; }
+  [ "$(cat "$S"/sys/class/power_supply/qcom-battmgr-{usb,wls}/online 2>/dev/null | tr -d '\n')" = 00 ] || { echo "a cable is still in"; return; }
+  [ "$(cat "$S"/sys/class/drm/card*-DSI-*/dpms 2>/dev/null | tr '\n' ' ')" = "Off Off " ] || echo "a screen is still on"; }
+case "${1:-start}" in
+start)
+  [ "$(id -u)" = 0 ] || no "as root"
+  [ ! -e /var/lib/oneli-usb-aba ] || no "the test has already run"
+  ! systemctl is-active -q oneli-usb-aba && [ "$(systemctl is-active oneli-usb-aba)" != activating ] || no "it is already waiting or running"
+  H=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6); [ -d "$H" ] || no "no home folder"; [ ! -d "$H/Desktop" ] || H=$H/Desktop
+  mkdir -p -m 700 "$D/usb-runtime" "$D/power-suspend" || no "no space"
+  get usb-runtime/usb-aba ec13d76afac98dcbc337fae9cb2de90efba074fc54f97391993d81a5ba4a95d0
+  get power-suspend/power-snapshot 34af6f2dd0561d80545d49c6516356fc75701af30327eaf7c1ebdc95c88dc8b5
+  install -m 700 "$0" "$D/usb-test" && echo "$H/usb-test.txt" > "$D/out" && mkdir -p "${U%/*}" && cat > "$U" <<EOF || no "the service was not written"
+[Unit]
+Description=One USB comparison, issue 136
+[Service]
+Type=exec
+TimeoutStartSec=infinity
+ExecStartPre=/bin/bash $D/usb-test wait
+ExecStartPre=$T check
+ExecStart=$T approved-session
+ExecStopPost=/bin/bash $D/usb-test done
+EOF
+  systemctl daemon-reload && systemctl start --no-block oneli-usb-aba || no "the service did not start"
+  echo "Ready. Now unplug the cable, quit Claude and lock the phone. Leave it for 15 minutes."; echo "Then open usb-test.txt in $H before you plug anything in." ;;
+wait)
+  rm -f "$D/why"; for _ in $(seq "${TEST_N:-360}"); do W=$(busy); [ -n "$W" ] || exit 0; sleep "${TEST_T:-5}"; done
+  echo "$W" > "$D/why"; exit 1 ;;
+done)
+  OUT=$(cat "$D/out"); N=$D/new; good=''; [ "${SERVICE_RESULT:-}" != success ] || ! $T clear > "$D/clear" 2>&1 || good=1
+  { if [ -n "$good" ]; then echo "FINISHED. USB is back on. You can plug in and use the phone as always."
+    elif [ "$(cat "$P/control")" = on ] && [ "$(cat "$P/runtime_status")" = active ] && [ ! -e "$S/var/lib/oneli-usb-aba/restore-required" ] && [ ! -e "$S/var/lib/oneli-usb-aba/A1.json" ]; then echo "STOPPED before USB was touched. You can use the phone as always."
+    else echo "STOPPED, and USB is not known to be right again. Leave the phone unplugged and restart it. After that everything is as before."; fi
+    [ ! -s "$D/why" ] || echo "It did not begin, because after 30 minutes: $(cat "$D/why")"; echo; echo "For power, issue 136:"; [ ! -s "$D/clear" ] || cat "$D/clear"
+    if [ -e "$S/var/lib/oneli-usb-aba/completed" ]; then $T results 2>&1; else journalctl -b -u oneli-usb-aba -o cat --no-pager -n 12 2>/dev/null | grep -E '^STOP|RESTORE' ; fi; } > "$N"
+  rm -f "$D/clear"; install -m 644 -o "$(stat -c %u "${OUT%/*}")" -g "$(stat -c %g "${OUT%/*}")" "$N" "$OUT" ;;
+*) exit 2 ;;
+esac
