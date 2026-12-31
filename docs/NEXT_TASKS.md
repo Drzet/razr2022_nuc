@@ -1,37 +1,31 @@
-# Open work · 27 December 2026
+# Open work · 31 December 2026
 
 Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
 
-**Goal (owner, 26 December): first repair everything on `margay3` that can be repaired. A bit later perhaps cellular and eSIM. The rest waits.** No release work.
+**Goal (owner, 31 December): a working system, without tests that are not needed.** No public release until he asks.
 
-1. **Repair, one after the other:** cameras · outer screen with a monitor (#42) · KWin (#41) · reset when docking (#44) · DisplayPort sound from the desktop · volume keys, vibration, flash. What needs a kernel is collected for one build.
-2. **Then perhaps:** cellular and eSIM.
-3. **Waits,** with a line in [STATUS](STATUS.md): suspend · inner camera · GPS, NFC · speaker protection · `ipcrouter` message (#43).
+1. **Repair:** USB-A charger (#142) · reset when docking (#44) · cameras · DisplayPort sound from the desktop · vibration, flash. What needs a kernel is collected for one build.
+2. **Waits,** with a line in [STATUS](STATUS.md): suspend · inner camera · GPS, NFC · speaker protection · `ipcrouter` message (#43).
 
 ## Now
 
-**First on the phone: the flip battery** (owner, 29 December, [#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Installed on 30 December, the phone is free.
+**`margay5` is on the phone** (recipe `46eccaf7ed0e`, [STATUS](STATUS.md)). Installed by hand at the owner's request, in daily use, trial not completed. The phone is free.
 
-1. One run of [`core-watchdog try`](../tools/native-shell/optional/core-watchdog/README.md) on margay3: **passed, 29 December.** The phone restarts by itself.
-2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
-3. First charge, first use: **passed, 29 and 30 December**, with [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md) and [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md). Both packs powered the phone for over three minutes, the charge reached 480 mA. It ended early at a wrong limit for the main pack, not at a fault. Phone back on `margay4`, all starts spent.
-4. `flip` · **[`margay4-paired`](../tools/native-shell/optional/margay4-paired/README.md) is installed since 30 December, 20:45.** Recipe `f18811241ad5`, image `cb736ae920b3`. The flip pack charges and is used by itself. Way back: `./run back` to `margay4`. **Open:** idle drain was 256 mA with the pack and 198 mA without, three minutes each, not a fair comparison. Measure over hours. With the next recipe: the search for `Oops:` in `run` also matches `ramoops:`, a false stop.
-   - #58 · Gauges accepted. [Daily charging fix](../tools/native-shell/optional/margay5/0016-daily.patch) and reader are in margay5. Check both full capacities before combining.
+- Optional, `coordinator`: `./run finish` in [`margay5`](../tools/native-shell/optional/margay5/README.md) after a normal restart. It only reads the installed kernel and needs cat5. Memory is on now, so first `echo on > ~/oneli/private/margay5/memory` on cat5.
+- Way back: `./run back` there, to `margay4-paired`. Needs cat5. Ask the owner first whether cat5 is at hand.
+
+1. **Flip battery · `flip`** ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)). It reads 396 of 712 mAh, the main one 1697 of 2660. Are these the learned capacities? From existing logs, no new charge test. No combined percentage before the answer.
+2. **Standby · `power`** ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)), with `power-collapse` (#137), `power-suspend` (#139) and `on-phone` (#138). PRs 140 and 141 go to `power/margay5`, not main. 140 is accepted as offline work, 141 needs changes and its `suspend-session` is not released. One passive measurement on battery is proposed, **the owner has not agreed to it yet.** No suspend.
+3. **USB-A charger is taken for a computer port, 100 mA · `kernel`** ([#142](https://github.com/Drzet/razr2022_nuc/issues/142)). Offline first. Until then USB-C to C.
 
 ### The other work
 
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65). `kernel` has handed the phone back on 28 December, #41 and #42 are only watched. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
-4. **`margay4`** ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)) **· `kernel`.** Installed on 29 December: volume up, torch button, restart of a dead kernel after 5 s. [STATUS](STATUS.md) and [HARDWARE](HARDWARE.md) have to follow.
-
-5. **Mobile data works from Linux · `cellular`.** 30 December, 22:53, recipe `8e467bf895db`, started from RAM: profile loaded onto the eSIM, network found (roaming), **10 MB over 4G at 39 Mbit/s, over 5G at 59 Mbit/s**, IPv4 only. No crash, partitions unchanged, batteries at most 34 °C. Text messages not tried, the plan has data only. All starts spent.
-   - **Loading a profile needs `LPAC_CUSTOM_ES10X_MSS=255`.** With lpac's 120 bytes the chip refused every package at the first step (`initialiseSecureChannel`, `invalidSignature`), and lpac only said `unknown,unknown`. Seen three times, gone with 255. The script sets it now.
-   - The eSIM answers with the radio off when the NFC chip has power before the modem starts.
-   - Recorded, and the script sets the 255. **Next: [`margay5`](../tools/native-shell/optional/margay5/README.md), everything in one** (owner, 31 December): mobile data, gauges, daily charging, memory on demand. Recipe `46eccaf7ed0e`, read by `coordinator`, build and starts from RAM released. One build, one start from RAM, one installation ([plan](evidence/cellular-permanent-plan-2026-12-30.md)). A window for the eSIM comes later.
-6. **Battery drain, two big ones** (owner, 30 December, measured in [#76](https://github.com/Drzet/razr2022_nuc/issues/76)). The phone lasts about 5 h with the screen off.
-   - **Wi-Fi without power saving: 320 mA becomes 196 mA with it.** No kernel needed. `oneli-local`: a small service, saving on when no screen is in use, off when one is, set again after every join, a switch to turn it off. Look out for a monitor with both phone screens dark, and for the losses of 26 December.
-   - **Memory at 3196 MHz all the time** costs [about 41 mA of 173](evidence/memory-speed-measured-2026-12-30.md) with the screen off · `kernel`. It is part of [`margay5`](../tools/native-shell/optional/margay5/README.md), checked offline, and tried last in its one start. The trap in [LESSONS](LESSONS.md) stays until then: never M1 without M2, nothing that releases the start requests before both are there.
+4. **A window for the eSIM · `cellular`.** `lpa-gtk`, as its own pull request. It has to load profiles in pieces of 255 bytes, see [LESSONS](LESSONS.md).
+5. **Wi-Fi saving · `on-phone`** ([#76](https://github.com/Drzet/razr2022_nuc/issues/76)). Installed and running on the phone as user service `wifi-lock-powersave`, it follows the screen lock. It is not in the repository, so a new installation would lose it. Bring it in as one pull request, then this line goes.
+6. **The next recipe:** without the long unattended trial, the 30 minute drain and the 10 MB downloads.
 7. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting

@@ -1,8 +1,10 @@
-# What works · 26 December 2026
+# What works · 31 December 2026
 
-**Installed on the phone: kernel `margay3`** (`7.3.0-rc6-margay3`, image `a5dfb305`), Debian 13 with KDE Plasma. Way back: `margay2`. This is the only status file.
+**On the phone: kernel `margay5`** (`7.3.0-rc6-margay5`, image `4570946c`, recipe `46eccaf7ed0e`), Debian 13 with KDE Plasma. Way back: `margay4-paired`. This is the only status file.
 
-"Since" names the day or the first kernel that had it. The kernels in order: `iris2`, `iris3-cover2`, `in1` to `in3`, `margay1` to `margay3`, from 22 to 26 December. Everything was seen on one phone, the owner's.
+`margay5` was **installed by hand at the owner's request, is in daily use, and its trial was not completed.** It is no `PASS`. Its installation is `[INFERRED]` from the restart at 02:06 on 31 December, `boot_a` was not read back ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)).
+
+"Since" names the day or the first kernel that had it. The kernels in order: `iris2`, `iris3-cover2`, `in1` to `in3`, `margay1` to `margay3`, from 22 to 26 December, then `margay4`, `margay4-paired` and `margay5` until 31 December. Everything was seen on one phone, the owner's.
 
 | Part | State | Since |
 |---|---|---|
@@ -25,12 +27,14 @@
 | Cameras | both rear ones, 30 pictures a second, upright, exposure steady. **Quality poor:** greenish checkerboard on white, one fixed focus, muted colours ([CAMERA](CAMERA.md)). The inner one does not answer, parked | in1 |
 | Fingerprint | unlocks the screen, `sudo` and admin windows. 15 touches with other fingers, none accepted: **no measured rate**. The password always works | in1 |
 | Clock | runs. Not yet shown after a power-off without network | in2 |
-| Battery, charging | main battery read and charged by the phone's own firmware. The percentage leaves out the flip battery, 19 % of the total. Motorola's 80 % limit is not active | 16 Dec |
-| Flip battery | read every 10 s, never charged or used by Linux | iris3-cover2 |
+| Battery, charging | main battery read and charged by the phone's own firmware. The percentage leaves out the flip battery. Motorola's 80 % limit is not active. **Fault:** a charger on a USB-A cable gives only 100 mA, use USB-C to C ([#142](https://github.com/Drzet/razr2022_nuc/issues/142)) | 16 Dec |
+| Flip battery | used by itself together with the main one, seen on `margay5`. Charges by itself since `margay4-paired`, there it stopped after about 75 s each time. The repair is in `margay5`, its charging is not shown yet ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)) | `margay4-paired`, 30 Dec |
+| Drain, screen locked | 90 mA from both batteries together, about 0.37 W, over 4.5 h with Wi-Fi saving and memory on demand. From the log, no controlled comparison ([#138](https://github.com/Drzet/razr2022_nuc/issues/138)) | `margay5` |
+| Memory on demand | works, switched on by hand on 31 December. The timer that does it after a restart is on, its own run was not seen yet | `margay5` |
 | Temperature | chip, board and both batteries logged. The chip slows down at about 95 °C. **No limit by case temperature, so no long full load** | iris3-cover2 |
 | Suspend | **does not wake up**, switched off | |
 | Volume keys, torch, vibration, flash | both volume keys, and a torch button with 200 mA ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)). Vibration and camera flash not started | volume up and torch: `margay4`, 29 Dec |
-| Modem, eSIM | mobile data works in a start from RAM: 4G 39 Mbit/s, 5G 59 Mbit/s, on an eSIM added from Linux. Text messages not tried, no calls. Not installed yet | 30 Dec |
+| Modem, eSIM | mobile data works: 4G 39 Mbit/s, 5G 59 Mbit/s, on an eSIM added from Linux. On `margay5` the modem starts by itself and data goes on, off and on again. Not shown: data while charging, the modem's clean stop. Text messages not tried, no calls | 30 Dec, `margay5` |
 | GPS, NFC | not started | |
 
 Kernel log: `invalid ipcrouter packet` now and then, no damage seen ([#43](https://github.com/Drzet/razr2022_nuc/issues/43)).
