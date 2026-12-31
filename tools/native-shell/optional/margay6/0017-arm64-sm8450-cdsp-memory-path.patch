@@ -1,0 +1,22 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] arm64: dts: qcom: sm8450: describe the CDSP path to memory
+
+The CDSP needs the compute NoC to reach the memory while it starts. The
+start requests of the interconnects hide the missing path. Once they are
+released, a restart of the CDSP would hang. The driver asks for the path
+only while the CDSP starts. Taken from liuqin-nixos (0235).
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8450.dtsi b/arch/arm64/boot/dts/qcom/sm8450.dtsi
+index 074faa619..811b68f58 100644
+--- a/arch/arm64/boot/dts/qcom/sm8450.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8450.dtsi
+@@ -3129,6 +3129,9 @@ remoteproc_cdsp: remoteproc@32300000 {
+ 					<&rpmhpd RPMHPD_MXC>;
+ 			power-domain-names = "cx", "mxc";
+ 
++			interconnects = <&nsp_noc MASTER_CDSP_PROC QCOM_ICC_TAG_ALWAYS
++					 &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>;
++
+ 			memory-region = <&cdsp_mem>;
+ 
+ 			qcom,qmp = <&aoss_qmp>;

@@ -1,0 +1,19 @@
+From: Claude <noreply@anthropic.com>
+Subject: [PATCH] cpufreq: dt-platdev: leave SM8475 to qcom-cpufreq-hw
+
+With an OPP table at CPU0 the generic cpufreq-dt device would compete for
+the same clocks. SM8450 is in the list for that reason. Taken from
+liuqin-nixos (0265), diting and perpetua have the same line.
+---
+diff --git a/drivers/cpufreq/cpufreq-dt-platdev.c b/drivers/cpufreq/cpufreq-dt-platdev.c
+index 371ca1fe9..a637abe4f 100644
+--- a/drivers/cpufreq/cpufreq-dt-platdev.c
++++ b/drivers/cpufreq/cpufreq-dt-platdev.c
+@@ -185,6 +185,7 @@ static const struct of_device_id blocklist[] __initconst = {
+ 	{ .compatible = "qcom,sm8250", },
+ 	{ .compatible = "qcom,sm8350", },
+ 	{ .compatible = "qcom,sm8450", },
++	{ .compatible = "qcom,sm8475", },
+ 	{ .compatible = "qcom,sm8550", },
+ 	{ .compatible = "qcom,sm8650", },
+ 

@@ -167,7 +167,9 @@ def half(name, iface):
     say(f"{name}: {statistics.mean(rows):.0f} mA, by the minute {' '.join(f'{x:.0f}' for x in minutes)}, processor busy {load:.1f} %")
     say(f"{name}: memory " + ", ".join(f"{'asleep' if not k else f'{k} MHz'} {v:.0f} %" for k, v in b.items() if v >= 0.5))
     need(statistics.mean(rows) > 0, "no current out of the packs, the reading is wrong")
-    return statistics.mean(rows), sum(v for k, v in b.items() if k >= FULL), load, max(minutes) - min(minutes)
+    awake = sum(v for k, v in b.items() if k)   # asleep says nothing about the speed
+    need(awake > 1, "memory was never awake")
+    return statistics.mean(rows), 100 * sum(v for k, v in b.items() if k >= FULL) / awake, load, max(minutes) - min(minutes)
 
 
 def quiet(name, iface, screen):
@@ -204,9 +206,9 @@ def release():
 def verdict(a, b):
     save = a[0] - b[0]
     if a[1] < 90:
-        return f"NO RESULT: memory was not at full speed before the release, only {a[1]:.0f} % of the time"
+        return f"NO RESULT: memory was not at full speed before the release, only {a[1]:.0f} % of the time awake"
     if b[1] > 10:
-        return f"NO RESULT: memory did not go down, full speed {b[1]:.0f} % of the time after the release"
+        return f"NO RESULT: memory did not go down, full speed {b[1]:.0f} % of the time awake after the release"
     if abs(a[2] - b[2]) > 2 or max(a[3], b[3]) > 30:
         return f"NOT SURE: {save:+.0f} mA saved, but something else changed the current in between, see the minutes and the processor"
     return f"RESULT: slow memory saves {save:.0f} mA of {a[0]:.0f}, " + (f"the limit is {LIMIT}: go on" if save >= LIMIT else f"less than {LIMIT}: stop here")
