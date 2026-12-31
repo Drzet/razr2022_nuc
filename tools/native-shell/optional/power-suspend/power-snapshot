@@ -167,6 +167,13 @@ def cpuidle():
 
 CORE = ("used", "us", "s2idle used", "s2idle us", "refused")
 IDLE = ("ms", "used", "refused", "above", "below", "s2idle")
+UNIT = {"us": 1e6, "ms": 1e3}
+
+
+def shown(name, v):
+    """Name and value as printed, times in seconds. In microseconds four hours have eleven digits, like a serial number."""
+    *front, last = name.split()
+    return (" ".join([*front, "s"]), f"{v / UNIT[last]:.1f}") if last in UNIT else (name, str(v))
 
 
 def domains():
@@ -661,7 +668,7 @@ def text(c, public=False):
     for n, rows in c.get("usb_asked", {}).items():
         out.append(f"USB asks at {clean(n, public)}: " + ", ".join(f"{x[2]} / {x[3]} kB/s" for x in rows))
     if c.get("usb"):
-        out.append("USB controller: " + ", ".join(f"{k} {'not readable' if v is None else v}" for k, v in c["usb"].items()))
+        out.append("USB controller: " + ", ".join(f"{k} {'not readable' if v is None else f'{v / 1000:.1f} s' if k.endswith('_time') else v}" for k, v in c["usb"].items()))
     out.append("Batteries at the second reading, awake, this is not the current in sleep (minus: gives current):")
     for n in ("main", "flip"):
         d = c["now"][n]
@@ -681,19 +688,19 @@ def text(c, public=False):
         out.append(f"Screens in the {end} reading: " + (f"NOT both off, {why}" if why else "both off"))
     x = c["context"] or {}
     out.append("Conditions " + ("changed between the readings, no fair comparison: " + ", ".join(c["mixed"]) if c["mixed"] else "the same at both ends") +
-               f". Recipe of the start that passed: {(x.get('recipe') or 'not recorded')[:8]}, USB devices {x.get('usb')}, Wi-Fi saving {' '.join(v or 'unknown' for v in (x.get('saving') or {}).values()) or 'unknown'}, "
+               f". Recipe of the start that passed: {(x.get('recipe') or '')[:8] or 'not recorded'}, USB devices {x.get('usb')}, Wi-Fi saving {' '.join(v or 'unknown' for v in (x.get('saving') or {}).values()) or 'unknown'}, "
                "screens " + " ".join((c["now"]["screens"] or {"": "unknown"}).values()) + ", modem " + (c["now"]["dsps"] or {}).get("modem", "unknown"))
     if c.get("domain_idle"):
         out.append("Idle states of the domains. Above: chosen too deep. Below: too shallow:")
         for n, v in sorted(c["domain_idle"].items(), key=lambda x: ("cluster" not in x[0], -(x[1] or [0])[0]))[:14]:
             d = c["domain_desc"].get(n)
             out.append(f"  {clean(n, public)}" + (f" ({clean(d[2], public)}, {d[0]} us in and out, worth it from {d[1]} us)" if d else " (no description)") + ": " +
-                       (", ".join(f"{k} {x}" for k, x in zip(IDLE, v)) if v else "missing at one end or went back"))
+                       (", ".join(" ".join(shown(k, x)) for k, x in zip(IDLE, v)) if v else "missing at one end or went back"))
     if c.get("cpuidle"):
         out.append("Idle states of the processors, cpu0 first, ? is unknown:")
         for s in dict.fromkeys(n.split("/", 1)[1] for n in c["cpuidle"]):
             rows = [v for n, v in c["cpuidle"].items() if n.split("/", 1)[1] == s]
-            out.append(f"  {clean(s, public)}: " + "; ".join(f"{k} " + " ".join("?" if r[i] is None else str(r[i]) for r in rows) for i, k in enumerate(CORE)))
+            out.append(f"  {clean(s, public)}: " + "; ".join(shown(k, 0)[0] + " " + " ".join("?" if r[i] is None else shown(k, r[i])[1] for r in rows) for i, k in enumerate(CORE)))
     if c.get("softirqs"):
         out.append("Soft interrupts: " + ", ".join(f"{n} {'not usable' if v is None else v}" for n, v in c["softirqs"].items()))
     if c.get("interrupts_lost"):

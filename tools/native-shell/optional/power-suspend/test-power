@@ -640,6 +640,47 @@ class Capture(Case):
         self.assertIn("3900 -> 3900 mV", t)
         self.assertFalse(ps.SECRET.search(t))
 
+    def test_four_hours_of_31_december(self):
+        """Issue 138, 13:32:31 to 17:32:31 UTC: this window was good and its public summary was refused.
+        Numbers from there: cores deep for 88 to 91 % of the time, one of them 12624119837 us."""
+        cpu, g = "/sys/devices/system/cpu/cpu%d/cpuidle/state%d/", "/sys/kernel/debug/pm_genpd/power-domain-cpu-cluster0/idle_states"
+        us = [12624119837, 12672000000, 12816000000, 12960000000, 13104000000, 12700000000, 12800000000, 13000000000]
+
+        def later():
+            for i, t in enumerate(us):
+                self.p.put(cpu % (i, 1) + "time", t + 9)
+                self.p.put(cpu % (i, 1) + "usage", 2900005)
+            self.p.put(g, ps.rd(g).replace("S0     100            10         0 ", "S0     6140100        601260     10265 "))
+            self.p.put(ps.USB + "runtime_active_time", 1000000 + 14400000)
+            self.p.put("/proc/softirqs", "                    CPU0       CPU1\n          HI:          1          2\n       TIMER:        1500000        1500000")
+            self.p.irqs["23"] = ("arch_timer", [360000] * 8)
+            self.p.irq()
+            self.p.main(-57, 1295), self.p.flip(-11, 312)
+            self.p.ddr(0, 0, 1000 + 14400)
+        self.p.irqs["23"] = ("arch_timer", [0] * 8)
+        self.p.irq()
+        self.p.main(-57, 1585), self.p.flip(-11, 371)
+        self.p.events.append((self.p.boot + 5000, later))
+        self.assertEqual(self.go(), 0, self.status()[-1])
+        self.assertIn("DONE, quiet", self.status()[-1])
+        t = ps.rd(self.W + "/public.txt")
+        self.assertIn("rail: used 2900000 2900000", t)
+        self.assertIn("; s 12624.1 12672.0 12816.0 12960.0 13104.0 12700.0 12800.0 13000.0;", t)
+        self.assertIn("S0 (cluster-sleep-0, 3550 us in and out, worth it from 5309 us): s 6140.0, used 601250, refused 10265", t)
+        self.assertIn("charge_counter 1585 -> 1295 mAh", t)
+        self.assertIn("arch_timer 2880000", t)
+        self.assertIn("runtime_active_time 14400.0 s", t)
+
+    def test_the_filter_is_as_strict_as_before(self):
+        """The times were changed, not the filter: a plain number of ten digits or more still stops the summary."""
+        for n in ("1234567890", "490154203237518"):
+            self.assertEqual(ps.clean(n, True), "(name left out)")
+            c = ps.compare(*self.two(10))
+            c["kernel"] = n
+            with self.assertRaisesRegex(ps.Refused, "looks like an identity"):
+                ps.text(c, public=True)
+            self.setUp()
+
     def test_sleeps_once_between(self):
         naps, real = [], ps.sleep
         ps.sleep = lambda s: (naps.append(s), real(s))
@@ -783,7 +824,7 @@ class Compare(Case):
         c = ps.compare(*self.two(10, lambda p: p.put(g, ps.rd(g).replace("S1     200            20         1          0          0          0", "S1     5200           22         1          4          7          2"))))
         self.assertEqual(c["domain_idle"], {"power-domain-cpu-cluster0 S0": [0] * 6, "power-domain-cpu-cluster0 S1": [5000, 2, 0, 4, 7, 2]})
         self.assertEqual(c["on"], ["cx", "power-domain-cpu-cluster0"])
-        self.assertIn("cluster0 S1 (cluster-sleep-1, 6200 us in and out, worth it from 13959 us): ms 5000, used 2, refused 0, above 4, below 7, s2idle 2", ps.text(c, public=True))
+        self.assertIn("cluster0 S1 (cluster-sleep-1, 6200 us in and out, worth it from 13959 us): s 5.0, used 2, refused 0, above 4, below 7, s2idle 2", ps.text(c, public=True))
 
     def test_idle_state_that_is_missing(self):
         g = "/sys/kernel/debug/pm_genpd/power-domain-cpu-cluster0/idle_states"
@@ -820,7 +861,7 @@ class Compare(Case):
         os.unlink(TMP + s % 1 + "rejected")
         c = ps.compare(*self.two(10, change))
         self.assertEqual([c["cpuidle"][f"cpu{i}/rail"][4] for i in range(4)], [7, None, None, 0])
-        self.assertIn("rail: used 20 0 0 0 0 0 0 0; us 0 0 0 0 0 0 0 0; s2idle used 0 0 0 0 0 0 0 0; s2idle us 0 0 0 0 0 0 0 0; refused 7 ? ? 0 0 0 0 0", ps.text(c, public=True))
+        self.assertIn("rail: used 20 0 0 0 0 0 0 0; s 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; s2idle used 0 0 0 0 0 0 0 0; s2idle s 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0; refused 7 ? ? 0 0 0 0 0", ps.text(c, public=True))
 
     def test_private_file_keeps_the_text(self):
         self.p.put(Q + "cxsd", "Count = 4")
@@ -854,7 +895,7 @@ class Compare(Case):
 
     def test_conditions(self):
         self.assertIn("the same at both ends", ps.text(ps.compare(*self.two(10))))
-        self.assertIn("Recipe of the start that passed: not reco", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1015)))))
+        self.assertIn("Recipe of the start that passed: not recorded,", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1015)))))
         self.p.put("/var/lib/oneli-margay5/pass", "ab" * 32 + " image boot")
         self.assertIn("Recipe of the start that passed: abababab", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1020)))))
         t = ps.text(ps.compare(*self.two(10, lambda p: (p.ddr(0, 0, 1030), p.put("/sys/class/drm/card0-DSI-1/dpms", "On"), p.put("/sys/class/remoteproc/remoteproc2/state", "running")))))
