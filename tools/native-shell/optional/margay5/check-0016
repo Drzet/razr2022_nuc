@@ -1,0 +1,52 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Offline only. Optional argument is a prepared arm64 output directory.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd)
+P=$D/../margay4-paired
+G=$D/../margay4-gauges
+out=${1:+$(realpath "$1")}
+t=$(mktemp -d)
+trap 'rm -rf -- "$t"' EXIT
+cd "$t"
+mkdir readers
+bash "$D/daily-reader-check" "$t/readers"
+. "$P/options.sh"
+dir=drivers/power/supply
+for patch in $EXTRA_PATCHES; do
+    git apply --whitespace=error --include="$dir/oneli_*" "$D/../../patches/$patch"
+done
+for f in "$dir"/oneli_*; do grep -Fxq "$(git hash-object "$f") $f" "$P/accepted"; done
+for patch in "$G/0014-flip.patch" "$D/0015-full.patch" "$D/0016-daily.patch"; do
+    git apply --whitespace=error "$patch"
+done
+cp "$dir"/* .
+{
+    sed -n '/^#define SAMPLE_MS/,/^static int max_cooling/p' oneli_flip.c | sed '$d; /^#include "oneli_watchcat.inc"/d'
+    sed -n '/^static irqreturn_t chip_irq(/,/^}/p; /^static int set_enabled(/,/^}/p; /^static const char \*pack_state(/,/^}/p; /^static int quiesce(/,/^}/p; /^static ssize_t monitor_show(/,/^}/p' oneli_flip.c
+} > driver.inc
+# Feed the same measured trace to both versions, changing only resistance.
+sed -e '/^static bool vbus;/a static bool disagree, miss, fail_pin;\n#define sysfs_emit(buf, ...) snprintf(buf, 512, __VA_ARGS__)' \
+    -e 's/g->val = v; return 0;/g->val = v; return fail_pin ? -EIO : 0;/' \
+    -e 's/case POWER_SUPPLY_PROP_ONLINE: v->intval = vbus;/case POWER_SUPPLY_PROP_ONLINE: if (miss) return -EAGAIN; v->intval = vbus != disagree;/' \
+    -e 's/^int main(void)/static void paired_tests(void)/' "$P/sim.c" > sim.c
+cat "$D/daily.inc" >> sim.c
+compile() { cc -I. -std=gnu11 -O2 -Wall -Werror -Wno-unused-function sim.c -lm -o sim; }
+cp oneli_policy.h new.h
+sed -i 's/? 500 : 40;/? 40 : 40;/' oneli_policy.h
+compile
+if ./sim trace > old.log; then echo 'STOP: old resistance passed'; exit 1; else test $? = 42; fi
+grep '^paired-gap at 75 s' old.log
+mv new.h oneli_policy.h
+compile
+./sim
+# Move the constructed voltage boundaries to the same corrected gaps.
+sed -e 's/s.flip_mv = 4300;/s.flip_mv = 4434;/' -e 's/s.main_mv = 4387;/s.main_mv = 4168;/' -e '/s.flip_ma = 291;/a s.main_mv = 4260;' "$P/test.c" > policy.c
+cc -I. -std=c11 -Wall -Wextra -Werror policy.c -o policy
+./policy
+if [ -n "$out" ]; then
+    echo 'obj-m := oneli_flip.o' > Makefile
+    make -C "$out" M="$t" ARCH=arm64 W=1 KCFLAGS=-Werror oneli_flip.o
+    file oneli_flip.o
+fi
+sha256sum "$D/0016-daily.patch" readers/paired-reader readers/old/paired-reader

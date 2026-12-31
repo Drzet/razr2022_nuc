@@ -1,0 +1,126 @@
+--- paired-reader
++++ paired-reader
+@@ -9,16 +9,15 @@
+ 
+ Needs a kernel with the paired flip driver and root. Log: /var/log/oneli-flip, one
+ CSV per day, the newest 14 are kept. It warns in the journal, on the desktop
+-and on terminals: at 45 C on either pack, when the flip pack charges, and after
+-two readings in a row with an error. It never acts: no charger, clock or fan
+-setting is changed. Empty field = value not readable.
++and on terminals for either pack at 40 C, a latched fault or five minutes
++without a reliable reading. Empty field = value not readable.
+ """
+ import argparse, csv, os, subprocess, sys, time
+ from pathlib import Path
+ 
+ sys.dont_write_bytecode = True
+ LOGS = Path("/var/log/oneli-flip")
+-WARN, KEEP = 45.0, 14
++WARN, KEEP = 40.0, 14
+ FIELDS = ("time", "uptime_s", "flip_c", "gauge_chip_c", "flip_ma", "flip_mv", "flip_pct", "charger",
+           "main_c", "main_ma", "cpu_max_c", "gpu_max_c", "linux_throttle", "error")
+ 
+@@ -42,12 +41,21 @@
+     r["time"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+     r["uptime_s"] = round(time.clock_gettime(time.CLOCK_BOOTTIME))
+     bad = []
+-    r["expected"] = text(root / "sys/class/power_supply/oneli-flip/state").startswith("charge-enabled enabled=1 ")
++    # Charge state and latch come from one snapshot under the driver lock.
++    r["latched"] = False
++    r["missing"] = True
+     row = text(root / "sys/class/power_supply/oneli-flip/monitor").split()
+     try:
++        if len(row) in (6, 8) and row[0] == "error":
++            r["latched"] = row[3] == "1"
++            if len(row) == 8:
++                t, main = map(int, row[6:])
++                r.update(flip_c=t / 10, main_c=main / 10)
++            raise ValueError
+         if len(row) != 13 or row[0] != "v1":
+             raise ValueError
+         t, die, ma, mv, soc, state, main, load, flags, latch, history, live = map(int, row[1:])
++        r["latched"] = latch == 1
+         if not 0 <= state <= 3:
+             raise ValueError
+         r.update(flip_c=t / 10, gauge_chip_c=die / 10, flip_ma=ma, flip_mv=mv, flip_pct=soc,
+@@ -55,6 +63,7 @@
+         if flags & 0xc038 != 8 or not (2000 <= mv <= 5000 and 0 <= soc <= 100
+                                        and -400 <= t <= 1000 and -400 <= main <= 1000):
+             bad.append("invalid pack data, flags %#x" % flags)
++        r["missing"] = bool(bad)
+         if latch or live:
+             bad.append("driver latch %d, fault %#x, history %#x" % (latch, live, history))
+     except ValueError:
+@@ -75,25 +84,15 @@
+     return r
+ 
+ 
+-def streak(r, count):
+-    return count + 1 if not r["error"] and r["flip_ma"] != "" and r["flip_ma"] > 10 else 0
+-
+-
+-def alarm(r, errors=2, positive=0):
+-    """(kind, text) or None. errors = readings with an error in a row."""
++def warnings(r, blind_seconds):
+     if r["flip_c"] != "" and r["flip_c"] >= WARN:
+-        return "hot", "FLIP BATTERY %.1f C. Stop the load." % r["flip_c"]
++        yield "flip-hot", "FLIP BATTERY %.1f C. Stop the load." % r["flip_c"]
+     if r["main_c"] != "" and r["main_c"] >= WARN:
+-        return "hot", "MAIN BATTERY %.1f C. Stop the load." % r["main_c"]
+-    if r.get("expected") and not r["error"] and r["charger"] in ("pre-charge", "fast"):
+-        return None
+-    if r["charger"] in ("pre-charge", "fast"):
+-        return "charging", "The flip battery is charging (%s mA). Unplug if unexpected." % (r["flip_ma"],)
+-    if positive >= 3:
+-        return "current", "Sustained positive flip current (%s mA). Check power." % r["flip_ma"]
+-    if (r["error"] or r["flip_c"] == "") and errors >= 2:
+-        return "blind", "No reliable flip battery reading. Stop the load. " + r["error"]
+-    return None
++        yield "main-hot", "MAIN BATTERY %.1f C. Stop the load." % r["main_c"]
++    if r["latched"]:
++        yield "fault", "Flip battery driver fault. Unplug and check the log."
++    if r["missing"] and blind_seconds >= 300:
++        yield "blind", "No reliable battery reading for five minutes. Stop the load."
+ 
+ 
+ def desktops(run=Path("/run/user")):
+@@ -131,11 +130,17 @@
+     def __init__(self, say=notify, clock=time.monotonic):
+         self.say, self.clock, self.last = say, clock, {}
+ 
+-    def step(self, found):
+-        now, found = self.clock(), dict(found)
++        self.since = None
++
++    def step(self, row):
++        now = self.clock()
++        if not row["missing"]:
++            self.since = None
++        elif self.since is None:
++            self.since = now
++        found = dict(warnings(row, 0 if self.since is None else now - self.since))
+         for kind in [k for k in self.last if k not in found]:
+             del self.last[kind]
+-            self.say("Battery monitor", "Back to normal: " + kind, 1)
+         for kind, text in found.items():
+             if kind not in self.last or now >= self.last[kind]:
+                 self.last[kind] = now + (600 if self.say("Battery monitor", text) else 60)
+@@ -248,16 +253,13 @@
+         print("\n".join(summary(list(complete_rows(o.summary or logs[-1], FIELDS)))))
+         return
+     LOGS.mkdir(parents=True, exist_ok=True)
+-    alarms, errors, positive = Alarms(), 0, 0
++    alarms = Alarms()
+     while True:
+         started = time.monotonic()
+         r = sample()
+         write(LOGS, {k: r[k] for k in FIELDS})
+         print(line(r), flush=True)
+-        errors = errors + 1 if r["error"] or r["flip_c"] == "" else 0
+-        positive = streak(r, positive)
+-        found = alarm(r, errors, positive)
+-        alarms.step([found] if found else [])
++        alarms.step(r)
+         time.sleep(max(1, max(2, o.every) - (time.monotonic() - started)))
+ 
+ 
