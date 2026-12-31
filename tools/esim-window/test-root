@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# esim-root with margay5's oneli-esim, against the stand-in modem and chip of margay5's test-phone. Knows no phone.
+set -uo pipefail
+me=$(cd "$(dirname "$0")" && pwd); m=$me/../native-shell/optional/margay5
+# shellcheck disable=SC1090
+. <(sed '/^# Units, as systemd/,$d' "$m/test-phone" | sed "s|^own=[^;]*;|own=$m;|"; grep -E '^(staged|m5|up|gone|stop_)\(\)|^  rm -f "\$X/ready"|^  for _ in \$\(seq 300\)' "$m/test-phone"; grep -o 'stop_() {.*' "$m/test-phone")
+export LOCK=1; ask() { local want=$1 text=$2 name=$3; shift 3; out=$(printf '%s\n' "$@" | PATH="$t/bin:$PATH" timeout 60 bash "$me/esim-root" 2>&1); rc=$?; is "$name" "$want" "$text"; [ ! -s "$X/on" ] || [ -s "$X/unit-ModemManager" ] || wrong "$name: ModemManager is not back"; ! ls "$F"/run/oneli-modem/{window,esim}.?????? 2>/dev/null || wrong "$name: files left"; }
+CODE='LPA:1$smdp.example.com$SECRET-1'; m5; up; on on
+PATH="$t/bin:$PATH" bash "$me/esim-root" <<< list | grep -q '"isdpAid":"'"$A2" && echo "ok    list" || wrong "list"     # card numbers and all, for the window only
+ask 1 "not on the chip any more" "no such plan" use a0000005591010ffffffff8900009999
+: > "$X/calls"; ask 0 "is in use" "add" add "$CODE" "" "new.apn user pw"; [ "$(cat "$X/gotcode")" = "$CODE" ] || wrong "code"; order 'stop ModemManager' 'profile download -a @.* mss 255' 'profile enable' 'gsm.apn new.apn gsm.username user' 'notification process -a -r' 'start --no-block ModemManager'
+ask 0 "is in use" "add with a confirmation code" add "$CODE" 9876 ""; [ "$(cat "$X/gotconfirm")" = 9876 ] || wrong "confirmation"
+ask 0 "is in use" "use" use "$A2"; grep -q "^$A2 enabled" "$X/plans" || wrong "use"
+ask 0 "The operator was told" "delete" delete "$A1"; ! grep -q "^$A1" "$X/plans" && grep -q "^$A2 enabled" "$X/plans" || wrong "DELETED ANOTHER"
+on refused; ask 1 "was not loaded" "server refuses" add "$CODE" "" ""; : > "$X/refused"
+(flock 8; sleep 5) 8> "$F/run/oneli-modem/esim.lock" & sleep 0.3; for x in list "use $A2"; do ask 1 "working in a terminal" "while oneli-esim runs: ${x%% *}" $x; done
+stop_; ask 1 "not on" "modem is off" list
+pkill -f "$t/" 2>/dev/null; rm -rf "${t:?}"; [ $bad = 0 ] && echo "RESULT: pass" || echo "RESULT: FAIL"; exit $bad

@@ -1,0 +1,352 @@
+# lpa-gtk 0.4, 35e272af3840, by Luca Weiss. This patch by the oneli project, GPL-3.0-only
+diff --git a/src/esim.py b/src/esim.py
+index f993e20..21fa9a7 100644
+--- a/src/esim.py
++++ b/src/esim.py
+@@ -10,6 +10,7 @@ import dataclasses
+ import json
+ import os
+ import random
++import re
+ import shutil
+ import subprocess
+ import time
+@@ -47,14 +48,14 @@ class ESimProfile:
+     icon: bytes | None  # Profile icon data
+     profile_class: ESimProfileClass  # Type of Profile
+ 
+-    def enable(self) -> None:
+-        self._backend.enable_profile(self.iccid)
++    def enable(self) -> str | None:
++        return self._backend.enable_profile(self.iccid)
+ 
+     def disable(self) -> None:
+         self._backend.disable_profile(self.iccid)
+ 
+-    def delete(self) -> None:
+-        self._backend.delete_profile(self.iccid)
++    def delete(self) -> str | None:
++        return self._backend.delete_profile(self.iccid)
+ 
+     def set_nickname(self, nickname: str) -> None:
+         self._backend.set_profile_nickname(self.iccid, nickname)
+@@ -138,6 +139,10 @@ class ESimManager:
+         """Download a profile onto the eSIM"""
+         return self._backends[slot].download_profile(smdp_server, matching_id)
+ 
++    def add(self, slot: int, code: str, confirmation: str, apn: str) -> str:
++        """Load a plan and use it"""
++        return self._backends[slot].add(code, confirmation, apn)
++
+     # TODO: Make return type somewhat generic
+     def download_profile_code(self, slot: int, activation_code: str) -> Iterator[LpacBackend.LpacProgressTypes]:
+         """Download a profile onto the eSIM"""
+@@ -164,20 +169,7 @@ class ESimBackend:
+         if os.getenv("LPA_GTK_BACKEND") == "dummy":
+             return [DummyBackend(1), DummyBackend(2)]
+ 
+-        backends = []
+-        for slot in [1, 2]:
+-            for backend_type in [LpacBackend.Type.MBIM,
+-                                 LpacBackend.Type.QMI,
+-                                 LpacBackend.Type.QMI_QRTR]:
+-                backend = LpacBackend(slot, backend_type)
+-                if backend.is_operational():
+-                    backends.append(backend)
+-                    break
+-        if backends:
+-            return backends
+-
+-        # Unfortunately we've got nothing.
+-        return []
++        return [OneliBackend()]
+ 
+ 
+     def is_operational(self) -> bool:
+@@ -413,6 +405,62 @@ class LpacBackend(ESimBackend):
+         return res
+ 
+ 
++class OneliBackend(ESimBackend):
++    """The razr 2022 with Debian: everything goes through esim-root and oneli-esim. Added by the oneli project"""
++
++    ROOT = os.getenv("ONELI_ESIM_ROOT", "sudo -n /usr/local/lib/oneli-esim-window/esim-root").split(" ")
++
++    def _ask(self, *lines: str) -> str:
++        """Request on stdin, so that no code is in a command line. Returns what was said, raises it after a failure"""
++        text = "\n".join(" ".join(x.split()) for x in lines) + "\n"
++        p = subprocess.run(self.ROOT, input=text, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
++        if p.returncode != 0:
++            raise ESimError(p.stdout.strip() or "The part for root does not run.")
++        return p.stdout.strip()
++
++    def _chip(self, *lines: str):
++        try:
++            payload = json.loads(self._ask(*lines))["payload"]
++        except (ValueError, KeyError) as e:
++            raise ESimError("The chip does not answer.") from e
++        if payload["code"] != 0:
++            raise ESimError(f"The chip refuses: {payload['message']}")
++        return payload["data"]
++
++    def _aid(self, iccid: str) -> str:
++        for p in self.get_profiles():
++            if p.iccid == iccid:
++                return p.isdp_aid
++        raise ESimError("This plan is not on the chip any more.")
++
++    def get_slot(self) -> int:
++        return 2
++
++    def get_profiles(self) -> list[ESimProfile]:
++        return [ESimProfile.from_dict(self, x) for x in self._chip("list")]
++
++    def get_chip_info(self) -> dict:
++        return self._chip("info")
++
++    def get_notifications(self) -> list[ESimNotification]:
++        return []  # oneli-esim tells the operator itself after loading and deleting
++
++    def add(self, code: str, confirmation: str, apn: str) -> str:
++        code = "".join(code.split())
++        if not re.fullmatch(r"([Ll][Pp][Aa]:)?1\$[A-Za-z0-9.:-]+\$[A-Za-z0-9-]*(\$[0-9.]*(\$1?)?)?", code):
++            raise ESimError("That is not an activation code. It looks like LPA:1$address$letters")
++        return self._ask("add", code, "".join(confirmation.split()), apn)
++
++    def enable_profile(self, iccid: str) -> str:
++        return self._ask("use", self._aid(iccid))
++
++    def delete_profile(self, iccid: str) -> str:
++        return self._ask("delete", self._aid(iccid))
++
++    def set_profile_nickname(self, iccid: str, nickname: str) -> None:
++        self._chip("name", self._aid(iccid), nickname)
++
++
+ class DummyBackend(ESimBackend):
+     """Implementation of ESimBackend for testing purposes"""
+ 
+diff --git a/src/lpa-gtk.in b/src/lpa-gtk.in
+index ee156f6..7dbfb36 100644
+--- a/src/lpa-gtk.in
++++ b/src/lpa-gtk.in
+@@ -16,6 +16,7 @@ signal.signal(signal.SIGINT, signal.SIG_DFL)
+ gettext.install('lpa-gtk', localedir)
+ 
+ if __name__ == '__main__':
++    sys.stdout = open(os.devnull, 'w')  # card numbers are printed, they do not belong in the journal
+     import gi
+ 
+     from gi.repository import Gio
+diff --git a/src/pages/esimdetail.blp b/src/pages/esimdetail.blp
+index 94eb3ab..8adcc40 100644
+--- a/src/pages/esimdetail.blp
++++ b/src/pages/esimdetail.blp
+@@ -46,6 +46,7 @@ template $LpaGtkESimDetail : Gtk.Box {
+ 						]
+ 
+ 						title: _("Service Provider Name");
++						use-markup: false;
+ 						subtitle: bind template.service_provider_name;
+ 
+ 						[suffix]
+@@ -112,7 +113,7 @@ template $LpaGtkESimDetail : Gtk.Box {
+ 
+ 					Adw.ButtonRow disable_button {
+ 						title: _("Disable");
+-						visible: bind template.state_enabled inverted;
++						visible: false; // switch mobile data off instead
+ 					}
+ 
+ 					Adw.ButtonRow delete_button {
+diff --git a/src/pages/esimdetail.py b/src/pages/esimdetail.py
+index 021c992..203584d 100644
+--- a/src/pages/esimdetail.py
++++ b/src/pages/esimdetail.py
+@@ -1,6 +1,7 @@
+ # SPDX-FileCopyrightText: 2024 Luca Weiss
+ # SPDX-License-Identifier: GPL-3.0-only
+ 
++import threading
+ import traceback
+ from gi.repository import Adw
+ from gi.repository import GLib
+@@ -79,8 +80,7 @@ class ESimDetailPage(Gtk.Box):
+         if response_id == "cancel":
+             return
+ 
+-        self._profile.enable()
+-        self._refresh_profile()
++        self._work(_("Switching the plan"), self._profile.enable, self._refresh_profile)
+ 
+     def _disable_button_clicked(self, _button):
+         dialog = Adw.AlertDialog.new(_("Disable?"), _("Do you want to disable this profile?"))
+@@ -111,10 +111,32 @@ class ESimDetailPage(Gtk.Box):
+         if response_id == "cancel":
+             return
+ 
+-        print("Deleting profile...")
+-        self._profile.delete()
+         # Let the world know that we're done here, so we can leave this page
+-        self.emit("profile-deleted")
++        self._work(_("Deleting the plan"), self._profile.delete, lambda: self.emit("profile-deleted"))
++
++    def _work(self, title, work, done):
++        """The modem takes up to two minutes. The window waits in front of it and then says how it ended"""
++        dialog = Adw.AlertDialog.new(title, _("This takes up to two minutes. Mobile data is off meanwhile."))
++        dialog.set_extra_child(Gtk.Spinner(spinning=True, height_request=48))
++        dialog.set_can_close(False)
++        dialog.present(self)
++
++        def finish(ok, text):
++            dialog.force_close()
++            if ok:
++                done()
++            result = Adw.AlertDialog.new(_("Done") if ok else _("Not done"), text)
++            result.add_response("close", _("Close"))
++            result.present(self.get_root())
++            return False
++
++        def run():
++            try:
++                GLib.idle_add(finish, True, work() or "")
++            except Exception as e:
++                GLib.idle_add(finish, False, str(e))
++
++        threading.Thread(target=run).start()
+ 
+     def _set_name(self, entry_row):
+         try:
+diff --git a/src/pages/esimdownload.blp b/src/pages/esimdownload.blp
+index 6467593..4f49d3f 100644
+--- a/src/pages/esimdownload.blp
++++ b/src/pages/esimdownload.blp
+@@ -48,6 +48,16 @@ template $LpaGtkESimDownload : Gtk.Box {
+ 						label: _("Find the code which starts with LPA:1$");
+ 					}
+ 
++					Entry entry_confirmation {
++						margin-top: 12;
++						placeholder-text: _("Confirmation code, only if the provider gave one");
++					}
++
++					Entry entry_apn {
++						margin-top: 12;
++						placeholder-text: _("APN, empty: automatic");
++					}
++
+ 					Gtk.Button continue_button {
+ 						styles [
+ 							"pill"
+diff --git a/src/pages/esimdownload.py b/src/pages/esimdownload.py
+index d6fd3dd..4fd9817 100644
+--- a/src/pages/esimdownload.py
++++ b/src/pages/esimdownload.py
+@@ -16,6 +16,8 @@ class ESimDownloadPage(Gtk.Box):
+ 
+     continue_button = Gtk.Template.Child()
+     entry_code = Gtk.Template.Child()
++    entry_confirmation = Gtk.Template.Child()
++    entry_apn = Gtk.Template.Child()
+     stack = Gtk.Template.Child()
+     overlay = Gtk.Template.Child()
+ 
+@@ -41,6 +43,8 @@ class ESimDownloadPage(Gtk.Box):
+         self.stack.set_visible_child_name("code-input")
+         self.set_in_progress(False)
+         self.entry_code.set_text("")
++        self.entry_confirmation.set_text("")
++        self.entry_apn.set_text("")
+         self.progress_title.set_label(_("Downloading..."))
+         self.spinner.show()
+         self.details_row.set_expanded(True)
+@@ -55,7 +59,7 @@ class ESimDownloadPage(Gtk.Box):
+         self.overlay.add_toast(t)
+ 
+     def add_detail_row(self, title: str) -> None:
+-        row = Adw.ActionRow(title=title)
++        row = Adw.ActionRow(title=title, use_markup=False)
+         self.details_row_children.append(row)
+         self.details_row.add_row(row)
+ 
+@@ -86,24 +90,14 @@ class ESimDownloadPage(Gtk.Box):
+         self.add_detail_row(str(e))
+         return False
+ 
+-    def download_thread(self, code: str) -> None:
++    def download_thread(self, code: str, confirmation: str, apn: str) -> None:
+         start_time = datetime.datetime.now()
++        GLib.idle_add(self.add_detail_row, _("Up to five minutes. Mobile data is off meanwhile."))
+         try:
+-            for val in self._manager.download_profile_code(self.active_slot, code):
+-                if isinstance(val, esim.LpacBackend.LpacProgress):
+-                    print(f"Got progress! {val.message} - {val.data}")
+-                    GLib.idle_add(self.add_progress_row, datetime.datetime.now() - start_time, val.message)
+-                elif isinstance(val, esim.LpacBackend.LpacData):
+-                    print(f"Got final data: {val}")
+-                    GLib.idle_add(self.add_progress_row, datetime.datetime.now() - start_time, "Done!")
+-                    GLib.idle_add(self.download_done)
+-                elif isinstance(val, esim.LpacBackend.LpacMisc):
+-                    print(f"Got misc data: {val}")
+-                    GLib.idle_add(self.add_progress_row, datetime.datetime.now() - start_time, val.value)
+-                else:
+-                    raise esim.ESimError(f"Unhandled value type {type(val)} - {val}")
+-        except esim.ESimError as e:
+-            print(f"ESim download exception: {e}")
++            for line in self._manager.add(self.active_slot, code, confirmation, apn).split("\n"):
++                GLib.idle_add(self.add_progress_row, datetime.datetime.now() - start_time, line)
++            GLib.idle_add(self.download_done)
++        except Exception as e:
+             GLib.idle_add(self.download_failed, e)
+ 
+     def continue_clicked(self, *foo):
+@@ -115,6 +109,5 @@ class ESimDownloadPage(Gtk.Box):
+         self.stack.set_visible_child_name("progress")
+         self.set_in_progress(True)
+ 
+-        thread = threading.Thread(target=self.download_thread, args=(code,))
+-        thread.daemon = True
++        thread = threading.Thread(target=self.download_thread, args=(code, self.entry_confirmation.get_text(), self.entry_apn.get_text()))
+         thread.start()
+diff --git a/src/pages/esimlist.blp b/src/pages/esimlist.blp
+index 3a02539..13df099 100644
+--- a/src/pages/esimlist.blp
++++ b/src/pages/esimlist.blp
+@@ -44,9 +44,9 @@ template $LpaGtkESimList : Gtk.Box {
+ 
+ 			Gtk.StackPage {
+ 				name: 'no-backend';
+-				child: Adw.StatusPage {
++				child: Adw.StatusPage no_backend_page {
+ 					icon-name: "auth-sim-missing-symbolic";
+-					title: _("No eSIM support");
++					title: _("The eSIM cannot be read");
+ 					description: _("No eSIM card was detected.\n\nDoes your device have an eSIM chip built-in or have you inserted a removable eSIM into a physical SIM slot?");
+ 					vexpand: true;
+ 				};
+diff --git a/src/pages/esimlist.py b/src/pages/esimlist.py
+index b387a94..95d2d55 100644
+--- a/src/pages/esimlist.py
++++ b/src/pages/esimlist.py
+@@ -19,6 +19,7 @@ class ESimListPage(Gtk.Box):
+     overlay = Gtk.Template.Child()
+     profile_list_box = Gtk.Template.Child()
+     stack = Gtk.Template.Child()
++    no_backend_page = Gtk.Template.Child()
+ 
+     active_slot: int
+     _manager: esim.ESimManager
+@@ -75,7 +76,12 @@ class ESimListPage(Gtk.Box):
+         print("Updating eSIM profile list...")
+         self.profile_list_box.remove_all()
+ 
+-        all_profiles = self._manager.get_profiles(self.active_slot)
++        try:
++            all_profiles = self._manager.get_profiles(self.active_slot)
++        except esim.ESimError as e:
++            self.no_backend_page.set_description(GLib.markup_escape_text(str(e)))
++            self.set_no_backend()
++            return
+         profiles = list(filter(lambda p: self._should_show_profile(p), all_profiles))
+         for profile in profiles:
+             w = widgets.ESimProfileWidget(
