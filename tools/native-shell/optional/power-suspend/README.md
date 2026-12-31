@@ -32,6 +32,27 @@ sudo ./power-snapshot compare --public ~/idle/first.json ~/idle/second.json
 
 **For `on-phone`:** the format is `schema` 2: `boot`, `kernel`, `build`, `start`, `end` and `pieces`, each with `is`, `t` and `data`. Tell #139 if a part says `unreadable` on the phone.
 
+## One quiet window, for `on-phone` after the owner's yes
+
+Reads only: two readings, four hours apart, nothing in between. No setting, no service that stays, no sleep. One folder, `/var/lib/oneli-quiet`, only for root.
+
+1. **Start, once:**
+
+   ```
+   sudo sh -ec 'd=/var/lib/oneli-quiet; [ ! -e "$d/1" ] || { echo "STOP: a capture is there already: $d/1"; exit 1; }; mkdir -p -m 700 "$d"; curl -fsSLo "$d/power-snapshot" https://raw.githubusercontent.com/Drzet/razr2022_nuc/ac2b8e0de4866d531b231738536c37ffad5b1bcc/tools/native-shell/optional/power-suspend/power-snapshot; echo "5a1ddf647306b3243bf82dc9a9a558f093093e5c7079d03c4c51efdbb59c011a  $d/power-snapshot" | sha256sum -c --quiet -; systemd-run --unit=oneli-quiet --collect /usr/bin/python3 -IB "$d/power-snapshot" capture 14400 "$d/1"'
+   ```
+
+2. Close the Claude app, Remote Control and SSH. Unplug everything. Lock the phone. The first reading comes when both screens have been dark for a minute. It waits up to 30 minutes for that. The terminal may be closed.
+3. **After four and a half hours at the latest, post this:**
+
+   ```
+   sudo cat /var/lib/oneli-quiet/1/status /var/lib/oneli-quiet/1/public.txt
+   ```
+
+- `status` ends with `DONE`, or says why not. `NOT QUIET at the end` means that a screen or a cable was on at the second reading. If a screen was on in between, it does not see that: the 10 s log of the battery monitor, which goes on as before, shows it.
+- Stop it: `sudo systemctl stop oneli-quiet`. Take it away: `sudo rm -r /var/lib/oneli-quiet`, also before another try.
+- `public.txt` has no names that identify the phone. The two `.json` files are private and stay there.
+
 ## suspend-session
 
 | | |
