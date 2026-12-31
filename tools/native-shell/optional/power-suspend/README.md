@@ -39,7 +39,7 @@ Reads only: two readings, four hours apart, nothing in between. No setting, no s
 1. **Start, once:**
 
    ```
-   sudo sh -ec 'd=/var/lib/oneli-quiet; [ ! -e "$d/1" ] || { echo "STOP: a capture is there already: $d/1"; exit 1; }; mkdir -p -m 700 "$d"; curl -fsSLo "$d/power-snapshot" https://raw.githubusercontent.com/Drzet/razr2022_nuc/5703fe7209a68a52e0808390e4fb78cc19cb18f5/tools/native-shell/optional/power-suspend/power-snapshot; echo "34af6f2dd0561d80545d49c6516356fc75701af30327eaf7c1ebdc95c88dc8b5  $d/power-snapshot" | sha256sum -c --quiet -; systemd-run --unit=oneli-quiet --collect /usr/bin/python3 -IB "$d/power-snapshot" capture 14400 "$d/1"'
+   sudo sh -ec 'd=/var/lib/oneli-quiet; [ ! -e "$d/1" ] || { echo "STOP: a capture is there already: $d/1"; exit 1; }; mkdir -p -m 700 "$d"; curl -fsSLo "$d/power-snapshot" https://raw.githubusercontent.com/Drzet/razr2022_nuc/2d13fcfb3f6b338f5a1aa6a90ba1fad0a12672e9/tools/native-shell/optional/power-suspend/power-snapshot; echo "ca096b01e00cc37ce053ea05791dbd8aa4192048c0743b28feea593eaff1e2f9  $d/power-snapshot" | sha256sum -c --quiet -; systemd-run --unit=oneli-quiet --collect /usr/bin/python3 -IB "$d/power-snapshot" capture 14400 "$d/1"'
    ```
 
 2. Close the Claude app, Remote Control and SSH. Unplug everything. Lock the phone. The first reading comes when both screens have been dark for a minute. It waits up to 30 minutes for that. The terminal may be closed.
@@ -51,6 +51,12 @@ Reads only: two readings, four hours apart, nothing in between. No setting, no s
 
 - `status` ends with `DONE, quiet in both readings`, `DONE, NOT QUIET`, or why it failed. Quiet means: `DSI-1` and `DSI-2` were both there and off in the reading itself, and no cable. A missing one is not quiet.
 - **Whether a screen was on in between is not known.** The 10 s log knows only the lock, and a locked screen can be lit.
+- **The window of 31 December** ended in `FAILED`, because times in microseconds looked like a serial number to the filter. Both readings are good. This prints their public summary, without a new run:
+
+  ```
+  sudo sh -ec 'd=/var/lib/oneli-quiet; curl -fsSLo "$d/power-snapshot-2" https://raw.githubusercontent.com/Drzet/razr2022_nuc/2d13fcfb3f6b338f5a1aa6a90ba1fad0a12672e9/tools/native-shell/optional/power-suspend/power-snapshot; echo "ca096b01e00cc37ce053ea05791dbd8aa4192048c0743b28feea593eaff1e2f9  $d/power-snapshot-2" | sha256sum -c --quiet -; /usr/bin/python3 -IB "$d/power-snapshot-2" compare --public "$d/1/first.json" "$d/1/second.json"'
+  ```
+
 - Stop it: `sudo systemctl stop oneli-quiet`. Take it away: `sudo rm -r /var/lib/oneli-quiet`, also before another try.
 - `public.txt` has no names that identify the phone. The two `.json` files are private and stay there.
 
