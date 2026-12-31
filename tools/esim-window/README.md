@@ -15,3 +15,5 @@
 - **QR codes, ours too:** by camera or out of a picture. The code only goes into the field, nothing is loaded before "Continue". The main lens is fixed at about 1 m ([CAMERA](../../docs/CAMERA.md)): show the code large on another screen, or take a screenshot of it and use "QR code from a picture".
 
 `test-root` runs `esim-root` and `margay5`'s `oneli-esim` against the stand-in chip of `margay5`'s tests.
+
+**On the phone, 31 December, by the owner:** installed, his plan deleted in the window, then installed on another phone (Moto 60). Not reported: adding or switching a plan in the window, and the QR scanner with the real camera.
