@@ -25,6 +25,7 @@ flip_works() { unit oneli-flip-watch && unit oneli-paired && [ -s "$FLIP/state" 
 # What oneli-memory says, in M1 and M2. Anything it does not say in its own words is no answer
 memory_says() { local s; M1=''; M2=''; s=$("$SBIN/oneli-memory" status 2>&1) || { M1="no answer: $(tail -1 <<< "$s")"; return 1; }; { read -r M1; read -r M2; } <<< "$s"
   [[ $M1 = "memory: on demand" || $M1 = "memory: held at full speed by the start requests" ]] && [[ $M2 = "all parts ask for their speed" || $M2 = "missing: "?* ]] || { M1="no answer: $M1 $M2"; return 1; }; }
+demand() { memory_says && [ "$M1" = "memory: on demand" ] && [ "$M2" = "all parts ask for their speed" ]; }
 # Every clock of the three processor groups, one line each. margay4-paired's own list is the measure
 clock_list() { local p d l; for p in 0 4 7; do d=$R/sys/devices/system/cpu/cpufreq/policy$p; l=$(cat "$d/scaling_available_frequencies" "$d/scaling_boost_frequencies" 2>/dev/null | xargs -n1 | sort -n | xargs); [ -n "$l" ] || return 1; echo "policy$p $l"; done; }
 before() {
@@ -79,7 +80,7 @@ stopped() { echo "$1" > "$W/result.new"; mv "$W/result.new" "$W/result"; echo "$
 CABLE="Unplug the charger, connect cat5."
 phase() { cut -d' ' -f1 "$FLIP/state" 2>/dev/null; }
 healthy() { [ "$(state)" = on ] || stopped "FAIL: modem $(state)" "The test has ended: the modem stopped. $CABLE"
-  case "$(phase)" in fault|off-unconfirmed|out-of-range|'') stopped "FAIL: flip pack $(cat "$FLIP/state" 2>/dev/null)" "The test has ended: the flip pack reported a fault. $CABLE";; esac; }
+  flip_works || stopped "FAIL: flip pack $(cat "$FLIP/state" 2>/dev/null)" "The test has ended: the flip pack reported a fault or is off. $CABLE"; }
 await() { local t; t=$(date +%s); while healthy; ! "$2"; do [ $(($(date +%s) - t)) -lt "$1" ] || return 1; sleep "${TICK:-2}"; done; }     # seconds, test
 unplugged() { [ "$(value qcom-battmgr-usb/online)" = 0 ]; }
 direct() { [ "$(phase)" = direct ]; }
@@ -100,9 +101,10 @@ print(round(best))'; }
 memory_part() { # says in one line how it ended. Never ends the session
   local a b s; memory_says && [[ $M1 = *"held at full speed"* ]] || { echo "failed: before the release: $M1"; return; }; a=$(copies); [[ $a =~ ^[0-9]+$ ]] || { echo "failed: copy speed not measured, nothing was released"; return; }
   s=$("$SBIN/oneli-memory" release 2>&1) || { echo "failed: $(tail -1 <<< "$s")"; return; }; s=$(tail -1 <<< "$s")
-  memory_says && [ "$M1" = "memory: on demand" ] && [ "$M2" = "all parts ask for their speed" ] || { echo "failed after the release: $M1 $M2"; return; }
+  demand || { echo "failed after the release: $M1 $M2"; return; }
   b=$(copies); [[ $b =~ ^[0-9]+$ ]] && [ $((b * 100)) -ge $((a * 95)) ] || { echo "failed: copies were $a MB/s before and ${b:-0} MB/s after the release, more than 5 % slower"; return; }
   if data_on && ten; then data_off || true; else data_off || true; echo "failed: no 10 MB over mobile data after the release"; return; fi
+  demand || { echo "failed after the download: $M1 $M2"; return; }     # still, after copies and data
   echo "passed: copies $a MB/s before, $b after, 10 MB at $SPEED, $s, $("$SBIN/oneli-memory" status 2>/dev/null | tail -1)"; }
 # The saved record: identity, flip pack, modem, memory, and how far it is. Only the last two are results:
 #   RELEASING  memory's trial runs. The phone stopping here speaks against the memory, everything before has passed
@@ -110,6 +112,10 @@ memory_part() { # says in one line how it ended. Never ends the session
 #   HOLD       ended cleanly, but with a kernel error, a stopped modem or a flip pack fault during memory's trial. The coordinator decides
 #   PASS       ended cleanly
 save() { printf '%s\n' "$1" "$2" "$3" "memory: $4" "$5" > "$S5/pass.new" && sync && mv "$S5/pass.new" "$S5/pass" && sync || { rm -f "${S5:?}/pass"; stopped "FAIL: the result cannot be saved" "The test has ended: the result cannot be saved. $CABLE"; }; }
+modem_stop() { # systemctl alone says nothing about the way down (ExecStopPost). A service that had failed before keeps that result
+  local was; was=$(state); systemctl stop oneli-modem.service || { MODEM="systemctl stop failed"; return 1; }
+  ! unit oneli-modem || { MODEM="the service still runs"; return 1; }; [[ $was != on* ]] || [ "$(state)" = off ] || { MODEM=$(state); return 1; }
+  MODEM="the service ended with $(systemctl show -p Result --value oneli-modem.service)"; [[ $was != on* || $MODEM = *" with success" ]]; }
 session() {
   local x r m e h=''; kernel margay5; umask 077; rm -f "${W:?}/result" "${S5:?}/pass" "${S5:?}/pass.new"; [ -e "$W/desk" ] || no "the part at cat5 has not passed"; data_off || stopped "AGAIN: mobile data does not go off" "Mobile data does not go off. Connect cat5."
   await "${LONG:-900}" unplugged || stopped "AGAIN: cat5 was not unplugged" "cat5 was not unplugged, nothing was tested."
@@ -126,10 +132,10 @@ session() {
   # All but memory on demand has passed, and the modem's end is still open. Saved now, so that a phone that stops in the trial does not cost this start
   m="partitions unchanged, no error in the kernel log"; save "$1" "$x" "$m, the modem's end was not seen" "not finished" RELEASING
   r=$(memory_part); echo "memory: $r"; e=$(errors)
-  [ "$e" = 0 ] || h="$h, $e error(s) in the kernel log"; [ "$(state)" = on ] || h="$h, modem $(state)"; case "$(phase)" in fault|off-unconfirmed|out-of-range|'') h="$h, flip pack $(cat "$FLIP/state" 2>/dev/null)" ;; esac
+  [ "$e" = 0 ] || h="$h, $e error(s) in the kernel log"; [ "$(state)" = on ] || h="$h, modem $(state)"; flip_works || h="$h, flip pack $(cat "$FLIP/state" 2>/dev/null)"
   [ -z "$h" ] || { r="FAULT during the trial: ${h#, }. The trial itself: $r"; m="partitions unchanged"; }
   save "$1" "$x" "$m, the modem's end was not seen" "$r" ENDING; heat || HEAT='? ?'
-  systemctl stop oneli-modem.service; sleep "${TICK:-5}"
+  modem_stop || { r="$MODEM"; rm -f "${S5:?}/pass"; stopped "FAIL: the modem was not switched off cleanly: $r" "The modem was not switched off cleanly. $CABLE"; }; sleep "${TICK:-5}"
   [ "$(cat "$(rproc)/state")" = offline ] && same || { rm -f "${S5:?}/pass"; stopped "FAIL: the modem does not stop, or a partition is not what it was. Do nothing else" "Do nothing else. $CABLE"; }
   [ "$(errors)" = "$e" ] && [ "$e" != unreadable ] || { rm -f "${S5:?}/pass"; stopped "FAIL: an error in the kernel log while the modem was switched off" "An error in the kernel log. $CABLE"; }
   m="$m, modem off cleanly, flip and main $HEAT C"; [ -z "$h" ] || { save "$1" "$x" "$m" "$r" HOLD; stopped "HOLD" "The test has ended with a fault in the part for the memory. $CABLE"; }
@@ -144,7 +150,7 @@ memory() { case "$1" in
 installed() {
   local t; kernel margay5; placed || no "the files are not as they were sent"; modem_ready || no "the modem did not come up by itself: $(state)"; ok "modem: $(state), radio $(mode)"; flip_works || no "the flip pack does not work"; ok "flip pack: $(phase)"; clocks
   case "$1" in     # the timer comes 90 s after the start, the service may wait 60 s for the last part
-    on) [ "$(timer)" = enabled ] || no "the memory's timer is not on"; t=$(date +%s); until memory_says && [ "$M1" = "memory: on demand" ] && [ "$M2" = "all parts ask for their speed" ] && unit oneli-memory; do [ $(($(date +%s) - t)) -lt "${MEM:-240}" ] || no "memory is not on demand: $M1, $M2. All else works"; sleep "${TICK:-5}"; done; ok "$M1, $M2" ;;
+    on) [ "$(timer)" = enabled ] || no "the memory's timer is not on"; t=$(date +%s); until demand && unit oneli-memory; do [ $(($(date +%s) - t)) -lt "${MEM:-240}" ] || no "memory is not on demand: $M1, $M2. All else works"; sleep "${TICK:-5}"; done; ok "$M1, $M2" ;;
     off) [ "$(timer)" = disabled ] && ! unit oneli-memory || no "the memory's timer is not off"; memory_says && [[ $M1 = *"held at full speed"* ]] || no "memory is not at full speed: $M1"; start_request ;; *) exit 2 ;; esac
   [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; ok "no error in the kernel log"; }
 back() {
