@@ -65,6 +65,8 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 
 `tools/native-shell/optional/cellular/ipa` holds three patches of version 3 of `b4/sm8450-ipa` from [esteuwu/linux-patches](https://github.com/esteuwu/linux-patches) `1129a02c8209`, unchanged but for the file names, by Esteban Urrutia with Nazar Kompanets. Patches to Linux, GPL-2.0. How the SIM session is activated follows `diting-modem-setup` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) by royka1, written anew.
 
+`tools/esim-window/window.patch` changes [lpa-gtk](https://codeberg.org/lucaweiss/lpa-gtk) `35e272af3840` by Luca Weiss, GPL-3.0-only, and has the same licence. The installer loads the source from there, no copy is here.
+
 `0004` in that folder is `743b5c86276b` of Linux 7.4-rc2, unchanged, by Joonhoe Kim. GPL-2.0.
 
 ## Battery gauges

@@ -1,0 +1,27 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# A window for the plans on the eSIM: lpa-gtk by Luca Weiss, with a part of ours below it. On the phone, as the desktop's user:
+#   bash esim-window install     loads packages and source, builds it, puts "eSIM Manager" into the menu. Asks for the password
+#   bash esim-window remove      all of it away again, the plans stay
+set -uo pipefail
+URL=https://codeberg.org/lucaweiss/lpa-gtk; COMMIT=35e272af38405ef1e138d89bce7acb5ac8e305fb
+here=$(cd "$(dirname "$0")" && pwd); L=/usr/local/lib/oneli-esim-window; RULE=/etc/sudoers.d/oneli-esim-window
+MENU=/usr/local/share/applications/eu.lucaweiss.lpa_gtk.desktop; ICON=/usr/local/share/icons/hicolor/scalable/apps/eu.lucaweiss.lpa_gtk.svg
+no() { echo "STOP: $1" >&2; exit 1; }
+build() { # source, target
+  local s=$1 o=$2 u; mkdir -p "$o/lpa_gtk" "$o/ui"; (cd "$s/src" && blueprint-compiler batch-compile "$o/ui" . mainwindow.blp pages/*.blp widgets/*.blp) || return 1
+  sed 's/ preprocess="xml-stripblanks"//' "$s/src/lpa-gtk.gresource.xml" > "$o/ui/r.xml"; glib-compile-resources --sourcedir="$o/ui" --sourcedir="$s/src" --sourcedir="$s/data" --target="$o/lpa-gtk.gresource" "$o/ui/r.xml" || return 1
+  cp "$s"/src/*.py "$o/lpa_gtk/" && cp -r "$s"/src/pages "$s"/src/widgets "$o/lpa_gtk/" && find "$o/lpa_gtk" -type f ! -name '*.py' -delete; sed 's/@VERSION@/0.4/' "$s/src/config.py.in" > "$o/lpa_gtk/config.py"
+  sed "s|@PYTHON@|/usr/bin/python3|; s|@pkgdatadir@|$L|; s|@pythondir@|$L|; s|@localedir@|/usr/share/locale|" "$s/src/lpa-gtk.in" > "$o/lpa-gtk"; chmod 755 "$o/lpa-gtk"; cp "$s"/LICENSES/GPL-3.0-only.txt "$o/"; rm -r "${o:?}/ui"; }
+install_() {
+  [ "$(id -u)" != 0 ] || no "run it as the desktop's user, not as root"; [ -x /usr/local/sbin/oneli-esim ] || no "oneli-esim is not there. It comes with margay5"
+  sudo apt-get install -y git patch python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 blueprint-compiler libglib2.0-dev-bin zbar-tools gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-gtk4 gstreamer1.0-pipewire || no "the packages were not installed"
+  t=$(mktemp -d) || no "no space"; trap 'rm -rf "${t:?}"' EXIT
+  git clone -q "$URL" "$t/s" && git -C "$t/s" checkout -q "$COMMIT" || no "the source of lpa-gtk was not loaded"
+  patch -s -d "$t/s" -p1 < "$here/window.patch" && build "$t/s" "$t/o" || no "the window was not built"
+  echo "$(id -un) ALL=(root) NOPASSWD: $L/esim-root \"\"" > "$t/rule"; /usr/sbin/visudo -cqf "$t/rule" || no "the sudo rule is not right"
+  sudo rm -rf "${L:?}"; sudo mkdir -p "$L" "${MENU%/*}" "${ICON%/*}" && sudo cp -r "$t/o/." "$L/" && sudo install -m 755 "$here/esim-root" "$L/" && sudo chown -R root:root "$L" && sudo chmod -R go+rX "$L" &&
+    sed "s|^Exec=.*|Exec=$L/lpa-gtk|" "$t/s/data/eu.lucaweiss.lpa_gtk.desktop" | sudo tee "$MENU" > /dev/null && sudo install -m 644 "$t/s/data/eu.lucaweiss.lpa_gtk.svg" "$ICON" && sudo install -m 440 "$t/rule" "$RULE" || no "not everything was installed. Repeat, or: bash esim-window remove"
+  echo "Installed. In the menu: eSIM Manager"; }
+remove() { sudo rm -rf "${L:?}" "$RULE" "$MENU" "$ICON"; echo "Removed. The plans are still on the eSIM, oneli-esim works as before."; }
+case "${1:-}" in install) install_ ;; remove) remove ;; build) build "$2" "$3" ;; *) sed -n '3,5p' "$0"; exit 2 ;; esac

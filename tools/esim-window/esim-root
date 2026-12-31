@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# The only thing the eSIM window may run as root (sudo rule of "esim-window install", without arguments).
+# The request comes on stdin, one value a line, so no code gets into a command line, the process list or sudo's log:
+#   list | info | name AID TEXT | use AID | delete AID | add CODE CONFIRMATION APN
+# Changes are made by oneli-esim: pieces of 255 bytes, ModemManager's rest, the modem's new card, the APN, the operator.
+set -uo pipefail
+R=${ROOT:-}; no() { echo "$1"; exit 1; }
+[ -r "$R/usr/local/lib/oneli-modem/common" ] || no "This phone has no modem service. It comes with the kernel margay5."
+. "$R/usr/local/lib/oneli-modem/common"
+[[ $(state) = on* ]] || no "The modem is not on: $(state)"
+umask 077; read -r do || do=''; IFS= read -r a || a=''; IFS= read -r b || b=''; IFS= read -r c || c=''
+busy="oneli-esim is working in a terminal. Try again when it has ended."
+exec 9> "$RUN/esim.lock"; flock -w "${LOCK:-20}" 9 || no "$busy"     # the lock of oneli-esim
+chip() { lpac "$@" 2>/dev/null | grep '"type":"lpa"' | tail -1; }
+plan() { # address on the chip -> number in oneli-esim's list, card number. The same choice as there
+  chip profile list | python3 -I -c '
+import json, re, sys
+n = 0
+for x in json.load(sys.stdin)["payload"]["data"]:
+    a = x.get("isdpAid") or ""
+    if x.get("profileClass") == "operational" and re.fullmatch("[0-9A-Fa-f]{10,32}", a):
+        n += 1
+        if a == sys.argv[1]:
+            print(n, x["iccid"])' "$a" 2>/dev/null; }
+change() { # as a file, not a pipe: a closed window must not stop it halfway
+  local l r; flock -u 9; l=$(mktemp "$RUN/window.XXXXXX") || no "no space"; "$R/usr/local/sbin/oneli-esim" "$@" > "$l" 2>&1; r=$?; grep -q "another oneli-esim is running" "$l" && echo "$busy" || cat "$l"; rm -f "$l"; exit $r; }
+case $do in
+list) chip profile list ;;
+info) chip chip info ;;
+add) printf '%s\n' "$a" "$b" "$c" | change add ;;
+name|use|delete) read -r n card < <(plan) && [ -n "$card" ] || no "This plan is not on the chip any more."
+  case $do in name) chip profile nickname "$card" "$b" ;; use) echo | change use "$n" ;; delete) echo delete | change delete "$n" ;; esac ;;
+*) exit 2 ;; esac
