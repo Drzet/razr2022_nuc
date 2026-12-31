@@ -12,6 +12,65 @@ SCRIPT = Path(__file__).resolve().with_name('usb-aba')
 
 
 class Trial(unittest.TestCase):
+    def relay(self):
+        import io
+        from contextlib import redirect_stdout
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.u.results()
+        return output.getvalue()
+
+    def test_ddr_excludes_suspended_time(self):
+        self.p.PIECES['ddr_stats'] = lambda: {
+            'freq': {'1555/8': [1, (self.t - self.tick/1000)*self.p.HZ]}, 'lpm': {}}
+        self.u.run()
+        self.assertEqual(self.policy(), 'on')
+        self.assertTrue((self.u.OUT / 'A2.json').exists())
+        self.assertTrue((self.u.OUT / 'B-end').exists())
+        self.assertIn('DDR freq unavailable: incomplete', self.relay())
+
+    def test_secondary_reset_and_missing(self):
+        def missing():
+            raise FileNotFoundError('PRIVATE')
+        self.p.PIECES['stat apss'] = missing
+        self.p.PIECES['stat ddr'] = lambda: {'count': 999-self.t, 'ticks': 0}
+        self.p.PIECES['domains'] = missing
+        self.p.PIECES['softirqs'] = lambda: {'TIMER': 999-self.t}
+        self.p.PIECES['runtime'] = missing
+        self.u.run()
+        out = self.relay()
+        for key in ('APSS unavailable: missing', 'DDR unavailable: reset', 'S1 missing',
+                    'TIMER=reset', 'HRTIMER=missing', 'BT UART=missing'):
+            self.assertIn(key, out)
+        self.assertNotIn('PRIVATE', out)
+
+    def test_relay_allowlist(self):
+        self.p.PIECES['runtime'] = lambda: {
+            'PRIVATE/894000.serial': ['active', 'on', self.t*1000],
+            'PRIVATE/1c00000.pcie': ['active' if self.t < 100 else 'suspended', 'auto', self.t*500]}
+        self.p.PIECES['softirqs'] = lambda: dict.fromkeys(('TIMER','HRTIMER','RCU','SCHED','PRIVATE'), self.t)
+        self.p.PIECES['cpuidle'] = lambda: {f'cpu{i}/PRIVATE': [0,self.t*500000,0,0,self.t] for i in range(8)}
+        self.p.PIECES['latency'] = lambda: {f'cpu{i}': '0' for i in range(8)}
+        domains = self.p.PIECES['domains']
+        self.p.PIECES['domains'] = lambda: dict(domains(), usb30_prim_gdsc={
+            'idle': {}, 'desc': {}, 'state': 'off-0'})
+        self.u.run()
+        out = self.relay()
+        self.assertNotIn('PRIVATE', out)
+        for field in ('BT UART=active>active/120000', 'PCIe=active>suspended/60000',
+                      'USB GDSC=off-0>off-0', 'QoS', 'radios unchanged', 'busy%', 'idle s', 'rejected',
+                      'HRTIMER=120', 'RCU=120', 'SCHED=120'):
+            self.assertIn(field, out)
+
+    def test_timer_reset_and_noise(self):
+        self.u.timers = lambda: {'1': [999-self.t]*8}
+        original = self.p.main_pack
+        self.p.main_pack = lambda: dict(original(), current_now=-90000 if self.t%20 == 0 else -60000)
+        self.u.run()
+        out = self.relay()
+        self.assertIn('arch_timer/s by CPU reset', out)
+        self.assertIn('sample SD', out)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -145,6 +204,24 @@ class Trial(unittest.TestCase):
     def test_partial_runtime(self):
         self.hook = lambda: setattr(self, 'tick', 0)
         self.refused('accounting')
+
+    def test_missing_secondary_cannot_mask_vote_failure(self):
+        def missing():
+            raise FileNotFoundError()
+        self.p.PIECES['ddr_stats'] = missing
+        self.vote = True
+        self.refused('votes')
+
+    def test_changed_observers(self):
+        self.u.workload = lambda: []
+        self.u.timers = lambda: {str(self.t): [0]*8}
+        self.p.PIECES['interrupts'] = lambda: {'2': ['qcom_geni_serial_uart1', self.t*5]}
+        self.p.PIECES['cpuidle'] = lambda: {f'cpu0/{self.t}': [0]*5}
+        self.u.run()
+        out = self.relay()
+        for text in ('busy% missing', 'arch_timer/s by CPU changed', 'GENI UART IRQs 600',
+                     "idle s ['changed'"):
+            self.assertIn(text, out)
 
     def test_partner(self):
         self.attach = True

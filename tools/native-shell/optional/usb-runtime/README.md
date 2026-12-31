@@ -9,7 +9,7 @@ installation or persistent policy. The only device write is to
 ## Offline
 
 From this directory at the reviewed revision, run `python3 -IB test_aba.py`.
-18 host tests with fixtures, the real pinned #141 comparison code, temporary
+24 host tests with fixtures, the real pinned #141 comparison code, temporary
 files, real SIGTERM and a killed worker. No device, systemd session, real
 counter validation or dock test. The collector must match #141 at
 `2c95ae45fedb02f006273d811f0ac179bc49f782`. A changed collector needs review.
@@ -72,6 +72,27 @@ radios, BT, PCIe or IRQ activity differ materially, make no attribution.
 Lower draw with unchanged S1 supports an awake cost only. Reversible S1/APSS
 entry merits investigation alongside timer changes. No measurable effect
 lowers USB priority. Timer totals cannot show the next deadline or owner.
+
+### Reading the relay summary
+
+A completed run establishes the primary USB comparison only. Missing, reset,
+changed or implausible secondary counters do not cancel A2. The private files
+retain the original readings and comparison reasons. An unavailable metric
+cannot support a claim about sleep, activity or attribution. In particular,
+a short sum of frequency times does not establish DDR sleep. No sleep is
+imputed for the difference. An intact zero record means no recorded entry.
+
+Relay only the numeric and fixed-label output of `results`. Softirqs and
+non-console GENI UART IRQs are counts over each leg. The UART sum cannot
+identify Bluetooth alone. The Bluetooth runtime device follows UART20 in
+[Oneli](https://github.com/Drzet/linux/blob/6ae444199945/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts)
+and [SM8450](https://github.com/Drzet/linux/blob/6ae444199945/arch/arm64/boot/dts/qcom/sm8450.dtsi).
+Runtime pairs give start>end and active ms. USB GDSC only gives endpoint states.
+CPU busy excludes idle and iowait. Idle seconds and rejected entries sum
+cpuidle states per CPU. QoS 0 means unrestricted, n/a means no latency allowed.
+Radio consistency covers the observed endpoint fields only. Drift and sample
+SD warnings compare each against the absolute contrast. These are screens
+for uncertainty, not significance tests. Silence does not establish causality.
 
 ## Stop and recovery
 

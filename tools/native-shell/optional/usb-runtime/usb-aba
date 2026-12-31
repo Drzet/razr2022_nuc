@@ -120,8 +120,11 @@ def workload():
         require(not re.match(r'^(sshd[-:]|ssh$|claude|codex|remote-control)', name), 'remote workload')
     online = p.rd('/sys/devices/system/cpu/online')
     require(online == '0-7', 'CPU set changed')
-    return [list(map(int, line.split()[1:9])) for line in p.rd('/proc/stat').splitlines()
-            if re.match(r'cpu\d+ ', line)]
+    try:
+        return [list(map(int, line.split()[1:9])) for line in p.rd('/proc/stat').splitlines()
+                if re.match(r'cpu[0-9]+ ', line)]
+    except (OSError, ValueError):
+        return []
 
 
 def timers():
@@ -134,7 +137,10 @@ def timers():
 def endpoint(tag, policy, ref):
     guard(policy)
     s = p.take()
-    s['per_cpu_timer'] = timers()
+    try:
+        s['per_cpu_timer'] = timers()
+    except (ValueError, OSError):
+        s['per_cpu_timer'] = None
     s['timer_time'] = time.monotonic()
     s['cpu_ticks'] = workload()
     save(tag, s)
@@ -149,8 +155,6 @@ def endpoint(tag, policy, ref):
             all(k and set(v) <= {'0', '1'} for k, v in ctx['radios'].items()), 'radio state unknown')
     events = p.cable_events(d['wakeups'])
     require(events is not None, 'cable event counters missing')
-    require(all(k in d for k in ('stat apss', 'stat ddr', 'ddr_stats',
-            'interrupts', 'cpuidle', 'softirqs', 'runtime', 'domains')), 'missing counters')
     conditions = dict(events=events, boot=s['boot'], build=s['build'], context=ctx,
                       dsps=d['dsps'], held=d['held'], latency=d['latency'],
                       success=d['suspend']['success'], fail=d['suspend']['fail'],
@@ -170,25 +174,91 @@ def endpoint(tag, policy, ref):
     return s
 
 
+def activity(a, b, c):
+    """Keep observer failures separate from the USB intervention."""
+    def pair(key):
+        return [t['pieces'][key].get('data', {}) for t in (a, b)]
+
+    def change(x, y):
+        if x is None or y is None:
+            return 'missing'
+        return y - x if y >= x else 'reset'
+
+    def state(v):
+        if re.fullmatch('off-[0-9]{1,3}', v or ''):
+            return v
+        return v if v in ('active', 'suspended', 'suspending', 'resuming', 'on', 'off') else 'unknown'
+
+    out = {}
+    x, y = pair('softirqs')
+    for n in ('TIMER', 'HRTIMER', 'RCU', 'SCHED'):
+        out[n] = change(x.get(n), y.get(n))
+    # UART line numbers are allocated at probe. Never label the aggregate as BT.
+    x, y = [{k: v for k, v in d.items() if re.fullmatch('qcom_geni_serial_uart[0-9]+', v[0])}
+            for d in pair('interrupts')]
+    out['GENI UART IRQs'] = 'missing'
+    if x.keys() != y.keys() or any(x[k][0] != y[k][0] for k in x):
+        out['GENI UART IRQs'] = 'changed'
+    elif x:
+        counts = [change(x[k][1], y[k][1]) for k in x]
+        out['GENI UART IRQs'] = 'reset' if 'reset' in counts else sum(counts)
+    x, y = pair('runtime')
+    for label, device in [('BT UART', '894000.serial'), ('PCIe', '1c00000.pcie')]:
+        keys = {k for k in x.keys() | y.keys() if k.split('/')[-1] == device}
+        out[label] = 'missing'
+        if len(keys) > 1:
+            out[label] = 'changed/ambiguous'
+        elif keys:
+            k = keys.pop()
+            if k in x and k in y:
+                out[label] = f'{state(x[k][0])}>{state(y[k][0])}/{change(x[k][2], y[k][2])}'
+    domains = pair('domains')
+    out['USB GDSC'] = '>'.join(state(d['usb30_prim_gdsc']['state']) if 'usb30_prim_gdsc' in d
+                               else 'missing' for d in domains)
+    for n in ('S0', 'S1'):
+        rows = [v for k, v in c.get('domain_idle', {}).items() if 'cluster' in k and k.endswith(' ' + n)]
+        out[n] = 'missing/changed' if len(rows) != 1 else rows[0] or 'reset/missing'
+
+    x, y = pair('cpuidle')
+    for label, idx in [('idle s', 1), ('rejected', 4)]:
+        values = []
+        for i in range(8):
+            keys = [k for k in x.keys() | y.keys() if k.startswith(f'cpu{i}/')]
+            deltas = [change(x[k][idx], y[k][idx]) if k in x and k in y else 'changed' for k in keys]
+            if not deltas or any(isinstance(v, str) for v in deltas):
+                values.append(next((v for v in deltas if isinstance(v, str)), 'missing'))
+            else:
+                values.append(round(sum(deltas)/1e6, 3) if idx == 1 else sum(deltas))
+        out[label] = values
+    out['busy%'] = []
+    for row in c['cpu_ticks_delta']:
+        if len(row) != 8 or min(row) < 0 or not sum(row):
+            out['busy%'].append('reset/missing')
+        else:
+            out['busy%'].append(round(100 * (1 - sum(row[3:5])/sum(row)), 2))
+    if len(out['busy%']) != 8:
+        out['busy%'] = 'missing'
+    return out
+
+
 def report(a, b, samples):
     c = p.compare(a, b)
     require(not c['mixed'] and not any(c['dark']) and c['suspended'] < .05 and
             119.9 <= c['seconds'] <= 121, 'mixed conditions or bad interval')
-    require(c['memory']['is'] == 'ok' and all(c['stats'][n]['is'] in ('ok', 'zero')
-            for n in ('apss', 'ddr')), 'unusable DDR or APSS counters')
-    for state in ('S0', 'S1'):
-        rows = [v for k, v in c['domain_idle'].items() if 'cluster' in k and k.endswith(' ' + state)]
-        require(len(rows) == 1 and rows[0] is not None, 'missing cluster ' + state)
-    require(len(a['cpu_ticks']) == len(b['cpu_ticks']) == 8, 'missing processor workload')
-    require(c['cpuidle'] and c['softirqs'] and 'interrupts' in c and 'awake' in c,
-            'missing CPU, IRQ or runtime counters')
     x, y = a['per_cpu_timer'], b['per_cpu_timer']
-    require(x.keys() == y.keys(), 'timer set changed')
-    delta = [[j-i for i, j in zip(x[k], y[k])] for k in x]
-    require(min(map(min, delta)) >= 0, 'timer counter reset')
     c['timer_interval_s'] = b['timer_time'] - a['timer_time']
-    c['timer_per_cpu'] = list(map(sum, zip(*delta)))
-    c['cpu_ticks_delta'] = [[j-i for i, j in zip(u, v)] for u, v in zip(a['cpu_ticks'], b['cpu_ticks'])]
+    c['timer_issue'] = 'missing' if not x or not y else 'changed'
+    if x and y and x.keys() == y.keys():
+        delta = [[j-i for i, j in zip(x[k], y[k])] for k in x]
+        if min(map(min, delta)) < 0:
+            c['timer_issue'] = 'reset'
+        else:
+            c['timer_issue'] = None
+            c['timer_per_cpu'] = list(map(sum, zip(*delta)))
+    c['cpu_ticks_delta'] = []
+    if len(a['cpu_ticks']) == len(b['cpu_ticks']) == 8:
+        c['cpu_ticks_delta'] = [[j-i for i, j in zip(u, v)] for u, v in zip(a['cpu_ticks'], b['cpu_ticks'])]
+    c['activity'] = activity(a, b, c)
     u = c['usb']
     key = 'runtime_suspended_time' if u['control'] == 'auto' else 'runtime_active_time'
     total = u['runtime_suspended_time'] + u['runtime_active_time']
@@ -331,6 +401,61 @@ def supervise():
     require(result == 0 and (OUT / 'completed').exists(), 'trial incomplete, stay unplugged')
 
 
+def unavailable(status):
+    # Never echo parser messages, paths or hardware names from the private records.
+    if 'went back' in status:
+        return 'reset'
+    if 'clocks add up' in status:
+        return 'incomplete frequency accounting'
+    if 'more sleep' in status or 'grew by more' in status:
+        return 'exceeds interval'
+    if 'without an entry' in status:
+        return 'inconsistent entry count'
+    return status if status in ('missing', 'empty', 'denied') else 'invalid/unreadable'
+
+
+def results():
+    done = p.json.loads((OUT / 'completed').read_text())
+    effect = done['B_minus_controls_mW']
+    print('USB comparison complete. B minus mean controls, A2 minus A1 (mW):',
+          round(effect, 2), round(done['drift_mW'], 2))
+    if done['drift_ge_effect']:
+        print('Control drift at least as large as contrast. No attribution.')
+    print('Endpoint radios unchanged. CPU order 0..7. Missing evidence limits attribution.')
+    for name in ('A1', 'B', 'A2'):
+        d = p.json.loads((OUT / (name + '.json')).read_text())
+        print(name, 'mean and SD mW', round(d['mean_mW'], 2), round(d['sd_mW'], 2),
+              'main and flip mA', [round(x, 2) for x in d['draw_mA']])
+        if d['sd_mW'] >= abs(effect):
+            print('Within-leg sample SD at least as large as contrast. No attribution.')
+        print('USB active and suspended ms', d['usb']['runtime_active_time'],
+              d['usb']['runtime_suspended_time'], 'votes kB/s', d['votes'])
+        print('arch_timer/s by CPU', d['timer_issue'] or
+              [round(x / d['timer_interval_s'], 2) for x in d['timer_per_cpu']])
+        r = d['activity']
+        print('softirq counts', *(f'{n}={r[n]}' for n in ('TIMER', 'HRTIMER', 'RCU', 'SCHED')))
+        print('GENI UART IRQs', r['GENI UART IRQs'])
+        print('states/active ms', *(f'{n}={r[n]}' for n in ('BT UART', 'PCIe', 'USB GDSC')))
+        qos = [d['latency'].get(f'cpu{i}') for i in range(8)]
+        print('QoS unchanged us', [v if re.fullmatch(r'n/a|[0-9]{1,10}', v or '') else 'unknown' for v in qos])
+        for n in ('busy%', 'idle s', 'rejected'):
+            print(n, r[n])
+        for n in ('S0', 'S1'):
+            print(n, dict(zip(p.IDLE, r[n])) if isinstance(r[n], list) else r[n])
+        for n in ('apss', 'ddr'):
+            row = d['stats'][n]
+            if row['is'] in ('ok', 'zero'):
+                print(n.upper(), 'entries/slept s', row['count'], round(row['seconds'], 5))
+            else:
+                print(n.upper(), 'unavailable:', unavailable(row['is']))
+        mem = d['memory']
+        if mem['is'] == 'ok':
+            print('DDR MHz/index to s', {k: round(v, 4) for k, v in mem['freq'].items()
+                                         if re.fullmatch(r'[0-9]{1,5}/[0-9]{1,3}', k) and v})
+        else:
+            print('DDR freq unavailable:', unavailable(mem['is']))
+
+
 def main(args):
     require(os.geteuid() == 0 and not os.environ.get('ROOT'), 'root required without ROOT override')
     collector()
@@ -342,29 +467,16 @@ def main(args):
                 'use the detached system service')
         supervise()
     elif args == ['results']:
-        done = p.json.loads((OUT / 'completed').read_text())
-        print('B minus mean controls, A2 minus A1 (mW):',
-              round(done['B_minus_controls_mW'], 2), round(done['drift_mW'], 2))
-        if done['drift_ge_effect']:
-            print('Control drift at least as large as contrast. No attribution.')
-        for name in ('A1', 'B', 'A2'):
-            d = p.json.loads((OUT / (name + '.json')).read_text())
-            print(name, 'mean and SD mW', round(d['mean_mW'], 2), round(d['sd_mW'], 2),
-                  'main and flip mA', [round(x, 2) for x in d['draw_mA']])
-            print('USB active and suspended ms', d['usb']['runtime_active_time'],
-                  d['usb']['runtime_suspended_time'], 'votes kB/s', d['votes'])
-            print('arch_timer/s by CPU', [round(x / d['timer_interval_s'], 2) for x in d['timer_per_cpu']])
-            for state in ('S0', 'S1'):
-                row = next(v for k, v in d['domain_idle'].items() if 'cluster' in k and k.endswith(' ' + state))
-                print(state, dict(zip(p.IDLE, row)))
-            print('APSS and DDR s', d['stats']['apss']['seconds'], d['stats']['ddr']['seconds'],
-                  'DDR MHz/index to s', d['memory']['freq'])
+        results()
     elif args == ['check']:
         identity()
         active()
         require(not OUT.exists() and votes(p.bandwidth()) == VOTES, 'existing run or unexpected votes')
-        timers()
-        print('Kernel, collector, timer and starting votes checked. No trial.')
+        try:
+            timers()
+        except (ValueError, OSError):
+            print('Per-CPU timer evidence unavailable.')
+        print('Kernel, collector and starting votes checked. No trial.')
     elif len(args) == 1 and args[0] in ('clear', 'charger', 'gadget', 'dock'):
         regression(args[0])
     else:
