@@ -117,7 +117,7 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
 - **With `board-2.bin` from Debian only 2.4 GHz is found.**
   It is diverted, so that an upgrade cannot bring it back.
 - **Slow and lossy Wi-Fi was power saving.** Delay 52 to 4 ms, losses 13 % to none.
-  `wifi.powersave = 2` **before** joining. Switching it off later does not help. `tx retries` always shows 0. [Record](evidence/wifi-slow-2026-12-26.md)
+  `wifi.powersave = 2` **before** joining. Switching it off later did not help then, on 28 December it did ([#76](https://github.com/Drzet/razr2022_nuc/issues/76)). `tx retries` always shows 0. [Record](evidence/wifi-slow-2026-12-26.md)
 - **Wi-Fi without interrupts:** PCIe0 needs its own interrupt path, patch 0014, and the right PHY, 0005.
   The amplifier rail S3E is not needed.
 - **Bluetooth in parallel with Debian's start reset the phone.**

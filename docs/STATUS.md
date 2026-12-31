@@ -19,7 +19,7 @@
 | Graphics | works, Adreno 730 with Mesa. No lost answer of its controller since in3 | 18 Dec |
 | Desktop | works. KWin crashed twice, cause repaired 28 Dec, to be watched ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) | 19 Dec |
 | Video decoding | works: H.264 and HEVC 8 bit, bit exact. VP9 seen working. Open: 60 pictures a second in a stream, 10 bit, Vivaldi's green. No encoding | iris2 |
-| Wi-Fi | works, 5 GHz. Delay and losses repaired by a setting on 26 Dec. Not shown: speed, days of use | 20 Dec |
+| Wi-Fi | works, 5 GHz. Delay and losses repaired by a setting on 26 Dec. Saves power while the screen is locked. Not shown: speed, days of use | 20 Dec |
 | Bluetooth | keyboard works. Sound over Bluetooth not tried | 18 Dec |
 | Loudspeaker | works, with compressor and limiter. No speaker protection, so the level stays limited. On the owner's phone the top one is defective | `margay3` |
 | Microphones | three, each heard on its own | 25 Dec, desktop `margay2` |

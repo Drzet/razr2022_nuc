@@ -74,6 +74,7 @@ All run on cat5 with the phone on USB, unless noted. Each has a way back.
 | KWin with the double tap repaired | `tools/kwin/kwin-tap build`, then `go` |
 | Rotation and its button | `tools/sensors/rotation-install go` |
 | Outer screen when folding | `tools/fold/fold-install go` |
+| Wi-Fi saving while the screen is locked | `bash tools/wifi-saving/wifi-lock-powersave install`, on the phone, as the desktop's user |
 | Clock | `tools/native-shell/optional/rtc/clock-service install`, on the phone, done by the installer |
 | Battery and heat logs | in `/var/log/oneli-flip`, by `oneli-flip-watch` and `oneli-heat-log`. Files in `tools/native-shell/optional/monitoring`. **Its old `install-monitoring --keep` and `--back` flash old kernels: do not use them** |
 | Fingerprint login | `tools/fingerprint/desktop/oneli-finger-login`, on the phone |
