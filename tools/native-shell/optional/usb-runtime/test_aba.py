@@ -261,6 +261,14 @@ class Trial(unittest.TestCase):
         self.vote = True
         self.refused('votes')
 
+    def test_vote_names(self):
+        full = {n + '@' + b + '.interconnect': {'by': [['1d84000.ufshc', '0', 1, 1], ['a600000.usb', '0', *self.u.VOTES[n]]]}
+                for n, b in (('xm_usb3_0', '16e0000'), ('qhs_usb3_0', '1500000'))}
+        self.assertEqual(self.u.votes(full), self.u.VOTES)
+        full['xm_usb3_0@other'] = full['xm_usb3_0@16e0000.interconnect']
+        with self.assertRaises(ValueError):
+            self.u.votes(full)
+
     def test_missing_vote(self):
         with self.assertRaises(ValueError):
             self.u.votes({'xm_usb3_0': {'by': [['a600000.usb', '0', 0, 0]]}})

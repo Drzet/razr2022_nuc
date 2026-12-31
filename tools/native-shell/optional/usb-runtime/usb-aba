@@ -47,7 +47,8 @@ def identity():
 def votes(bw):
     out = {}
     for node in VOTES:
-        rows = [r[2:] for r in bw.get(node, {}).get('by', []) if r[0] == 'a600000.usb']
+        # The kernel adds the bus: xm_usb3_0@16e0000.interconnect (icc_node_set_name)
+        rows = [r[2:] for n, v in bw.items() if n.split('@')[0] == node for r in v['by'] if r[0] == 'a600000.usb']
         require(len(rows) == 1, 'missing or ambiguous USB request at ' + node)
         out[node] = rows[0]
     return out
