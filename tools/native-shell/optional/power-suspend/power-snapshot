@@ -14,14 +14,20 @@ import errno, glob, hashlib, json, os, re, signal, struct, subprocess, sys, time
 
 R = os.environ.get("ROOT", "")
 DBG, PS = "/sys/kernel/debug/", "/sys/class/power_supply/"
-SCHEMA, HZ, START = 1, 19200000, 2 ** 31 - 1
+SCHEMA, HZ, START = 2, 19200000, 2 ** 31 - 1
 SOC = ("aosd", "cxsd", "ddr")
 # Motorola's device tree for this chip names these. gpu and display exist in Linux' list only
 PARTS = ("apss", "modem", "adsp", "adsp_island", "cdsp", "slpi", "slpi_island")
 STEP = 1            # mAh. Flip: from its driver. Main: assumed, its firmware does not say
 TRACKS = 0.001      # s. 0xd0 followed the sum of the clocks to 0.00002 s (issue 138)
 ENOUGH, AGREE = 10, 0.1     # mAh that have to flow, and how far counter and current may differ
-sleep = time.sleep
+# What flip's driver itself takes for a possible reading (oneli_policy.h, sane()), in the units of these files.
+# Plausible, not allowed: no limits of the packs. Main's percentage is only known to be one
+RANGES = {"main": {"voltage_now": (3000000, 4600000), "current_now": (-10000000, 10000000), "temp": (0, 449), "capacity": (0, 100)},
+          "flip": {"voltage_now": (3000000, 4480000), "current_now": (-1499000, 1214000), "temp": (0, 449), "capacity": (1, 100)}}
+CABLES = ("qcom-battmgr-usb", "qcom-battmgr-wls")
+USB = "/sys/bus/platform/devices/a600000.usb/power/"
+sleep, kept = time.sleep, {}
 
 
 class Empty(Exception):
@@ -39,7 +45,10 @@ def clocks():
 
 def rd(path):
     with open(R + path) as f:
-        return f.read().strip()
+        t = f.read().strip()
+    if path.startswith((DBG, "/proc/softirqs")):
+        kept[path] = t      # goes into the private file as it was, also if nobody here understands it
+    return t
 
 
 def raw(path):
@@ -94,13 +103,19 @@ def number(path):
         return None
 
 
+def impossible(pack, d):
+    """Values that are missing or that no such pack can have."""
+    return [k for k, (low, high) in RANGES[pack].items() if d[k] is None or not low <= d[k] <= high]
+
+
 def main_pack():
     p = PS + "qcom-battmgr-bat/"
     d = {k: number(p + k) for k in ("current_now", "voltage_now", "charge_counter", "capacity", "temp", "present")}
     if d["present"] is None:
         rd(p + "present")
     d["status"] = maybe(p + "status")
-    d["valid"] = d["present"] == 1 and None not in (d["current_now"], d["voltage_now"])
+    d["bad"] = ([] if d["present"] == 1 else ["present"]) + impossible("main", d)
+    d["valid"] = not d["bad"]
     return d
 
 
@@ -111,12 +126,23 @@ def flip_pack():
     d["state"], d["settings"] = state[0], dict(x.split("=", 1) for x in state[1:] if "=" in x)
     # "error ..." or an old sample: the driver then refuses its values, none of them counts
     d["fresh"] = (maybe(p + "monitor") or "").startswith("v1 ")
-    d["valid"] = d["fresh"] and None not in (d["current_now"], d["voltage_now"])
+    d["bad"] = ([] if d["fresh"] else ["monitor"]) + impossible("flip", d)
+    d["valid"] = not d["bad"]
     return d
 
 
 def cables():
-    return {n: rd(PS + n + "/online") for n in names(PS) if re.fullmatch(r"qcom-battmgr-(usb|wls)", n)}
+    """Both supplies, each 0 or 1. One that is missing says nothing about a cable, so then there is no answer at all."""
+    d = {n: rd(PS + n + "/online") for n in CABLES}
+    if set(d.values()) - {"0", "1"}:
+        raise ValueError("neither 0 nor 1")
+    return d
+
+
+def cable_events(w):
+    """How often the charger's driver reported a change, for each supply. None if one is missing."""
+    d = {x[0]: x[1] for x in w.values() if x[0] in CABLES}
+    return d if set(d) == set(CABLES) and None not in d.values() else None
 
 
 def cpuidle():
@@ -133,6 +159,9 @@ def cpuidle():
     return out
 
 
+IDLE = ("ms", "used", "refused", "above", "below", "s2idle")
+
+
 def domains():
     """Power domains: on or off, and how often each idle state was used, with the column for s2idle."""
     out = {}
@@ -144,8 +173,13 @@ def domains():
         for line in (maybe(p + "/idle_states") or "").split("\n")[1:]:
             w = line.split()
             if len(w) == 7:
-                rows[w[0]] = [int(w[1]), int(w[2]), int(w[3]), int(w[6])]   # ms, used, refused, used in s2idle
-        out[n] = {"state": maybe(p + "/current_state"), "level": number(p + "/perf_state"), "idle": rows}
+                rows[w[0]] = list(map(int, w[1:]))      # as IDLE says
+        desc = {}
+        for line in (maybe(p + "/idle_states_desc") or "").split("\n")[1:]:
+            w = line.split(None, 3)
+            if len(w) == 4:
+                desc[w[0]] = [int(w[1]), int(w[2]), w[3]]       # us to go in and out, us it has to last, name
+        out[n] = {"desc": desc, "state": maybe(p + "/current_state"), "level": number(p + "/perf_state"), "idle": rows}
     return out
 
 
@@ -154,10 +188,9 @@ def bandwidth():
     for line in rd(DBG + "interconnect/interconnect_summary").split("\n")[2:]:
         w = line.split()
         if not line.startswith(" ") and len(w) == 3:
-            now = out[w[0]] = {"avg": int(w[1]), "peak": int(w[2]), "by": {}}
+            now = out[w[0]] = {"avg": int(w[1]), "peak": int(w[2]), "by": []}
         elif now is not None and len(w) == 4:
-            a, b = now["by"].get(w[0], [0, 0])
-            now["by"][w[0]] = [max(a, int(w[2])), max(b, int(w[3]))]
+            now["by"].append([w[0], w[1], int(w[2]), int(w[3])])        # who, tag, average, peak. One device can ask twice
     if not out:
         raise ValueError("unknown format")
     return out
@@ -190,6 +223,29 @@ def interrupts():
     if not out:
         raise FileNotFoundError(errno.ENOENT, "no interrupts")
     return out
+
+
+def softirqs():
+    out = {}
+    for line in rd("/proc/softirqs").split("\n")[1:]:
+        n, _, c = line.partition(":")
+        out[n.strip()] = sum(map(int, c.split()))
+    if not out:
+        raise ValueError("unknown format")
+    return out
+
+
+def usb():
+    """The controller that stays on without a cable (issue 137). A file that is not there is None, not 0."""
+    d = {k: maybe(USB + k) for k in ("control", "runtime_status", "runtime_usage", "runtime_active_kids", "runtime_enabled", "runtime_active_time", "runtime_suspended_time", "autosuspend_delay_ms")}
+    d["udc"] = maybe("/sys/class/udc/a600000.usb/state")
+    if d["runtime_status"] is None:
+        rd(USB + "runtime_status")
+    return d
+
+
+def latency():
+    return {c: maybe(f"/sys/devices/system/cpu/{c}/power/pm_qos_resume_latency_us") for c in names("/sys/devices/system/cpu") if re.fullmatch(r"cpu\d+", c)}
 
 
 def wakeups():
@@ -238,12 +294,13 @@ def context():
 PIECES = {**{"stat " + n: (lambda n=n: record(n)) for n in SOC + PARTS},
           "ddr_stats": ddr_stats, "timer": timer, "main": main_pack, "flip": flip_pack, "cables": cables,
           "cpuidle": cpuidle, "domains": domains, "bandwidth": bandwidth, "held": held, "runtime": runtime,
-          "interrupts": interrupts, "wakeups": wakeups, "suspend": suspend, "screens": screens, "dsps": dsps, "context": context}
+          "interrupts": interrupts, "softirqs": softirqs, "usb": usb, "latency": latency, "wakeups": wakeups, "suspend": suspend, "screens": screens, "dsps": dsps, "context": context}
 
 
 def piece(work):
     a = clocks()["boot"]
     d = {}
+    kept.clear()
     try:
         d["data"], d["is"] = work(), "ok"
     except Empty:
@@ -257,6 +314,8 @@ def piece(work):
     except (ValueError, IndexError, struct.error) as e:
         d["is"] = f"unreadable: {e}"
     d["t"] = [a, clocks()["boot"]]
+    if kept:
+        d["raw"] = dict(kept)
     return d
 
 
@@ -334,8 +393,8 @@ def sleeper(a, b, hz):
 
 
 def memory(a, b, hz):
-    """The clock entries should add up to the time that passed. How the LPM entries relate to them is read off, not assumed.
-    What the LPM names stand for is not documented, so they are never called sleep here."""
+    """Every line by itself: what it grew by, and whether that is what all clocks together grew by. What the LPM names stand
+    for is not documented, so nothing is concluded from them, neither sleep nor its absence."""
     least, most = spread(a, b)
     out = {}
     for k in ("lpm", "freq"):
@@ -348,49 +407,38 @@ def memory(a, b, hz):
         if long:
             return {"is": f"{long[0]} grew by more than the time that passed, not usable"}
     f = sum(out["freq"].values())
-    fits = lambda s: least * 0.99 - 0.01 <= s <= most * 1.01 + 0.01
-    # A line that grows exactly as all clocks together, while these fill the time, counts time and not sleep. Judged by its numbers, not by its name.
-    # It stays in the list, but in no sum
-    out["tracks"] = [n for n, v in out["lpm"].items() if fits(f) and v > 1 and abs(v - f) <= TRACKS]
+    if not least * 0.99 - 0.01 <= f <= most * 1.01 + 0.01:
+        return {"is": f"the clocks add up to {f:.1f} s, but {least:.1f} to {most:.1f} s passed: old or incomplete, not usable"}
+    out["same"] = [n for n, v in out["lpm"].items() if v > 1 and abs(v - f) <= TRACKS]
     out["entries"] = {n: [v[0] - a["data"]["lpm"].get(n, [0])[0], v[0]] for n, v in b["data"]["lpm"].items()}
-    l = sum(v for n, v in out["lpm"].items() if n not in out["tracks"])
-    if fits(f):
-        if l < 0.001:
-            how = "the clocks alone fill the time, no low power mode was used"
-        elif fits(f + l):
-            how = "LPM too short to tell how the two lists relate"
-        else:
-            how = "the clocks alone fill the time, so LPM lies inside them"
-            if l > most * 1.01 + 0.01:
-                how += ". The LPM lines overlap, do not add them up"
-    elif fits(f + l):
-        how = "clocks and LPM together fill the time"
-    else:
-        return {"is": f"clocks add up to {f:.1f} s and LPM to {l:.1f} s, but {least:.1f} to {most:.1f} s passed: old or incomplete, not usable"}
-    out.update({"is": "ok", "how": how, "least": least, "most": most})
+    out.update({"is": "ok", "least": least, "most": most})
     return out
 
 
-def charge(a, b, c, passed):
+def charge(a, b, c):
     """What the packs gave, each from its own counter. Energy only with a counter that was checked against the current."""
     if c is not None and c["build"] != b["build"]:
         raise Refused("the check of the charge counters is from another kernel")
     pc = lambda s, n: s["pieces"][n].get("data") or {}
-    if any(v != "0" for s in (a, b) for v in pc(s, "cables").values()) or not all(pc(s, "cables") for s in (a, b)):
-        return {"is": "a charger or cable was there, or cannot be read"}
+    if not (pc(a, "cables") and pc(b, "cables")):
+        return {"is": "whether a cable was there cannot be read"}
+    if any(v != "0" for s in (a, b) for v in pc(s, "cables").values()):
+        return {"is": "a charger or cable was there"}
     # Without a cable at both ends one can still have been in between. The driver counts an event for every change
-    events = [{w[0]: w[1] for w in pc(s, "wakeups").values() if w[0] in pc(s, "cables")} for s in (a, b)]
-    if set(events[0]) != set(pc(b, "cables")) or None in events[0].values():
+    events = [cable_events(pc(s, "wakeups")) for s in (a, b)]
+    if None in events:
         return {"is": "whether a cable was there in between cannot be read"}
     if events[0] != events[1]:
         return {"is": "the charger's driver reported something in between, perhaps a cable"}
-    out, volts, hours = {}, {}, passed / 3600
+    out, volts, hours = {}, {}, {}
     for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
         x, y = pc(a, n), pc(b, n)
         if not (x.get("valid") and y.get("valid")) or None in (x.get(k), y.get(k)):
             return {"is": f"{n} has no valid counter at both ends, so no total"}
         out[n] = (x[k] - y[k]) / 1000
-        volts[n] = sorted((x["voltage_now"] / 1e6, y["voltage_now"] / 1e6))
+        volts[n] = (x["voltage_now"] + y["voltage_now"]) / 2e6
+        # From the moments at which this pack was read, not from those of the whole reading
+        hours[n] = [t / 3600 for t in spread(a["pieces"][n], b["pieces"][n])]
     if min(out.values()) < -STEP:
         return {"is": "a counter rose without a cable: set anew, or charge went from one pack to the other", **out}
     if sum(out.values()) < ENOUGH:
@@ -400,8 +448,9 @@ def charge(a, b, c, passed):
             return {"is": f"the {n} counter was never checked against the current (power-snapshot validate), so no energy", **out}
     low = {n: max(0.0, v - STEP) * (1 - AGREE) for n, v in out.items()}
     high = {n: (v + STEP) * (1 + AGREE) for n, v in out.items()}
-    wh = [sum(low[n] * volts[n][0] for n in out) / 1000, sum(high[n] * volts[n][1] for n in out) / 1000]
-    return {"is": "ok", **out, "ma": [sum(low.values()) / hours, sum(high.values()) / hours], "wh": wh, "w": [e / hours for e in wh]}
+    # Tolerance of the counters only. The voltage is the mean of both ends, in between it is unknown: an estimate, no limits
+    return {"is": "ok", **out, "ma": [sum(low[n] / hours[n][1] for n in out), sum(high[n] / hours[n][0] for n in out)],
+            "wh": sum(out[n] * volts[n] for n in out) / 1000, "w": sum(out[n] * volts[n] / (sum(hours[n]) / 2) for n in out) / 1000}
 
 
 def agrees(counted, given):
@@ -412,21 +461,32 @@ def agrees(counted, given):
 def validate(secs, sleep_step=5):
     """The counters against the current, added up every five seconds. This keeps the phone awake and says nothing about sleep."""
     def one():
-        m, f, c = main_pack(), flip_pack(), cables()
+        m, f = main_pack(), flip_pack()
         if not (m["valid"] and f["valid"]) or None in (m["charge_counter"], f["charge_now"]):
-            raise Refused("a pack gives no valid reading")
-        if not c or any(v != "0" for v in c.values()):
-            raise Refused("a charger or cable is there")
-        return clocks()["boot"], {"main": m, "flip": f}
+            raise Refused("a pack gives no valid reading: " + " ".join(m["bad"] + f["bad"]))
+        try:
+            if any(v != "0" for v in cables().values()):
+                raise Refused("a charger or cable is there")
+            e = cable_events(wakeups())
+        except (OSError, ValueError):
+            e = None
+        if e is None:
+            raise Refused("whether a cable is or was there cannot be read")
+        return clocks(), {"main": m, "flip": f}, e
     first = last = one()
     given = {"main": 0.0, "flip": 0.0}
-    while last[0] - first[0] < secs:
+    while last[0]["boot"] - first[0]["boot"] < secs:
         sleep(sleep_step)
         now = one()
+        passed, ran = (now[0][k] - last[0][k] for k in ("boot", "mono"))
+        if passed - ran > 0.1 or passed > 3 * sleep_step:
+            raise Refused("the phone slept or stood still during the check, the current in that time is not known")
+        if now[2] != first[2]:
+            raise Refused("the charger's driver reported something during the check, perhaps a cable")
         for n in given:
-            given[n] -= (last[1][n]["current_now"] + now[1][n]["current_now"]) / 2000 * (now[0] - last[0]) / 3600
+            given[n] -= (last[1][n]["current_now"] + now[1][n]["current_now"]) / 2000 * passed / 3600
         last = now
-    out = {"schema": SCHEMA, "kernel": rd("/proc/sys/kernel/osrelease"), "build": hashlib.sha256(raw("/sys/kernel/notes")).hexdigest(), "seconds": last[0] - first[0]}
+    out = {"schema": SCHEMA, "kernel": rd("/proc/sys/kernel/osrelease"), "build": hashlib.sha256(raw("/sys/kernel/notes")).hexdigest(), "seconds": last[0]["boot"] - first[0]["boot"]}
     for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
         counted = (first[1][n][k] - last[1][n][k]) / 1000
         out[n] = {"counter": counted, "current": given[n],
@@ -474,7 +534,7 @@ def compare(a, b, check=None):
            "not_read": {n: why(n) for n in p if not both(n)}}
     out["stats"] = {n: sleeper(p["stat " + n], q["stat " + n], hz) if both("stat " + n) else {"is": why("stat " + n)} for n in SOC + PARTS}
     out["memory"] = memory(p["ddr_stats"], q["ddr_stats"], hz) if both("ddr_stats") else {"is": why("ddr_stats")}
-    out["charge"] = charge(a, b, check, passed["boot"])
+    out["charge"] = charge(a, b, check)
     out["mixed"] = conditions(p, q)
     out["context"] = q["context"].get("data")
     out["now"] = {n: q[n].get("data") for n in ("main", "flip", "cables", "screens", "dsps", "suspend", "held")}
@@ -488,11 +548,24 @@ def compare(a, b, check=None):
         for n in y:
             for s, r in y[n]["idle"].items():
                 o = x.get(n, {}).get("idle", {}).get(s)
-                if o and all(j >= i for i, j in zip(o, r)) and r != o:
+                if not o or any(j < i for i, j in zip(o, r)):
+                    out["domain_idle"][f"{n} {s}"] = None
+                elif r != o or "cluster" in n:
                     out["domain_idle"][f"{n} {s}"] = [j - i for i, j in zip(o, r)]
+        out["domain_desc"] = {f"{n} {s}": v for n in y for s, v in y[n]["desc"].items()}
     if both("interrupts"):
         x, y = p["interrupts"]["data"], q["interrupts"]["data"]
         out["interrupts"] = sorted(((y[n][1] - x[n][1], y[n][0]) for n in y if n in x and x[n][0] == y[n][0] and y[n][1] > x[n][1]), reverse=True)
+        out["interrupts_lost"] = sum(1 for n in x if n not in y or y[n][0] != x[n][0] or y[n][1] < x[n][1])
+    if both("softirqs"):
+        x, y = p["softirqs"]["data"], q["softirqs"]["data"]
+        out["softirqs"] = {n: y[n] - x[n] if n in x and y[n] >= x[n] else None for n in y}
+    if both("usb"):
+        x, y = p["usb"]["data"], q["usb"]["data"]
+        out["usb"] = {**{k: v if v == x[k] else f"{x[k]} -> {v}" for k, v in y.items() if not k.endswith("_time")},
+                      **{k: int(y[k]) - int(x[k]) if None not in (x[k], y[k]) and int(y[k]) >= int(x[k]) else None for k in y if k.endswith("_time")}}
+    if both("latency"):
+        out["latency"] = q["latency"]["data"]
     if both("wakeups"):
         x, y = p["wakeups"]["data"], q["wakeups"]["data"]
         out["wakeups"] = sorted(((y[n][1] - x[n][1], y[n][0] or n) for n in y if n in x and None not in (x[n][1], y[n][1]) and x[n][0] == y[n][0] and y[n][1] > x[n][1]), reverse=True)
@@ -502,6 +575,7 @@ def compare(a, b, check=None):
                               and y[n][2] - x[n][2] >= 950 * passed["mono"])
     if both("bandwidth"):
         out["memory_asked"] = {k: v for k, v in q["bandwidth"]["data"].items() if re.fullmatch(r"ebi(@.*)?", k)}
+        out["usb_asked"] = {k: v for k in q["bandwidth"]["data"] if (v := [x for x in q["bandwidth"]["data"][k]["by"] if x[0].startswith("a600000.usb")])}
     if both("suspend"):
         x, y = p["suspend"]["data"], q["suspend"]["data"]
         n = {k: [int(d[k]) if (d.get(k) or "").isdecimal() else None for d in (x, y)] for k in ("success", "fail")}
@@ -535,24 +609,28 @@ def text(c, public=False):
     m = c["memory"]
     if m["is"] == "ok":
         part = lambda v: f"{v:.1f} s, {pct(shares(v, m['least'], m['most']))}"
-        out.append(f"Memory, from ddr_stats ({m['how']}):")
-        out += [f"  LPM {n}: " + (f"{v:.1f} s, the same as all clocks together, so it counts time and not sleep" if n in m["tracks"] else
-                                  "never entered since the start" if not m["entries"][n][1] and not v else
-                                  f"{m['entries'][n][0]} times, {part(v)}, meaning not documented") for n, v in m["lpm"].items()] + [f"  {n.split('/')[0]} MHz: {part(v)}" for n, v in m["freq"].items() if v >= 0.05]
+        out.append("Memory, from ddr_stats, every line by itself, do not add them up. LPM names are not documented:")
+        out += [f"  LPM {n}: {m['entries'][n][0]} entries, {part(v)}, {m['entries'][n][1]} entries since the start" +
+                (". Grew by the same as all clocks together, so both count the same time" if n in m["same"] else "") for n, v in m["lpm"].items()]
+        out += [f"  {n.split('/')[0]} MHz: {part(v)}" for n, v in m["freq"].items() if v >= 0.05]
     else:
         out.append("Memory, from ddr_stats: " + m["is"])
     for n, r in c.get("memory_asked", {}).items():
-        top = sorted(r["by"].items(), key=lambda x: -max(x[1]))
+        top = sorted(r["by"], key=lambda x: -max(x[2:]))
         out.append("Asked of the memory: " + ("the start requests still hold it at full speed" if max(r["avg"], r["peak"]) >= START else
-                   ", ".join(f"{clean(d, public)} {max(v) // 1000} MB/s" for d, v in top if max(v)) or "nothing"))
+                   ", ".join(f"{clean(x[0], public)} {x[2] // 1000} / {x[3] // 1000} MB/s" for x in top if max(x[2:])) or "nothing") + " (average / peak)")
+    for n, rows in c.get("usb_asked", {}).items():
+        out.append(f"USB asks at {clean(n, public)}: " + ", ".join(f"{x[2]} / {x[3]} kB/s" for x in rows))
+    if c.get("usb"):
+        out.append("USB controller: " + ", ".join(f"{k} {'not readable' if v is None else v}" for k, v in c["usb"].items()))
     out.append("Batteries at the second reading, awake, this is not the current in sleep (minus: gives current):")
     for n in ("main", "flip"):
         d = c["now"][n]
-        out.append(f"  {n}: " + ("not there" if not d else (f"{d['current_now'] / 1000:.0f} mA, {d['voltage_now'] / 1000:.0f} mV" if d["valid"] else "no valid reading") + (f", {d['state']}" if n == "flip" else "")))
+        out.append(f"  {n}: " + ("not there" if not d else (f"{d['current_now'] / 1000:.0f} mA, {d['voltage_now'] / 1000:.0f} mV" if d["valid"] else "no valid reading: " + " ".join(d["bad"])) + (f", {d['state']}" if n == "flip" else "")))
     g = c["charge"]
     if g["is"] == "ok":
-        out.append(f"  given: main {g['main']:.0f} + flip {g['flip']:.0f} mAh, mean {g['ma'][0]:.0f} to {g['ma'][1]:.0f} mA")
-        out.append(f"  estimated {g['wh'][0]:.2f} to {g['wh'][1]:.2f} Wh, mean {g['w'][0]:.3f} to {g['w'][1]:.3f} W. The voltage is known only at both ends")
+        out.append(f"  given: main {g['main']:.0f} + flip {g['flip']:.0f} mAh, mean {g['ma'][0]:.0f} to {g['ma'][1]:.0f} mA by the tolerance of the counters")
+        out.append(f"  estimate {g['wh']:.2f} Wh, mean {g['w']:.3f} W, with the mean voltage of both ends. What it was in between is not known, so this is no limit either way")
     else:
         out.append("  energy: none, " + g["is"] + (f" (counters: main {g['main']:.0f}, flip {g['flip']:.0f} mAh)" if "main" in g else ""))
     x = c["context"] or {}
@@ -560,8 +638,18 @@ def text(c, public=False):
                f". Recipe of the start that passed: {(x.get('recipe') or 'not recorded')[:8]}, USB devices {x.get('usb')}, Wi-Fi saving {' '.join(v or 'unknown' for v in (x.get('saving') or {}).values()) or 'unknown'}, "
                "screens " + " ".join((c["now"]["screens"] or {"": "unknown"}).values()) + ", modem " + (c["now"]["dsps"] or {}).get("modem", "unknown"))
     if c.get("domain_idle"):
-        out.append("Processor and other domains, entries of idle states (of them in s2idle):")
-        out += [f"  {clean(n, public)}: {v[1]} ({v[3]}), {v[0] / 1000:.1f} s, refused {v[2]}" for n, v in sorted(c["domain_idle"].items(), key=lambda x: -x[1][0])[:12]]
+        out.append("Idle states of the domains. Above: chosen too deep. Below: too shallow:")
+        for n, v in sorted(c["domain_idle"].items(), key=lambda x: ("cluster" not in x[0], -(x[1] or [0])[0]))[:14]:
+            d = c["domain_desc"].get(n)
+            out.append(f"  {clean(n, public)}" + (f" ({clean(d[2], public)}, {d[0]} us in and out, worth it from {d[1]} us)" if d else " (no description)") + ": " +
+                       (", ".join(f"{k} {x}" for k, x in zip(IDLE, v)) if v else "missing at one end or went back"))
+    if c.get("softirqs"):
+        out.append("Soft interrupts: " + ", ".join(f"{n} {'not usable' if v is None else v}" for n, v in c["softirqs"].items()))
+    if c.get("interrupts_lost"):
+        out.append(f"Interrupts whose count went back or that are gone: {c['interrupts_lost']}, not in the list below")
+    if c.get("latency"):
+        v = set(c["latency"].values())
+        out.append("Latency limit of the processors: " + ("not readable" if v == {None} else ", ".join(f"{k} {x or 'not readable'}" for k, x in c["latency"].items()) if len(v) > 1 else f"{v.pop()} us, all"))
     for key, title in (("on", "Domains on both times"), ("awake", "Devices awake all the time")):
         if c.get(key):
             out.append(f"{title}, {len(c[key])}: " + ", ".join(dict.fromkeys(clean(n.split('/')[-1], public) for n in c[key][:40])))

@@ -5,7 +5,7 @@
 ## In short
 
 1. **The three zeros (`cxsd`, `aosd`, `ddr`) are read from the right place.** That the chip never slept as a whole is therefore likely, not proven: nobody has shown a number above zero on an SM8475.
-2. **"Memory asleep 50 %" of 30 December was no sleep.** The line `0xd0` counts all the time that passes. The real low power lines `0xd4`, `0xd3` and `0x11` were never entered since that start. The 41 mA are not touched by this.
+2. **"Memory asleep 50 %" of 30 December was wrong arithmetic.** The line `0xd0` grew by exactly as much as all clocks together, both count the same time. `0xd4`, `0xd3` and `0x11` did not grow. What the four names mean is not documented, so whether the memory slept stays unknown. The 41 mA are not touched by this.
 3. **Deep sleep "never wakes" rests on one night** before 19 December, without an alarm, on a kernel with known faults that are repaired since. Where it stopped is not known.
 4. **Light sleep (s2idle) is the way to go on.** It came back once, and by the source it can switch off the same processor state. No kernel repair for waking is justified today.
 
@@ -34,7 +34,7 @@
 |---|---|---|
 | `aosd`, `cxsd` | entries of the whole chip into its two deepest states | 0 is no proof that no part of the chip slept |
 | `ddr` | one of the three states of the whole chip | **not the sum of `ddr_stats`** |
-| `ddr_stats`, `LPM` lines | low power modes of the memory. What 0xd4, 0xd3, 0x11, 0xd0 stand for and whether they overlap is not documented. `0xd0` follows the time that passes | "asleep", or parts that may be added up |
+| `ddr_stats`, `LPM` lines | low power modes of the memory. What 0xd4, 0xd3, 0x11, 0xd0 stand for and whether they overlap is not documented. On 30 December `0xd0` grew as all clocks together | "asleep" or "awake", or parts that may be added up |
 | `ddr_stats`, `Freq` lines | time at each clock. A clock that was never used is left out | |
 | `apss` | all processor cores and their cache off | |
 | `adsp`, `cdsp`, `slpi`, `modem` | that processor's own sleep | the chip's |
@@ -55,11 +55,11 @@
 |---|---|---|
 | all clocks together | 7033396736 | 366.32 s |
 | `0xd0` | 7033396736 | the same to the tick. Since the start both differ by 308 ticks, 16 µs |
-| `0xd4`, `0xd3`, `0x11` | 0, count 0 | never entered since the start |
+| `0xd4`, `0xd3`, `0x11` | 0 | count 0 in both readings |
 
 - `measure` added `0xd0` to the clocks and so got half of twice the time. Its other results do not use this number.
-- **What the firmware means by `0xd0` is still not documented.** The collector does not go by the name: a line that grows with all clocks to within 1 ms, while these fill the time, is shown as time and not as sleep. Every line keeps its own entries and its own time, none is added to another.
-- **It supports the zeros:** `ddr` 0 and all three low power lines 0 come from two different tables and say the same. That is still no proof that the first table can count on this chip.
+- **Seen:** the two lists overlap. **Not shown:** what the firmware means by any of the four lines, or that a mode without a count was never used. The collector gives the growth of every line by itself, says if it equals all clocks together, and concludes nothing more.
+- `ddr` 0 in the other table fits the three zeros here. That proves neither.
 - On `margay5`, screen on, it is the same: the three lines at 0, also after memory was released.
 
 ### Numbers to test a reader with
@@ -72,11 +72,11 @@
 | count 10 → 10, time +20 s, awake both times | refused |
 | time +101 s in 100 s | refused |
 | count or time smaller | refused, part restarted |
-| clocks +300 s, LPM +299 s in 300 s | LPM lies inside the clocks, 99.7 %, not 50 % |
-| clocks +150 s, LPM +150 s in 300 s | both together fill the time |
+| clocks +300 s, LPM +299 s in 300 s | 299 s, 99.7 % of the time, not 50 %. No word about sleep |
+| clocks +150 s, LPM +150 s in 300 s | refused, the clocks do not fill the time |
 | clocks +300 s, one LPM line +900 s in 300 s | refused |
 | clocks +300 s, two LPM lines +290 and +280 s | both shown alone, never added up |
-| the two readings of 30 December | `0xd0` 366.32 s as time, the other three 0, 3196 MHz 364.28 s, 1555 MHz 2.04 s |
+| the two readings of 30 December | `0xd0` 366.32 s, equal to all clocks, the other three 0, 3196 MHz 364.28 s, 1555 MHz 2.04 s |
 | the same, `0xd4` changed to 200 s | 200 s beside `0xd0`, not hidden and not added |
 | clocks +0 s in 300 s | refused, old numbers |
 
@@ -157,7 +157,9 @@ All are in `test-power`.
 - **What the gauges say (#138):** `qcom-battmgr-bat/charge_counter` 1043 of 1697 mAh at 62 %, `oneli-flip/charge_now` 253 of 396 at 64 %. So both stand for the charge that is left. `current_now` is negative while a pack gives, in both. `power_now` of the main pack does not fit its own voltage and current and is not read.
 - Over 8 hours on 31 December the added up current was 601 and 151 mAh, the gauges fell by about 654 and 143 (the start at 100 % is [INFERRED] there). 9 % and 5 % apart, so the 10 % below are about right. It is no check: the start was not read. `power-snapshot validate` makes one, awake, and without it the collector gives no Wh and no W.
 - The step of the main counter is assumed to be 1 mAh, that of the flip counter is from its driver.
-- Then each pack counts with its own voltage. The voltage in between is not known, so the result is a range: 1 mAh and 10 % either way, lowest to highest voltage.
+- Then each pack counts with its own voltage and from the moment it was read itself. **Wh and W are an estimate, no limits:** the voltage is the mean of both ends, in between it is not known. The range of the current holds the counters' tolerance only, 1 mAh and 10 %.
+- `validate` refuses if the phone slept, stood still, or the charger's driver reported something meanwhile.
+- A reading counts only if voltage, current, temperature and percentage are possible at all. The ranges are those of flip's own driver (`sane()` in `oneli_policy.h`), for main's percentage 0 to 100.
 - At 20 mA it takes half an hour to reach the 10 mAh it asks for.
 - No result with a cable, with an event of the charger's driver in between, or if one counter rises.
 
@@ -172,4 +174,4 @@ All are in `test-power`.
 | `liuqin` | Seeker0472/liuqin-nixos `ed3f04cbe0e4` |
 | Other chips | the issues linked above. 46 and 29 were seen only as search results, 62 as a stored copy of November |
 
-**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 73 tests pass, nine of them built on the phone's own numbers. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, apart from the format of `ddr_stats`, which its own lines confirm.
+**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 88 tests pass, nine of them built on the phone's own numbers. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, apart from the format of `ddr_stats`, which its own lines confirm.

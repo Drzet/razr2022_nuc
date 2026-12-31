@@ -59,6 +59,7 @@ class Phone:
         self.put(G + "pm_genpd_summary", "x")
         self.put(G + "power-domain-cpu-cluster0/current_state", "on")
         self.put(G + "power-domain-cpu-cluster0/idle_states", "State  Time(ms)       Usage      Rejected   Above      Below      S2idle\nS0     100            10         0          0          0          0\nS1     200            20         1          0          0          0")
+        self.put(G + "power-domain-cpu-cluster0/idle_states_desc", "State  Latency(us)  Residency(us)  Name\nS0     3550         5309           cluster-sleep-0\nS1     6200         13959          cluster-sleep-1")
         self.put(G + "cx/current_state", "on")
         self.put(G + "cx/perf_state", "64")
         self.icc(2 ** 31 - 1)
@@ -66,6 +67,11 @@ class Phone:
         self.put("/sys/devices/platform/soc@0/a600000.usb/power/runtime_status", "active")
         self.put("/sys/devices/platform/soc@0/a600000.usb/power/control", "on")
         self.put("/sys/devices/platform/soc@0/a600000.usb/power/runtime_active_time", 1000000)
+        for k, v in (("control", "on"), ("runtime_status", "active"), ("runtime_usage", 1), ("runtime_active_kids", 0), ("runtime_enabled", "forbidden"), ("runtime_active_time", 1000000), ("runtime_suspended_time", 0)):
+            self.put(ps.USB + k, v)
+        self.put("/proc/softirqs", "                    CPU0       CPU1\n          HI:          1          2\n       TIMER:        100        200")
+        for c in range(8):
+            self.put(f"/sys/devices/system/cpu/cpu{c}/power/pm_qos_resume_latency_us", 0)
         self.irqs = {"20": ("pm8xxx_rtc_alarm", [0] * 8), "21": ("pm8941_pwrkey", [0] * 8), "22": ("ipcc_0", [5, 6] + [0] * 6)}
         self.irq()
         self.put("/sys/class/wakeup/wakeup3/name", "hid-aa:bb:cc:dd:ee:ff-battery")
@@ -124,7 +130,7 @@ class Phone:
 
     def icc(self, v):
         self.put("/sys/kernel/debug/interconnect/interconnect_summary", " node                                  tag          avg         peak\n" + "-" * 68 +
-                 f"\nebi                                                 0 {v:>12}\n  1d84000.ufshc                         7            0       {v:>8}\nother                                               0            0")
+                 f"\nebi                                                 0 {v:>12}\n  1d84000.ufshc                         7            0       {v:>8}\n  a600000.usb                           7      1000000      2500000\n  a600000.usb                           3            0         4000\nother                                               0            0\n  a600000.usb                           7            0        40000")
 
     def irq(self):
         for n, (who, c) in self.irqs.items():
@@ -275,15 +281,12 @@ class Memory(Case):
     def one(self, secs, **now):
         return ps.compare(*self.two(secs, lambda p: p.ddr(**now)))["memory"]
 
-    def test_clocks_alone_fill_the_time(self):
+    def test_a_line_as_long_as_the_time(self):
         m = self.one(300, lpm=299, slow=0, fast=1300)
-        self.assertEqual((m["is"], m["how"]), ("ok", "the clocks alone fill the time, so LPM lies inside them"))
-        # The reading of 30 December added both and got 50 % of twice the time
-        self.assertAlmostEqual(m["lpm"]["0xd4"] / (m["lpm"]["0xd4"] + m["freq"]["3196/9"]), 0.5, 2)
-        self.assertAlmostEqual(m["lpm"]["0xd4"] / m["least"], 0.997, 2)
+        self.assertEqual((m["is"], m["same"], m["lpm"]["0xd4"]), ("ok", [], 299.0))
 
-    def test_clocks_without_sleep(self):
-        self.assertEqual(self.one(300, lpm=150, slow=50, fast=1100)["how"], "clocks and LPM together fill the time")
+    def test_clocks_that_leave_time_out(self):
+        self.assertIn("150.0 s, but 300.0", self.one(300, lpm=150, slow=50, fast=1100)["is"])
 
     def test_old_numbers(self):
         self.assertIn("not usable", self.one(300, lpm=0, slow=0, fast=1000)["is"])
@@ -320,12 +323,18 @@ class Memory(Case):
             p.ddr(290, 0, 1300)
             put(280)
         c = ps.compare(*self.two(300, change))
-        self.assertIn("do not add them up", c["memory"]["how"])
-        self.assertIn("LPM 0xd3: 0 times, 280.0 s, 93 %, meaning not documented", ps.text(c))
+        self.assertIn("do not add them up", ps.text(c))
+        self.assertIn("LPM 0xd3: 0 entries, 280.0 s, 93 %", ps.text(c))
         self.assertNotIn("sleep 0x", ps.text(c))
 
-    def test_too_little_to_tell(self):
-        self.assertIn("too short to tell", self.one(300, lpm=1, slow=0, fast=1300)["how"])
+    def test_nothing_is_concluded(self):
+        """The words that were wrong before. A line at 0 says nothing about what the firmware does not count."""
+        for lpm in (0, 1, 299):
+            t = ps.text(ps.compare(*self.two(300, lambda p, v=lpm: p.ddr(v, 0, 1300))))
+            memory = t[t.index("Memory, from"):t.index("Asked of")]
+            for word in ("sleep", "was used", "inside", "never entered"):
+                self.assertNotIn(word, memory)
+            self.setUp()
 
 
 class Phone30December(Case):
@@ -351,7 +360,7 @@ class Phone30December(Case):
 
     def test_each_state_by_itself(self):
         m = ps.compare(*self.readings())["memory"]
-        self.assertEqual((m["is"], m["tracks"], m["how"]), ("ok", ["0xd0"], "the clocks alone fill the time, no low power mode was used"))
+        self.assertEqual((m["is"], m["same"]), ("ok", ["0xd0"]))
         self.assertEqual({n: round(v, 2) for n, v in m["lpm"].items()}, {"0xd4": 0, "0xd3": 0, "0x11": 0, "0xd0": 366.32})
         self.assertEqual(m["entries"], {"0xd4": [0, 0], "0xd3": [0, 0], "0x11": [0, 0], "0xd0": [0, 1]})
         self.assertEqual({n: round(v, 3) for n, v in m["freq"].items() if v}, {"1555/8": 2.041, "2736/11": 0.006, "3196/12": 364.276})
@@ -359,30 +368,29 @@ class Phone30December(Case):
 
     def test_what_is_said(self):
         t = ps.text(ps.compare(*self.readings()))
-        self.assertIn("LPM 0xd0: 366.3 s, the same as all clocks together, so it counts time and not sleep", t)
+        self.assertIn("LPM 0xd0: 0 entries, 366.3 s, 100 %, 1 entries since the start. Grew by the same as all clocks together, so both count the same time", t)
         for n in ("0xd4", "0xd3", "0x11"):
-            self.assertIn(f"LPM {n}: never entered since the start", t)
+            self.assertIn(f"LPM {n}: 0 entries, 0.0 s, 0 %, 0 entries since the start\n", t)
         self.assertIn("3196 MHz: 364.3 s, 99 %", t)
         self.assertNotIn("50 %", t)
 
     def test_with_tabs_as_the_driver_writes(self):
         tabs = lambda t: t.replace(" CP IDX", "\tCP IDX").replace(" count", "\tcount").replace(" Duration", "\tDuration")
-        self.assertEqual(ps.compare(*self.readings(change=tabs))["memory"]["tracks"], ["0xd0"])
+        self.assertEqual(ps.compare(*self.readings(change=tabs))["memory"]["same"], ["0xd0"])
 
     def test_real_low_power_beside_it(self):
         """Changed on purpose: 0xd4 used for 200 s. It has to show, 0xd0 must not hide it or be added to it."""
         b = self.text["after-release"].replace("0xd4 count:0 Duration (ticks):0", f"0xd4 count:7 Duration (ticks):{200 * HZ}")
         self.text["after-release"] = b
         c = ps.compare(*self.readings())
-        self.assertEqual((c["memory"]["lpm"]["0xd4"], c["memory"]["tracks"]), (200.0, ["0xd0"]))
-        self.assertIn("LPM 0xd4: 7 times, 200.0 s, 55 %", ps.text(c))
-        self.assertNotIn("add them up", c["memory"]["how"])
+        self.assertEqual((c["memory"]["lpm"]["0xd4"], c["memory"]["same"]), (200.0, ["0xd0"]))
+        self.assertIn("LPM 0xd4: 7 entries, 200.0 s, 55 %", ps.text(c))
 
     def test_the_name_alone_decides_nothing(self):
         """Changed on purpose: a 0xd0 that does not follow the clocks is shown as any other line."""
         self.text["after-release"] = self.text["after-release"].replace("61293822772", str(54260426036 + 100 * HZ))
         m = ps.compare(*self.readings())["memory"]
-        self.assertEqual((m["tracks"], m["lpm"]["0xd0"]), ([], 100.0))
+        self.assertEqual((m["same"], m["lpm"]["0xd0"]), ([], 100.0))
 
     def test_wrong_time_between(self):
         self.assertIn("not usable", ps.compare(*self.readings(secs=500))["memory"]["is"])
@@ -421,10 +429,68 @@ class Packs(Case):
         g = self.drain(3600, main=943, flip=213, mv=3700)
         self.assertEqual((g["is"], g["main"], g["flip"]), ("ok", 100, 40))
         self.assertTrue(g["ma"][0] < 140 < g["ma"][1])
-        # by hand: 100 mAh between 3.7 and 3.9 V, 40 mAh at 3.95 V, 1 mAh and 10 % either way
-        self.assertAlmostEqual(g["wh"][0], (99 * 3.7 + 39 * 3.95) * 0.9 / 1000)
-        self.assertAlmostEqual(g["wh"][1], (101 * 3.9 + 41 * 3.95) * 1.1 / 1000)
-        self.assertAlmostEqual(g["w"][1], g["wh"][1], 3)
+        # by hand: 100 mAh at the mean of 3.7 and 3.9 V, 40 mAh at 3.95 V
+        self.assertAlmostEqual(g["wh"], (100 * 3.8 + 40 * 3.95) / 1000)
+        self.assertAlmostEqual(g["w"], g["wh"], 6)
+
+    def test_time_of_each_pack(self):
+        """A reading that takes long: each pack counts from the moment it was read itself."""
+        a, b = self.two(3600, lambda p: (p.main(-73, 943), p.flip(-17, 213)))
+        for s, move in ((a, -500), (b, 400)):
+            s["pieces"]["main"]["t"] = [t + move for t in s["pieces"]["main"]["t"]]
+        g = ps.compare(a, b, {**self.good, "build": b["build"]})["charge"]
+        self.assertAlmostEqual(g["w"], (0.1 * 3.9 * 3600 / 4500) + (0.04 * 3.95), 6)
+        self.assertTrue(g["ma"][0] < 80 + 40 < g["ma"][1])
+
+    def test_called_an_estimate(self):
+        a, b = self.two(3600, lambda p: (p.main(-73, 943), p.flip(-17, 213)))
+        t = ps.text(ps.compare(a, b, {**self.good, "build": b["build"]}))
+        self.assertIn("estimate 0.55 Wh", t)
+        self.assertIn("no limit either way", t)
+
+    def test_one_supply_missing(self):
+        for n in ps.CABLES:
+            for hurt in (lambda n: shutil.rmtree(f"{TMP}/sys/class/power_supply/{n}"), lambda n: self.p.put(f"/sys/class/power_supply/{n}/online", 7), lambda n: self.p.put(f"/sys/class/power_supply/{n}/online", "")):
+                self.setUp()
+                hurt(n)
+                self.assertIn("whether a cable was there cannot be read", self.drain_plain()["is"])
+                with self.assertRaisesRegex(ps.Refused, "cannot be read"):
+                    ps.validate(60)
+
+    def drain_plain(self):
+        return ps.compare(*self.two(3600, lambda p: p.main(-73, 943)))["charge"]
+
+    def test_check_that_was_disturbed(self):
+        real = lambda secs: self.p.sleep(secs)
+
+        def slept(secs):
+            self.p.pass_time(secs, stopped=3)
+
+        def cable(secs):
+            real(secs)
+            self.p.put("/sys/class/wakeup/wakeup4/event_count", 9)
+
+        def stood(secs):
+            real(600)
+
+        def lost(secs):
+            real(secs)
+            os.path.exists(TMP + "/sys/class/wakeup/wakeup5/name") and os.unlink(TMP + "/sys/class/wakeup/wakeup5/name")
+        for f, why in ((slept, "slept or stood still"), (stood, "slept or stood still"), (cable, "reported something"), (lost, "cannot be read")):
+            self.setUp()
+            ps.sleep = f
+            with self.assertRaisesRegex(ps.Refused, why):
+                ps.validate(60)
+
+    def test_impossible_values(self):
+        for path, good, bad in ((B + "voltage_now", 3000000, 0), (B + "voltage_now", 4600000, 4600001), (B + "current_now", -10000000, 99000000), (B + "temp", 0, 450), (B + "capacity", 100, 101),
+                                (F + "voltage_now", 4480000, 4500000), (F + "current_now", -1499000, -1500000), (F + "temp", 449, -1), (F + "capacity", 1, 999), (F + "capacity", 100, 0)):
+            pack = ps.main_pack if path.startswith(B) else ps.flip_pack
+            self.p.put(path, good)
+            self.assertTrue(pack()["valid"], (path, good))
+            self.p.put(path, bad)
+            self.assertEqual((pack()["valid"], pack()["bad"]), (False, [path.split("/")[-1]]), (path, bad))
+            self.setUp()
 
     def test_counter_never_checked(self):
         g = self.drain(3600, checked=False, main=943)
@@ -476,7 +542,7 @@ class Packs(Case):
         a, b = self.two(10)
         with self.assertRaisesRegex(ps.Refused, "another kernel"):
             ps.compare(a, b, {**v, "build": "x"})
-        ps.save({"schema": 1}, f)
+        ps.save({"schema": 2}, f)
         with self.assertRaises(ps.Refused):
             ps.counter(f)
 
@@ -521,9 +587,43 @@ class Compare(Case):
 
     def test_idle_states(self):
         g = "/sys/kernel/debug/pm_genpd/power-domain-cpu-cluster0/idle_states"
-        c = ps.compare(*self.two(10, lambda p: p.put(g, ps.rd(g).replace("S1     200            20         1          0          0          0", "S1     5200           22         1          0          0          2"))))
-        self.assertEqual(c["domain_idle"], {"power-domain-cpu-cluster0 S1": [5000, 2, 0, 2]})
+        c = ps.compare(*self.two(10, lambda p: p.put(g, ps.rd(g).replace("S1     200            20         1          0          0          0", "S1     5200           22         1          4          7          2"))))
+        self.assertEqual(c["domain_idle"], {"power-domain-cpu-cluster0 S0": [0] * 6, "power-domain-cpu-cluster0 S1": [5000, 2, 0, 4, 7, 2]})
         self.assertEqual(c["on"], ["cx", "power-domain-cpu-cluster0"])
+        self.assertIn("cluster0 S1 (cluster-sleep-1, 6200 us in and out, worth it from 13959 us): ms 5000, used 2, refused 0, above 4, below 7, s2idle 2", ps.text(c, public=True))
+
+    def test_idle_state_that_is_missing(self):
+        g = "/sys/kernel/debug/pm_genpd/power-domain-cpu-cluster0/idle_states"
+        c = ps.compare(*self.two(10, lambda p: p.put(g, ps.rd(g).replace("S0     100 ", "S0     99  "))))
+        self.assertIsNone(c["domain_idle"]["power-domain-cpu-cluster0 S0"])
+        self.assertIn("cluster0 S0 (cluster-sleep-0, 3550 us in and out, worth it from 5309 us): missing at one end or went back", ps.text(c))
+
+    def test_what_issue_137_asked_for(self):
+        def change(p):
+            p.put(ps.USB + "runtime_active_time", 1010000)
+            p.put("/proc/softirqs", "                    CPU0       CPU1\n          HI:          1          1\n       TIMER:        150        250\n       SCHED:        5        5")
+            p.put("/sys/devices/system/cpu/cpu3/power/pm_qos_resume_latency_us", 100)
+        c = ps.compare(*self.two(10, change))
+        self.assertEqual(c["softirqs"], {"HI": None, "TIMER": 100, "SCHED": None})
+        self.assertEqual((c["usb"]["runtime_active_time"], c["usb"]["udc"], c["usb"]["autosuspend_delay_ms"]), (10000, None, None))
+        t = ps.text(c, public=True)
+        for part in ("USB asks at ebi: 1000000 / 2500000 kB/s, 0 / 4000 kB/s", "USB asks at other: 0 / 40000 kB/s", "udc not readable", "HI not usable, TIMER 100", "cpu3 100"):
+            self.assertIn(part, t)
+
+    def test_private_file_keeps_the_text(self):
+        self.p.put(Q + "cxsd", "Count = 4")
+        s = ps.take()["pieces"]
+        self.assertEqual(s["stat cxsd"]["raw"], {Q + "cxsd": "Count = 4"})
+        self.assertIn("DDR LPM Stat Name:0xd4", s["ddr_stats"]["raw"][Q + "ddr_stats"])
+        for n in ("bandwidth", "domains", "softirqs"):
+            self.assertTrue(s[n]["raw"], n)
+        self.assertNotIn("raw", s["main"])
+
+    def test_interrupts_that_went_back(self):
+        def change(p):
+            p.irqs["22"][1][0] = 0
+            p.irq()
+        self.assertIn("gone: 1, not in the list", ps.text(ps.compare(*self.two(10, change))))
 
     def test_suspend_counts(self):
         for first, second in ((None, 1), (1, None), (3, 1)):
@@ -556,7 +656,7 @@ class Compare(Case):
     def test_start_requests(self):
         self.assertIn("start requests still hold", ps.text(ps.compare(*self.two(10))))
         self.p.icc(2900000)
-        self.assertIn("1d84000.ufshc 2900 MB/s", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1020)))))
+        self.assertIn("1d84000.ufshc 0 / 2900 MB/s", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1020)))))
 
     def test_public(self):
         def change(p):
@@ -579,7 +679,7 @@ class Compare(Case):
         ps.save(ps.take(), f)
         self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
         ps.compare(ps.load(f), self.two(5)[1])
-        for text in ("", "{", "[]", "{}", '{"schema": 2}', '{"schema": 1, "boot": "", "kernel": "", "build": "", "pieces": {}}'):
+        for text in ("", "{", "[]", "{}", '{"schema": 1}', '{"schema": 2, "boot": "", "kernel": "", "build": "", "pieces": {}}'):
             with open(f, "w") as h:
                 h.write(text)
             with self.assertRaises(ps.Refused):
@@ -843,6 +943,103 @@ class Session(Case):
         self.charger()
         self.assertEqual(self.go()[0], 0, ss.record()[-1])
 
+    def test_one_after_the_other_is_not_both(self):
+        """The case from the review: main charges alone, then gives current as soon as flip takes some."""
+        self.release()
+        self.charger(flip="idle")
+
+        def turn():
+            self.p.main(-30, 1043, status="Discharging")
+            self.p.flip(200, 253, state="charge-enabled", watch=1, fcc=300)
+        self.p.events.append((self.p.boot + 100, turn))
+        self.assertEqual(self.go()[0], 1)
+        self.assertHow("FAIL", "did not charge together")
+
+    def test_charging_at_the_very_end(self):
+        """The owner takes his time with the answer. What holds after it counts."""
+        for hurt, how, part in ((lambda: self.p.main(-30, 1043), "STOP", "no longer charge together"), (lambda: self.p.flip(200, 253, state="charge-enabled", watch=0), "FAIL", "without its watchdog"),
+                                (lambda: self.p.flip(200, 253, state="charge-enabled", watch=1, fresh=False), "STOP", "no valid reading: monitor"), (lambda: self.p.put("/sys/class/power_supply/qcom-battmgr-usb/online", 0), "STOP", "too early")):
+            self.setUp()
+            ss.input = lambda _, h=hurt: (h(), "y")[1]
+            self.release()
+            self.charger()
+            self.assertEqual(self.go()[0], 1)
+            self.assertHow(how, part)
+
+    def test_interrupted_while_setting_the_alarm(self):
+        real = ss.write_once
+        for before in (False, True):
+            for other in (None, "777777"):
+                self.setUp()
+                fake = self.p.write_once
+
+                def write(path, value, fake=fake, before=before, other=other):
+                    if path == ss.ALARM and value != "0":
+                        if not before:
+                            fake(path, value)
+                        if other:
+                            self.p.put(path, other)
+                        raise KeyboardInterrupt
+                    fake(path, value)
+                ss.write_once = write
+                self.release()
+                self.assertEqual(self.go()[0], 1)
+                self.assertEqual((ps.rd(ss.ALARM), self.p.frozen), (other or "", 0), (before, other))
+                self.assertIn("stopped by hand", ss.record()[-1]["why"])
+        ss.write_once = real
+
+    def test_somebody_was_faster(self):
+        """The kernel refuses, and the alarm of the other one happens to look like ours. It stays."""
+        fake = self.p.write_once
+
+        def write(path, value):
+            if path == ss.ALARM and value != "0":
+                self.p.put(path, str(int(self.p.boot) + int(value)))
+                raise OSError(16, "busy")
+            fake(path, value)
+        ss.write_once = write
+        self.release()
+        self.assertEqual(self.go()[0], 1)
+        self.assertNotEqual(ps.rd(ss.ALARM), "")
+
+    def test_old_look(self):
+        """The last look at everything takes longer than it may. The disk before it may take as long as it likes."""
+        real, slow = ss.ready, ss.note
+
+        def ready(stage):
+            real(stage)
+            self.p.sleep(11)
+        ss.ready = ready
+        try:
+            self.failing("old by now", how="STOP", frozen=0)
+            self.assertEqual(ps.rd(ss.ALARM), "")
+        finally:
+            ss.ready = real
+        self.setUp()
+
+        def note(what, **kw):
+            slow(what, **kw)
+            if what == "sleep":
+                self.p.sleep(60)
+        ss.note = note
+        try:
+            self.release()
+            self.charger(130)
+            self.assertEqual(self.go()[0], 0, ss.record()[-1])
+        finally:
+            ss.note = slow
+
+    def test_one_supply_missing_or_senseless_values(self):
+        p = lambda: self.p
+        for hurt, part in ((lambda: shutil.rmtree(TMP + "/sys/class/power_supply/qcom-battmgr-usb"), "no cable"), (lambda: shutil.rmtree(TMP + "/sys/class/power_supply/qcom-battmgr-wls"), "no cable"),
+                           (lambda: p().put("/sys/class/power_supply/qcom-battmgr-usb/online", 7), "no cable"), (lambda: p().put(B + "voltage_now", 0), "batteries"), (lambda: p().put(F + "capacity", 999), "batteries")):
+            self.setUp()
+            hurt()
+            self.release()
+            self.assertIn("not everything", self.go()[1])
+            self.assertEqual([w for w, ok, _ in ss.prerequisites() if not ok], [part])
+            self.assertEqual(self.p.frozen, 0)
+
     def test_messages_of_the_real_wake(self):
         """What margay3 reported when it came back on 28 December, worded after issue 138. Kept in the log, no reason to stop."""
         self.p.on_sleep = lambda n: self.p.dmesg.extend(["[9] ath11k_pci 0000:01:00.0: failed to process regulatory info -22",
@@ -853,8 +1050,8 @@ class Session(Case):
 
     def test_charging(self):
         self.failing("no charger was plugged in", how="STOP")
-        for kw, how, part in (({"main": -50}, "FAIL", "main pack does not charge"), ({"watch": 0}, "FAIL", "without its watchdog"),
-                              ({"flip": "fault"}, "FAIL", "flip pack is fault"), ({"flip": "idle"}, "STOP", "did not begin to charge"),
+        for kw, how, part in (({"main": -50}, "FAIL", "main pack did not charge together"), ({"watch": 0}, "FAIL", "without its watchdog"),
+                              ({"flip": "fault"}, "FAIL", "flip pack is fault"), ({"flip": "idle"}, "STOP", "flip pack did not charge together"),
                               ({"flip": "disabled", "watch": 0}, "STOP", "disabled, so its charging is not shown"), ({"flip": "full", "watch": 0}, "STOP", "full, so its charging is not shown")):
             self.setUp()
             self.charger(**kw)

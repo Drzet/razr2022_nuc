@@ -22,6 +22,7 @@ ALARM, KERNEL = "/sys/class/rtc/rtc0/wakealarm", r"7\.3\.0-rc6-margay5(-[a-z0-9-
 STAGES = {1: [30], 2: [60] * 3, 3: [600] * 2}
 RESTING, BAD = ("disabled", "direct", "resistor", "qualifying", "paused", "idle", "full"), ("fault", "off-unconfirmed", "out-of-range")
 HOT, LOW = 430, 30      # 0.1 degrees, percent
+FRESH = 10              # s, how old the last look may be when the phone goes to sleep
 WATCH = "oneli-flip-watch.service"
 SERVICES = (WATCH, "oneli-paired.service", "NetworkManager.service")
 TROUBLE = re.compile(r"\bOops\b|\bBUG:|\bWARNING:|Internal error|hung task|soft lockup|hard LOCKUP|rcu.*stall|PM: .*(failed|error)|failed to (suspend|resume)|timed out waiting|gmu.*timed out|crash detected|fatal error received", re.I)
@@ -109,15 +110,12 @@ def packs():
     """Both packs with every value that a decision here rests on. A missing one is never taken for a good one."""
     m, f = ps.main_pack(), ps.flip_pack()
     for n, d in (("main", m), ("flip", f)):
-        gone = [k for k in ("current_now", "voltage_now", "temp", "capacity") if d[k] is None]
-        need(d["valid"] and not gone, f"the {n} pack gives no valid reading" + (": " + ", ".join(gone) if gone else ""))
+        need(d["valid"], f"the {n} pack gives no valid reading: " + ", ".join(d["bad"]))
     return m, f
 
 
 def plugged():
-    c = ps.cables()
-    need(c, "whether a cable is there cannot be read")
-    return any(v != "0" for v in c.values())
+    return any(v == "1" for v in ps.cables().values())      # an error if one of the two cannot be read
 
 
 def wifi():
@@ -251,7 +249,9 @@ def clock_now():
 
 
 class Alarm:
-    """The clock has one alarm for everybody. Only set when free, only cleared if it is still this one."""
+    """The clock has one alarm for everybody. Set only when free, cleared only if it still reads as set here.
+    Not exclusive: another program can change it between the look and the clearing, or between ahead() and the sleep.
+    The kernel offers no lock against that. It would show as an early wake or as an alarm that did not wake."""
 
     def __init__(self, secs):
         self.secs, self.at = secs, None
@@ -259,14 +259,25 @@ class Alarm:
     def __enter__(self):
         need(not rd(ALARM), "another alarm is set")
         self.fired, a = alarms(), clock_now()
+        wrote = False
         try:
-            write_once(ALARM, f"+{self.secs}")  # the kernel refuses this if somebody was faster
-        finally:                                # also after Ctrl-C in between
-            seen = rd(ALARM)
-            if seen.isdecimal() and a + self.secs <= int(seen) <= clock_now() + self.secs:
-                self.at = seen
-        need(self.at, "the clock did not take the alarm, or took another one")
-        return self
+            try:
+                write_once(ALARM, f"+{self.secs}")      # the kernel refuses this if somebody was faster
+                wrote = True
+            except OSError:
+                raise
+            except BaseException:       # Ctrl-C: perhaps before the write, perhaps after
+                wrote = True
+                raise
+            finally:
+                seen = rd(ALARM)
+                if wrote and seen.isdecimal() and a + self.secs <= int(seen) <= clock_now() + self.secs:
+                    self.at = seen
+            need(self.at, "the clock did not take the alarm, or took another one")
+            return self
+        except BaseException:           # without this nobody clears it: a failed entry has no exit
+            self.clear()
+            raise
 
     def ahead(self):
         """Still set, still ours, not fired, and nearly all of the time left."""
@@ -274,6 +285,9 @@ class Alarm:
         need(int(self.at) - clock_now() >= self.secs - 2, "it took too long between alarm and sleep")
 
     def __exit__(self, *_):
+        self.clear()
+
+    def clear(self):
         if self.at is not None and rd(ALARM) == self.at:
             write_once(ALARM, "0")
             if rd(ALARM):
@@ -341,11 +355,13 @@ def cycle(n, secs, stage):
     ps.save(a, f"{OUT}/{n:02d}-before.json")
     had = ps.suspend()
     os.sync()                   # slow at times, so before the alarm
+    note("sleep", cycle=n, secs=secs)   # onto the disk first, that can be slow too
+    looked = ps.clocks()["boot"]
     ready(stage)
-    note("sleep", cycle=n, secs=secs)
     with Alarm(secs) as alarm:
-        t = ps.clocks()
         alarm.ahead()
+        t = ps.clocks()
+        need(t["boot"] - looked <= FRESH, "the last look at everything took too long and is old by now")
         try:
             freeze()
             error = None
@@ -386,30 +402,26 @@ def charging():
     else:
         raise Stop("no charger was plugged in, so charging after sleep is not shown")
 
-    def good():
-        m, f = ps.main_pack(), ps.flip_pack()
-        need(f["state"] not in BAD, f"the flip pack is {f['state']}", Fail)
-        need(None not in (m["temp"], f["temp"]) and m["temp"] < HOT + 20 and f["temp"] < HOT + 20, "a pack is warmer than 45 degrees, or its temperature is gone", Fail)
-        need(plugged(), "the charger was unplugged too early")
-        need(f["state"] != "charge-enabled" or f["settings"].get("watch") == "1", "the flip pack charges without its watchdog", Fail)
-        need(m["status"] != "Full", "the main pack is full, so its charging is not shown")
-        return m["valid"] and m["current_now"] > 0
-    wait_for(good, 60, "the main pack does not charge within a minute")
+    for i in range(180):
+        m, f, both = together()
+        if both:
+            break
+        sleep(1)
+    else:
+        need(m["current_now"] > 0, "the main pack did not charge together with the flip pack within three minutes", Fail)
+        raise Stop(f"the sleeps are good, but the flip pack did not charge together with the main pack within three minutes. Its driver may have a reason: {f['state']}")
+    say(f"Charging: main {m['current_now'] // 1000} mA, flip {f['current_now'] // 1000} mA")
 
-    def flip():
-        good()
-        f = ps.flip_pack()
-        need(f["state"] not in ("full", "disabled"), f"the flip pack is {f['state']}, so its charging is not shown")
-        return f["state"] == "charge-enabled" and f["valid"] and f["current_now"] > 0
-    try:
-        wait_for(flip, 180, "slow")
-    except Fail as e:
-        if str(e) != "slow":
-            raise
-        raise Stop("the sleeps and the main pack are good, but the flip pack did not begin to charge within three minutes. Its driver may have a reason: " + ps.flip_pack()["state"]) from None
+
+def together():
+    """One look at both packs: do both take current now, the flip pack with its watchdog?"""
     m, f = packs()
-    note("charging", main_ma=m["current_now"] // 1000, flip_ma=(f["current_now"] or 0) // 1000, flip=f["state"])
-    say(f"Charging: main {m['current_now'] // 1000} mA, flip {(f['current_now'] or 0) // 1000} mA, {f['state']}")
+    need(plugged(), "the charger was unplugged too early")
+    need(f["state"] not in BAD, f"the flip pack is {f['state']}", Fail)
+    need(f["state"] != "charge-enabled" or f["settings"].get("watch") == "1", "the flip pack charges without its watchdog", Fail)
+    need(m["status"] != "Full", "the main pack is full, so its charging is not shown")
+    need(f["state"] not in ("full", "disabled"), f"the flip pack is {f['state']}, so its charging is not shown")
+    return m, f, m["current_now"] > 0 and f["state"] == "charge-enabled" and f["current_now"] > 0
 
 
 def owner():
@@ -458,8 +470,11 @@ def session():
             got.append(cycle(n, secs, top))
         charging()
         seen = owner()
+        m, f, both = together()         # the question can take minutes. What counts is now
+        note("charging", main_ma=m["current_now"] // 1000, flip_ma=f["current_now"] // 1000, flip=f["state"])
+        need(both, f"at the end the packs no longer charge together: main {m['current_now'] // 1000} mA, flip {f['current_now'] // 1000} mA, {f['state']}")
         silent = " Wi-Fi's router did not answer before either, so data is not tested." if any(w for _, w in got) else ""
-        how, why = "RETURNED", (f"stage {top}: back from {len(plan)} sleeps, processors stopped {min(g for g, _ in got):.0f} to {max(g for g, _ in got):.0f} %, both packs charge. "
+        how, why = "RETURNED", (f"stage {top}: back from {len(plan)} sleeps, processors stopped {min(g for g, _ in got):.0f} to {max(g for g, _ in got):.0f} %, both packs charge at the end, main {m['current_now'] // 1000} and flip {f['current_now'] // 1000} mA. "
                                 f"Picture and touch: {seen}.{silent} Not tested: Bluetooth, sound, sensors, cameras, modem, dock, power key")
     except Fail as e:
         how, why = "FAIL", str(e)
