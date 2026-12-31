@@ -24,9 +24,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 4. **A window for the eSIM · `cellular`.** `lpa-gtk`, as its own pull request. It has to load profiles in pieces of 255 bytes, see [LESSONS](LESSONS.md).
-5. **Wi-Fi saving · `housekeeping`** ([#76](https://github.com/Drzet/razr2022_nuc/issues/76)). Installed and running on the phone as user service `wifi-lock-powersave`, it follows the screen lock. It is not in the repository, so a new installation would lose it. Script and unit are in [#138](https://github.com/Drzet/razr2022_nuc/issues/138). Bring them in as one pull request, offline, then this line goes.
-6. **The next recipe:** without the long unattended trial, the 30 minute drain and the 10 MB downloads.
-7. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
+5. **The next recipe:** without the long unattended trial, the 30 minute drain and the 10 MB downloads.
+6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
 
