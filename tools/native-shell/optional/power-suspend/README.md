@@ -7,6 +7,7 @@ For [#139](https://github.com/Drzet/razr2022_nuc/issues/139). What the counters 
 | `power-snapshot` | reads the power counters and compares two readings. Changes nothing |
 | `suspend-session` | one session of s2idle with the clock's alarm. Does nothing without a release line |
 | `test-power` | both against a made-up phone. No hardware |
+| `fixtures/` | `ddr_stats` of the owner's phone, 30 December, from #138 |
 | `candidate/` | one patch, only shows two numbers more. In no recipe |
 
 ## power-snapshot
@@ -22,6 +23,7 @@ sudo ./power-snapshot compare --public ~/idle/first.json ~/idle/second.json
 - The files are private and stay on the phone. `--public` leaves out names that could be an address or a serial number. Read it before you post it.
 - Without `sudo` everything from debugfs is reported as `denied`.
 - **Batteries:** minus means the pack gives current. Each has its own counter. Energy only as a range, from 10 mAh on, without a cable at the ends or in between, and only with `--counter`: the check of `validate`, made awake on the same kernel. The currents shown are of the second reading, not of the time in between.
+- **Memory:** every line of `ddr_stats` by itself. `0xd0` counted all the time that passed and not sleep, that is seen from the numbers each time.
 - **Conditions** that changed between the readings are named: screens, processors, radios, Wi-Fi saving, USB, flip pack, requests held since the start.
 - **It gives no number** if the phone was restarted, a counter went back, or a sleep is longer than the time that passed. A missing or empty file is never a zero.
 - It opens only the files in its list. `debug/gpio` and `af00000` are not among them, and the test fails if one is opened.

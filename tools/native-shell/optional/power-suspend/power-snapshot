@@ -18,7 +18,8 @@ SCHEMA, HZ, START = 1, 19200000, 2 ** 31 - 1
 SOC = ("aosd", "cxsd", "ddr")
 # Motorola's device tree for this chip names these. gpu and display exist in Linux' list only
 PARTS = ("apss", "modem", "adsp", "adsp_island", "cdsp", "slpi", "slpi_island")
-STEP = 1            # mAh, both charge counters
+STEP = 1            # mAh. Flip: from its driver. Main: assumed, its firmware does not say
+TRACKS = 0.001      # s. 0xd0 followed the sum of the clocks to 0.00002 s (issue 138)
 ENOUGH, AGREE = 10, 0.1     # mAh that have to flow, and how far counter and current may differ
 sleep = time.sleep
 
@@ -202,7 +203,7 @@ def wakeups():
 def suspend():
     d = {n: maybe("/sys/power/suspend_stats/" + n) for n in names("/sys/power/suspend_stats")}
     d["state"], d["mem_sleep"], d["wakeup_irq"] = rd("/sys/power/state"), maybe("/sys/power/mem_sleep"), maybe("/sys/power/pm_wakeup_irq")
-    d["masked"] = [t for t in ("sleep", "suspend", "hibernate", "hybrid-sleep")
+    d["masked"] = [t for t in ("sleep", "suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate")
                    if os.path.islink(p := f"{R}/etc/systemd/system/{t}.target") and os.readlink(p) == "/dev/null"]
     return d
 
@@ -346,11 +347,16 @@ def memory(a, b, hz):
         long = [n for n, v in out[k].items() if v > most * 1.01 + 0.01]
         if long:
             return {"is": f"{long[0]} grew by more than the time that passed, not usable"}
-    f, l = sum(out["freq"].values()), sum(out["lpm"].values())
+    f = sum(out["freq"].values())
     fits = lambda s: least * 0.99 - 0.01 <= s <= most * 1.01 + 0.01
+    # A line that grows exactly as all clocks together, while these fill the time, counts time and not sleep. Judged by its numbers, not by its name.
+    # It stays in the list, but in no sum
+    out["tracks"] = [n for n, v in out["lpm"].items() if fits(f) and v > 1 and abs(v - f) <= TRACKS]
+    out["entries"] = {n: [v[0] - a["data"]["lpm"].get(n, [0])[0], v[0]] for n, v in b["data"]["lpm"].items()}
+    l = sum(v for n, v in out["lpm"].items() if n not in out["tracks"])
     if fits(f):
         if l < 0.001:
-            how = "no LPM line grew"
+            how = "the clocks alone fill the time, no low power mode was used"
         elif fits(f + l):
             how = "LPM too short to tell how the two lists relate"
         else:
@@ -398,6 +404,11 @@ def charge(a, b, c, passed):
     return {"is": "ok", **out, "ma": [sum(low.values()) / hours, sum(high.values()) / hours], "wh": wh, "w": [e / hours for e in wh]}
 
 
+def agrees(counted, given):
+    """mAh from a counter against mAh from the current."""
+    return given >= ENOUGH and abs(counted - given) <= STEP + AGREE * given
+
+
 def validate(secs, sleep_step=5):
     """The counters against the current, added up every five seconds. This keeps the phone awake and says nothing about sleep."""
     def one():
@@ -419,7 +430,7 @@ def validate(secs, sleep_step=5):
     for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
         counted = (first[1][n][k] - last[1][n][k]) / 1000
         out[n] = {"counter": counted, "current": given[n],
-                  "agrees": given[n] >= ENOUGH and abs(counted - given[n]) <= STEP + AGREE * given[n]}
+                  "agrees": agrees(counted, given[n])}
     return out
 
 
@@ -525,7 +536,9 @@ def text(c, public=False):
     if m["is"] == "ok":
         part = lambda v: f"{v:.1f} s, {pct(shares(v, m['least'], m['most']))}"
         out.append(f"Memory, from ddr_stats ({m['how']}):")
-        out += [f"  LPM {n}, meaning not documented: {part(v)}" for n, v in m["lpm"].items()] + [f"  {n.split('/')[0]} MHz: {part(v)}" for n, v in m["freq"].items() if v >= 0.05]
+        out += [f"  LPM {n}: " + (f"{v:.1f} s, the same as all clocks together, so it counts time and not sleep" if n in m["tracks"] else
+                                  "never entered since the start" if not m["entries"][n][1] and not v else
+                                  f"{m['entries'][n][0]} times, {part(v)}, meaning not documented") for n, v in m["lpm"].items()] + [f"  {n.split('/')[0]} MHz: {part(v)}" for n, v in m["freq"].items() if v >= 0.05]
     else:
         out.append("Memory, from ddr_stats: " + m["is"])
     for n, r in c.get("memory_asked", {}).items():
