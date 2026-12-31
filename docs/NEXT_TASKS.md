@@ -24,7 +24,9 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
 3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
 4. **A window for the eSIM · `cellular`.** Written and tried offline: [`esim-window`](../tools/esim-window/README.md). Next: the owner installs it on the phone.
-5. **The next recipe:** without the long unattended trial, the 30 minute drain and the 10 MB downloads.
+5. **The next kernel · `kernel`:**
+   - `CONFIG_NF_CONNTRACK_MARK=y` ([#151](https://github.com/Drzet/razr2022_nuc/issues/151)). Without it NordVPN's firewall, kill switch and Meshnet permissions do not work. Built in, so kernel and all modules are built anew. Until then `nordvpn set firewall off`: VPN without a kill switch.
+   - Its recipe: without the long unattended trial, the 30 minute drain and the 10 MB downloads.
 6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
