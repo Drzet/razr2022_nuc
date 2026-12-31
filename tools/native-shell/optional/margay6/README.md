@@ -35,4 +35,5 @@ The kernel starts with memory at full speed, as today. `oneli-memory.timer` runs
 3. **What was hidden until now:** inner and outer screen, monitor with the inner screen on, both cameras, a video, dock with network and disk, Wi-Fi, mobile data, sound. Flicker, dropped pictures or errors mean that a part asks for too little.
 4. Current at rest, as measured before.
 
-**Open:** why memory ran at 1555 and not 768 MHz while awake on 30 December. Linux asked for 2.5 GB/s only, by USB, which 768 MHz carries. Another processor in the chip may ask as well, Linux does not see that [INFERRED].
+**Open:** will memory ever go below 1555 MHz? On 30 December it did not, although Linux asked for 2.9 GB/s at most, which 768 MHz carries ([record](../../../../docs/evidence/memory-speed-measured-2026-12-30.md)). The 41 mA are measured with 1555, so nothing depends on it.
+One thing can be tried in the same start, at the end and without a cable: USB asks for 2.5 GB/s all the time because it never sleeps. With `power/control` of `a600000.usb` on `auto` that request goes. If memory then rests at 547 MHz, there is more to gain. Only as a trial, it touches [#101](https://github.com/Drzet/razr2022_nuc/issues/101) and #44.
