@@ -39,7 +39,7 @@ Reads only: two readings, four hours apart, nothing in between. No setting, no s
 1. **Start, once:**
 
    ```
-   sudo sh -ec 'd=/var/lib/oneli-quiet; [ ! -e "$d/1" ] || { echo "STOP: a capture is there already: $d/1"; exit 1; }; mkdir -p -m 700 "$d"; curl -fsSLo "$d/power-snapshot" https://raw.githubusercontent.com/Drzet/razr2022_nuc/ac2b8e0de4866d531b231738536c37ffad5b1bcc/tools/native-shell/optional/power-suspend/power-snapshot; echo "5a1ddf647306b3243bf82dc9a9a558f093093e5c7079d03c4c51efdbb59c011a  $d/power-snapshot" | sha256sum -c --quiet -; systemd-run --unit=oneli-quiet --collect /usr/bin/python3 -IB "$d/power-snapshot" capture 14400 "$d/1"'
+   sudo sh -ec 'd=/var/lib/oneli-quiet; [ ! -e "$d/1" ] || { echo "STOP: a capture is there already: $d/1"; exit 1; }; mkdir -p -m 700 "$d"; curl -fsSLo "$d/power-snapshot" https://raw.githubusercontent.com/Drzet/razr2022_nuc/5703fe7209a68a52e0808390e4fb78cc19cb18f5/tools/native-shell/optional/power-suspend/power-snapshot; echo "34af6f2dd0561d80545d49c6516356fc75701af30327eaf7c1ebdc95c88dc8b5  $d/power-snapshot" | sha256sum -c --quiet -; systemd-run --unit=oneli-quiet --collect /usr/bin/python3 -IB "$d/power-snapshot" capture 14400 "$d/1"'
    ```
 
 2. Close the Claude app, Remote Control and SSH. Unplug everything. Lock the phone. The first reading comes when both screens have been dark for a minute. It waits up to 30 minutes for that. The terminal may be closed.
