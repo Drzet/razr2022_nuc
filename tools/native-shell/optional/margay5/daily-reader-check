@@ -1,0 +1,52 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Generate both readers in an empty private directory for staging and back.
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd)
+cd "$1"
+mkdir old
+bash "$D/../margay4-paired/reader-check" "$PWD/old"
+cp old/paired-reader paired-reader
+patch --batch --fuzz=0 paired-reader < "$D/daily-reader.diff"
+python3 -IB - <<'PY'
+from pathlib import Path
+import runpy
+m = runpy.run_path("paired-reader")
+p = Path("sys/class/power_supply/oneli-flip")
+p.mkdir(parents=True)
+# Reading state separately would fail.
+(p/"state").mkdir()
+messages = []
+def say(title, message):
+    messages.append(message)
+    return True
+a = m["Alarms"](say, lambda: now)
+def check(t, value, wanted):
+    global now
+    now = t
+    (p/"monitor").write_text(value)
+    row = m["sample"](Path("."))
+    a.step(row)
+    assert set(a.last) == set(wanted), (row, a.last, wanted)
+normal = "v1 399 325 291 4273 79 2 310 1926 392 0 0 0"
+missing = "error -11 1 0 0 0"
+for t in range(0, 600, 10):
+    check(t, normal, [])
+check(600, missing, [])
+check(899, missing, [])
+check(900, normal, [])
+check(910, missing, [])
+check(1209, missing, [])
+assert not messages
+check(1210, missing, ["blind"])
+check(1220, normal, [])
+assert len(messages) == 1
+check(1230, normal.replace("399", "400"), ["flip-hot"])
+check(1240, normal.replace("310", "400"), ["main-hot"])
+check(1250, "error -5 1 1 0 0 450 300", ["fault", "flip-hot"])
+check(1260, "error -5 1 1 0 0", ["fault"])
+check(1270, normal.replace("392 0", "392 1"), ["fault"])
+check(1280, normal, [])
+assert len(messages) == 5
+print("PASS daily reader, no separate state read, heat, latched fault, quiet pauses, five minutes")
+PY

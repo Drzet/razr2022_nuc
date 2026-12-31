@@ -1,0 +1,140 @@
+Subject: [PATCH] power: supply: oneli: correct wall charge sag and isolate cable changes
+SPDX-License-Identifier: GPL-2.0-only
+
+By flip for #58, after 0015-full. Keep the bridge calculation and all
+output deadlines. Use 500 milliohms while charging, including the ramp.
+Do not back off for disagreeing cable indications or a single transient
+main read. Keep the latch and recent hot readings visible on error.
+
+diff --git a/drivers/power/supply/oneli_auto.h b/drivers/power/supply/oneli_auto.h
+index 30e312d3387b349272cc1a40931ec1deb4de9576..584d4e8e4ce5f441de7716140d1579dec7900848 100644
+--- a/drivers/power/supply/oneli_auto.h
++++ b/drivers/power/supply/oneli_auto.h
+@@ -29,14 +29,14 @@ static inline const char *auto_demand(struct automatic *a, const struct reading
+ 	int bound = a->previous;
+ 
+ 	*out = (struct demand){0};
+-	if (s->online != s->vbus)
+-		return "input-disagreement";
+-	if (a->mode && a->mode != wanted)
+-		return "source-change";
+ 	if (protected_now(&a->policy, s, ms))
+ 		return "protection";
+ 	if (!sane(s) || s->cooling < 0 || s->cooling >= 4)
+ 		return "pack-range";
++	if (s->online != s->vbus)
++		return "input-disagreement";
++	if (a->mode && a->mode != wanted)
++		return "source-change";
+ 	/* Remember full even when it was first observed at rest. */
+ 	if (s->done || s->soc == 100 || (s->flags & 512) || s->flip_mv >= 4480)
+ 		a->policy.full = 1;
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+index 3f0812a99c86032fc895937e67ab56551e0bb697..ece9c553ff403597dac67a2a1e26823022fc71ed 100644
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -39,7 +39,9 @@ struct flip {
+ 	s64 last_ms, sample_start;
+ 	bool stopped, suspended, latched, fresh, detected;
+ 	int fault_history, live_fault, cooling;
+-	bool retry_stop, first_fault_read;
++	bool retry_stop, first_fault_read, main_again;
++	s64 hot_until;
++	int hot_flip, hot_main;
+ 	unsigned int failures, generation;
+ 	s64 retry_at, slow_after, healthy_since;
+ 	int interval_ms;
+@@ -390,9 +392,33 @@ static void poll_pack(struct work_struct *work)
+ 		goto out;
+ 	}
+ 	if (!ret) {
++		/* Preserve a recent heat warning even when the policy rejects
++		 * this reading. Never use it to control the charger.
++		 */
++		f->hot_flip = s.flip_dc;
++		f->hot_main = s.main_dc;
++		f->hot_until = s.flip_dc >= 400 || s.main_dc >= 400 ?
++			       start + 30000 : 0;
+ 		why = "read-charger";
+ 		ret = read_charger(f, &s);
+ 	}
++	/* One transient GLINK miss at a cable edge. The old sample keeps
++	 * its original deadline and can never grant a new output.
++	 */
++	if (ret == -EAGAIN && !strcmp(why, "read-main") && !f->main_again &&
++	    now_ms() - start < SAMPLE_MS &&
++	    (!f->fresh || now_ms() - f->last_ms < expiry_ms(f))) {
++		bool fresh = f->fresh;
++
++		f->main_again = true;
++		if (!stop_outputs(f, "cable-changing", 0, &s, watch_age()))
++			f->fresh = fresh;
++		f->retry_at = now_ms() + SAMPLE_MS;
++		mod_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(SAMPLE_MS));
++		goto out;
++	}
++	if (!ret)
++		f->main_again = false;
+ 	if (ret == -EUCLEAN)
+ 		f->latched = true;
+ 	if (ret || now_ms() - start >= SAMPLE_MS ||
+@@ -415,6 +441,18 @@ static void poll_pack(struct work_struct *work)
+ 			if (f->cycle.policy.locked || (!strcmp(why, "flip-current") && s.flip_ma > 0) ||
+ 			    !strcmp(why, "protection"))
+ 				f->latched = true;
++			/* A complete sample with asynchronous cable indicators.
++			 * Isolate and restart qualification, but publish the data.
++			 */
++			if (!strcmp(why, "input-disagreement")) {
++				ret = stop_outputs(f, why, 0, &s, watch_age());
++				f->retry_at = now_ms() + SAMPLE_MS;
++				if (!ret)
++					goto publish;
++				mod_delayed_work(system_unbound_wq, &f->poll,
++						 msecs_to_jiffies(SAMPLE_MS));
++				goto out;
++			}
+ 			if (!strcmp(why, "source-change") || !strcmp(why, "evened-out") ||
+ 			    !strcmp(why, "full") || !strcmp(why, "paired-gap") ||
+ 			    !strcmp(why, "deficit-30s")) {
+@@ -463,6 +501,7 @@ static void poll_pack(struct work_struct *work)
+ 	}
+ 	if (d.ma || d.path)
+ 		f->reason = NULL;
++publish:
+ 	/* Android uses 100 s on battery. Bound our reversal detection more
+ 	 * tightly. Events, a change of path or load, or any reversal restore
+ 	 * one-second polling. Compare before use_moved changes the path.
+@@ -596,7 +635,12 @@ static ssize_t monitor_show(struct device *dev, struct device_attribute *attr, c
+ 	ssize_t n;
+ 
+ 	mutex_lock(&f->lock);
+-	if (!f->fresh || now_ms() - f->last_ms >= expiry_ms(f))
++	if ((!f->fresh || now_ms() - f->last_ms >= expiry_ms(f)) &&
++	    now_ms() < f->hot_until)
++		n = sysfs_emit(buf, "error %d %u %d %d %d %d %d\n", f->last_error,
++			       f->failures, f->latched, f->fault_history, f->live_fault,
++			       f->hot_flip, f->hot_main);
++	else if (!f->fresh || now_ms() - f->last_ms >= expiry_ms(f))
+ 		n = sysfs_emit(buf, "error %d %u %d %d %d\n", f->last_error,
+ 			       f->failures, f->latched, f->fault_history, f->live_fault);
+ 	else
+diff --git a/drivers/power/supply/oneli_policy.h b/drivers/power/supply/oneli_policy.h
+index 70992ad64a32e5890b093e35a65f8048cbf1ed7f..c6ee58922e0e7f7d18fcc8bcc3b13e94108724ba 100644
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -35,7 +35,13 @@ struct protection {
+ 
+ static inline int ocv_gap(const struct reading *s)
+ {
+-	return (s->flip_mv - s->flip_ma * 40 / 1000) -
++	/* #58: 291 mA raised the flip terminal by up to 191 mV.
++	 * Use the low end of the measured range for wall charging,
++	 * including the ramp. Keep the original bridge calculation.
++	 */
++	int mohms = s->online && s->vbus && s->flip_ma > 0 ? 500 : 40;
++
++	return (s->flip_mv - s->flip_ma * mohms / 1000) -
+ 	       (s->main_mv - s->main_ma * 60 / 1000);
+ }
+ 

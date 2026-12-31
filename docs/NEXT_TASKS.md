@@ -16,7 +16,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 2. `margay4` (`70f17625`): **installed and checked, 29 December.** Way back: `install-margay4 back`.
 3. First charge, first use: **passed, 29 and 30 December**, with [margay4-flip](../tools/native-shell/optional/margay4-flip/README.md) and [margay4-flip3](../tools/native-shell/optional/margay4-flip3/README.md). Both packs powered the phone for over three minutes, the charge reached 480 mA. It ended early at a wrong limit for the main pack, not at a fault. Phone back on `margay4`, all starts spent.
 4. `flip` · **[`margay4-paired`](../tools/native-shell/optional/margay4-paired/README.md) is installed since 30 December, 20:45.** Recipe `f18811241ad5`, image `cb736ae920b3`. The flip pack charges and is used by itself. Way back: `./run back` to `margay4`. **Open:** idle drain was 256 mA with the pack and 198 mA without, three minutes each, not a fair comparison. Measure over hours. With the next recipe: the search for `Oops:` in `run` also matches `ramoops:`, a false stop.
-   - Owner request, #58 · [Battery gauges](../tools/native-shell/optional/margay4-gauges/README.md) ready for source review. Check both full capacities before combining. No build or start released.
+   - #58 · Gauges accepted. [Daily charging fix](../tools/native-shell/optional/margay5/0016-daily.patch) and reader ready for review. `cellular` integrates both into margay5. Check both full capacities before combining.
 
 ### The other work
 
