@@ -4,7 +4,7 @@
 # waits until Claude is closed, the cable out and both screens dark, then check, session, results, clear.
 # The same command again shows how it stands or the result. Also as usb-test.txt on the desktop. Works over SSH by Wi-Fi: start, log out. The unit is in /run, a restart takes it away.
 set -uo pipefail
-C=e23cd086bc4675f698b7cad1b83134fbea82ffe1
+C=581285c757544ac33aa7624afa6be8f8cc664f00
 D=${TEST_D:-/var/lib/oneli-usb-test}; U=${TEST_U:-/run/systemd/system/oneli-usb-aba.service}; S=${TEST_S:-}; V=$S/var/lib/oneli-usb-aba
 P=$S/sys/bus/platform/devices/a600000.usb/power; T="/usr/bin/python3 -IB $D/usb-runtime/usb-aba"
 no() { echo "NOT STARTED: $1" >&2; exit 1; }
@@ -20,7 +20,7 @@ start)
   [ "$(id -u)" = 0 ] || no "as root"
   case $(systemctl is-active oneli-usb-aba) in
     active|deactivating) echo "The test is running. Log out and leave the phone alone for 10 minutes."; exit 0 ;;
-    activating) echo "The test is waiting."; W=$(local_); [ -z "$W" ] || echo "In the way: $W"; echo "It also waits until SSH is logged out."; exit 0 ;; esac
+    activating) systemctl stop oneli-usb-aba ;; esac     # still waiting: begin anew
   if [ -e "$V/completed" ]; then cat "$(cat "$D/out")"; exit 0; fi
   # Before A1.json USB was never switched: a start may be repeated, what it left is put aside
   [ ! -e "$V/restore-required" ] && [ ! -e "$V/A1.json" ] || { cat "$(cat "$D/out")" 2>/dev/null; no "it stopped after USB was switched, no second run. Send this to coordinator"; }
@@ -28,8 +28,10 @@ start)
   [ ! -e "$V" ] || rmdir "$V" 2>/dev/null || mv "$V" "$V.stopped-$(date +%s)" || no "the old start could not be put aside"
   H=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6); [ -d "$H" ] || no "no home folder"; [ ! -d "$H/Desktop" ] || H=$H/Desktop
   mkdir -p -m 700 "$D/usb-runtime" "$D/power-suspend" || no "no space"
-  get usb-runtime/usb-aba ec13d76afac98dcbc337fae9cb2de90efba074fc54f97391993d81a5ba4a95d0
+  get usb-runtime/usb-aba e500171268c8c720227fbc32459b61dc1524340d1d378207d39aa7f318dd24ed
+  get usb-runtime/preflight 2f3c0ce5cbd93ed5d5dee33ec1498cb8fa36457d492556ce7469140b40a10c03
   get power-suspend/power-snapshot 34af6f2dd0561d80545d49c6516356fc75701af30327eaf7c1ebdc95c88dc8b5
+  /usr/bin/python3 -IB "$D/usb-runtime/preflight" || no "something cannot be read as expected. Paste this to coordinator. Nothing was changed"
   install -m 700 "$0" "$D/usb-test" && echo "$H/usb-test.txt" > "$D/out" && mkdir -p "${U%/*}" && cat > "$U" <<EOF || no "the service was not written"
 [Unit]
 Description=One USB comparison, issue 136
