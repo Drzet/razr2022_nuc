@@ -23,9 +23,10 @@ flash() { # image, sha256, "now" when the phone is in fastboot already
 logs() { S 'journalctl -b -o short-monotonic --no-pager' > "$OUT/journal.log" 2>/dev/null; }
 ram() {
   local apn id; [ ! -e "$OUT/installing" ] || halt "the installation has begun. Use ./run finish or ./run back"; source_id
-  grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "The coordinator has not released a start of this recipe. Nothing was done"; [ ! -e "$OUT/passed-$recipe" ] || halt "this recipe has passed already. Next: ./run install"
+  grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "The coordinator has not released a start of this recipe. Nothing was done"; [ ! -e "$OUT/passed-$recipe" ] || halt "this recipe has passed already or has its result. See: ./run result"
   installed_here; margay5_here; reach 4 || halt "phone not reachable on cat5 USB"; flashed "$IMG4" "$I4" || halt "boot_a is not the installed margay4-paired"
   ! S "systemctl -q is-active $UNIT" 2>/dev/null || halt "the test on the phone is still running. Wait for its message, then: ./run result"
+  [ "$(cat "$OUT/session" 2>/dev/null)" != "$recipe $I5" ] || ! S "test -s $PASS" 2>/dev/null || halt "this start has a result already. Next: ./run result"
   if ! runs "$R5"; then
     runs "$R4" || halt "the phone runs $(S 'uname -r'), not margay4-paired"; installed_modules || halt "the modules of margay4-paired on the phone are not complete, no way back"; packs; [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on the phone"; send
     if [ "$(cat "$OUT/session" 2>/dev/null)" = "$recipe $I5" ] && phone placed; then echo "  ok  prepared already"; else
@@ -42,23 +43,31 @@ ram() {
   echo; echo "Now:"; echo "1. UNPLUG cat5 and just use the phone. The main battery has to drain a little first, up to 30 minutes."; echo "2. A message on the phone says when to connect the WALL CHARGER."; echo "3. A second message says that it has ended. Unplug the charger, connect cat5, then: ./run result"
   echo "No message for 45 minutes: connect cat5 and run ./run result anyway."; }
 result() {
-  local r=''; installed_here; margay5_here; [ "$(cat "$OUT/session" 2>/dev/null)" = "$recipe $I5" ] || halt "no start of this recipe was made"; reach 4 || halt "phone not reachable. Unplug and connect again. If it stays so, restart the phone without pressing keys, then repeat"
+  local r='' end; installed_here; margay5_here; [ "$(cat "$OUT/session" 2>/dev/null)" = "$recipe $I5" ] || halt "no start of this recipe was made"; reach 4 || halt "phone not reachable. Unplug and connect again. If it stays so, restart the phone without pressing keys, then repeat"
   flashed "$IMG4" "$I4" || halt "boot_a has changed. Paste this, do not restart"; runs "$R5" || runs "$R4" || halt "the phone runs another kernel. $WAYBACK"
+  ! runs "$R5" || ! S "systemctl -q is-active $UNIT" 2>/dev/null || halt "the test on the phone is still running. Wait for its message, then repeat"
   if ! S "cat $PASS" > "$OUT/result" 2>/dev/null; then ! runs "$R5" || { logs; r=$(S 'cat /run/oneli-margay5-work/result' 2>/dev/null); }; echo "RESULT: ${r:-none yet}"
     case "$r" in AGAIN*) echo "Paste this. The same start can try the last part again: ./run ram" ;; *) echo "Paste this. $WAYBACK" ;; esac; return 1; fi
-  [ "$(head -1 "$OUT/result")" = "$(cat "$OUT/identity")" ] && [ "$(tail -1 "$OUT/result")" = PASS ] && [ "$(wc -l < "$OUT/result")" = 5 ] || halt "the saved pass belongs to another start. $WAYBACK"
-  ! runs "$R5" || logs; sed 1d "$OUT/result"; [ -e "$OUT/passed-$recipe" ] || seen; touch "$OUT/passed-$recipe"
-  echo "RESULT: margay5 has passed. No partition was changed. $([ "$(cat "$OUT/memory")" = on ] && echo "Memory on demand as well" || echo "Memory on demand has NOT, it would be installed switched off"). Paste this"; }
+  end=$(tail -1 "$OUT/result"); [ "$(head -1 "$OUT/result")" = "$(cat "$OUT/identity")" ] && [ "$(wc -l < "$OUT/result")" = 5 ] || halt "the saved record belongs to another start or is not complete. $WAYBACK"
+  if runs "$R5"; then logs; else S 'journalctl -b -1 -o short-monotonic --no-pager' > "$OUT/journal-before.log" 2>/dev/null; fi
+  case "$end" in PASS|HOLD) ;;
+    RELEASING) ! runs "$R5" || { echo "RESULT: the test broke off during the memory's trial. Paste this. Then restart the phone without pressing keys and repeat: ./run result"; return 1; }
+      send; phone after || halt "Paste this" ;;     # it restarted by itself or by hand during the trial. margay4-paired checks what was not checked any more
+    ENDING) echo "RESULT: FAIL, the phone or the test stopped while the modem was being switched off. Paste this. $WAYBACK"; return 1 ;;
+    *) halt "the saved record is not complete. $WAYBACK" ;; esac
+  sed '1d;$d' "$OUT/result"; [ -e "$OUT/passed-$recipe" ] || seen; touch "$OUT/passed-$recipe"
+  if [ "$end" != PASS ]; then echo off > "$OUT/memory"; echo "RESULT: HOLD. All but the memory has passed, but its trial ended with $([ "$end" = HOLD ] && echo "a fault, see above" || echo "the phone stopping, and nobody saw the modem's end"). No partition was changed. The coordinator reads the log and decides. Paste this"
+  else echo "RESULT: margay5 has passed. No partition was changed. $([ "$(cat "$OUT/memory")" = on ] && echo "Memory on demand as well" || echo "Memory on demand has NOT, it would be installed switched off"). Paste this"; fi; }
 seen() { # what no script sees. Decides only about memory on demand
   echo off > "$OUT/memory"; grep -q '^memory: passed' "$OUT/result" || return 0
   ! ask "Since the message at the end: were both screens, a video and both cameras right, nothing flickering or black? [y/n]" || echo on > "$OUT/memory"; }
 install_() {
-  source_id; grep -Fxq "recipe $recipe" "$D/released-boot_a" 2>/dev/null || halt "The coordinator has not released the installation. Nothing was written"; [ ! -e "$OUT/installing" ] || halt "the installation has begun. Use ./run finish or ./run back"
-  result || exit 1; send; phone placed || halt "the services are not in place. $WAYBACK"; modules5 || halt "margay5's modules on the phone are not complete. $WAYBACK"; installed_modules || halt "the modules of margay4-paired are not complete, no way back"; packs
+  local plain=''; source_id; ! grep -Fxq "recipe $recipe" "$D/released-boot_a" 2>/dev/null || plain=1; [ -n "$plain" ] || grep -Fxq "recipe $recipe without-memory" "$D/released-boot_a" 2>/dev/null || halt "The coordinator has not released the installation. Nothing was written"; [ ! -e "$OUT/installing" ] || halt "the installation has begun. Use ./run finish or ./run back"
+  result || exit 1; if [ -z "$plain" ]; then echo off > "$OUT/memory"; elif [ "$(tail -1 "$OUT/result")" != PASS ]; then halt "after a fault the release has to say so: recipe NUMBER without-memory. Nothing was written"; fi; send; phone placed || halt "the services are not in place. $WAYBACK"; modules5 || halt "margay5's modules on the phone are not complete. $WAYBACK"; installed_modules || halt "the modules of margay4-paired are not complete, no way back"; packs
   phone "memory $(cat "$OUT/memory")" || halt "the memory's setting was not written. $WAYBACK"; echo "$I5" > "$OUT/installing"; flash "$IMG5" "$I5"; finish; }
 finish() {
-  installed_here; margay5_here; reach 5 && runs "$R5" && flashed "$IMG5" "$I5" || halt "margay5 is not installed. $WAYBACK"; [ "$(boot_id)" != "$(cut -d' ' -f3 "$OUT/identity")" ] || halt "this is still the start from RAM. Restart the phone, then repeat"
-  modules5 || halt "margay5's modules are not complete. $WAYBACK"; send; phone installed || { logs; halt "Paste this. $WAYBACK"; }; logs; echo "RESULT: margay5 is installed. Mobile data is off, switch it on in the network menu. $WAYBACK"; }
+  installed_here; margay5_here; [[ $(cat "$OUT/memory" 2>/dev/null) =~ ^(on|off)$ ]] || halt "no choice about the memory on cat5. $WAYBACK"; reach 5 && runs "$R5" && flashed "$IMG5" "$I5" || halt "margay5 is not installed. $WAYBACK"; [ "$(boot_id)" != "$(cut -d' ' -f3 "$OUT/identity")" ] || halt "this is still the start from RAM. Restart the phone, then repeat"
+  modules5 || halt "margay5's modules are not complete. $WAYBACK"; send; echo "Checks, up to 5 minutes"; phone "installed $(cat "$OUT/memory")" || { logs; halt "Paste this. $WAYBACK"; }; logs; echo "RESULT: margay5 is installed, memory on demand is $(cat "$OUT/memory"). Mobile data is off, switch it on in the network menu. $WAYBACK"; }
 back() {
   installed_here; if ! reach 6; then [ -e "$OUT/installing" ] || halt "phone not reachable. Restart it without pressing keys, connect cat5, then repeat"; flash "$IMG4" "$I4" now
   else debian || halt "Debian does not answer"; installed_modules || halt "the modules of margay4-paired on the phone are not complete. Paste this"

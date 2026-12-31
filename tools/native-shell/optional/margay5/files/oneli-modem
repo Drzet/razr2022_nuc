@@ -10,8 +10,9 @@ set -uo pipefail
 note() { echo "$1" > "$RUN/state.new"; mv "$RUN/state.new" "$RUN/state"; echo "$1"; }
 fail() { note "failed: $1"; exit 1; }     # the service switches off, see "down"
 since() { dmesg | sed '1,/oneli-modem: loading IPA/d'; }
+ipa_up() { grep -q 'ipa .*setup completed successfully' <<< "$(since)"; }     # no pipe: with pipefail an early end of grep looks like a failure
 disk_open() { local u p; for u in oneli-rmtfs oneli-tqftpserv; do p=$(systemctl show -p MainPID --value $u)
-  [ "${p:-0}" = 0 ] || ! find "$R/proc/$p/fd" -type l \( -lname '/dev/sd*' -o -lname '/dev/disk/*' -o -lname '/dev/block/*' -o -lname '/dev/mapper/*' \) 2>/dev/null | grep -q . || return 0; done; return 1; }
+  [ "${p:-0}" = 0 ] || [ -z "$(find "$R/proc/$p/fd" -type l \( -lname '/dev/sd*' -o -lname '/dev/disk/*' -o -lname '/dev/block/*' -o -lname '/dev/mapper/*' \) 2>/dev/null)" ] || return 0; done; return 1; }
 prepare() { # fresh files for the modem from the copies, and the shared memory
   local x m r; umask 077; mkdir -p -m 700 "$RUN"; (cd "$E" && sha256sum --quiet -c SHA256SUMS) || { echo "the copies of the modem's storage are damaged"; exit 1; }
   rm -rf "${TFTP:?}"; mkdir -p -m 700 "$TFTP" && cp -a "$V/rfs/." "$TFTP/" && [ -s "$TFTP/dhob.bin" ] || { echo "the modem's own files are missing"; exit 1; }; for r in $REPORTS; do rm -f "${TFTP:?}/$r"; done
@@ -25,7 +26,7 @@ run() {
   for _ in $(seq 30); do [ ! -s "$RUN/nfc" ] || break; sleep "${TICK:-1}"; done; [[ $(cat "$RUN/nfc" 2>/dev/null) = "ON "* ]] || fail "the NFC chip has no power: $(cat "$RUN/nfc" 2>/dev/null)"
   echo disabled > "$d/recovery"; [ "$(cat "$d/recovery")" = disabled ] || fail "recovery cannot be switched off"     # a crashed modem stays off
   : > "$RUN/ran"; echo "oneli-modem: loading IPA" > "$R/dev/kmsg"; modprobe -a rmnet ipa || fail "IPA does not load"
-  for _ in $(seq "${WAIT:-30}"); do ! since | grep -q 'ipa .*setup completed successfully' || break; sleep "${TICK:-1}"; done; since | grep -q 'ipa .*setup completed successfully' || fail "IPA is not set up"
+  for _ in $(seq "${WAIT:-30}"); do ! ipa_up || break; sleep "${TICK:-1}"; done; ipa_up || fail "IPA is not set up"
   timeout 90 sh -c "echo start > '$d/state'" || fail "the modem did not start"; t=$(date +%s)
   while m=$(mode); [ -z "$m" ]; do [ "$(cat "$d/state")" = running ] || fail "the modem ended while it started"; [ $(($(date +%s) - t)) -lt "${ANSWER:-120}" ] || fail "the modem runs, but does not answer"; sleep "${TICK:-1}"; done
   case "$m" in *low-power|offline) ;; *) qmi --dms-set-operating-mode=low-power > /dev/null 2>&1; m=$(mode); [[ $m = *low-power ]] || fail "the radio cannot be switched off" ;; esac

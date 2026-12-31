@@ -4,9 +4,10 @@
 #   before             on margay4-paired: is all there that margay5 needs?
 #   stage              on margay4-paired: put the services in place. They do nothing in that kernel. The APN comes on stdin
 #   desk               on margay5 at cat5: services, gauges, mobile data on, off and on
-#   session IDENTITY   then without cat5: flip pack in use with data, wall charger with data. Saves the pass. Then memory on demand
+#   session IDENTITY   then without cat5: flip pack in use with data, wall charger with data. Then memory on demand, then the modem off
 #   memory on|off      does memory go on demand after every start? Works in both kernels, margay4-paired ignores it
-#   installed          on the installed margay5
+#   installed on|off   on the installed margay5: does it run, and does memory do what was chosen?
+#   after              on margay4-paired, when the phone restarted during the memory's trial: partitions as before?
 #   back               on margay4-paired: everything of margay5 away
 set -uo pipefail
 R=${ROOT:-}; HERE=$(cd "$(dirname "$0")" && pwd); F=$HERE/files; SYS=$R/etc/systemd/system; LIB=$R/usr/local/lib/oneli-modem; SBIN=$R/usr/local/sbin; S5=$R/var/lib/oneli-margay5; W=$R/run/oneli-margay5-work
@@ -21,24 +22,29 @@ reader_of() { [ "$1" = "$F" ] && echo "$HERE/paired-reader" || echo "$1/paired-r
 flip_files() { cmp -s "$1/oneli-paired.service" "$SYS/oneli-paired.service" && cmp -s "$1/paired-reader.conf" "$DROP" && cmp -s "$(reader_of "$1")" "$READER"; }
 flip_put() { install -m 644 "$1/oneli-paired.service" "$SYS/oneli-paired.service.new" && mv "$SYS/oneli-paired.service.new" "$SYS/oneli-paired.service" && install -m 644 "$1/paired-reader.conf" "$DROP.new" && mv "$DROP.new" "$DROP" && install -m 600 "$(reader_of "$1")" "$READER.new" && mv "$READER.new" "$READER"; }
 flip_works() { unit oneli-flip-watch && unit oneli-paired && [ -s "$FLIP/state" ] && ! grep -qE '^(fault|off-unconfirmed|out-of-range|disabled) ' "$FLIP/state"; }
+# What oneli-memory says, in M1 and M2. Anything it does not say in its own words is no answer
+memory_says() { local s; M1=''; M2=''; s=$("$SBIN/oneli-memory" status 2>&1) || { M1="no answer: $(tail -1 <<< "$s")"; return 1; }; { read -r M1; read -r M2; } <<< "$s"
+  [[ $M1 = "memory: on demand" || $M1 = "memory: held at full speed by the start requests" ]] && [[ $M2 = "all parts ask for their speed" || $M2 = "missing: "?* ]] || { M1="no answer: $M1 $M2"; return 1; }; }
+# Every clock of the three processor groups, one line each. margay4-paired's own list is the measure
+clock_list() { local p d l; for p in 0 4 7; do d=$R/sys/devices/system/cpu/cpufreq/policy$p; l=$(cat "$d/scaling_available_frequencies" "$d/scaling_boost_frequencies" 2>/dev/null | xargs -n1 | sort -n | xargs); [ -n "$l" ] || return 1; echo "policy$p $l"; done; }
 before() {
-  kernel margay4-paired
+  kernel margay4-paired; clock_list > /dev/null || no "the processor clocks cannot be read"
   local f; for f in "$LIB" "$S5" "$CONF" "$MM" "$SBIN/oneli-modem" "$SBIN/oneli-esim" "$SBIN/oneli-memory"; do [ ! -e "$f" ] || no "there is already ${f#"$R"}. First: ./run back"; done
   flip_files "$HERE/old" || no "the flip pack's services are not those of margay4-paired"; flip_works || no "the flip pack does not work: $(cat "$FLIP/state" 2>/dev/null)"
   bash "$HERE/cellular-phone" prepare && bash "$HERE/cellular-phone" loose || no "the modem's tools or copies are not complete. First: run-cellular tools"; }
 placed() { local f; for f in $UNITS; do cmp -s "$F/$f" "$SYS/$f" || return 1; done; cmp -s "$F/common" "$LIB/common" && cmp -s "$HERE/nfc-power" "$LIB/nfc-power" && cmp -s "$F/oneli-modem" "$SBIN/oneli-modem" && cmp -s "$F/oneli-esim" "$SBIN/oneli-esim" && cmp -s "$F/oneli-memory" "$SBIN/oneli-memory" && cmp -s "$F/modemmanager.conf" "$MM" && cmp -s "$F/modprobe.conf" "$CONF" && flip_files "$F"; }
 stage() {
   local f a='' u='' p=''; kernel margay4-paired; read -r a u p || true
-  mkdir -p "$LIB" "${MM%/*}" "$SBIN" && mkdir -p -m 700 "$S5" || no "no folders"
+  mkdir -p "$LIB" "${MM%/*}" "$SBIN" && mkdir -p -m 700 "$S5" || no "no folders"; clock_list > "$S5/clocks" || no "the processor clocks cannot be read"
   for f in $UNITS; do install -m 644 "$F/$f" "$SYS/" || no "$f was not written"; done
   install -m 644 "$F/common" "$HERE/nfc-power" "$LIB/" && install -m 755 "$F/oneli-modem" "$F/oneli-esim" "$F/oneli-memory" "$SBIN/" && install -m 644 "$F/modemmanager.conf" "$MM" && install -m 644 "$F/modprobe.conf" "$CONF" && flip_put "$F" || no "a file was not written"
   # ModemManager gets its mask off. It is not enabled: oneli-modem starts it, and only where the modem is
-  systemctl unmask ModemManager.service > /dev/null 2>&1; systemctl disable ModemManager.service > /dev/null 2>&1; systemctl daemon-reload && systemctl enable oneli-modem.timer > /dev/null 2>&1 || no "the modem's timer was not enabled"     # not the memory's: only after it has passed
+  systemctl unmask ModemManager.service > /dev/null 2>&1; systemctl disable ModemManager.service > /dev/null 2>&1; systemctl daemon-reload && systemctl enable oneli-modem.timer > /dev/null 2>&1 || no "the modem's timer was not enabled"; memory off     # only after it has passed
   nmcli connection show "$NET" > /dev/null 2>&1 || nmcli connection add type gsm con-name "$NET" ifname '*' > /dev/null || no "KDE's connection was not made"
   if [ -n "$a" ]; then nmcli connection modify "$NET" gsm.auto-config no gsm.apn "$a" gsm.username "$u" gsm.password "$p"; else nmcli connection modify "$NET" gsm.auto-config yes; fi || no "the APN was not taken"
   nmcli radio wwan off; sync; placed || no "the files are not as they were sent"; flip_works || no "the flip pack stopped working"
   ok "services are in place, mobile data is off. In margay4-paired they do nothing"; }
-errors() { dmesg | grep -cE '(^|[^a-z])Oops:|BUG:|Kernel panic|Internal error|SError|EXT4-fs.*error'; }     # "ramoops:" is no error
+errors() { local l; l=$(dmesg) && [ -n "$l" ] || { echo unreadable; return; }; grep -cE '(^|[^a-z])Oops:|BUG:|Kernel panic|Internal error|SError|EXT4-fs.*error' <<< "$l"; }     # "ramoops:" is no error
 modem_ready() { for _ in $(seq "${READY:-100}"); do [[ $(state) != on* && $(state) != failed* ]] || break; sleep "${TICK:-3}"; done; [ "$(state)" = on ] && unit ModemManager; }
 link() { nmcli -g GENERAL.IP-IFACE connection show "$NET" 2>/dev/null; }
 data_on() { nmcli radio wwan on; for _ in $(seq "${UP:-90}"); do IF=$(link); [ -z "$IF" ] || [ ! -e "$R/sys/class/net/$IF" ] || return 0; sleep "${TICK:-2}"; done; return 1; }
@@ -53,8 +59,10 @@ value() { cat "$PS/$1" 2>/dev/null; }
 start_request() { local v; v=$(cat "$R"/sys/devices/platform/{soc@0/,}1700000.interconnect/state_synced 2>/dev/null | head -1)
   case "$v" in 0) ok "memory: the start request for full speed is still there" ;; 1) no "the start request for memory speed is gone, memory is slow now" ;; *) no "it cannot be read whether memory keeps its speed" ;; esac; }
 # The processor's clocks come from a table of ours in this kernel, from the start on. One that is missing there is lost
-clocks() { local p m; for p in 0 4 7; do [ "$(cat "$R/sys/devices/system/cpu/cpufreq/policy$p/scaling_driver" 2>/dev/null)" = qcom-cpufreq-hw ] || no "processor $p has no clock control"; done
-  ! dmesg | grep -q 'failed to update OPP' || no "the kernel lost a processor clock"; m=$("$SBIN/oneli-memory" status 2>/dev/null | sed -n 2p); [[ $m != *"processor clocks"* ]] || no "$m"; ok "processor clocks: all there. Memory: ${m:-no answer}"; }
+clocks() { local p l; for p in 0 4 7; do [ "$(cat "$R/sys/devices/system/cpu/cpufreq/policy$p/scaling_driver" 2>/dev/null)" = qcom-cpufreq-hw ] || no "processor $p has no clock control"; done
+  l=$(dmesg) && [ -n "$l" ] || no "the kernel log cannot be read"; ! grep -q 'failed to update OPP' <<< "$l" || no "the kernel lost a processor clock"
+  l=$(clock_list) && [ -s "$S5/clocks" ] || no "the processor clocks cannot be read"; [ "$l" = "$(cat "$S5/clocks")" ] || no "the processor clocks are not those of margay4-paired: $(diff "$S5/clocks" - <<< "$l" | grep '^[<>]' | xargs)"
+  memory_says || no "oneli-memory gives $M1"; [[ $M2 != *"processor clocks"* ]] || no "$M2"; ok "processor clocks: $(wc -w <<< "$l" | awk '{print $1 - 3}'), the same as in margay4-paired"; echo "      $M1, $M2"; }
 desk() {
   local p v f; kernel margay5; placed || no "the files are not as they were sent"; mkdir -p -m 700 "$W"; [ ! -e "$W/desk" ] || { cat "$W/desk"; return; }
   modem_ready || no "the modem did not come up by itself: $(state)"; ok "the modem came up by itself, radio $(mode)"; [[ $(mode) = *low-power ]] || no "the radio is on although mobile data is off"
@@ -89,17 +97,21 @@ for _ in range(8):
         b[:] = a
     best = max(best, 512 / (time.monotonic() - t))
 print(round(best))'; }
-memory_part() { # says in one line how it ended. Never ends the session: the rest has passed and is saved
-  local a b s; a=$(copies); [[ $a =~ ^[0-9]+$ ]] || { echo "failed: copy speed not measured, nothing was released"; return; }
+memory_part() { # says in one line how it ended. Never ends the session
+  local a b s; memory_says && [[ $M1 = *"held at full speed"* ]] || { echo "failed: before the release: $M1"; return; }; a=$(copies); [[ $a =~ ^[0-9]+$ ]] || { echo "failed: copy speed not measured, nothing was released"; return; }
   s=$("$SBIN/oneli-memory" release 2>&1) || { echo "failed: $(tail -1 <<< "$s")"; return; }; s=$(tail -1 <<< "$s")
-  "$SBIN/oneli-memory" status > "$W/memory" 2>&1; grep -qx "memory: on demand" "$W/memory" && grep -qx "all parts ask for their speed" "$W/memory" || { echo "failed after the release: $(head -2 "$W/memory" | xargs)"; return; }
+  memory_says && [ "$M1" = "memory: on demand" ] && [ "$M2" = "all parts ask for their speed" ] || { echo "failed after the release: $M1 $M2"; return; }
   b=$(copies); [[ $b =~ ^[0-9]+$ ]] && [ $((b * 100)) -ge $((a * 95)) ] || { echo "failed: copies were $a MB/s before and ${b:-0} MB/s after the release, more than 5 % slower"; return; }
   if data_on && ten; then data_off || true; else data_off || true; echo "failed: no 10 MB over mobile data after the release"; return; fi
-  [ "$(errors)" = 0 ] || { echo "failed: an error in the kernel log after the release"; return; }
-  echo "passed: copies $a MB/s before, $b after, 10 MB at $SPEED, $s, $(tail -1 "$W/memory")"; }
-save() { printf '%s\n' "$1" "$2" "$3" "$4" PASS > "$S5/pass.new"; sync; mv "$S5/pass.new" "$S5/pass"; sync; }
+  echo "passed: copies $a MB/s before, $b after, 10 MB at $SPEED, $s, $("$SBIN/oneli-memory" status 2>/dev/null | tail -1)"; }
+# The saved record: identity, flip pack, modem, memory, and how far it is. Only the last two are results:
+#   RELEASING  memory's trial runs. The phone stopping here speaks against the memory, everything before has passed
+#   ENDING     the modem is being switched off. The phone stopping here is a failure
+#   HOLD       ended cleanly, but with a kernel error, a stopped modem or a flip pack fault during memory's trial. The coordinator decides
+#   PASS       ended cleanly
+save() { printf '%s\n' "$1" "$2" "$3" "memory: $4" "$5" > "$S5/pass.new" && sync && mv "$S5/pass.new" "$S5/pass" && sync || { rm -f "${S5:?}/pass"; stopped "FAIL: the result cannot be saved" "The test has ended: the result cannot be saved. $CABLE"; }; }
 session() {
-  local x r m; kernel margay5; umask 077; rm -f "${W:?}/result"; [ -e "$W/desk" ] || no "the part at cat5 has not passed"; data_off || stopped "AGAIN: mobile data does not go off" "Mobile data does not go off. Connect cat5."
+  local x r m e h=''; kernel margay5; umask 077; rm -f "${W:?}/result" "${S5:?}/pass" "${S5:?}/pass.new"; [ -e "$W/desk" ] || no "the part at cat5 has not passed"; data_off || stopped "AGAIN: mobile data does not go off" "Mobile data does not go off. Connect cat5."
   await "${LONG:-900}" unplugged || stopped "AGAIN: cat5 was not unplugged" "cat5 was not unplugged, nothing was tested."
   # The flip pack connects at 20 mV above the main pack, and cat5 has just charged that one
   tell_owner "Just use the phone. The main battery has to drain a little first, that takes up to 30 minutes. A message says when to connect the wall charger."
@@ -111,18 +123,37 @@ session() {
   [ $r != 1 ] || stopped "AGAIN: the flip pack did not charge, it says $(cat "$FLIP/state")" "The flip pack did not charge. $CABLE"
   [ $r = 0 ] || stopped "AGAIN: no 10 MB while the flip pack was charging, three tries" "Mobile data failed, or charging ended. $CABLE"
   x="$x · flip pack charging, core 1 taken, and 10 MB, $SPEED"; same || stopped "FAIL: a partition of the modem is not what it was. Do nothing else" "Do nothing else. $CABLE"; [ "$(errors)" = 0 ] || stopped "FAIL: an error in the kernel log" "An error in the kernel log. $CABLE"
-  # All but memory on demand has passed. Saved now: what comes next must not cost this start, whatever it does to the phone
-  m="partitions unchanged, no error in the kernel log"; save "$1" "$x" "$m, the modem's end was not seen" "memory: not finished"
-  r=$(memory_part); echo "memory: $r"; save "$1" "$x" "$m, the modem's end was not seen" "memory: $r"; heat || HEAT='? ?'
-  systemctl stop oneli-modem.service; if [ "$(cat "$(rproc)/state")" != offline ] || ! same; then rm -f "${S5:?}/pass"; stopped "FAIL: the modem does not stop, or a partition is not what it was. Do nothing else" "Do nothing else. $CABLE"; fi
-  save "$1" "$x" "$m, modem off cleanly, flip and main $HEAT C" "memory: $r"
+  # All but memory on demand has passed, and the modem's end is still open. Saved now, so that a phone that stops in the trial does not cost this start
+  m="partitions unchanged, no error in the kernel log"; save "$1" "$x" "$m, the modem's end was not seen" "not finished" RELEASING
+  r=$(memory_part); echo "memory: $r"; e=$(errors)
+  [ "$e" = 0 ] || h="$h, $e error(s) in the kernel log"; [ "$(state)" = on ] || h="$h, modem $(state)"; case "$(phase)" in fault|off-unconfirmed|out-of-range|'') h="$h, flip pack $(cat "$FLIP/state" 2>/dev/null)" ;; esac
+  [ -z "$h" ] || { r="FAULT during the trial: ${h#, }. The trial itself: $r"; m="partitions unchanged"; }
+  save "$1" "$x" "$m, the modem's end was not seen" "$r" ENDING; heat || HEAT='? ?'
+  systemctl stop oneli-modem.service; sleep "${TICK:-5}"
+  [ "$(cat "$(rproc)/state")" = offline ] && same || { rm -f "${S5:?}/pass"; stopped "FAIL: the modem does not stop, or a partition is not what it was. Do nothing else" "Do nothing else. $CABLE"; }
+  [ "$(errors)" = "$e" ] && [ "$e" != unreadable ] || { rm -f "${S5:?}/pass"; stopped "FAIL: an error in the kernel log while the modem was switched off" "An error in the kernel log. $CABLE"; }
+  m="$m, modem off cleanly, flip and main $HEAT C"; [ -z "$h" ] || { save "$1" "$x" "$m" "$r" HOLD; stopped "HOLD" "The test has ended with a fault in the part for the memory. $CABLE"; }
+  save "$1" "$x" "$m" "$r" PASS
   case "$r" in passed*) stopped "PASS" "All tests have PASSED. Now look at both screens, a video and both cameras: does anything flicker or stay black? Then: $CABLE" ;;
   *) stopped "PASS" "The test has passed, only the part for the memory has not. $CABLE" ;; esac; }
-memory() { case "$1" in on) systemctl enable oneli-memory.timer > /dev/null 2>&1 || no "the memory's timer was not enabled"; ok "memory goes on demand 90 s after every start" ;; off) systemctl disable oneli-memory.timer > /dev/null 2>&1; ok "memory stays at full speed" ;; *) exit 2 ;; esac; sync; }
-installed() { kernel margay5; placed || no "the files are not as they were sent"; modem_ready || no "the modem did not come up by itself: $(state)"; ok "modem: $(state), radio $(mode)"; flip_works || no "the flip pack does not work"; ok "flip pack: $(phase)"; clocks; echo "      $("$SBIN/oneli-memory" status 2>/dev/null | head -1)"; [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; ok "no error in the kernel log"; }
+after() { kernel margay4-paired; same || no "a partition of the modem is not what it was. Do nothing else"; ok "the modem's partitions are unchanged"; }
+timer() { systemctl is-enabled oneli-memory.timer 2>/dev/null; }
+memory() { case "$1" in
+  on) systemctl enable oneli-memory.timer > /dev/null 2>&1; [ "$(timer)" = enabled ] || no "the memory's timer is not on: $(timer)"; ok "memory goes on demand 90 s after every start" ;;
+  off) systemctl disable oneli-memory.timer > /dev/null 2>&1; [ "$(timer)" = disabled ] || no "the memory's timer is not off: $(timer)"; ok "memory stays at full speed" ;; *) exit 2 ;; esac; sync; }
+installed() {
+  local t; kernel margay5; placed || no "the files are not as they were sent"; modem_ready || no "the modem did not come up by itself: $(state)"; ok "modem: $(state), radio $(mode)"; flip_works || no "the flip pack does not work"; ok "flip pack: $(phase)"; clocks
+  case "$1" in     # the timer comes 90 s after the start, the service may wait 60 s for the last part
+    on) [ "$(timer)" = enabled ] || no "the memory's timer is not on"; t=$(date +%s); until memory_says && [ "$M1" = "memory: on demand" ] && [ "$M2" = "all parts ask for their speed" ] && unit oneli-memory; do [ $(($(date +%s) - t)) -lt "${MEM:-240}" ] || no "memory is not on demand: $M1, $M2. All else works"; sleep "${TICK:-5}"; done; ok "$M1, $M2" ;;
+    off) [ "$(timer)" = disabled ] && ! unit oneli-memory || no "the memory's timer is not off"; memory_says && [[ $M1 = *"held at full speed"* ]] || no "memory is not at full speed: $M1"; start_request ;; *) exit 2 ;; esac
+  [ "$(errors)" = 0 ] || no "there is an error in the kernel log"; ok "no error in the kernel log"; }
 back() {
-  local f; kernel margay4-paired; systemctl disable --now oneli-modem.timer oneli-memory.timer > /dev/null 2>&1; for f in $UNITS; do rm -f "${SYS:?}/${f:?}"; done
-  for f in "$MM" "$CONF" "$SBIN/oneli-modem" "$SBIN/oneli-esim" "$SBIN/oneli-memory" "$LIB/common" "$LIB/nfc-power" "$S5/pass" "$S5/pass.new" "$V/apn"; do [ ! -f "$f" ] || rm -f "${f:?}"; done; rmdir "${MM%/*}" "$LIB" "$S5" 2>/dev/null
+  local f p n; kernel margay4-paired; systemctl disable --now oneli-modem.timer oneli-memory.timer > /dev/null 2>&1; for f in $UNITS; do rm -f "${SYS:?}/${f:?}"; done
+  for f in "$MM" "$CONF" "$SBIN/oneli-modem" "$SBIN/oneli-esim" "$SBIN/oneli-memory" "$LIB/common" "$LIB/nfc-power" "$S5/pass" "$S5/pass.new" "$S5/clocks" "$V/apn"; do [ ! -f "$f" ] || rm -f "${f:?}"; done; rmdir "${MM%/*}" "$LIB" "$S5" 2>/dev/null
   systemctl mask ModemManager.service > /dev/null 2>&1; nmcli connection delete "$NET" > /dev/null 2>&1; flip_put "$HERE/old" || no "the flip pack's old services were not written"
-  systemctl daemon-reload; sync; flip_files "$HERE/old" && flip_works || no "the flip pack's services are not as before"; ok "the services of margay5 are gone, the flip pack's are those of margay4-paired"; }
-case "${1:-}" in before|stage|desk|installed|back|placed) "$1" ;; session|memory) "$1" "$2" ;; *) sed -n '4,10p' "$0"; exit 2 ;; esac
+  systemctl daemon-reload; sync; flip_files "$HERE/old" || no "the flip pack's services are not as before"
+  # The monitor that runs has read its program at the start of the phone: still the new one. It switches the pack off while it restarts
+  p=$(systemctl show -p MainPID --value oneli-flip-watch.service); systemctl restart oneli-flip-watch.service && systemctl start oneli-paired.service || no "the flip pack's monitor did not restart. Restart the phone, then: ./run back"
+  for _ in $(seq 30); do n=$(systemctl show -p MainPID --value oneli-flip-watch.service); [ "${n:-0}" != 0 ] && [ "$n" != "$p" ] && flip_works && break; n=''; sleep "${TICK:-2}"; done; [ -n "$n" ] || no "the flip pack does not work after its monitor restarted: $(cat "$FLIP/state" 2>/dev/null). Restart the phone, then: ./run back"
+  ok "the services of margay5 are gone, the flip pack's are those of margay4-paired"; }
+case "${1:-}" in before|stage|desk|after|back|placed) "$1" ;; session|memory|installed) "$1" "$2" ;; *) sed -n '4,11p' "$0"; exit 2 ;; esac

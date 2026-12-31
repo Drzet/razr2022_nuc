@@ -17,7 +17,7 @@ On `margay4-paired`, which is also the way back. Why and how: [plan](../../../..
 | `./run install`, `finish` | writes `boot_a`, checks it. Only after a pass and a release |
 | `./run back` | from any of these steps |
 
-The coordinator releases with the full number of `./check-recipe source`: it alone in `released-build`, `ram NUMBER` in `released-starts`, `recipe NUMBER` in `released-boot_a`. The number covers the files for the phone too. After a change of those the kernel is not built again.
+The coordinator releases with the full number of `./check-recipe source`: it alone in `released-build`, `ram NUMBER` in `released-starts`, `recipe NUMBER` in `released-boot_a`, or `recipe NUMBER without-memory`. The number covers the files for the phone too. After a change of those the kernel is not built again.
 
 ## On the phone
 
@@ -36,10 +36,19 @@ The coordinator releases with the full number of `./check-recipe source`: it alo
 
 The kernel starts with memory at full speed and holds it. `oneli-memory release` ends that, only if both monitors, L3, all 57 processor clocks and graphics ask for their speed. `oneli-memory.timer` does it 90 s after every start.
 
-- **In the test it comes last,** after the result for everything else is saved on the phone. Copies may be at most 5 % slower, mobile data has to work, no error in the kernel log.
-- **It decides only about itself.** If it fails, or the owner sees flicker, `margay5` is installed with the timer off. `./run install` says and sets it.
+- **In the test it comes last,** after a record of everything else is saved on the phone. Copies may be at most 5 % slower and mobile data has to work.
+- **That record is not a pass.** `./run result` takes nothing while the test runs. What it says after that:
+
+| How the trial ended | Result | Installation |
+|---|---|---|
+| all right, and the owner saw nothing wrong | `PASS` | memory on demand on |
+| too slow, a part missing, no data, or the owner saw flicker | `PASS`, memory not | memory on demand off |
+| kernel error, modem or flip pack stopped, or the phone restarted | `HOLD` | only when the coordinator has read the log and writes `recipe NUMBER without-memory`. Memory on demand off |
+| the modem did not go off cleanly after it, a new kernel error there, or a partition changed | `FAIL` | none |
+
+- `./run install` reads the timer back before it writes `boot_a`. `./run finish` waits until memory does what was chosen, up to 4 minutes.
 - `sudo oneli-memory status` · off: `sudo systemctl disable oneli-memory.timer`, then restart · on: `enable`.
-- The new clock tables work from the start on, before any release. A missing clock stops the test at cat5.
+- The new clock tables work from the start on, before any release. The test compares every clock with the list that `margay4-paired` had on this phone. A difference, or no answer, stops it at cat5.
 - **Not in the script:** `kernel`'s trial with USB asleep (`power/control` of `a600000.usb` on `auto`, only without a cable). By hand, if at all. It touches [#101](https://github.com/Drzet/razr2022_nuc/issues/101) and [#44](https://github.com/Drzet/razr2022_nuc/issues/44).
 
 ## Tests without a phone
