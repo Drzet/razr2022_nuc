@@ -28,8 +28,8 @@
 | Fingerprint | unlocks the screen, `sudo` and admin windows. 15 touches with other fingers, none accepted: **no measured rate**. The password always works | in1 |
 | Clock | runs. Not yet shown after a power-off without network | in2 |
 | Battery, charging | main battery read and charged by the phone's own firmware. The percentage leaves out the flip battery. Motorola's 80 % limit is not active. **Fault:** a charger on a USB-A cable gives only 100 mA, use USB-C to C ([#142](https://github.com/Drzet/razr2022_nuc/issues/142)) | 16 Dec |
-| Flip battery | used by itself together with the main one, seen on `margay5`. Charges by itself since `margay4-paired`, there it stopped after about 75 s each time. The repair is in `margay5`, its charging is not shown yet ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)) | `margay4-paired`, 30 Dec |
-| Drain, screen locked | 90 mA from both batteries together, about 0.37 W, over 4.5 h with Wi-Fi saving and memory on demand. From the log, no controlled comparison ([#138](https://github.com/Drzet/razr2022_nuc/issues/138)) | `margay5` |
+| Flip battery | used by itself together with the main one, seen on `margay5`. Charges by itself since `margay4-paired`, there it stopped after about 75 s each time. The repair is in `margay5`: there the pack went from 167 to 371 mAh on 31 December, without a stop is not shown yet ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)) | `margay4-paired`, 30 Dec |
+| Drain, screen off | about 85 mA from both batteries together, about 0.35 W, over 4 h with Wi-Fi saving and memory on demand, Claude closed. The chip reaches no deep sleep. Memory stays at 1555 MHz ([#138](https://github.com/Drzet/razr2022_nuc/issues/138#issuecomment-8261765196)) | `margay5`, 31 Dec |
 | Memory on demand | works, switched on by hand on 31 December. The timer that does it after a restart is on, its own run was not seen yet | `margay5` |
 | Temperature | chip, board and both batteries logged. The chip slows down at about 95 °C. **No limit by case temperature, so no long full load** | iris3-cover2 |
 | Suspend | **does not wake up**, switched off | |
