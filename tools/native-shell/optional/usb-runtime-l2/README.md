@@ -6,7 +6,14 @@ kernel → power, coordinator · [trial record](https://github.com/Drzet/razr202
 
 ## What happened on 31 December
 
-A1 measured 376 mW. B-start showed suspended and 9358 ms of runtime suspension. The new L2 line correctly tripped the unchanged trial guard. Restoring on returned active. No B draw, A2, cable wake or dock result. Both B-start ICC requests await the retained record. No conclusion about draw, S1 or physical rail levels.
+A1 averaged 376 mW with USB on. The [saved B-start reading](https://github.com/Drzet/razr2022_nuc/issues/136#issuecomment-8268050401) showed `auto`, runtime status `suspended` and 9358 ms of suspended time. Both interconnect requests from `a600000.usb` were zero at that snapshot.
+
+| USB consumer path | Average (kB/s) | Peak (kB/s) |
+|---|---:|---:|
+| `xm_usb3_0@16e0000.interconnect` | 0 | 0 |
+| `qhs_usb3_0@1500000.interconnect` | 0 | 0 |
+
+The L2 warning stopped the trial before B power sampling or A2. Rollback restored `on` and `active`. The snapshot confirms release of both USB votes. It cannot establish power savings, a change in DDR or S1 residency, physical rail levels, cable wake or dock operation.
 
 [SM8475](https://github.com/Drzet/linux/blob/6ae444199945/arch/arm64/boot/dts/qcom/sm8475.dtsi) replaces the SM8450 HS PHY with Synopsys eUSB2.
 [Oneli](https://github.com/Drzet/linux/blob/6ae444199945/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts) connects it to PTN3222. The last [transport include](https://github.com/Drzet/linux/blob/6ae444199945/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli-dp-transport.dtsi) restores role switching with peripheral default. [0019](../../patches/0019-oneli-usb3-ss.patch) restores the SuperSpeed PHY in slot 1. Slot 0 remains eUSB2.
