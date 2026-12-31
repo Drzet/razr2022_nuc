@@ -1,0 +1,590 @@
+#!/usr/bin/python3 -B
+# SPDX-License-Identifier: GPL-2.0-only
+"""power-snapshot and suspend-session against a made-up phone. No hardware, nothing here says that suspend works."""
+import contextlib, copy, importlib.machinery, importlib.util, io, os, shutil, struct, subprocess, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+TMP = tempfile.mkdtemp()
+os.environ["ROOT"] = TMP
+opened = []
+sys.addaudithook(lambda e, a: opened.append(str(a[0])) if e == "open" else None)
+
+
+def load(name):
+    ld = importlib.machinery.SourceFileLoader(name.replace("-", "_"), os.path.join(HERE, name))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+    ld.exec_module(m)
+    return m
+
+
+ss = load("suspend-session")
+ps = ss.ps
+HZ, KERNEL = 19200000, "7.3.0-rc6-margay5"
+Q, B, F = "/sys/kernel/debug/qcom_stats/", "/sys/class/power_supply/qcom-battmgr-bat/", "/sys/class/power_supply/oneli-flip/"
+
+
+def table(count, entered, left, ticks):
+    return f"Count: {count}\nLast Entered At: {entered}\nLast Exited At: {left}\nAccumulated Duration: {ticks}\n"
+
+
+class Phone:
+    """Files as the kernel writes them, and a clock that only the test moves."""
+
+    def __init__(self):
+        shutil.rmtree(TMP, ignore_errors=True)
+        self.boot, self.mono, self.real, self.on_sleep, self.dmesg = 1000.0, 1000.0, 1.8e9, None, ["[1.0] ramoops: attached", "[2.0] fine"]
+        self.alarm, self.frozen, self.failed, self.inhibit, self.events = None, 0, "", "KWin 1000 zet 5 kwin handle-lid-switch why block\nNM 0 root 6 NM sleep why delay\n", []
+        self.away, self.stopped, self.refuse = None, 0.9, None
+        for n in ps.SOC:
+            self.put(Q + n, table(0, 0, 0, 0))
+        self.put(Q + "apss", table(10, 5 * HZ, 6 * HZ, 100 * HZ))
+        for n in ps.PARTS[1:]:
+            self.put(Q + n, table(50, 9 * HZ, 8 * HZ, 400 * HZ) if n != "modem" else "")
+        self.ddr(lpm=0, slow=0, fast=1000)
+        self.put("/proc/sys/kernel/random/boot_id", "11111111-2222-3333-4444-555555555555")
+        self.put("/proc/sys/kernel/osrelease", KERNEL)
+        self.put("/sys/kernel/notes", "build")
+        self.write("/sys/firmware/devicetree/base/timer/clock-frequency", struct.pack(">I", HZ))
+        self.main(ma=-170, counter=1500), self.flip(ma=0, charge=600)
+        for n in ("usb", "wls"):
+            self.put(f"/sys/class/power_supply/qcom-battmgr-{n}/online", "0")
+        self.put("/sys/class/power_supply/hid-aa:bb:cc:dd:ee:ff-battery/capacity", "50")
+        for c in range(8):
+            for i, st in enumerate(("WFI", "rail")):
+                p = f"/sys/devices/system/cpu/cpu{c}/cpuidle/state{i}/"
+                for k, v in (("name", st), ("usage", 5), ("time", 9), ("s2idle/usage", 0), ("s2idle/time", 0)):
+                    self.put(p + k, v)
+        G = "/sys/kernel/debug/pm_genpd/"
+        self.put(G + "pm_genpd_summary", "x")
+        self.put(G + "power-domain-cpu-cluster0/current_state", "on")
+        self.put(G + "power-domain-cpu-cluster0/idle_states", "State  Time(ms)       Usage      Rejected   Above      Below      S2idle\nS0     100            10         0          0          0          0\nS1     200            20         1          0          0          0")
+        self.put(G + "cx/current_state", "on")
+        self.put(G + "cx/perf_state", "64")
+        self.icc(2 ** 31 - 1)
+        self.put("/sys/devices/platform/soc@0/1700000.interconnect/state_synced", "0")
+        self.put("/sys/devices/platform/soc@0/a600000.usb/power/runtime_status", "active")
+        self.put("/sys/devices/platform/soc@0/a600000.usb/power/control", "on")
+        self.put("/sys/devices/platform/soc@0/a600000.usb/power/runtime_active_time", 1000000)
+        self.irqs = {"20": ("pm8xxx_rtc_alarm", [0] * 8), "21": ("pm8941_pwrkey", [0] * 8), "22": ("ipcc_0", [5, 6] + [0] * 6)}
+        self.irq()
+        self.put("/sys/class/wakeup/wakeup3/name", "hid-aa:bb:cc:dd:ee:ff-battery")
+        for k in ("event_count", "wakeup_count", "active_count", "total_time_ms"):
+            self.put("/sys/class/wakeup/wakeup3/" + k, 1)
+        for k in ("success", "fail"):
+            self.put("/sys/power/suspend_stats/" + k, 0)
+        self.put("/sys/power/suspend_stats/last_failed_dev", "")
+        self.put("/sys/power/state", "freeze mem")
+        self.put("/sys/power/mem_sleep", "s2idle [deep]")
+        os.makedirs(TMP + "/etc/systemd/system")
+        for t in ("sleep", "suspend", "hibernate", "hybrid-sleep"):
+            os.symlink("/dev/null", f"{TMP}/etc/systemd/system/{t}.target")
+        self.put("/sys/class/drm/card0-DSI-1/dpms", "Off")
+        self.put("/sys/class/drm/card0-DSI-2/dpms", "Off")
+        for i, (n, s) in enumerate((("lpass", "running"), ("cdsp", "running"), ("modem", "offline"))):
+            self.put(f"/sys/class/remoteproc/remoteproc{i}/name", n)
+            self.put(f"/sys/class/remoteproc/remoteproc{i}/state", s)
+        self.put(ss.ALARM, "")
+        self.put("/sys/class/rtc/rtc0/device/power/wakeup", "enabled")
+        self.put("/sys/class/net/wlan/phy80211/x", "")
+        self.put("/sys/class/net/wlan/operstate", "up")
+        self.put("/sys/class/input/input1/name", "touch")
+        # A trap: reading this resets the real phone
+        self.put("/sys/kernel/debug/gpio", "trap")
+        self.put("/sys/kernel/debug/regmap/af00000.clock-controller/registers", "trap")
+        self.put("/var/lib/x", "")
+
+    def write(self, path, data):
+        os.makedirs(os.path.dirname(TMP + path), exist_ok=True)
+        with open(TMP + path, "wb") as f:
+            f.write(data)
+
+    def put(self, path, text):
+        self.write(path, f"{text}\n".encode() if text != "" else b"")
+
+    def ddr(self, lpm, slow, fast, name="DDR Freq"):
+        t = f"DDR LPM Stat Name:0xd4\tcount:3\tDuration (ticks):{int(lpm * HZ)}\nDDR LPM Stat Name:0xd0\tcount:0\tDuration (ticks):0\n"
+        if slow:
+            t += f"{name} 547Mhz:\tCP IDX:1\tcount:2\tDuration (ticks):{int(slow * HZ)}\n"
+        self.put(Q + "ddr_stats", t + f"{name} 3196Mhz:\tCP IDX:9\tcount:2\tDuration (ticks):{int(fast * HZ)}")
+
+    def main(self, ma, counter, mv=3900, temp=290, status="Discharging"):
+        for k, v in (("current_now", ma * 1000), ("voltage_now", mv * 1000), ("charge_counter", int(counter * 1000)), ("capacity", 70), ("temp", temp), ("present", 1), ("status", status)):
+            self.put(B + k, v)
+
+    def flip(self, ma, charge, state="paused", watch=0, fcc=0, fresh=True, temp=280):
+        for k, v in (("current_now", ma * 1000), ("voltage_now", 3950000), ("charge_now", int(charge * 1000)), ("capacity", 80), ("temp", temp)):
+            self.put(F + k, v)
+        self.put(F + "state", f"{state} enabled=1 fcc_ma={fcc} input_ma=0 watch={watch} interval_ms=10000 last_stop=none")
+        self.put(F + "monitor", "v1 280 290 0 3950 80 0 290 -170 0 0 0 0" if fresh else "error -5 1 0 0 0")
+
+    def icc(self, v):
+        self.put("/sys/kernel/debug/interconnect/interconnect_summary", " node                                  tag          avg         peak\n" + "-" * 68 +
+                 f"\nebi                                                 0 {v:>12}\n  1d84000.ufshc                         7            0       {v:>8}\nother                                               0            0")
+
+    def irq(self):
+        for n, (who, c) in self.irqs.items():
+            self.put(f"/sys/kernel/irq/{n}/actions", who)
+            self.put(f"/sys/kernel/irq/{n}/per_cpu_count", ",".join(map(str, c)))
+
+    def fire(self):
+        self.irqs["20"][1][0] += 1
+        self.irq()
+
+    def pass_time(self, secs, stopped=0.0):
+        self.boot, self.real, self.mono = self.boot + secs, self.real + secs, self.mono + secs - stopped
+
+    # what the runner calls instead of the real thing
+    def clocks(self):
+        return {"boot": self.boot, "mono": self.mono, "real": self.real}
+
+    def sleep(self, secs):
+        self.pass_time(secs)
+        if self.alarm is not None and self.boot >= self.alarm:
+            self.alarm = None
+            self.fire()
+        for at, what in list(self.events):
+            if self.boot >= at:
+                self.events.remove((at, what))
+                what()
+
+    def write_once(self, path, value):
+        if path == ss.ALARM:
+            self.alarm = None if value == "0" else self.boot + int(value)
+            self.put(path, "" if value == "0" else str(int(self.alarm)))
+            return
+        assert (path, value) == ("/sys/power/state", "freeze"), path
+        assert self.alarm is not None, "slept without an alarm"
+        assert ss.record()[-1]["what"] == "sleep", "slept without a record"
+        if self.refuse:
+            self.bump("fail")
+            raise OSError(16, "Device or resource busy")
+        self.frozen += 1
+        if self.on_sleep:
+            self.on_sleep(self.frozen)
+        secs = (self.alarm - self.boot) if self.away is None else self.away
+        self.pass_time(secs, secs * self.stopped)
+        if self.away is None:
+            self.alarm = None
+            self.fire()
+        self.bump("success")
+        self.ddr(0, 0, self.boot)
+
+    def bump(self, what):
+        p = "/sys/power/suspend_stats/" + what
+        self.put(p, int(ps.rd(p)) + 1)
+
+    def run(self, *cmd, secs=30):
+        out, code = "", 0
+        if cmd[0] == "dmesg":
+            out = "\n".join(self.dmesg) + "\n"
+        elif cmd[0] == "systemd-inhibit":
+            out = self.inhibit
+        elif cmd[1] == "list-units":
+            out = self.failed
+        elif cmd[1] == "is-active":
+            out, code = "inactive\n", 3
+        return subprocess.CompletedProcess(cmd, code, out)
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.p = p = Phone()
+        ps.clocks, ps.sleep, ss.sleep, ss.write_once, ss.run = p.clocks, p.sleep, p.sleep, p.write_once, p.run
+        ss.RELEASED = TMP + "/released-session"
+        opened.clear()
+
+    def tearDown(self):
+        for x in opened:
+            self.assertFalse(x.endswith("debug/gpio") or "af00000" in x, "read a file that resets the phone: " + x)
+
+    def two(self, secs, change=lambda p: None, stopped=0.0):
+        a = ps.take()
+        self.p.pass_time(secs, stopped)
+        self.p.ddr(0, 0, 1000 + secs)
+        change(self.p)
+        return a, ps.take()
+
+
+class Counters(Case):
+    def test_known_numbers(self):
+        # Published for SM8550, same driver settings: 61 s of suspend, 1164777530 ticks (portareos issue 62)
+        self.assertAlmostEqual(1164777530 / HZ, 60.67, 2)
+        a, b = self.two(99.2, lambda p: p.put(Q + "ddr", table(1, 20 * HZ, 80 * HZ, 1164777530)))
+        s = ps.compare(a, b)["stats"]["ddr"]
+        self.assertEqual((s["is"], s["count"], round(s["seconds"], 1)), ("ok", 1, 60.7))
+
+    def test_zero_is_said_as_zero_and_not_as_awake(self):
+        c = ps.compare(*self.two(120))
+        self.assertEqual(c["stats"]["cxsd"]["is"], "zero")
+        self.assertIn("cxsd: 0 since the start, the firmware counted no entry", ps.text(c))
+
+    def test_record_that_does_not_exist_is_not_zero(self):
+        self.assertIn("modem: no such record on this phone", ps.text(ps.compare(*self.two(10))))
+
+    def test_asleep_while_read(self):
+        # The driver has already added the running sleep. Two readings in one sleep: no new entry, but time
+        a, b = self.two(100, lambda p: p.put(Q + "adsp", table(50, 9 * HZ, 8 * HZ, 500 * HZ)))
+        s = ps.compare(a, b)["stats"]["adsp"]
+        self.assertEqual((s["is"], s["count"], s["seconds"], s["asleep_at_end"]), ("ok", 0, 100.0, True))
+
+    def test_more_sleep_than_time(self):
+        a, b = self.two(100, lambda p: p.put(Q + "adsp", table(51, 9 * HZ, 8 * HZ, 501 * HZ)))
+        self.assertIn("more sleep than time", ps.compare(a, b)["stats"]["adsp"]["is"])
+
+    def test_part_restarted(self):
+        for t in (table(3, 0, 1, 500 * HZ), table(60, 0, 1, 1 * HZ), table(0, 0, 0, 0)):
+            a, b = self.two(100, lambda p: p.put(Q + "adsp", t))
+            self.assertIn("went back", ps.compare(a, b)["stats"]["adsp"]["is"])
+            self.setUp()
+
+    def test_time_without_entry(self):
+        a, b = self.two(100, lambda p: p.put(Q + "apss", table(10, 5 * HZ, 6 * HZ, 120 * HZ)))
+        self.assertIn("without an entry", ps.compare(a, b)["stats"]["apss"]["is"])
+
+    def test_unknown_format(self):
+        self.p.put(Q + "cxsd", "Count = 4")
+        self.assertIn("unreadable", ps.take()["pieces"]["stat cxsd"]["is"])
+
+    def test_timer(self):
+        c = ps.compare(*self.two(10))
+        self.assertEqual((c["hz"], c["hz_from"]), (HZ, "device tree"))
+        os.unlink(TMP + "/sys/firmware/devicetree/base/timer/clock-frequency")
+        c = ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1020)))
+        self.assertEqual((c["hz"], c["hz_from"]), (HZ, "assumed"))
+
+
+class Memory(Case):
+    def one(self, secs, **now):
+        return ps.compare(*self.two(secs, lambda p: p.ddr(**now)))["memory"]
+
+    def test_clocks_alone_fill_the_time(self):
+        m = self.one(300, lpm=299, slow=0, fast=1300)
+        self.assertEqual((m["is"], m["how"]), ("ok", "clock time includes sleep"))
+        # The reading of 30 December added both and got "asleep 50 %" of twice the time
+        self.assertAlmostEqual(m["lpm"]["0xd4"] / (m["lpm"]["0xd4"] + m["freq"]["3196/9"]), 0.5, 2)
+        self.assertAlmostEqual(m["lpm"]["0xd4"] / m["elapsed"], 0.997, 2)
+
+    def test_clocks_without_sleep(self):
+        self.assertEqual(self.one(300, lpm=150, slow=50, fast=1100)["how"], "clock time excludes sleep")
+
+    def test_old_numbers(self):
+        self.assertIn("not usable", self.one(300, lpm=0, slow=0, fast=1000)["is"])
+
+    def test_new_clock_and_lost_clock(self):
+        self.assertEqual(self.one(10, lpm=0, slow=4, fast=1006)["freq"]["547/1"], 4.0)
+        self.p.ddr(0, 5, 1000)
+        self.assertIn("went back", self.one(10, lpm=0, slow=0, fast=1015)["is"])
+
+    def test_no_answer_from_the_firmware(self):
+        real = ps.rd
+
+        def broken(path):
+            if path.endswith("ddr_stats"):
+                raise OSError(110, "x")
+            return real(path)
+        ps.rd = broken
+        try:
+            c = ps.compare(*self.two(10))
+        finally:
+            ps.rd = real
+        self.assertEqual(c["memory"]["is"], "error ETIMEDOUT")
+
+
+class Packs(Case):
+    def drain(self, secs, **kw):
+        def change(p):
+            p.main(-170, kw.get("main", 1500))
+            p.flip(kw.get("ma", 0), kw.get("flip", 600), fresh=kw.get("fresh", True))
+            p.put("/sys/class/power_supply/qcom-battmgr-usb/online", kw.get("cable", 0))
+        return ps.compare(*self.two(secs, change))["charge"]
+
+    def test_both_once(self):
+        g = self.drain(3600, main=1400, flip=560)
+        self.assertEqual((g["is"], g["main"], g["flip"]), ("ok", 100, 40))
+        self.assertAlmostEqual(g["ma"], 140, 1)
+
+    def test_one_missing_gives_no_total(self):
+        self.assertIn("no total", self.drain(3600, main=1400, fresh=False)["is"])
+
+    def test_too_short(self):
+        self.assertIn("wait longer", self.drain(60, main=1497)["is"])
+
+    def test_cable_and_new_counter(self):
+        self.assertIn("cable", self.drain(3600, main=1400, cable=1)["is"])
+        self.setUp()
+        self.assertIn("set anew", self.drain(3600, main=1600)["is"])
+
+    def test_no_flip_driver(self):
+        shutil.rmtree(TMP + F)
+        c = ps.compare(*self.two(3600))
+        self.assertEqual(c["not_read"]["flip"], "missing")
+        self.assertIn("no total", c["charge"]["is"])
+        self.assertIn("flip: not there", ps.text(c))
+
+    def test_sign(self):
+        self.assertIn("main: -170 mA, 3900 mV", ps.text(ps.compare(*self.two(10))))
+
+
+class Compare(Case):
+    def test_refused(self):
+        a, b = self.two(10)
+        for k, v, why in (("boot", "x", "restarted"), ("kernel", "x", "two different"), ("build", "x", "two different")):
+            c = copy.deepcopy(b)
+            c[k] = v
+            with self.assertRaisesRegex(ps.Refused, why):
+                ps.compare(a, c)
+        with self.assertRaisesRegex(ps.Refused, "not later"):
+            ps.compare(b, a)
+
+    def test_suspended_time_and_moved_date(self):
+        def change(p):
+            p.real += 3600
+        c = ps.compare(*self.two(60, change, stopped=45))
+        self.assertAlmostEqual(c["suspended"], 45)
+        self.assertAlmostEqual(c["clock_moved"], 3600)
+
+    def test_processor_that_went_off(self):
+        # flip's watchdog takes processor 1. Its interrupts must not vanish from the sum
+        def change(p):
+            p.irqs["22"][1][0] += 3
+            p.irq()
+        self.assertEqual(ps.compare(*self.two(10, change))["interrupts"], [(3, "ipcc_0")])
+
+    def test_idle_states(self):
+        g = "/sys/kernel/debug/pm_genpd/power-domain-cpu-cluster0/idle_states"
+        c = ps.compare(*self.two(10, lambda p: p.put(g, ps.rd(g).replace("S1     200            20         1          0          0          0", "S1     5200           22         1          0          0          2"))))
+        self.assertEqual(c["domain_idle"], {"power-domain-cpu-cluster0 S1": [5000, 2, 0, 2]})
+        self.assertEqual(c["on"], ["cx", "power-domain-cpu-cluster0"])
+
+    def test_start_requests(self):
+        self.assertIn("start requests still hold", ps.text(ps.compare(*self.two(10))))
+        self.p.icc(2900000)
+        self.assertIn("1d84000.ufshc 2900 MB/s", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1020)))))
+
+    def test_public(self):
+        def change(p):
+            p.put("/sys/class/wakeup/wakeup3/event_count", 4)
+            p.irqs["22"] = ("ipcc_0", [9] * 8)
+            p.irq()
+        c = ps.compare(*self.two(10, change))
+        self.assertIn("aa:bb", ps.text(c))
+        t = ps.text(c, public=True)
+        for bad in ("aa:bb", "11111111"):
+            self.assertNotIn(bad, t)
+        self.assertIn("a600000.usb", ps.text(ps.compare(*self.two(10, lambda p: p.put("/sys/devices/platform/soc@0/a600000.usb/power/runtime_active_time", 1010000))), public=True))
+        for n in ("enx001122334455", "ZY22ABCDEF", "192.0.2.5", "00:11:22:33:44:55", "hci_00_11_22_33_44_55"):
+            self.assertEqual(ps.clean(n, True), "(name left out)", n)
+        for n in ("a600000.usb", "ipcc_0", "1d84000.ufshc", "power-domain-cpu-cluster0", "qcom-battmgr-bat"):
+            self.assertEqual(ps.clean(n, True), n)
+
+    def test_file(self):
+        f = TMP + "/var/lib/one.json"
+        ps.save(ps.take(), f)
+        self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
+        ps.compare(ps.load(f), self.two(5)[1])
+        for text in ("", "{", "[]", "{}", '{"schema": 2}'):
+            with open(f, "w") as h:
+                h.write(text)
+            with self.assertRaises(ps.Refused):
+                ps.load(f)
+
+    def test_without_root(self):
+        real = ps.rd
+
+        def denied(path):
+            if path.startswith("/sys/kernel/debug/"):
+                raise PermissionError(13, "x")
+            return real(path)
+        ps.rd = denied
+        try:
+            c = ps.compare(*self.two(10))
+        finally:
+            ps.rd = real
+        self.assertEqual((c["stats"]["cxsd"]["is"], c["memory"]["is"]), ("denied", "denied"))
+        self.assertTrue(c["now"]["main"]["valid"])
+
+
+class Session(Case):
+    def release(self, stage=1):
+        with open(ss.RELEASED, "w") as f:
+            f.write(ss.line(stage) + "\n")
+
+    def go(self, cmd="run"):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try:
+                code = ss.main([cmd])
+            except ss.Stop as e:
+                return "NOT STARTED", str(e)
+        self.out = out.getvalue()
+        return code, self.out
+
+    def charger(self, at=None, flip="charge-enabled", watch=1, main=400):
+        def plug():
+            self.p.put("/sys/class/power_supply/qcom-battmgr-usb/online", 1)
+            self.p.main(main, 1400, status="Charging")
+            self.p.flip(200, 600, state=flip, watch=watch, fcc=300)
+        # on the first wait after the last sleep
+        self.p.events.append((self.p.boot + (at or 60), plug))
+
+    def assertHow(self, how, part):
+        end = ss.record()[-1]
+        self.assertEqual((end["what"], end["how"]), ("end", how), end)
+        self.assertIn(part, end["why"])
+        self.assertIsNone(self.p.alarm, "an alarm was left")
+
+    def test_nothing_without_release(self):
+        self.assertIn("not released", self.go()[1])
+        for text in ("session x kernel y build z stage 1", ss.line(1).replace(ss.digest()[:8], "00000000"), ss.line(1) + " more", ss.line(1).replace("build ", "build 0")):
+            with open(ss.RELEASED, "w") as f:
+                f.write(text)
+            self.assertIn("not released", self.go()[1])
+        self.assertEqual(self.p.frozen, 0)
+
+    def test_repository_holds_no_release(self):
+        self.assertFalse(os.path.exists(os.path.join(HERE, "released-session")))
+
+    def test_check_changes_nothing(self):
+        before = {f: os.stat(f).st_mtime_ns for d, _, fs in os.walk(TMP) for f in (os.path.join(d, x) for x in fs)}
+        self.assertEqual(self.go("check")[0], 0)
+        self.assertEqual(before, {f: os.stat(f).st_mtime_ns for d, _, fs in os.walk(TMP) for f in (os.path.join(d, x) for x in fs)})
+        self.assertIn("Released: nothing", self.out)
+
+    def test_stage_one(self):
+        self.release()
+        self.charger()
+        self.assertEqual(self.go()[0], 0, ss.record()[-1])
+        self.assertEqual(self.p.frozen, 1)
+        self.assertHow("PASS", "1 sleeps and charging")
+        self.assertEqual(self.go("result")[0], 0)
+        with open(ss.OUT + "/01-summary.txt") as f:
+            self.assertIn("suspended", f.read())
+
+    def test_stages_grow(self):
+        self.release(3)
+        self.charger(1500)
+        self.assertEqual(self.go()[0], 0, ss.record()[-1])
+        self.assertEqual(self.p.frozen, 6)
+
+    def test_each_prerequisite(self):
+        p = self.p
+        for what, break_it in {
+            "kernel": lambda: p.put("/proc/sys/kernel/osrelease", "7.3.0-rc6-margay4-paired"),
+            "s2idle offered": lambda: p.put("/sys/power/state", "mem"),
+            "clock alarm": lambda: p.put(ss.ALARM, "1234"),
+            "power key": lambda: p.put("/sys/kernel/irq/21/actions", "x"),
+            "no watchdog": lambda: p.put("/sys/class/watchdog/watchdog0/state", "active"),
+            "no cable": lambda: p.put("/sys/class/power_supply/qcom-battmgr-usb/online", 1),
+            "modem off": lambda: p.put("/sys/class/remoteproc/remoteproc2/state", "running"),
+            "nobody forbids sleep": lambda: setattr(p, "inhibit", "Player 1000 zet 7 vlc sleep:idle playing block\n"),
+            "sleep targets masked": lambda: os.unlink(TMP + "/etc/systemd/system/suspend.target"),
+        }.items():
+            break_it()
+            self.release()
+            self.assertIn("not everything is ready", self.go()[1], what)
+            self.assertEqual([w for w, ok, _ in ss.prerequisites() if not ok], [what])
+            self.setUp()
+            p = self.p
+
+    def test_batteries_before(self):
+        for kw in ({"state": "fault"}, {"state": "charge-enabled", "watch": 1, "fcc": 300}, {"state": "off-unconfirmed"}, {"fresh": False}, {"temp": 440}, {"watch": 1}):
+            self.p.flip(0, 600, **{"state": "paused", **kw})
+            self.release()
+            self.assertIn("not everything", self.go()[1], kw)
+        self.p.flip(0, 600)
+        self.p.main(-100, 1500, temp=440)
+        self.assertIn("not everything", self.go()[1])
+        shutil.rmtree(TMP + F)
+        self.p.main(-100, 1500)
+        self.assertIn("not everything", self.go()[1])
+        self.assertEqual(self.p.frozen, 0)
+
+    def test_dead_alarm(self):
+        self.release()
+        self.p.fire = lambda: None
+        self.assertEqual(self.go()[0], 1)
+        self.assertHow("STOP", "does not fire")
+        self.assertEqual(self.p.frozen, 0)
+
+    def failing(self, part, stage=1, how="FAIL", frozen=1):
+        self.release(stage)
+        self.assertEqual(self.go()[0], 1)
+        self.assertHow(how, part)
+        self.assertEqual(self.p.frozen, frozen)
+
+    def test_early_wake_ends_it(self):
+        self.p.away = 3
+        self.failing("woke after 3 of 30 s", stage=3)
+
+    def test_interrupted_sleep_is_not_an_early_wake(self):
+        # 22 of 30 s was what the phone showed on 28 December
+        self.p.stopped = 22 / 30
+        self.release()
+        self.charger()
+        self.assertEqual(self.go()[0], 0)
+
+    def test_no_sleep_at_all(self):
+        self.p.stopped = 0
+        self.failing("no sleep")
+
+    def test_refused_by_the_kernel(self):
+        self.p.refuse = True
+        self.failing("the kernel refused: Device or resource busy", frozen=0)
+
+    def test_things_that_do_not_come_back(self):
+        p = lambda: self.p
+        for part, hurt in (("Wi-Fi", lambda n: p().put("/sys/class/net/wlan/operstate", "down")),
+                           ("processor in the chip", lambda n: p().put("/sys/class/remoteproc/remoteproc0/state", "crashed")),
+                           ("input device", lambda n: shutil.rmtree(TMP + "/sys/class/input/input1")),
+                           ("a screen is missing", lambda n: shutil.rmtree(TMP + "/sys/class/drm/card0-DSI-2")),
+                           ("services failed: x.service", lambda n: setattr(p(), "failed", "x.service loaded failed failed X\n")),
+                           ("flip pack is fault", lambda n: p().flip(0, 600, state="fault")),
+                           ("flip pack does not come back", lambda n: p().flip(0, 600, state="suspended")),
+                           ("errors in the kernel", lambda n: p().dmesg.append("[9] Internal error: Oops: 96"))):
+            self.p.on_sleep = hurt
+            self.failing(part, stage=2)
+            self.setUp()
+
+    def test_old_errors_do_not_count(self):
+        self.p.dmesg += ["[3] WARNING: old", "[4] last"]
+        self.p.on_sleep = lambda n: self.p.dmesg.append("[9] ramoops: all fine")
+        self.release()
+        self.charger()
+        self.assertEqual(self.go()[0], 0, ss.record()[-1])
+
+    def test_charging(self):
+        self.failing("no charger was plugged in", how="STOP")
+        for kw, how, part in (({"main": -50}, "FAIL", "main pack does not charge"), ({"watch": 0}, "FAIL", "without its watchdog"),
+                              ({"flip": "fault"}, "FAIL", "flip pack is fault"), ({"flip": "idle"}, "STOP", "did not begin to charge")):
+            self.setUp()
+            self.charger(**kw)
+            self.failing(part, how=how)
+
+    def test_phone_that_never_came_back(self):
+        self.release()
+
+        def die(n):
+            raise SystemExit("power gone")
+        self.p.on_sleep = die
+        real, ss.note = ss.note, lambda what, **kw: None if what == "end" else real(what, **kw)
+        try:
+            with self.assertRaises(SystemExit):
+                self.go()
+        finally:
+            ss.note = real
+        self.p.alarm = None
+        self.p.put(ss.ALARM, "")
+        self.p.put("/proc/sys/kernel/random/boot_id", "99999999-2222-3333-4444-555555555555")
+        self.release()
+        self.assertIn("not everything is ready", self.go()[1])
+        code, out = self.go("result")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL: the phone went to sleep and did not come back by itself, the phone was restarted since", out)
+        self.assertEqual(self.go("result")[0], 1, "a failure stays one")
+
+
+if __name__ == "__main__":
+    try:
+        unittest.main()
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)

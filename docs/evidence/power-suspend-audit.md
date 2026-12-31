@@ -1,0 +1,160 @@
+# Suspend and sleep counters: what they say, 31 December 2026
+
+`power-suspend` for [#139](https://github.com/Drzet/razr2022_nuc/issues/139), under [#136](https://github.com/Drzet/razr2022_nuc/issues/136). Read from sources and from records that existed. **Nothing was run on the phone, nothing is released.** Tools: [power-suspend](../../tools/native-shell/optional/power-suspend/README.md).
+
+## In short
+
+1. **The three zeros (`cxsd`, `aosd`, `ddr`) are read from the right place.** That the chip never slept as a whole is therefore likely, not proven: nobody has shown a number above zero on an SM8475.
+2. **"Memory asleep 50 %" of 30 December is not a measurement.** Two lists that each cover the whole time were added up. The 41 mA are not touched by this. The raw numbers are still on the phone.
+3. **Deep sleep "never wakes" rests on one night** before 19 December, without an alarm, on a kernel with known faults that are repaired since. Where it stopped is not known.
+4. **Light sleep (s2idle) is the way to go on.** It came back once, and by the source it can switch off the same processor state. No kernel repair for waking is justified today.
+
+## 1. The counters
+
+### Layout
+
+| | Linux, `qcom_stats.c` | Motorola, `soc_sleep_stats.c` and `cape.dtsi` | |
+|---|---|---|---|
+| Memory | `c3f0000`, 0x400 | the same | agrees |
+| Table of the chip | fixed at 0x48 | **address read from the word at 0x4** | value on the phone unknown |
+| Records | 3 of 32 bytes: name, count, last in, last out, sum | the same | agrees |
+| `ddr_stats` | fixed at 0xb8 | **address read from the word at 0x1c** | value on the phone unknown |
+| Its entries | up to 20 of 16 bytes: name, count, time | the same | agrees |
+| Clock | 19.2 MHz | 19.2 MHz, `cape.dtsi` and the division in the driver | agrees |
+| Processors | shared memory 605 to 608, 613, 631 | the same numbers | agrees |
+| `gpu`, `display` | listed | not listed for this chip | an empty file is expected |
+
+**Why the place is right although the offsets are fixed:** Linux takes the file names from the records themselves. #76 found files called `cxsd`, `aosd` and `ddr`, so these names stood at 0x48, 0x68 and 0x88. `ddr_stats` only appears if the magic number stands at 0xb8, and it is there. A second, unused copy of the table is the only gap left [INFERRED]. The [candidate patch](../../tools/native-shell/optional/power-suspend/candidate/0001-qcom-stats-show-firmware-offsets.patch) closes it by showing the two words.
+
+**Is zero real?** On SM8550, with the same settings in the driver, `ddr` was [seen to count while `aosd` and `cxsd` stayed at 0](https://github.com/retroforge-linux/os-build/issues/46). `diting` and [`liuqin`](https://github.com/yzddmr6/xiaomipad-6pro-mainline/issues/29) (both SM8475) see three zeros too, also after sleep. That fits "never entered" and it fits "not counted on SM8475". Only a number above zero, or the firmware's own list of who holds the chip awake (below), decides it.
+
+### How to read each file
+
+| File | Means | Does not mean |
+|---|---|---|
+| `aosd`, `cxsd` | entries of the whole chip into its two deepest states | 0 is no proof that no part of the chip slept |
+| `ddr` | one of the three states of the whole chip | **not the sum of `ddr_stats`** |
+| `ddr_stats`, `LPM` lines | time of the memory in its own sleep states. What 0xd4, 0xd3, 0x11, 0xd0 stand for is not documented | a share of the clock lines |
+| `ddr_stats`, `Freq` lines | time at each clock. A clock that was never used is left out | |
+| `apss` | all processor cores and their cache off | |
+| `adsp`, `cdsp`, `slpi`, `modem` | that processor's own sleep | the chip's |
+| empty file | the record does not exist | not zero |
+| error while reading `ddr_stats` | the firmware did not answer within 1 s | not zero |
+
+- **Time asleep now:** the driver adds the running sleep itself if "last in" is later than "last out". Do not add it again.
+- **What to divide by:** time since start *including* suspend (`CLOCK_BOOTTIME`), times 19.2 million. `CLOCK_MONOTONIC` stands still in suspend. "Last in" and "last out" count from before Linux, never compare them with uptime.
+- **Going back:** the counters are 64 bit and do not roll over. A smaller number means the part was restarted.
+- **A trap in the driver:** a signal while it waits for the firmware counts as an answer, and old times come back as good ones (`qmp_send`, also upstream today). The collector blocks signals for that read and checks the sum.
+- **Never write to `/sys/kernel/debug/qcom_aoss`.** In our kernel `prevent_aoss_sleep` sends a malformed command, with on and off exchanged. Repaired upstream.
+
+### The 50 %
+
+`measure` divided the sleep lines by sleep plus clock lines. That is only right if the clocks stop counting in sleep.
+
+- On SM8550 the clock lines alone [fill the whole time](https://github.com/portare-ch/portareos/issues/62): 99.2 s of a 99 s window, 61 s of it in suspend.
+- On our phone #76 found the 3196 MHz line growing for all of 120 s with the screen off.
+- If both lists cover the whole time, the result is 50 %, whatever happens. It was 50 % at both speeds.
+- Motorola's driver works out the percentages of the two lists separately.
+
+So the clock lines include sleep, and "asleep 50 %" means the sleep lines grew for about the whole time [INFERRED]. Which line it was matters: a line for "in no sleep state" would turn the meaning round. **No new test needed:** `/var/lib/oneli-memory/report.txt` holds the raw lines. The collector decides this by itself from two readings.
+
+The shares of the clocks while awake, the 1555 MHz and the 41 mA do not use this number.
+
+### Numbers to test a reader with
+
+| Input | Has to give |
+|---|---|
+| 1164777530 ticks (SM8550, 61 s of suspend) | 60.67 s |
+| 120 s | 2304000000 ticks |
+| count 50 → 50, time +100 s, "last in" later than "last out" | 100 s in one sleep still running |
+| count 10 → 10, time +20 s, awake both times | refused |
+| time +101 s in 100 s | refused |
+| count or time smaller | refused, part restarted |
+| clocks +300 s, sleep +299 s in 300 s | clocks include sleep, asleep 99.7 %, not 50 % |
+| clocks +150 s, sleep +150 s in 300 s | clocks exclude sleep |
+| clocks +0 s in 300 s | refused, old numbers |
+
+All are in `test-power`.
+
+### What settles the rest, only by reading
+
+1. `on-phone`: the `ddr_stats` lines from the report of 30 December (#138).
+2. The candidate patch, in a kernel that is built anyway. Expected: 0x48 and 0xb8.
+3. A retained stock capture, if it has `dumpsys android.hardware.power.stats.IPowerStats/default`: Android's own times for the same states [INFERRED that this phone fills it]. Nobody has to go back to Android for this.
+4. **For `power-collapse`: the firmware can say who holds the chip awake.** Motorola's `sys_pm_vx.c` has a list for exactly this chip (`qcom,sys-pm-cape`, `c320000`, 20 voters: TZ, HLOS, AUDIO, SENSOR, DISPLAY, COMPUTE_DSP, MDM and others). It has to be started with a message to the firmware (`{class: lpm_mon, type: cxpc, …}`), so it is no pure reading and needs a release. This is a better discriminator than any counter here.
+
+## 2. Waking up
+
+### What is on record
+
+| | Kernel | Alarm | Result |
+|---|---|---|---|
+| Deep, one night before 19 Dec (archived `docs/notes/claude-2026-12-19-o.md`) | lab build | none, the clock chip was off until 25 Dec | `suspend entry (deep)`, "never came back properly" |
+| s2idle, 30 s, 28 Dec (#76) | `margay3` | yes | back, no failed device, screen and Wi-Fi came back. Processors stopped about 22 s [INFERRED there] |
+| `diting`, SM8475 | 7.2.10 | yes | s2idle and deep, 4 cycles, 0 failures. About 3 s only while charging |
+| `liuqin`, SM8475 | 7.4 | none, power key | deep for 1 h 44 min, about 19.5 mA |
+
+- **This chip can do deep sleep.** Two other phones show it, and our firmware offers it, else Linux could not have written `(deep)`.
+- **s2idle already uses the big processor state.** Our idle states are the same as Motorola's (`0x4100c344`), and in s2idle Linux picks the deepest one and hands the sleep requests to the RPMh. Whether deep saves anything on top is not known.
+
+### Causes, ranked
+
+| | Cause of the night before 19 December | For | Against | What decides |
+|---|---|---|---|---|
+| 1 | It woke, but picture, dock or desktop did not | "properly". At that time open: lost answers of the graphics controller, display clocks, start loops, all repaired since | no log | nothing more, the kernel is gone |
+| 2 | Nothing tried to wake it, or the battery ran out | no alarm, a whole night | the owner used the power key [INFERRED] | the same |
+| 3 | A step that only deep has: processors 1 to 7 off, firmware, waking through the PDC | s2idle skips all of it | works on two sister phones. Processor 1 goes off and on every time the flip pack charges | `pm_test`, step by step, before the firmware is ever asked |
+| 4 | A driver hangs | common elsewhere | the same drivers came back from s2idle on `margay3` | a list of what comes back, `suspend-session` |
+
+**Why no kernel patch for waking:**
+
+- **"Charger messages must not wake the phone"** (`diting` 0110, `no_wakeup_source`): would change nothing here. In s2idle a battery message only ends sleep if the program that suspends first wrote `/sys/power/wakeup_count` [source, `pm_wakeup_pending`]. The test of 28 December did not, `suspend-session` does not. In deep, any interrupt of the shared mailbox wakes the phone, with or without the patch. Its note says it is upstream (`04854437df76`). In Linus' tree of 29 December the driver has no such line.
+- **"Drop message 0x50"** (`diting` 0093): Xiaomi's firmware. Not for Motorola's.
+- **"Switch battery messages off in sleep"** (`liuqin` 0950): also switches off the warning of an empty battery. Not without a decision of the owner.
+- Our kernel already has the RPMh trigger order that `liuqin` had to add. Newer upstream changes in `qcom-pdc`, `rpmh-rsc` and `rtc-pm8xxx` repair nothing that is on record here.
+
+**What would help instead, two settings for the next kernel that is built anyway:** `CONFIG_PM_DEBUG=y`, `CONFIG_PM_SLEEP_DEBUG=y`. Today `pm_wakeup_irq` (who woke it) and `pm_test` (stop before each step) are missing, and there is no ftrace.
+
+### What sleep does to the other parts, from the source
+
+| Part | In sleep | To watch |
+|---|---|---|
+| **Flip pack** | the driver separates it before anything freezes, and refuses the sleep if that fails. After waking it checks for 15 s and starts again | in sleep the main pack carries everything, and the flip pack does not charge, also at the wall |
+| **Main pack** | its own firmware charges it | `oneli-heat-log` and the reader are frozen: nobody in Linux sees the temperature |
+| **Watchdog on processor 1** | only runs while the flip pack charges, and is released before sleep | a sleep must not begin while it charges: `suspend-session` refuses |
+| **Modem** | its messages reach the shared mailbox and shortly wake the processors, programs stay frozen | no record at all for our phone. Its own test, later. `diting` lost mobile data after every sleep until ModemManager was changed |
+| **DSP helpers** | `diting` lost one request of the sound DSP with each sleep (0085) | sensors and sound after several sleeps |
+| **Wi-Fi** | came back, with messages about the region | its power saving after waking |
+| **Bluetooth** | `liuqin`: its port was dead after waking (0520) | the keyboard |
+| **USB** | dock and gadget not tried, #44 and #101 are open | only without a cable |
+| **Who can start a sleep** | targets are masked. A write to `/sys/power/state` goes past that and past every "do not sleep" | the runner asks for both itself |
+
+## 3. The first session
+
+**Before:** `margay5` installed and accepted, `on-phone` has given the phone free, `coordinator` releases stage 1 by one line.
+
+| Stage | Sleeps | Shows |
+|---|---|---|
+| 1 | 30 s | that `margay5` comes back at all, and both packs charge after it |
+| 2 | then 3 × 60 s | that it does so again |
+| 3 | then 2 × 600 s | whether something ends sleep early |
+
+- One start of the script for all of it. It stops at the first difference.
+- **Not covered:** modem on, dock, cable in, power key, sleep of hours, picture and touch (the owner looks), Bluetooth, sound, sensors, cameras.
+- **Way back:** nothing is installed or changed. The alarm is cleared. If the phone stays dark: power key once, a minute, then hold it. Afterwards `suspend-session result` says that it failed.
+- **Then, each with its own release:** an hour of s2idle for the current, the modem, `pm_test` for deep. Deep itself last, and only if s2idle leaves something to gain.
+
+**Current in sleep** can only come from the charge counter, both packs step by 1 mAh. At 20 mA half an hour gives 10 mAh, give or take 2. Shorter sleeps give no number, and the collector refuses one.
+
+## Sources
+
+| | |
+|---|---|
+| Our kernel | Drzet/linux `6ae444199945` with the 134 patches of `margay5`, all applied in order |
+| Upstream | torvalds/linux `f69035c81d74`, 29 December |
+| Motorola | kernel-msm `9511d6b2dc46`, kernel-devicetree `90fa7be1db5b`: Android 12 release, not the phone's own Android 14 |
+| `diting` | royka1/diting-ubuntu `e6dca265ed0d` |
+| `liuqin` | Seeker0472/liuqin-nixos `ed3f04cbe0e4` |
+| Other chips | the issues linked above. 46 and 29 were seen only as search results, 62 as a stored copy of November |
+
+**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 44 tests pass, and 20 guards taken out one at a time were all noticed. **Not checked:** anything on the phone, including the formats of the files there. They are written after the source.

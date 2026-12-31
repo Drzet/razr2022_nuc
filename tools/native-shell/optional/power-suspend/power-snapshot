@@ -1,0 +1,486 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-2.0-only
+"""Power counters of the phone: take a reading, compare two. Only reads, changes nothing.
+  power-snapshot take FILE               one reading into FILE (private, stays on the phone)
+  power-snapshot compare A B             what happened between two readings
+  power-snapshot compare --public A B    the same without names that could identify the phone, for GitHub
+  power-snapshot measure SECONDS DIR     reading, one wait, reading, comparison
+Without root the debugfs counters are reported as "denied", the rest works.
+End: 0 compared, 1 refused (another start, clock went back, unreadable file), 2 wrong call."""
+import errno, glob, hashlib, json, os, re, signal, struct, sys, time
+
+R = os.environ.get("ROOT", "")
+DBG, PS = "/sys/kernel/debug/", "/sys/class/power_supply/"
+SCHEMA, HZ, START = 1, 19200000, 2 ** 31 - 1
+SOC = ("aosd", "cxsd", "ddr")
+# Motorola's device tree for this chip names these. gpu and display exist in Linux' list only
+PARTS = ("apss", "modem", "adsp", "adsp_island", "cdsp", "slpi", "slpi_island")
+STEP = 1000         # both charge counters move in steps of 1 mAh
+sleep = time.sleep
+
+
+class Empty(Exception):
+    """The file is there and has no text: this record does not exist in shared memory."""
+
+
+class Refused(Exception):
+    pass
+
+
+def clocks():
+    return {"boot": time.clock_gettime(time.CLOCK_BOOTTIME), "mono": time.clock_gettime(time.CLOCK_MONOTONIC),
+            "real": time.clock_gettime(time.CLOCK_REALTIME)}
+
+
+def rd(path):
+    with open(R + path) as f:
+        return f.read().strip()
+
+
+def raw(path):
+    with open(R + path, "rb") as f:
+        return f.read()
+
+
+def maybe(path):
+    try:
+        return rd(path)
+    except OSError:
+        return None
+
+
+def names(path):
+    return sorted(os.listdir(R + path))
+
+
+# --- parts of a reading
+
+def record(name):
+    t = rd(DBG + "qcom_stats/" + name)
+    if not t:
+        raise Empty
+    d = dict(re.findall(r"^(Count|Last Entered At|Last Exited At|Accumulated Duration): (\d+)$", t, re.M))
+    if len(d) != 4:
+        raise ValueError("unknown format")
+    return {"count": int(d["Count"]), "in": int(d["Last Entered At"]), "out": int(d["Last Exited At"]),
+            "ticks": int(d["Accumulated Duration"])}
+
+
+def ddr_stats():
+    # A signal while the driver waits for the firmware's answer makes it return old numbers as good ones
+    old = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGALRM})
+    try:
+        t = rd(DBG + "qcom_stats/ddr_stats")
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, old)
+    if not t:
+        raise Empty
+    lpm = {n: [int(c), int(d)] for n, c, d in re.findall(r"^DDR LPM Stat Name:(0x[0-9a-f]+)\s+count:(\d+)\s+Duration \(ticks\):(\d+)$", t, re.M)}
+    freq = {f"{m}/{i}": [int(c), int(d)] for m, i, c, d in re.findall(r"^DDR Freq (\d+)Mhz:\s+CP IDX:(\d+)\s+count:(\d+)\s+Duration \(ticks\):(\d+)$", t, re.M)}
+    if len(lpm) + len(freq) != len(t.split("\n")) or not freq:
+        raise ValueError("unknown format")
+    return {"lpm": lpm, "freq": freq}
+
+
+def number(path):
+    try:
+        return int(rd(path))
+    except (OSError, ValueError):
+        return None
+
+
+def main_pack():
+    p = PS + "qcom-battmgr-bat/"
+    d = {k: number(p + k) for k in ("current_now", "voltage_now", "charge_counter", "capacity", "temp", "present")}
+    if d["present"] is None:
+        rd(p + "present")
+    d["status"] = maybe(p + "status")
+    d["valid"] = d["present"] == 1 and None not in (d["current_now"], d["voltage_now"])
+    return d
+
+
+def flip_pack():
+    p = PS + "oneli-flip/"
+    state = rd(p + "state").split()
+    d = {k: number(p + k) for k in ("current_now", "voltage_now", "charge_now", "capacity", "temp")}
+    d["state"], d["settings"] = state[0], dict(x.split("=", 1) for x in state[1:] if "=" in x)
+    # "error ..." or an old sample: the driver then refuses its values, none of them counts
+    d["fresh"] = (maybe(p + "monitor") or "").startswith("v1 ")
+    d["valid"] = d["fresh"] and None not in (d["current_now"], d["voltage_now"])
+    return d
+
+
+def cables():
+    return {n: rd(PS + n + "/online") for n in names(PS) if re.fullmatch(r"qcom-battmgr-(usb|wls)", n)}
+
+
+def cpuidle():
+    out = {}
+    for c in names("/sys/devices/system/cpu"):
+        if not re.fullmatch(r"cpu\d+", c):
+            continue
+        for p in sorted(glob.glob(f"{R}/sys/devices/system/cpu/{c}/cpuidle/state*")):
+            p = p[len(R):]
+            out[f"{c}/{rd(p + '/name')}"] = [number(p + "/usage"), number(p + "/time"),
+                                             number(p + "/s2idle/usage"), number(p + "/s2idle/time")]
+    if not out:
+        raise FileNotFoundError(errno.ENOENT, "no idle states")
+    return out
+
+
+def domains():
+    """Power domains: on or off, and how often each idle state was used, with the column for s2idle."""
+    out = {}
+    for n in names(DBG + "pm_genpd"):
+        p = DBG + "pm_genpd/" + n
+        if n == "pm_genpd_summary" or not os.path.isdir(R + p):
+            continue
+        rows = {}
+        for line in (maybe(p + "/idle_states") or "").split("\n")[1:]:
+            w = line.split()
+            if len(w) == 7:
+                rows[w[0]] = [int(w[1]), int(w[2]), int(w[3]), int(w[6])]   # ms, used, refused, used in s2idle
+        out[n] = {"state": maybe(p + "/current_state"), "level": number(p + "/perf_state"), "idle": rows}
+    return out
+
+
+def bandwidth():
+    out, now = {}, None
+    for line in rd(DBG + "interconnect/interconnect_summary").split("\n")[2:]:
+        w = line.split()
+        if not line.startswith(" ") and len(w) == 3:
+            now = out[w[0]] = {"avg": int(w[1]), "peak": int(w[2]), "by": {}}
+        elif now is not None and len(w) == 4:
+            a, b = now["by"].get(w[0], [0, 0])
+            now["by"][w[0]] = [max(a, int(w[2])), max(b, int(w[3]))]
+    if not out:
+        raise ValueError("unknown format")
+    return out
+
+
+def held():
+    return {p.split("/")[-2]: rd(p[len(R):]) for b in ("platform/", "platform/soc@0/")
+            for p in sorted(glob.glob(R + "/sys/devices/" + b + "*interconnect*/state_synced"))}
+
+
+def runtime():
+    out = {}
+    for d, sub, _ in os.walk(R + "/sys/devices"):
+        if "power" not in sub:
+            continue
+        p = d[len(R):]
+        s = maybe(p + "/power/runtime_status")
+        if s and s != "unsupported":
+            out[p[len("/sys/devices/"):]] = [s, maybe(p + "/power/control"), number(p + "/power/runtime_active_time")]
+    return out
+
+
+def interrupts():
+    """Not /proc/interrupts: that leaves out processors that are off, and flip's watchdog takes one while charging."""
+    out = {}
+    for n in names("/sys/kernel/irq"):
+        c, who = maybe(f"/sys/kernel/irq/{n}/per_cpu_count"), maybe(f"/sys/kernel/irq/{n}/actions")
+        if c and who:
+            out[n] = [who, sum(map(int, c.split(",")))]
+    if not out:
+        raise FileNotFoundError(errno.ENOENT, "no interrupts")
+    return out
+
+
+def wakeups():
+    out = {}
+    for n in names("/sys/class/wakeup"):
+        p = f"/sys/class/wakeup/{n}/"
+        out[n] = [maybe(p + "name")] + [number(p + k) for k in ("event_count", "wakeup_count", "active_count", "total_time_ms")]
+    return out
+
+
+def suspend():
+    d = {n: maybe("/sys/power/suspend_stats/" + n) for n in names("/sys/power/suspend_stats")}
+    d["state"], d["mem_sleep"], d["wakeup_irq"] = rd("/sys/power/state"), maybe("/sys/power/mem_sleep"), maybe("/sys/power/pm_wakeup_irq")
+    d["masked"] = [t for t in ("sleep", "suspend", "hibernate", "hybrid-sleep")
+                   if os.path.islink(p := f"{R}/etc/systemd/system/{t}.target") and os.readlink(p) == "/dev/null"]
+    return d
+
+
+def screens():
+    return {p.split("/")[-2]: rd(p[len(R):]) for p in sorted(glob.glob(R + "/sys/class/drm/card*-DSI-*/dpms"))}
+
+
+def dsps():
+    return {rd(f"/sys/class/remoteproc/{n}/name"): rd(f"/sys/class/remoteproc/{n}/state") for n in names("/sys/class/remoteproc")}
+
+
+def timer():
+    return struct.unpack(">I", raw("/sys/firmware/devicetree/base/timer/clock-frequency"))[0]
+
+
+PIECES = {**{"stat " + n: (lambda n=n: record(n)) for n in SOC + PARTS},
+          "ddr_stats": ddr_stats, "timer": timer, "main": main_pack, "flip": flip_pack, "cables": cables,
+          "cpuidle": cpuidle, "domains": domains, "bandwidth": bandwidth, "held": held, "runtime": runtime,
+          "interrupts": interrupts, "wakeups": wakeups, "suspend": suspend, "screens": screens, "dsps": dsps}
+
+
+def piece(work):
+    a = clocks()["boot"]
+    d = {}
+    try:
+        d["data"], d["is"] = work(), "ok"
+    except Empty:
+        d["is"] = "empty"
+    except FileNotFoundError:
+        d["is"] = "missing"
+    except PermissionError:
+        d["is"] = "denied"
+    except OSError as e:
+        d["is"] = "error " + errno.errorcode.get(e.errno, str(e.errno))
+    except (ValueError, IndexError, struct.error) as e:
+        d["is"] = f"unreadable: {e}"
+    d["t"] = [a, clocks()["boot"]]
+    return d
+
+
+def take():
+    s = {"schema": SCHEMA, "boot": rd("/proc/sys/kernel/random/boot_id"), "kernel": rd("/proc/sys/kernel/osrelease"),
+         "build": hashlib.sha256(raw("/sys/kernel/notes")).hexdigest(), "start": clocks()}
+    s["pieces"] = {n: piece(w) for n, w in PIECES.items()}
+    s["end"] = clocks()
+    return s
+
+
+def save(s, path):
+    """Whole or not at all, and on the disk before this returns."""
+    new = path + ".new"
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(s, f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(new, path)
+    d = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+    try:
+        os.fsync(d)
+    finally:
+        os.close(d)
+
+
+def load(path):
+    try:
+        with open(path) as f:
+            s = json.load(f)
+        if s["schema"] != SCHEMA or not {"boot", "kernel", "build", "start", "end", "pieces"} <= set(s):
+            raise ValueError
+        return s
+    except (OSError, ValueError, KeyError, TypeError):
+        raise Refused(f"{os.path.basename(path)} is not a complete reading") from None
+
+
+# --- comparison
+
+def spread(a, b):
+    """Shortest and longest time that can lie between two pieces: each was read somewhere inside its own window."""
+    return b["t"][0] - a["t"][1], b["t"][1] - a["t"][0]
+
+
+def sleeper(a, b, hz):
+    """One record of qcom_stats. Never a number that the time between the readings cannot hold."""
+    x, y = a["data"], b["data"]
+    least, most = spread(a, b)
+    n, t = y["count"] - x["count"], y["ticks"] - x["ticks"]
+    if n < 0 or t < 0:
+        return {"is": "went back, the part was restarted or its record rewritten"}
+    if t > (most + 0.001) * hz:
+        return {"is": "more sleep than time passed, not usable"}
+    if y["count"] == 0 and y["ticks"] == 0:
+        return {"is": "zero", "count": 0, "seconds": 0.0}
+    asleep = [r["in"] > r["out"] for r in (x, y)]
+    if t and not n and not any(asleep):
+        return {"is": "time grew without an entry, not usable"}
+    return {"is": "ok", "count": n, "seconds": t / hz, "share": min(100.0, 100 * t / hz / max(least, 1e-9)), "asleep_at_end": asleep[1]}
+
+
+def memory(a, b, hz):
+    """The clock entries should add up to the time that passed. Whether time asleep is inside them is read off, not assumed."""
+    least, most = spread(a, b)
+    out = {}
+    for k in ("lpm", "freq"):
+        x, y = a["data"][k], b["data"][k]
+        # The driver leaves out a clock that was never used, so it may appear later. It cannot disappear
+        if set(x) - set(y) or any(y[n][0] < x.get(n, [0, 0])[0] or y[n][1] < x.get(n, [0, 0])[1] for n in y):
+            return {"is": "went back, not usable"}
+        out[k] = {n: (y[n][1] - x.get(n, [0, 0])[1]) / hz for n in y}
+    f, l = sum(out["freq"].values()), sum(out["lpm"].values())
+    fits = lambda s: least * 0.99 - 0.01 <= s <= most * 1.01 + 0.01
+    if fits(f):
+        how = "no sleep counted" if l < 0.001 else "clock time includes sleep"
+    elif fits(f + l):
+        how = "clock time excludes sleep"
+    else:
+        return {"is": f"clocks add up to {f:.1f} s and sleep to {l:.1f} s, but {least:.1f} s passed: old or incomplete, not usable"}
+    out.update({"is": "ok", "how": how, "elapsed": (least + most) / 2})
+    return out
+
+
+def charge(a, b, hours):
+    """What the packs gave. Main and flip each from its own counter, together only if both are good at both ends."""
+    out = {}
+    pc = lambda s, n: s["pieces"][n].get("data") or {}
+    if any(v != "0" for s in (a, b) for v in pc(s, "cables").values()) or not all(pc(s, "cables") for s in (a, b)):
+        return {"is": "a charger or cable was there, or cannot be read: no drain"}
+    for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
+        x, y = pc(a, n), pc(b, n)
+        if not (x.get("valid") and y.get("valid")) or None in (x.get(k), y.get(k)):
+            out[n] = None
+        else:
+            out[n] = (x[k] - y[k]) / 1000
+    if out["main"] is not None and out["main"] < 0:
+        return {"is": "the main counter rose without a charger, it was set anew: no drain", **out}
+    if None in (out["main"], out["flip"]):
+        return {"is": "one pack has no valid counter: no total", **out}
+    total = out["main"] + out["flip"]
+    if total < 10 * STEP / 1000:
+        return {"is": f"only {total:.0f} mAh, the counters step by 1: wait longer", **out}
+    return {"is": "ok", **out, "ma": total / hours, "give": 2 * STEP / 1000 / hours}
+
+
+def compare(a, b):
+    if a["boot"] != b["boot"]:
+        raise Refused("the phone was restarted in between, the counters began again")
+    if (a["kernel"], a["build"]) != (b["kernel"], b["build"]):
+        raise Refused("two different kernels")
+    passed = {k: b["start"][k] - a["end"][k] for k in ("boot", "mono", "real")}
+    if passed["boot"] < 1 or passed["mono"] < -0.001:
+        raise Refused("the second reading is not later than the first")
+    p, q = a["pieces"], b["pieces"]
+    both = lambda n: p[n]["is"] == q[n]["is"] == "ok"
+    why = lambda n: p[n]["is"] if p[n]["is"] != "ok" else q[n]["is"]
+    known = both("timer") and p["timer"]["data"] == q["timer"]["data"] and p["timer"]["data"] > 0
+    hz = p["timer"]["data"] if known else HZ
+    out = {"kernel": a["kernel"], "seconds": passed["boot"], "suspended": max(0.0, passed["boot"] - passed["mono"]),
+           "clock_moved": passed["real"] - passed["boot"], "hz": hz, "hz_from": "device tree" if known else "assumed",
+           "not_read": {n: why(n) for n in p if not both(n)}}
+    out["stats"] = {n: sleeper(p["stat " + n], q["stat " + n], hz) if both("stat " + n) else {"is": why("stat " + n)} for n in SOC + PARTS}
+    out["memory"] = memory(p["ddr_stats"], q["ddr_stats"], hz) if both("ddr_stats") else {"is": why("ddr_stats")}
+    out["charge"] = charge(a, b, passed["boot"] / 3600)
+    out["now"] = {n: q[n].get("data") for n in ("main", "flip", "cables", "screens", "dsps", "suspend", "held")}
+    if both("cpuidle"):
+        x, y = p["cpuidle"]["data"], q["cpuidle"]["data"]
+        out["cpuidle"] = {n: [None if None in (i, j) or j < i else j - i for i, j in zip(x[n], y[n])] for n in y if n in x}
+    if both("domains"):
+        x, y = p["domains"]["data"], q["domains"]["data"]
+        out["on"] = sorted(n for n in y if n in x and all((d[n]["state"] or "").startswith("on") for d in (x, y)))
+        out["domain_idle"] = {}
+        for n in y:
+            for s, r in y[n]["idle"].items():
+                o = x.get(n, {}).get("idle", {}).get(s)
+                if o and all(j >= i for i, j in zip(o, r)) and r != o:
+                    out["domain_idle"][f"{n} {s}"] = [j - i for i, j in zip(o, r)]
+    if both("interrupts"):
+        x, y = p["interrupts"]["data"], q["interrupts"]["data"]
+        out["interrupts"] = sorted(((y[n][1] - x[n][1], y[n][0]) for n in y if n in x and x[n][0] == y[n][0] and y[n][1] > x[n][1]), reverse=True)
+    if both("wakeups"):
+        x, y = p["wakeups"]["data"], q["wakeups"]["data"]
+        out["wakeups"] = sorted(((y[n][1] - x[n][1], y[n][0] or n) for n in y if n in x and None not in (x[n][1], y[n][1]) and x[n][0] == y[n][0] and y[n][1] > x[n][1]), reverse=True)
+    if both("runtime"):
+        x, y = p["runtime"]["data"], q["runtime"]["data"]
+        out["awake"] = sorted(n for n in y if n in x and x[n][0] == y[n][0] == "active" and None not in (x[n][2], y[n][2])
+                              and y[n][2] - x[n][2] >= 950 * passed["mono"])
+    if both("bandwidth"):
+        out["memory_asked"] = {k: v for k, v in q["bandwidth"]["data"].items() if re.fullmatch(r"ebi(@.*)?", k)}
+    if both("suspend"):
+        x, y = p["suspend"]["data"], q["suspend"]["data"]
+        out["suspends"] = {k: int(y[k] or 0) - int(x[k] or 0) for k in ("success", "fail")}
+    return out
+
+
+SECRET = re.compile(r"(?:[0-9a-f]{2}[:_-]){5}[0-9a-f]{2}|enx[0-9a-f]+|(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}|(?<![0-9a-z])(?=[0-9a-z]*\d)[0-9a-z]{10,}", re.I)
+
+
+def clean(name, public):
+    """A device's own address in the chip (a600000.usb) is the same in every phone. Everything that looks like an identity goes."""
+    name = " ".join(str(name).split())
+    if public and (SECRET.search(name) or not re.fullmatch(r"[\w.,:@/ +-]{1,120}", name, re.A)):
+        return "(name left out)"
+    return name
+
+
+def text(c, public=False):
+    out = [f"Kernel {c['kernel']}, {c['seconds']:.1f} s between the readings, {c['suspended']:.1f} s of them suspended",
+           f"Counter clock {c['hz'] / 1e6:.1f} MHz ({c['hz_from']})"]
+    if abs(c["clock_moved"]) > 1:
+        out.append(f"The date moved by {c['clock_moved']:+.0f} s, times here do not use it")
+    out.append("Chip and processors, from qcom_stats:")
+    for n, s in c["stats"].items():
+        if s["is"] == "ok":
+            out.append(f"  {n}: {s['count']} times, {s['seconds']:.1f} s, {s['share']:.0f} %" + (", asleep at the second reading" if s["asleep_at_end"] else ""))
+        else:
+            out.append(f"  {n}: " + {"zero": "0 since the start, the firmware counted no entry" if n in SOC else "0 since the start",
+                                     "empty": "no such record on this phone"}.get(s["is"], s["is"]))
+    m = c["memory"]
+    if m["is"] == "ok":
+        pct = lambda v: f"{v:.1f} s, {100 * v / m['elapsed']:.0f} %"
+        out.append(f"Memory, from ddr_stats ({m['how']}):")
+        out += [f"  sleep {n}: {pct(v)}" for n, v in m["lpm"].items()] + [f"  {n.split('/')[0]} MHz: {pct(v)}" for n, v in m["freq"].items() if v >= 0.05]
+    else:
+        out.append("Memory, from ddr_stats: " + m["is"])
+    for n, r in c.get("memory_asked", {}).items():
+        top = sorted(r["by"].items(), key=lambda x: -max(x[1]))
+        out.append("Asked of the memory: " + ("the start requests still hold it at full speed" if max(r["avg"], r["peak"]) >= START else
+                   ", ".join(f"{clean(d, public)} {max(v) // 1000} MB/s" for d, v in top if max(v)) or "nothing"))
+    out.append("Batteries (minus: gives current):")
+    for n in ("main", "flip"):
+        d = c["now"][n]
+        out.append(f"  {n}: " + ("not there" if not d else (f"{d['current_now'] / 1000:.0f} mA, {d['voltage_now'] / 1000:.0f} mV" if d["valid"] else "no valid reading") + (f", {d['state']}" if n == "flip" else "")))
+    g = c["charge"]
+    if g["is"] == "ok":
+        out.append(f"  taken from both: {g['main']:.0f} + {g['flip']:.0f} mAh, mean {g['ma']:.0f} mA, give or take {g['give']:.0f}")
+    else:
+        out.append("  drain: " + g["is"])
+    if c.get("domain_idle"):
+        out.append("Processor and other domains, entries of idle states (of them in s2idle):")
+        out += [f"  {clean(n, public)}: {v[1]} ({v[3]}), {v[0] / 1000:.1f} s, refused {v[2]}" for n, v in sorted(c["domain_idle"].items(), key=lambda x: -x[1][0])[:12]]
+    for key, title in (("on", "Domains on both times"), ("awake", "Devices awake all the time")):
+        if c.get(key):
+            out.append(f"{title}, {len(c[key])}: " + ", ".join(dict.fromkeys(clean(n.split('/')[-1], public) for n in c[key][:40])))
+    for key, title in (("interrupts", "Most interrupts"), ("wakeups", "Wake events")):
+        if c.get(key):
+            out.append(f"{title}: " + ", ".join(f"{clean(n, public)} {v}" for v, n in c[key][:12]))
+    s = c["now"]["suspend"]
+    if s:
+        out.append(f"Suspend: {c['suspends']['success']} good, {c['suspends']['fail']} failed. Offers {s['state']} · {s['mem_sleep']}. Masked: {' '.join(s['masked']) or 'none'}")
+    if c["not_read"]:
+        out.append("Not read: " + ", ".join(f"{n} ({w})" for n, w in c["not_read"].items()))
+    t = "\n".join(out)
+    if public and SECRET.search(t):
+        raise Refused("the summary still holds something that looks like an identity")
+    return t
+
+
+def main(args):
+    if len(args) == 2 and args[0] == "take":
+        s = take()
+        save(s, args[1])
+        bad = {n: p["is"] for n, p in s["pieces"].items() if p["is"] != "ok"}
+        print(f"{len(s['pieces']) - len(bad)} of {len(s['pieces'])} parts read" + (", not: " + ", ".join(f"{n} ({w})" for n, w in bad.items()) if bad else ""))
+    elif args[:1] == ["compare"] and len(args) - (args[1:2] == ["--public"]) == 3:
+        print(text(compare(load(args[-2]), load(args[-1])), "--public" in args))
+    elif len(args) == 3 and args[0] == "measure" and args[1].isdecimal() and int(args[1]) >= 1:
+        a, b = (os.path.join(args[2], n) for n in ("first.json", "second.json"))
+        os.makedirs(args[2], mode=0o700, exist_ok=True)
+        save(take(), a)
+        sleep(int(args[1]))
+        save(take(), b)
+        print(text(compare(load(a), load(b))))
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Refused as e:
+        sys.exit(f"REFUSED: {e}")
+    except OSError as e:
+        sys.exit(f"REFUSED: {e.strerror}: {e.filename}")
