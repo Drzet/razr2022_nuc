@@ -13,7 +13,7 @@ For [#139](https://github.com/Drzet/razr2022_nuc/issues/139). What the counters 
 
 ```
 sudo ./power-snapshot measure 1800 ~/idle
-sudo ./power-snapshot validate 7200 ~/counters
+sudo ./power-snapshot validate 1800 ~/counters
 sudo ./power-snapshot --counter ~/counters/counter.json measure 3600 ~/idle
 sudo ./power-snapshot compare --public ~/idle/first.json ~/idle/second.json
 ```
