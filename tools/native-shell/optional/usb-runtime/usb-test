@@ -16,8 +16,9 @@ busy() { # what is still in the way, nothing if the phone is quiet
 case "${1:-start}" in
 start)
   [ "$(id -u)" = 0 ] || no "as root"
-  [ ! -e /var/lib/oneli-usb-aba ] || no "the test has already run"
-  ! systemctl is-active -q oneli-usb-aba && [ "$(systemctl is-active oneli-usb-aba)" != activating ] || no "it is already waiting or running"
+  case $(systemctl is-active oneli-usb-aba) in active|activating|deactivating) no "it is already waiting or running" ;; esac
+  rmdir /var/lib/oneli-usb-aba 2>/dev/null     # an empty one is from a start that stopped before the first reading
+  [ ! -e /var/lib/oneli-usb-aba ] || no "the test has already measured something"
   H=$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6); [ -d "$H" ] || no "no home folder"; [ ! -d "$H/Desktop" ] || H=$H/Desktop
   mkdir -p -m 700 "$D/usb-runtime" "$D/power-suspend" || no "no space"
   get usb-runtime/usb-aba ec13d76afac98dcbc337fae9cb2de90efba074fc54f97391993d81a5ba4a95d0
