@@ -1,0 +1,60 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-2.0-only
+"""Reads once everything a leg of usb-aba needs, while the phone is still in use. Writes nothing, switches nothing.
+Screens, Claude and SSH are left out, usb-test waits for those. So a wrong format shows up before the wait."""
+from pathlib import Path
+import sys
+import time
+import types
+
+u = types.ModuleType('trial')
+u.__file__ = str(Path(__file__).resolve().with_name('usb-aba'))
+exec(compile(Path(u.__file__).read_bytes(), u.__file__, 'exec'), vars(u))
+
+
+def main():
+    u.collector()
+    p = u.p
+    u.identity()
+    off = lambda: dict.fromkeys(p.PANELS, 'Off')
+    p.screens = p.PIECES['screens'] = off
+    u.save = lambda *a: None
+    ticks = u.workload
+
+    def workload():
+        try:
+            return ticks()
+        except ValueError as e:
+            if str(e) != 'remote workload':
+                raise
+            return []
+    u.workload = workload
+    ref, start = {'errors': u.errors()}, time.monotonic()
+    a = u.endpoint('a', 'on', ref)
+    took = time.monotonic() - start
+    u.require(0 <= int(ref['conditions']['delay']) < 15000, 'unsupported autosuspend delay')
+    u.require(took < 6, f'one reading takes {took:.1f} s, too long')
+    time.sleep(1.5)
+    b = u.endpoint('b', 'on', ref)
+    c = p.compare(a, b)
+    u.require(not c['mixed'] and not any(c['dark']), 'mixed: ' + ', '.join(c['mixed']))
+    c['cpu_ticks_delta'] = [[0] * 8] * 8
+    u.activity(a, b, c)
+    print(f'Everything can be read, {took:.1f} s for one reading.')
+
+
+try:
+    main()
+except Exception as e:
+    print('PREFLIGHT', type(e).__name__, e)
+    try:
+        p = u.p
+        x = p.usb()
+        print('control', x['control'], '| status', x['runtime_status'], '| delay', x['autosuspend_delay_ms'], '| udc', x['udc'], '| role', p.maybe(u.ROLE),
+              '| typec', ' '.join(n for n in p.names('/sys/class/typec') if n.startswith('port0')), '| supplies', *p.cables().values())
+        m, f = p.main_pack(), p.flip_pack()
+        print('main', m['status'], m['capacity'], m['temp'], m['valid'], '| flip', f['state'], f.get('capacity'), f.get('temp'), f['valid'])
+        print('usb asks', [(n, r[2:]) for n, v in p.bandwidth().items() for r in v['by'] if r[0] == 'a600000.usb'])
+    except Exception as e2:
+        print('details not readable', type(e2).__name__, e2)
+    sys.exit(1)
