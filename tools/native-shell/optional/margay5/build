@@ -31,13 +31,13 @@ if finished; then echo "finished build used again, nothing is compiled"; else
     export HOME="$HOME5" ART="$art" JOBS="${JOBS:-$(nproc)}"; source "$D/options.sh"; bash "$T/build-combined.sh" ) > "$LOG" 2>&1 || { tail -15 "$LOG"; halt "build failed"; }
   echo "built in $(( (SECONDS - s) / 60 )) min"; echo "$KERNEL" > "$W5/margay5.built"; finished || halt "no image"
 fi
-n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 128 ] || halt "patches applied: $n, not 128"
+n=$( . "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done; grep -c '^applying ' "$LOG" ); [ "$n" = 134 ] || halt "patches applied: $n, not 134"
 grep -qxF "kernel release $R5" "$LOG" || halt "the kernel is called $(sed -n 's/^kernel release //p' "$LOG"), not $R5"
 # The image does not show which driver sources were compiled
 n=0; while read -r h f; do n=$((n + 1)); [ "$(git hash-object "$K5/$f")" = "$h" ] || halt "not built from the accepted source: $f"; done < "$D/accepted"
-[ "$n" = 46 ] || halt "$n driver sources compared, not 46"; echo "  ok  driver sources, exactly the accepted ones"
+[ "$n" = 50 ] || halt "$n driver sources compared, not 50"; echo "  ok  driver sources, exactly the accepted ones"
 "$D/check-recipe" build "$IMG4" "$I4" "$N" > "$OUT/build.txt" || { tail -3 "$OUT/build.txt"; halt "this image is not the accepted recipe"; }
-grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"; grep NOTE "$OUT/build.txt" || true; echo "  ok  the image: margay4-paired, the nodes of modem and data path, the name, nothing else"
+grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "this image is not the accepted recipe"; grep NOTE "$OUT/build.txt" || true; echo "  ok  the image: margay4-paired, the nodes of modem, data path and memory, three settings, nothing else"
 dtb=$K5/out/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dtb
 # The kernel joins its tree with the bootloader's and falls back to Motorola's when it does not like ours. Ask that code here
 fd=$K5/scripts/dtc/libfdt; "$K5/out/scripts/dtc/dtc" -q -I dts -O dtb -o "$W5/stock-memory.dtb" "$CELL/stock-memory.dts" && gcc -O1 -w -I "$fd" -I "$K5/arch/arm64/kernel/pi" -o "$W5/tree-check" "$CELL/tree-check.c" "$fd"/fdt{,_ro,_rw,_wip,_sw,_empty_tree}.c || halt "tree-check was not built"
@@ -48,14 +48,15 @@ has=$("$T/kernel-features" add "$W5/modules-$R5.tar" "$dtb") || halt "the list o
 "$D/../margay2/check-late" "$dtb" "$W5/modules-$R5.tar" > "$OUT/late.txt" || { grep -E 'NOT|RESULT|STOP' "$OUT/late.txt" | tail -4; halt "a device would be lost in a late start"; }; echo "  ok  late start: every device in a power domain from a module is covered"
 python3 "$T/iris/check.py" --archive "$W5/modules-$R5.tar"
 have=$(tar -tf "$W5/modules-$R5.tar"); for m in rmtfs_mem qcom_q6v5_pas qcom_pd_mapper qrtr qrtr-smd ipa rmnet oneli_flip; do grep -q "/$m\.ko$" <<< "$have" || halt "$m is not in the module set"; done
-names() { sed -nE 's|.*/([^/]+)\.ko$|\1|p' | tr _ - | LC_ALL=C sort; }
+# The monitors and the L3 driver are built in here, as modules they came too late for the processor's clocks
+names() { sed -nE 's|.*/([^/]+)\.ko$|\1|p' | tr _ - | grep -vxE 'icc-bwmon|icc-osm-l3' | LC_ALL=C sort; }
 d=$(diff <(tar -tf "$W4/modules-$R4.tar" | names) <(names <<< "$have") | grep '^[<>]' | xargs) || true
 [ -z "$d" ] || halt "the drivers are not those of margay4-paired (< missing, > too many): $d"; echo "  ok  the same drivers as margay4-paired, none more"
 c=$(git -C "$T" rev-parse HEAD); "$C/camset" record "$W5" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
 "$C/camset" check "$(sed -n 's/^SET //p' "$OUT/set.txt")" --baseline "$IMG4" "$I4" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ from margay4-paired"; }
 echo "$N" > "$W5/margay5.image"; echo "$RECIPE" > "$W5/margay5.recipe"; echo "$c" > "$W5/margay5.source"; sed -n 's/^SET //p' "$OUT/set.txt" > "$W5/margay5.set"
 (cd "$W5" && sha256sum "$(basename "$N")" "modules-$R5.tar" "modules-$R5.id" | tee margay5.sha256); cp "$LOG" "$W5"/margay5.* "$dtb" "$OUT/"; installed_here
-# The flip pack's reader, made and tested as for margay4-paired
-tmp=$(mktemp -d "$OUT/reader.XXXXXX"); "$M4/reader-check" "$tmp" > "$OUT/reader.txt" 2>&1 || { tail -3 "$OUT/reader.txt"; halt "the flip pack's reader does not pass its test"; }
-install -m 600 "$tmp/paired-reader" "$OUT/paired-reader"; (cd "$OUT" && sha256sum paired-reader > reader.sha256); rm -rf -- "${tmp:?}"
+# The flip pack's new reader, and margay4-paired's for the way back, made and tested by flip's script
+tmp=$(mktemp -d "$OUT/reader.XXXXXX"); "$D/daily-reader-check" "$tmp" > "$OUT/reader.txt" 2>&1 || { tail -3 "$OUT/reader.txt"; halt "the flip pack's reader does not pass its test"; }
+mkdir -p "$OUT/old"; install -m 600 "$tmp/paired-reader" "$OUT/paired-reader"; install -m 600 "$tmp/old/paired-reader" "$OUT/old/paired-reader"; (cd "$OUT" && sha256sum paired-reader old/paired-reader > reader.sha256); rm -rf -- "${tmp:?}"
 echo "RESULT: PASS, built and checked. Nothing on the phone has changed"

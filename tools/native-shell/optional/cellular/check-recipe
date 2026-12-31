@@ -77,6 +77,10 @@ def trees(a, b):
     need(not bad, "everything else in the device tree as in margay4-paired" + (f". NOT: {bad[:5]}" if bad else ""))
 
 
+def settings(c):
+    return c == {"CONFIG_LOCALVERSION": (NAME4, NAME5)}
+
+
 def build(old, want, new):
     raw = [Path(p).read_bytes() for p in (old, new)]
     need(re.fullmatch("[0-9a-f]{64}", want) and sha(raw[0]) == want, "the first image is the margay4-paired of cat5's record")
@@ -88,7 +92,7 @@ def build(old, want, new):
     c = {k: (a["config"].get(k), b["config"].get(k)) for k in a["config"].keys() | b["config"].keys() if a["config"].get(k) != b["config"].get(k)}
     for k in [k for k in c if in2.TOOLS.match(k)]:
         print(f"  NOTE another build tool: {k} {c.pop(k)}")
-    need(c == {"CONFIG_LOCALVERSION": (NAME4, NAME5)}, "settings inside the image: the name, nothing else" + ("" if set(c) == {"CONFIG_LOCALVERSION"} else f". NOT: {c}"))
+    need(settings(c), "settings inside the image: only what the recipe says" + ("" if settings(c) else f". NOT: {c}"))
     trees(ci.fdt(a["dtb"]), ci.fdt(b["dtb"]))
     own = re.compile(r"^(lib/modules(/.*)?|etc/oneli-modules\.md5)$")
     d = sorted(n for n in a["files"].keys() | b["files"].keys() if not own.match(n) and a["files"].get(n) != b["files"].get(n))

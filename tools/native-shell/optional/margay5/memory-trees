@@ -1,27 +1,16 @@
 #!/usr/bin/env -S python3 -I
 # SPDX-License-Identifier: GPL-2.0-only
-"""Is this the recipe of margay6, and does the new device tree differ from margay5's only where it should? Builds nothing.
-  check-recipe source                      every input of the build, by content
-  check-recipe trees MARGAY5.dtb NEW.dtb   the two device trees, and the processor's clocks against those of the phone
-The check of a finished image comes with build, when margay5 is final."""
-import contextlib, importlib.machinery, importlib.util, io, sys
+"""What memory speed on demand adds to a device tree, by kernel for #76: three clock tables, two monitors, L3, and who asks for
+memory. Used by check-recipe. On its own:  memory-trees WITHOUT.dtb WITH.dtb   (without and with patches 0017 to 0021)"""
+import importlib.machinery, importlib.util, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 D = Path(__file__).resolve().parent
 OPT = D.parent
-KERNEL5 = "1264d3c8250fc8a4ce6d3749bac9d39d9c5080350ee5353ee47e0be5932d71b8"      # margay5's patches and settings
-M = "../optional/margay6/"
-NEW = {M + "0016-cpufreq-sm8475-own-driver.patch": "c282087d01b2c468cf7f267c5cd2061ffa15fc5be015bcc0d87e7a585a836d24",
-       M + "0017-arm64-sm8450-cdsp-memory-path.patch": "6da9865c89731f38041fed4e3dcc4584086d5c62a46c94f0bc0cf5819a6e052f",
-       M + "0018-oneli-memory-on-demand.patch": "10e967035979987e903743d1b73b126374a1588a3ed92297091a9d76dcf45c3c",
-       M + "0019-a730-gmu-bandwidth.patch": "41c29751fab5e1cab0083cb8ba39b058fa4972de021855ed173e6992713dd3dc",
-       M + "0020-oneli-gpu-bandwidth.patch": "8015cc76fdf34fa058b8f94e7432b86be1fadb9242548915f146f7bac62ba569"}
-NAME5, NAME6, MORE = '"-margay5"', '"-margay6"', " CONFIG_QCOM_ICC_BWMON=y CONFIG_INTERCONNECT_QCOM_OSM_L3=y"
-_l = importlib.machinery.SourceFileLoader("m5", str(OPT / "margay5/check-recipe"))
-m5 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m5", _l))
-_l.exec_module(m5)
-cel = m5.cel
-need, sha, u32 = cel.need, cel.sha, cel.u32
+_l = importlib.machinery.SourceFileLoader("cel", str(OPT / "cellular/check-recipe"))
+cel = importlib.util.module_from_spec(importlib.util.spec_from_loader("cel", _l))
+_l.exec_module(cel)
+need, u32 = cel.need, cel.u32
 # What scaling_available_frequencies says on the phone, 30 December 2026, in MHz. A clock that is not in the table is lost
 CLOCKS = {0: "300 441.6 556.8 691.2 806.4 940.8 1056 1132.8 1228.8 1324.8 1440 1555.2 1670.4 1804.8 1920 2016",
           4: "633.6 768 883.2 998.4 1113.6 1209.6 1324.8 1440 1555.2 1651.2 1766.4 1881.6 1996.8 2112 2227.2 2342.4 2457.6 2572.8 2649.6 2745.6",
@@ -36,19 +25,6 @@ PMU = {SOC + "pmu@19091000": (b"qcom,sm8475-llcc-bwmon\0qcom,sc7280-llcc-bwmon\0
 L3NODE = SOC + "interconnect@17d90000"
 kHz = lambda s: [round(float(x) * 1000) for x in s.split()]
 num = lambda b: int.from_bytes(b, "big")
-
-
-def source():
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        m5.source()
-    need(f"KERNEL {KERNEL5}\n" in out.getvalue(), "patches and settings of margay5")
-    (a, c5), (b, c6) = cel.m2.options("margay5"), cel.m2.options("margay6")
-    need(b == a + list(NEW), "margay6: margay5's 128 patches, then five for the memory")
-    h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in NEW]
-    need(h == list(NEW.values()), "the 5 new patches are the accepted ones, by content")
-    need(c5.count(NAME5) == 1 and c6 == c5.replace(NAME5, NAME6) + MORE, "settings: the name, monitors and L3 built in, nothing else")
-    return sha("\n".join([KERNEL5, *h, *b, c6, "LOCALVERSION="]).encode())
 
 
 def trees(a, b):
@@ -91,17 +67,21 @@ def trees(a, b):
     need(b[SOC + "crypto@1dfa000"].get("status") != b"disabled\0", "crypto@1dfa000 untouched, it holds the start requests until the service releases them")
 
 
+def without(b):
+    """The same tree without all that. What it leaves out is for trees() to judge, what stays is for the other check."""
+    roots = (*(f"/opp-table-cpu{c}" for c in CLOCKS), *PMU, L3NODE)
+    cpus = {f"/cpus/cpu@{100 * i if i else 0}" for i in range(8)}
+    drop = lambda n, k: n in cpus and k in ("operating-points-v2", "interconnects") or n == SOC + "remoteproc@32300000" and k == "interconnects" \
+        or n == GPU and k in ("interconnects", "interconnect-names") or n.startswith(GPU + "/opp-table/") and k == "opp-peak-kBps"
+    return {n: {k: v for k, v in p.items() if not drop(n, k)} for n, p in b.items() if not any(n == r or n.startswith(r + "/") for r in roots)}
+
+
 if __name__ == "__main__":
-    v = sys.argv[1:]
-    if not (v == ["source"] or (len(v) == 3 and v[0] == "trees")):
+    if len(sys.argv) != 3:
         sys.exit(__doc__)
     try:
-        if v[0] == "trees":
-            f = cel.in2.load("ci", OPT / "monitoring/compare-image").fdt
-            trees(*(f(Path(p).read_bytes()) for p in v[1:]))
-            print("The two trees differ only where they should")
-        else:
-            print("KERNEL " + source())
-            print("The sources are those of the list. This says nothing about a finished kernel")
-    except (cel.Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
-        sys.exit(e.code if isinstance(e, SystemExit) and not e.code else f"RESULT: FAIL, not true: {e}")
+        f = cel.in2.load("ci", OPT / "monitoring/compare-image").fdt
+        trees(*(f(Path(p).read_bytes()) for p in sys.argv[1:]))
+        print("The two trees differ only where they should")
+    except (cel.Wrong, OSError, KeyError, ValueError, TypeError, IndexError) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")

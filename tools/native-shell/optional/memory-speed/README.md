@@ -15,4 +15,4 @@
 - **No result** if the memory's own counters do not show at most 10 % of the time awake at full speed after the release.
 - Limit: 15 mA. Below it the work on memory speed stops.
 
-`test-measure` runs it against a pretended phone with its own clock, and checks that wrong versions are noticed. Run on 30 December: [result](../../../../docs/evidence/memory-speed-measured-2026-12-30.md), 41 mA. The kernel for it is [margay6](../margay6/README.md).
+`test-measure` runs it against a pretended phone with its own clock, and checks that wrong versions are noticed. Run on 30 December: [result](../../../../docs/evidence/memory-speed-measured-2026-12-30.md), 41 mA. The kernel for it is [margay5](../margay5/README.md).

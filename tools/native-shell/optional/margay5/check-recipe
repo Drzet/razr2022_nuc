@@ -2,26 +2,53 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Is this the recipe of margay5, and is this the kernel that it describes? Builds nothing.
   check-recipe source                             every input of the build and every file for the phone, by content
+  check-recipe trees PAIRED.dtb NEW.dtb           only the two device trees
   check-recipe build PAIRED.img SHA256 NEW.img    the same, then the finished image against margay4-paired:
                                                   name, settings, device tree, start files. Says PASS
-The device tree has to be the one of the data test on 30 December, its check is the one of optional/cellular."""
+The device tree has to be that of the data test on 30 December (check of optional/cellular), plus the memory part (memory-trees)."""
 import contextlib, importlib.machinery, importlib.util, io, sys
 from pathlib import Path
 sys.dont_write_bytecode = True
 D = Path(__file__).resolve().parent
 OPT = D.parent
 G, M = "../optional/margay4-gauges/", "../optional/margay5/"
-GAUGES = {G + "0013-main.patch": "03a39069e1b3e4e4a619e38f58053045b6da70b02b05d09b51433bc6ebe190ea", G + "0014-flip.patch": "f0b6b9b51b734ca5900a3d1cd0f6c0152fd6deded697d0bdccb6122041e420f5", M + "0015-full.patch": "f2671e4f7e3de373d4c837d1489c0f7c3ee01d7da5af76aad6babf00d4e66cb0"}
+GAUGES = {G + "0013-main.patch": "03a39069e1b3e4e4a619e38f58053045b6da70b02b05d09b51433bc6ebe190ea", G + "0014-flip.patch": "f0b6b9b51b734ca5900a3d1cd0f6c0152fd6deded697d0bdccb6122041e420f5", M + "0015-full.patch": "f2671e4f7e3de373d4c837d1489c0f7c3ee01d7da5af76aad6babf00d4e66cb0",
+          M + "0016-daily.patch": "65187eab88905887386d974ab0aefc55cf91635852e56d36ef53d867db82e662"}
+MEMORY = {M + "0017-cpufreq-sm8475-own-driver.patch": "c282087d01b2c468cf7f267c5cd2061ffa15fc5be015bcc0d87e7a585a836d24",
+          M + "0018-arm64-sm8450-cdsp-memory-path.patch": "6da9865c89731f38041fed4e3dcc4584086d5c62a46c94f0bc0cf5819a6e052f",
+          M + "0019-oneli-memory-on-demand.patch": "10e967035979987e903743d1b73b126374a1588a3ed92297091a9d76dcf45c3c",
+          M + "0020-a730-gmu-bandwidth.patch": "41c29751fab5e1cab0083cb8ba39b058fa4972de021855ed173e6992713dd3dc",
+          M + "0021-oneli-gpu-bandwidth.patch": "8015cc76fdf34fa058b8f94e7432b86be1fadb9242548915f146f7bac62ba569"}
+MORE = " CONFIG_QCOM_ICC_BWMON=y CONFIG_INTERCONNECT_QCOM_OSM_L3=y"
 _l = importlib.machinery.SourceFileLoader("cel", str(OPT / "cellular/check-recipe"))
 cel = importlib.util.module_from_spec(importlib.util.spec_from_loader("cel", _l))
 _l.exec_module(cel)
 cel.NAME5, cel.RELEASE = '"-margay5"', "7.3.0-rc6-margay5"
 need, sha = cel.need, cel.sha
+_l = importlib.machinery.SourceFileLoader("mem", str(D / "memory-trees"))
+mem = importlib.util.module_from_spec(importlib.util.spec_from_loader("mem", _l))
+_l.exec_module(mem)
+modem_trees = cel.trees
+
+
+def trees(a, b):
+    c = mem.without(b)
+    modem_trees(a, c)
+    mem.trees(c, b)
+
+
+def settings(c):
+    built_in = {k: c.pop(k, None) for k in ("CONFIG_QCOM_ICC_BWMON", "CONFIG_INTERCONNECT_QCOM_OSM_L3")}
+    return c == {"CONFIG_LOCALVERSION": (cel.NAME4, cel.NAME5)} and all(v in ((None, "y"), ("m", "y")) for v in built_in.values())
+
+
+cel.trees, cel.settings = trees, lambda c: settings(dict(c))
 # What goes to the phone or decides about it. Tests and documents are not in it
 FILES = """options.sh common.sh build run phone accepted check-recipe
            files/common files/oneli-modem files/oneli-esim files/oneli-nfc.service files/oneli-tqftpserv.service
            files/oneli-rmtfs.service files/oneli-modem.service files/oneli-modem.timer files/modemmanager.conf
-           files/modprobe.conf files/oneli-paired.service files/paired-reader.conf
+           files/oneli-memory files/oneli-memory.service files/oneli-memory.timer memory-trees daily-reader-check
+           daily-reader.diff files/modprobe.conf files/oneli-paired.service files/paired-reader.conf
            ../cellular/phone ../cellular/nfc-power ../cellular/common.sh ../cellular/check-recipe ../cellular/tree-check.c
            ../cellular/stock-memory.dts ../margay4-paired/oneli-paired.service ../margay4-paired/paired-reader.conf""".split()
 
@@ -32,11 +59,11 @@ def source():
         cel.p4.source()
     need(f"KERNEL {cel.KERNEL4}\n" in out.getvalue(), "patches and settings of margay4-paired, the installed kernel")
     (a, c4), (b, c5) = cel.m2.options("margay4-paired"), cel.m2.options("margay5")
-    new = {**GAUGES, **cel.NEW}
-    need(b == a + list(new), "margay5: those 119 patches, two for the gauges, one for a full gauge, then the modem's six")
+    new = {**GAUGES, **cel.NEW, **MEMORY}
+    need(b == a + list(new), "margay5: those 119 patches, two for the gauges, two for the flip pack, the modem's six, five for the memory")
     h = [sha((OPT.parent / "patches" / n).read_bytes()) for n in new]
-    need(h == list(new.values()), "the 9 new patches are the accepted ones, by content")
-    need(c4.count(cel.NAME4) == 1 and c5 == c4.replace(cel.NAME4, cel.NAME5), "settings: the name, nothing else")
+    need(h == list(new.values()), "the 15 new patches are the accepted ones, by content")
+    need(c4.count(cel.NAME4) == 1 and c5 == c4.replace(cel.NAME4, cel.NAME5) + MORE, "settings: the name, monitors and L3 built in, nothing else")
     kernel = sha("\n".join([cel.KERNEL4, *h, *b, c5, "LOCALVERSION="]).encode())
     print("KERNEL " + kernel)
     return sha((kernel + "".join(sha((D / f).read_bytes()) for f in FILES)).encode())
@@ -44,14 +71,19 @@ def source():
 
 if __name__ == "__main__":
     v = sys.argv[1:]
-    if not (v == ["source"] or (len(v) == 4 and v[0] == "build")):
+    if not (v == ["source"] or (len(v) == 4 and v[0] == "build") or (len(v) == 3 and v[0] == "trees")):
         sys.exit(__doc__)
     try:
+        if v[0] == "trees":
+            f = cel.in2.load("ci", OPT / "monitoring/compare-image").fdt
+            trees(*(f(Path(p).read_bytes()) for p in v[1:]))
+            print("The two trees differ only where they should")
+            sys.exit()
         print("RECIPE " + source())
         if v[0] == "source":
             print("The sources are those of the list. This says nothing about a finished kernel")
         else:
             cel.build(*v[1:])
             print("RESULT: PASS")
-    except (cel.Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
-        sys.exit(f"RESULT: FAIL, not true: {e}")
+    except (cel.Wrong, mem.cel.Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+        sys.exit(0 if isinstance(e, SystemExit) and not e.code else f"RESULT: FAIL, not true: {e}")
