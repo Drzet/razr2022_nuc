@@ -15,7 +15,7 @@ build() { # source, target
   sed "s|@PYTHON@|/usr/bin/python3|; s|@pkgdatadir@|$L|; s|@pythondir@|$L|; s|@localedir@|/usr/share/locale|" "$s/src/lpa-gtk.in" > "$o/lpa-gtk"; chmod 755 "$o/lpa-gtk"; cp "$s"/LICENSES/GPL-3.0-only.txt "$o/"; rm -r "${o:?}/ui"; }
 install_() {
   [ "$(id -u)" != 0 ] || no "run it as the desktop's user, not as root"; [ -x /usr/local/sbin/oneli-esim ] || no "oneli-esim is not there. It comes with margay5"
-  sudo apt-get install -y git patch python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 blueprint-compiler libglib2.0-dev-bin || no "the packages were not installed"
+  sudo apt-get install -y git patch python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 blueprint-compiler libglib2.0-dev-bin zbar-tools gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-bad gstreamer1.0-gtk4 gstreamer1.0-pipewire || no "the packages were not installed"
   t=$(mktemp -d) || no "no space"; trap 'rm -rf "${t:?}"' EXIT
   git clone -q "$URL" "$t/s" && git -C "$t/s" checkout -q "$COMMIT" || no "the source of lpa-gtk was not loaded"
   patch -s -d "$t/s" -p1 < "$here/window.patch" && build "$t/s" "$t/o" || no "the window was not built"
