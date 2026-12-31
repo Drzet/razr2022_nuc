@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
 # The one USB session of #136 with one command. As root, without arguments. Everything else it does itself:
-# waits until Claude is closed, the cable out and both screens dark, then check, session, results, clear.
+# waits until the cable is out and both screens are dark, closes Claude and SSH on the phone, then check, session, results, clear.
 # The same command again shows how it stands or the result. Also as usb-test.txt on the desktop. Works over SSH by Wi-Fi: start, log out. The unit is in /run, a restart takes it away.
 set -uo pipefail
 C=581285c757544ac33aa7624afa6be8f8cc664f00
@@ -9,12 +9,12 @@ D=${TEST_D:-/var/lib/oneli-usb-test}; U=${TEST_U:-/run/systemd/system/oneli-usb-
 P=$S/sys/bus/platform/devices/a600000.usb/power; T="/usr/bin/python3 -IB $D/usb-runtime/usb-aba"
 no() { echo "NOT STARTED: $1" >&2; exit 1; }
 get() { curl -fsSL -m 120 -o "$D/$1" "https://raw.githubusercontent.com/Drzet/razr2022_nuc/$C/tools/native-shell/optional/$1" && echo "$2  $D/$1" | sha256sum -c --quiet - || no "the download failed, try again"; }
+INVOCATION_ID=${INVOCATION_ID:-none}
 names() { pgrep -l "$1" | awk '{print $2}' | sort -u | tr '\n' ' '; }
-local_() { # what is in the way on the phone, all of it, nothing if it is quiet
-  local n; n=$(names '^(ssh$|claude|codex|remote-control)'); [ -z "$n" ] || echo "still running: $n"
+hard() { # what only the owner can take away
   [ "$(cat "$S"/sys/class/power_supply/qcom-battmgr-{usb,wls}/online 2>/dev/null | tr -d '\n')" = 00 ] || echo "a cable is in"
   [ "$(cat "$S"/sys/class/drm/card*-DSI-*/dpms 2>/dev/null | tr '\n' ' ')" = "Off Off " ] || echo "a screen is on"; }
-busy() { local_; ! pgrep '^sshd[-:]' > /dev/null || echo "an SSH connection is open"; }
+SOFT='^(sshd[-:]|ssh$|claude|codex|remote-control)'     # closed by the wait itself, once the screens are dark and no cable is in
 case "${1:-start}" in
 start)
   [ "$(id -u)" = 0 ] || no "as root"
@@ -44,18 +44,23 @@ ExecStart=$T approved-session
 ExecStopPost=/bin/bash $D/usb-test done
 EOF
   systemctl daemon-reload && systemctl start --no-block oneli-usb-aba || no "the service did not start"
-  W=$(local_); echo "READY. It begins by itself when nothing is in the way."; [ -z "$W" ] || echo "In the way now: $W"
-  echo "Log out of SSH now and stay out for 15 minutes, a login stops the test. Then the same command shows the result." ;;
+  echo "READY. Take the cable out and lock the phone. As soon as the screens are dark it closes Claude and SSH itself and begins."
+  echo "Do not touch the phone and do not log in for 15 minutes. Then the same command shows the result." ;;
 wait)
-  rm -f "$D/why"; for _ in $(seq "${TEST_N:-360}"); do W=$(busy); [ -n "$W" ] || exit 0; sleep "${TEST_T:-5}"; done
-  echo "$W" > "$D/why"; exit 1 ;;
+  L=''; : > "$D/log"; say() { [ "$1" = "$L" ] || { L=$1; echo "$(date +%T) $1" >> "$D/log"; }; }
+  for _ in $(seq "${TEST_N:-720}"); do
+    W=$(hard | tr '\n' ',')
+    if [ -n "$W" ]; then say "waiting: ${W%,}"
+    else W=$(names "$SOFT"); [ -n "$W" ] || { say "quiet, it begins"; exit 0; }; say "closing: $W"; pkill "$SOFT"; fi
+    sleep "${TEST_T:-5}"; done
+  say "gave up after an hour"; exit 1 ;;
 done)
   OUT=$(cat "$D/out"); N=$D/new; good=''; [ "${SERVICE_RESULT:-}" != success ] || ! $T clear > "$D/clear" 2>&1 || good=1
   { if [ -n "$good" ]; then echo "FINISHED. USB is back on. You can plug in and use the phone as always."
     elif [ "$(cat "$P/control")" = on ] && [ "$(cat "$P/runtime_status")" = active ] && [ ! -e "$V/restore-required" ] && [ ! -e "$V/A1.json" ]; then echo "STOPPED before USB was touched. You can use the phone as always."
     else echo "STOPPED, and USB is not known to be right again. Leave the phone unplugged and restart it. After that everything is as before."; fi
-    [ ! -s "$D/why" ] || echo "It did not begin, because after 30 minutes: $(cat "$D/why")"; echo; echo "For power, issue 136:"; [ ! -s "$D/clear" ] || cat "$D/clear"
-    if [ -e "$V/completed" ]; then $T results 2>&1; else journalctl -b -u oneli-usb-aba -o cat --no-pager -n 12 2>/dev/null | grep -E '^STOP|RESTORE' ; fi; } > "$N"
+    echo; echo "What happened:"; cat "$D/log" 2>/dev/null; echo; echo "For power, issue 136:"; [ ! -s "$D/clear" ] || cat "$D/clear"
+    if [ -e "$V/completed" ]; then $T results 2>&1; else journalctl -b "_SYSTEMD_INVOCATION_ID=$INVOCATION_ID" -o cat --no-pager -n 12 2>/dev/null | grep -E '^STOP|RESTORE' ; fi; } > "$N"
   rm -f "$D/clear"; install -m 644 -o "$(stat -c %u "${OUT%/*}")" -g "$(stat -c %g "${OUT%/*}")" "$N" "$OUT" ;;
 *) exit 2 ;;
 esac
