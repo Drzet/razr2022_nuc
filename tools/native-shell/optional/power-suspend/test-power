@@ -33,7 +33,7 @@ class Phone:
     def __init__(self):
         shutil.rmtree(TMP, ignore_errors=True)
         self.boot, self.mono, self.real, self.on_sleep, self.dmesg = 1000.0, 1000.0, 1.8e9, None, ["[1.0] ramoops: attached", "[2.0] fine"]
-        self.alarm, self.frozen, self.failed, self.inhibit, self.events = None, 0, "", "KWin 1000 zet 5 kwin handle-lid-switch why block\nNM 0 root 6 NM sleep why delay\n", []
+        self.alarm, self.frozen, self.failed, self.inhibit, self.events, self.dead, self.ping = None, 0, "", "KWin 1000 zet 5 kwin handle-lid-switch why block\nNM 0 root 6 NM sleep why delay\n", [], set(), True
         self.away, self.stopped, self.refuse = None, 0.9, None
         for n in ps.SOC:
             self.put(Q + n, table(0, 0, 0, 0))
@@ -68,8 +68,11 @@ class Phone:
         self.irqs = {"20": ("pm8xxx_rtc_alarm", [0] * 8), "21": ("pm8941_pwrkey", [0] * 8), "22": ("ipcc_0", [5, 6] + [0] * 6)}
         self.irq()
         self.put("/sys/class/wakeup/wakeup3/name", "hid-aa:bb:cc:dd:ee:ff-battery")
-        for k in ("event_count", "wakeup_count", "active_count", "total_time_ms"):
-            self.put("/sys/class/wakeup/wakeup3/" + k, 1)
+        for i, n in ((3, None), (4, "qcom-battmgr-usb"), (5, "qcom-battmgr-wls")):
+            for k in ("event_count", "wakeup_count", "active_count", "total_time_ms"):
+                self.put(f"/sys/class/wakeup/wakeup{i}/{k}", 1)
+            if n:
+                self.put(f"/sys/class/wakeup/wakeup{i}/name", n)
         for k in ("success", "fail"):
             self.put("/sys/power/suspend_stats/" + k, 0)
         self.put("/sys/power/suspend_stats/last_failed_dev", "")
@@ -91,6 +94,8 @@ class Phone:
         # A trap: reading this resets the real phone
         self.put("/sys/kernel/debug/gpio", "trap")
         self.put("/sys/kernel/debug/regmap/af00000.clock-controller/registers", "trap")
+        self.put("/sys/class/watchdog/watchdog0/state", "inactive")
+        self.put("/var/lib/oneli-margay5/pass", "ab" * 32 + " image boot")
         self.put("/var/lib/x", "")
 
     def write(self, path, data):
@@ -141,6 +146,7 @@ class Phone:
         self.pass_time(secs)
         if self.alarm is not None and self.boot >= self.alarm:
             self.alarm = None
+            self.put(ss.ALARM, "")
             self.fire()
         for at, what in list(self.events):
             if self.boot >= at:
@@ -149,8 +155,10 @@ class Phone:
 
     def write_once(self, path, value):
         if path == ss.ALARM:
-            self.alarm = None if value == "0" else self.boot + int(value)
-            self.put(path, "" if value == "0" else str(int(self.alarm)))
+            if value != "0" and ps.rd(path):
+                raise OSError(16, "Device or resource busy")
+            self.alarm = None if value == "0" else int(self.boot) + int(value)
+            self.put(path, "" if value == "0" else str(self.alarm))
             return
         assert (path, value) == ("/sys/power/state", "freeze"), path
         assert self.alarm is not None, "slept without an alarm"
@@ -165,6 +173,7 @@ class Phone:
         self.pass_time(secs, secs * self.stopped)
         if self.away is None:
             self.alarm = None
+            self.put(ss.ALARM, "")
             self.fire()
         self.bump("success")
         self.ddr(0, 0, self.boot)
@@ -179,17 +188,26 @@ class Phone:
             out = "\n".join(self.dmesg) + "\n"
         elif cmd[0] == "systemd-inhibit":
             out = self.inhibit
-        elif cmd[1] == "list-units":
+        elif cmd[:2] == ("systemctl", "list-units"):
             out = self.failed
-        elif cmd[1] == "is-active":
-            out, code = "inactive\n", 3
+        elif cmd[:2] == ("systemctl", "is-active"):
+            ok = cmd[2] in ss.SERVICES and cmd[2] not in self.dead
+            out, code = ("active\n", 0) if ok else ("inactive\n", 3)
+        elif cmd[0] == "ip":
+            out = "default via 192.0.2.1 proto dhcp metric 600\n"
+        elif cmd[0] == "ping":
+            code = 0 if self.ping else 1
         return subprocess.CompletedProcess(cmd, code, out)
+
+
+REAL_WRITE = ss.write_once
 
 
 class Case(unittest.TestCase):
     def setUp(self):
         self.p = p = Phone()
-        ps.clocks, ps.sleep, ss.sleep, ss.write_once, ss.run = p.clocks, p.sleep, p.sleep, p.write_once, p.run
+        ps.clocks, ps.sleep, ss.sleep, ss.write_once, ss.run, ss.clock_now = p.clocks, p.sleep, p.sleep, p.write_once, p.run, lambda: int(p.boot)
+        ss.input = lambda _: "y"
         ss.RELEASED = TMP + "/released-session"
         opened.clear()
 
@@ -259,13 +277,13 @@ class Memory(Case):
 
     def test_clocks_alone_fill_the_time(self):
         m = self.one(300, lpm=299, slow=0, fast=1300)
-        self.assertEqual((m["is"], m["how"]), ("ok", "clock time includes sleep"))
-        # The reading of 30 December added both and got "asleep 50 %" of twice the time
+        self.assertEqual((m["is"], m["how"]), ("ok", "the clocks alone fill the time, so LPM lies inside them"))
+        # The reading of 30 December added both and got 50 % of twice the time
         self.assertAlmostEqual(m["lpm"]["0xd4"] / (m["lpm"]["0xd4"] + m["freq"]["3196/9"]), 0.5, 2)
-        self.assertAlmostEqual(m["lpm"]["0xd4"] / m["elapsed"], 0.997, 2)
+        self.assertAlmostEqual(m["lpm"]["0xd4"] / m["least"], 0.997, 2)
 
     def test_clocks_without_sleep(self):
-        self.assertEqual(self.one(300, lpm=150, slow=50, fast=1100)["how"], "clock time excludes sleep")
+        self.assertEqual(self.one(300, lpm=150, slow=50, fast=1100)["how"], "clocks and LPM together fill the time")
 
     def test_old_numbers(self):
         self.assertIn("not usable", self.one(300, lpm=0, slow=0, fast=1000)["is"])
@@ -290,18 +308,60 @@ class Memory(Case):
         self.assertEqual(c["memory"]["is"], "error ETIMEDOUT")
 
 
-class Packs(Case):
-    def drain(self, secs, **kw):
+    def test_more_than_the_time(self):
+        self.assertIn("0xd4 grew by more", self.one(300, lpm=900, slow=0, fast=1300)["is"])
+
+    def test_lines_that_overlap(self):
+        q = "\nDDR LPM Stat Name:0xd3\tcount:3\tDuration (ticks):"
+        put = lambda secs: self.p.put(Q + "ddr_stats", ps.rd(Q + "ddr_stats") + q + str(secs * HZ))
+        put(0)
+
         def change(p):
-            p.main(-170, kw.get("main", 1500))
+            p.ddr(290, 0, 1300)
+            put(280)
+        c = ps.compare(*self.two(300, change))
+        self.assertIn("do not add them up", c["memory"]["how"])
+        self.assertIn("LPM 0xd3, meaning not documented: 280.0 s, 93 %", ps.text(c))
+        self.assertNotIn("sleep 0x", ps.text(c))
+
+    def test_too_little_to_tell(self):
+        self.assertIn("too short to tell", self.one(300, lpm=1, slow=0, fast=1300)["how"])
+
+
+class Packs(Case):
+    good = {"build": None, "main": {"agrees": True}, "flip": {"agrees": True}}
+
+    def drain(self, secs, checked=True, **kw):
+        def change(p):
+            p.main(-170, kw.get("main", 1500), mv=kw.get("mv", 3900))
             p.flip(kw.get("ma", 0), kw.get("flip", 600), fresh=kw.get("fresh", True))
             p.put("/sys/class/power_supply/qcom-battmgr-usb/online", kw.get("cable", 0))
-        return ps.compare(*self.two(secs, change))["charge"]
+            p.put("/sys/class/wakeup/wakeup4/event_count", 1 + kw.get("event", 0))
+        a, b = self.two(secs, change)
+        return ps.compare(a, b, {**self.good, "build": b["build"]} if checked else None)["charge"]
 
-    def test_both_once(self):
-        g = self.drain(3600, main=1400, flip=560)
+    def test_both_once_with_energy(self):
+        g = self.drain(3600, main=1400, flip=560, mv=3700)
         self.assertEqual((g["is"], g["main"], g["flip"]), ("ok", 100, 40))
-        self.assertAlmostEqual(g["ma"], 140, 1)
+        self.assertTrue(g["ma"][0] < 140 < g["ma"][1])
+        # by hand: 100 mAh between 3.7 and 3.9 V, 40 mAh at 3.95 V, 1 mAh and 10 % either way
+        self.assertAlmostEqual(g["wh"][0], (99 * 3.7 + 39 * 3.95) * 0.9 / 1000)
+        self.assertAlmostEqual(g["wh"][1], (101 * 3.9 + 41 * 3.95) * 1.1 / 1000)
+        self.assertAlmostEqual(g["w"][1], g["wh"][1], 3)
+
+    def test_counter_never_checked(self):
+        g = self.drain(3600, checked=False, main=1400)
+        self.assertIn("never checked", g["is"])
+        self.assertNotIn("wh", g)
+
+    def test_cable_in_between(self):
+        self.assertIn("in between", self.drain(3600, main=1400, event=2)["is"])
+        self.setUp()
+        os.unlink(TMP + "/sys/class/wakeup/wakeup5/name")
+        self.assertIn("cannot be read", self.drain(3600, main=1400)["is"])
+
+    def test_between_the_packs(self):
+        self.assertIn("one pack to the other", self.drain(3600, main=1300, flip=700)["is"])
 
     def test_one_missing_gives_no_total(self):
         self.assertIn("no total", self.drain(3600, main=1400, fresh=False)["is"])
@@ -314,12 +374,44 @@ class Packs(Case):
         self.setUp()
         self.assertIn("set anew", self.drain(3600, main=1600)["is"])
 
+    def check(self, used, ma=170):
+        """An hour awake at a steady current, the counter falls by what is given."""
+        start = self.p.boot
+        real = self.p.sleep
+
+        def sleep(secs):
+            real(secs)
+            self.p.main(-ma, 1500 - used * (self.p.boot - start) / 3600)
+        ps.sleep = sleep
+        return ps.validate(3600)
+
+    def test_check_of_the_counter(self):
+        v = self.check(170)
+        self.assertTrue(v["main"]["agrees"])
+        self.assertAlmostEqual(v["main"]["current"], 170, 0)
+        self.assertFalse(v["flip"]["agrees"], "a pack that gave nothing was not checked")
+        for used, ma in ((85, 170), (340, 170), (0, 170), (5, 5)):
+            self.setUp()
+            self.assertFalse(self.check(used, ma)["main"]["agrees"], (used, ma))
+        f = TMP + "/var/lib/counter.json"
+        ps.save(v, f)
+        self.assertEqual(ps.counter(f), v)
+        a, b = self.two(10)
+        with self.assertRaisesRegex(ps.Refused, "another kernel"):
+            ps.compare(a, b, {**v, "build": "x"})
+        ps.save({"schema": 1}, f)
+        with self.assertRaises(ps.Refused):
+            ps.counter(f)
+
     def test_no_flip_driver(self):
         shutil.rmtree(TMP + F)
         c = ps.compare(*self.two(3600))
         self.assertEqual(c["not_read"]["flip"], "missing")
         self.assertIn("no total", c["charge"]["is"])
         self.assertIn("flip: not there", ps.text(c))
+
+    def test_current_after_waking_is_not_called_sleep_current(self):
+        self.assertIn("this is not the current in sleep", ps.text(ps.compare(*self.two(10))))
 
     def test_sign(self):
         self.assertIn("main: -170 mA, 3900 mV", ps.text(ps.compare(*self.two(10))))
@@ -356,6 +448,32 @@ class Compare(Case):
         self.assertEqual(c["domain_idle"], {"power-domain-cpu-cluster0 S1": [5000, 2, 0, 2]})
         self.assertEqual(c["on"], ["cx", "power-domain-cpu-cluster0"])
 
+    def test_suspend_counts(self):
+        for first, second in ((None, 1), (1, None), (3, 1)):
+            self.setUp()
+            f = "/sys/power/suspend_stats/success"
+            put = lambda v: self.p.put(f, v) if v is not None else os.path.exists(TMP + f) and os.unlink(TMP + f)
+            put(first)
+            c = ps.compare(*self.two(10, lambda p: put(second)))
+            self.assertIn("counts not readable at both ends", ps.text(c))
+        self.setUp()
+        hidden = TMP + "/sys/power/suspend_stats"
+        os.rename(hidden, hidden + "x")
+        c = ps.compare(*self.two(10, lambda p: os.rename(hidden + "x", hidden)))
+        self.assertIn("counts not readable", ps.text(c))
+        self.assertIn("suspend (missing)", ps.text(c))
+
+    def test_conditions(self):
+        self.assertIn("the same at both ends", ps.text(ps.compare(*self.two(10))))
+        self.assertIn("Recipe of the start that passed: abababab", ps.text(ps.compare(*self.two(10, lambda p: p.ddr(0, 0, 1020)))))
+        t = ps.text(ps.compare(*self.two(10, lambda p: (p.ddr(0, 0, 1030), p.put("/sys/class/drm/card0-DSI-1/dpms", "On"), p.put("/sys/class/remoteproc/remoteproc2/state", "running")))))
+        self.assertIn("no fair comparison: screens, dsps", t)
+
+    def test_unsure_time_is_shown(self):
+        x = {"data": {"count": 1, "in": 1, "out": 2, "ticks": 0}, "t": [0, 5]}
+        y = {"data": {"count": 2, "in": 1, "out": 2, "ticks": 102 * HZ}, "t": [100, 105]}
+        self.assertEqual([round(v) for v in ps.sleeper(x, y, HZ)["share"]], [97, 107])
+
     def test_start_requests(self):
         self.assertIn("start requests still hold", ps.text(ps.compare(*self.two(10))))
         self.p.icc(2900000)
@@ -382,7 +500,7 @@ class Compare(Case):
         ps.save(ps.take(), f)
         self.assertEqual(os.stat(f).st_mode & 0o777, 0o600)
         ps.compare(ps.load(f), self.two(5)[1])
-        for text in ("", "{", "[]", "{}", '{"schema": 2}'):
+        for text in ("", "{", "[]", "{}", '{"schema": 2}', '{"schema": 1, "boot": "", "kernel": "", "build": "", "pieces": {}}'):
             with open(f, "w") as h:
                 h.write(text)
             with self.assertRaises(ps.Refused):
@@ -455,7 +573,9 @@ class Session(Case):
         self.charger()
         self.assertEqual(self.go()[0], 0, ss.record()[-1])
         self.assertEqual(self.p.frozen, 1)
-        self.assertHow("PASS", "1 sleeps and charging")
+        self.assertHow("RETURNED", "back from 1 sleeps, processors stopped 90 to 90 %")
+        self.assertIn("confirmed by the owner", ss.record()[-1]["why"])
+        self.assertIn("Not tested: Bluetooth", ss.record()[-1]["why"])
         self.assertEqual(self.go("result")[0], 0)
         with open(ss.OUT + "/01-summary.txt") as f:
             self.assertIn("suspended", f.read())
@@ -474,6 +594,7 @@ class Session(Case):
             "clock alarm": lambda: p.put(ss.ALARM, "1234"),
             "power key": lambda: p.put("/sys/kernel/irq/21/actions", "x"),
             "no watchdog": lambda: p.put("/sys/class/watchdog/watchdog0/state", "active"),
+            "battery monitor runs": lambda: p.dead.add(ss.WATCH),
             "no cable": lambda: p.put("/sys/class/power_supply/qcom-battmgr-usb/online", 1),
             "modem off": lambda: p.put("/sys/class/remoteproc/remoteproc2/state", "running"),
             "nobody forbids sleep": lambda: setattr(p, "inhibit", "Player 1000 zet 7 vlc sleep:idle playing block\n"),
@@ -487,6 +608,18 @@ class Session(Case):
             p = self.p
 
     def test_batteries_before(self):
+        for k in ("temp", "voltage_now", "current_now", "capacity"):
+            for pack in (F, B):
+                self.setUp()
+                os.unlink(TMP + pack + k)
+                self.release()
+                self.assertIn("not everything", self.go()[1], pack + k)
+        self.setUp()
+        for gone in ("/sys/class/watchdog", "/sys/class/remoteproc/remoteproc2"):
+            shutil.rmtree(TMP + gone)
+            self.release()
+            self.assertIn("not everything", self.go()[1], gone)
+            self.setUp()
         for kw in ({"state": "fault"}, {"state": "charge-enabled", "watch": 1, "fcc": 300}, {"state": "off-unconfirmed"}, {"fresh": False}, {"temp": 440}, {"watch": 1}):
             self.p.flip(0, 600, **{"state": "paused", **kw})
             self.release()
@@ -498,6 +631,80 @@ class Session(Case):
         self.p.main(-100, 1500)
         self.assertIn("not everything", self.go()[1])
         self.assertEqual(self.p.frozen, 0)
+
+    def test_change_after_the_first_look(self):
+        """Everything is good at the start and goes bad in the 15 s, or between two sleeps. No sleep after that."""
+        p = lambda: self.p
+        things = (("batteries", lambda: p().main(-170, 1500, temp=500)), ("batteries", lambda: os.unlink(TMP + F + "temp")),
+                  ("batteries", lambda: p().put(B + "capacity", 20)), ("batteries", lambda: p().flip(0, 600, fcc=300)),
+                  ("no watchdog", lambda: p().put("/sys/class/watchdog/watchdog0/state", "active")),
+                  ("modem off", lambda: p().put("/sys/class/remoteproc/remoteproc2/state", "running")),
+                  ("forbids", lambda: setattr(p(), "inhibit", "Player 1000 zet 7 vlc sleep playing block\n")),
+                  ("release is gone", lambda: os.unlink(ss.RELEASED)), ("no cable", lambda: p().put("/sys/class/power_supply/qcom-battmgr-usb/online", 1)))
+        for part, hurt in things:
+            for frozen in (0, 1):
+                self.setUp()
+                self.p.events.append((self.p.boot + 10, hurt)) if not frozen else None
+                if frozen:
+                    # after the first sleep has been judged good
+                    real, ss.note = ss.note, None
+
+                    def note(what, _real=real, _hurt=hurt, **kw):
+                        _real(what, **kw)
+                        if what == "good":
+                            _hurt()
+                    ss.note = note
+                try:
+                    self.failing(part, stage=2, how="STOP", frozen=frozen)
+                finally:
+                    if frozen:
+                        ss.note = real
+
+    def test_alarm_of_somebody_else(self):
+        def other():
+            self.p.put(ss.ALARM, "777777")
+        self.p.events.append((self.p.boot + 10, other))
+        self.release()
+        self.assertEqual(self.go()[0], 1)
+        self.assertIn("another alarm is set", ss.record()[-1]["why"])
+        self.assertEqual((self.p.frozen, ps.rd(ss.ALARM)), (0, "777777"), "its alarm is gone")
+
+    def test_alarm_lost_or_fired_before_the_sleep(self):
+        real = ss.Alarm.ahead
+        for hurt, part, left in ((lambda: self.p.sleep(31), "fired or was changed", ""), (lambda: self.p.put(ss.ALARM, "777777"), "fired or was changed", "777777"), (lambda: self.p.sleep(5), "too long", "")):
+            self.setUp()
+
+            def ahead(a, hurt=hurt):
+                hurt()
+                real(a)
+            ss.Alarm.ahead = ahead
+            try:
+                self.release()
+                self.assertEqual(self.go()[0], 1)
+            finally:
+                ss.Alarm.ahead = real
+            self.assertIn(part, ss.record()[-1]["why"])
+            self.assertEqual(self.p.frozen, 0)
+            self.assertEqual(ps.rd(ss.ALARM), left)
+
+    def test_slow_disk_before_the_alarm(self):
+        real, os.sync = os.sync, lambda: self.p.sleep(40)
+        try:
+            self.release()
+            self.charger(110)
+            self.assertEqual(self.go()[0], 0, ss.record()[-1])
+        finally:
+            os.sync = real
+
+    def test_short_write(self):
+        f = TMP + "/x"
+        open(f, "w").close()
+        real, os.write = os.write, lambda fd, b: 1
+        try:
+            with self.assertRaisesRegex(ss.Stop, "did not take all"):
+                REAL_WRITE("/x", "freeze")
+        finally:
+            os.write = real
 
     def test_dead_alarm(self):
         self.release()
@@ -527,13 +734,18 @@ class Session(Case):
         self.p.stopped = 0
         self.failing("no sleep")
 
+    def test_mostly_awake(self):
+        self.p.stopped = 1.2 / 30
+        self.failing("no usable sleep", stage=3, how="STOP")
+
     def test_refused_by_the_kernel(self):
         self.p.refuse = True
         self.failing("the kernel refused: Device or resource busy", frozen=0)
 
     def test_things_that_do_not_come_back(self):
         p = lambda: self.p
-        for part, hurt in (("Wi-Fi", lambda n: p().put("/sys/class/net/wlan/operstate", "down")),
+        for part, hurt in (("router no longer answers", lambda n: setattr(p(), "ping", False)), ("service that ran", lambda n: p().dead.add("oneli-paired.service")),
+                           ("gives no valid reading", lambda n: os.unlink(TMP + F + "temp")), ("Wi-Fi", lambda n: p().put("/sys/class/net/wlan/operstate", "down")),
                            ("processor in the chip", lambda n: p().put("/sys/class/remoteproc/remoteproc0/state", "crashed")),
                            ("input device", lambda n: shutil.rmtree(TMP + "/sys/class/input/input1")),
                            ("a screen is missing", lambda n: shutil.rmtree(TMP + "/sys/class/drm/card0-DSI-2")),
@@ -555,10 +767,27 @@ class Session(Case):
     def test_charging(self):
         self.failing("no charger was plugged in", how="STOP")
         for kw, how, part in (({"main": -50}, "FAIL", "main pack does not charge"), ({"watch": 0}, "FAIL", "without its watchdog"),
-                              ({"flip": "fault"}, "FAIL", "flip pack is fault"), ({"flip": "idle"}, "STOP", "did not begin to charge")):
+                              ({"flip": "fault"}, "FAIL", "flip pack is fault"), ({"flip": "idle"}, "STOP", "did not begin to charge"),
+                              ({"flip": "disabled", "watch": 0}, "STOP", "disabled, so its charging is not shown"), ({"flip": "full", "watch": 0}, "STOP", "full, so its charging is not shown")):
             self.setUp()
             self.charger(**kw)
             self.failing(part, how=how)
+
+    def test_owner(self):
+        for a, code, part in (("n", 1, "picture or touch is wrong"), ("", 0, "Picture and touch: not looked at")):
+            self.setUp()
+            ss.input = lambda _, a=a: a
+            self.release()
+            self.charger()
+            self.assertEqual(self.go()[0], code)
+            self.assertIn(part, ss.record()[-1]["why"])
+
+    def test_router_that_never_answered(self):
+        self.p.ping = False
+        self.release()
+        self.charger()
+        self.assertEqual(self.go()[0], 0)
+        self.assertIn("data is not tested", ss.record()[-1]["why"])
 
     def test_phone_that_never_came_back(self):
         self.release()

@@ -34,7 +34,7 @@
 |---|---|---|
 | `aosd`, `cxsd` | entries of the whole chip into its two deepest states | 0 is no proof that no part of the chip slept |
 | `ddr` | one of the three states of the whole chip | **not the sum of `ddr_stats`** |
-| `ddr_stats`, `LPM` lines | time of the memory in its own sleep states. What 0xd4, 0xd3, 0x11, 0xd0 stand for is not documented | a share of the clock lines |
+| `ddr_stats`, `LPM` lines | low power modes of the memory. What 0xd4, 0xd3, 0x11, 0xd0 stand for and whether they overlap is not documented | "asleep", or parts that may be added up |
 | `ddr_stats`, `Freq` lines | time at each clock. A clock that was never used is left out | |
 | `apss` | all processor cores and their cache off | |
 | `adsp`, `cdsp`, `slpi`, `modem` | that processor's own sleep | the chip's |
@@ -49,14 +49,14 @@
 
 ### The 50 %
 
-`measure` divided the sleep lines by sleep plus clock lines. That is only right if the clocks stop counting in sleep.
+`measure` divided the `LPM` lines by `LPM` plus clock lines. That is only right if the clocks stop counting in sleep.
 
 - On SM8550 the clock lines alone [fill the whole time](https://github.com/portare-ch/portareos/issues/62): 99.2 s of a 99 s window, 61 s of it in suspend.
 - On our phone #76 found the 3196 MHz line growing for all of 120 s with the screen off.
 - If both lists cover the whole time, the result is 50 %, whatever happens. It was 50 % at both speeds.
 - Motorola's driver works out the percentages of the two lists separately.
 
-So the clock lines include sleep, and "asleep 50 %" means the sleep lines grew for about the whole time [INFERRED]. Which line it was matters: a line for "in no sleep state" would turn the meaning round. **No new test needed:** `/var/lib/oneli-memory/report.txt` holds the raw lines. The collector decides this by itself from two readings.
+So the clock lines include that time, and the 50 % mean that the `LPM` lines together grew for about the whole time [INFERRED]. **How long the memory really slept stays open** until the raw lines are read. One of them may even stand for "in no low power mode". **No new test needed:** `/var/lib/oneli-memory/report.txt` holds the raw lines. The collector decides this by itself from two readings.
 
 The shares of the clocks while awake, the 1555 MHz and the 41 mA do not use this number.
 
@@ -70,8 +70,10 @@ The shares of the clocks while awake, the 1555 MHz and the 41 mA do not use this
 | count 10 → 10, time +20 s, awake both times | refused |
 | time +101 s in 100 s | refused |
 | count or time smaller | refused, part restarted |
-| clocks +300 s, sleep +299 s in 300 s | clocks include sleep, asleep 99.7 %, not 50 % |
-| clocks +150 s, sleep +150 s in 300 s | clocks exclude sleep |
+| clocks +300 s, LPM +299 s in 300 s | LPM lies inside the clocks, 99.7 %, not 50 % |
+| clocks +150 s, LPM +150 s in 300 s | both together fill the time |
+| clocks +300 s, one LPM line +900 s in 300 s | refused |
+| clocks +300 s, two LPM lines +290 and +280 s | both shown alone, never added up |
 | clocks +0 s in 300 s | refused, old numbers |
 
 All are in `test-power`.
@@ -79,7 +81,7 @@ All are in `test-power`.
 ### What settles the rest, only by reading
 
 1. `on-phone`: the `ddr_stats` lines from the report of 30 December (#138).
-2. The candidate patch, in a kernel that is built anyway. Expected: 0x48 and 0xb8.
+2. The candidate patch, in a later reviewed kernel, if it is wanted. Motorola's driver joins the word to `0xc3f0000` with a plain OR, no mask. So 0x48 or 0xc3f0048 both agree with Linux, and 0xb8 or 0xc3f00b8 for `ddr_stats`. Anything else means that Linux reads the wrong place.
 3. A retained stock capture, if it has `dumpsys android.hardware.power.stats.IPowerStats/default`: Android's own times for the same states [INFERRED that this phone fills it]. Nobody has to go back to Android for this.
 4. **For `power-collapse`: the firmware can say who holds the chip awake.** Motorola's `sys_pm_vx.c` has a list for exactly this chip (`qcom,sys-pm-cape`, `c320000`, 20 voters: TZ, HLOS, AUDIO, SENSOR, DISPLAY, COMPUTE_DSP, MDM and others). It has to be started with a message to the firmware (`{class: lpm_mon, type: cxpc, …}`), so it is no pure reading and needs a release. This is a better discriminator than any counter here.
 
@@ -113,7 +115,7 @@ All are in `test-power`.
 - **"Switch battery messages off in sleep"** (`liuqin` 0950): also switches off the warning of an empty battery. Not without a decision of the owner.
 - Our kernel already has the RPMh trigger order that `liuqin` had to add. Newer upstream changes in `qcom-pdc`, `rpmh-rsc` and `rtc-pm8xxx` repair nothing that is on record here.
 
-**What would help instead, two settings for the next kernel that is built anyway:** `CONFIG_PM_DEBUG=y`, `CONFIG_PM_SLEEP_DEBUG=y`. Today `pm_wakeup_irq` (who woke it) and `pm_test` (stop before each step) are missing, and there is no ftrace.
+**What would help instead, two settings for a later reviewed kernel:** `CONFIG_PM_DEBUG=y`, `CONFIG_PM_SLEEP_DEBUG=y`. Today `pm_wakeup_irq` (who woke it) and `pm_test` (stop before each step) are missing, and there is no ftrace.
 
 ### What sleep does to the other parts, from the source
 
@@ -135,16 +137,21 @@ All are in `test-power`.
 
 | Stage | Sleeps | Shows |
 |---|---|---|
-| 1 | 30 s | that `margay5` comes back at all, and both packs charge after it |
+| 1 | 30 s | that `margay5` comes back at all, and that both packs charge after it. If one is full or off, that part is not shown |
 | 2 | then 3 × 60 s | that it does so again |
 | 3 | then 2 × 600 s | whether something ends sleep early |
 
-- One start of the script for all of it. It stops at the first difference.
+- One start of the script for all of it. Everything is checked again directly before each sleep. It stops at the first difference, or if the processors ran for more than half of a sleep.
 - **Not covered:** modem on, dock, cable in, power key, sleep of hours, picture and touch (the owner looks), Bluetooth, sound, sensors, cameras.
 - **Way back:** nothing is installed or changed. The alarm is cleared. If the phone stays dark: power key once, a minute, then hold it. Afterwards `suspend-session result` says that it failed.
 - **Then, each with its own release:** an hour of s2idle for the current, the modem, `pm_test` for deep. Deep itself last, and only if s2idle leaves something to gain.
 
-**Current in sleep** can only come from the charge counter, both packs step by 1 mAh. At 20 mA half an hour gives 10 mAh, give or take 2. Shorter sleeps give no number, and the collector refuses one.
+**Energy in sleep** can only come from the charge counters, they step by 1 mAh. A current read after waking says nothing about sleep.
+
+- Whether the main counter follows the real current was never shown, its own description says it is not the remaining charge. The flip counter is an estimate of its gauge. So `power-snapshot validate` first compares both with the measured current, awake. Without that the collector gives no Wh and no W.
+- Then each pack counts with its own voltage. The voltage in between is not known, so the result is a range: 1 mAh and 10 % either way, lowest to highest voltage.
+- At 20 mA it takes half an hour to reach the 10 mAh it asks for.
+- No result with a cable, with an event of the charger's driver in between, or if one counter rises.
 
 ## Sources
 
@@ -157,4 +164,4 @@ All are in `test-power`.
 | `liuqin` | Seeker0472/liuqin-nixos `ed3f04cbe0e4` |
 | Other chips | the issues linked above. 46 and 29 were seen only as search results, 62 as a stored copy of November |
 
-**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 44 tests pass, and 20 guards taken out one at a time were all noticed. **Not checked:** anything on the phone, including the formats of the files there. They are written after the source.
+**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 63 tests pass. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, including the formats of the files there. They are written after the source.

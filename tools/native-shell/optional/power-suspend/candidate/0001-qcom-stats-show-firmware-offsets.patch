@@ -6,7 +6,9 @@ The offsets of the RPMh tables (0x48 and 0xb8) are fixed in this driver.
 Qualcomm's own driver takes both from two words in the same memory, at 0x4
 and 0x1c (soc_sleep_stats.c in Motorola's kernel-msm 9511d6b2, used by the
 SM8475 device tree cape.dtsi). Show the fixed and the reported value in
-debugfs, qcom_stats/layout. If they agree, a count of zero in aosd, cxsd and
+debugfs, qcom_stats/layout. Qualcomm's driver joins the word to the start of the
+region with a plain OR, without a mask. So 0x48 and 0xc3f0048 mean the same
+place. The number is shown as it is read. If they agree, a count of zero in aosd, cxsd and
 ddr comes from the table the firmware means.
 
 Observation only: two more reads of memory this driver already maps.
