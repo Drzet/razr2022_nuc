@@ -14,7 +14,7 @@ For [#139](https://github.com/Drzet/razr2022_nuc/issues/139). What the counters 
 
 ```
 sudo ./power-snapshot measure 1800 ~/idle
-sudo ./power-snapshot validate 1800 ~/counters
+sudo ./power-snapshot validate 7200 ~/counters
 sudo ./power-snapshot --counter ~/counters/counter.json measure 3600 ~/idle
 sudo ./power-snapshot compare --public ~/idle/first.json ~/idle/second.json
 ```
@@ -22,7 +22,7 @@ sudo ./power-snapshot compare --public ~/idle/first.json ~/idle/second.json
 - Two readings and one wait between them. It never reads in between, so it does not keep the phone awake.
 - The files are private and stay on the phone. `--public` leaves out names that could be an address or a serial number. Read it before you post it.
 - Without `sudo` everything from debugfs is reported as `denied`.
-- **Batteries:** minus means the pack gives current. Each has its own counter. Energy only as a range, from 10 mAh on, without a cable at the ends or in between, and only with `--counter`: the check of `validate`, made awake on the same kernel. The currents shown are of the second reading, not of the time in between.
+- **Batteries:** minus means the pack gives current. Each has its own counter. Main moves by up to 24 mAh at once as seen so far, flip by 1. Both ends, difference, time and what these steps leave open are always shown. Energy only from 125 mAh on, without a cable at the ends or in between, and only with `--counter`: `validate` has to have checked **both** counters, awake, on the same kernel. The currents shown are of the second reading, not of the time in between.
 - **Memory:** every line of `ddr_stats` by itself, no sum and no word about sleep. It says if a line grew by the same as all clocks together.
 - **For #137:** all columns of the idle states with their description, soft interrupts, the USB controller's runtime state and everything it asks for, the processors' latency limits. A missing file is named, never 0.
 - **The private file** also holds the debugfs text as it was.

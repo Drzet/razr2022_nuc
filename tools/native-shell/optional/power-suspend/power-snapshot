@@ -5,6 +5,8 @@
   power-snapshot compare A B             what happened between two readings
   power-snapshot compare --public A B    the same without names that could identify the phone, for GitHub
   power-snapshot measure SECONDS DIR     reading, one wait, reading, comparison
+  power-snapshot capture SECONDS DIR     for a quiet window: waits until the screens are dark and no cable is in, then one
+                                         reading, one wait, one reading. Never asks for anything, see DIR/status
   power-snapshot validate SECONDS DIR    awake, no cable: do the charge counters agree with the measured current?
                                          Writes DIR/counter.json. compare and measure take it with --counter FILE
                                          and only then give energy
@@ -18,9 +20,12 @@ SCHEMA, HZ, START = 2, 19200000, 2 ** 31 - 1
 SOC = ("aosd", "cxsd", "ddr")
 # Motorola's device tree for this chip names these. gpu and display exist in Linux' list only
 PARTS = ("apss", "modem", "adsp", "adsp_island", "cdsp", "slpi", "slpi_island")
-STEP = 1            # mAh. Flip: from its driver. Main: assumed, its firmware does not say
+# mAh by which a charge counter moves at once. Flip: from its driver. Main: the largest of 19, 20, 22 and 24 seen on
+# 31 December (issue 138). Seen, not promised: it can be more
+STEPS = {"main": 24, "flip": 1}
 TRACKS = 0.001      # s. 0xd0 followed the sum of the clocks to 0.00002 s (issue 138)
-ENOUGH, AGREE = 10, 0.1     # mAh that have to flow, and how far counter and current may differ
+COARSE, AGREE = 0.2, 0.1    # part of a result that may come from the steps, and how far counter and current may differ
+WAIT, LOOK, SETTLE = 1800, 10, 60       # s, capture: how long for dark screens, how often until then, and how long dark
 # What flip's driver itself takes for a possible reading (oneli_policy.h, sane()), in the units of these files.
 # Plausible, not allowed: no limits of the packs. Main's percentage is only known to be one
 RANGES = {"main": {"voltage_now": (3000000, 4600000), "current_now": (-10000000, 10000000), "temp": (0, 449), "capacity": (0, 100)},
@@ -430,7 +435,11 @@ def charge(a, b, c):
         return {"is": "whether a cable was there in between cannot be read"}
     if events[0] != events[1]:
         return {"is": "the charger's driver reported something in between, perhaps a cable"}
+    if not c or not all(c[n]["agrees"] for n in STEPS):
+        # Also for a pack whose counter stood still: standing still can be the counter's fault
+        return {"is": "no check of both counters against the current: " + ", ".join(n for n in STEPS if not (c and c[n]["agrees"])) + " missing"}
     out, volts, hours = {}, {}, {}
+    steps = {n: max(STEPS[n], c[n]["step"]) for n in STEPS}
     for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
         x, y = pc(a, n), pc(b, n)
         if not (x.get("valid") and y.get("valid")) or None in (x.get(k), y.get(k)):
@@ -439,23 +448,39 @@ def charge(a, b, c):
         volts[n] = (x["voltage_now"] + y["voltage_now"]) / 2e6
         # From the moments at which this pack was read, not from those of the whole reading
         hours[n] = [t / 3600 for t in spread(a["pieces"][n], b["pieces"][n])]
-    if min(out.values()) < -STEP:
-        return {"is": "a counter rose without a cable: set anew, or charge went from one pack to the other", **out}
-    if sum(out.values()) < ENOUGH:
-        return {"is": f"only {sum(out.values()):.0f} mAh, the counters step by {STEP}: wait longer", **out}
-    for n, v in out.items():
-        if v > STEP and not (c and c[n]["agrees"]):
-            return {"is": f"the {n} counter was never checked against the current (power-snapshot validate), so no energy", **out}
-    low = {n: max(0.0, v - STEP) * (1 - AGREE) for n, v in out.items()}
-    high = {n: (v + STEP) * (1 + AGREE) for n, v in out.items()}
+    if min(out.values()) < -1:
+        return {"is": "a counter rose without a cable: set anew, or charge went from one pack to the other"}
+    if sum(steps.values()) > COARSE * sum(out.values()):
+        return {"is": f"too little for steps of {steps['main']:.0f} and {steps['flip']:.0f} mAh, both together have to give {sum(steps.values()) / COARSE:.0f}"}
+    low = {n: max(0.0, v - steps[n]) * (1 - AGREE) for n, v in out.items()}
+    high = {n: (v + steps[n]) * (1 + AGREE) for n, v in out.items()}
     # Tolerance of the counters only. The voltage is the mean of both ends, in between it is unknown: an estimate, no limits
     return {"is": "ok", **out, "ma": [sum(low[n] / hours[n][1] for n in out), sum(high[n] / hours[n][0] for n in out)],
             "wh": sum(out[n] * volts[n] for n in out) / 1000, "w": sum(out[n] * volts[n] / (sum(hours[n]) / 2) for n in out) / 1000}
 
 
-def agrees(counted, given):
-    """mAh from a counter against mAh from the current."""
-    return given >= ENOUGH and abs(counted - given) <= STEP + AGREE * given
+def endpoints(a, b):
+    """Both packs as they were read, and what the steps of the counters leave open. Nothing here is checked."""
+    out = {}
+    for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
+        x, y = (s["pieces"][n].get("data") or {} for s in (a, b))
+        d = {f: [x.get(f), y.get(f)] for f in (k, "voltage_now", "current_now", "temp", "capacity")}
+        d["counter"] = k
+        if None not in d[k]:
+            least, most = spread(a["pieces"][n], b["pieces"][n])
+            used = (d[k][0] - d[k][1]) / 1000
+            d.update({"mah": used, "seconds": [least, most], "ma": sorted((used + e * STEPS[n]) * 3600 / t for e in (-1, 1) for t in (least, most))[::3]})
+        out[n] = d
+    return out
+
+
+def enough(step):
+    return max(10, step / COARSE)
+
+
+def agrees(counted, given, step):
+    """mAh from a counter against mAh from the current. Only with enough of them that the steps do not decide it."""
+    return given >= enough(step) and abs(counted - given) <= step + AGREE * given
 
 
 def validate(secs, sleep_step=5):
@@ -474,7 +499,7 @@ def validate(secs, sleep_step=5):
             raise Refused("whether a cable is or was there cannot be read")
         return clocks(), {"main": m, "flip": f}, e
     first = last = one()
-    given = {"main": 0.0, "flip": 0.0}
+    given, moved = {"main": 0.0, "flip": 0.0}, {"main": 0.0, "flip": 0.0}
     while last[0]["boot"] - first[0]["boot"] < secs:
         sleep(sleep_step)
         now = one()
@@ -485,12 +510,14 @@ def validate(secs, sleep_step=5):
             raise Refused("the charger's driver reported something during the check, perhaps a cable")
         for n in given:
             given[n] -= (last[1][n]["current_now"] + now[1][n]["current_now"]) / 2000 * passed / 3600
+        for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
+            moved[n] = max(moved[n], abs(now[1][n][k] - last[1][n][k]) / 1000)
         last = now
     out = {"schema": SCHEMA, "kernel": rd("/proc/sys/kernel/osrelease"), "build": hashlib.sha256(raw("/sys/kernel/notes")).hexdigest(), "seconds": last[0]["boot"] - first[0]["boot"]}
     for n, k in (("main", "charge_counter"), ("flip", "charge_now")):
         counted = (first[1][n][k] - last[1][n][k]) / 1000
-        out[n] = {"counter": counted, "current": given[n],
-                  "agrees": agrees(counted, given[n])}
+        step = max(STEPS[n], moved[n])
+        out[n] = {"counter": counted, "current": given[n], "step": step, "agrees": agrees(counted, given[n], step)}
     return out
 
 
@@ -498,7 +525,7 @@ def counter(path):
     try:
         with open(path) as f:
             c = json.load(f)
-        if c["schema"] != SCHEMA or not isinstance(c["build"], str) or not all(isinstance(c[n]["agrees"], bool) for n in ("main", "flip")):
+        if c["schema"] != SCHEMA or not isinstance(c["build"], str) or not all(isinstance(c[n]["agrees"], bool) and float(c[n]["step"]) > 0 for n in STEPS):
             raise ValueError
         return c
     except (OSError, ValueError, KeyError, TypeError):
@@ -535,6 +562,8 @@ def compare(a, b, check=None):
     out["stats"] = {n: sleeper(p["stat " + n], q["stat " + n], hz) if both("stat " + n) else {"is": why("stat " + n)} for n in SOC + PARTS}
     out["memory"] = memory(p["ddr_stats"], q["ddr_stats"], hz) if both("ddr_stats") else {"is": why("ddr_stats")}
     out["charge"] = charge(a, b, check)
+    out["packs"] = endpoints(a, b)
+    out["utc"] = [time.strftime("%F %T", time.gmtime(t)) for t in (a["end"]["real"], b["start"]["real"])]
     out["mixed"] = conditions(p, q)
     out["context"] = q["context"].get("data")
     out["now"] = {n: q[n].get("data") for n in ("main", "flip", "cables", "screens", "dsps", "suspend", "held")}
@@ -596,6 +625,7 @@ def clean(name, public):
 
 def text(c, public=False):
     out = [f"Kernel {c['kernel']}, {c['seconds']:.1f} s between the readings, {c['suspended']:.1f} s of them suspended",
+           f"From {c['utc'][0]} to {c['utc'][1]} UTC by the phone's date",
            f"Counter clock {c['hz'] / 1e6:.1f} MHz ({c['hz_from']})"]
     if abs(c["clock_moved"]) > 1:
         out.append(f"The date moved by {c['clock_moved']:+.0f} s, times here do not use it")
@@ -629,10 +659,15 @@ def text(c, public=False):
         out.append(f"  {n}: " + ("not there" if not d else (f"{d['current_now'] / 1000:.0f} mA, {d['voltage_now'] / 1000:.0f} mV" if d["valid"] else "no valid reading: " + " ".join(d["bad"])) + (f", {d['state']}" if n == "flip" else "")))
     g = c["charge"]
     if g["is"] == "ok":
-        out.append(f"  given: main {g['main']:.0f} + flip {g['flip']:.0f} mAh, mean {g['ma'][0]:.0f} to {g['ma'][1]:.0f} mA by the tolerance of the counters")
-        out.append(f"  estimate {g['wh']:.2f} Wh, mean {g['w']:.3f} W, with the mean voltage of both ends. What it was in between is not known, so this is no limit either way")
+        out.append(f"  both together: mean {g['ma'][0]:.0f} to {g['ma'][1]:.0f} mA by the tolerance of the counters")
+        out.append(f"  estimate {g['wh']:.2g} Wh, mean {g['w']:.2g} W, with the mean voltage of both ends. What it was in between is not known, so this is no limit either way")
     else:
-        out.append("  energy: none, " + g["is"] + (f" (counters: main {g['main']:.0f}, flip {g['flip']:.0f} mAh)" if "main" in g else ""))
+        out.append("  energy: none, " + g["is"])
+    for n, d in c["packs"].items():
+        both = lambda k, div, unit: " -> ".join("not readable" if v is None else f"{v / div:g}" for v in d[k]) + unit
+        out.append(f"  {n}, first -> second: {d['counter']} {both(d['counter'], 1000, ' mAh')}, {both('capacity', 1, ' %')}, {both('voltage_now', 1000, ' mV')}, {both('current_now', 1000, ' mA')}, {both('temp', 10, ' degrees')}")
+        if "mah" in d:
+            out.append(f"    difference {d['mah']:.0f} mAh in {d['seconds'][0]:.0f} to {d['seconds'][1]:.0f} s. With steps of {STEPS[n]} mAh as seen so far: {d['ma'][0]:.0f} to {d['ma'][1]:.0f} mA. Not checked")
     x = c["context"] or {}
     out.append("Conditions " + ("changed between the readings, no fair comparison: " + ", ".join(c["mixed"]) if c["mixed"] else "the same at both ends") +
                f". Recipe of the start that passed: {(x.get('recipe') or 'not recorded')[:8]}, USB devices {x.get('usb')}, Wi-Fi saving {' '.join(v or 'unknown' for v in (x.get('saving') or {}).values()) or 'unknown'}, "
@@ -667,6 +702,61 @@ def text(c, public=False):
     return t
 
 
+def capture(secs, where):
+    """Two readings for a quiet window, without a terminal. Between them it only sleeps. How it went stands in status."""
+    os.makedirs(where, mode=0o700, exist_ok=True)
+    os.chmod(where, 0o700)
+    if os.listdir(where):
+        raise Refused(f"{where} is not empty, nothing is written over")
+
+    def note(what):
+        with open(os.open(os.path.join(where, "status"), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a") as f:
+            f.write(time.strftime("%F %T UTC ", time.gmtime(clocks()["real"])) + what + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+
+    def quiet():
+        """Empty if quiet, else why not. What cannot be read is not quiet."""
+        try:
+            s, c = screens(), cables()
+        except (OSError, ValueError):
+            return "screens or cable cannot be read"
+        return "a cable is in" if "1" in c.values() else "" if s and set(s.values()) == {"Off"} else "a screen is on or none was found"
+
+    def dark():
+        end = clocks()["boot"] + WAIT
+        while clocks()["boot"] < end:
+            if not quiet():
+                sleep(SETTLE)
+                if not quiet():
+                    return
+            sleep(LOOK)
+        raise Refused(f"no quiet within {WAIT // 60} minutes: {quiet() or 'only for a moment'}")
+    for n in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(n, signal.default_int_handler if n == signal.SIGTERM else signal.SIG_IGN)
+    first, second = (os.path.join(where, n) for n in ("first.json", "second.json"))
+    try:
+        note("waiting for dark screens and no cable. Lock the phone now")
+        dark()
+        save(take(), first)
+        note(f"first reading done, the second comes in {secs} s. Leave the phone alone")
+        sleep(secs)
+        why = quiet()           # looked at before the reading, which takes a moment
+        save(take(), second)
+        note("second reading done, " + (f"NOT QUIET at the end: {why}" if why else "screens dark, no cable"))
+        t = text(compare(load(first), load(second)), public=True)
+        with open(os.open(os.path.join(where, "public.txt"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+            f.write(t + "\n")
+        note("DONE")
+    except KeyboardInterrupt:
+        note("STOPPED from outside" + ("" if os.path.exists(second) else ", there is no second reading"))
+        return 1
+    except Exception as e:      # nobody is there to see it, so it has to stand in the file
+        note(f"FAILED: {type(e).__name__}: {e}")
+        return 1
+    return 0
+
+
 def main(args):
     check = None
     if "--counter" in args[:-1]:
@@ -687,13 +777,15 @@ def main(args):
         sleep(int(args[1]))
         save(take(), b)
         print(text(compare(load(a), load(b), check)))
+    elif len(args) == 3 and args[0] == "capture" and args[1].isdecimal() and int(args[1]) >= 1:
+        return capture(int(args[1]), args[2])
     elif len(args) == 3 and args[0] == "validate" and args[1].isdecimal() and int(args[1]) >= 1:
         os.makedirs(args[2], mode=0o700, exist_ok=True)
         v = validate(int(args[1]))
         save(v, os.path.join(args[2], "counter.json"))
         for n in ("main", "flip"):
             print(f"{n}: counter {v[n]['counter']:.0f} mAh, current added up {v[n]['current']:.1f} mAh: " +
-                  ("agrees" if v[n]["agrees"] else f"not shown, needs {ENOUGH} mAh" if v[n]["current"] < ENOUGH else "DOES NOT AGREE"))
+                  ("agrees" if v[n]["agrees"] else f"not shown, needs {enough(v[n]['step']):.0f} mAh" if v[n]["current"] < enough(v[n]["step"]) else "DOES NOT AGREE"))
     else:
         print(__doc__, file=sys.stderr)
         return 2

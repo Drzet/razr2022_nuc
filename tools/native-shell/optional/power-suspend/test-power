@@ -1,7 +1,7 @@
 #!/usr/bin/python3 -B
 # SPDX-License-Identifier: GPL-2.0-only
 """power-snapshot and suspend-session against a made-up phone. No hardware, nothing here says that suspend works."""
-import contextlib, copy, importlib.machinery, importlib.util, io, os, shutil, struct, subprocess, sys, tempfile, unittest
+import contextlib, copy, importlib.machinery, importlib.util, io, os, shutil, signal, struct, subprocess, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 TMP = tempfile.mkdtemp()
@@ -397,7 +397,7 @@ class Phone30December(Case):
 
 
 class Packs(Case):
-    good = {"build": None, "main": {"agrees": True}, "flip": {"agrees": True}}
+    good = {"build": None, "main": {"agrees": True, "step": 24}, "flip": {"agrees": True, "step": 1}}
 
     def drain(self, secs, checked=True, **kw):
         def change(p):
@@ -410,11 +410,59 @@ class Packs(Case):
 
     def test_eight_hours_of_31_december(self):
         """Issue 138, 7.98 h since unplugging: current added up 601 and 151 mAh, gauges fell by about 654 and 143."""
-        self.assertTrue(ps.agrees(654, 601) and ps.agrees(143, 151))
+        self.assertTrue(ps.agrees(654, 601, 24) and ps.agrees(143, 151, 1))
         self.p.main(-73, 1697), self.p.flip(-17, 396)
         g = self.drain(7.98 * 3600, main=1697 - 654, flip=396 - 143)
         self.assertEqual((g["is"], g["main"], g["flip"]), ("ok", 654, 143))
         self.assertTrue(g["ma"][0] < (601 + 151) / 7.98 < g["ma"][1], g["ma"])
+
+    def watch(self, change=lambda p: None):
+        """Issue 138, 31 December, 11:14:47 to 11:29:53: both counters as read. Main's voltage was not written down there."""
+        self.p.main(-274, 820), self.p.flip(-63, 183)
+        return self.two(906, lambda p: (p.main(-274, 755), p.flip(-63, 167), change(p)))
+
+    def test_quarter_of_an_hour_of_31_december(self):
+        a, b = self.watch()
+        c = ps.compare(a, b)
+        m, f = c["packs"]["main"], c["packs"]["flip"]
+        self.assertEqual((m["mah"], f["mah"]), (65, 16))
+        self.assertEqual((round(65 * 3600 / 906, 1), round(16 * 3600 / 906, 1)), (258.3, 63.6))
+        # The mean current that was read has to lie in what the steps leave open: wide for main, narrow for flip
+        self.assertTrue(m["ma"][0] < 274 < m["ma"][1] and m["ma"][1] - m["ma"][0] > 150, m["ma"])
+        self.assertTrue(f["ma"][0] < 63 < f["ma"][1] and f["ma"][1] - f["ma"][0] < 10, f["ma"])
+        t = ps.text(c, public=True)
+        self.assertIn("charge_counter 820 -> 755 mAh", t)
+        self.assertIn("steps of 24 mAh as seen so far: 163 to 354 mA. Not checked", t)
+        self.assertNotIn(" W,", t)
+        # Too little for a result, whatever is said about the counters
+        self.assertIn("have to give 125", ps.compare(a, b, {**self.good, "build": b["build"]})["charge"]["is"])
+        self.assertFalse(ps.agrees(65, 274 * 906 / 3600, 24), "too little to check a counter with such steps")
+
+    def test_main_stands_still_and_is_not_checked(self):
+        """The case from the review: it gave 0.25 W with main left out without a word."""
+        self.p.main(-274, 820), self.p.flip(-63, 183)
+        for n, now in (("main", (820, 167)), ("flip", (520, 183))):
+            a, b = self.two(906, lambda p, v=now: (p.main(-274, v[0]), p.flip(-63, v[1])))
+            g = ps.compare(a, b, {**self.good, n: {"agrees": False, "step": 24}, "build": b["build"]})["charge"]
+            self.assertEqual(set(g), {"is"}, "a number was given")
+            self.assertIn(f"against the current: {n} missing", g["is"])
+            self.p.main(-274, 820), self.p.flip(-63, 183)
+
+    def test_larger_steps_than_known(self):
+        a, b = self.two(3600, lambda p: (p.main(-73, 943), p.flip(-17, 213)))
+        g = ps.compare(a, b, {**self.good, "main": {"agrees": True, "step": 40}, "build": b["build"]})["charge"]
+        self.assertIn("steps of 40 and 1 mAh", g["is"])
+
+    def test_check_sees_the_steps(self):
+        real, start = self.p.sleep, self.p.boot
+
+        def sleep(secs):
+            real(secs)
+            used = 170 * (self.p.boot - start) / 3600
+            self.p.main(-170, 1043 - used // 30 * 30)
+        ps.sleep = sleep
+        v = ps.validate(4 * 3600)["main"]
+        self.assertEqual((v["step"], v["agrees"]), (30, True))
 
     def test_the_gauges_numbers(self):
         """62 % of 1697 and 64 % of 396: both counters stand for charge that is left. power_now is not used."""
@@ -445,7 +493,7 @@ class Packs(Case):
     def test_called_an_estimate(self):
         a, b = self.two(3600, lambda p: (p.main(-73, 943), p.flip(-17, 213)))
         t = ps.text(ps.compare(a, b, {**self.good, "build": b["build"]}))
-        self.assertIn("estimate 0.55 Wh", t)
+        self.assertIn("estimate 0.55 Wh, mean 0.55 W", t)
         self.assertIn("no limit either way", t)
 
     def test_one_supply_missing(self):
@@ -458,7 +506,8 @@ class Packs(Case):
                     ps.validate(60)
 
     def drain_plain(self):
-        return ps.compare(*self.two(3600, lambda p: p.main(-73, 943)))["charge"]
+        a, b = self.two(3600, lambda p: p.main(-73, 943))
+        return ps.compare(a, b, {**self.good, "build": b["build"]})["charge"]
 
     def test_check_that_was_disturbed(self):
         real = lambda secs: self.p.sleep(secs)
@@ -494,7 +543,7 @@ class Packs(Case):
 
     def test_counter_never_checked(self):
         g = self.drain(3600, checked=False, main=943)
-        self.assertIn("never checked", g["is"])
+        self.assertIn("no check of both counters against the current: main, flip missing", g["is"])
         self.assertNotIn("wh", g)
 
     def test_cable_in_between(self):
@@ -510,7 +559,7 @@ class Packs(Case):
         self.assertIn("no total", self.drain(3600, main=943, fresh=False)["is"])
 
     def test_too_short(self):
-        self.assertIn("wait longer", self.drain(60, main=1040)["is"])
+        self.assertIn("both together have to give 125", self.drain(600, main=1043 - 65, flip=253 - 16)["is"])
 
     def test_cable_and_new_counter(self):
         self.assertIn("cable", self.drain(3600, main=943, cable=1)["is"])
@@ -548,7 +597,8 @@ class Packs(Case):
 
     def test_no_flip_driver(self):
         shutil.rmtree(TMP + F)
-        c = ps.compare(*self.two(3600))
+        a, b = self.two(3600)
+        c = ps.compare(a, b, {**self.good, "build": b["build"]})
         self.assertEqual(c["not_read"]["flip"], "missing")
         self.assertIn("no total", c["charge"]["is"])
         self.assertIn("flip: not there", ps.text(c))
@@ -558,6 +608,116 @@ class Packs(Case):
 
     def test_sign(self):
         self.assertIn("main: -73 mA, 3900 mV", ps.text(ps.compare(*self.two(10))))
+
+
+class Capture(Case):
+    W = "/var/lib/quiet"
+
+    def go(self, secs=14400):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return ps.main(["capture", str(secs), TMP + self.W])
+
+    def status(self):
+        return ps.rd(self.W + "/status").split("\n")
+
+    def test_quiet_night(self):
+        self.p.events.append((self.p.boot + 5000, lambda: (self.p.main(-70, 743), self.p.flip(-17, 183), self.p.ddr(0, 0, 1000 + 14460))))
+        n = []
+        real = ps.take
+        ps.take = lambda: (n.append(self.p.boot), real())[1]
+        try:
+            self.assertEqual(self.go(), 0)
+        finally:
+            ps.take = real
+        self.assertEqual(n, [1060, 15460], "two readings and nothing in between")
+        self.assertTrue(self.status()[-1].endswith("DONE"))
+        self.assertIn("screens dark, no cable", self.status()[-2])
+        self.assertEqual({f: os.stat(TMP + self.W + "/" + f).st_mode & 0o777 for f in os.listdir(TMP + self.W)},
+                         {f: 0o600 for f in ("status", "first.json", "second.json", "public.txt")})
+        self.assertEqual(os.stat(TMP + self.W).st_mode & 0o777, 0o700)
+        t = ps.rd(self.W + "/public.txt")
+        self.assertIn("charge_counter 1043 -> 743 mAh", t)
+        self.assertIn("3900 -> 3900 mV", t)
+        self.assertFalse(ps.SECRET.search(t))
+
+    def test_sleeps_once_between(self):
+        naps, real = [], ps.sleep
+        ps.sleep = lambda s: (naps.append(s), real(s))
+        self.go()
+        self.assertEqual(naps, [ps.SETTLE, 14400])
+
+    def test_waits_for_the_screens_and_the_cable(self):
+        self.p.put("/sys/class/drm/card0-DSI-2/dpms", "On")
+        self.p.put("/sys/class/power_supply/qcom-battmgr-usb/online", 1)
+        self.p.events += [(self.p.boot + 100, lambda: self.p.put("/sys/class/drm/card0-DSI-2/dpms", "Off")), (self.p.boot + 300, lambda: self.p.put("/sys/class/power_supply/qcom-battmgr-usb/online", 0))]
+        self.assertEqual(self.go(), 0)
+        self.assertGreaterEqual(ps.load(TMP + self.W + "/first.json")["start"]["boot"], 1360)
+
+    def test_never_quiet(self):
+        for hurt, part in ((lambda: self.p.put("/sys/class/drm/card0-DSI-1/dpms", "On"), "a screen is on"), (lambda: shutil.rmtree(TMP + "/sys/class/drm"), "none was found"),
+                           (lambda: shutil.rmtree(TMP + "/sys/class/power_supply/qcom-battmgr-wls"), "cannot be read"), (lambda: self.p.put("/sys/class/power_supply/qcom-battmgr-wls/online", 1), "a cable is in")):
+            self.setUp()
+            hurt()
+            self.assertEqual(self.go(), 1)
+            self.assertIn("FAILED: Refused: no quiet within 30 minutes: ", self.status()[-1])
+            self.assertIn(part, self.status()[-1])
+            self.assertEqual(os.listdir(TMP + self.W), ["status"])
+
+    def test_screen_on_at_the_end(self):
+        self.p.events.append((self.p.boot + 9000, lambda: self.p.put("/sys/class/drm/card0-DSI-1/dpms", "On")))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("NOT QUIET at the end: a screen is on", self.status()[-2])
+        self.assertIn("no fair comparison: screens", ps.rd(self.W + "/public.txt"))
+
+    def test_missing_files_do_not_stop_it(self):
+        for n in (F.rstrip("/"), "/sys/kernel/debug", "/sys/class/wakeup"):
+            os.rename(TMP + n, TMP + "/gone" + n.replace("/", "-"))
+        self.assertEqual(self.go(), 0)
+        t = ps.rd(self.W + "/public.txt")
+        self.assertIn("flip, first -> second: charge_now not readable -> not readable", t)
+        self.assertIn("flip (missing)", t)
+
+    def test_nothing_is_written_over(self):
+        self.go()
+        before = ps.raw(self.W + "/first.json")
+        with self.assertRaisesRegex(ps.Refused, "not empty"):
+            self.go()
+        self.assertEqual(ps.raw(self.W + "/first.json"), before)
+
+    def test_disk_full_is_in_the_status(self):
+        real = ps.save
+        ps.save = lambda *_: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+        try:
+            self.assertEqual(self.go(), 1)
+        finally:
+            ps.save = real
+        self.assertIn("FAILED: OSError: [Errno 28]", self.status()[-1])
+
+    def process(self, secs):
+        """A real process with a real clock and its own session, the terminal closed."""
+        code = ("import importlib.machinery as m, importlib.util as u, sys; l = m.SourceFileLoader('p', sys.argv[1]); p = u.module_from_spec(u.spec_from_loader('p', l)); "
+                "l.exec_module(p); p.SETTLE = 0; sys.exit(p.main(sys.argv[2:]))")
+        r, w = os.pipe()
+        q = subprocess.Popen([sys.executable, "-IBc", code, HERE + "/power-snapshot", "capture", str(secs), TMP + self.W], stdin=subprocess.DEVNULL, stdout=w, stderr=w, start_new_session=True)
+        os.close(r), os.close(w)
+        return q
+
+    def test_real_process_without_a_terminal(self):
+        q = self.process(2)
+        time.sleep(0.8)
+        q.send_signal(signal.SIGHUP)
+        self.assertEqual(q.wait(20), 0)
+        self.assertTrue(self.status()[-1].endswith("DONE"), self.status())
+
+    def test_real_process_stopped(self):
+        q = self.process(60)
+        for _ in range(100):
+            if os.path.exists(TMP + self.W + "/status") and "first reading done" in ps.rd(self.W + "/status"):
+                break
+            time.sleep(0.1)
+        q.terminate()
+        self.assertEqual(q.wait(20), 1)
+        self.assertIn("STOPPED from outside, there is no second reading", self.status()[-1])
 
 
 class Compare(Case):

@@ -156,11 +156,19 @@ All are in `test-power`.
 
 - **What the gauges say (#138):** `qcom-battmgr-bat/charge_counter` 1043 of 1697 mAh at 62 %, `oneli-flip/charge_now` 253 of 396 at 64 %. So both stand for the charge that is left. `current_now` is negative while a pack gives, in both. `power_now` of the main pack does not fit its own voltage and current and is not read.
 - Over 8 hours on 31 December the added up current was 601 and 151 mAh, the gauges fell by about 654 and 143 (the start at 100 % is [INFERRED] there). 9 % and 5 % apart, so the 10 % below are about right. It is no check: the start was not read. `power-snapshot validate` makes one, awake, and without it the collector gives no Wh and no W.
-- The step of the main counter is assumed to be 1 mAh, that of the flip counter is from its driver.
-- Then each pack counts with its own voltage and from the moment it was read itself. **Wh and W are an estimate, no limits:** the voltage is the mean of both ends, in between it is not known. The range of the current holds the counters' tolerance only, 1 mAh and 10 %.
+- **The main counter is coarse.** On 31 December it moved by 19 to 24 mAh at once, the flip counter by 1 ([#138](https://github.com/Drzet/razr2022_nuc/issues/138)). 24 is the largest that was seen, not a promise.
+
+  | 906 s, screen on, no baseline | Counter | By division | What the steps leave open | Current read, mean |
+  |---|---|---|---|---|
+  | Main | 820 to 755 mAh | 258 mA | 163 to 354 mA | 274 mA |
+  | Flip | 183 to 167 mAh | 63.6 mA | 60 to 68 mA | 63 mA |
+
+  They fit, but 65 mAh are too few to check a counter with such steps.
+- A counter that stood still is not proof that its pack gave nothing. So energy needs the check of **both** counters, and at least five times their steps, 125 mAh together. Without that the collector shows both ends, the difference, the time and what the steps leave open, and no energy.
+- Then each pack counts with its own voltage and from the moment it was read itself. **Wh and W are an estimate, no limits:** the voltage is the mean of both ends, in between it is not known. The range of the current holds the counters' tolerance only, their steps and 10 %.
 - `validate` refuses if the phone slept, stood still, or the charger's driver reported something meanwhile.
 - A reading counts only if voltage, current, temperature and percentage are possible at all. The ranges are those of flip's own driver (`sane()` in `oneli_policy.h`), for main's percentage 0 to 100.
-- At 20 mA it takes half an hour to reach the 10 mAh it asks for.
+- At the 90 mA of the night 125 mAh take about one and a half hours, at 20 mA more than six.
 - No result with a cable, with an event of the charger's driver in between, or if one counter rises.
 
 ## Sources
@@ -174,4 +182,4 @@ All are in `test-power`.
 | `liuqin` | Seeker0472/liuqin-nixos `ed3f04cbe0e4` |
 | Other chips | the issues linked above. 46 and 29 were seen only as search results, 62 as a stored copy of November |
 
-**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 88 tests pass, nine of them built on the phone's own numbers. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, apart from the format of `ddr_stats`, which its own lines confirm.
+**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 102 tests pass, ten of them built on the phone's own numbers. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, apart from the format of `ddr_stats`, which its own lines confirm.
