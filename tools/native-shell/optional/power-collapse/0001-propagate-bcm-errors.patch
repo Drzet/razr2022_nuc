@@ -1,0 +1,29 @@
+From 29087cfa60d2ecb03d52d82f007ab4e675797007 Mon Sep 17 00:00:00 2001
+From: Lee Youngjoon <getfeus@gmail.com>
+Subject: [PATCH] interconnect: qcom: Propagate BCM vote commit errors
+
+Upstream: https://github.com/torvalds/linux/commit/29087cfa60d2ecb03d52d82f007ab4e675797007
+SPDX-License-Identifier: GPL-2.0-only
+
+Pass the BCM commit status to the ICC core. This lets icc_set_bw()
+attempt to restore the previous bandwidth request on error.
+
+Signed-off-by: Lee Youngjoon <getfeus@gmail.com>
+Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Link: https://patch.msgid.link/CA+m4KrCGfS46jvTdXiYorW=rFg4wOKJ=UHKDXq1a4qfN0r5x_g@mail.gmail.com
+Signed-off-by: Georgi Djakov <djakov@kernel.org>
+---
+diff --git a/drivers/interconnect/qcom/icc-rpmh.c b/drivers/interconnect/qcom/icc-rpmh.c
+--- a/drivers/interconnect/qcom/icc-rpmh.c
++++ b/drivers/interconnect/qcom/icc-rpmh.c
+@@ -130,9 +130,7 @@ int qcom_icc_set(struct icc_node *src, struct icc_node *dst)
+ 
+ 	qp = to_qcom_provider(node->provider);
+ 
+-	qcom_icc_bcm_voter_commit(qp->voter);
+-
+-	return 0;
++	return qcom_icc_bcm_voter_commit(qp->voter);
+ }
+ EXPORT_SYMBOL_GPL(qcom_icc_set);
+ 
