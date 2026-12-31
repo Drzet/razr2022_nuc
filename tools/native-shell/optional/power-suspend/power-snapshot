@@ -16,7 +16,7 @@ import errno, glob, hashlib, json, os, re, signal, struct, subprocess, sys, time
 
 R = os.environ.get("ROOT", "")
 DBG, PS = "/sys/kernel/debug/", "/sys/class/power_supply/"
-SCHEMA, HZ, START = 2, 19200000, 2 ** 31 - 1
+SCHEMA, HZ, START = 3, 19200000, 2 ** 31 - 1
 SOC = ("aosd", "cxsd", "ddr")
 # Motorola's device tree for this chip names these. gpu and display exist in Linux' list only
 PARTS = ("apss", "modem", "adsp", "adsp_island", "cdsp", "slpi", "slpi_island")
@@ -30,6 +30,7 @@ WAIT, LOOK, SETTLE = 1800, 10, 60       # s, capture: how long for dark screens,
 # Plausible, not allowed: no limits of the packs. Main's percentage is only known to be one
 RANGES = {"main": {"voltage_now": (3000000, 4600000), "current_now": (-10000000, 10000000), "temp": (0, 449), "capacity": (0, 100)},
           "flip": {"voltage_now": (3000000, 4480000), "current_now": (-1499000, 1214000), "temp": (0, 449), "capacity": (1, 100)}}
+PANELS = ("DSI-1", "DSI-2")     # inner and outer screen, both have to be there. The card's number may change
 CABLES = ("qcom-battmgr-usb", "qcom-battmgr-wls")
 USB = "/sys/bus/platform/devices/a600000.usb/power/"
 sleep, kept = time.sleep, {}
@@ -158,12 +159,13 @@ def cpuidle():
         for p in sorted(glob.glob(f"{R}/sys/devices/system/cpu/{c}/cpuidle/state*")):
             p = p[len(R):]
             out[f"{c}/{rd(p + '/name')}"] = [number(p + "/usage"), number(p + "/time"),
-                                             number(p + "/s2idle/usage"), number(p + "/s2idle/time")]
+                                             number(p + "/s2idle/usage"), number(p + "/s2idle/time"), number(p + "/rejected")]   # as CORE says, None: unknown
     if not out:
         raise FileNotFoundError(errno.ENOENT, "no idle states")
     return out
 
 
+CORE = ("used", "us", "s2idle used", "s2idle us", "refused")
 IDLE = ("ms", "used", "refused", "above", "below", "s2idle")
 
 
@@ -269,8 +271,14 @@ def suspend():
     return d
 
 
+def dark(d):
+    """Empty if both screens of the phone are off, else why that is not shown."""
+    bad = [f"{n} {(d or {}).get(n) or 'not readable'}" for n in PANELS if (d or {}).get(n) != "Off"]
+    return ", ".join(bad)
+
+
 def screens():
-    return {p.split("/")[-2]: rd(p[len(R):]) for p in sorted(glob.glob(R + "/sys/class/drm/card*-DSI-*/dpms"))}
+    return {p.split("/")[-2].split("-", 1)[1]: rd(p[len(R):]) for p in sorted(glob.glob(R + "/sys/class/drm/card*-DSI-*/dpms"))}
 
 
 def dsps():
@@ -567,9 +575,10 @@ def compare(a, b, check=None):
     out["mixed"] = conditions(p, q)
     out["context"] = q["context"].get("data")
     out["now"] = {n: q[n].get("data") for n in ("main", "flip", "cables", "screens", "dsps", "suspend", "held")}
+    out["dark"] = [dark(s["screens"].get("data")) for s in (p, q)]
     if both("cpuidle"):
         x, y = p["cpuidle"]["data"], q["cpuidle"]["data"]
-        out["cpuidle"] = {n: [None if None in (i, j) or j < i else j - i for i, j in zip(x[n], y[n])] for n in y if n in x}
+        out["cpuidle"] = {n: [None if None in (i, j) or j < i else j - i for i, j in zip(x[n], y[n])] if n in x else [None] * len(CORE) for n in y}
     if both("domains"):
         x, y = p["domains"]["data"], q["domains"]["data"]
         out["on"] = sorted(n for n in y if n in x and all((d[n]["state"] or "").startswith("on") for d in (x, y)))
@@ -668,6 +677,8 @@ def text(c, public=False):
         out.append(f"  {n}, first -> second: {d['counter']} {both(d['counter'], 1000, ' mAh')}, {both('capacity', 1, ' %')}, {both('voltage_now', 1000, ' mV')}, {both('current_now', 1000, ' mA')}, {both('temp', 10, ' degrees')}")
         if "mah" in d:
             out.append(f"    difference {d['mah']:.0f} mAh in {d['seconds'][0]:.0f} to {d['seconds'][1]:.0f} s. With steps of {STEPS[n]} mAh as seen so far: {d['ma'][0]:.0f} to {d['ma'][1]:.0f} mA. Not checked")
+    for end, why in zip(("first", "second"), c["dark"]):
+        out.append(f"Screens in the {end} reading: " + (f"NOT both off, {why}" if why else "both off"))
     x = c["context"] or {}
     out.append("Conditions " + ("changed between the readings, no fair comparison: " + ", ".join(c["mixed"]) if c["mixed"] else "the same at both ends") +
                f". Recipe of the start that passed: {(x.get('recipe') or 'not recorded')[:8]}, USB devices {x.get('usb')}, Wi-Fi saving {' '.join(v or 'unknown' for v in (x.get('saving') or {}).values()) or 'unknown'}, "
@@ -678,13 +689,19 @@ def text(c, public=False):
             d = c["domain_desc"].get(n)
             out.append(f"  {clean(n, public)}" + (f" ({clean(d[2], public)}, {d[0]} us in and out, worth it from {d[1]} us)" if d else " (no description)") + ": " +
                        (", ".join(f"{k} {x}" for k, x in zip(IDLE, v)) if v else "missing at one end or went back"))
+    if c.get("cpuidle"):
+        out.append("Idle states of the processors, cpu0 first, ? is unknown:")
+        for s in dict.fromkeys(n.split("/", 1)[1] for n in c["cpuidle"]):
+            rows = [v for n, v in c["cpuidle"].items() if n.split("/", 1)[1] == s]
+            out.append(f"  {clean(s, public)}: " + "; ".join(f"{k} " + " ".join("?" if r[i] is None else str(r[i]) for r in rows) for i, k in enumerate(CORE)))
     if c.get("softirqs"):
         out.append("Soft interrupts: " + ", ".join(f"{n} {'not usable' if v is None else v}" for n, v in c["softirqs"].items()))
     if c.get("interrupts_lost"):
         out.append(f"Interrupts whose count went back or that are gone: {c['interrupts_lost']}, not in the list below")
     if c.get("latency"):
-        v = set(c["latency"].values())
-        out.append("Latency limit of the processors: " + ("not readable" if v == {None} else ", ".join(f"{k} {x or 'not readable'}" for k, x in c["latency"].items()) if len(v) > 1 else f"{v.pop()} us, all"))
+        # The kernel writes 0 for "no limit" and n/a for "no latency at all allowed"
+        say = {k: "not readable" if x is None else {"0": "no limit", "n/a": "0 us, no idle state allowed"}.get(x, f"{x} us") for k, x in c["latency"].items()}
+        out.append("Latency limit of the processors: " + (f"{[*say.values()][0]}, all" if len(set(say.values())) == 1 else ", ".join(f"{k} {x}" for k, x in say.items())))
     for key, title in (("on", "Domains on both times"), ("awake", "Devices awake all the time")):
         if c.get(key):
             out.append(f"{title}, {len(c[key])}: " + ", ".join(dict.fromkeys(clean(n.split('/')[-1], public) for n in c[key][:40])))
@@ -721,9 +738,15 @@ def capture(secs, where):
             s, c = screens(), cables()
         except (OSError, ValueError):
             return "screens or cable cannot be read"
-        return "a cable is in" if "1" in c.values() else "" if s and set(s.values()) == {"Off"} else "a screen is on or none was found"
+        return "a cable is in" if "1" in c.values() else dark(s)
 
-    def dark():
+    def seen(s):
+        """The same from the reading itself. Only that counts, not a look before it."""
+        d = {n: s["pieces"][n].get("data") for n in ("screens", "cables")}
+        c = "whether a cable is in cannot be read" if not d["cables"] else "a cable is in" if "1" in d["cables"].values() else ""
+        return "; ".join(x for x in (dark(d["screens"]), c) if x)
+
+    def wait():
         end = clocks()["boot"] + WAIT
         while clocks()["boot"] < end:
             if not quiet():
@@ -737,17 +760,20 @@ def capture(secs, where):
     first, second = (os.path.join(where, n) for n in ("first.json", "second.json"))
     try:
         note("waiting for dark screens and no cable. Lock the phone now")
-        dark()
-        save(take(), first)
-        note(f"first reading done, the second comes in {secs} s. Leave the phone alone")
+        wait()
+        a = take()
+        save(a, first)
+        x = seen(a)
+        note((f"NOT QUIET in the first reading: {x}. " if x else "both screens and the cable off in the first reading. ") + f"first reading done, the second comes in {secs} s. Leave the phone alone")
         sleep(secs)
-        why = quiet()           # looked at before the reading, which takes a moment
-        save(take(), second)
-        note("second reading done, " + (f"NOT QUIET at the end: {why}" if why else "screens dark, no cable"))
+        b = take()
+        save(b, second)
+        y = seen(b)
+        note((f"NOT QUIET in the second reading: {y}. " if y else "both screens and the cable off in the second reading. ") + "second reading done")
         t = text(compare(load(first), load(second)), public=True)
         with open(os.open(os.path.join(where, "public.txt"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
             f.write(t + "\n")
-        note("DONE")
+        note("DONE, NOT QUIET" if x or y else "DONE, quiet in both readings. In between nobody looked")
     except KeyboardInterrupt:
         note("STOPPED from outside" + ("" if os.path.exists(second) else ", there is no second reading"))
         return 1

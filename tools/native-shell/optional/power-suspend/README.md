@@ -30,7 +30,7 @@ sudo ./power-snapshot compare --public ~/idle/first.json ~/idle/second.json
 - **It gives no number** if the phone was restarted, a counter went back, or a sleep is longer than the time that passed. A missing or empty file is never a zero.
 - It opens only the files in its list. `debug/gpio` and `af00000` are not among them, and the test fails if one is opened.
 
-**For `on-phone`:** the format is `schema` 2: `boot`, `kernel`, `build`, `start`, `end` and `pieces`, each with `is`, `t` and `data`. Tell #139 if a part says `unreadable` on the phone.
+**For `on-phone`:** the format is `schema` 3: `boot`, `kernel`, `build`, `start`, `end` and `pieces`, each with `is`, `t` and `data`. Tell #139 if a part says `unreadable` on the phone.
 
 ## One quiet window, for `on-phone` after the owner's yes
 
@@ -49,7 +49,8 @@ Reads only: two readings, four hours apart, nothing in between. No setting, no s
    sudo cat /var/lib/oneli-quiet/1/status /var/lib/oneli-quiet/1/public.txt
    ```
 
-- `status` ends with `DONE`, or says why not. `NOT QUIET at the end` means that a screen or a cable was on at the second reading. If a screen was on in between, it does not see that: the 10 s log of the battery monitor, which goes on as before, shows it.
+- `status` ends with `DONE, quiet in both readings`, `DONE, NOT QUIET`, or why it failed. Quiet means: `DSI-1` and `DSI-2` were both there and off in the reading itself, and no cable. A missing one is not quiet.
+- **Whether a screen was on in between is not known.** The 10 s log knows only the lock, and a locked screen can be lit.
 - Stop it: `sudo systemctl stop oneli-quiet`. Take it away: `sudo rm -r /var/lib/oneli-quiet`, also before another try.
 - `public.txt` has no names that identify the phone. The two `.json` files are private and stay there.
 

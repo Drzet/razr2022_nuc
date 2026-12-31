@@ -182,4 +182,4 @@ All are in `test-power`.
 | `liuqin` | Seeker0472/liuqin-nixos `ed3f04cbe0e4` |
 | Other chips | the issues linked above. 46 and 29 were seen only as search results, 62 as a stored copy of November |
 
-**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 102 tests pass, ten of them built on the phone's own numbers. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, apart from the format of `ddr_stats`, which its own lines confirm.
+**Checked:** the candidate compiles as a single file on the full `margay5` tree, without warnings, and applies. 106 tests pass, ten of them built on the phone's own numbers. Guards were taken out one at a time, the tests noticed all but one, which a second guard covers. **Not checked:** anything on the phone, apart from the format of `ddr_stats`, which its own lines confirm.
