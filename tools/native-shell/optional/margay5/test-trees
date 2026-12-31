@@ -1,13 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0-only
-# test-trees MARGAY5.dtb MARGAY6.dtb: does "check-recipe trees" notice a wrong device tree? Needs dtc
+# test-trees WITHOUT.dtb WITH.dtb: does memory-trees notice a wrong device tree? Needs dtc
 set -uo pipefail
-D=$(cd "$(dirname "$0")" && pwd); a=${1:?margay5.dtb}; b=${2:?margay6.dtb}; t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; bad=0
-"$D/check-recipe" trees "$a" "$b" > /dev/null && echo "ok    the good tree" || { bad=1; echo "WRONG the good tree"; }
+D=$(cd "$(dirname "$0")" && pwd); a=${1:?tree without 0017 to 0021}; b=${2:?tree with them}; t=$(mktemp -d); trap 'rm -rf "${t:?}"' EXIT; bad=0
+"$D/memory-trees" "$a" "$b" > /dev/null && echo "ok    the good tree" || { bad=1; echo "WRONG the good tree"; }
 dtc -q -I dtb -O dts "$b" > "$t/b.dts"
 try() { # name, sed on the source, what the check has to say
   sed -E "$2" "$t/b.dts" > "$t/x.dts"; ! cmp -s "$t/b.dts" "$t/x.dts" || { bad=1; echo "WRONG change without effect: $1"; return; }
-  dtc -q -f -I dts -O dtb -o "$t/x.dtb" "$t/x.dts"; o=$("$D/check-recipe" trees "$a" "$t/x.dtb" 2>&1) && { bad=1; echo "WRONG not noticed: $1"; return; }; grep -q "$3" <<< "$o" && echo "ok    $1" || { bad=1; echo "WRONG $1: $(tail -1 <<< "$o")"; }; }
+  dtc -q -f -I dts -O dtb -o "$t/x.dtb" "$t/x.dts"; o=$("$D/memory-trees" "$a" "$t/x.dtb" 2>&1) && { bad=1; echo "WRONG not noticed: $1"; return; }; grep -q "$3" <<< "$o" && echo "ok    $1" || { bad=1; echo "WRONG $1: $(tail -1 <<< "$o")"; }; }
 try "a clock of the phone is missing" '/opp-3187200000 \{/,/\};/d' "all 20 clocks"
 try "another L3 clock" 's/opp-peak-kBps = <0x370dc00>/opp-peak-kBps = <0x3707000>/' "L3 clock is Motorola"
 try "another address of a monitor" '/pmu@19091000 \{/,/reg =/s/0x19091000 0x00/0x19092000 0x00/' "address and interrupt"

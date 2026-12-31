@@ -51,6 +51,20 @@ If all five pass, `install` writes `boot_a` after a release, and the same servic
 
 **Not in it:** calls, text messages (not tried, the plan has data only), GPS, suspend, the patch for [#101](https://github.com/Drzet/razr2022_nuc/issues/101).
 
+## All in one, 31 December
+
+The owner wants one build, one start, one installation. **Recipe `429afe8a6bf1`** replaces `ee8da55441f7`, which was never built. New: `flip`'s `0016` with his reader, `kernel`'s five patches and service (`margay6` is gone, its parts are `0017` to `0021`).
+
+**The one start now:** at cat5 as before, plus all processor clocks. Unplug, data off, up to 30 minutes until the flip pack connects, then 10 MB. Wall charger, 10 MB while it charges. **The result is saved.** Then the memory: copy speed, release, copy speed, 10 MB, status. Then the modem's clean end, which is added to the result. Screens, video and cameras are the owner's.
+
+| If | then |
+|---|---|
+| only the memory part fails, or the phone freezes in it | the saved result counts, installation with the memory's timer off |
+| the modem does not stop, or a partition changed | no result, whatever passed before |
+| the flip pack disconnects during a download | up to three tries within the 30 minutes |
+
+**Tested offline:** 134 patches on a clean tree, 50 pinned sources, the changed drivers compile without a warning (clang), the kernel's own code accepts the joined tree. The device tree check takes the memory part out, compares the rest with the data test, then checks the memory part: eleven wrong trees noticed. 166 cases with stand-ins, `flip`'s battery model, `kernel`'s service test. **Not tested:** a whole kernel, and all of it together on the phone.
+
 ## Step 1, written on 30 December
 
 **Recipe `ee8da55441f7`** in [`margay5/`](../../tools/native-shell/optional/margay5/README.md). `coordinator` agreed to the name, and that `cellular` changes the flip pack's two services and writes the small gauge patch.

@@ -57,6 +57,10 @@ Read but not copied: [fotlim/xiaomi-thor-mainline](https://github.com/fotlim/xia
 
 Firmware of Motorola and Qualcomm is not part of this repository.
 
+## Memory speed on demand
+
+`tools/native-shell/optional/margay5` `0017` to `0019` are taken over from [liuqin-nixos](https://github.com/Seeker0472/liuqin-nixos) `ed3f04c` by Seeker0472, compared with Motorola's `cape.dtsi`. Kernel patches, GPL-2.0, the device tree file GPL-2.0 or BSD-2-Clause.
+
 ## Optional cellular research
 
 `tools/native-shell/optional/cellular/ipa` holds three patches of version 3 of `b4/sm8450-ipa` from [esteuwu/linux-patches](https://github.com/esteuwu/linux-patches) `1129a02c8209`, unchanged but for the file names, by Esteban Urrutia with Nazar Kompanets. Patches to Linux, GPL-2.0. How the SIM session is activated follows `diting-modem-setup` of [diting-ubuntu](https://github.com/royka1/diting-ubuntu) by royka1, written anew.

@@ -5,7 +5,7 @@ set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); G=$D/../margay4-gauges; P=$D/../margay4-paired; t=$(mktemp -d); trap 'rm -rf -- "${t:?}"' EXIT; cd "$t"; f=drivers/power/supply/oneli_flip.c
 for p in $(. "$P/options.sh"; echo "$EXTRA_PATCHES"); do git apply --whitespace=error --include='drivers/power/supply/oneli_*' "$D/../../patches/$p"; done
 for p in "$G/0014-flip.patch" "$D/0015-full.patch"; do git apply --whitespace=error "$p"; done
-grep -Fxq "$(git hash-object $f) $f" "$D/accepted"; cp drivers/power/supply/oneli_* .
+cp drivers/power/supply/oneli_* .
 { sed -n '/^#define SAMPLE_MS/,/^static int max_cooling/p' oneli_flip.c | sed '$d; /^#include "oneli_watchcat.inc"/d'
   sed -n '/^static irqreturn_t chip_irq(/,/^}/p; /^static int set_enabled(/,/^}/p; /^static const char \*pack_state(/,/^}/p; /^static int quiesce(/,/^}/p' oneli_flip.c; } > driver.inc
 sed -n '/^static int flip_property(/,/^}/p' oneli_flip.c > getter.inc
@@ -22,3 +22,6 @@ sed '/tick = f.last_ms + expiry_ms(&f);/i\
 	}\
 	puts("PASS remaining charge above full: up to 5 percent is full, more is discarded");' "$G/test.inc" >> sim.c
 cc -I. -std=gnu11 -O2 -Wall -Werror -Wno-unused-function -Wno-declaration-after-statement sim.c -lm -o sim; ./sim
+# And the last state of the driver: flip's 0016 with his own model and reader tests, then the sources that the recipe names
+bash "$D/check-0016" > "$t/0016.log" || { tail -5 "$t/0016.log"; exit 1; }; grep PASS "$t/0016.log"
+for p in "$D/0016-daily.patch"; do git apply --whitespace=error "$p"; done; for f in drivers/power/supply/oneli_*; do grep -Fxq "$(git hash-object "$f") $f" "$D/accepted"; done; echo "PASS the driver's sources are those of accepted"
