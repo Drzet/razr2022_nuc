@@ -70,3 +70,12 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 ## Battery gauges
 
 `margay4-gauges/0013-main.patch` backports [Alexandru Andrieș’s Qualcomm unit fix](https://lore.kernel.org/r/20261119-upstream-qcom-battmgr-fixes-v1-v1-1-ca83700c08c1@gmail.com), GPL-2.0-only. The flip gauge commands follow [TI SLUUBB0](https://www.ti.com/lit/ug/sluubb0/sluubb0.pdf) and the board data already used by `pack-telemetry/oneli-packs`.
+
+## Optional USB runtime PM investigation
+
+[usb-runtime-l2](tools/native-shell/optional/usb-runtime-l2/README.md) carries Linux changes.
+0001 takes Fabricio Akio’s [host L2 check](https://github.com/torvalds/linux/commit/b39754cc01e9afb9a1f3725c5e6a455584f35725), non-legacy driver only, GPL-2.0.
+0002–0005 take Krishna Kurapati’s [type](https://github.com/torvalds/linux/commit/f28d04ffafdaa88922c2d07ee0018f9264206a2b) (GPL-2.0-only),
+[helpers](https://github.com/torvalds/linux/commit/b28eecc89399e5371483f03fecded33a26a8e655) (GPL-2.0-or-later),
+[Synopsys provider](https://github.com/torvalds/linux/commit/985e245aff5f2e05c632a9fd4b2fe60833d7d05a) and
+[Qualcomm wake interrupts](https://github.com/torvalds/linux/commit/49e825538b6ff5eae747ee2ae6d9cfee7c7ee77c) (both GPL-2.0).
