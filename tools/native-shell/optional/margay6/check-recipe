@@ -1,0 +1,101 @@
+#!/usr/bin/env -S python3 -I
+# SPDX-License-Identifier: GPL-2.0-only
+"""Is this the recipe of the kernel after margay5, and is this the kernel that it describes? Builds nothing.
+  check-recipe source                             commit, patches on top, settings, build scripts
+  check-recipe tree KERNEL_FOLDER                 the same, then every source file in the folder it was built from
+  check-recipe build MARGAY5.img SHA256 NEW.img   the same as source, then the finished image against margay5. Says PASS
+One commit takes the place of 134 patch files. Git's number of a tree covers every file."""
+import contextlib, importlib.machinery, importlib.util, io, os, subprocess, sys, tempfile
+from pathlib import Path
+sys.dont_write_bytecode = True
+D = Path(__file__).resolve().parent
+OPT, NS = D.parent, D.parents[1]
+RECIPE5 = "46eccaf7ed0ee76dbd21c02932f74d0cc20ed2a417a08d034e5e464329757a87"
+COMMIT, TREE = "b375c39501bfea8bb2bd30c37b9336eb9291a0f4", "e9734067f7b1fe86c27b2997c4a239bb9d1f8353"
+SCRIPT = "b88f92dd6763055979aebdb0707461e666cfbba403c167ee2c878cae68033b16"
+# Patches on top, as in options.sh: path from tools/native-shell/patches -> sha256
+NEW = {}
+NAME5, NAME6, RELEASE5, RELEASE6 = '"-margay5"', '"-margay6"', "7.3.0-rc6-margay5", "7.3.0-rc6-margay6"
+_l = importlib.machinery.SourceFileLoader("m5", str(OPT / "margay5/check-recipe"))
+m5 = importlib.util.module_from_spec(importlib.util.spec_from_loader("m5", _l))
+_l.exec_module(m5)
+cel, need, sha = m5.cel, m5.need, m5.sha
+
+
+def options(which):
+    """What an options.sh exports, in an empty environment"""
+    def env(run):
+        o = subprocess.run(["env", "-i", "PATH=/usr/bin:/bin", "HOME=/nonexistent", "bash", "-euc", run + "; env -0", "x", str(OPT / which / "options.sh")], stdin=subprocess.DEVNULL, capture_output=True)
+        need_quiet(o.returncode == 0, f"{which}/options.sh stops: {o.stderr.decode().strip()}")
+        return dict(x.split("=", 1) for x in o.stdout.decode().split("\0") if "=" in x)
+    a, b = env(":"), env('source "$1"')
+    return {k: v for k, v in b.items() if a.get(k) != v and k != "_"}
+
+
+def need_quiet(ok, text):
+    if not ok:
+        raise cel.Wrong(text)
+
+
+def source():
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        r5 = m5.source()
+    need(r5 == RECIPE5, "settings, build scripts and start program of margay5, the installed kernel")
+    a, b = options("margay5"), options(D.name)
+    need(sha((NS / "build-commit.sh").read_bytes()) == SCRIPT, "build-commit.sh is the accepted one")
+    need((b.pop("KCOMMIT", ""), b.pop("KTREE", "")) == (COMMIT, TREE), f"source: commit {COMMIT[:12]} with the tree {TREE[:12]}")
+    need(b.pop("EXTRA_PATCHES", "").split() == list(NEW) and all(sha((NS / "patches" / p).read_bytes()) == h for p, h in NEW.items()), f"{len(NEW)} patches on top, by content")
+    a.pop("EXTRA_PATCHES")
+    c5, c6 = a.pop("EXTRA_CONFIG"), b.pop("EXTRA_CONFIG", "")
+    need(c5.count(NAME5) == 1 and c6 == c5.replace(NAME5, NAME6), "settings: the name, nothing else")
+    need(a == b, "nothing else is set")
+    kernel = sha("\n".join([RECIPE5, TREE, *NEW, *NEW.values(), c6, "LOCALVERSION="]).encode())
+    print("KERNEL " + kernel)
+    return sha("\n".join([kernel, COMMIT, SCRIPT, *(sha((D / f).read_bytes()) for f in ("options.sh", "check-recipe"))]).encode())
+
+
+def tree(k):
+    """The files as they lie there, apart from the build folder out, against the commit with the patches on top"""
+    def git(*a, ix=None):
+        r = subprocess.run(["git", "-C", k, *a], stdin=subprocess.DEVNULL, capture_output=True, text=True, env={**os.environ, **({"GIT_INDEX_FILE": ix} if ix else {})})
+        need_quiet(r.returncode == 0, f"git {a[0]}: {r.stderr.strip()[-300:]}")
+        return r.stdout.strip()
+    need(git("rev-parse", "HEAD") == COMMIT and git("rev-parse", "HEAD^{tree}") == TREE, "the folder stands on the recipe's commit")
+    with tempfile.TemporaryDirectory() as t:
+        git("read-tree", "HEAD", ix=t + "/want")
+        for p in NEW:
+            git("apply", "--cached", "--whitespace=nowarn", str((NS / "patches" / p).resolve()), ix=t + "/want")
+        git("read-tree", "HEAD", ix=t + "/have")
+        git("add", "-A", "--", ".", ":(exclude,top)out", ix=t + "/have")
+        want, have = (git("write-tree", ix=t + x) for x in ("/want", "/have"))
+        bad = [] if want == have else git("diff-tree", "-r", "--name-only", want, have).split("\n")
+    need(not bad, "every source file is that of the recipe" + (f". NOT: {bad[:5]}" if bad else ""))
+
+
+def same(a, b):
+    diff = sorted({(n, k) for n in a.keys() | b.keys() for k in a.get(n, {}).keys() | b.get(n, {}).keys() if a.get(n, {}).get(k) != b.get(n, {}).get(k)})
+    need(a.keys() == b.keys() and not diff, "the device tree is that of margay5" + (f". NOT: {diff[:5]}" if diff else ""))
+
+
+def build(*v):
+    cel.p4.RELEASE, cel.RELEASE, cel.trees = RELEASE5, RELEASE6, same
+    cel.settings = lambda c: c == {"CONFIG_LOCALVERSION": (NAME5, NAME6)}
+    with contextlib.redirect_stdout(io.StringIO()) as o:
+        cel.build(*v)
+    print(o.getvalue().replace("margay4-paired of cat5", "margay5 of cat5"), end="")
+
+
+if __name__ == "__main__":
+    v = sys.argv[1:]
+    if not (v == ["source"] or (len(v) == 2 and v[0] == "tree") or (len(v) == 4 and v[0] == "build")):
+        sys.exit(__doc__)
+    try:
+        print("RECIPE " + source())
+        if v[0] == "source":
+            print("The sources are those of the list. This says nothing about a finished kernel")
+        else:
+            (tree if v[0] == "tree" else build)(*v[1:])
+            print("RESULT: PASS" if v[0] == "build" else "The folder holds the source of the recipe")
+    except (cel.Wrong, OSError, KeyError, ValueError, TypeError, IndexError, SystemExit) as e:
+        sys.exit(f"RESULT: FAIL, not true: {e}")
