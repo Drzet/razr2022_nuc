@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/dts-v1/;
+/ {
+ #address-cells = <2>; #size-cells = <2>;
+ compatible = "moto,oneli"; qcom,board-id = <0x45 0xc000>; qcom,msm-id = <530 0x10000>;
+ chosen { rng-seed = [01 02 03 04 05 06 07 08 11 12 13 14 15 16 17 18 21 22 23 24 25 26 27 28 31 32 33 34 35 36 37 38]; };
+ memory { device_type = "memory"; reg = <0 0x40000000 0 0x80000000>; };
+ reserved-memory {
+  #address-cells = <2>; #size-cells = <2>; ranges;
+  ramoops_mem { compatible = "ramoops"; reg = <0 0xae000000 0 0x60000>; no-map; record-size = <0x20000>; console-size = <0x40000>; };
+  hyp_region@80000000 { reg = <0 0x80000000 0 0x600000>; no-map; };
+  trial-cma { compatible = "shared-dma-pool"; reusable; size = <0 0x400000>; alignment = <0 0x200000>; };
+ };
+};

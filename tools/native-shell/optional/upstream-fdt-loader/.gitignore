@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+/apt/
+/sysroot/
+/obj/
+/*.deb
+/*.log
+/*.dtb
+/template.dts
+/*.cpio
+/*.bin
+/*.elf
+/*.Image
+/debian-installer-linux
+/__pycache__/
