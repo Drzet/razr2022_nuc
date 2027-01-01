@@ -1,0 +1,39 @@
+diff --git a/tools/fingerprint/pam/pam_fprintd.c b/tools/fingerprint/pam/pam_fprintd.c
+--- a/tools/fingerprint/pam/pam_fprintd.c
++++ b/tools/fingerprint/pam/pam_fprintd.c
+@@ -486,7 +486,11 @@
+           struct signalfd_siginfo siginfo;
+           int64_t wait_time;
+ 
+-          wait_time = verification_end - now ();
++          /* UINT_MAX is the existing timeout=-1 sentinel. Avoid converting
++             ULONG_MAX - now() to a negative signed wait_time. Keep bounded
++             poll intervals for cancellation and bus processing. */
++          wait_time = timeout == UINT_MAX ? (int64_t) (60 * USEC_PER_SEC) :
++                      (int64_t) (verification_end - now ());
+           if (wait_time <= 0)
+             break;
+ 
+@@ -535,7 +539,7 @@
+       if (data->verify_ret != PAM_INCOMPLETE)
+         return data->verify_ret;
+ 
+-      if (now () >= verification_end)
++      if (timeout != UINT_MAX && now () >= verification_end)
+         {
+           data->timed_out = true;
+           send_info_msg (data->pamh, _("Verification timed out"));
+diff --git a/tools/fingerprint/desktop/oneli-finger-login b/tools/fingerprint/desktop/oneli-finger-login
+--- a/tools/fingerprint/desktop/oneli-finger-login
++++ b/tools/fingerprint/desktop/oneli-finger-login
+@@ -17,8 +17,8 @@
+ ours() { grep -qsE "$M|oneli-fingerprint-trial" "$1"; }
+ # Debian's login module stops listening after 30 seconds, and KDE does not ask it again until
+ # the next lock. The sensor can wait as long as the screen is locked, as in Android. Our copy of
+-# the module takes a longer time, a week here (issue 105, ../pam/README).
+-WAIT=/usr/local/lib/oneli-fingerprint/pam_fprintd_wait.so; LONG="$WAIT timeout=604800"
++# the module waits until cancellation (issue 105, optional no-timeout patch).
++WAIT=/usr/local/lib/oneli-fingerprint/pam_fprintd_wait.so; LONG="$WAIT timeout=-1"
+ screen_on() {
+   [ ! -e "$K" ] || ours "$K" || halt "$K is not ours, not changed"
+   local mod=pam_fprintd.so; [ ! -s "$S$WAIT" ] || mod=$LONG

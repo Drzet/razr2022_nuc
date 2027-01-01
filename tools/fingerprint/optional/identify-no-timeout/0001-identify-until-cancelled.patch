@@ -1,0 +1,45 @@
+diff --git a/fingerprint/fpc_tee.h b/fingerprint/fpc_tee.h
+--- a/fingerprint/fpc_tee.h
++++ b/fingerprint/fpc_tee.h
+@@ -105,6 +105,8 @@
+ int fpc_tee_delete(fpc_tee *t, uint32_t id);
+ int fpc_tee_clear(fpc_tee *t);
+ int fpc_tee_enrol(fpc_tee *t, uint32_t *new_id, int seconds);
++/* Explicit sentinel for a cancellable identify without an idle timeout. */
++#define FPC_IDENTIFY_UNTIL_CANCELLED (-1)
+ int fpc_tee_identify(fpc_tee *t, int seconds, int touches);
+ 
+ /* The enrolment token on its own (enrol runs it first): fpcrel's pre-enrol
+diff --git a/fingerprint/fpc_tee.c b/fingerprint/fpc_tee.c
+--- a/fingerprint/fpc_tee.c
++++ b/fingerprint/fpc_tee.c
+@@ -14,6 +14,7 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <linux/ioctl.h>
++#include <limits.h>
+ #include <poll.h>
+ #include <stdarg.h>
+ #include <stdint.h>
+@@ -594,7 +595,8 @@
+  * -ECANCELED, other < 0 = an error (FPC_ERROR_HW).
+  */
+ static int capture_rounds(struct fpc_tee *fp, int seconds, int touches, int lift_first) {
+-    long deadline = now_ms() + seconds * 1000L;
++    long deadline = seconds == FPC_IDENTIFY_UNTIL_CANCELLED ? LONG_MAX :
++                    now_ms() + seconds * 1000L;
+     int32_t st = 0;
+     int i, r;
+ 
+diff --git a/fingerprint/libfprint/fpc_oneli.c b/fingerprint/libfprint/fpc_oneli.c
+--- a/fingerprint/libfprint/fpc_oneli.c
++++ b/fingerprint/libfprint/fpc_oneli.c
+@@ -24,7 +24,7 @@
+ #define SENSOR_DEV "/dev/fpc1020"
+ #define STATE_DIR "/var/lib/oneli-fingerprint"
+ #define ENROL_TOUCH_SECONDS 120 /* the wait for each touch while enrolling */
+-#define IDENTIFY_SECONDS 3600   /* verify / identify: until fprintd stops it */
++#define IDENTIFY_SECONDS FPC_IDENTIFY_UNTIL_CANCELLED /* VerifyStop cancels the wait */
+ /* The most touches the TA takes (24: its count after the first is 23); it
+  * ends sooner, as soon as the touches cover enough of the finger. Known from
+  * the start, so fprintd's NumEnrollStages does not jump at the first touch;
