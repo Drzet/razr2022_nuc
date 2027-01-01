@@ -81,6 +81,10 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 
 `margay4-gauges/0013-main.patch` backports [Alexandru Andrieș’s Qualcomm unit fix](https://lore.kernel.org/r/20261119-upstream-qcom-battmgr-fixes-v1-v1-1-ca83700c08c1@gmail.com), GPL-2.0-only. The flip gauge commands follow [TI SLUUBB0](https://www.ti.com/lit/ug/sluubb0/sluubb0.pdf) and the board data already used by `pack-telemetry/oneli-packs`.
 
+## OEM power-ceiling proposal (#217)
+
+`tools/native-shell/optional/upstream-oem-pmax-set/oneli_oem_pmax_set.c` is a new GPL-2.0-only adaptation by `upstream` with OpenAI assistance of the reviewed [read-only module](https://github.com/Drzet/razr2022_nuc/pull/218) at `280f18597792` and the public [Motorola Mobility LLC qti_glink_charger protocol](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/qti_glink_charger) (2021 copyright, GPL-2.0). The distinct write ACK layout and fixed three ceiling values are sourced in its README. Source for review only; native main-pack safety/rollback gaps, no phone release or vendor binaries.
+
 ## Upstream device-tree RFC
 
 `tools/native-shell/optional/upstream-dt-rfc` is a reduced, offline RFC on Linus 4282ca8931bb by `upstream`. The SM8475 base retains BSD-3-Clause source and copyright from [Danila Tikhonov](https://github.com/sm8450-mainline/linux/blob/bf1d29fced6e156dd6090a9b6600a8c44259c114/arch/arm64/boot/dts/qcom/sm8475.dtsi); board reduced from the [BSD-3-Clause Margay3 tree](https://github.com/Drzet/linux/blob/252b9e4b512f/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts). No rival to [Esteban Urrutia's TLMM series](https://lore.kernel.org/r/20260802-sm8475-tlmm-v2-0-a93e1d1cb53b@proton.me), no copied Motorola files. Details and licences in its README.
