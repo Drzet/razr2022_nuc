@@ -1,0 +1,15 @@
+flip-battery/0001-oneli-flip.patch
+flip-battery/0002-oneli-flip-dt.patch
+flip-battery/review/0003-oneli-control.patch
+flip-battery/review/0004-oneli-thermal.patch
+flip-battery/trial/0005-drivers.patch
+flip-battery/trial/0006-arch.patch
+flip-battery/trial/0007-deficit.patch
+margay4-flip/0008-session.patch
+margay4-flip2/0009-reasons.patch
+margay4-flip3/0010-use.patch
+margay4-paired/0011-normal.patch
+margay4-paired/0012-private.patch
+margay4-gauges/0014-flip.patch
+margay5/0015-full.patch
+margay5/0016-daily.patch
