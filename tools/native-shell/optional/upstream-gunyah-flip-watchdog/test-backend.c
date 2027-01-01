@@ -21,6 +21,18 @@ static void atomic_set(atomic_t *a, int i) { a->v = i; }
 static int atomic_cmpxchg(atomic_t *a, int old, int new)
 { int v = a->v; if (v == old) a->v = new; return v; }
 #define __init
+#define READ_ONCE(x) (x)
+#define WRITE_ONCE(x,v) ((x)=(v))
+#define PM_SUSPEND_PREPARE 1
+#define PM_HIBERNATION_PREPARE 2
+#define PM_RESTORE_PREPARE 3
+#define NOTIFY_BAD 2
+#define NOTIFY_OK 1
+#define NOTIFY_DONE 0
+struct notifier_block { int (*notifier_call)(struct notifier_block *, unsigned long, void *); int priority; };
+static bool pm_registered;
+static int register_pm_notifier(struct notifier_block *nb){assert(!pm_registered);pm_registered=true;return 0;}
+static void unregister_pm_notifier(struct notifier_block *nb){assert(pm_registered);pm_registered=false;}
 #define THIS_MODULE NULL
 #define IS_ENABLED(x) (x)
 #define CONFIG_CPU_IDLE_GOV_MENU 1
@@ -94,9 +106,11 @@ static void start_steps(u32 enable,u32 post)
 static void stop_steps(u32 disable,u32 status)
 {step(WDT_CONTROL,2,0,disable,0,0);step(WDT_STATUS,0,0,0,status,0);}
 static void assert_off(void)
-{assert(!watching && !healthy && !guarded && !refs && !hotplug && !idle_request.active);clear_seq();}
+{assert(!watching && !healthy && !guarded && !refs && !hotplug && !idle_request.active);
+ assert(watch_sleep_event(&watch_pm,PM_SUSPEND_PREPARE,NULL)==NOTIFY_OK);clear_seq();}
 static void assert_held(void)
-{assert(watching && guarded && refs==1 && hotplug==1 && idle_request.active);}
+{assert(watching && guarded && refs==1 && hotplug==1 && idle_request.active);
+ assert(pm_registered && watch_sleep_event(&watch_pm,PM_SUSPEND_PREPARE,NULL)==NOTIFY_BAD);}
 int main(void)
 {
  struct device dev={0};
