@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 D = Path(__file__).resolve().parent
 OPT, NS = D.parent, D.parents[1]
 RECIPE5 = "46eccaf7ed0ee76dbd21c02932f74d0cc20ed2a417a08d034e5e464329757a87"
-COMMIT, TREE = "b375c39501bfea8bb2bd30c37b9336eb9291a0f4", "e9734067f7b1fe86c27b2997c4a239bb9d1f8353"
+COMMIT, TREE = "d5df204919b0b0b39c66866653577ba068ed6179", "83ea0310127e07a830e2489c10135dee178924aa"
 SCRIPT = "b88f92dd6763055979aebdb0707461e666cfbba403c167ee2c878cae68033b16"
 # Patches on top, as in options.sh: path from tools/native-shell/patches -> sha256
 NEW = {}
@@ -73,13 +73,16 @@ def tree(k):
     need(not bad, "every source file is that of the recipe" + (f". NOT: {bad[:5]}" if bad else ""))
 
 
-def same(a, b):
+ADDRESS = ("/soc@0/geniqup@8c0000/serial@894000/bluetooth", "local-bd-address")
+
+
+def trees(a, b):
     diff = sorted({(n, k) for n in a.keys() | b.keys() for k in a.get(n, {}).keys() | b.get(n, {}).keys() if a.get(n, {}).get(k) != b.get(n, {}).get(k)})
-    need(a.keys() == b.keys() and not diff, "the device tree is that of margay5" + (f". NOT: {diff[:5]}" if diff else ""))
+    need(a.keys() == b.keys() and diff == [ADDRESS] and ADDRESS[1] not in b[ADDRESS[0]], "the device tree is that of margay5 without the fixed Bluetooth address" + ("" if diff == [ADDRESS] else f". NOT: {diff[:5]}"))
 
 
 def build(*v):
-    cel.p4.RELEASE, cel.RELEASE, cel.trees = RELEASE5, RELEASE6, same
+    cel.p4.RELEASE, cel.RELEASE, cel.trees = RELEASE5, RELEASE6, trees
     cel.settings = lambda c: c == {"CONFIG_LOCALVERSION": (NAME5, NAME6)}
     with contextlib.redirect_stdout(io.StringIO()) as o:
         cel.build(*v)

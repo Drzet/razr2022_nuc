@@ -16,9 +16,9 @@ On the phone, in this folder. Bluetooth has to run:
 ## Order for the next kernel
 
 1. First this service on the phone.
-2. Then a kernel with [`0001-oneli-no-fixed-bluetooth-address.patch`](0001-oneli-no-fixed-bluetooth-address.patch) as the **last** patch. It is in no recipe yet.
+2. Then a kernel with [`0001-oneli-no-fixed-bluetooth-address.patch`](0001-oneli-no-fixed-bluetooth-address.patch) inside. In the branch `oneli/margay6` it is [folded in](../clean-branch/README.md), so there is no patch to add.
 
-**Do not take `patches/0020` out of the recipe:** `0021`, the power key, then no longer applies. The patch here removes the address afterwards. The device tree of `margay5` differs by that one line only.
+**Only for a kernel from patch files:** the patch goes last, and `patches/0020` stays, because `0021`, the power key, needs its lines. The device tree of `margay5` differs by that one line only.
 
 `bt-up` in the start program still has the old address. It is only for the RAM shell, and a recipe holds its hash.
 
