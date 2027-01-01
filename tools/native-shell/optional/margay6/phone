@@ -1,0 +1,87 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Read-only checks on the desktop, no service, radio, charger or memory policy writes.
+set -euo pipefail
+no() { echo "STOP: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] && [ -d /run/systemd/system ] || no "not the desktop as root"
+case "${1:-}" in margay5|margay6) ;; *) no "expected margay5 or margay6";; esac
+[ "$(uname -r)" = "7.3.0-rc6-$1" ] || no "wrong running kernel"
+# Only wait for services that already start themselves. No activation.
+for _ in $(seq 80); do
+  if systemctl -q is-active oneli-flip-watch.service && systemctl -q is-active oneli-paired.service; then break; fi
+  sleep 3
+done
+systemctl -q is-active oneli-flip-watch.service && systemctl -q is-active oneli-paired.service || no "flip services did not come up"
+P=/sys/class/power_supply
+# Gauges and enable state can become readable after the services start.
+# A real fault must stop immediately; other states get up to 60 seconds.
+deadline=$((SECONDS + 60))
+while :; do
+  s=$(cat "$P/oneli-flip/state" 2>/dev/null) || s=unavailable
+  case "${s%% *}" in fault|off-unconfirmed) no "flip pack state: ${s%% *}";; esac
+  ready=0
+  case "${s%% *}" in direct|resistor|charge-enabled|full|qualifying|paused|idle)
+    [[ " $s " == *" enabled=1 "* ]] && ready=1;;
+  esac
+  gauges=()
+  if [ "$ready" = 1 ]; then
+    for f in qcom-battmgr-bat/capacity qcom-battmgr-bat/charge_full qcom-battmgr-bat/charge_full_design oneli-flip/capacity oneli-flip/charge_now oneli-flip/charge_full oneli-flip/charge_full_design; do
+      if v=$(cat "$P/$f" 2>/dev/null) && [[ $v =~ ^[0-9]+$ ]]; then
+        gauges+=("gauge $f $v")
+      else
+        ready=0; break
+      fi
+    done
+  fi
+  if [ "$ready" = 1 ]; then
+    echo "flip-phase ${s%% *}"
+    printf '%s\n' "${gauges[@]}"
+    break
+  fi
+  [ "$SECONDS" -lt "$deadline" ] || no "flip state or gauges unavailable after 60 seconds: ${s%% *}"
+  sleep 1
+done
+for p in 0 4 7; do
+  d=/sys/devices/system/cpu/cpufreq/policy$p
+  [ "$(cat "$d/scaling_driver")" = qcom-cpufreq-hw ] || no "processor $p has no clock control"
+  l=$(cat "$d/scaling_available_frequencies" "$d/scaling_boost_frequencies" | xargs -n1 | sort -n | xargs)
+  [ -n "$l" ] || no "processor clocks unavailable"
+  echo "clock $p $l"
+done
+timer=$(systemctl is-enabled oneli-memory.timer 2>/dev/null || true)
+case "$timer" in enabled|disabled) ;; *) no "unexpected memory timer state";; esac
+echo "memory-timer $timer"
+for _ in $(seq 48); do
+  m=$(/usr/local/sbin/oneli-memory status) || no "memory status unavailable"
+  if [ "$timer" = enabled ]; then
+    systemctl -q is-active oneli-memory.service && grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" && break
+  else
+    [ "$(systemctl is-active oneli-memory.service 2>/dev/null || true)" = inactive ] && grep -qx 'memory: held at full speed by the start requests' <<<"$m" && break
+  fi
+  sleep 5
+done
+memory_service=$(systemctl is-active oneli-memory.service 2>/dev/null || true)
+echo "memory-service $memory_service"
+if [ "$timer" = enabled ]; then
+  [ "$memory_service" = active ] && grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" || no "memory on demand did not come up"
+else
+  [ "$memory_service" = inactive ] && grep -qx 'memory: held at full speed by the start requests' <<<"$m" || no "memory policy differs"
+fi
+# The owner may have switched the modem off, have no plan, or hit the heat
+# limit. Record the observed state; compare only NEW failures in run.
+modem_timer=$(systemctl is-enabled oneli-modem.timer 2>/dev/null || true)
+echo "modem-timer ${modem_timer:-unknown}"
+for _ in $(seq 20); do
+  m=$(/usr/local/sbin/oneli-modem status) || m=unknown
+  modem_service=$(systemctl is-active oneli-modem.service 2>/dev/null || true)
+  case "$m:$modem_service" in starting*:*|*:activating) sleep 3;; *) break;; esac
+done
+echo "modem-service ${modem_service:-unknown}"
+echo "modem $m"
+# An informational report only; no service start or Bluetooth address change.
+systemctl show -p ActiveState -p SubState -p Result oneli-bt-address.service 2>/dev/null || true
+if [ "$1" = margay6 ]; then
+  l=$(dmesg) && [ -n "$l" ] || no "kernel log unavailable"
+  ! grep -qE '(^|[^a-z])Oops:|BUG:|Kernel panic|Internal error|SError|EXT4-fs.*error|failed to update OPP' <<<"$l" || no "kernel log contains a fault"
+fi
+echo "RESULT: read-only checks passed"

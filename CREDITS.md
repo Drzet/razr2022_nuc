@@ -96,3 +96,7 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 ## Upstream DSC allocation proposal
 
 `tools/native-shell/optional/upstream-dsc-parity` retains the one-line correction first made with Claude at [ca15f18d023c](https://github.com/Drzet/razr2022_nuc/commit/ca15f18d023c70f783defef51b000ab2702d9653), on Linux GPL-2.0-only DPU code; the introducing [858ddb64f1ff](https://github.com/torvalds/linux/commit/858ddb64f1fffb95c411564bc10f79be5e8cc30d) is Kuogee Hsieh's work. Upstream rebase, changelog and GPL-2.0-or-later source-extraction test prepared with OpenAI assistance; no human sign-off or posting.
+
+- [margay6/0001-l2.patch](tools/native-shell/optional/margay6/0001-l2.patch) takes Fabricio Akio’s [host L2 check](https://github.com/torvalds/linux/commit/b39754cc01e9afb9a1f3725c5e6a455584f35725), non-legacy driver only, GPL-2.0; unchanged from #156 on `power/margay5`.
+
+- [margay6/0001-decision.patch](tools/native-shell/optional/margay6/0001-decision.patch), [event.config](tools/native-shell/optional/margay6/event.config) and [check.py](tools/native-shell/optional/margay6/check.py) are unchanged from [#159](https://github.com/Drzet/razr2022_nuc/pull/159), `power-collapse` with OpenAI assistance, tracing GPL-2.0-only kernel code. The recipe selects only the tracepoint and settings, not the capture tool.
