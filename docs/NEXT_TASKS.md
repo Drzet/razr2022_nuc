@@ -23,7 +23,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 ### The other work
 
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65), to be fitted to `margay5`. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
-2. **Fingerprint fails now and then** ([#105](https://github.com/Drzet/razr2022_nuc/issues/105)) **· `kernel`.** The second repair (PR 111) is in the repository. Whether the owner has installed it with `fp-update`, and whether it helps, is not recorded.
+2. **Fingerprint fails now and then** ([#105](https://github.com/Drzet/razr2022_nuc/issues/105)) **· `kernel`.** The second repair (PR 111) is installed: the lock screen takes the finger as long as it is locked. Open: does loading the reader still fail, from the log by `on-phone`. `sudo` and admin windows still stop after two tries of 10 s, the owner would like that gone.
 3. **Automatic brightness** ([#70](https://github.com/Drzet/razr2022_nuc/issues/70)) **· `kernel`.** The light sensor is read and measured, it sits beside the rear flash. Not yet offered to the desktop.
 4. **The next kernel · `kernel`:**
    - `CONFIG_NF_CONNTRACK_MARK=y` ([#151](https://github.com/Drzet/razr2022_nuc/issues/151)). Without it NordVPN's firewall, kill switch and Meshnet permissions do not work. Built in, so kernel and all modules are built anew. Until then `nordvpn set firewall off`: VPN without a kill switch.
