@@ -1,0 +1,99 @@
+diff --git a/drivers/pmdomain/governor.c b/drivers/pmdomain/governor.c
+index 96737ab..55ba102 100644
+--- a/drivers/pmdomain/governor.c
++++ b/drivers/pmdomain/governor.c
+@@ -12,6 +12,7 @@
+ #include <linux/cpuidle.h>
+ #include <linux/cpumask.h>
+ #include <linux/ktime.h>
++#include <trace/events/power.h>
+ 
+ static int dev_update_qos_constraint(struct device *dev, void *data)
+ {
+@@ -356,8 +357,10 @@ static bool cpu_power_down_ok(struct dev_pm_domain *pd)
+ 	int cpu, i;
+ 
+ 	/* Validate dev PM QoS constraints. */
+-	if (!_default_power_down_ok(pd, now))
++	if (!_default_power_down_ok(pd, now)) {
++		trace_genpd_idle_decision(genpd->name, -1, -1, -1, -1);
+ 		return false;
++	}
+ 
+ 	if (!(genpd->flags & GENPD_FLAG_CPU_DOMAIN))
+ 		return true;
+@@ -392,8 +395,11 @@ static bool cpu_power_down_ok(struct dev_pm_domain *pd)
+ 	global_constraint *= NSEC_PER_USEC;
+ 	/* The minimum idle duration is from now - until the next wakeup. */
+ 	idle_duration_ns = ktime_to_ns(ktime_sub(domain_wakeup, now));
+-	if (idle_duration_ns <= 0)
++	if (idle_duration_ns <= 0) {
++		trace_genpd_idle_decision(genpd->name, genpd->state_idx,
++					  global_constraint, idle_duration_ns, -2);
+ 		return false;
++	}
+ 
+ 	/* Store the next domain_wakeup to allow consumers to use it. */
+ 	genpd->gd->next_hrtimer = domain_wakeup;
+@@ -413,12 +419,20 @@ static bool cpu_power_down_ok(struct dev_pm_domain *pd)
+ 
+ 	} while (--i >= 0);
+ 
+-	if (i < 0)
++	if (i < 0) {
++		trace_genpd_idle_decision(genpd->name, genpd->state_idx,
++					  global_constraint, idle_duration_ns, -3);
+ 		return false;
++	}
+ 
+-	if (cpus_peek_for_pending_ipi(genpd->cpus))
++	if (cpus_peek_for_pending_ipi(genpd->cpus)) {
++		trace_genpd_idle_decision(genpd->name, genpd->state_idx,
++					  global_constraint, idle_duration_ns, -4);
+ 		return false;
++	}
+ 
++	trace_genpd_idle_decision(genpd->name, genpd->state_idx,
++				  global_constraint, idle_duration_ns, i);
+ 	genpd->state_idx = i;
+ 	genpd->gd->last_enter = now;
+ 	genpd->gd->reflect_residency = true;
+diff --git a/include/trace/events/power.h b/include/trace/events/power.h
+index 370f8df..464ae1b 100644
+--- a/include/trace/events/power.h
++++ b/include/trace/events/power.h
+@@ -62,6 +62,34 @@ TRACE_EVENT(cpu_idle_miss,
+ 		(unsigned long)__entry->state, (__entry->below)?"below":"above")
+ );
+ 
++/* CPU genpd selection before PRE_OFF and firmware entry. */
++TRACE_EVENT(genpd_idle_decision,
++	TP_PROTO(const char *domain, int ceiling, s64 latency_ns,
++		 s64 window_ns, int result),
++
++	TP_ARGS(domain, ceiling, latency_ns, window_ns, result),
++
++	TP_STRUCT__entry(
++		__string(domain, domain)
++		__field(int, ceiling)
++		__field(s64, latency_ns)
++		__field(s64, window_ns)
++		__field(int, result)
++	),
++
++	TP_fast_assign(
++		__assign_str(domain);
++		__entry->ceiling = ceiling;
++		__entry->latency_ns = latency_ns;
++		__entry->window_ns = window_ns;
++		__entry->result = result;
++	),
++
++	TP_printk("domain=%s ceiling=%d latency_ns=%lld window_ns=%lld result=%d",
++		  __get_str(domain), __entry->ceiling, __entry->latency_ns,
++		  __entry->window_ns, __entry->result)
++);
++
+ #ifdef CONFIG_ARM_PSCI_CPUIDLE
+ DECLARE_EVENT_CLASS(psci_domain_idle,
+ 

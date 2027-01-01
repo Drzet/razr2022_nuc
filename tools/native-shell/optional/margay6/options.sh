@@ -1,9 +1,9 @@
 # shellcheck shell=bash
 # SPDX-License-Identifier: GPL-2.0-only
-# The accepted commit, three independent changes and the actual margay5 config.
+# The accepted commit, four independent patches and the actual margay5 config.
 source "$(dirname "${BASH_SOURCE[0]}")/../margay5/options.sh"
 export KCOMMIT=d5df204919b0b0b39c66866653577ba068ed6179 KTREE=83ea0310127e07a830e2489c10135dee178924aa
-export EXTRA_PATCHES="../optional/usb-a-charger/0002-ucsi-flags-log.patch ../optional/usb-a-charger/0003-battmgr-adapter-log.patch ../optional/margay6/0001-l2.patch"
+export EXTRA_PATCHES="../optional/usb-a-charger/0002-ucsi-flags-log.patch ../optional/usb-a-charger/0003-battmgr-adapter-log.patch ../optional/margay6/0001-l2.patch ../optional/margay6/0001-decision.patch"
 # build stages the exact captured config as ART/kernel.config, not the old producer.
 export BASE=producer
 export EXTRA_CONFIG='CONFIG_LOCALVERSION="-margay6"'
@@ -16,3 +16,11 @@ EXTRA_CONFIG+=" CONFIG_NETFILTER_XT_TARGET_MASQUERADE=m CONFIG_NETFILTER_XT_NAT=
 EXTRA_CONFIG+=" CONFIG_NF_CT_NETLINK=m CONFIG_NFT_REDIR=m CONFIG_NETFILTER_XT_TARGET_REDIRECT=m CONFIG_NETFILTER_XT_MATCH_LIMIT=m"
 EXTRA_CONFIG+=" CONFIG_NFT_LIMIT=m CONFIG_NFT_LOG=m CONFIG_NETFILTER_XT_MATCH_HL=m CONFIG_NETFILTER_XT_MATCH_RECENT=m"
 EXTRA_CONFIG+=" CONFIG_NETFILTER_XT_MATCH_MULTIPORT=m CONFIG_IP6_NF_MATCH_RT=m CONFIG_IP_NF_TARGET_REJECT=m CONFIG_IP6_NF_TARGET_REJECT=m"
+
+# #159, last: Kconfig accepts CONFIG_X=n as an explicit disable.
+# The unchanged builder reads whitespace-separated assignments and checks them.
+EXTRA_CONFIG+=" CONFIG_FTRACE=y CONFIG_ENABLE_DEFAULT_TRACERS=y CONFIG_KALLSYMS=y CONFIG_FUNCTION_TRACER=n"
+EXTRA_CONFIG+=" CONFIG_FUNCTION_GRAPH_TRACER=n CONFIG_KPROBES=n CONFIG_FTRACE_SYSCALLS=n CONFIG_UPROBE_EVENTS=n"
+EXTRA_CONFIG+=" CONFIG_EPROBE_EVENTS=n CONFIG_FTRACE_STARTUP_TEST=n CONFIG_BOOTTIME_TRACING=n CONFIG_STACK_TRACER=n"
+EXTRA_CONFIG+=" CONFIG_IRQSOFF_TRACER=n CONFIG_PREEMPT_TRACER=n CONFIG_SCHED_TRACER=n CONFIG_HWLAT_TRACER=n"
+EXTRA_CONFIG+=" CONFIG_OSNOISE_TRACER=n CONFIG_TIMERLAT_TRACER=n CONFIG_BLK_DEV_IO_TRACE=n"

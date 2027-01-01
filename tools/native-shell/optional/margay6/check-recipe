@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Is this the recipe of the kernel after margay5, and is this the kernel that it describes? Builds nothing.
   check-recipe source                             commit, patches on top, settings, build scripts
-  check-recipe config FINAL.config               compare actual running settings and requested network delta
+  check-recipe config FINAL.config               compare actual running settings and requested network and idle-event delta
   check-recipe tree KERNEL_FOLDER                 the same, then every source file in the folder it was built from
-  check-recipe build MARGAY5.img SHA256 NEW.img   the same as source, then the finished image against margay5. Says PASS
+  check-recipe build MARGAY5.img SHA256 NEW.img FINAL.config   verify the two images and the checked final config
 One commit takes the place of 134 patch files. Git's number of a tree covers every file."""
 import contextlib, importlib.machinery, importlib.util, io, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -19,6 +19,7 @@ NEW = {
     "../optional/usb-a-charger/0002-ucsi-flags-log.patch": "76c3fa865a6ba88e8fafa569fc689394b83d204fc4132ddd878b136dae21d59a",
     "../optional/usb-a-charger/0003-battmgr-adapter-log.patch": "61e87ef46e5b02c5473fbcd661ffe7201cbfbb9aa8adb987ab86335d9d21a856",
     "../optional/margay6/0001-l2.patch": "23b1006edfb21bc16449a4761fbaf4f237123c43f41b441702d6ab40fbfd6db0",
+    "../optional/margay6/0001-decision.patch": "c9c66cd83efb799037e1a59fea96f75d01ca1619b3081c3edd28cf97470e8a9e",
 }
 BASE = NS.parents[1] / "docs/evidence/margay5-running.config"
 BASE_SHA = "1a1e9bcd964eb28c7312a7123c89bbbccb2464ba4f4da72f5561f8395e412af0"
@@ -27,6 +28,17 @@ NET_SHA = {
     "network.config": "62f9316010e1cf71ab5ee2ab286a6c63a121dafd4ac2b57bc100306e95fee272",
     "check-config.py": "e7ec0523d2e83ac7d5fad557e32511222c27b55455296db7e9d76bb2361f3dc8",
 }
+# #159's event-only fragment and checker, taken unchanged from power/margay5.
+EVENT_SHA = {
+    "event.config": "47c542fa4e61ad1baa0a4256b9be8d2e774fe477d8ee851ab006a12d2f81dc3b",
+    "check.py": "cb2ce004f4f9be1f22860b91d01bd1ef432bd5f830aa0b3d4746f2759a899b47",
+}
+# New enabled symbols from the pinned kernel/trace/Kconfig:
+# ENABLE_DEFAULT_TRACERS selects TRACING, whose closure selects the event
+# infrastructure; the other dependencies already exist in margay5.
+EVENT_BUILTIN = set("""FTRACE ENABLE_DEFAULT_TRACERS TRACING RING_BUFFER
+    TRACEPOINTS NOP_TRACER EVENT_TRACING CONTEXT_SWITCH_TRACER
+    TRACEFS_AUTOMOUNT_DEPRECATED BRANCH_PROFILE_NONE""".split())
 BUILTIN = {"NF_CONNTRACK_MARK", "NF_NAT_REDIRECT", "XFRM", "CIFS_DEBUG", "CIFS_STATS2"}
 SCRIPTS = ("options.sh", "check-recipe", "common.sh", "build", "run", "phone")
 NAME5, NAME6, RELEASE5, RELEASE6 = '"-margay5"', '"-margay6"', "7.3.0-rc6-margay5", "7.3.0-rc6-margay6"
@@ -62,12 +74,17 @@ def network():
     return n, old
 
 
+def event_inputs():
+    need(all(sha((D / f).read_bytes()) == h for f, h in EVENT_SHA.items()),
+         "the approved idle-event fragment and checker")
+
+
 def expected_extra(n, old):
     floor = n.parse(n.read(NET / "network.config"))
     return [f"CONFIG_LOCALVERSION={NAME6}"] + [
         f"CONFIG_{k}={v}" for k, v in floor.items()
         if v == "n" or n.FLOOR[old.get(k, "n")] < n.FLOOR[v]
-    ]
+    ] + [f"CONFIG_{k}={v}" for k, v in n.parse(n.read(D / "event.config")).items()]
 
 
 def source():
@@ -77,16 +94,17 @@ def source():
     need(r5 == RECIPE5, "settings, build scripts and start program of margay5, the installed kernel")
     a, b = options("margay5"), options(D.name)
     n, old = network()
+    event_inputs()
     need(sha((NS / "build-commit.sh").read_bytes()) == SCRIPT, "build-commit.sh is the accepted one")
     need((b.pop("KCOMMIT", ""), b.pop("KTREE", "")) == (COMMIT, TREE), f"source: commit {COMMIT[:12]} with the tree {TREE[:12]}")
     need(b.pop("EXTRA_PATCHES", "").split() == list(NEW) and all(sha((NS / "patches" / p).read_bytes()) == h for p, h in NEW.items()), f"{len(NEW)} patches on top, by content")
     a.pop("EXTRA_PATCHES")
     a.pop("EXTRA_CONFIG")
     c6 = b.pop("EXTRA_CONFIG", "")
-    need(c6.split() == expected_extra(n, old), "settings: only the new name and the #151 floors not yet in the running config")
+    need(c6.split() == expected_extra(n, old), "settings: new name, #151 floors, then every #159 setting including explicit disables")
     a.pop("BASE", None)
     need(b.pop("BASE", "") == "producer" and a == b, "the actual running config is the base, nothing else is set")
-    kernel = sha("\n".join([RECIPE5, TREE, BASE_SHA, *NET_SHA.values(), *NEW, *NEW.values(), c6, "BASE=producer", "LOCALVERSION="]).encode())
+    kernel = sha("\n".join([RECIPE5, TREE, BASE_SHA, *NET_SHA.values(), *EVENT_SHA.values(), *NEW, *NEW.values(), c6, "BASE=producer", "LOCALVERSION="]).encode())
     print("KERNEL " + kernel)
     return sha("\n".join([kernel, COMMIT, SCRIPT, *(sha((D / f).read_bytes()) for f in SCRIPTS)]).encode())
 
@@ -95,6 +113,9 @@ def settings(c):
     c = dict(c)
     if c.pop("CONFIG_LOCALVERSION", None) != (NAME5, NAME6):
         return False
+    for k in EVENT_BUILTIN:
+        if c.pop("CONFIG_" + k, None) not in ((None, "y"), ("n", "y")):
+            return False
     builtins = {k.removeprefix("CONFIG_") for k, v in c.items() if v in ((None, "y"), ("n", "y"))}
     return (len(c) == 45 and builtins == BUILTIN and
             sum(v in ((None, "m"), ("n", "m")) for v in c.values()) == 40)
@@ -102,12 +123,20 @@ def settings(c):
 
 def config(path):
     n, old = network()
-    new = n.parse(n.read(path))
+    event_inputs()
+    raw = n.read(path)
+    check = importlib.machinery.SourceFileLoader("idle_events", str(D / "check.py"))
+    event = importlib.util.module_from_spec(importlib.util.spec_from_loader("idle_events", check))
+    check.exec_module(event)
+    errors = event.check(raw.decode())
+    need(not errors, "#159 event config: " + ("unexpected: " + ", ".join(errors) if errors else "required events and no heavy tracers"))
+    new = n.parse(raw)
     n.report(old, new)
     changes = n.validate(old, new, "-margay6")
     need(settings({"CONFIG_" + k: tuple(v) for k, v in changes.items()}),
-         "exactly 45 network additions: five built-ins, 40 module settings, no loss")
-    print("PASS: config matches the reviewed delta")
+         "exactly 45 network additions (five built-ins, 40 modules) and the event-only tracing closure, no loss")
+    print("PASS: config matches the network and idle-event delta")
+    return old, new
 
 
 def tree(k):
@@ -136,17 +165,29 @@ def trees(a, b):
     need(a.keys() == b.keys() and diff == [ADDRESS] and ADDRESS[1] not in b[ADDRESS[0]], "the device tree is that of margay5 without the fixed Bluetooth address" + ("" if diff == [ADDRESS] else f". NOT: {diff[:5]}"))
 
 
-def build(*v):
+def positive(c):
+    return {"CONFIG_" + k: v for k, v in c.items() if v != "n"}
+
+
+def build(old_image, digest, new_image, final_config):
+    old, new = config(final_config)
+    # Compare embedded IKCONFIG directly with the captured baseline and the
+    # already validated final configuration, not merely with module counts.
+    ci = cel.in2.load("ci", OPT / "monitoring/compare-image")
+    need(ci.image(old_image)["config"] == positive(old),
+         "baseline image configuration matches the captured running config")
+    need(ci.image(new_image)["config"] == positive(new),
+         "packed image configuration equals the checked final config")
     cel.p4.RELEASE, cel.RELEASE, cel.trees = RELEASE5, RELEASE6, trees
     cel.settings = settings
     with contextlib.redirect_stdout(io.StringIO()) as o:
-        cel.build(*v)
+        cel.build(old_image, digest, new_image)
     print(o.getvalue().replace("margay4-paired of cat5", "margay5 of cat5"), end="")
 
 
 if __name__ == "__main__":
     v = sys.argv[1:]
-    if not (v == ["source"] or (len(v) == 2 and v[0] in ("tree", "config")) or (len(v) == 4 and v[0] == "build")):
+    if not (v == ["source"] or (len(v) == 2 and v[0] in ("tree", "config")) or (len(v) == 5 and v[0] == "build")):
         sys.exit(__doc__)
     try:
         print("RECIPE " + source())

@@ -40,11 +40,11 @@ if finished; then echo "finished build used again"; else
   finished || halt "no finished image"
 fi
 ( source "$D/options.sh"; for p in $EXTRA_PATCHES; do grep -qxF "applying $p" "$LOG" || halt "not applied: $p"; done )
-[ "$(grep -c '^applying ' "$LOG")" = 3 ] || halt "not exactly three patches"
+[ "$(grep -c '^applying ' "$LOG")" = 4 ] || halt "not exactly four patches"
 grep -qxF "kernel release $R6" "$LOG" || halt "wrong kernel release"
 "$D/check-recipe" tree "$K6" > "$OUT/tree.txt" || { tail -4 "$OUT/tree.txt"; halt "source tree differs from recipe"; }
-"$D/check-recipe" config "$K6/out/.config" > "$OUT/config.txt" || { tail -10 "$OUT/config.txt"; halt "network settings differ from reviewed delta"; }
-"$D/check-recipe" build "$IMG5" "$I5" "$N" > "$OUT/build.txt" || { tail -5 "$OUT/build.txt"; halt "image differs from recipe"; }
+"$D/check-recipe" config "$K6/out/.config" > "$OUT/config.txt" || { tail -10 "$OUT/config.txt"; halt "network or idle-event settings differ from reviewed delta"; }
+"$D/check-recipe" build "$IMG5" "$I5" "$N" "$K6/out/.config" > "$OUT/build.txt" || { tail -5 "$OUT/build.txt"; halt "image differs from recipe"; }
 grep -qx 'RESULT: PASS' "$OUT/build.txt" || halt "image check did not pass"
 sizeargs=(--modules "$W5/modules-$R5.tar" "$W6/modules-$R6.tar")
 [ ! -s "$W5/Image" ] || sizeargs+=(--raw "$W5/Image" "$W6/Image")
