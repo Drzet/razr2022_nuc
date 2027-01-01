@@ -52,10 +52,10 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 - Change a file whose hash a recipe or a `released-…` file holds.
 
 **Kernel work**
-- **No patches on top of our own patches** (agreed on 26 December, not kept in `margay4` and `margay5`). The kernel after `margay5` is built from a commit of the branch `oneli/margay5` ([#189](https://github.com/Drzet/razr2022_nuc/issues/189)). New work is one patch for one subject on top of that branch, in a recipe under `tools/native-shell/optional`.
+- **No patches on top of our own patches** (agreed on 26 December, not kept in `margay4` and `margay5`). The kernel after `margay5` is built from a commit of the branch `oneli/margay6` in Drzet/linux ([#189](https://github.com/Drzet/razr2022_nuc/issues/189)). New work is one patch for one subject on top of that branch, in a recipe under `tools/native-shell/optional`.
   - A mistake in a patch that no released kernel holds yet: correct that patch. Do not add a second one.
   - A mistake in something already released: one patch that says which commit it repairs. Before the next kernel `housekeeping` folds it into that commit, on a new branch. A pushed branch is never rewritten.
-  - Until the branch is there, patch files on `6ae44419` as before. Files of released recipes stay as they are.
+  - Files of released recipes stay as they are.
 - Device tree files that others share only when the task names them, as their own patch.
 - Look first: upstream, lists, [sister phones](docs/HARDWARE.md#sister-phones-to-look-at), Motorola's source. Keep author, origin and licence of what you take, and add it to [CREDITS](CREDITS.md). No licence means: read only.
 - Pick one cause at a time and compare with an unchanged kernel.
