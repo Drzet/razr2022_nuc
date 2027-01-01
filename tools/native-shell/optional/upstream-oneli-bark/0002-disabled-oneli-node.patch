@@ -1,0 +1,20 @@
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -41,6 +41,16 @@
+ 	chassis-type = "handset";
+ 
+ 	/*
++	 * Experimental Gunyah bark: no known Oneli interrupt tuple yet.
++	 * Keep disabled until the stock interrupt parent, number and trigger
++	 * are recorded and separately reviewed. Never copy a donor phone's IRQ.
++	 */
++	oneli-gunyah-bark {
++		compatible = "motorola,oneli-gunyah-bark", "qcom,gh-watchdog";
++		status = "disabled";
++	};
++
++	/*
+ 	 * Volume down and power hang on the PMK8350, see pon_resin below.
+ 	 * Motorola swaps the two volume keys while the phone is folded (GPIO115).
+ 	 * Not done here.
