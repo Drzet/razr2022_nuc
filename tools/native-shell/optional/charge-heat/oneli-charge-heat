@@ -20,6 +20,7 @@ BACK, PERIOD = 2000, 5
 FREE = 0  # no step holds: no limit, what the driver starts with
 LIMIT_FILES = ('/sys/module/*/parameters/fcc_limit_ma', '/sys/class/power_supply/*/fcc_limit_ma',
                '/sys/bus/*/devices/*/fcc_limit_ma')
+PORT_FILES = '/sys/bus/*/devices/*/usb_limit_ma'
 CTRL, LOOKUP, NEW_SERVER = 0xfffffffe, 10, 4
 
 
@@ -47,6 +48,27 @@ def read(path):
             return f.read().strip()
     except OSError:
         return ''
+
+
+def port_current():
+    """mA a computer allows after it has accepted the phone, as composite.c set_config. 0: none."""
+    for g in glob.glob(ROOT + '/sys/kernel/config/usb_gadget/*'):
+        udc = ROOT + '/sys/class/udc/%s/' % (read(g + '/UDC') or '-')
+        if read(udc + 'state') == 'configured':
+            most = 900 if read(udc + 'current_speed').startswith('super') else 500
+            return min([most] + [int(read(p) or 0) for p in glob.glob(g + '/configs/*/MaxPower')])
+    return 0
+
+
+def tell_port(ma):
+    for path in glob.glob(ROOT + PORT_FILES):
+        if read(path) != str(ma):
+            try:
+                with open(path, 'w') as f:
+                    f.write('%d\n' % ma)
+                log('computer port: %s' % ('%d mA' % ma if ma else 'none'))
+            except OSError as e:
+                log('cannot write %s: %s' % (path, e.strerror))
 
 
 def board():
@@ -196,10 +218,12 @@ def main():
             heat.reset()
             was = on
         if not on:
+            tell_port(0)
             while not supply_event(events, None):
                 pass
             continue
         end = time.monotonic() + PERIOD
+        tell_port(port_current())
         heat.cycle()
         while (left := end - time.monotonic()) > 0:
             if supply_event(events, left) and not plugged():
