@@ -1,7 +1,7 @@
 diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
 --- a/drivers/power/supply/qcom_battmgr.c
 +++ b/drivers/power/supply/qcom_battmgr.c
-@@ -4,6 +4,7 @@
+@@ -4,11 +4,13 @@
   * Copyright (c) 2022, Linaro Ltd
   * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
   */
@@ -9,7 +9,13 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  #include <linux/auxiliary_bus.h>
  #include <linux/devm-helpers.h>
  #include <linux/module.h>
-@@ -326,6 +327,16 @@
+ #include <linux/mutex.h>
+ #include <linux/nvmem-consumer.h>
++#include <linux/of.h>
+ #include <linux/of_device.h>
+ #include <linux/power_supply.h>
+ #include <linux/property.h>
+@@ -326,6 +328,16 @@ struct qcom_battmgr {
  
  	bool service_up;
  
@@ -26,7 +32,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	struct qcom_battmgr_info info;
  	struct qcom_battmgr_status status;
  	struct qcom_battmgr_ac ac;
-@@ -978,6 +989,42 @@
+@@ -978,6 +990,42 @@ static const u8 sm8350_usb_prop_map[] = {
  	[POWER_SUPPLY_PROP_USB_TYPE] = USB_TYPE,
  };
  
@@ -69,7 +75,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  static int qcom_battmgr_usb_sm8350_update(struct qcom_battmgr *battmgr,
  					  enum power_supply_property psp)
  {
-@@ -991,6 +1038,8 @@
+@@ -991,6 +1039,8 @@ static int qcom_battmgr_usb_sm8350_update(struct qcom_battmgr *battmgr,
  
  	mutex_lock(&battmgr->lock);
  	ret = qcom_battmgr_request_property(battmgr, BATTMGR_USB_PROPERTY_GET, prop, 0);
@@ -78,7 +84,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	mutex_unlock(&battmgr->lock);
  
  	return ret;
-@@ -1212,6 +1261,8 @@
+@@ -1212,6 +1262,8 @@ static void qcom_battmgr_notification(struct qcom_battmgr *battmgr,
  		power_supply_changed(battmgr->bat_psy);
  		break;
  	case NOTIF_USB_PROPERTY:
@@ -87,7 +93,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  		power_supply_changed(battmgr->usb_psy);
  		break;
  	case NOTIF_WLS_PROPERTY:
-@@ -1575,6 +1626,24 @@
+@@ -1575,6 +1627,24 @@ static void qcom_battmgr_callback(const void *data, size_t len, void *priv)
  	struct qcom_battmgr *battmgr = priv;
  	unsigned int opcode = le32_to_cpu(hdr->opcode);
  
@@ -112,7 +118,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	if (opcode == BATTMGR_NOTIFICATION)
  		qcom_battmgr_notification(battmgr, data, len);
  	else if (battmgr->variant == QCOM_BATTMGR_SC8280XP ||
-@@ -1594,7 +1663,11 @@
+@@ -1594,7 +1664,11 @@ static void qcom_battmgr_enable_worker(struct work_struct *work)
  	};
  	int ret;
  
@@ -124,7 +130,7 @@ diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_bat
  	if (ret)
  		dev_err(battmgr->dev, "failed to request power notifications\n");
  }
-@@ -1658,6 +1731,11 @@
+@@ -1658,6 +1732,11 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
  	else
  		battmgr->variant = QCOM_BATTMGR_SM8350;
  
