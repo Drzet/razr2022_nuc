@@ -45,6 +45,7 @@
 #define BITE_MS     10000U
 #define WAIT_SEC    30U
 #define NCORES      8U
+#define ONELI_CNTFRQ 19200000U
 #define COUNTER_MASK GENMASK_ULL(55, 0)
 #define ANY_STATUS U32_MAX
 /* A second, finite instruction-count bound if the counter stops advancing.
@@ -174,7 +175,8 @@ static int stopped(void *data)
 	int ret, disable_ret, off_ret;
 
 	r->entered = true;
-	if (!irqs_disabled() || !all_cores_online()) {
+	if (!irqs_disabled() || !all_cores_online() ||
+	    arch_timer_get_cntfrq() != r->rate) {
 		r->setup_error = -EBUSY;
 		return r->setup_error;
 	}
@@ -298,7 +300,7 @@ static int __init test_init(void)
 		goto refuse;
 
 	r.rate = arch_timer_get_cntfrq();
-	if (!r.rate)
+	if (r.rate != ONELI_CNTFRQ)
 		return -ENODEV;
 	r.deadline_ticks = (u64)r.rate * WAIT_SEC;
 
