@@ -97,11 +97,12 @@ tools/fingerprint/optional/identify-no-timeout/update back
 
 The existing Debian 13 ARM64 builder uses the same pinned upstream source,
 Debian tarball hashes, and existing three OpenDuo patches followed by
-`0001`. No package install. Two compilation jobs, low scheduling priority,
-build under the user's cache; requires the compiler and library development
-dependencies and at least 1 GiB free. If they are missing, use the existing
-cat5 USB route (also Debian 13 ARM64 with the build tools), one command
-and one to go back:
+`0001`. Two compilation jobs, low scheduling priority, build under the
+user's cache; requires at least 1 GiB free. It asks for sudo before checking
+the installed update and installs missing build dependencies together before
+downloading the source. It refreshes sudo during compilation; a completed
+library is retained if installation fails. The cat5 USB route is also
+available (Debian 13 ARM64), one command and one to go back:
 
 ```sh
 tools/fingerprint/desktop/fp-update identify
@@ -114,9 +115,15 @@ before stopping fprintd. It preserves the previous private library
 and both hashes under root-only `/var/lib/oneli-fingerprint-lib-update`,
 then atomically replaces just `/usr/local/lib/oneli-fingerprint/libfprint-2.so.2`
 and starts fprintd. The loaded mapping must match the installed inode.
-A failed start or mapping check restores the old library; an interrupted
-update can be rolled back through the same retained record. Successful
-rollback archives the record rather than overwriting it. The existing
+A failed start or mapping check restores the old library; on normal exit or
+catchable interruption between stop and start, the installer tries to start
+fprintd again. An interrupted update can be rolled back through the same
+retained record. Repeating the update checks the recorded installed hash
+before any build and verifies fprintd is running. Successful rollback
+archives the record rather than overwriting it. If a reader reinstall has
+replaced the library with a different hash, `back` archives the superseded
+record and leaves the reinstalled library intact, so another update is possible.
+The existing
 `.old` copies, enrolled fingers, secure application, identity, login modules,
 kernel and RPMB files stay untouched. There is no enrolment, verify or lock
 test, no phone reboot; restarting fprintd cancels any current fingerprint
@@ -125,7 +132,7 @@ request, so run unlocked.
 The update is not released by this PR. `update recipe` prints the hash
 of the tracked build and installation inputs; a matching `released` file
 is required for either update route. Rollback does not require the release.
-Shell syntax and the exact tracked-input release gate checked offline; it rejected an absent release, a changed source input and an x86 build before downloads. This executor is x86_64,
+Shell syntax and the exact tracked-input release gate checked offline; it rejected an absent release, a changed source input and an x86 build before downloads. The five review fixes were exercised in isolated temporary fixtures: missing tools installed in one simulated call, sudo before building, repeated update without build (local and cat5 routes), service restored after a simulated catchable interruption, and reinstalled library preserved while its old record is archived. These were mock commands, not a phone installation. This executor is x86_64,
 without ARM64 compiler or the Debian source/build dependencies; the native
 library build and actual fprintd start must be checked on the prepared ARM64
 system before claiming a successful installation.

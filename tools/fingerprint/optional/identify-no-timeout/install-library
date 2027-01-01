@@ -33,21 +33,48 @@ metadata() {
   [[ $old =~ ^[0-9a-f]{64}$ && $new =~ ^[0-9a-f]{64}$ && -z $extra && $old != "$new" ]] &&
   [ "$(sha "$ACTIVE/original")" = "$old" ]
 }
-replace() {
-  local src=$1 expected=$2 tmp
-  systemctl stop fprintd.service || return 1
-  tmp=$(mktemp "$L/.libfprint-update.XXXXXX") || return 1
-  if ! install -m 644 "$src" "$tmp" || [ "$(sha "$tmp")" != "$expected" ] || ! mv -T "$tmp" "$LIB"; then
-    rm -f "$tmp"; return 1
+restart_pending=0; pending_tmp=
+cleanup() {
+  local status=$?
+  trap - EXIT HUP INT TERM
+  if [ -n "$pending_tmp" ]; then rm -f -- "$pending_tmp" || true; fi
+  if [ "$restart_pending" = 1 ] && ! systemctl start fprintd.service; then
+    echo "STOP: fprintd could not be restarted; retained backup can be used with back" >&2
+    status=1
   fi
-  sync
-  systemctl start fprintd.service || return 1
-  local pid inode
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+running() {
+  local expected=$1 pid inode
   pid=$(systemctl show -p MainPID --value fprintd.service) || return 1
   inode=$(stat -c %i "$LIB") || return 1
   [[ $pid =~ ^[1-9][0-9]*$ ]] && systemctl -q is-active fprintd.service &&
     awk -v ino="$inode" -v lib="$LIB" '$5==ino && $6==lib { found=1 } END { exit !found }' "/proc/$pid/maps" &&
     [ "$(sha "$LIB")" = "$expected" ]
+}
+ensure_running() {
+  local expected=$1
+  running "$expected" && return 0
+  restart_pending=1
+  systemctl restart fprintd.service || return 1
+  restart_pending=0
+  running "$expected"
+}
+replace() {
+  local src=$1 expected=$2
+  restart_pending=1
+  systemctl stop fprintd.service || return 1
+  pending_tmp=$(mktemp "$L/.libfprint-update.XXXXXX") || return 1
+  if ! install -m 644 "$src" "$pending_tmp" || [ "$(sha "$pending_tmp")" != "$expected" ] || ! mv -T "$pending_tmp" "$LIB"; then
+    rm -f -- "$pending_tmp"; pending_tmp=; return 1
+  fi
+  pending_tmp=
+  sync
+  systemctl start fprintd.service || return 1
+  restart_pending=0
+  running "$expected"
 }
 retire() {
   local h
@@ -56,23 +83,37 @@ retire() {
 back() {
   metadata || halt "no intact update backup; nothing changed"
   local current; current=$(sha "$LIB")
-  [[ $current == "$old" || $current == "$new" ]] || halt "library is not from this update; nothing changed"
+  if [[ $current != "$old" && $current != "$new" ]]; then
+    # A reader reinstall replaced the library. Keep its file and archive the
+    # superseded record (including the original), rather than overwrite either.
+    retire || halt "superseded update backup could not be archived; library unchanged"
+    ensure_running "$current" || halt "superseded update archived, current library unchanged; fprintd not verified"
+    echo "RESULT: reader was reinstalled; previous update record archived, current library untouched, fprintd running"
+    return
+  fi
   replace "$ACTIVE/original" "$old" || halt "rollback not verified; backup retained, retry back after checking fprintd"
   retire || halt "original library is running; backup still retained, retry back"
   echo "RESULT: previous private library restored, fprintd running; saved fingers and .old copies untouched"
 }
+check() {
+  # Exit 3 means no active record; callers may now prepare a candidate.
+  if [ ! -e "$ACTIVE" ] && [ ! -L "$ACTIVE" ]; then return 3; fi
+  metadata || halt "previous update backup not intact; nothing changed"
+  local current; current=$(sha "$LIB")
+  if [ "$current" = "$new" ]; then
+    ensure_running "$new" || halt "update is installed but fprintd not verified; backup retained"
+    echo "RESULT: this library update is already installed, fprintd running; backup retained"
+    return 0
+  fi
+  halt "previous update still recorded; run back first (archives a superseded record without replacing a reinstalled library)"
+}
 apply() {
-  local candidate=$1 stage current next
+  local candidate=$1 stage current next status=0
+  check || status=$?
+  case "$status" in 0) return 0;; 3) ;; *) return "$status";; esac
   candidate=$(realpath "$candidate") || halt "candidate missing"
   fits "$candidate" || halt "candidate is not an ARM64 library compatible with the installed fprintd"
   current=$(sha "$LIB"); next=$(sha "$candidate")
-  if [ -e "$ACTIVE" ]; then
-    metadata || halt "previous update backup not intact; nothing changed"
-    if [ "$current:$next" = "$new:$new" ]; then
-      echo "RESULT: this library update is already installed; backup retained"; return
-    fi
-    halt "previous update still recorded; run back first"
-  fi
   [ "$current" != "$next" ] || halt "library already matches the candidate; no previous library to save"
   stage=$(mktemp -d "$STATE/pending.XXXXXX") || halt "cannot prepare private backup"
   cp -p "$LIB" "$stage/original" && [ "$(sha "$stage/original")" = "$current" ] &&
@@ -87,7 +128,8 @@ apply() {
   fi
 }
 case "${1:-}" in
+  check) [ $# = 1 ] || halt "unexpected argument"; check;;
   apply) [ $# = 2 ] || halt "candidate required"; apply "$2";;
   back) [ $# = 1 ] || halt "unexpected argument"; back;;
-  *) halt "use apply CANDIDATE or back";;
+  *) halt "use check, apply CANDIDATE or back";;
 esac
