@@ -67,6 +67,30 @@ struct oem_get_reply {
 	__le32 data_size;
 };
 
+/* Qualcomm's battery channel, where stock's thermal limit goes
+ * (qti_battery_charger.c, __battery_psy_set_charge_current).
+ */
+#define BC_OWNER PMIC_GLINK_OWNER_BATTMGR
+#define BC_BATT_SET 0x31U
+#define BC_CHG_CTRL_LIM 10U
+#define BC_FREE_UA 4787000U /* first entry of oneli's qcom,thermal-mitigation */
+
+struct bc_set_req {
+	struct pmic_glink_hdr hdr;
+	__le32 battery;
+	__le32 property;
+	__le32 value;
+};
+
+struct bc_set_reply {
+	struct pmic_glink_hdr hdr;
+	__le32 property;
+	__le32 value;
+	__le32 result;
+};
+
+static_assert(sizeof(struct bc_set_req) == 24);
+static_assert(sizeof(struct bc_set_reply) == 24);
 static_assert(sizeof(struct oem_write_req) == 84);
 static_assert(sizeof(struct oem_write_ack) == 16);
 static_assert(sizeof(struct oem_get_req) == 20);
@@ -105,6 +129,11 @@ struct charger {
 	s32 last_log[4];
 	s32 batt[BATT_WORDS];
 	enum temp_zone zone;
+	struct pmic_glink_client *bc;
+	struct completion bc_reply;
+	u32 bc_result;
+	u32 bc_sent_ua; /* worker only, 0: nothing sent in this epoch */
+	bool bc_lowered;
 	u32 fcc_limit_ma; /* single atomic read/write from heat-service sysfs */
 };
 
@@ -180,6 +209,58 @@ static void charger_pdr(void *priv, int state)
 		}
 	}
 	spin_unlock_irqrestore(&c->lock, flags);
+}
+
+static void bc_rx(const void *data, size_t len, void *priv)
+{
+	const struct bc_set_reply *r = data;
+	struct charger *c = priv;
+
+	/* The native battery driver is a second client here and sees it too. */
+	if (len < sizeof(*r) || le32_to_cpu(r->hdr.opcode) != BC_BATT_SET ||
+	    le32_to_cpu(r->property) != BC_CHG_CTRL_LIM)
+		return;
+	WRITE_ONCE(c->bc_result, le32_to_cpu(r->result));
+	complete(&c->bc_reply);
+}
+
+static void bc_pdr(void *priv, int state)
+{
+	/* charger_pdr sees the same service. */
+}
+
+static void set_thermal_limit(struct charger *c, u32 ua)
+{
+	struct bc_set_req req = {
+		.hdr = {
+			.owner = cpu_to_le32(BC_OWNER),
+			.type = cpu_to_le32(PMIC_GLINK_REQ_RESP),
+			.opcode = cpu_to_le32(BC_BATT_SET),
+		},
+		.property = cpu_to_le32(BC_CHG_CTRL_LIM),
+		.value = cpu_to_le32(ua),
+	};
+	int ret;
+
+	/* Stock sends nothing until a limit is set for the first time. */
+	if (ua == c->bc_sent_ua || (ua == BC_FREE_UA && !c->bc_lowered))
+		return;
+	c->bc_sent_ua = 0;
+	c->bc_lowered = true;
+	reinit_completion(&c->bc_reply);
+	ret = pmic_glink_send(c->bc, &req, sizeof(req));
+	if (!ret && !wait_for_completion_timeout(&c->bc_reply,
+						 msecs_to_jiffies(REPLY_TIMEOUT_MS)))
+		ret = -ETIMEDOUT;
+	if (ret) {
+		pr_err(DIAG_NAME ": thermal limit %u uA: no answer %d\n", ua, ret);
+		return;
+	}
+	pr_info(DIAG_NAME ": thermal limit %u uA: result %u\n", ua, READ_ONCE(c->bc_result));
+	if (!READ_ONCE(c->bc_result)) {
+		c->bc_sent_ua = ua;
+		c->bc_lowered = ua != BC_FREE_UA;
+	}
 }
 
 /*
@@ -351,6 +432,7 @@ static void reset_cache(struct charger *c, u32 epoch)
 	c->valid[DISABLE] = !c->disabled_by_us;
 	c->cache[DISABLE] = 0;
 	c->cache_epoch = epoch;
+	c->bc_sent_ua = 0;
 }
 
 static enum temp_zone oneli_next_zone(enum temp_zone prev, s32 temp)
@@ -369,7 +451,7 @@ static enum temp_zone oneli_next_zone(enum temp_zone prev, s32 temp)
 
 static int update_policy(struct charger *c, u32 epoch)
 {
-	u32 fcc;
+	u32 fcc, limit;
 	bool stop;
 	int ret;
 
@@ -391,7 +473,9 @@ static int update_policy(struct charger *c, u32 epoch)
 	stop = c->zone != NORMAL;
 	/* Stock STEP_STOP uses target_fcc=-EINVAL, converted to microamps. */
 	fcc = stop ? (u32)(-EINVAL * 1000) :
-		min(FCC_MAX_MA, READ_ONCE(c->fcc_limit_ma)) * 1000U;
+		FCC_MAX_MA * 1000U;
+	limit = READ_ONCE(c->fcc_limit_ma);
+	set_thermal_limit(c, limit >= FCC_MAX_MA ? BC_FREE_UA : limit * 1000U);
 
 	/* A stop comes first, an unanswered message before it must not hold it up. */
 	if (stop) {
@@ -574,6 +658,7 @@ static int charger_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	spin_lock_init(&c->lock);
 	init_completion(&c->reply);
+	init_completion(&c->bc_reply);
 	INIT_DELAYED_WORK(&c->heartbeat, heartbeat);
 	INIT_WORK(&c->presence_work, oneli_presence_work);
 	c->supply_nb.notifier_call = oneli_supply_notifier;
@@ -585,6 +670,9 @@ static int charger_probe(struct platform_device *pdev)
 						charger_pdr, c);
 	if (IS_ERR(c->client))
 		return PTR_ERR(c->client);
+	c->bc = devm_pmic_glink_client_alloc(dev, BC_OWNER, bc_rx, bc_pdr, c);
+	if (IS_ERR(c->bc))
+		return PTR_ERR(c->bc);
 	ret = device_create_file(dev, &dev_attr_fcc_limit_ma);
 	if (ret)
 		return ret;
@@ -594,6 +682,7 @@ static int charger_probe(struct platform_device *pdev)
 		return ret;
 	}
 	/* Nothing fallible after registration: initial UP schedules work. */
+	pmic_glink_client_register(c->bc);
 	pmic_glink_client_register(c->client);
 	return 0;
 }
@@ -624,6 +713,8 @@ static void charger_remove(struct platform_device *pdev)
 		ret = write_value(c, QC, 7500, epoch, true);
 	if (!ret)
 		ret = write_value(c, PD, 15000, epoch, true);
+	if (!ret && c->zone == NORMAL)
+		set_thermal_limit(c, BC_FREE_UA);
 	/* A pack that is too hot or too cold stays off. */
 	if (!ret && c->disabled_by_us && c->zone == NORMAL)
 		ret = write_value(c, DISABLE, 0, epoch, true);
