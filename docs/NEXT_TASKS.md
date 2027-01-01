@@ -26,6 +26,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 4. **A window for the eSIM · `cellular`.** **Done, 31 December:** [installed](../tools/esim-window/README.md), and the owner deleted his plan with it and then installed that plan on another phone.
 5. **The next kernel · `kernel`:**
    - `CONFIG_NF_CONNTRACK_MARK=y` ([#151](https://github.com/Drzet/razr2022_nuc/issues/151)). Without it NordVPN's firewall, kill switch and Meshnet permissions do not work. Built in, so kernel and all modules are built anew. Until then `nordvpn set firewall off`: VPN without a kill switch.
+   - Candidate, to be reviewed for the recipe: [`0001`](https://github.com/Drzet/razr2022_nuc/blob/power/margay5/tools/native-shell/optional/usb-runtime-l2/README.md) for the message `HS-PHY not in L2`. It only corrects the message.
+   - Perhaps tracing switched on, to find what wakes the processors (#137). `FTRACE` and `KPROBES` are off in `margay5`. `power` says whether it is needed.
    - Its recipe: without the long unattended trial, the 30 minute drain and the 10 MB downloads.
 6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
