@@ -38,6 +38,8 @@ grep -q 'qcom_scm: convention:' <<<"$log" || stop "early SCM log unavailable"
 ! grep -Eiq 'failed to set download mode|SDI.*(failed|error)|EXT4-fs.*(error|orphan)' <<<"$log" ||
     stop "dump/SCM or filesystem error in kernel log"
 unset log
+sync || stop "sync failed"
+[[ $(cat /sys/devices/system/cpu/online) == 0-7 ]] || stop "online cores changed"
 [[ -d /sys/class/watchdog && ! -d /sys/module/oneli_wdt && ! -d /sys/module/oneli_wdt_stop && ! -d /sys/module/gunyah_wdt ]] ||
     stop "watchdog class missing or competing module present"
 devices=(/sys/class/watchdog/* /dev/watchdog*)
@@ -47,10 +49,9 @@ devices=(/sys/class/watchdog/* /dev/watchdog*)
    $(cat /sys/class/power_supply/qcom-battmgr-wls/online) == 0 ]] ||
     stop "charger state not clear"
 state=$(cat /sys/class/power_supply/oneli-flip/state) || stop "flip state unavailable"
-[[ $state =~ (^|[[:space:]])watch=0($|[[:space:]]) && $state =~ (^|[[:space:]])fcc_ma=0($|[[:space:]]) && $state =~ (^|[[:space:]])input_ma=0($|[[:space:]]) ]] ||
-    stop "Watchcat or flip charging not verified inactive"
+[[ $state == disabled\ * && $state =~ (^|[[:space:]])enabled=0($|[[:space:]]) && $state =~ (^|[[:space:]])watch=0($|[[:space:]]) && $state =~ (^|[[:space:]])fcc_ma=0($|[[:space:]]) && $state =~ (^|[[:space:]])input_ma=0($|[[:space:]]) ]] ||
+    stop "flip not confirmed disabled and isolated, or Watchcat active"
 echo "Starting one test. Keep charger/dock/USB unplugged. A 30-second system freeze is intentional."
-sync || stop "sync failed"
 if insmod ./oneli_wdt_stop.ko execute=1; then
     dmesg | grep 'oneli-wdt-stop:' | tail -n 12 || :
     stop "module resident: disarm unconfirmed; remain unplugged, recover normally, do not rmmod"
