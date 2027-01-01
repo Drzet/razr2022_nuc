@@ -1,0 +1,49 @@
+From: Oneli RFC Draft <oneli-rfc@example.invalid>
+Subject: [RFC PATCH] arm64: dts: qcom: Describe the SM8475 base platform
+
+Preserve Danila Tikhonov copyright and BSD-3-Clause. Separate pinctrl
+driver/binding work is out of scope.
+---
+diff --git a/arch/arm64/boot/dts/qcom/sm8475.dtsi b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+new file mode 100644
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+@@ -0,0 +1,38 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
++ */
++
++#include "sm8450.dtsi"
++
++/delete-node/ &ufs_mem_phy;
++
++&gcc {
++	compatible = "qcom,sm8475-gcc";
++};
++
++&soc {
++	ufs_mem_phy: phy@1d80000 {
++		compatible = "qcom,sm8475-qmp-ufs-phy";
++		reg = <0x0 0x01d80000 0x0 0x2000>;
++
++		clocks = <&rpmhcc RPMH_CXO_CLK>,
++			 <&gcc GCC_UFS_PHY_PHY_AUX_CLK>,
++			 <&gcc GCC_UFS_0_CLKREF_EN>;
++		clock-names = "ref", "ref_aux", "qref";
++
++		power-domains = <&gcc UFS_PHY_GDSC>;
++
++		resets = <&ufs_mem_hc 0>;
++		reset-names = "ufsphy";
++
++		#clock-cells = <1>;
++		#phy-cells = <0>;
++
++		status = "disabled";
++	};
++};
++
++&tlmm {
++	compatible = "qcom,sm8475-tlmm", "qcom,sm8450-tlmm";
++};
