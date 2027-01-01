@@ -34,6 +34,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
    - A choice: tracing of what keeps the chip awake, [`idle-events`](https://github.com/Drzet/razr2022_nuc/blob/power/margay5/tools/native-shell/optional/power-collapse/idle-events/README.md) (#137). Its command for the owner is not ready yet, see [#136](https://github.com/Drzet/razr2022_nuc/issues/136).
    - Its recipe: without the long unattended trial, the 30 minute drain and the 10 MB downloads.
 5. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
+6. **Into the normal Linux kernel · `upstream`** ([#177](https://github.com/Drzet/razr2022_nuc/issues/177)). Offline, next to the other work. The step that prepares the phone's device tree ran in front of an unchanged Debian kernel, in an emulator, not on the phone. First the three device tree patches and the source by PR, then the small loader for the real phone. Nothing is sent to the kernel lists or started on the phone without the owner's own yes.
 
 ## Waiting
 

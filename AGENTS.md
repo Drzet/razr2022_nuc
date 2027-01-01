@@ -19,6 +19,7 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 | `power` | leads the work on standby ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)), first review of its two agents | not recorded | not recorded | nothing, new since 31 December |
 | `power-collapse` | what keeps the chip from deep sleep, offline ([#137](https://github.com/Drzet/razr2022_nuc/issues/137)) | not recorded | OpenAI, Astra 6.3 | nothing, new since 31 December |
 | `power-suspend` | sleep counters, suspend and resume, measuring tools, offline ([#139](https://github.com/Drzet/razr2022_nuc/issues/139)) | not recorded | Claude | nothing, new since 31 December |
+| `upstream` | getting the phone into the normal Linux kernel, offline ([#177](https://github.com/Drzet/razr2022_nuc/issues/177)) | not recorded | OpenAI | Kot, Dot |
 
 - **Until 25 December the coordinator was another agent, also called Astra.** What she decided still holds. "Astra" in any older record, commit, pull request or branch name means the coordinator of that day, never `camera`.
 - **Messages** start with sender and receiver: `coordinator → camera: …`
