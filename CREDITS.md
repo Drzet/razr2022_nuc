@@ -84,3 +84,7 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 ## Optional phone FDT loader source
 
 `tools/native-shell/optional/upstream-phone-loader` is new GPL-2.0-or-later source by `upstream`, with harness code and linker layout adapted from [#182](https://github.com/Drzet/razr2022_nuc/pull/182). It uses the exact reviewed Drzet/Linux adapter headers (GPL-2.0-or-later) and [dtc v1.7.2 libfdt](https://github.com/dgibson/dtc/tree/2d10aa2afe35527728db30b35ec491ecb6959e5c/libfdt) (GPL-2.0-or-later OR BSD-2-Clause) from the sibling `upstream-fdt-loader`, with original notices and pinned source hashes. No vendor code, firmware, phone images, or logs included.
+
+## Proposed upstream submissions
+
+`tools/native-shell/optional/upstream-submission/adc` adapts the ADC7 conversion timeout change [614a7289926c](https://github.com/MotorolaMobilityLLC/kernel-msm/commit/614a7289926cb19ea7dfd8dec64498778bc19a04) by Subbaraman Narayanamurthy (GPL-2.0) and the existing [Oneli timeout correction](https://github.com/Drzet/razr2022_nuc/commit/58e4bb2fdeb2024ba3bfe96f70610716ff995a60) written with Claude. The timing and EOC checks follow Qualcomm's public downstream rationale. New host test and drafts by `upstream` with OpenAI assistance; no human sign-offs supplied. `dt` retains the same sources and licences as the earlier upstream device-tree RFC, with new mail-format prose. No private vendor source or firmware included.

@@ -1,0 +1,82 @@
+From f36da6b512413592d51b82fe1049a9d90f072007 Mon Sep 17 00:00:00 2001
+From: Oneli RFC Draft <oneli-rfc@example.invalid>
+Date: Fri, 1 Jan 2027 11:44:49 +0000
+Subject: [PATCH] iio: adc: qcom-spmi-adc5: handle ADC7 conversion timeout
+
+adc7_do_conversion() ignores the return from
+wait_for_completion_timeout(). When the interrupt does not arrive
+before the deadline, the driver continues reading the status and
+data registers. These may contain another channel's earlier result.
+
+The ADC7 driver permits hardware settling delays up to 128 ms.
+A 10 ms deadline is therefore not sufficient for error propagation.
+The downstream correction by Subbaraman Narayanamurthy explains
+that queued arbiter requests may take 15 ms even on success and a
+failed PBS conversion request may take up to 500 ms. Match its
+501 ms deadline before treating an absent completion as an error.
+
+Return -ETIMEDOUT when no interrupt arrives. After completion,
+retain the conversion-fault check and reject a result without EOC.
+Do not read or scale a result in either error case. Use rate-limited
+diagnostics and leave successful conversion behavior unchanged.
+
+This adapts the downstream timing and EOC checks to the current
+driver, and extends the Oneli project timeout correction written
+with Claude. OpenAI coding assistance located the timing issue,
+adapted the change and generated a host fault-injection test of
+the actual conversion and IIO read functions. No hardware test.
+
+Link: https://github.com/MotorolaMobilityLLC/kernel-msm/commit/614a7289926cb19ea7dfd8dec64498778bc19a04
+Link: https://github.com/Drzet/razr2022_nuc/commit/58e4bb2fdeb2024ba3bfe96f70610716ff995a60
+Fixes: 082111e55905 ("iio: adc: Add support for PMIC7 ADC")
+---
+ drivers/iio/adc/qcom-spmi-adc5.c | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/iio/adc/qcom-spmi-adc5.c b/drivers/iio/adc/qcom-spmi-adc5.c
+index 24ac84580..70e85481f 100644
+--- a/drivers/iio/adc/qcom-spmi-adc5.c
++++ b/drivers/iio/adc/qcom-spmi-adc5.c
+@@ -86,7 +86,8 @@
+ /* For PMIC7 */
+ #define ADC_APP_SID				0x40
+ #define ADC_APP_SID_MASK			GENMASK(3, 0)
+-#define ADC7_CONV_TIMEOUT			msecs_to_jiffies(10)
++/* Allow long hardware settling times and queued conversion requests. */
++#define ADC7_CONV_TIMEOUT			msecs_to_jiffies(501)
+ 
+ enum adc5_cal_method {
+ 	ADC5_NO_CAL = 0,
+@@ -367,8 +368,16 @@ static int adc7_do_conversion(struct adc5_chip *adc,
+ 		goto unlock;
+ 	}
+ 
+-	/* No support for polling mode at present */
+-	wait_for_completion_timeout(&adc->complete, ADC7_CONV_TIMEOUT);
++	/*
++	 * No support for polling mode at present. The data registers may hold the
++	 * result of the previous conversion, which may be another channel's.
++	 */
++	if (!wait_for_completion_timeout(&adc->complete, ADC7_CONV_TIMEOUT)) {
++		dev_err_ratelimited(adc->dev, "%s conversion timed out\n",
++				    prop->channel_name);
++		ret = -ETIMEDOUT;
++		goto unlock;
++	}
+ 
+ 	ret = adc5_read(adc, ADC5_USR_STATUS1, &status, 1);
+ 	if (ret)
+@@ -380,6 +389,13 @@ static int adc7_do_conversion(struct adc5_chip *adc,
+ 		goto unlock;
+ 	}
+ 
++	if (!(status & ADC5_USR_STATUS1_EOC)) {
++		dev_err_ratelimited(adc->dev, "%s conversion not complete\n",
++				    prop->channel_name);
++		ret = -EIO;
++		goto unlock;
++	}
++
+ 	ret = adc5_read_voltage_data(adc, data_volt);
+ 
+ unlock:
