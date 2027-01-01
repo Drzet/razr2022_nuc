@@ -1,0 +1,32 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# On the phone, with sudo. Owner only, after the coordinator's release.
+#   charge-heat install [driver.ko]   the program and its service; with the driver also that
+#   charge-heat back                  take all of it off again
+set -euo pipefail
+D=$(cd "$(dirname "$0")" && pwd); S=${ROOT:-}
+L=$S/usr/local/lib/oneli-charge-heat; U=$S/etc/systemd/system; N=oneli-charge-heat
+SC=${SYSTEMCTL:-systemctl}; RMMOD=${RMMOD:-/usr/sbin/rmmod}; MODINFO=${MODINFO:-/usr/sbin/modinfo}
+halt() { echo "STOP: $1" >&2; exit 1; }
+[ -n "$S" ] || [ "$(id -u)" = 0 ] || halt "run it with sudo"
+unload() { # the driver this tool put there, if it is loaded
+  [ -f "$L/driver.ko" ] || return 0
+  local m; m=$("$MODINFO" -F name "$L/driver.ko") || halt "cannot read the driver's name, nothing removed"
+  [ ! -d "$S/sys/module/$m" ] || "$RMMOD" "$m" || halt "the driver $m did not unload, nothing removed"
+}
+case "${1:-}" in
+install)
+  [ -z "${2:-}" ] || [ -f "$2" ] || halt "no file $2, nothing changed"
+  install -d -m 755 "$L" "$U"
+  if [ -n "${2:-}" ]; then "$SC" stop $N.service 2>/dev/null || true; unload; install -m 644 "$2" "$L/driver.ko"; fi
+  install -m 755 "$D/$N" "$L/$N"; install -m 644 "$D/$N.service" "$U/$N.service"
+  "$SC" daemon-reload; "$SC" enable -q $N.service; "$SC" restart $N.service
+  sleep 2; "$SC" is-active -q $N.service || halt "the service did not start, see: journalctl -u $N"
+  echo "RESULT: installed, log in /var/log/$N.log" ;;
+back)
+  "$SC" disable -q --now $N.service 2>/dev/null || true
+  unload
+  rm -rf -- "${L:?}"; rm -f -- "${U:?}/${N:?}.service"; "$SC" daemon-reload
+  echo "RESULT: removed. The log stays." ;;
+*) sed -n '4,5p' "$0"; exit 2 ;;
+esac

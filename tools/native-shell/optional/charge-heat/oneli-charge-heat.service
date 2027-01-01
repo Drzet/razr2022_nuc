@@ -1,0 +1,13 @@
+[Unit]
+Description=oneli: charging current by heat, as Motorola's thermal-engine
+After=oneli-modem.service
+
+[Service]
+ExecStartPre=-/bin/sh -c '[ ! -f /usr/local/lib/oneli-charge-heat/driver.ko ] || /usr/sbin/insmod /usr/local/lib/oneli-charge-heat/driver.ko'
+ExecStart=/usr/bin/python3 -I /usr/local/lib/oneli-charge-heat/oneli-charge-heat
+Restart=on-failure
+RestartSec=5
+StandardOutput=append:/var/log/oneli-charge-heat.log
+
+[Install]
+WantedBy=multi-user.target

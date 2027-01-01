@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Charging current of the main pack by heat, as Motorola's thermal-engine does it.
+
+Sleeps until a charger is plugged in. Then every 5 s it reads the sensors, picks the
+lowest current of the steps that hold and writes it to the driver's fcc_limit_ma.
+Without that file it only logs when the step changes.
+"""
+import glob, os, select, socket, struct, time
+
+ROOT = os.environ.get('ROOT', '')
+# thermal-engine-oneli.conf (../thermal/stock-policy.json), FUSE_TEMP, in percent
+WEIGHTS = {'msm': 19, 'schg': 24, 'chg': 18, 'wifi': 14, 'pa': 13, 'pa_1': 13}
+OFFSET = {'msm': -600}
+BOARD, PA = ('msm', 'schg', 'chg', 'wifi'), ('pa', 'pa_1')
+# (sensor, from in m°C, main pack at most in mA); a step ends 2 °C lower
+STEPS = (('schg', 36000, 4787), ('schg', 38000, 3000), ('schg', 40000, 2500),
+         ('fuse', 38000, 1500), ('fuse', 46000, 1000))
+BACK, PERIOD = 2000, 5
+FREE = 4000  # no step holds: what the driver uses when nothing is written
+LIMIT_FILES = ('/sys/module/*/parameters/fcc_limit_ma', '/sys/class/power_supply/*/fcc_limit_ma',
+               '/sys/bus/*/devices/*/fcc_limit_ma')
+CTRL, LOOKUP, NEW_SERVER = 0xfffffffe, 10, 4
+
+
+def estimate(t):
+    """FUSE_TEMP in m°C, or None. Without the modem: the other four, divided by their 75."""
+    if any(k not in t for k in BOARD):
+        return None
+    keys, div = (BOARD + PA, 100) if all(k in t for k in PA) else (BOARD, 75)
+    return sum(WEIGHTS[k] * (t[k] + OFFSET.get(k, 0)) for k in keys) / div
+
+
+def decide(held, temps):
+    """(steps that hold, current). A sensor without a value leaves its steps as they are."""
+    now = set()
+    for i, (sensor, start, _) in enumerate(STEPS):
+        v = temps.get(sensor)
+        if v is not None and v >= start or i in held and (v is None or v > start - BACK):
+            now.add(i)
+    return now, min((STEPS[i][2] for i in now), default=FREE)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+def board():
+    t = {}
+    for name in BOARD:
+        for path in glob.glob(ROOT + '/sys/bus/iio/devices/*/in_temp_%s_therm_input' % name):
+            v = read(path)
+            if v:
+                t[name] = int(v)
+    return t
+
+
+# The two radio sensors, asked from the modem as Motorola's qmi_sensors.c does (QMI service 23)
+def find_service():
+    with socket.socket(42, socket.SOCK_DGRAM) as s:
+        s.settimeout(3)
+        s.sendto(struct.pack('<5I', LOOKUP, 0, 0, 0, 0), (s.getsockname()[0], CTRL))
+        found = None
+        while True:
+            d = s.recv(4096)
+            if len(d) < 20:
+                continue
+            cmd, svc, inst, node, port = struct.unpack('<5I', d[:20])
+            if cmd != NEW_SERVER:
+                continue
+            if not (svc or inst or node or port):
+                return found
+            if svc == 23 and inst & 0xff == 1 and node == 0:
+                found = (node, port)
+
+
+def tlv(t, v):
+    return struct.pack('<BH', t, len(v)) + v
+
+
+def tlvs(b):
+    r, i = {}, 0
+    while i + 3 <= len(b):
+        t, n = struct.unpack_from('<BH', b, i)
+        r[t] = b[i + 3:i + 3 + n]
+        i += 3 + n
+    return r
+
+
+def read_pa(s, dst, txn, name):
+    """Temperature in m°C, or None."""
+    body = tlv(1, bytes([len(name)]) + name) + tlv(2, b'\x01') + tlv(0x12, bytes(4))
+    s.sendto(struct.pack('<BHHH', 0, txn, 0x21, len(body)) + body, dst)
+    end = time.monotonic() + 1
+    while time.monotonic() < end:
+        s.settimeout(max(0.05, end - time.monotonic()))
+        try:
+            d, addr = s.recvfrom(4096)
+        except socket.timeout:
+            break
+        if addr != dst or len(d) < 7:
+            continue
+        kind, tx, msg, _ = struct.unpack_from('<BHHH', d)
+        t = tlvs(d[7:])
+        if kind == 2 and tx == txn and t.get(2, b'\1\0')[:2] != b'\0\0':
+            break
+        if kind == 4 and msg == 0x22 and t.get(1, b'')[1:] == name and len(t.get(0x10, b'')) == 4:
+            v = struct.unpack('<f', t[0x10])[0]
+            return round(v * 1000) if -40 <= v <= 150 else None  # 4294967040 means no value
+    return None
+
+
+class Modem:
+    dst = None
+
+    def read(self):
+        t = {}
+        try:
+            self.dst = self.dst or find_service()
+            if self.dst:
+                with socket.socket(42, socket.SOCK_DGRAM) as s:
+                    for txn, name in enumerate(PA, 1):
+                        v = read_pa(s, self.dst, txn, name.encode())
+                        if v is not None:
+                            t[name] = v
+        except OSError:
+            pass
+        if len(t) < len(PA):
+            self.dst = None  # look the service up again next time
+        return t
+
+
+def log(text):
+    print(time.strftime('%F %T'), text, flush=True)
+
+
+class Heat:
+    def __init__(self, modem):
+        self.modem = modem
+        self.reset()
+
+    def reset(self):
+        self.held, self.current, self.failed = set(), None, False
+
+    def cycle(self):
+        t = board()
+        t.update(self.modem.read())
+        fuse = estimate(t)
+        self.held, current = decide(self.held, {'schg': t.get('schg'), 'fuse': fuse})
+        path = next((p for pattern in LIMIT_FILES for p in sorted(glob.glob(ROOT + pattern))), None)
+        if current != self.current:
+            shown = ['%s %s' % (n, '-' if v is None else '%.1f' % (v / 1000))
+                     for n, v in (('schg', t.get('schg')), ('fuse', fuse))]
+            log('main pack at most %d mA: %s, %s pa%s' % (current, ', '.join(shown),
+                'with' if all(k in t for k in PA) else 'without', '' if path else ', only logged'))
+            self.current = current
+        if path and read(path) != str(current):
+            try:
+                with open(path, 'w') as f:
+                    f.write('%d\n' % current)
+                self.failed = False
+            except OSError as e:
+                if not self.failed:
+                    log('cannot write %s: %s' % (path, e.strerror))
+                self.failed = True
+
+
+def plugged():
+    return any(read(p) == '1' for p in glob.glob(ROOT + '/sys/class/power_supply/qcom-battmgr-*/online'))
+
+
+def supply_event(events, timeout):
+    """Wait for a kernel event; True if it is about a power supply."""
+    if not select.select([events], [], [], timeout)[0]:
+        return False
+    try:
+        return b'SUBSYSTEM=power_supply' in events.recv(16384)
+    except OSError:  # events were lost, look again
+        return True
+
+
+def main():
+    events = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 15)  # kernel uevents
+    events.bind((0, 1))
+    heat, was = Heat(Modem()), False
+    log('started')
+    while True:
+        on = plugged()
+        if on != was:
+            log('charger plugged in' if on else 'charger unplugged, sleeping')
+            heat.reset()
+            was = on
+        if not on:
+            while not supply_event(events, None):
+                pass
+            continue
+        end = time.monotonic() + PERIOD
+        heat.cycle()
+        while (left := end - time.monotonic()) > 0:
+            if supply_event(events, left) and not plugged():
+                break
+
+
+if __name__ == '__main__':
+    main()
