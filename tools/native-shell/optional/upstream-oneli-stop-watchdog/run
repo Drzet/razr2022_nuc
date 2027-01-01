@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Review-only owner entry point. Do not execute until coordinator and owner release.
+set -euo pipefail
+shopt -s nullglob
+stop() { echo "STOP: $*; do not retry." >&2; exit 1; }
+[[ $# == 2 && $1 =~ ^[0-9a-f]{64}$ && $2 =~ ^[0-9a-f]{40}$ ]] ||
+    stop "need reviewed module SHA256 and exact running kernel build ID"
+[[ $EUID == 0 ]] || stop "run as root"
+cd "$(dirname "$0")"
+[[ $(uname -r) == 7.3.0-rc6-margay6 ]] || stop "not Margay6"
+[[ $(cat /sys/devices/system/cpu/possible) == 0-7 && $(cat /sys/devices/system/cpu/present) == 0-7 && $(cat /sys/devices/system/cpu/online) == 0-7 ]] ||
+    stop "not all eight cores online"
+[[ $(sha256sum < oneli_wdt_stop.ko | cut -d' ' -f1) == "$1" ]] || stop "module hash mismatch"
+python3 - "$2" <<'PY' || stop "kernel build ID differs"
+from pathlib import Path
+import struct
+import sys
+notes = Path("/sys/kernel/notes").read_bytes()
+ids = []
+off = 0
+while off + 12 <= len(notes):
+    namesz, descsz, kind = struct.unpack_from("<III", notes, off)
+    off += 12
+    nend = off + namesz
+    start = (nend + 3) & ~3
+    end = start + descsz
+    if end > len(notes):
+        sys.exit(1)
+    if kind == 3 and notes[off:nend].rstrip(b"\0") == b"GNU":
+        ids.append(notes[start:end].hex())
+    off = (end + 3) & ~3
+sys.exit(0 if ids == [sys.argv[1]] else 1)
+PY
+[[ $(cat /sys/module/qcom_scm/parameters/download_mode) == off ]] || stop "download mode not off"
+log=$(journalctl -k -b --no-pager -o cat) || stop "kernel log unavailable"
+grep -q 'qcom_scm: convention:' <<<"$log" || stop "early SCM log unavailable"
+! grep -Eiq 'failed to set download mode|SDI.*(failed|error)|EXT4-fs.*(error|orphan)' <<<"$log" ||
+    stop "dump/SCM or filesystem error in kernel log"
+unset log
+sync || stop "sync failed"
+[[ $(cat /sys/devices/system/cpu/online) == 0-7 ]] || stop "online cores changed"
+[[ -d /sys/class/watchdog && ! -d /sys/module/oneli_wdt && ! -d /sys/module/oneli_wdt_stop && ! -d /sys/module/gunyah_wdt ]] ||
+    stop "watchdog class missing or competing module present"
+devices=(/sys/class/watchdog/* /dev/watchdog*)
+[[ ${#devices[@]} == 0 && $(systemctl show -p RuntimeWatchdogUSec --value) == 0 ]] ||
+    stop "another watchdog or feeder"
+[[ $(cat /sys/class/power_supply/qcom-battmgr-usb/online) == 0 &&
+   $(cat /sys/class/power_supply/qcom-battmgr-wls/online) == 0 ]] ||
+    stop "charger state not clear"
+state=$(cat /sys/class/power_supply/oneli-flip/state) || stop "flip state unavailable"
+[[ $state == disabled\ * && $state =~ (^|[[:space:]])enabled=0($|[[:space:]]) && $state =~ (^|[[:space:]])watch=0($|[[:space:]]) && $state =~ (^|[[:space:]])fcc_ma=0($|[[:space:]]) && $state =~ (^|[[:space:]])input_ma=0($|[[:space:]]) ]] ||
+    stop "flip not confirmed disabled and isolated, or Watchcat active"
+echo "Starting one test. Keep charger/dock/USB unplugged. A 30-second system freeze is intentional."
+if insmod ./oneli_wdt_stop.ko execute=1; then
+    dmesg | grep 'oneli-wdt-stop:' | tail -n 12 || :
+    stop "module resident: disarm unconfirmed; remain unplugged, recover normally, do not rmmod"
+fi
+echo "Module insertion returned; inspect the oneli-wdt-stop kernel lines below."
+dmesg | grep 'oneli-wdt-stop:' | tail -n 12 || :
+stop "phone survived or insertion failed; report the result"
