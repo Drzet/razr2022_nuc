@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Private tracefs instance. Emit only counts, never trace text."""
 import bisect
+from contextlib import ExitStack
 import fcntl
 import uuid
 import json
@@ -21,6 +22,10 @@ EVENTS = ('power/genpd_idle_decision', 'timer/timer_start', 'timer/timer_expire_
           'power/psci_domain_idle_exit', 'irq/irq_handler_entry')
 SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 MON = 'ath11k_dp_service_mon_ring'
+# Entry, exit, minimum residency in microseconds, in cluster phandle order.
+TIMINGS = ((1050, 2500, 5309), (2700, 3500, 13959))
+QOS0, QOS1 = [(entry + leave) * 1000 for entry, leave, _ in TIMINGS]
+GAP0, GAP1 = [(entry + dwell) * 1000 for entry, _, dwell in TIMINGS]
 
 
 def require(ok, msg):
@@ -65,15 +70,15 @@ def summary(lines, expected):
                 veto['expired'] += 1
                 continue
             require(window > 0, 'nonpositive deadline')
-            state = 1 if ceiling and latency >= 6200000 and window >= 16659000 else (
-                0 if latency >= 3550000 and window >= 6359000 else -3)
+            state = 1 if ceiling and latency >= QOS1 and window >= GAP1 else (
+                0 if latency >= QOS0 and window >= GAP0 else -3)
             if result == -4:
                 require(state >= 0, 'IPI before eligibility')
                 veto[f'ipi_would_S{state}'] += 1
             else:
                 require(result == state, 'state thresholds differ')
-                reasons = [k for k, flag in [('generic', ceiling == 0), ('qos', latency < 6200000),
-                                             ('deadline', window < 16659000)] if flag]
+                reasons = [k for k, flag in [('generic', ceiling == 0), ('qos', latency < QOS1),
+                                             ('deadline', window < GAP1)] if flag]
                 if reasons == ['deadline'] and result == 0:
                     predictions.append(float(stamp) + window / 1e9)
                 veto[str(result) + '/' + ('+'.join(reasons) or 'eligible')] += 1
@@ -97,7 +102,7 @@ def summary(lines, expected):
                     if prior is not None:
                         us = round((now - prior) * 1000000)
                         require(us >= 0, 'trace clock order')
-                        gaps['short' if us < 6359 else 'middle' if us < 16659 else 'long'] += 1
+                        gaps['short' if us * 1000 < GAP0 else 'middle' if us * 1000 < GAP1 else 'long'] += 1
                     prior = now
     require(sum(counts.values()) == expected and veto, 'incomplete sample')
     nearby = sum(bisect.bisect_left(callbacks, t - 0.001) <
@@ -234,42 +239,59 @@ def target(path, uid):
     argv = (path/'cmdline').read_bytes().split(b'\0')
     if exe in ('sshd-session', 'sshd') and name in ('sshd', 'sshd-session'):
         if re.fullmatch(rb'(?:sshd-session|sshd): [^ @]+@pts/\d+ *', argv[0]):
-            return 'SSH session'
-    # Only a plain interactive client. Forwarding, batch jobs and remote
-    # commands must finish independently rather than being interrupted.
-    if (exe == name == 'ssh' and len(argv) == 3 and argv[1] and not argv[1].startswith(b'-')
-            and re.fullmatch(r'/dev/pts/\d+', str((path/'fd/0').readlink()))):
-        return 'SSH client'
+            return 'inbound SSH login'
+    # Outbound ssh is never a target. A TTY and destination cannot
+    # exclude configured forwarding or RemoteCommand.
     if exe == name == 'claude' or (exe in ('node', 'nodejs', 'bun') and len(argv) > 1 and
                                    argv[1].endswith(b'/@anthropic-ai/claude-code/cli.js')):
         return 'Claude'
     return None
 
 
-def clear_sessions(uid, sent, note):
+def snapshot(uid, handles):
+    """Pin all candidates before the first signal. Never refresh this list."""
+    targets = []
     for path in PROC.iterdir():
         if not path.name.isdecimal() or int(path.name) <= 1:
             continue
         try:
             if (path/'comm').read_text().strip() not in (
-                    'ssh', 'sshd', 'sshd-session', 'claude', 'node', 'nodejs', 'bun'):
+                    'sshd', 'sshd-session', 'claude', 'node', 'nodejs', 'bun'):
                 continue
-            fd = os.pidfd_open(int(path.name))
-            try:
+            with ExitStack() as handle:
+                fd = os.pidfd_open(int(path.name))
+                handle.callback(os.close, fd)
                 kind = target(path, uid)
-                if kind and path.name not in sent:
-                    if not dark() or inputs()[0]:
-                        return
-                    note('Closing ' + kind)
-                    signal.pidfd_send_signal(fd, signal.SIGTERM)
-                    sent.add(path.name)
-            finally:
-                os.close(fd)
+                if kind:
+                    handles.enter_context(handle.pop_all())
+                    targets.append((path, fd, kind))
         except (FileNotFoundError, ProcessLookupError):
             continue
+    return targets
 
 
-def quiet(uid=None, sent=None, note=lambda message: None):
+def clear_sessions(uid, sent, note, targets=None):
+    if targets is None:
+        with ExitStack() as handles:
+            return clear_sessions(uid, sent, note, snapshot(uid, handles))
+    for path, fd, kind in targets:
+        if path.name in sent:
+            continue
+        try:
+            if target(path, uid) != kind:
+                continue
+            if not dark() or inputs()[0]:
+                note('Closure paused because a screen or connection changed')
+                return False
+            signal.pidfd_send_signal(fd, signal.SIGTERM)
+            sent.add(path.name)
+            note('Asked ' + kind + ' to close')
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return True
+
+
+def quiet(uid=None, sent=None, note=lambda message: None, pinned=None):
     if not dark():
         note('Waiting for both screens to turn off')
         return None
@@ -278,8 +300,15 @@ def quiet(uid=None, sent=None, note=lambda message: None):
         note(reason)
         return None
     if uid is not None and 'checked' not in sent:
-        clear_sessions(uid, sent, note)
-        sent.add('checked')  # a later reconnect blocks capture, never close it again
+        if pinned is not None and not hasattr(pinned, 'targets'):
+            pinned.targets = snapshot(uid, pinned)
+        if not clear_sessions(uid, sent, note, getattr(pinned, 'targets', None)):
+            if pinned is None and sent:
+                sent.add('checked')  # no retained handles, never rescan after signalling
+            return None
+        sent.add('checked')
+        if pinned is not None:
+            pinned.close()
     sid = locked()
     if not sid:
         note('Waiting for one locked local session and no remote login')
@@ -291,11 +320,16 @@ def quiet(uid=None, sent=None, note=lambda message: None):
 
 
 def wait_quiet(uid=None, note=lambda message: None):
+    with ExitStack() as pinned:
+        return settle(uid, note, pinned)
+
+
+def settle(uid, note, pinned):
     sent = set()
     end = boot() + 1800
     settled = None
     while boot() < end:
-        current = quiet(uid, sent, note)
+        current = quiet(uid, sent, note, pinned)
         now = boot()
         if current is None:
             settled = None
@@ -373,9 +407,35 @@ def formats(d):
                 'Unexpected data during preflight')
 
 
+def thresholds():
+    desc = SYS/'kernel/debug/pm_genpd'/DOMAIN/'idle_states_desc'
+    lines = desc.read_text().splitlines()
+    require(len(lines) == 3 and lines[0].split() ==
+            ['State', 'Latency(us)', 'Residency(us)', 'Name'],
+            'Expected two cluster states in idle_states_desc')
+    # debugfs exposes entry + exit. Verify the split and state order
+    # against the live DT before trusting entry + residency.
+    tree = SYS/'firmware/devicetree/base'
+    refs = (tree/'psci'/DOMAIN/'domain-idle-states').read_bytes()
+    require(len(refs) == 8 and refs[:4] != refs[4:], 'Unexpected cluster state references')
+    for i, (entry, leave, dwell) in enumerate(TIMINGS):
+        row = lines[i+1].split(None, 3)
+        require(len(row) == 4 and row[:3] == [f'S{i}', str(entry+leave), str(dwell)],
+                f'S{i} latency or residency differs in idle_states_desc')
+        node = tree/'cpus/domain-idle-states'/f'cluster-sleep-{i}'
+        ref = refs[i*4:i*4+4]
+        require(any(ref) and (node/'phandle').read_bytes() == ref,
+                f'S{i} cluster state reference differs')
+        for key, value in zip(('entry-latency-us', 'exit-latency-us', 'min-residency-us'),
+                              (entry, leave, dwell)):
+            require((node/key).read_bytes() == value.to_bytes(4, 'big'),
+                    f'S{i} {key} differs in the live device tree')
+
+
 def preflight():
     inputs()
     require(cluster() is not None, 'Cluster idle counters are missing')
+    thresholds()
     require(hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'),
             'Python lacks safe process handles')
     for tool in ('/usr/bin/systemd-run', '/usr/bin/python3', '/usr/bin/loginctl'):
@@ -586,8 +646,9 @@ def launch():
     script.write_bytes(Path(__file__).read_bytes())
     save(folder/'result.json', dict(status='launching', time=time.time()))
     save(OUT/'current.json', dict(id=key))
-    print('Once unplugged with both screens dark, your Claude and interactive SSH sessions '
-          'will close. The SSH listener stays available. Lock the phone and leave it idle. '
+    print('Once unplugged with both screens dark, your Claude and inbound SSH terminal '
+          'logins may close. Outbound SSH clients stay open and block capture. '
+          'The SSH listener stays available. Lock the phone and leave it idle. '
           'The same command shows progress or results.', flush=True)
     try:
         subprocess.run(['/usr/bin/systemd-run', '--quiet', '--unit=oneli-cluster-'+key,
