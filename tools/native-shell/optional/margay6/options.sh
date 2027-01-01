@@ -1,10 +1,18 @@
 # shellcheck shell=bash
 # SPDX-License-Identifier: GPL-2.0-only
-# The kernel after margay5, from a commit. margay5 with four repairs folded in, its settings and its own name.
-# Source in a subshell before build-commit.sh.
+# The accepted commit, three independent changes and the actual margay5 config.
 source "$(dirname "${BASH_SOURCE[0]}")/../margay5/options.sh"
-# Branch oneli/margay6 of Drzet/linux
 export KCOMMIT=d5df204919b0b0b39c66866653577ba068ed6179 KTREE=83ea0310127e07a830e2489c10135dee178924aa
-# Only what is not in the branch yet, one patch for one subject
-export EXTRA_PATCHES=""
-export EXTRA_CONFIG="${EXTRA_CONFIG/-margay5/-margay6}"
+export EXTRA_PATCHES="../optional/usb-a-charger/0002-ucsi-flags-log.patch ../optional/usb-a-charger/0003-battmgr-adapter-log.patch ../optional/margay6/0001-l2.patch"
+# build stages the exact captured config as ART/kernel.config, not the old producer.
+export BASE=producer
+export EXTRA_CONFIG='CONFIG_LOCALVERSION="-margay6"'
+EXTRA_CONFIG+=" CONFIG_NF_CONNTRACK_MARK=y CONFIG_XFRM_USER=m CONFIG_INET_ESP=m CONFIG_INET6_ESP=m"
+EXTRA_CONFIG+=" CONFIG_XFRM_INTERFACE=m CONFIG_NETFILTER_XT_MATCH_POLICY=m CONFIG_NFT_XFRM=m CONFIG_USB_NET_RNDIS_HOST=m"
+EXTRA_CONFIG+=" CONFIG_USB_IPHETH=m CONFIG_USB_WDM=m CONFIG_USB_NET_CDC_MBIM=m CONFIG_CIFS=m"
+EXTRA_CONFIG+=" CONFIG_CIFS_ALLOW_INSECURE_LEGACY=n CONFIG_NET_SCH_FQ_CODEL=m CONFIG_NET_SCH_CAKE=m CONFIG_UNIX_DIAG=m"
+EXTRA_CONFIG+=" CONFIG_PACKET_DIAG=m CONFIG_NETLINK_DIAG=m CONFIG_NFT_COMPAT=m CONFIG_NETFILTER_XT_MATCH_COMMENT=m"
+EXTRA_CONFIG+=" CONFIG_NETFILTER_XT_TARGET_MASQUERADE=m CONFIG_NETFILTER_XT_NAT=m CONFIG_NETFILTER_XT_CONNMARK=m CONFIG_NETFILTER_XT_TARGET_CT=m"
+EXTRA_CONFIG+=" CONFIG_NF_CT_NETLINK=m CONFIG_NFT_REDIR=m CONFIG_NETFILTER_XT_TARGET_REDIRECT=m CONFIG_NETFILTER_XT_MATCH_LIMIT=m"
+EXTRA_CONFIG+=" CONFIG_NFT_LIMIT=m CONFIG_NFT_LOG=m CONFIG_NETFILTER_XT_MATCH_HL=m CONFIG_NETFILTER_XT_MATCH_RECENT=m"
+EXTRA_CONFIG+=" CONFIG_NETFILTER_XT_MATCH_MULTIPORT=m CONFIG_IP6_NF_MATCH_RT=m CONFIG_IP_NF_TARGET_REJECT=m CONFIG_IP6_NF_TARGET_REJECT=m"
