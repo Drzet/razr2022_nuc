@@ -5,7 +5,7 @@ Source only against d5df204919b0b0b39c66866653577ba068ed6179.
 diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/oneli_watchcat.inc
 --- a/drivers/power/supply/oneli_watchcat.inc
 +++ b/drivers/power/supply/oneli_watchcat.inc
-@@ -1,376 +1,346 @@
+@@ -1,376 +1,370 @@
  // SPDX-License-Identifier: GPL-2.0-only
  /*
 - * A watchdog on one processor core that Linux gives up while it runs.
@@ -44,10 +44,10 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
  #include <linux/of.h>
 -#include <linux/reboot.h>
 -#include <linux/smp.h>
--#include <linux/suspend.h>
--#include <linux/vmalloc.h>
 +#include <linux/pm_qos.h>
 +#include <linux/stop_machine.h>
+ #include <linux/suspend.h>
+-#include <linux/vmalloc.h>
 +#include <linux/string.h>
  #include <linux/watchdog.h>
 -#include <asm/arch_timer.h>
@@ -239,7 +239,7 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 +		return;
 +	cpu_latency_qos_remove_request(&idle_request);
 +	cpu_hotplug_enable();
-+	guarded = false;
++	WRITE_ONCE(guarded, false);
 +	module_put(THIS_MODULE);
  }
  
@@ -287,7 +287,7 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 -static bool answers(void)
 -{
 -	return sees_beat() && sees_beat() && sees_beat();
-+	guarded = true;
++	WRITE_ONCE(guarded, true);
 +	return 0;
  }
  
@@ -548,12 +548,7 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 -	const char *from, *to, *method = NULL;
 -	struct device_node *np;
 -	int ret = -ENOMEM;
-+	if (!watching || !healthy || !guarded || wdd.timeout != 10 ||
-+	    !cpu_latency_qos_request_active(&idle_request) || !all_cores_online())
-+		return -1;
-+	return ktime_ms_delta(ktime_get(), last_look);
-+}
- 
+-
 -	/* The second name is the emulator's board, for the tests */
 -	if (!of_machine_is_compatible("motorola,oneli") && !of_machine_is_compatible("linux,dummy-virt"))
 -		return -ENODEV;
@@ -569,13 +564,10 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 -	of_node_put(np);
 -	from = use_hvc ? core_hvc_start : core_smc_start;
 -	to = use_hvc ? core_hvc_end : core_smc_end;
-+/* Static backend belongs to one fixed DT device. A failed removal with
-+ * unresolved timer ownership must not give it to another probe.
-+ */
-+static void release_watch_claim(void *unused)
-+{
-+	if (!watching && !guarded)
-+		atomic_set(&watch_claimed, 0);
++	if (!watching || !healthy || !guarded || wdd.timeout != 10 ||
++	    !cpu_latency_qos_request_active(&idle_request) || !all_cores_online())
++		return -1;
++	return ktime_ms_delta(ktime_get(), last_look);
 +}
  
 -	code_page = alloc_page(GFP_KERNEL | __GFP_ZERO);
@@ -588,15 +580,66 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 -	sh = vmap(&data_page, 1, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
 -	if (!sh)
 -		goto free;
++/* Static backend belongs to one fixed DT device. A failed removal with
++ * unresolved timer ownership must not give it to another probe.
++ */
++static void release_watch_claim(void *unused)
++{
++	if (!watching && !guarded)
++		atomic_set(&watch_claimed, 0);
++}
+ 
+-	wdd.timeout = 10;
+-	return 0;
+-free:
+-	if (code_page)
+-		__free_page(code_page);
+-	if (data_page)
+-		__free_page(data_page);
+-	return ret;
 +static int claim_watch(struct device *dev)
 +{
 +	if (atomic_cmpxchg(&watch_claimed, 0, 1))
 +		return -EBUSY;
 +	return devm_add_action_or_reset(dev, release_watch_claim, NULL);
-+}
+ }
  
+-static void core_exit(void)
++/* Device PM notifier (priority 1) inhibits and disarms first. Retain a
++ * backend-lifetime last veto even after device removal with uncertain off;
++ * otherwise suspend can bypass runtime QoS and normal hotplug inhibition.
++ */
++static int watch_sleep_event(struct notifier_block *nb, unsigned long event,
++			     void *unused)
+ {
+-	if (watching) {
+-		pr_crit("unloaded with a running core, its memory stays\n");
+-		return;
++	switch (event) {
++	case PM_SUSPEND_PREPARE:
++	case PM_HIBERNATION_PREPARE:
++	case PM_RESTORE_PREPARE:
++		return READ_ONCE(guarded) ? NOTIFY_BAD : NOTIFY_OK;
++	default:
++		return NOTIFY_DONE;
+ 	}
+-	vunmap(sh);
+-	__free_page(code_page);
+-	__free_page(data_page);
+ }
+ 
+-static s64 oneli_watchcat_age_ms(void)
++static struct notifier_block watch_pm = {
++	.notifier_call = watch_sleep_event,
++	.priority = 0,
++};
++
 +static int __init core_init(void)
-+{
+ {
+-	if (!READ_ONCE(watching) || READ_ONCE(sh->state) != 1 ||
+-	    READ_ONCE(wdd.timeout) != 10)
+-		return -1;
+-	return ktime_ms_delta(ktime_get(), READ_ONCE(last_look));
 +	if (!of_machine_is_compatible("motorola,oneli"))
 +		return -ENODEV;
 +
@@ -613,42 +656,30 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 +	    !IS_ENABLED(CONFIG_HOTPLUG_CPU) ||
 +	    IS_ENABLED(CONFIG_GUNYAH_WATCHDOG))
 +		return -EOPNOTSUPP;
- 	wdd.timeout = 10;
- 	return 0;
--free:
--	if (code_page)
--		__free_page(code_page);
--	if (data_page)
--		__free_page(data_page);
--	return ret;
++	wdd.timeout = 10;
++	return register_pm_notifier(&watch_pm);
  }
- 
- static void core_exit(void)
- {
--	if (watching) {
--		pr_crit("unloaded with a running core, its memory stays\n");
--		return;
--	}
--	vunmap(sh);
--	__free_page(code_page);
--	__free_page(data_page);
--}
--
--static s64 oneli_watchcat_age_ms(void)
--{
--	if (!READ_ONCE(watching) || READ_ONCE(sh->state) != 1 ||
--	    READ_ONCE(wdd.timeout) != 10)
--		return -1;
--	return ktime_ms_delta(ktime_get(), READ_ONCE(last_look));
++
++static void core_exit(void)
++{
 +	/* A possible timer pins the module. Never remove QoS or disable
 +	 * hardware here; stop_outputs alone owns that ordering.
 +	 */
 +	WARN_ON(watching || guarded);
- }
++	unregister_pm_notifier(&watch_pm);
++}
 diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
 --- a/drivers/power/supply/oneli_flip.c
 +++ b/drivers/power/supply/oneli_flip.c
-@@ -468,14 +468,30 @@
+@@ -9,6 +9,7 @@
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/power_supply.h>
++#include <linux/suspend.h>
+ #include <linux/workqueue.h>
+ 
+ #include "oneli_control.h"
+@@ -468,14 +469,30 @@
  		}
  	}
  	if (f->cycle.mode == WALL && d.ma && !watching) {
@@ -681,7 +712,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  		f->cycle.previous = 0;
  		f->cycle.policy.budget_ma = 0;
  		f->cycle.policy.deficit_until_ms = 0;
-@@ -952,6 +968,9 @@
+@@ -952,6 +969,9 @@
  	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA |
  				     I2C_FUNC_SMBUS_READ_WORD_DATA))
  		return -EOPNOTSUPP;
@@ -691,7 +722,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  	f = devm_kzalloc(dev, sizeof(*f), GFP_KERNEL);
  	if (!f)
  		return -ENOMEM;
-@@ -1009,7 +1028,7 @@
+@@ -1009,7 +1029,7 @@
  	if (ret)
  		return ret;
  	f->pm.notifier_call = sleep_event;
