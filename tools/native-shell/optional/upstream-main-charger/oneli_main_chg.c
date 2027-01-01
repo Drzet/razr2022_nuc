@@ -592,7 +592,8 @@ static u32 usb_request(struct charger *c, u32 *seq)
 }
 
 /* What a computer allows after it has accepted the phone. Stock asks for the
- * type first and sends it only for these three, never for a charger.
+ * type first and sends it only for SDP, CDP and PD. Not for PD here: a power bank
+ * has that type too, and the request comes from outside the USB driver.
  */
 static void set_usb_limit(struct charger *c)
 {
@@ -606,8 +607,7 @@ static void set_usb_limit(struct charger *c)
 	type = READ_ONCE(c->bc_value);
 	if (ret || READ_ONCE(c->bc_result))
 		return;
-	if (type != POWER_SUPPLY_USB_TYPE_SDP && type != POWER_SUPPLY_USB_TYPE_CDP &&
-	    type != POWER_SUPPLY_USB_TYPE_PD)
+	if (type != POWER_SUPPLY_USB_TYPE_SDP && type != POWER_SUPPLY_USB_TYPE_CDP)
 		return;
 	/* Another cable or request while the chip was asked. */
 	if (!usb_request(c, &now) || now != seq)

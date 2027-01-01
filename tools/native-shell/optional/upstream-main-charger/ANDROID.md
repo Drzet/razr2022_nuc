@@ -45,7 +45,7 @@ Then Android reads `BATT_INFO` (40 bytes), `CHG_INFO` (24) and `LPD_INFO` (16) w
 | the same, off and on with the display | B, panel notifier | **missing**, only saves wake-ups |
 | `BATT_CHG_CTRL_LIM_MAX` 11 read at the start, 24 and 24: the current without a heat limit, level 0 | B 2087, 2150 | same |
 | `BATT_CHG_CTRL_LIM` 10, µA, 24 and 24, by heat; level 1 is 4787000 | B 1134 | same, from `charge-heat` |
-| `USB_ADAP_TYPE` 7 read, then `USB_INPUT_CURR_LIMIT` 5, µA, 24 and 24 bytes, for a computer port that has accepted the phone: what the phone asks for, at most 500 mA, 900 with USB 3. Only for the types SDP, CDP and PD | B 973, `composite.c` 996 to 1012, `gadget.c` 2854 | same (#142), `charge-heat` tells the driver at each change of the USB state. The value ends with the cable |
+| `USB_ADAP_TYPE` 7 read, then `USB_INPUT_CURR_LIMIT` 5, µA, 24 and 24 bytes, for a computer port that has accepted the phone: what the phone asks for, at most 500 mA, 900 with USB 3. Only for the types SDP, CDP and PD | B 973, `composite.c` 996 to 1012, `gadget.c` 2854 | same (#142), `charge-heat` tells the driver at each change of the USB state. The value ends with the cable. **Not for PD:** a power bank has that type too, and only the USB driver itself knows for certain which connection a value belongs to. In the next kernel it does (`vbus_draw`) |
 | the same with 100 mA at a USB reset, 2 mA while the computer sleeps, 0 when it is gone | `composite.c` 2183, 2463, 2172 | **missing.** The chip begins with 100 mA by itself. While the computer sleeps, the 500 mA stay |
 | `BC_SHUTDOWN_NOTIFY` at a shutdown | B 2179 | **missing**, not for charging |
 
