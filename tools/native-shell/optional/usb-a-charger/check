@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""Check the actual UCSI guard; no build, devices, or source-tree writes."""
+import hashlib
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+D = pathlib.Path(__file__).resolve().parent
+FILE = pathlib.Path("drivers/usb/typec/ucsi/ucsi.c")
+BEFORE = "96bebc35a065c36dd26332cb7ec1def5bb5b3e79"
+AFTER = "ad17d9fda72515e1df2c2e86ea328d0b23b111b8"
+
+def blob(data):
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+def need(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+def guard(data):
+    source = data.decode()
+    start = source.index("static void ucsi_partner_change(struct ucsi_connector *con)")
+    end = source.index("\n}", start)
+    body = source[start:end]
+    match = re.search(r"\tif \(\(!UCSI_CONSTAT\(con, PARTNER_FLAG_USB\)\).*?\n\t\tu_role = USB_ROLE_NONE;", body, flags=re.S)
+    need(match is not None, "data-role guard not found")
+    need(body.count("UCSI_USB4_IMPLIES_USB") == 1, "ambiguous guard")
+    return match.group()
+
+def main():
+    need(len(sys.argv) == 2, "usage: python3 check KERNEL_SOURCE")
+    orig = (pathlib.Path(sys.argv[1]) / FILE).read_bytes()
+    need(blob(orig) == BEFORE, "not the 0010 + 0026 UCSI source")
+    with tempfile.TemporaryDirectory(prefix="oneli-usb-a-") as td:
+        root = pathlib.Path(td)
+        target = root / FILE
+        target.parent.mkdir(parents=True)
+        target.write_bytes(orig)
+        patch = D / "0001-ucsi-data-partner.patch"
+        for flags in (["--check"], []):
+            subprocess.run(["git", "apply", *flags, str(patch)], cwd=root, check=True)
+        post = target.read_bytes()
+        need(blob(post) == AFTER, "unexpected patched blob")
+        subprocess.run(["git", "apply", "-R", "--check", str(patch)], cwd=root, check=True)
+        old, new = guard(orig), guard(post)
+        # Compile the actual old and new C statements, not copies of the condition.
+        code = """
+#include <stdio.h>
+#include <stdbool.h>
+enum { USB_ROLE_NONE, USB_ROLE_HOST, USB_ROLE_DEVICE };
+#define UCSI_USB4_IMPLIES_USB 4
+#define UCSI_CONSTAT(con, name) (name)
+struct ucsi { unsigned long quirks; };
+struct connector { struct ucsi *ucsi; };
+"""
+        for name, condition in (("old_guard", old), ("new_guard", new)):
+            code += f"""
+static int {name}(int u_role, bool usb, bool gen3, bool gen4, bool quirk)
+{{
+ bool PARTNER_FLAG_USB = usb, PARTNER_FLAG_USB4_GEN3 = gen3, PARTNER_FLAG_USB4_GEN4 = gen4;
+ struct ucsi ucsi = {{ .quirks = quirk ? UCSI_USB4_IMPLIES_USB : 0 }};
+ struct connector connector = {{ .ucsi = &ucsi }}, *con = &connector;
+{condition}
+ return u_role;
+}}
+"""
+        code += """
+int main(void)
+{
+ unsigned int cases = 0, old_bad = 0, fixed = 0;
+ for (int role = USB_ROLE_NONE; role <= USB_ROLE_DEVICE; role++)
+ for (int bits = 0; bits < 16; bits++) {
+    bool usb = bits & 1, gen3 = bits & 2, gen4 = bits & 4, quirk = bits & 8;
+    int expected = (usb || (quirk && (gen3 || gen4))) ? role : USB_ROLE_NONE;
+    int before = old_guard(role, usb, gen3, gen4, quirk);
+    int after = new_guard(role, usb, gen3, gen4, quirk);
+    cases++;
+    if (before != expected) old_bad++;
+    if (after != expected) return 1;
+    if (before != after) fixed++;
+ }
+ if (old_bad != 8 || fixed != old_bad || cases != 48) return 2;
+ printf("%u combinations PASS; %u incorrect old results corrected\\n", cases, fixed);
+ return 0;
+}
+"""
+        (root / "guard.c").write_text(code)
+        subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror", str(root/"guard.c"), "-o", str(root/"guard")], check=True)
+        subprocess.run([str(root/"guard")], check=True)
+        subprocess.run(["git", "apply", "-R", str(patch)], cwd=root, check=True)
+        need(target.read_bytes() == orig, "reverse application differs")
+        print("exact before/after blobs and reversal PASS")
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit("STOP: " + str(exc))
