@@ -140,6 +140,7 @@ int main(void)
  feed_steps();assert(!run_round(FEED));assert(healthy);clear_seq();
  online=7;assert(oneli_watchdog_flip_join(&token));assert(!guards && !hotplug);online=8;
  badcpu=2;assert(oneli_watchdog_flip_join(&token));assert(!guards && !hotplug);badcpu=99;
+ qos_fail=true;assert(oneli_watchdog_flip_join(&token));assert(!guards && !hotplug);qos_fail=false;
  step(STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));assert(token && client==ACTIVE && guards && hotplug);clear_seq();
  assert(enabled_store(NULL,NULL,"0",1)==-EBUSY);assert(watch_pm_event(NULL,PM_SUSPEND_PREPARE,NULL)==NOTIFY_BAD);clear_seq();
  assert(oneli_watchdog_flip_age(token)==0);
