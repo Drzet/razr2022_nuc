@@ -648,11 +648,27 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
 --- a/drivers/power/supply/oneli_flip.c
 +++ b/drivers/power/supply/oneli_flip.c
-@@ -468,14 +468,14 @@
+@@ -468,14 +468,30 @@
  		}
  	}
  	if (f->cycle.mode == WALL && d.ma && !watching) {
 -		/* Hotplug may sleep. Take a fresh sample before any enable. */
++		/* Rendezvous can wait for an unresponsive CPU. Before it,
++		 * positively inhibit both pack paths and CE, even if the
++		 * cached demand says off. No enabled output may wait here.
++		 */
++		ret = inhibit(&f->ctl);
++		if (!ret)
++			ret = confirm(&f->ctl, (struct demand){0});
++		if (!ret)
++			ret = expect_bits(&f->ctl, STATUS1, 0x18, 0);
++		if (ret || now_ms() - f->sample_start >= SAMPLE_MS) {
++			defer_sample(f, ret ?: -ETIMEDOUT, "watch-pre-inhibit",
++				     &s, watch_age());
++			goto out;
++		}
++		f->ctl.applied = (struct demand){0};
++		f->ctl.valid = 1;
 +		/* Watchdog setup may sleep. Take a fresh sample before any enable. */
  		ret = core_start(&wdd);
  		if (ret) {
@@ -665,7 +681,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  		f->cycle.previous = 0;
  		f->cycle.policy.budget_ma = 0;
  		f->cycle.policy.deficit_until_ms = 0;
-@@ -952,6 +952,9 @@
+@@ -952,6 +968,9 @@
  	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA |
  				     I2C_FUNC_SMBUS_READ_WORD_DATA))
  		return -EOPNOTSUPP;
@@ -675,7 +691,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  	f = devm_kzalloc(dev, sizeof(*f), GFP_KERNEL);
  	if (!f)
  		return -ENOMEM;
-@@ -1009,7 +1012,7 @@
+@@ -1009,7 +1028,7 @@
  	if (ret)
  		return ret;
  	f->pm.notifier_call = sleep_event;
