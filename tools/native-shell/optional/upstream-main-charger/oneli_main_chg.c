@@ -101,7 +101,7 @@ static_assert(PROFILE_WORDS * sizeof(__le32) == 36);
 /* Property IDs from the public qti_glink_charger.h enum. */
 enum prop {
 	FV = 4, FCC = 5, ITERM = 6, FG_ITERM = 7,
-	BC = 8, QC = 9, PD = 10, DISABLE = 13,
+	BC = 8, QC = 9, PD = 10, WLS = 11, DISABLE = 13,
 	PROP_COUNT = 14,
 };
 
@@ -124,7 +124,7 @@ struct charger {
 
 	/* Policy fields: worker only, then remove after cancel_work_sync. */
 	u32 cache_epoch, cache[PROP_COUNT];
-	bool valid[PROP_COUNT], have_batt, disabled_by_us, profile_sent;
+	bool valid[PROP_COUNT], have_batt, disabled_by_us, introduced, profile_sent;
 	bool have_log;
 	s32 last_log[4];
 	s32 batt[BATT_WORDS];
@@ -138,6 +138,16 @@ struct charger {
 };
 
 static struct platform_device *diag_device;
+
+/* What the bootloader says about this phone, stock reads it from there too.
+ * /proc/bootconfig is not open to a module, charge-heat hands it over.
+ */
+static char *radio = "";
+module_param(radio, charp, 0444);
+MODULE_PARM_DESC(radio, "androidboot.radio");
+static char *hwrev = "";
+module_param(hwrev, charp, 0444);
+MODULE_PARM_DESC(hwrev, "androidboot.hwrev");
 
 static void finish_locked(struct charger *c, int result)
 {
@@ -377,6 +387,59 @@ static int write_value(struct charger *c, enum prop id, u32 value,
 	return 0;
 }
 
+/* mmi_get_sku_type and its table, the order of the comparisons counts */
+static u32 sku_type(void)
+{
+	static const struct { const char *name; size_t len; u32 type; } sku[] = {
+		{ "PRC", 3, 1 }, { "ROW", 3, 2 }, { "NA", 2, 3 }, { "VZW", 3, 4 },
+		{ "JPN", 3, 5 }, { "ITA", 3, 6 }, { "NAE", 3, 7 }, { "SUPERSET", 8, 8 },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(sku); i++)
+		if (!strncmp(sku[i].name, radio, sku[i].len))
+			return sku[i].type;
+	return 0;
+}
+
+/* qti_charger_init before the profile: once, and in this order. */
+static int write_introduction(struct charger *c, u32 epoch)
+{
+	u16 rev = 0;
+	const struct { u32 property, value, size; bool must; } hello[] = {
+		{ 15, 0, 4, true },		/* OEM_PROP_FACTORY_MODE */
+		{ 16, 0, 4, true },		/* OEM_PROP_FACTORY_VERSION */
+		{ 41, sku_type(), 1, false },	/* OEM_PROP_SKU_TYPE, u8 */
+		{ 42, kstrtou16(hwrev, 16, &rev) ? 0 : rev, 2, false },	/* OEM_PROP_HW_REVISION, u16 */
+	};
+	unsigned int i;
+	int ret;
+
+	if (c->introduced)
+		return 0;
+	for (i = 0; i < ARRAY_SIZE(hello); i++) {
+		struct oem_write_req req = {
+			.hdr = {
+				.owner = cpu_to_le32(OEM_OWNER),
+				.type = cpu_to_le32(PMIC_GLINK_REQ_RESP),
+				.opcode = cpu_to_le32(OEM_WRITE),
+			},
+			.property = cpu_to_le32(hello[i].property),
+			.words[0] = cpu_to_le32(hello[i].value),
+			.data_size = cpu_to_le32(hello[i].size),
+		};
+
+		ret = exchange(c, &req, sizeof(req), OEM_WRITE, epoch, false, NULL);
+		pr_info(DIAG_NAME ": introduction property %u value %#x: %d\n",
+			hello[i].property, hello[i].value, ret);
+		/* Stock goes on when the last two are refused, not without an answer. */
+		if (ret && (hello[i].must || ret != -EREMOTEIO))
+			return ret;
+	}
+	c->introduced = true;
+	return 0;
+}
+
 /* qti_charger_write_profile sends this even when no profile-data exists. */
 static int write_profile(struct charger *c, u32 epoch)
 {
@@ -457,6 +520,15 @@ static int update_policy(struct charger *c, u32 epoch)
 
 	if (c->cache_epoch != epoch)
 		reset_cache(c, epoch);
+	/* Another driver in stock: it does not wait for anything below. */
+	limit = READ_ONCE(c->fcc_limit_ma);
+	set_thermal_limit(c, limit >= FCC_MAX_MA ? BC_FREE_UA : limit * 1000U);
+	/* Without these stock's qti_charger_init ends and nothing else is sent. */
+	if (!*radio || !*hwrev)
+		return 0;
+	ret = write_introduction(c, epoch);
+	if (ret)
+		return ret;
 	/* Stock profile setup precedes initial charger telemetry/constraints. */
 	ret = write_profile(c, epoch);
 	if (ret)
@@ -474,8 +546,6 @@ static int update_policy(struct charger *c, u32 epoch)
 	/* Stock STEP_STOP uses target_fcc=-EINVAL, converted to microamps. */
 	fcc = stop ? (u32)(-EINVAL * 1000) :
 		FCC_MAX_MA * 1000U;
-	limit = READ_ONCE(c->fcc_limit_ma);
-	set_thermal_limit(c, limit >= FCC_MAX_MA ? BC_FREE_UA : limit * 1000U);
 
 	/* A stop comes first, an unanswered message before it must not hold it up. */
 	if (stop) {
@@ -491,6 +561,9 @@ static int update_policy(struct charger *c, u32 epoch)
 	if (ret)
 		return ret;
 	ret = changed(c, PD, 30000, epoch);
+	if (ret)
+		return ret;
+	ret = changed(c, WLS, 10000, epoch);
 	if (ret)
 		return ret;
 	ret = changed(c, FV, 4400000, epoch);
@@ -743,6 +816,9 @@ static int __init charger_init(void)
 		pr_err(DIAG_NAME ": requires Oneli margay6 (7.3.0-rc6-margay6)\n");
 		return -ENODEV;
 	}
+
+	if (!*radio || !*hwrev)
+		pr_err(DIAG_NAME ": no radio or hwrev from the bootloader, only the heat limit works\n");
 
 	np = of_find_compatible_node(NULL, NULL, "qcom,sm8450-pmic-glink");
 	if (!np)

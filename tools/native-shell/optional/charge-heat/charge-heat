@@ -19,7 +19,7 @@ install)
   [ -z "${2:-}" ] || [ -f "$2" ] || halt "no file $2, nothing changed"
   install -d -m 755 "$L" "$U"
   if [ -n "${2:-}" ]; then "$SC" stop $N.service 2>/dev/null || true; unload; install -m 644 "$2" "$L/driver.ko"; fi
-  install -m 755 "$D/$N" "$L/$N"; install -m 644 "$D/$N.service" "$U/$N.service"
+  install -m 755 "$D/$N" "$L/$N"; install -m 755 "$D/load-driver" "$L/load-driver"; install -m 644 "$D/$N.service" "$U/$N.service"
   "$SC" daemon-reload; "$SC" enable -q $N.service; "$SC" restart $N.service
   sleep 2; "$SC" is-active -q $N.service || halt "the service did not start, see: journalctl -u $N"
   echo "RESULT: installed, log in /var/log/$N.log" ;;

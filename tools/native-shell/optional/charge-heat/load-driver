@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+# Loads the charger driver with what the bootloader says about this phone, as Android's driver reads it.
+D=/usr/local/lib/oneli-charge-heat/driver.ko; [ -f "$D" ] || exit 0
+[ ! -d /sys/module/oneli_main_chg ] || exit 0
+given() { tr '\0' '\n' < /proc/bootconfig | sed -nE "s/^androidboot\\.$1 *= *\"?([^\" ]*).*/\\1/p" | head -n 1; }
+exec /usr/sbin/insmod "$D" radio="$(given radio)" hwrev="$(given hwrev)"

@@ -93,7 +93,7 @@ class Files(unittest.TestCase):
             run = lambda *a: subprocess.run(['bash', str(D / 'charge-heat'), *a], env=env, check=True, capture_output=True)
             run('install', str(ko))
             lib = Path(root, 'usr/local/lib/oneli-charge-heat')
-            self.assertEqual(sorted(p.name for p in lib.iterdir()), ['driver.ko', 'oneli-charge-heat'])
+            self.assertEqual(sorted(p.name for p in lib.iterdir()), ['driver.ko', 'load-driver', 'oneli-charge-heat'])
             run('back')
             self.assertFalse(lib.exists())
             self.assertFalse(Path(root, 'etc/systemd/system/oneli-charge-heat.service').exists())
