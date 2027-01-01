@@ -1,4 +1,4 @@
-# What works · 31 December 2026
+# What works · 1 January 2027
 
 **On the phone: kernel `margay5`** (`7.3.0-rc6-margay5`, image `4570946c`, recipe `46eccaf7ed0e`), Debian 13 with KDE Plasma. Way back: `margay4-paired`. This is the only status file.
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | Start, storage, Debian | works. After power-off with a charger attached the phone starts in charging mode, the power key then starts Linux | 18 Dec |
 | Inner screen | works, 60 Hz. Thin lines through text are gone | in1, lines `margay3` |
-| Outer screen | works. **Fault:** comes on with a monitor although the phone is open ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) | iris3-cover2 |
+| Outer screen | works. Came on with a monitor although the phone was open, repaired 27 Dec, to be watched ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) | iris3-cover2 |
 | Touch, both screens | works. Once two seconds without touch on the inner one (24 Dec) | in1 |
 | Folding | works: closing locks and changes to the outer screen, opening goes back in about 3 s. `oneli-fold off` switches it off | 25 Dec |
 | Rotation | works, with a lock button in the taskbar | 25 Dec |
@@ -25,12 +25,12 @@
 | Microphones | three, each heard on its own | 25 Dec, desktop `margay2` |
 | Sound over DisplayPort | heard once, both channels, on `margay1`. From the desktop and while unplugging not tried | 26 Dec |
 | Cameras | both rear ones, 30 pictures a second, upright, exposure steady. **Quality poor:** greenish checkerboard on white, one fixed focus, muted colours ([CAMERA](CAMERA.md)). The inner one does not answer, parked | in1 |
-| Fingerprint | unlocks the screen, `sudo` and admin windows. 15 touches with other fingers, none accepted: **no measured rate**. The password always works | in1 |
+| Fingerprint | unlocks the screen, `sudo` and admin windows. 15 touches with other fingers, none accepted: **no measured rate**. **Fault:** fails now and then ([#105](https://github.com/Drzet/razr2022_nuc/issues/105)). The password always works | in1 |
 | Clock | runs. Not yet shown after a power-off without network | in2 |
 | Battery, charging | main battery read and charged by the phone's own firmware. The percentage leaves out the flip battery. Motorola's 80 % limit is not active. **Fault:** a charger on a USB-A cable gives only 100 mA, use USB-C to C ([#142](https://github.com/Drzet/razr2022_nuc/issues/142)) | 16 Dec |
 | Flip battery | used by itself together with the main one, seen on `margay5`. Charges by itself since `margay4-paired`, there it stopped after about 75 s each time. The repair is in `margay5`: there the pack went from 167 to 371 mAh on 31 December, without a stop is not shown yet ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)) | `margay4-paired`, 30 Dec |
 | Drain, screen off | about 85 mA from both batteries together, about 0.35 W, over 4 h with Wi-Fi saving and memory on demand, Claude closed. The chip reaches no deep sleep. Memory stays at 1555 MHz ([#138](https://github.com/Drzet/razr2022_nuc/issues/138#issuecomment-8261765196)) | `margay5`, 31 Dec |
-| Memory on demand | works, switched on by hand on 31 December. The timer that does it after a restart is on, its own run was not seen yet | `margay5` |
+| Memory on demand | works, switched on by hand on 31 December. On again after the restart of 31 December, 19:17 `[INFERRED: by its timer]` | `margay5` |
 | Temperature | chip, board and both batteries logged. The chip slows down at about 95 °C. **No limit by case temperature, so no long full load** | iris3-cover2 |
 | Suspend | **does not wake up**, switched off | |
 | Volume keys, torch, vibration, flash | both volume keys, and a torch button with 200 mA ([#71](https://github.com/Drzet/razr2022_nuc/issues/71)). Vibration and camera flash not started | volume up and torch: `margay4`, 29 Dec |

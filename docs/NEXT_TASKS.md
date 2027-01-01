@@ -1,10 +1,12 @@
-# Open work · 31 December 2026
+# Open work · 1 January 2027
+
+"Now" and "The other work" were compared with the issues on 1 January. "Waiting" and the ideas are older and were not checked again.
 
 Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merges, deletes branches and tests on the phone. Nothing here releases a build or a flash by itself.
 
 **Goal (owner, 31 December): a working system, without tests that are not needed.** No public release until he asks.
 
-1. **Repair:** USB-A charger (#142) · reset when docking (#44) · cameras · DisplayPort sound from the desktop · vibration, flash. What needs a kernel is collected for one build.
+1. **Repair:** USB-A charger (#142) · fingerprint (#105) · reset when docking (#44) · cameras · DisplayPort sound from the desktop · vibration, flash. What needs a kernel is collected for one build.
 2. **Waits,** with a line in [STATUS](STATUS.md): suspend · inner camera · GPS, NFC · speaker protection · `ipcrouter` message (#43).
 
 ## Now
@@ -14,22 +16,21 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 - Optional, `coordinator`: `./run finish` in [`margay5`](../tools/native-shell/optional/margay5/README.md) after a normal restart. It only reads the installed kernel and needs cat5. Memory is on now, so first `echo on > ~/oneli/private/margay5/memory` on cat5.
 - Way back: `./run back` there, to `margay4-paired`. Needs cat5. Ask the owner first whether cat5 is at hand.
 
-1. **Flip battery · `flip`** ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)). It reads 396 of 712 mAh, the main one 1697 of 2660. Are these the learned capacities? From existing logs, no new charge test. No combined percentage before the answer.
+1. **Flip battery · `flip`** ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Answered from the logs: about 0.38 to 0.40 Ah are really there `[INFERRED]`, both packs together 2093 mAh. Open: a few saved log rows from 31 December, 02:16 to 02:29, by `on-phone`. One battery percentage for both packs is held until then. No new charge test, no kernel.
 2. **Standby · `power`** ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)), with `power-collapse` (#137), `power-suspend` (#139) and `on-phone` (#138). The audits and the reading tool are merged into `power/margay5` (PRs 140, 141), not main. **The quiet capture is done** ([#138](https://github.com/Drzet/razr2022_nuc/issues/138#issuecomment-8261765196)): about 85 mA, no deep state of the chip in 4 h, USB awake without a cable, about 200 timer interrupts a second. The USB trial of the same evening: USB goes to sleep without a cable and comes back, but the run stopped before the draw was measured, at the line `HS-PHY not in L2`. **No repeat is asked of the owner.** USB stays on for now. The Wi-Fi timer that may keep the chip awake is not changed, that could stall Wi-Fi. **Pauses until a next kernel is planned,** the parts for it are below. `suspend-session` is not released, no suspend.
 3. **USB-A charger is taken for a computer port, 100 mA · `kernel`** ([#142](https://github.com/Drzet/razr2022_nuc/issues/142)). Offline first. Until then USB-C to C.
 
 ### The other work
 
-1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65). `kernel` has handed the phone back on 28 December, #41 and #42 are only watched. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
-2. **Outer screen comes on with a monitor** ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) **· `kernel`.** Repair installed 27 December, right with a monitor on the dock. KDE's layout was right by itself then, so the program had nothing to correct. Just watch.
-3. **KWin crashes** ([#41](https://github.com/Drzet/razr2022_nuc/issues/41)) **· `kernel`.** Cause found: waking the screen by two taps writes into freed memory, a known fault of KWin. KDE's repair for our version ([`tools/kwin`](../tools/kwin/kwin-tap)) is installed and running since 28 December. Just watch: the crashes were rare.
-4. **A window for the eSIM · `cellular`.** **Done, 31 December:** [installed](../tools/esim-window/README.md), and the owner deleted his plan with it and then installed that plan on another phone.
-5. **The next kernel · `kernel`:**
+1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65), to be fitted to `margay5`. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
+2. **Fingerprint fails now and then** ([#105](https://github.com/Drzet/razr2022_nuc/issues/105)) **· `kernel`.** The second repair (PR 111) is in the repository. Whether the owner has installed it with `fp-update`, and whether it helps, is not recorded.
+3. **Automatic brightness** ([#70](https://github.com/Drzet/razr2022_nuc/issues/70)) **· `kernel`.** The light sensor is read and measured, it sits beside the rear flash. Not yet offered to the desktop.
+4. **The next kernel · `kernel`:**
    - `CONFIG_NF_CONNTRACK_MARK=y` ([#151](https://github.com/Drzet/razr2022_nuc/issues/151)). Without it NordVPN's firewall, kill switch and Meshnet permissions do not work. Built in, so kernel and all modules are built anew. Until then `nordvpn set firewall off`: VPN without a kill switch.
    - Candidate, to be reviewed for the recipe: [`0001`](https://github.com/Drzet/razr2022_nuc/blob/power/margay5/tools/native-shell/optional/usb-runtime-l2/README.md) for the message `HS-PHY not in L2`. It only corrects the message.
    - A choice: tracing of what keeps the chip awake, [`idle-events`](https://github.com/Drzet/razr2022_nuc/blob/power/margay5/tools/native-shell/optional/power-collapse/idle-events/README.md) (#137). Its command for the owner is not ready yet, see [#136](https://github.com/Drzet/razr2022_nuc/issues/136).
    - Its recipe: without the long unattended trial, the 30 minute drain and the 10 MB downloads.
-6. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
+5. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch goes into the next kernel after a B.
 
 ## Waiting
 
@@ -45,7 +46,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 ## Just watch, no test sessions
 
-Wi-Fi after days of use, clock after a power-off, inner touch losing its bus, first picture after a start, SLPI crashes, `SWR bus clsh detected` in the kernel log, `invalid ipcrouter packet` ([#43](https://github.com/Drzet/razr2022_nuc/issues/43)). Save the log only when something goes wrong.
+KWin crashes ([#41](https://github.com/Drzet/razr2022_nuc/issues/41), repaired 28 December), outer screen with a monitor ([#42](https://github.com/Drzet/razr2022_nuc/issues/42), repaired 27 December), Wi-Fi after days of use, clock after a power-off, inner touch losing its bus, first picture after a start, SLPI crashes, `SWR bus clsh detected` in the kernel log, `invalid ipcrouter packet` ([#43](https://github.com/Drzet/razr2022_nuc/issues/43)). Save the log only when something goes wrong.
 
 ## Ideas for later
 
