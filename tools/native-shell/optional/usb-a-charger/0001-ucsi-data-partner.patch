@@ -1,0 +1,33 @@
+Subject: [PATCH] usb: typec: ucsi: retain the USB data flag requirement without the USB4 quirk
+SPDX-License-Identifier: GPL-2.0-only
+
+The USB4 exception must only bypass the USB data flag when the quirk
+is set and a USB4 generation flag is present. For all other partners,
+no advertised USB data support means no USB controller role. The
+current conjunction fails to suppress the role on non-quirked systems.
+
+This restores the stock Motorola role guard on SM8450/SM8475 without
+altering the X1E80100 USB4 exception. Whether this affects Oneli #142
+charger classification is not yet established on hardware.
+
+Fixes: 0c8ee850572b ("usb: typec: ucsi: Add UCSI_USB4_IMPLIES_USB quirk for X1E80100")
+---
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+index 96bebc35a065..ad17d9fda725 100644
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -1453,10 +1453,11 @@
+ 			typec_partner_set_usb_mode(con->partner, USB_MODE_USB4);
+ 	}
+ 
++	/* Only enable the controller for a data-capable partner. */
+ 	if ((!UCSI_CONSTAT(con, PARTNER_FLAG_USB)) &&
+-	    ((con->ucsi->quirks & UCSI_USB4_IMPLIES_USB) &&
+-	     (!(UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN3) ||
+-		UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN4)))))
++	    (!(con->ucsi->quirks & UCSI_USB4_IMPLIES_USB) ||
++	     !(UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN3) ||
++	       UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN4))))
+ 		u_role = USB_ROLE_NONE;
+ 
+ 	dev_dbg(con->ucsi->dev, "oneli-ucsi role-request port=%u role=%d switch=%d\n",
