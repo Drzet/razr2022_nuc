@@ -1,0 +1,33 @@
+DRAFT FOR OWNER REVIEW — NOT SENT
+
+To: Veera Sundaram Sankaran <quic_veeras@quicinc.com>
+Subject: Question about SDE command-mode CTL cleanup and split encoders
+
+Hi Veera,
+
+We're bringing up mainline Linux on the Motorola razr 2022 (SM8475).
+We found a black-screen regression when the command-mode cover screen
+and a DP monitor exchange CTLs. Your downstream change 030e3f15a7d6
+(Change-Id I7f21ef46178ce3943ee85abdf29f7cdef93d7c52) describes related
+stale INTF_ACTIVE state:
+
+https://github.com/nexphone-qcm6490/android_kernel_qcom_sm8350-modules/commit/030e3f15a7d6fbeeef9c7dabd1ceec3d5459011f
+
+Calling the mainline common cleanup on the master encoder restored
+the tested cover+DP configuration, but we have not established whether
+this is correct for split command-mode or shared CTL cases. Xi Zhang's
+v2 3/6 already proposes a broader cleanup, and patch 2/6 addresses
+the allocation lifetime:
+
+https://lore.kernel.org/dri-devel/20261026-msm-dpu-res-clean-v2-3-3d864435186e@gmail.com/
+
+Do you recall whether your original downstream helper needed
+once-per-virtual-encoder or once-per-physical-encoder teardown for
+dual-DSI/split CMD and shared CTL cases, and whether there were ordering
+constraints on flush/start after interface disable? Are you aware of
+an earlier upstream submission or further downstream fixes?
+
+We want to credit your original work accurately and avoid duplicating
+or competing with Xi's series.
+
+Thank you.
