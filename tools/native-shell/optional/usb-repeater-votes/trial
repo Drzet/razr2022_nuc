@@ -1,0 +1,149 @@
+#!/bin/bash
+# One local supervised session; no boot, build, install or permanent files.
+set -Eeuo pipefail
+export LC_ALL=C
+p=/sys/bus/platform/devices/a600000.usb/power
+s=/sys/class/power_supply
+u=$s/qcom-battmgr-usb
+d=/sys/class/udc/a600000.usb/state
+r=/sys/class/usb_role/a600000.usb-role-switch/role
+m=/sys/module/oneli_votes
+ko=$(dirname "$(readlink -f "$0")")/oneli_votes.ko
+names=(oneli-s10b-radio-io-usb-dp oneli-l2b-usb-dp)
+mins=(1800000 3075000)
+maxs=(1800000 3300000)
+declare -a paths=() before=()
+started=0
+owned=0
+stop(){ echo "STOP: $*" >&2; exit 1; }
+detached(){ [[ -d /sys/class/typec/port0 && ! -e /sys/class/typec/port0-partner && "$(cat "$u/online")" == 0 && "$(cat "$s/qcom-battmgr-wls/online")" == 0 && "$(cat "$r")" == device && "$(cat "$d")" == "not attached" ]]; }
+wait_status(){
+    local desired=$1 i
+    for ((i=0;i<30;i++)); do
+        [[ "$(cat "$p/runtime_status")" == "$desired" ]] && return 0
+        sleep 1
+    done
+    return 1
+}
+rails(){
+    local i state uv users
+    for i in 0 1; do
+        state=$(cat "${paths[i]}/state") || return 1
+        uv=$(cat "${paths[i]}/microvolts") || return 1
+        users=$(cat "${paths[i]}/num_users") || return 1
+        printf '%s state=%s microvolts=%s num_users=%s\n' "${names[i]}" "$state" "$uv" "$users"
+        [[ "$state" == enabled && "$uv" =~ ^[0-9]+$ && "$users" =~ ^[0-9]+$ ]] || return 1
+        (( uv >= mins[i] && uv <= maxs[i] && users >= 1 )) || return 1
+    done
+}
+restore(){
+    local i n st
+    (( started )) || return 0
+    if ! printf 'on\n' > "$p/control" || ! wait_status active || [[ "$(cat "$p/control")" != on ]]; then
+        echo 'STOP: USB on/active not verified; unplug and restart normally. Any rail module remains loaded.' >&2
+        return 1
+    fi
+    if (( owned )); then
+        [[ -d "$m" ]] || { echo "STOP: owned module disappeared unexpectedly" >&2; return 1; }
+        st=$(cat "$m/parameters/status") || return 1
+        if [[ "$st" == 1 ]]; then
+            if ! rails; then
+                echo 'STOP: restored rail state unverified; unplug and restart normally; do not force unload.' >&2
+                return 1
+            fi
+            for i in 0 1; do
+                n=$(cat "${paths[i]}/num_users") || return 1
+                if [[ ! "$n" =~ ^[0-9]+$ ]] || (( n < 2 )); then
+                    echo 'STOP: normal driver vote not verified; unplug and restart normally; do not force unload.' >&2
+                    return 1
+                fi
+            done
+        fi
+        if ! printf '1\n' > "$m/parameters/release" ||
+           [[ "$(cat "$m/parameters/status")" != 2 ]] ||
+           ! rmmod oneli_votes || [[ -d "$m" ]]; then
+            echo 'STOP: vote release/unload failed; unplug and restart normally; do not force unload.' >&2
+            return 1
+        fi
+    fi
+    owned=0
+    started=0
+    [[ ! -d "$m" ]] || { echo 'STOP: a module not owned by this trial is present; do not unload it' >&2; return 1; }
+    echo 'RESTORED: USB on/active, diagnostic module absent'
+    rails || echo 'Rail post-restore readback unavailable'
+}
+finish(){
+    local rc=$?
+    trap - EXIT INT TERM HUP
+    restore || rc=1
+    exit "$rc"
+}
+[[ $EUID == 0 && -t 0 && -t 1 && -z "${SSH_CONNECTION:-}" && -z "${SSH_TTY:-}" ]] || stop 'run from a local phone terminal, not USB SSH or remote'
+[[ "$(uname -r)" == 7.3.0-rc6-margay6 ]] || stop 'wrong running kernel'
+[[ -f "$ko" && "$(modinfo -F name "$ko")" == oneli_votes && "$(modinfo -F vermagic "$ko" | cut -d" " -f1)" == "$(uname -r)" ]] || stop 'matching module missing'
+[[ ! -d "$m" ]] || stop 'module already loaded; do not start a second trial'
+[[ "$(cat "$p/control")" == on && "$(cat "$p/runtime_status")" == active ]] && detached || stop 'disconnect USB/dock/charging; normal on/active required'
+for b in qcom-battmgr-bat oneli-flip; do
+    n=$(cat "$s/$b/capacity")
+    [[ "$n" =~ ^[0-9]+$ ]] && (( n >= 20 && n <= 100 )) || stop 'both battery packs must be at least 20%'
+done
+for name in "${names[@]}"; do
+    found=()
+    for f in /sys/class/regulator/regulator.*/name; do
+        [[ -r "$f" && "$(cat "$f")" == "$name" ]] && found+=("${f%/name}")
+    done
+    (( ${#found[@]} == 1 )) || stop "regulator identity not unique: $name"
+    paths+=("${found[0]}")
+done
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+for partner in 'power bank A port with USB meter' 'cat5 computer port'; do
+    echo "NEXT: $partner. Disconnect everything first."
+    read -r -t 30 -p 'Press Enter when phone is unplugged: ' || stop 'not confirmed'
+    detached && [[ "$(cat "$p/control")" == on && "$(cat "$p/runtime_status")" == active ]] || stop 'not detached/on/active'
+    rails || stop 'normal powered rails not verified'
+    for i in 0 1; do before[i]=$(cat "${paths[i]}/num_users"); done
+    cursor=$(journalctl -k -b -n 1 --show-cursor --no-pager | sed -n 's/^-- cursor: //p')
+    [[ -n "$cursor" ]] || stop 'cannot establish new kernel log boundary'
+    [[ ! -d "$m" ]] || stop 'module appeared before load'
+    started=1
+    insmod "$ko" || stop 'module load failed'
+    owned=1
+    [[ "$(cat "$m/parameters/status")" == 1 ]] || stop 'two votes not acquired'
+    rails || stop 'held rail readback failed'
+    for i in 0 1; do
+        n=$(cat "${paths[i]}/num_users")
+        [[ "$n" =~ ^[0-9]+$ ]] && (( n == before[i] + 1 )) || stop 'expected one new enabled consumer per rail not verified'
+    done
+    detached || stop 'unexpected attachment before suspend'
+    printf 'auto\n' > "$p/control"
+    wait_status suspended || stop 'no runtime suspend'
+    detached && [[ "$(cat "$p/runtime_status")" == suspended && "$(cat "$p/control")" == auto ]] || stop 'preplug detached suspend not verified'
+    rails || stop 'rail votes not held during suspend'
+    logs=$(journalctl -k -b --after-cursor="$cursor" --no-pager -o short-monotonic)
+    if grep -Ei 'repeater cleanup deferred|reset assertion failed|power cleanup failed|phy exit failed|phy poweroff failed|oneli_votes:.*(failed|uncertain)' <<< "$logs"; then stop 'shutdown or vote error'; fi
+    cursor=$(journalctl -k -b -n 1 --show-cursor --no-pager | sed -n 's/^-- cursor: //p')
+    [[ -n "$cursor" ]] || stop 'cannot establish preplug log boundary'
+    detached && [[ "$(cat "$p/runtime_status")" == suspended ]] || stop 'USB woke before plug'
+    echo "PLUG IN NOW: $partner. Recording for 30 seconds."
+    for ((j=0;j<30;j++)); do
+        printf 't=%02ds ' "$j"
+        printf 'runtime=%s online=%s current_max=%s usb=%s ' "$(cat "$p/runtime_status")" "$(cat "$u/online")" "$(cat "$u/current_max")" "$(cat "$d")"
+        if [[ -r "$u/usb_type" ]]; then printf 'type=%s' "$(cat "$u/usb_type")"; fi
+        printf '\n'
+        sleep 1
+    done
+    logs=$(journalctl -k -b --after-cursor="$cursor" --no-pager -o short-monotonic)
+    grep -Ei 'prop7[=:]|oneli-adapter|oneli-ucsi status' <<< "$logs" || echo 'prop7 not recorded'
+    rails || stop 'postplug rail state unreadable'
+    if [[ "$partner" == 'power bank A port with USB meter' ]]; then
+        echo 'Note USB meter voltage/current now; readback is not a meter.'
+    fi
+    restore || stop 'normal restoration failed'
+    echo 'Unplug before continuing.'
+    read -r -t 30 -p 'Press Enter when unplugged: ' || stop 'not confirmed'
+    detached || stop 'still attached'
+done
+echo 'DONE: both observations complete; USB on/active and module absent.'
