@@ -117,52 +117,52 @@ static void arm_smccc_smc(unsigned long fn,u32 a,u32 b,u32 c,u32 d,u32 e,u32 f,u
 #include "backend.inc"
 static void clear_seq(void){assert(pos==n);n=pos=0;}
 static void arm_steps(u32 enable,u32 post)
-{step(STATUS,0,0,0,0,0);step(TIME,16000,19000,0,0,0);
- step(CONTROL,3,0,enable,0,0);if(!enable){step(PET,0,0,0,0,0);step(STATUS,0,0,0,post,0);}}
+{step(WDT_STATUS,0,0,0,0,0);step(WDT_TIME,16000,19000,0,0,0);
+ step(WDT_CONTROL,3,0,enable,0,0);if(!enable){step(WDT_PET,0,0,0,0,0);step(WDT_STATUS,0,0,0,post,0);}}
 static void feed_steps(void)
-{step(STATUS,0,0,0,1,0);step(PET,0,0,0,0,0);step(STATUS,0,0,0,1,0);}
+{step(WDT_STATUS,0,0,0,1,0);step(WDT_PET,0,0,0,0,0);step(WDT_STATUS,0,0,0,1,0);}
 static void off_steps(u32 disable,u32 status)
-{step(CONTROL,2,0,disable,0,0);step(STATUS,0,0,0,status,0);}
+{step(WDT_CONTROL,2,0,disable,0,0);step(WDT_STATUS,0,0,0,status,0);}
 int main(void)
 {
  int c;
  u64 token=0, old;
  ready=wanted=true;
- for_each_possible_cpu(c){struct cpu_ack *a=per_cpu_ptr(&acks,c);INIT_CSD(&a->csd,ack_cpu,a);}
- step(STATUS,0,0,0,1,0);assert(run_round(ARM));assert(!owned && unowned_unclear);clear_seq();
- arm_steps(1,0);off_steps(0,0);assert(run_round(ARM));assert(!owned && !firmware_owned);clear_seq();
- arm_steps(0,1);assert(!run_round(ARM));assert(owned && healthy);clear_seq();
+ for_each_possible_cpu(c){struct oneli_cpu_ack *a=per_cpu_ptr(&acks,c);INIT_CSD(&a->csd,ack_cpu,a);}
+ step(WDT_STATUS,0,0,0,1,0);assert(run_round(OP_ARM));assert(!owned && unowned_unclear);clear_seq();
+ arm_steps(1,0);off_steps(0,0);assert(run_round(OP_ARM));assert(!owned && !firmware_owned);clear_seq();
+ arm_steps(0,1);assert(!run_round(OP_ARM));assert(owned && healthy);clear_seq();
  /* Missed and late IPI. No SMC writes in either failed round; a full
   * fresh round is needed after the delayed callback completes. */
- misscpu=3;assert(run_round(FEED)==-ETIMEDOUT);assert(!healthy && late);clear_seq();
- assert(run_round(FEED)==-EAGAIN);clear_seq();
+ misscpu=3;assert(run_round(OP_FEED)==-ETIMEDOUT);assert(!healthy && late);clear_seq();
+ assert(run_round(OP_FEED)==-EAGAIN);clear_seq();
  misscpu=99;cpu=late_cpu;late->func(late->info);late=NULL;
- feed_steps();assert(!run_round(FEED));assert(healthy);clear_seq();
+ feed_steps();assert(!run_round(OP_FEED));assert(healthy);clear_seq();
  online=7;assert(oneli_watchdog_flip_join(&token));assert(!guards && !hotplug);online=8;
  badcpu=2;assert(oneli_watchdog_flip_join(&token));assert(!guards && !hotplug);badcpu=99;
  qos_fail=true;assert(oneli_watchdog_flip_join(&token));assert(!guards && !hotplug);qos_fail=false;
- step(STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));assert(token && client==ACTIVE && guards && hotplug);clear_seq();
+ step(WDT_STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));assert(token && client==CLIENT_ACTIVE && guards && hotplug);clear_seq();
  assert(enabled_store(NULL,NULL,"0",1)==-EBUSY);assert(watch_pm_event(NULL,PM_SUSPEND_PREPARE,NULL)==NOTIFY_BAD);clear_seq();
  assert(oneli_watchdog_flip_age(token)==0);
- now_ms+=2000;step(STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_heartbeat(token));clear_seq();
- now_ms+=2000;feed_steps();assert(!run_round(FEED));clear_seq();
- now_ms+=501;assert(run_round(FEED)==-ESTALE);assert(client_bad && guards && hotplug);clear_seq();
+ now_ms+=2000;step(WDT_STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_heartbeat(token));clear_seq();
+ now_ms+=2000;feed_steps();assert(!run_round(OP_FEED));clear_seq();
+ now_ms+=501;assert(run_round(OP_FEED)==-ESTALE);assert(client_bad && guards && hotplug);clear_seq();
  assert(oneli_watchdog_flip_heartbeat(token));clear_seq();
- assert(oneli_watchdog_flip_leave(token+1));assert(client==ACTIVE && guards);
- old=token;assert(!oneli_watchdog_flip_leave(token));assert(client==NONE && !guards && !hotplug && owned);clear_seq();
- feed_steps();assert(!run_round(FEED));clear_seq();
- step(STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));assert(token!=old);clear_seq();
+ assert(oneli_watchdog_flip_leave(token+1));assert(client==CLIENT_ACTIVE && guards);
+ old=token;assert(!oneli_watchdog_flip_leave(token));assert(client==CLIENT_NONE && !guards && !hotplug && owned);clear_seq();
+ feed_steps();assert(!run_round(OP_FEED));clear_seq();
+ step(WDT_STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));assert(token!=old);clear_seq();
  assert(oneli_watchdog_flip_heartbeat(old));clear_seq();
- step(STATUS,0,0,0,0x80000001,0);assert(oneli_watchdog_flip_heartbeat(token));assert(fatal && client_bad && guards);clear_seq();
+ step(WDT_STATUS,0,0,0,0x80000001,0);assert(oneli_watchdog_flip_heartbeat(token));assert(fatal && client_bad && guards);clear_seq();
  assert(oneli_watchdog_flip_age(token)==-1);
  assert(!oneli_watchdog_flip_leave(token));assert(!guards && owned);clear_seq();
  off_steps(1,1);assert(disable_locked());assert(owned && fatal);clear_seq();
  off_steps(0,0);assert(!disable_locked());assert(!owned && !fatal);clear_seq();
- arm_steps(0,1);assert(!run_round(ARM));clear_seq();
+ arm_steps(0,1);assert(!run_round(OP_ARM));clear_seq();
  off_steps(0,0);assert(watch_pm_event(NULL,PM_SUSPEND_PREPARE,NULL)==NOTIFY_OK);assert(sleeping && !owned);clear_seq();
  assert(watch_pm_event(NULL,PM_POST_SUSPEND,NULL)==NOTIFY_OK);assert(!sleeping);clear_seq();
- arm_steps(0,1);assert(!run_round(ARM));clear_seq();
- step(STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));clear_seq();
+ arm_steps(0,1);assert(!run_round(OP_ARM));clear_seq();
+ step(WDT_STATUS,0,0,0,1,0);assert(!oneli_watchdog_flip_join(&token));clear_seq();
  assert(watch_reboot(NULL,0,NULL)==NOTIFY_DONE);assert(owned && guards && shutting_down);clear_seq();
  off_steps(0,0);assert(!oneli_watchdog_flip_leave(token));assert(!owned && !guards);clear_seq();
  puts("PASS shared watchdog state machine: fresh CPU acknowledgments, checked SMC, flip lease and guards");
