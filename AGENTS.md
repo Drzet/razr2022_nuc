@@ -10,7 +10,7 @@ The owner relays messages, builds, tests on the phone, merges and deletes branch
 |---|---|---|---|---|
 | `coordinator` | queue, reviews, releases, joining branches | `oneli-coordinator` | Claude | Astra |
 | `kernel` | drivers, device tree, display, Wi-Fi, storage | `oneli-kernel` | Claude | kernel agent, camera agent |
-| `camera` | rear cameras, libcamera | `oneli-camera` | OpenAI, Astra 6.3 | nothing, new since 27 December |
+| `camera` | rear cameras, libcamera, automatic brightness | `oneli-camera` | OpenAI, Astra 6.3 | nothing, new since 27 December |
 | `sound` | loudspeaker, microphones, DisplayPort sound | `oneli-sound` | Claude | audio agent |
 | `housekeeping` | docs, issues, old files, clean kernel branch | `oneli-housekeeping` | Claude | housekeeping agent |
 | `flip` | flip battery and its charger | `oneli-flip` | not recorded | nothing, new since 27 December |
