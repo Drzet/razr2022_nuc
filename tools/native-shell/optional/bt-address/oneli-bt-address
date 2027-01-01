@@ -1,0 +1,153 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""A Bluetooth address of its own for each phone. On the phone, as root.
+  oneli-bt-address install   install the service. Paired devices stay: then the address of now is kept
+  oneli-bt-address status    is it in use. The address itself is never printed
+  oneli-bt-address back      service away. The file with the address stays
+  oneli-bt-address start     what the service runs: make the address if there is none, and set it"""
+import ctypes, os, secrets, shutil, socket, struct, subprocess, sys, time
+from pathlib import Path
+
+NAME = "oneli-bt-address"
+BIN, KEEP = Path("/usr/local/sbin") / NAME, Path("/var/lib") / NAME / "address"
+UNIT, RULE = Path("/etc/systemd/system") / f"{NAME}.service", Path("/etc/udev/rules.d") / f"70-{NAME}.rules"
+PAIRED, CLASS, DRIVER = Path("/var/lib/bluetooth"), Path("/sys/class/bluetooth"), "hci_uart_qca"
+# Bluetooth's management interface, include/net/bluetooth/mgmt.h
+READ_INFO, SET_POWERED, SET_PUBLIC_ADDRESS, NO_INDEX = 0x0004, 0x0005, 0x0039, 0x11
+
+UNIT_TEXT = f"""[Unit]
+Description=Bluetooth address of this phone
+Before=bluetooth.service
+
+[Service]
+Type=oneshot
+ExecStart={BIN} start
+
+[Install]
+WantedBy=bluetooth.service
+"""
+# Also when the controller appears later or again, for example after its driver was loaded anew
+RULE_TEXT = f'ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci[0-9]*", DRIVERS=="{DRIVER}", TAG+="systemd", ENV{{SYSTEMD_WANTS}}+="{NAME}.service"\n'
+
+
+def halt(text): sys.exit("STOP: " + text)
+
+
+def controller():
+    """Number of the phone's own controller. One in the dock or on USB has another driver."""
+    for d in sorted(CLASS.glob("hci*")):
+        driver = d / "device/driver"
+        if ":" not in d.name and driver.exists() and driver.resolve().name == DRIVER: return int(d.name[3:])
+    return None
+
+
+class Mgmt:
+    def __init__(self, index):
+        self.index = index; self.s = socket.socket(31, socket.SOCK_RAW, 1)       # AF_BLUETOOTH, BTPROTO_HCI
+        at = struct.pack("<HHH", 31, 0xffff, 3)                                  # no device, control channel
+        if ctypes.CDLL(None, use_errno=True).bind(self.s.fileno(), at, len(at)): raise OSError(ctypes.get_errno(), "management socket")
+        self.s.settimeout(10)
+
+    def ask(self, code, data=b""):
+        self.s.send(struct.pack("<HHH", code, self.index, len(data)) + data)
+        while True:
+            r = self.s.recv(2048); event, index, _ = struct.unpack_from("<HHH", r)
+            if event in (1, 2) and index == self.index and struct.unpack_from("<H", r, 6)[0] == code: return r[8], r[9:]
+
+    def info(self):
+        """(address, powered), or None while the controller is not ready or has no address"""
+        status, d = self.ask(READ_INFO)
+        if status == NO_INDEX: return None
+        if status: halt(f"the controller does not answer, status {status}")
+        return d[:6], bool(struct.unpack_from("<I", d, 13)[0] & 1)
+
+
+def until(seconds, what):
+    end = time.monotonic() + seconds
+    while True:
+        r = what()
+        if r or time.monotonic() > end: return r
+        time.sleep(0.1)
+
+
+def make():
+    """Random, locally administered, not for a group"""
+    a = bytearray(secrets.token_bytes(6)); a[5] = a[5] & 0xfc | 0x02
+    # 9E:8B:00 to 9E:8B:3F at the end are reserved for searching
+    return make() if a[2] == 0x9e and a[1] == 0x8b and a[0] < 0x40 else bytes(a)
+
+
+def text(a): return ":".join(f"{b:02X}" for b in reversed(a))
+
+
+def save(a):
+    KEEP.parent.mkdir(mode=0o700, parents=True, exist_ok=True); new = KEEP.with_suffix(".new")
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f: f.write(text(a) + "\n"); f.flush(); os.fsync(f.fileno())
+    new.replace(KEEP)
+
+
+def load():
+    if not KEEP.exists(): return None
+    try: a = bytes(reversed(bytes.fromhex(KEEP.read_text().strip().replace(":", ""))))
+    except ValueError: a = b""
+    if len(a) != 6 or a[5] & 3 != 2: halt(f"{KEEP} holds no usable address")
+    return a
+
+
+def start():
+    want = load()
+    if not want: want = make(); save(want); print("made an address for this phone")
+    index = controller()
+    if index is None: print("no controller yet, the service runs again when it appears"); return
+    m = Mgmt(index)
+    # After the start of its driver it is hidden until the firmware is loaded. Without an address it stays hidden
+    # for this question, but takes one. So: ask, and set it as soon as that is accepted
+    def ready():
+        i = m.info()
+        if i and i[0] == want: return "there"
+        if i:
+            # It has another address. For two seconds after its start it runs without counting as powered, and an
+            # address set then is never programmed (hci_power_on). On and off ends that state
+            if not i[1]: m.ask(SET_POWERED, b"\1")
+            m.ask(SET_POWERED, b"\0")
+        status, _ = m.ask(SET_PUBLIC_ADDRESS, want)
+        if status not in (0, NO_INDEX): halt(f"the address was refused, status {status}")
+        return "set" if status == 0 else None
+    done = until(30, ready) or halt("the controller was not ready in 30 s")
+    if done == "set" and not until(15, lambda: (m.info() or [None])[0] == want): halt("the controller did not take the address")
+    print("the controller has the address of this phone" + (" already" if done == "there" else ""))
+
+
+def install():
+    if not KEEP.exists():
+        index = controller(); now = until(5, Mgmt(index).info) if index is not None else None
+        paired = [p for p in PAIRED.glob("*/*/info")] if PAIRED.exists() else []
+        if now and (PAIRED / text(now[0])) in {p.parents[1] for p in paired}: save(now[0]); print("the address of now is kept, paired devices stay")
+        elif paired and not now: halt("Bluetooth is not running, so its address cannot be kept for the paired devices. Nothing was installed")
+        else: save(make()); print("new address, nothing was paired with the old one")
+    if Path(__file__).resolve() != BIN: BIN.parent.mkdir(parents=True, exist_ok=True); shutil.copyfile(__file__, BIN)
+    BIN.chmod(0o755); UNIT.write_text(UNIT_TEXT); RULE.write_text(RULE_TEXT)
+    for c in (["systemctl", "daemon-reload"], ["udevadm", "control", "--reload"], ["systemctl", "enable", "-q", NAME], ["systemctl", "start", NAME]):
+        if subprocess.run(c).returncode: halt(f"{' '.join(c)} failed. Way back: {BIN} back")
+    print("DONE: installed. Way back: " + f"{BIN} back")
+
+
+def status():
+    want, index = load(), controller(); now = Mgmt(index).info() if index is not None else None
+    print("address file:", "there" if want else "none")
+    print("controller:", "not there" if index is None else "no address or not ready" if not now else "has the address of this phone" if now[0] == want else "has ANOTHER address")
+    print("service:", subprocess.run(["systemctl", "is-enabled", NAME], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout.strip() or "not installed")
+
+
+def back():
+    subprocess.run(["systemctl", "disable", "-q", NAME], stderr=subprocess.DEVNULL)
+    for p in (UNIT, RULE, BIN): p.unlink(missing_ok=True)
+    subprocess.run(["systemctl", "daemon-reload"]); subprocess.run(["udevadm", "control", "--reload"])
+    print(f"DONE: service away. From the next start the kernel's address counts again, if it has one. {KEEP} stays")
+
+
+if __name__ == "__main__":
+    todo = {"install": install, "status": status, "back": back, "start": start}.get(" ".join(sys.argv[1:]))
+    if not todo: print(__doc__); sys.exit(2)
+    if os.geteuid(): halt("please run it with sudo")
+    todo()

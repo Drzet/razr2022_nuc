@@ -1,0 +1,35 @@
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 10:00:00 +0000
+Subject: [PATCH] arm64: dts: qcom: oneli: no fixed Bluetooth address
+
+Every phone with this device tree had the same address. It is set from
+Debian now, by oneli-bt-address in razr2022_nuc, one for each phone.
+Without that service the controller stays unconfigured.
+
+This takes back "local-bd-address for the WCN6855" as its own patch: the
+later patch for the power key has those lines as its context.
+---
+ arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts | 10 ----------
+ 1 file changed, 10 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+index 3a1698e9f..8391f33d5 100644
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -995,16 +995,6 @@ &pcie0 {
+ 	/delete-property/ msi-map-mask;
+ };
+ 
+-/*
+- * The WCN6855 carries a placeholder BD address, so without this the
+- * controller registers unconfigured. Fixed locally administered address
+- * 02:0E:11:00:00:B7 (byte order little-endian). The phone's real address is
+- * a private identifier and is not committed; a local overlay can replace it.
+- */
+-&oneli_bluetooth {
+-	local-bd-address = [ b7 00 00 11 0e 02 ];
+-};
+-
+ /* Power key and volume down (RESIN) on the PMK8350 PON. */
+ &pon_pwrkey {
+ 	status = "okay";
