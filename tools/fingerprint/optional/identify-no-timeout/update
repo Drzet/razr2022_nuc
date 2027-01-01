@@ -1,0 +1,61 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Run as the normal user. Build only on ARM64 Debian 13, cap to two jobs.
+# No package install, no kernel, PAM, firmware, identity, enrollment or verify operation.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); FP=$(cd "$HERE/../.." && pwd)
+halt() { echo "STOP: $*" >&2; exit 1; }
+recipe() {
+  (cd "$FP"
+   paths=(userspace enrol ta desktop/fp-update optional/identify-no-timeout/0001-identify-until-cancelled.patch optional/identify-no-timeout/install-library optional/identify-no-timeout/update)
+   [ -z "$(git status --porcelain --untracked-files=all -- "${paths[@]}")" ] || halt "the update inputs have local changes"
+   git ls-files -z -- "${paths[@]}" | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+}
+release() {
+  local want; want=$(recipe) || halt "cannot derive update recipe"
+  [ "$(cat "$HERE/released" 2>/dev/null)" = "$want" ] || halt "this fingerprint update is not released"
+}
+S() {
+  { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
+  ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"
+}
+build() {
+  [ "$(id -u)" != 0 ] || halt "build as your normal user; only installation uses root"
+  local c
+  for c in git curl meson ninja gcc pkg-config patch strip readelf xz tar; do command -v "$c" >/dev/null || halt "$c missing; use fp-update identify on prepared cat5"; done
+  pkg-config --exists glib-2.0 gusb || halt "GLib or GUsb development files missing; use fp-update identify on prepared cat5"
+  [ "$(df -Pm "$W" | awk 'END {print $4}')" -ge 1024 ] || halt "less than 1 GiB free for the build"
+  TMPDIR="$W" nice -n 10 "$FP/userspace/build-libfprint" "$W/library" --identify-no-timeout || halt "library not built; installed fingerprint files unchanged"
+  local lib=$W/library/libfprint-2.so.2
+  [ -s "$lib" ] && LC_ALL=C readelf -h "$lib" | grep -q 'Machine:.*AArch64' &&
+    LC_ALL=C readelf -d "$lib" | grep -q '(SONAME).*\[libfprint-2.so.2\]' || halt "built library is missing or has the wrong ELF architecture/SONAME"
+}
+remote() {
+  local mode=$1 x
+  S 'test -d /run/systemd/system' </dev/null || halt "unlocked desktop does not answer on cat5 USB"
+  x=$(S 'umask 077; mktemp -d /root/oneli-fp-identify.XXXXXX' </dev/null) || halt "no temporary phone directory"
+  [[ $x =~ ^/root/oneli-fp-identify\.[a-zA-Z0-9]{6}$ ]] || halt "bad temporary directory"
+  cp "$HERE/install-library" "$W/"
+  if [ "$mode" = apply ]; then cp "$W/library/libfprint-2.so.2" "$W/"; fi
+  local files=(install-library) arg=""
+  if [ "$mode" = apply ]; then files+=(libfprint-2.so.2); arg="'$x/libfprint-2.so.2'"; fi
+  if tar -C "$W" -cf - "${files[@]}" | S "tar -C '$x' --no-same-owner -xf -"; then
+    S "bash '$x/install-library' '$mode' $arg; r=\$?; rm -rf -- '$x'; exit \$r" </dev/null || halt "fingerprint update not completed; see the result above"
+  else
+    S "rm -rf -- '$x'" </dev/null || true
+    halt "files not copied; phone library unchanged"
+  fi
+}
+case "${1:-}" in
+  recipe) recipe; exit;;
+  back) exec sudo "$HERE/install-library" back;;
+  ""|cat5) release;;
+  back-cat5) ;;
+  *) halt "usage: update [back|recipe] (or fp-update identify|identify-back on cat5)";;
+esac
+mkdir -p "$HOME/.cache"; W=$(mktemp -d "$HOME/.cache/oneli-fp-identify.XXXXXX"); trap 'rm -rf -- "${W:?}"' EXIT
+case "${1:-}" in
+  "") build; sudo "$HERE/install-library" apply "$W/library/libfprint-2.so.2";;
+  cat5) build; remote apply;;
+  back-cat5) remote back;;
+esac
