@@ -88,3 +88,7 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 ## Proposed upstream submissions
 
 `tools/native-shell/optional/upstream-submission/adc` adapts the ADC7 conversion timeout change [614a7289926c](https://github.com/MotorolaMobilityLLC/kernel-msm/commit/614a7289926cb19ea7dfd8dec64498778bc19a04) by Subbaraman Narayanamurthy (GPL-2.0) and the existing [Oneli timeout correction](https://github.com/Drzet/razr2022_nuc/commit/58e4bb2fdeb2024ba3bfe96f70610716ff995a60) written with Claude. The timing and EOC checks follow Qualcomm's public downstream rationale. New host test and drafts by `upstream` with OpenAI assistance; no human sign-offs supplied. `dt` retains the same sources and licences as the earlier upstream device-tree RFC, with new mail-format prose. No private vendor source or firmware included.
+
+## Upstream DSC allocation proposal
+
+`tools/native-shell/optional/upstream-dsc-parity` retains the one-line correction first made with Claude at [ca15f18d023c](https://github.com/Drzet/razr2022_nuc/commit/ca15f18d023c70f783defef51b000ab2702d9653), on Linux GPL-2.0-only DPU code; the introducing [858ddb64f1ff](https://github.com/torvalds/linux/commit/858ddb64f1fffb95c411564bc10f79be5e8cc30d) is Kuogee Hsieh's work. Upstream rebase, changelog and GPL-2.0-or-later source-extraction test prepared with OpenAI assistance; no human sign-off or posting.

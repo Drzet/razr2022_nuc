@@ -1,0 +1,45 @@
+From 8c30b7459d82da820cb6090280d08f91f898e3f3 Mon Sep 17 00:00:00 2001
+From: Oneli RFC Draft <oneli-rfc@example.invalid>
+Date: Fri, 1 Jan 2027 11:54:55 +0000
+Subject: [PATCH] drm/msm/dpu: continue DSC search on pingpong parity mismatch
+
+The non-paired DSC allocator scans available DSC blocks in
+ascending index order. DSC and pingpong indices must have
+matching parity. If the first free DSC has the wrong parity,
+the allocator returns -ENAVAIL without looking at any later
+blocks, even when a compatible DSC is free.
+
+Continue the DSC search for the same pingpong instead. Increment
+the pingpong cursor and reservation count only on allocation.
+The existing end-of-search exhaustion check still returns
+-ENAVAIL when not enough matching DSC blocks are available.
+Paired allocation is unchanged.
+
+This is the one-line fix first developed in the Oneli project
+with Claude from code reading, not an isolated hardware failure.
+OpenAI coding assistance rebased the fix, audited its provenance
+and developed a host test extracting the actual reservation
+functions. The tested previous successful allocations remain
+unchanged, with additional valid allocations for mismatched
+initial parity. The combined Oneli display stack has hardware
+acceptance, but this individual fix was not isolated on hardware.
+
+Link: https://github.com/Drzet/razr2022_nuc/commit/ca15f18d023c70f783defef51b000ab2702d9653
+Fixes: 858ddb64f1ff ("drm/msm/dpu: improve DSC allocation")
+---
+ drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
+index 7e77d88f8..fe7680a2d 100644
+--- a/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
++++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_rm.c
+@@ -540,7 +540,7 @@ static int _dpu_rm_dsc_alloc(struct dpu_rm *rm,
+ 
+ 		ret = _dpu_rm_pingpong_dsc_check(dsc_idx, pp_idx);
+ 		if (ret)
+-			return -ENAVAIL;
++			continue;
+ 
+ 		global_state->dsc_to_crtc_id[dsc_idx] = crtc_id;
+ 		num_dsc++;
