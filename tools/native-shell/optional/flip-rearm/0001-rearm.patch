@@ -1,0 +1,179 @@
+Subject: [PATCH] power: supply: oneli: require measured use before charging again
+SPDX-License-Identifier: GPL-2.0-only
+
+By flip, issue 58. Apply after margay5 0016. Preserve the full latch
+through isolation and suspend. Never credit time across a missed sample.
+Keep every existing protection and charge limit.
+
+diff --git a/drivers/power/supply/oneli_auto.h b/drivers/power/supply/oneli_auto.h
+index 584d4e8e4ce5f441de7716140d1579dec7900848..2b03903c153d2563ae359b1f9ef2101a886ba1da 100644
+--- a/drivers/power/supply/oneli_auto.h
++++ b/drivers/power/supply/oneli_auto.h
+@@ -19,6 +19,67 @@ static inline void reset_cycle(struct automatic *a, unsigned long long ms)
+ 	*a = (struct automatic){.policy = p, .retry = retry, .rest_until = rest};
+ }
+ 
++/* Keep the first cause until actual use. 5% of one mAh is 180000 mA ms.
++ * A gap breaks the integration pair and the clear window, not the latch.
++ * use.path is recorded only after the driver confirms the bridge.
++ */
++static inline int full_signs(const struct reading *s)
++{
++	return (!!s->done) | ((s->soc == 100) << 1) |
++	       (!!(s->flags & 512) << 2) | ((s->flip_mv >= 4480) << 3);
++}
++
++static inline void account_full(struct automatic *a, const struct reading *s,
++				unsigned long long ms)
++{
++	struct protection *p = &a->policy;
++	int signs = full_signs(s);
++	int bridge = a->mode == USE_PACK && a->use.path != ISOLATE &&
++		     !s->online && !s->vbus && !s->charge_state;
++	unsigned long long dt = ms - p->sample_ms;
++
++	if (!p->full && signs) {
++		p->full = signs;
++		p->reference_mah = 0;
++		p->used_ma_ms = 0;
++		p->sample_ms = 0;
++	}
++	if (!p->full)
++		return;
++	if (!sane(s) || s->online != s->vbus || s->cooling < 0 || s->cooling >= 4) {
++		p->sample_ms = 0;
++		p->clear_ms = 0;
++		return;
++	}
++	if (!p->reference_mah) {
++		if (s->full_mah <= 0)
++			return;
++		p->reference_mah = s->full_mah;
++	}
++	if (!p->sample_ms || dt >= 12000)
++		p->clear_ms = 0;
++	else if (bridge) {
++		/* Credit only discharge seen at both ends. A reversal
++		 * debits the larger positive endpoint. Saturate at zero.
++		 */
++		int ma = s->flip_ma > p->previous_ma ? s->flip_ma : p->previous_ma;
++
++		if (ma < 0 && p->used_ma_ms < p->reference_mah * 3600000ULL)
++			p->used_ma_ms += (-ma) * dt;
++		if (ma > 0)
++			p->used_ma_ms -= p->used_ma_ms < ma * dt ? p->used_ma_ms : ma * dt;
++	}
++	p->sample_ms = ms;
++	p->previous_ma = bridge ? s->flip_ma : 0;
++	if (signs || s->soc > 95)
++		p->clear_ms = 0;
++	else if (!p->clear_ms)
++		p->clear_ms = ms;
++	else if (ms - p->clear_ms >= 60000 && p->reference_mah &&
++		 p->used_ma_ms >= p->reference_mah * 180000ULL)
++		p->full = 0;
++}
++
+ /* An off decision returns no grant, even if the caller logged an error. */
+ static inline const char *auto_demand(struct automatic *a, const struct reading *s,
+ 				      struct demand *out, unsigned long long ms)
+@@ -29,6 +90,7 @@ static inline const char *auto_demand(struct automatic *a, const struct reading
+ 	int bound = a->previous;
+ 
+ 	*out = (struct demand){0};
++	account_full(a, s, ms);
+ 	if (protected_now(&a->policy, s, ms))
+ 		return "protection";
+ 	if (!sane(s) || s->cooling < 0 || s->cooling >= 4)
+@@ -37,11 +99,6 @@ static inline const char *auto_demand(struct automatic *a, const struct reading
+ 		return "input-disagreement";
+ 	if (a->mode && a->mode != wanted)
+ 		return "source-change";
+-	/* Remember full even when it was first observed at rest. */
+-	if (s->done || s->soc == 100 || (s->flags & 512) || s->flip_mv >= 4480)
+-		a->policy.full = 1;
+-	else if (s->flip_mv < 4280)
+-		a->policy.full = 0;
+ 	if (a->mode == IDLE) {
+ 		struct protection probe = a->policy;
+ 
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+index ece9c553ff403597dac67a2a1e26823022fc71ed..dbe65dfa37ff96536ad2431f4a3d70d4d04544d2 100644
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -342,7 +342,7 @@ static void poll_pack(struct work_struct *work)
+ 	struct reading s = { 0 };
+ 	struct demand d = { 0 };
+ 	unsigned int generation;
+-	int remaining = 0, full = 0;
++	int remaining = 0, full = 0, held = -1;
+ 	s64 start, wait;
+ 	const char *why = "read-main";
+ 	int ret;
+@@ -436,6 +436,8 @@ static void poll_pack(struct work_struct *work)
+ 		goto out;
+ 	}
+ 	if (f->authorized && !f->latched) {
++		held = f->cycle.policy.full;
++		s.full_mah = full;
+ 		why = auto_demand(&f->cycle, &s, &d, now_ms());
+ 		if (why) {
+ 			if (f->cycle.policy.locked || (!strcmp(why, "flip-current") && s.flip_ma > 0) ||
+@@ -536,6 +538,15 @@ publish:
+ 	mod_delayed_work(system_unbound_wq, &f->expiry, msecs_to_jiffies(expiry_ms(f)));
+ 	queue_delayed_work(system_unbound_wq, &f->poll, msecs_to_jiffies(f->interval_ms));
+ out:
++	/* Report after any required inhibit. */
++	if (!held && f->cycle.policy.full)
++		dev_info(&f->sgm->dev,
++			 "flip-full done=%d soc100=%d fc=%d voltage=%d mv=%d soc=%d full_mah=%d\n",
++			 s.done, s.soc == 100, !!(s.flags & 512), s.flip_mv >= 4480,
++			 s.flip_mv, s.soc, full);
++	if (held > 0 && !f->cycle.policy.full)
++		dev_info(&f->sgm->dev, "flip-rearm used_ma_ms=%llu full_mah=%d soc=%d\n",
++			 f->cycle.policy.used_ma_ms, f->cycle.policy.reference_mah, s.soc);
+ 	mutex_unlock(&f->lock);
+ }
+ 
+diff --git a/drivers/power/supply/oneli_policy.h b/drivers/power/supply/oneli_policy.h
+index c6ee58922e0e7f7d18fcc8bcc3b13e94108724ba..24eaa4f851404dc5bc95bbba2c9456fa3daba6c1 100644
+--- a/drivers/power/supply/oneli_policy.h
++++ b/drivers/power/supply/oneli_policy.h
+@@ -10,7 +10,7 @@ enum bridge { ISOLATE, RESISTIVE, BOTH };
+ enum trip { CLEAR, OVP, OCCP, OCP };
+ struct reading {
+ 	int main_mv, main_ma, main_dc;
+-	int flip_mv, flip_ma, flip_dc, flags, soc;
++	int flip_mv, flip_ma, flip_dc, flags, soc, full_mah;
+ 	int cooling, die_dc, charge_state;
+ 	int online, usb_max_ma, usb_mv, vbus, ready, done;
+ };
+@@ -25,6 +25,8 @@ struct protection {
+ 	const char *denied;
+ 	unsigned long long until_ms;
+ 	int full;
++	int reference_mah, previous_ma;
++	unsigned long long used_ma_ms, sample_ms, clear_ms;
+ 	enum bridge path;
+ 	unsigned long long changed_ms;
+ 	int initialized, was_powered, no_low, no_high, ocp_count, in_ocp, locked;
+@@ -215,10 +217,6 @@ static inline struct demand request_pack(struct protection *p, const struct read
+ 	}
+ 
+ 	/* Do not join packs on external power, even with a weak source. */
+-	if (s->done || s->soc == 100 || (s->flags & 512) || s->flip_mv >= 4480)
+-		p->full = 1;
+-	else if (s->flip_mv < 4280 && s->soc < 100)
+-		p->full = 0;
+ 	/* A fourth loss of budget requires a confirmed unplug. */
+ 	if (p->usb_stops > 3 || ms < p->retry_usb_ms)
+ 		return deny(p, "usb-backoff");
+@@ -454,6 +452,8 @@ static inline void interrupted(struct protection *p, unsigned long long ms)
+ {
+ 	if (p->path == BOTH)
+ 		p->no_high = 1;
++	p->sample_ms = 0;
++	p->clear_ms = 0;
+ 	p->budget_ma = 0;
+ 	p->deficit_until_ms = 0;
+ 	move_to(p, ISOLATE, ms);
