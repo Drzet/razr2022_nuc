@@ -19,6 +19,9 @@ class Stock(unittest.TestCase):
                 self.assertEqual(start - clear, h.BACK)
                 want.append((sensor, start, TABLE[9 - int(action) - 1]))
         self.assertEqual(h.STEPS, tuple(want))
+        flip = s['MON-CHG-BATT3']
+        self.assertEqual([a - b for a, b in zip(flip['thresholds'], flip['thresholds_clr'])], [h.BACK] * 3)
+        self.assertEqual(h.FLIP_STEPS, tuple(('fuse', a, 4 - int(x)) for a, x in zip(flip['thresholds'], flip['action_info'])))
         f = s['FUSE_TEMP']
         names = [x.replace('-therm', '').replace('pa0', 'pa').replace('pa1', 'pa_1') for x in f['sensors']]
         self.assertEqual(h.WEIGHTS, dict(zip(names, f['weights'])))
@@ -50,7 +53,48 @@ class Decide(unittest.TestCase):
         self.assertEqual(h.decide(held, {'schg': None, 'fuse': None}), (held, 1500))
 
 
+    def test_flip_steps_and_way_back(self):
+        held, seen = set(), []
+        for fuse in (35900, 36000, 38000, 40000, None, 38100, 38000, 36100, 36000, 34100, 34000):
+            held, state = h.decide_flip(held, {'fuse': fuse})
+            seen.append(state)
+        self.assertEqual(seen, [0, 1, 2, 3, 3, 3, 2, 2, 1, 1, 0])
+
+
 class Files(unittest.TestCase):
+    def test_flip_gets_its_step(self):
+        with tempfile.TemporaryDirectory() as root:
+            iio = Path(root, 'sys/bus/iio/devices/iio:device0'); iio.mkdir(parents=True)
+            def heat_to(v):
+                for n in h.BOARD:
+                    (iio / ('in_temp_%s_therm_input' % n)).write_text('%d\n' % v)
+            answers = [{}] * 5
+            class NoModem:
+                def read(self):
+                    return answers.pop()
+            old, h.ROOT = h.ROOT, root
+            try:
+                heat = h.Heat(NoModem())
+                heat_to(39000); heat.cycle()  # a kernel without the file: nothing is made
+                state = Path(root + h.FLIP_FILE); self.assertFalse(state.exists())
+                state.parent.mkdir(parents=True); state.write_text('0\n')
+                seen = []
+                for v in (39000, 41000, 37000):
+                    heat_to(v); heat.cycle(); seen.append(state.read_text())
+                self.assertEqual(seen, ['2\n', '3\n', '2\n'])
+                state.write_text('0\n'); heat.cycle()  # the driver forgot it
+                self.assertEqual(state.read_text(), '2\n')
+            finally:
+                h.ROOT = old
+
+    def test_modem_that_is_gone(self):
+        answers = [{'pa': 57000, 'pa_1': 57000}, {'pa': 57000}, {}, {}]
+        class Modem:
+            def read(self):
+                return answers.pop(0)
+        heat = h.Heat(Modem())
+        self.assertEqual([sorted(heat.radio(now)) for now in (0, 30, 65, 95)], [['pa', 'pa_1'], ['pa', 'pa_1'], ['pa'], []])
+
     def test_writes_the_limit(self):
         with tempfile.TemporaryDirectory() as root:
             iio = Path(root, 'sys/bus/iio/devices/iio:device0'); iio.mkdir(parents=True)

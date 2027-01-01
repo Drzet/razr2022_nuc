@@ -31,7 +31,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
    - Current of a computer port from the USB driver itself, and the heat limit, both in `qcom_battmgr`. Then the separate driver has less to do.
    - Linux asks each charger for its offers (`GET_PDOS`), as Android does (#217). The debug window of `ucsi` asks for 24 bytes, this firmware allows 16.
    - A wake-up every 70 s while charging and asleep, as Android has it.
-   - Flip pack: Motorola's heat steps, a longer wait after `usb-voltage`, fewer log lines (#58).
+   - Flip pack: surface heat steps, 3 minutes of wait on a weak charger, fewer log lines (#58). Patch: [#239](https://github.com/Drzet/razr2022_nuc/pull/239), **in place of** the one of #235, which it contains. `charge-heat` tells it the step, so its new version comes along.
    - **The watchdog of #235,** `CONFIG_ONELI_GUNYAH_WATCHDOG=y`.
    - **The charging driver has to come along.** It loads on `7.3.0-rc6-margay6` only. Under another kernel the phone would charge without the heat steps, without Android's messages and with 100 mA on a computer. Either into the kernel or built again with it, and the service with it. Part of the recipe, checked at the start from RAM.
    - Connector repair `0001` of #142 and the one of #101: both treat a consequence, decide again.
