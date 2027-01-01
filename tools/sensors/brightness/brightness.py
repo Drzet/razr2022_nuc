@@ -1,7 +1,9 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: GPL-2.0-only
 """Oneli #70. Run install in Konsole. The installed copy handles toggle and remove."""
+import hashlib
 import json
+import tempfile
 import math
 import os
 from pathlib import Path
@@ -214,6 +216,8 @@ class Control:
 def listen(p, expected, check=False):
     control = Control()
     due = None
+    previous = None
+    verify = False
     latest = None
     first = time.monotonic()
     next_sample = 0
@@ -243,11 +247,26 @@ def listen(p, expected, check=False):
         if check:
             return "ready"
         next_sample = now+2
-        # With a quiet sensor, confirm the screen stayed the same over the dwell.
-        if not pending and abs(due-leak)>max(2,.05*leak):
+        # Sensor events and KWin frames have no shared timestamp. Never carry
+        # a pending change or the filtered lux across a different screen sample.
+        if previous is not None:
+            old_xy, old_leak = previous
+            if old_xy != xy or abs(old_leak-leak)>max(2,.05*old_leak):
+                control = Control()
+                previous = None
+                due = None
+                verify = True
+                if not pending:
+                    return "refresh",expected
+        if previous is None:
+            previous = xy,leak
+        elif pending and verify:
             control = Control()
-            due = None
-            continue
+            verify = False
+        elif verify:
+            # A quiet confirmation would reuse the transition's raw reading.
+            # Reopen once for a fresh pair before allowing a change.
+            return "refresh",expected
         pending = False
         target = control.target(now,expected,raw,leak)
         due = leak if control.last is not None else None
@@ -256,16 +275,16 @@ def listen(p, expected, check=False):
         if not power():
             return "off"
         if layout()!=xy:
-            control = Control()
-            latest = due = None
-            first = time.monotonic()
-            continue
+            return "refresh",expected
         if current()!=expected:
             return "manual"
         if not power():
             return "off"
         setlevel(target)
         expected = target
+        control = Control()
+        previous = None
+        verify = False
         latest = due = None
         first = time.monotonic()
         next_sample = first+2
@@ -321,6 +340,40 @@ def toggle():
         time.sleep(2)
 
 
+ORIGINAL = "f249ae513468edff694d42fdd2625bda1ede9c8230d65d0dc4c72162290c7566"
+BACKUP = ROOT / "before-switch-fix.py"
+
+
+def replace_script(data):
+    with tempfile.NamedTemporaryFile(dir=ROOT, delete=False) as f:
+        f.write(data)
+    os.replace(f.name,RUN)
+
+
+def update(undo=False):
+    old = RUN.read_bytes()
+    new = (BACKUP if undo else Path(__file__)).read_bytes()
+    if hashlib.sha256(new if undo else old).hexdigest()!=ORIGINAL:
+        raise RuntimeError("Expected the original #169 installation. Nothing changed")
+    if undo and old!=Path(__file__).read_bytes():
+        raise RuntimeError("Use the installed copy for rollback")
+    compile(new,str(RUN),"exec")
+    if not undo:
+        with BACKUP.open("xb") as f:
+            f.write(old)
+    try:
+        replace_script(new)
+        system("try-restart",UNIT)
+    except BaseException:
+        replace_script(old)
+        if not undo:
+            BACKUP.unlink()
+        raise
+    if undo:
+        BACKUP.unlink()
+    print("Original controller restored" if undo else "Brightness controller updated")
+
+
 def remove():
     if ROOT != Path(__file__).resolve().parent or not RUN.exists():
         raise RuntimeError("Use the installed copy to remove automatic brightness")
@@ -330,7 +383,7 @@ def remove():
         f.unlink(missing_ok=True)
     system("daemon-reload")
     call("kbuildsycoca6",timeout=30)
-    for f in (ROOT/"probe.c",ROOT/"probe",RUN):
+    for f in (ROOT/"probe.c",ROOT/"probe",BACKUP,RUN):
         f.unlink(missing_ok=True)
     ROOT.rmdir()
     print("Removed automatic brightness. Manual brightness stays at its current level.")
@@ -413,8 +466,8 @@ WantedBy=graphical-session.target
 
 if __name__=="__main__":
     try:
-        if len(sys.argv)!=2 or sys.argv[1] not in ("install","toggle","run","remove"):
-            raise RuntimeError("Choose install, toggle, run or remove")
-        {"install":install,"toggle":toggle,"run":daemon,"remove":remove}[sys.argv[1]]()
+        if len(sys.argv)!=2 or sys.argv[1] not in ("install","toggle","run","remove","update","rollback"):
+            raise RuntimeError("Choose install, update, rollback, toggle, run or remove")
+        {"update":update,"rollback":lambda: update(True),"install":install,"toggle":toggle,"run":daemon,"remove":remove}[sys.argv[1]]()
     except (Exception,KeyboardInterrupt) as error:
         sys.exit("Stopped: "+(str(error) or "cancelled"))
