@@ -17,7 +17,7 @@ BOARD, PA = ('msm', 'schg', 'chg', 'wifi'), ('pa', 'pa_1')
 STEPS = (('schg', 36000, 4787), ('schg', 38000, 3000), ('schg', 40000, 2500),
          ('fuse', 38000, 1500), ('fuse', 46000, 1000))
 BACK, PERIOD = 2000, 5
-FREE = 4000  # no step holds: what the driver uses when nothing is written
+FREE = 0  # no step holds: no limit, what the driver starts with
 LIMIT_FILES = ('/sys/module/*/parameters/fcc_limit_ma', '/sys/class/power_supply/*/fcc_limit_ma',
                '/sys/bus/*/devices/*/fcc_limit_ma')
 CTRL, LOOKUP, NEW_SERVER = 0xfffffffe, 10, 4
@@ -156,7 +156,7 @@ class Heat:
         if current != self.current:
             shown = ['%s %s' % (n, '-' if v is None else '%.1f' % (v / 1000))
                      for n, v in (('schg', t.get('schg')), ('fuse', fuse))]
-            log('main pack at most %d mA: %s, %s pa%s' % (current, ', '.join(shown),
+            log('main pack %s: %s, %s pa%s' % ('at most %d mA' % current if current else 'without a limit', ', '.join(shown),
                 'with' if all(k in t for k in PA) else 'without', '' if path else ', only logged'))
             self.current = current
         if path and read(path) != str(current):

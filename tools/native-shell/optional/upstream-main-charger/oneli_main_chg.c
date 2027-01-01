@@ -71,26 +71,27 @@ struct oem_get_reply {
  * (qti_battery_charger.c, __battery_psy_set_charge_current).
  */
 #define BC_OWNER PMIC_GLINK_OWNER_BATTMGR
+#define BC_BATT_GET 0x30U
 #define BC_BATT_SET 0x31U
 #define BC_CHG_CTRL_LIM 10U
-#define BC_FREE_UA 4787000U /* first entry of oneli's qcom,thermal-mitigation */
+#define BC_CHG_CTRL_LIM_MAX 11U /* stock's thermal level 0, no limit */
 
-struct bc_set_req {
+struct bc_req {
 	struct pmic_glink_hdr hdr;
 	__le32 battery;
 	__le32 property;
 	__le32 value;
 };
 
-struct bc_set_reply {
+struct bc_reply {
 	struct pmic_glink_hdr hdr;
 	__le32 property;
 	__le32 value;
 	__le32 result;
 };
 
-static_assert(sizeof(struct bc_set_req) == 24);
-static_assert(sizeof(struct bc_set_reply) == 24);
+static_assert(sizeof(struct bc_req) == 24);
+static_assert(sizeof(struct bc_reply) == 24);
 static_assert(sizeof(struct oem_write_req) == 84);
 static_assert(sizeof(struct oem_write_ack) == 16);
 static_assert(sizeof(struct oem_get_req) == 20);
@@ -101,7 +102,7 @@ static_assert(PROFILE_WORDS * sizeof(__le32) == 36);
 /* Property IDs from the public qti_glink_charger.h enum. */
 enum prop {
 	FV = 4, FCC = 5, ITERM = 6, FG_ITERM = 7,
-	BC = 8, QC = 9, PD = 10, DISABLE = 13,
+	BC = 8, QC = 9, PD = 10, WLS = 11, DISABLE = 13,
 	PROP_COUNT = 14,
 };
 
@@ -124,20 +125,32 @@ struct charger {
 
 	/* Policy fields: worker only, then remove after cancel_work_sync. */
 	u32 cache_epoch, cache[PROP_COUNT];
-	bool valid[PROP_COUNT], have_batt, disabled_by_us, profile_sent;
+	bool valid[PROP_COUNT], have_batt, disabled_by_us, introduced, profile_sent;
 	bool have_log;
 	s32 last_log[4];
 	s32 batt[BATT_WORDS];
 	enum temp_zone zone;
 	struct pmic_glink_client *bc;
 	struct completion bc_reply;
-	u32 bc_result;
+	u32 bc_opcode, bc_property; /* the answer we wait for */
+	u32 bc_result, bc_value;
+	u32 bc_max_ua; /* worker only, 0: not read yet */
 	u32 bc_sent_ua; /* worker only, 0: nothing sent in this epoch */
 	bool bc_lowered;
-	u32 fcc_limit_ma; /* single atomic read/write from heat-service sysfs */
+	u32 fcc_limit_ma; /* 0: no limit; single atomic read/write from heat-service sysfs */
 };
 
 static struct platform_device *diag_device;
+
+/* What the bootloader says about this phone, stock reads it from there too.
+ * /proc/bootconfig is not open to a module, charge-heat hands it over.
+ */
+static char *radio = "";
+module_param(radio, charp, 0444);
+MODULE_PARM_DESC(radio, "androidboot.radio");
+static char *hwrev = "";
+module_param(hwrev, charp, 0444);
+MODULE_PARM_DESC(hwrev, "androidboot.hwrev");
 
 static void finish_locked(struct charger *c, int result)
 {
@@ -213,13 +226,15 @@ static void charger_pdr(void *priv, int state)
 
 static void bc_rx(const void *data, size_t len, void *priv)
 {
-	const struct bc_set_reply *r = data;
+	const struct bc_reply *r = data;
 	struct charger *c = priv;
 
 	/* The native battery driver is a second client here and sees it too. */
-	if (len < sizeof(*r) || le32_to_cpu(r->hdr.opcode) != BC_BATT_SET ||
-	    le32_to_cpu(r->property) != BC_CHG_CTRL_LIM)
+	if (len != sizeof(*r) ||
+	    le32_to_cpu(r->hdr.opcode) != READ_ONCE(c->bc_opcode) ||
+	    le32_to_cpu(r->property) != READ_ONCE(c->bc_property))
 		return;
+	WRITE_ONCE(c->bc_value, le32_to_cpu(r->value));
 	WRITE_ONCE(c->bc_result, le32_to_cpu(r->result));
 	complete(&c->bc_reply);
 }
@@ -229,29 +244,48 @@ static void bc_pdr(void *priv, int state)
 	/* charger_pdr sees the same service. */
 }
 
-static void set_thermal_limit(struct charger *c, u32 ua)
+static int bc_exchange(struct charger *c, u32 opcode, u32 property, u32 value)
 {
-	struct bc_set_req req = {
+	struct bc_req req = {
 		.hdr = {
 			.owner = cpu_to_le32(BC_OWNER),
 			.type = cpu_to_le32(PMIC_GLINK_REQ_RESP),
-			.opcode = cpu_to_le32(BC_BATT_SET),
+			.opcode = cpu_to_le32(opcode),
 		},
-		.property = cpu_to_le32(BC_CHG_CTRL_LIM),
-		.value = cpu_to_le32(ua),
+		.property = cpu_to_le32(property),
+		.value = cpu_to_le32(value),
 	};
 	int ret;
 
-	/* Stock sends nothing until a limit is set for the first time. */
-	if (ua == c->bc_sent_ua || (ua == BC_FREE_UA && !c->bc_lowered))
-		return;
-	c->bc_sent_ua = 0;
-	c->bc_lowered = true;
+	WRITE_ONCE(c->bc_opcode, opcode);
+	WRITE_ONCE(c->bc_property, property);
 	reinit_completion(&c->bc_reply);
 	ret = pmic_glink_send(c->bc, &req, sizeof(req));
 	if (!ret && !wait_for_completion_timeout(&c->bc_reply,
 						 msecs_to_jiffies(REPLY_TIMEOUT_MS)))
 		ret = -ETIMEDOUT;
+	return ret;
+}
+
+/* ua 0: no limit, the maximum the firmware gives, as stock's level 0. */
+static void set_thermal_limit(struct charger *c, u32 ua)
+{
+	int ret;
+
+	if (!c->bc_max_ua) {
+		ret = bc_exchange(c, BC_BATT_GET, BC_CHG_CTRL_LIM_MAX, 0);
+		if (!ret && !READ_ONCE(c->bc_result))
+			c->bc_max_ua = READ_ONCE(c->bc_value);
+		pr_info(DIAG_NAME ": without a thermal limit %u uA: %d\n", c->bc_max_ua, ret);
+	}
+	if (!ua)
+		ua = c->bc_max_ua;
+	/* Stock sends nothing until a limit is set for the first time. */
+	if (!ua || ua == c->bc_sent_ua || (ua == c->bc_max_ua && !c->bc_lowered))
+		return;
+	c->bc_sent_ua = 0;
+	c->bc_lowered = true;
+	ret = bc_exchange(c, BC_BATT_SET, BC_CHG_CTRL_LIM, ua);
 	if (ret) {
 		pr_err(DIAG_NAME ": thermal limit %u uA: no answer %d\n", ua, ret);
 		return;
@@ -259,7 +293,7 @@ static void set_thermal_limit(struct charger *c, u32 ua)
 	pr_info(DIAG_NAME ": thermal limit %u uA: result %u\n", ua, READ_ONCE(c->bc_result));
 	if (!READ_ONCE(c->bc_result)) {
 		c->bc_sent_ua = ua;
-		c->bc_lowered = ua != BC_FREE_UA;
+		c->bc_lowered = ua != c->bc_max_ua;
 	}
 }
 
@@ -377,6 +411,78 @@ static int write_value(struct charger *c, enum prop id, u32 value,
 	return 0;
 }
 
+static void unblock(struct charger *c)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&c->lock, flags);
+	c->blocked = false;
+	spin_unlock_irqrestore(&c->lock, flags);
+}
+
+/* The two values of the bootloader, both readable. */
+static bool boot_values(void)
+{
+	u16 rev;
+
+	return *radio && !kstrtou16(hwrev, 16, &rev);
+}
+
+/* mmi_get_sku_type and its table, the order of the comparisons counts */
+static u32 sku_type(void)
+{
+	static const struct { const char *name; size_t len; u32 type; } sku[] = {
+		{ "PRC", 3, 1 }, { "ROW", 3, 2 }, { "NA", 2, 3 }, { "VZW", 3, 4 },
+		{ "JPN", 3, 5 }, { "ITA", 3, 6 }, { "NAE", 3, 7 }, { "SUPERSET", 8, 8 },
+	};
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(sku); i++)
+		if (!strncmp(sku[i].name, radio, sku[i].len))
+			return sku[i].type;
+	return 0;
+}
+
+/* qti_charger_init before the profile: once, and in this order. */
+static int write_introduction(struct charger *c, u32 epoch)
+{
+	u16 rev = 0;
+	const struct { u32 property, value, size; bool must; } hello[] = {
+		{ 15, 0, 4, true },		/* OEM_PROP_FACTORY_MODE */
+		{ 16, 0, 4, true },		/* OEM_PROP_FACTORY_VERSION */
+		{ 41, sku_type(), 1, false },	/* OEM_PROP_SKU_TYPE, u8 */
+		{ 42, kstrtou16(hwrev, 16, &rev) ? 0 : rev, 2, false },	/* OEM_PROP_HW_REVISION, u16 */
+	};
+	unsigned int i;
+	int ret;
+
+	if (c->introduced)
+		return 0;
+	for (i = 0; i < ARRAY_SIZE(hello); i++) {
+		struct oem_write_req req = {
+			.hdr = {
+				.owner = cpu_to_le32(OEM_OWNER),
+				.type = cpu_to_le32(PMIC_GLINK_REQ_RESP),
+				.opcode = cpu_to_le32(OEM_WRITE),
+			},
+			.property = cpu_to_le32(hello[i].property),
+			.words[0] = cpu_to_le32(hello[i].value),
+			.data_size = cpu_to_le32(hello[i].size),
+		};
+
+		ret = exchange(c, &req, sizeof(req), OEM_WRITE, epoch, false, NULL);
+		pr_info(DIAG_NAME ": introduction property %u value %#x: %d\n",
+			hello[i].property, hello[i].value, ret);
+		if (ret && (hello[i].must || ret == -ENOTCONN))
+			return ret;
+		/* Stock only logs it when one of the last two fails, and goes on. */
+		if (ret)
+			unblock(c);
+	}
+	c->introduced = true;
+	return 0;
+}
+
 /* qti_charger_write_profile sends this even when no profile-data exists. */
 static int write_profile(struct charger *c, u32 epoch)
 {
@@ -437,16 +543,28 @@ static void reset_cache(struct charger *c, u32 epoch)
 
 static enum temp_zone oneli_next_zone(enum temp_zone prev, s32 temp)
 {
-	/* Compare the firmware's hundredths-of-a-degree directly. */
-	if (temp >= 6000)
+	temp /= 100; /* whole degrees, as stock */
+	if (temp >= 60)
 		return HOT;
-	if (temp < -2000)
+	if (temp < -20)
 		return COLD;
-	if (prev == HOT && temp > 5800)
+	if (prev == HOT && temp > 58)
 		return HOT;
-	if (prev == COLD && temp < -1800)
+	if (prev == COLD && temp < -18)
 		return COLD;
 	return NORMAL;
+}
+
+/* Stock stops only while a charger is in (STEP_NONE). Unknown counts as in. */
+static bool charger_in(struct charger *c)
+{
+	unsigned long flags;
+	bool in;
+
+	spin_lock_irqsave(&c->lock, flags);
+	in = !c->usb_known || c->usb_online || (c->wls_known && c->wls_online);
+	spin_unlock_irqrestore(&c->lock, flags);
+	return in;
 }
 
 static int update_policy(struct charger *c, u32 epoch)
@@ -457,6 +575,15 @@ static int update_policy(struct charger *c, u32 epoch)
 
 	if (c->cache_epoch != epoch)
 		reset_cache(c, epoch);
+	/* Another driver in stock: it does not wait for anything below. */
+	limit = READ_ONCE(c->fcc_limit_ma);
+	set_thermal_limit(c, limit * 1000U);
+	/* Without these stock's qti_charger_init ends and nothing else is sent. */
+	if (!boot_values())
+		return 0;
+	ret = write_introduction(c, epoch);
+	if (ret)
+		return ret;
 	/* Stock profile setup precedes initial charger telemetry/constraints. */
 	ret = write_profile(c, epoch);
 	if (ret)
@@ -470,12 +597,10 @@ static int update_policy(struct charger *c, u32 epoch)
 	 * response with invalid data_size can use that prior valid temperature.
 	 * Never apply initial runtime constraints before valid BATT_INFO.
 	 */
-	stop = c->zone != NORMAL;
+	stop = c->zone != NORMAL && charger_in(c);
 	/* Stock STEP_STOP uses target_fcc=-EINVAL, converted to microamps. */
 	fcc = stop ? (u32)(-EINVAL * 1000) :
 		FCC_MAX_MA * 1000U;
-	limit = READ_ONCE(c->fcc_limit_ma);
-	set_thermal_limit(c, limit >= FCC_MAX_MA ? BC_FREE_UA : limit * 1000U);
 
 	/* A stop comes first, an unanswered message before it must not hold it up. */
 	if (stop) {
@@ -493,6 +618,9 @@ static int update_policy(struct charger *c, u32 epoch)
 	ret = changed(c, PD, 30000, epoch);
 	if (ret)
 		return ret;
+	ret = changed(c, WLS, 10000, epoch);
+	if (ret)
+		return ret;
 	ret = changed(c, FV, 4400000, epoch);
 	if (ret)
 		return ret;
@@ -508,10 +636,7 @@ static int update_policy(struct charger *c, u32 epoch)
 	return changed(c, FG_ITERM, 350, epoch);
 }
 
-/*
- * Native battmgr emits USB/WLS property changes separately from battery
- * telemetry. Check only those supplies and kick only on an ONLINE edge.
- */
+/* As stock: every change of the battery, USB or wireless supply is a heartbeat. */
 static int oneli_supply_online(const char *name)
 {
 	struct power_supply *psy = power_supply_get_by_name(name);
@@ -531,7 +656,6 @@ static void oneli_presence_work(struct work_struct *work)
 	unsigned long flags;
 	int usb, wls;
 	u32 epoch;
-	bool changed = false;
 
 	spin_lock_irqsave(&c->lock, flags);
 	epoch = c->epoch;
@@ -547,18 +671,14 @@ static void oneli_presence_work(struct work_struct *work)
 		if (usb >= 0 && (!c->usb_known || c->usb_online != !!usb)) {
 			c->usb_known = true;
 			c->usb_online = !!usb;
-			changed = true;
 		}
 		if (wls >= 0 && (!c->wls_known || c->wls_online != !!wls)) {
 			c->wls_known = true;
 			c->wls_online = !!wls;
-			changed = true;
 		}
-		if (changed) {
-			c->kick_seq++;
-			if (c->online)
-				mod_delayed_work(system_wq, &c->heartbeat, 0);
-		}
+		c->kick_seq++;
+		if (c->online)
+			mod_delayed_work(system_wq, &c->heartbeat, 0);
 	}
 	spin_unlock_irqrestore(&c->lock, flags);
 }
@@ -570,7 +690,8 @@ static int oneli_supply_notifier(struct notifier_block *nb, unsigned long event,
 	unsigned long flags;
 
 	if (event != PSY_EVENT_PROP_CHANGED || !psy || !psy->desc ||
-	    (strcmp(psy->desc->name, "qcom-battmgr-usb") &&
+	    (strcmp(psy->desc->name, "qcom-battmgr-bat") &&
+	     strcmp(psy->desc->name, "qcom-battmgr-usb") &&
 	     strcmp(psy->desc->name, "qcom-battmgr-wls")))
 		return NOTIFY_DONE;
 	spin_lock_irqsave(&c->lock, flags);
@@ -662,7 +783,6 @@ static int charger_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&c->heartbeat, heartbeat);
 	INIT_WORK(&c->presence_work, oneli_presence_work);
 	c->supply_nb.notifier_call = oneli_supply_notifier;
-	c->fcc_limit_ma = FCC_MAX_MA;
 	c->cache_epoch = U32_MAX;
 	platform_set_drvdata(pdev, c);
 
@@ -714,7 +834,7 @@ static void charger_remove(struct platform_device *pdev)
 	if (!ret)
 		ret = write_value(c, PD, 15000, epoch, true);
 	if (!ret && c->zone == NORMAL)
-		set_thermal_limit(c, BC_FREE_UA);
+		set_thermal_limit(c, 0);
 	/* A pack that is too hot or too cold stays off. */
 	if (!ret && c->disabled_by_us && c->zone == NORMAL)
 		ret = write_value(c, DISABLE, 0, epoch, true);
@@ -743,6 +863,9 @@ static int __init charger_init(void)
 		pr_err(DIAG_NAME ": requires Oneli margay6 (7.3.0-rc6-margay6)\n");
 		return -ENODEV;
 	}
+
+	if (!boot_values())
+		pr_err(DIAG_NAME ": no radio or hwrev from the bootloader, only the heat limit works\n");
 
 	np = of_find_compatible_node(NULL, NULL, "qcom,sm8450-pmic-glink");
 	if (!np)

@@ -39,7 +39,7 @@ class Decide(unittest.TestCase):
         for schg in (35900, 36000, 38000, 40000, 38100, 38000, 36100, 36000, 34100, 34000):
             held, ma = h.decide(held, {'schg': schg, 'fuse': 30000})
             seen.append(ma)
-        self.assertEqual(seen, [4000, 4787, 3000, 2500, 2500, 3000, 3000, 4787, 4787, 4000])
+        self.assertEqual(seen, [0, 4787, 3000, 2500, 2500, 3000, 3000, 4787, 4787, 0])
 
     def test_lowest_counts(self):
         self.assertEqual(h.decide(set(), {'schg': 41000, 'fuse': 38000})[1], 1500)
@@ -57,7 +57,7 @@ class Files(unittest.TestCase):
             for n in h.BOARD:
                 (iio / ('in_temp_%s_therm_input' % n)).write_text('39000\n')
             limit = Path(root, 'sys/module/x/parameters/fcc_limit_ma'); limit.parent.mkdir(parents=True)
-            limit.write_text('4000\n')
+            limit.write_text('0\n')
             class NoModem:
                 def read(self):
                     return {}
@@ -93,7 +93,7 @@ class Files(unittest.TestCase):
             run = lambda *a: subprocess.run(['bash', str(D / 'charge-heat'), *a], env=env, check=True, capture_output=True)
             run('install', str(ko))
             lib = Path(root, 'usr/local/lib/oneli-charge-heat')
-            self.assertEqual(sorted(p.name for p in lib.iterdir()), ['driver.ko', 'oneli-charge-heat'])
+            self.assertEqual(sorted(p.name for p in lib.iterdir()), ['driver.ko', 'load-driver', 'oneli-charge-heat'])
             run('back')
             self.assertFalse(lib.exists())
             self.assertFalse(Path(root, 'etc/systemd/system/oneli-charge-heat.service').exists())
