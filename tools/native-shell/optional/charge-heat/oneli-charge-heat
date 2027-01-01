@@ -144,11 +144,12 @@ class Heat:
         self.reset()
 
     def reset(self):
-        self.held, self.current, self.failed = set(), None, False
+        self.held, self.current, self.failed, self.pa = set(), None, False, {}
 
     def cycle(self):
         t = board()
-        t.update(self.modem.read())
+        self.pa.update(self.modem.read())  # one missed answer does not change the formula
+        t.update(self.pa)
         fuse = estimate(t)
         self.held, current = decide(self.held, {'schg': t.get('schg'), 'fuse': fuse})
         path = next((p for pattern in LIMIT_FILES for p in sorted(glob.glob(ROOT + pattern))), None)

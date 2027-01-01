@@ -68,6 +68,24 @@ class Files(unittest.TestCase):
                 h.ROOT = old
             self.assertEqual(limit.read_text(), '1500\n')
 
+    def test_missed_modem_answer_keeps_the_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            iio = Path(root, 'sys/bus/iio/devices/iio:device0'); iio.mkdir(parents=True)
+            for n in h.BOARD:
+                (iio / ('in_temp_%s_therm_input' % n)).write_text('34000\n')
+            answers = [{'pa': 57000, 'pa_1': 57000}, {'pa': 57000}, {}]
+            class Modem:
+                def read(self):
+                    return answers.pop(0)
+            old, h.ROOT = h.ROOT, root
+            try:
+                heat = h.Heat(Modem())
+                for _ in range(3):
+                    heat.cycle()
+                    self.assertEqual(heat.current, 1500)
+            finally:
+                h.ROOT = old
+
     def test_install_and_back(self):
         with tempfile.TemporaryDirectory() as root:
             env = dict(os.environ, ROOT=root, SYSTEMCTL='true', RMMOD='true', MODINFO='echo')

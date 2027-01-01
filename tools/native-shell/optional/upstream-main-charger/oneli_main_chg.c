@@ -333,10 +333,10 @@ static int changed(struct charger *c, enum prop id, u32 value, u32 epoch)
 	if (c->valid[id] && c->cache[id] == value)
 		return 0;
 	ret = write_value(c, id, value, epoch, false);
-	if (!ret) {
+	/* Without an answer the firmware may hold either value: send it again. */
+	c->valid[id] = !ret;
+	if (!ret)
 		c->cache[id] = value;
-		c->valid[id] = true;
-	}
 	/* A complete refusal is resolved; stock continues its other writes. */
 	return ret == -EREMOTEIO ? 0 : ret;
 }
@@ -393,6 +393,12 @@ static int update_policy(struct charger *c, u32 epoch)
 	fcc = stop ? (u32)(-EINVAL * 1000) :
 		min(FCC_MAX_MA, READ_ONCE(c->fcc_limit_ma)) * 1000U;
 
+	/* A stop comes first, an unanswered message before it must not hold it up. */
+	if (stop) {
+		ret = changed(c, DISABLE, 1, epoch);
+		if (ret)
+			return ret;
+	}
 	/* Stock constraint order, then qti_charger_config_charge order. */
 	ret = changed(c, BC, 10000, epoch);
 	if (ret)
@@ -532,6 +538,7 @@ static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *a
 				  const char *buf, size_t count)
 {
 	struct charger *c = dev_get_drvdata(dev);
+	unsigned long flags;
 	u32 ma;
 	int ret = kstrtou32(buf, 10, &ma);
 
@@ -540,6 +547,13 @@ static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *a
 	if (ma > FCC_INPUT_MAX_MA)
 		return -ERANGE;
 	WRITE_ONCE(c->fcc_limit_ma, ma);
+	/* At once, as stock's thermal limit, not at the next heartbeat. */
+	spin_lock_irqsave(&c->lock, flags);
+	if (!c->stopping && c->online) {
+		c->kick_seq++;
+		mod_delayed_work(system_wq, &c->heartbeat, 0);
+	}
+	spin_unlock_irqrestore(&c->lock, flags);
 	return count;
 }
 static DEVICE_ATTR_RW(fcc_limit_ma);
@@ -610,7 +624,8 @@ static void charger_remove(struct platform_device *pdev)
 		ret = write_value(c, QC, 7500, epoch, true);
 	if (!ret)
 		ret = write_value(c, PD, 15000, epoch, true);
-	if (!ret && c->disabled_by_us)
+	/* A pack that is too hot or too cold stays off. */
+	if (!ret && c->disabled_by_us && c->zone == NORMAL)
 		ret = write_value(c, DISABLE, 0, epoch, true);
 	if (ret)
 		pr_err(DIAG_NAME ": unload defaults incomplete (%d); values may persist\n", ret);
