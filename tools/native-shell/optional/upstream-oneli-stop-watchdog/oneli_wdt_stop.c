@@ -123,7 +123,6 @@ static int require_flip_not_charging(void)
 	if (ret)
 		return ret;
 	switch (val.intval) {
-	case POWER_SUPPLY_STATUS_DISCHARGING:
 	case POWER_SUPPLY_STATUS_NOT_CHARGING:
 	case POWER_SUPPLY_STATUS_FULL:
 		return 0;
