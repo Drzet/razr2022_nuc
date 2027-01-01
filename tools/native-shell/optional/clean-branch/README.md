@@ -34,21 +34,23 @@ tools/native-shell/optional/clean-branch/make-series COPY_OF_DRZET_LINUX
 
 **Not compiled by any kernel so far:** `sm8475-motorola-oneli-camera-front.dtsi`, commit 109. The phone's device tree does not include it since patch 52.
 
-## margay6: three repairs folded in · 1 January 2027
+## margay6: four repairs folded in · 1 January 2027
 
-`make-series COPY_OF_DRZET_LINUX margay6` makes the branch `oneli/margay6` beside `oneli/margay5`: 119 commits, tip `561277b1a4827ca6745666a9a46726bb6d1512a1`, tree `5562ee9f65864ca265576ec9110a0989be9cda39`. The list is [`series-margay6`](series-margay6).
+`make-series COPY_OF_DRZET_LINUX margay6` makes the branch `oneli/margay6` beside `oneli/margay5`: 119 commits, tip `d5df204919b0b0b39c66866653577ba068ed6179`, tree `83ea0310127e07a830e2489c10135dee178924aa`. The list is [`series-margay6`](series-margay6).
 
-**Differences to `oneli/margay5`**, 8 files, 83 lines more and 57 fewer:
+**Differences to `oneli/margay5`**, 9 files, 93 lines more and 59 fewer:
 
 | Repair | Where | Files |
 |---|---|---|
 | [No fixed Bluetooth address](../bt-address/README.md) (#184) | folded into commit 100, now "Bluetooth pins" | device tree of the phone, 10 lines fewer |
 | [Measured use before a full pack charges again](../flip-rearm/0001-rearm.patch) (#173) | folded into commit 89, the flip driver | `oneli_auto.h`, `oneli_flip.c`, `oneli_policy.h` |
+| [The chip's temperature reading waits 501 ms, not 10](../upstream-submission/adc/README.md), and checks that it is complete (#197) | in commit 24, **in place of** our first version, patch 25 | `qcom-spmi-adc5.c` |
 | [Without the 12 `oneli-dp` messages](../dp-messages/0001-drm-msm-remove-oneli-dp-debug-messages.patch) (#185) | **commit 119, of its own.** The messages are in the base `6ae44419`, in none of our 118 commits | `dpu_core_perf.c`, `dpu_encoder.c`, `dpu_encoder_phys_vid.c`, `dp_display.c` |
 
-- Commits 1 to 88 are the same commits in both branches. After that the numbers change, the content only in 89, 100 and 119. Commit 101 has the same lines with other lines around them.
-- **Proof:** the three patches put on `oneli/margay5` one by one, on real files, give the same tree.
-- **Compiled:** commits 89 to 119, as above, no warning. `flip-rearm/check` passes, and the flip driver in the branch is the one that it tests.
+- Commits 1 to 23 are the same commits in both branches. After that the numbers change, the content only in 24, 89, 100 and 119. Commit 101 has the same lines with other lines around them.
+- **Proof:** the four patches put on `oneli/margay5` one by one, on real files, the first ADC7 version taken out before, give the same tree.
+- **Compiled:** commits 24 and 89 to 119, as above, no warning. In the others the source differs from `oneli/margay5` only in the ADC7 file. `flip-rearm/check` and the ADC7 test of `upstream` pass on the files of this branch.
+- **Author of commit 24:** the draft has a stand-in as its author. The commit keeps the first version's author and sign-off and names who added the draft. The links and the credit to Subbaraman Narayanamurthy are in it.
 - **Before this kernel is installed:** the Bluetooth service on the phone, otherwise it has no Bluetooth.
 
 ## On GitHub

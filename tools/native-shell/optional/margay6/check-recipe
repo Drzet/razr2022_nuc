@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 D = Path(__file__).resolve().parent
 OPT, NS = D.parent, D.parents[1]
 RECIPE5 = "46eccaf7ed0ee76dbd21c02932f74d0cc20ed2a417a08d034e5e464329757a87"
-COMMIT, TREE = "561277b1a4827ca6745666a9a46726bb6d1512a1", "5562ee9f65864ca265576ec9110a0989be9cda39"
+COMMIT, TREE = "d5df204919b0b0b39c66866653577ba068ed6179", "83ea0310127e07a830e2489c10135dee178924aa"
 SCRIPT = "b88f92dd6763055979aebdb0707461e666cfbba403c167ee2c878cae68033b16"
 # Patches on top, as in options.sh: path from tools/native-shell/patches -> sha256
 NEW = {}
