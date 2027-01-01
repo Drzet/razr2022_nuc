@@ -254,7 +254,96 @@ class Offline(unittest.TestCase):
                 c.clear_sessions(uid, sent, lambda x: None)
             fake.stop()
             self.assertEqual(sorted(call.args for call in send.call_args_list),
-                             [(pid, c.signal.SIGTERM) for pid in (10, 11, 12)])
+                             [(pid, c.signal.SIGTERM) for pid in (10, 12)])
+
+    def test_interrupted_pass(self):
+        for partial in (False, True):
+            with self.subTest(partial=partial), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(c, 'PROC', Path(tmp)), patch.object(c, 'target', return_value='Claude'), \
+                    patch.object(c.os, 'pidfd_open', side_effect=[301, 302]) as opened, \
+                    patch.object(c.os, 'close') as closed, patch.object(c.signal, 'pidfd_send_signal') as send, \
+                    patch.object(c, 'inputs', return_value=(None, ())) as inputs, \
+                    patch.object(c, 'dark', return_value=True) as dark, patch.object(c, 'locked', return_value=None):
+                for pid in ('41', '42'):
+                    path = c.PROC/pid
+                    path.mkdir()
+                    (path/'comm').write_text('claude')
+                if partial:
+                    inputs.side_effect = [(None, ()), (None, ()), ('cable', ())]
+                else:
+                    dark.side_effect = [True, False]
+                seen, log = set(), []
+                with c.ExitStack() as pinned:
+                    self.assertIsNone(c.quiet(1000, seen, log.append, pinned))
+                    self.assertNotIn('checked', seen)
+                    self.assertIn('paused', log[-1])
+                    self.assertEqual(send.call_count, int(partial))
+                    closed.assert_not_called()
+                    # A reconnect during the pause cannot join the original batch.
+                    (c.PROC/'43').mkdir()
+                    (c.PROC/'43/comm').write_text('claude')
+                    inputs.side_effect = dark.side_effect = None
+                    for _ in range(2):
+                        self.assertIsNone(c.quiet(1000, seen, log.append, pinned))
+                    self.assertIn('checked', seen)
+                self.assertEqual(opened.call_count, 2)
+                self.assertEqual([x.args for x in send.call_args_list],
+                                 [(301, c.signal.SIGTERM), (302, c.signal.SIGTERM)])
+                self.assertEqual(sorted(x.args[0] for x in closed.call_args_list), [301, 302])
+
+    def test_client_ambiguity(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'PROC', Path(tmp)), \
+                patch.object(c.os, 'pidfd_open') as opened, patch.object(c.subprocess, 'run') as command:
+            for pid, argv in [('1', b'init'), ('51', b'ssh\0host\0'), ('52', b'ssh\0-N\0host\0')]:
+                path = c.PROC/pid
+                (path/'fd').mkdir(parents=True)
+                (path/'fd/0').symlink_to('/dev/pts/2')
+                (path/'comm').write_text('init' if pid == '1' else 'ssh')
+                (path/'cmdline').write_bytes(argv)
+            self.assertTrue(c.clear_sessions(1000, set(), lambda _: None))
+            self.assertFalse(c.workload_clear())
+            opened.assert_not_called()
+            command.assert_not_called()
+
+    def test_thresholds(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'SYS', Path(tmp)), \
+                patch.object(c, 'inputs'), patch.object(c, 'cluster', return_value=[0]*4), \
+                patch.object(c.os, 'access', return_value=True), patch.object(c, 'capture') as trace:
+            desc = c.SYS/'kernel/debug/pm_genpd'/c.DOMAIN/'idle_states_desc'
+            desc.parent.mkdir(parents=True)
+            data = 'State  Latency(us)  Residency(us)  Name\nS0 3550 5309 N/A\nS1 6200 13959 N/A\n'
+            desc.write_text(data)
+            tree = c.SYS/'firmware/devicetree/base'
+            refs = tree/'psci'/c.DOMAIN/'domain-idle-states'
+            refs.parent.mkdir(parents=True)
+            cells = lambda *values: b''.join(v.to_bytes(4, 'big') for v in values)
+            refs.write_bytes(cells(101, 102))
+            for i, values in enumerate(((101, 1050, 2500, 5309), (102, 2700, 3500, 13959))):
+                node = tree/'cpus/domain-idle-states'/f'cluster-sleep-{i}'
+                node.mkdir(parents=True)
+                for key, value in zip(('phandle', 'entry-latency-us', 'exit-latency-us', 'min-residency-us'), values):
+                    (node/key).write_bytes(cells(value))
+            c.preflight()
+            trace.assert_called_once_with(None, c.ROOT, probe=True)
+            trace.reset_mock()
+            for field in ('3550', '6200', '5309', '13959', 'Latency(us)'):
+                desc.write_text(data.replace(field, 'wrong'))
+                with self.assertRaisesRegex(ValueError, 'idle_states_desc'):
+                    c.preflight()
+            desc.write_text(data)
+            refs.write_bytes(cells(102, 101))
+            with self.assertRaisesRegex(ValueError, 'reference'):
+                c.preflight()
+            refs.write_bytes(cells(101, 102))
+            # Same combined latency and residency, different minimum deadline.
+            (node/'entry-latency-us').write_bytes(cells(2701))
+            (node/'exit-latency-us').write_bytes(cells(3499))
+            with self.assertRaisesRegex(ValueError, 'entry-latency'):
+                c.preflight()
+            desc.unlink()
+            with self.assertRaises(FileNotFoundError):
+                c.preflight()
+            trace.assert_not_called()
 
     def test_reconnection(self):
         with patch.object(c, 'dark', return_value=True), patch.object(c, 'inputs', return_value=(None, ())), \
