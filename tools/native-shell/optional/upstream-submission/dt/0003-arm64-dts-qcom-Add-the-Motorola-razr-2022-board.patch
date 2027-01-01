@@ -1,0 +1,145 @@
+From fe868c1c2c06ee137dd996051e0a8ffae3524d72 Mon Sep 17 00:00:00 2001
+From: Oneli RFC Draft <oneli-rfc@example.invalid>
+Date: Fri, 1 Jan 2027 11:44:50 +0000
+Subject: [RFC PATCH 3/3] arm64: dts: qcom: Add the Motorola razr 2022 board
+
+Describe a minimal Motorola razr 2022 board: the handset
+identity, power and volume key, and UART7 console. Disable
+unqualified peripheral blocks, reserve secure GPIO ranges and
+adjust the SM8450-inherited ADSP, video and shared-memory
+reservations to match the board layout.
+
+This is a minimal device-tree RFC, not a claim that the
+board boots with this tree or that all inherited reservations
+are correct on hardware. Runtime FDT handoff work is separate.
+
+Reduced with OpenAI coding assistance from the BSD-3-Clause
+Margay3 board tree, checking public Motorola board source.
+Link: https://github.com/Drzet/linux/blob/252b9e4b512f/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+Link: https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-moto-oneli-base.dts
+---
+ arch/arm64/boot/dts/qcom/Makefile             |   1 +
+ .../boot/dts/qcom/sm8475-motorola-oneli.dts   | 102 ++++++++++++++++++
+ 2 files changed, 103 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+
+diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
+index 616596156..145c2d6f8 100644
+--- a/arch/arm64/boot/dts/qcom/Makefile
++++ b/arch/arm64/boot/dts/qcom/Makefile
+@@ -492,6 +492,7 @@ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-qrd.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-samsung-r0q.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-sony-xperia-nagara-pdx223.dtb
+ dtb-$(CONFIG_ARCH_QCOM)	+= sm8450-sony-xperia-nagara-pdx224.dtb
++dtb-$(CONFIG_ARCH_QCOM)	+= sm8475-motorola-oneli.dtb
+ 
+ sm8550-hdk-display-card-dtbs	:= sm8550-hdk.dtb sm8550-hdk-display-card.dtbo
+ sm8550-hdk-display-card-rear-camera-card-dtbs	:= sm8550-hdk.dtb sm8550-hdk-display-card.dtbo sm8550-hdk-rear-camera-card.dtbo
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+new file mode 100644
+index 000000000..747399113
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/dts-v1/;
++
++#include "sm8475.dtsi"
++#include "pmk8350.dtsi"
++
++/delete-node/ &adsp_mem;
++/delete-node/ &video_mem;
++/delete-node/ &rmtfs_mem;
++
++/ {
++	model = "Motorola razr 2022";
++	compatible = "motorola,oneli", "qcom,sm8475";
++	chassis-type = "handset";
++
++	aliases {
++		serial0 = &uart7;
++	};
++
++	chosen {
++		stdout-path = "serial0:115200n8";
++	};
++};
++
++&camcc {
++	status = "disabled";
++};
++
++&dispcc {
++	status = "disabled";
++};
++
++&gmu {
++	status = "disabled";
++};
++
++&gpucc {
++	status = "disabled";
++};
++
++&lpass_tlmm {
++	status = "disabled";
++};
++
++&pon_pwrkey {
++	status = "okay";
++};
++
++&pon_resin {
++	linux,code = <KEY_VOLUMEDOWN>;
++	status = "okay";
++};
++
++&qupv3_id_0 {
++	status = "okay";
++};
++
++&reserved_memory {
++	adsp_mem: memory@85700000 {
++		reg = <0x0 0x85700000 0x0 0x2800000>;
++		no-map;
++	};
++
++	video_mem: memory@9fd00000 {
++		reg = <0x0 0x9fd00000 0x0 0x700000>;
++		no-map;
++	};
++};
++
++&rxmacro {
++	status = "disabled";
++};
++
++&tlmm {
++	/* These lines are reserved by secure firmware. */
++	gpio-reserved-ranges = <28 4>, <36 4>;
++};
++
++&txmacro {
++	status = "disabled";
++};
++
++&uart7 {
++	interconnects = <&clk_virt MASTER_QUP_CORE_0 QCOM_ICC_TAG_ALWAYS
++				 &clk_virt SLAVE_QUP_CORE_0 QCOM_ICC_TAG_ALWAYS>,
++			<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ALWAYS
++				 &config_noc SLAVE_QUP_0 QCOM_ICC_TAG_ALWAYS>;
++
++	status = "okay";
++};
++
++&videocc {
++	status = "disabled";
++};
++
++&wsa2macro {
++	status = "disabled";
++};
++
++&wsamacro {
++	status = "disabled";
++};
