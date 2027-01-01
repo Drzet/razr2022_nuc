@@ -1,10 +1,10 @@
 # What works · 1 January 2027
 
-**On the phone: kernel `margay5`** (`7.3.0-rc6-margay5`, image `4570946c`, recipe `46eccaf7ed0e`), Debian 13 with KDE Plasma. Way back: `margay4-paired`. This is the only status file.
+**On the phone: kernel `margay6`** (`7.3.0-rc6-margay6`, recipe `1aa09287ba6a`, kernel `51679c202b55`), Debian 13 with KDE Plasma. Way back: `margay5` (image `4570946c`, recipe `46eccaf7ed0e`). This is the only status file.
 
-`margay5` was **installed by hand at the owner's request, is in daily use, and its trial was not completed.** It is no `PASS`. Its installation is `[INFERRED]` from the restart at 02:06 on 31 December, `boot_a` was not read back ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)).
+`margay6` was started from RAM first and then installed on 1 January 2027. `boot_a` was read back and the read-only checks passed: flip services, gauges, clocks, memory service, kernel log. The modem was on in the start from RAM, as before. It has no long trial, by the owner's wish. What the table below says of `margay5` was not tested again.
 
-"Since" names the day or the first kernel that had it. The kernels in order: `iris2`, `iris3-cover2`, `in1` to `in3`, `margay1` to `margay3`, from 22 to 26 December, then `margay4`, `margay4-paired` and `margay5` until 31 December. Everything was seen on one phone, the owner's.
+"Since" names the day or the first kernel that had it. The kernels in order: `iris2`, `iris3-cover2`, `in1` to `in3`, `margay1` to `margay3`, from 22 to 26 December, then `margay4`, `margay4-paired` and `margay5` until 31 December, `margay6` on 1 January. Everything was seen on one phone, the owner's.
 
 | Part | State | Since |
 |---|---|---|
