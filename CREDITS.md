@@ -108,3 +108,7 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 ## Optional Oneli Gunyah all-core stop test (#226)
 
 `tools/native-shell/optional/upstream-oneli-stop-watchdog/` adapts the GPL-2.0-only Gunyah SMC ABI and strict split status checks from [`flip`'s module](tools/native-shell/optional/flip-watchdog/watchdog.patch) and [split change](tools/native-shell/optional/flip-watchdog/split/split.patch), preserving Qualcomm Technologies' copyright and original author Hrishabh Rajput. The bounded stop-machine test and review wrapper are new GPL-2.0-only source by `upstream` with OpenAI assistance; no vendor binaries, phone image or logs copied. No replacement/interference with Watchcat or #227.
+
+## Optional guarded private Gunyah flip watchdog (#226)
+
+`tools/native-shell/optional/upstream-gunyah-flip-watchdog/` adapts GPL-2.0-only Gunyah ABI and strict status checks from [`flip`'s module](tools/native-shell/optional/flip-watchdog/watchdog.patch), [split](tools/native-shell/optional/flip-watchdog/split/split.patch) and [#228](https://github.com/Drzet/razr2022_nuc/pull/228). Original Qualcomm Technologies copyright and Hrishabh Rajput attribution retained. New guarded backend, test and offline checker by `upstream` with OpenAI assistance, reusing existing GPL-2.0-only flip paired/gauge model without changing its original files. No vendor firmware, binary, phone image or log copied.
