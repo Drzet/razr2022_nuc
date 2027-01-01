@@ -85,6 +85,12 @@ class Files(unittest.TestCase):
                     state.write_text(s); speed.write_text(v); power.write_text(str(p))
                     h.tell_port(h.port_current()); seen.append(int(limit.read_text()))
                 self.assertEqual(seen, [0, 500, 500, 900, 500, 0])
+                # the same value again is written for a new connection only
+                state.write_text('configured'); h.tell_port(h.port_current())
+                before = limit.stat().st_mtime_ns; h.tell_port(500); self.assertEqual(limit.stat().st_mtime_ns, before)
+                h.tell_port(500, new=True); self.assertNotEqual(limit.stat().st_mtime_ns, before)
+                port = h.Port(); self.assertEqual([port.update(), port.update()], [True, False]); port.close()
+                power.unlink(); self.assertEqual(h.port_current(), 0)
             finally:
                 h.ROOT = old
 

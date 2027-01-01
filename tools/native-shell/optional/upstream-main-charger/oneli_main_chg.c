@@ -144,8 +144,9 @@ struct charger {
 	u32 bc_max_ua; /* worker only, 0: not read yet */
 	u32 bc_sent_ua; /* worker only, 0: nothing sent in this epoch */
 	bool bc_lowered;
-	u32 usb_sent_ma; /* worker only, 0: nothing sent for this cable */
-	u32 usb_limit_ma; /* 0: no computer port; as the next one */
+	/* Under lock. The request ends with the cable, each write is a new one. */
+	u32 usb_limit_ma, usb_seq; /* 0: no computer port */
+	u32 usb_sent_seq; /* worker only, 0: nothing sent */
 	u32 fcc_limit_ma; /* 0: no limit; single atomic read/write from heat-service sysfs */
 };
 
@@ -548,7 +549,7 @@ static void reset_cache(struct charger *c, u32 epoch)
 	c->cache[DISABLE] = 0;
 	c->cache_epoch = epoch;
 	c->bc_sent_ua = 0;
-	c->usb_sent_ma = 0;
+	c->usb_sent_seq = 0;
 }
 
 static enum temp_zone oneli_next_zone(enum temp_zone prev, s32 temp)
@@ -577,19 +578,29 @@ static bool charger_in(struct charger *c)
 	return in;
 }
 
+/* The request for the cable that is in, 0: none. */
+static u32 usb_request(struct charger *c, u32 *seq)
+{
+	unsigned long flags;
+	u32 ma;
+
+	spin_lock_irqsave(&c->lock, flags);
+	ma = c->usb_known && c->usb_online ? c->usb_limit_ma : 0;
+	*seq = c->usb_seq;
+	spin_unlock_irqrestore(&c->lock, flags);
+	return ma;
+}
+
 /* What a computer allows after it has accepted the phone. Stock asks for the
  * type first and sends it only for these three, never for a charger.
  */
 static void set_usb_limit(struct charger *c)
 {
-	u32 ma = READ_ONCE(c->usb_limit_ma), type;
+	u32 ma, seq, now, type;
 	int ret;
 
-	if (!ma || !charger_in(c)) {
-		c->usb_sent_ma = 0;
-		return;
-	}
-	if (ma == c->usb_sent_ma)
+	ma = usb_request(c, &seq);
+	if (!ma || seq == c->usb_sent_seq)
 		return;
 	ret = bc_exchange(c, BC_USB_GET, BC_USB_ADAP_TYPE, 0);
 	type = READ_ONCE(c->bc_value);
@@ -598,11 +609,14 @@ static void set_usb_limit(struct charger *c)
 	if (type != POWER_SUPPLY_USB_TYPE_SDP && type != POWER_SUPPLY_USB_TYPE_CDP &&
 	    type != POWER_SUPPLY_USB_TYPE_PD)
 		return;
+	/* Another cable or request while the chip was asked. */
+	if (!usb_request(c, &now) || now != seq)
+		return;
 	ret = bc_exchange(c, BC_USB_SET, BC_USB_INPUT_LIM, ma * 1000U);
 	pr_info(DIAG_NAME ": computer port type %u limit %u mA: %d, result %u\n",
 		type, ma, ret, ret ? 0 : READ_ONCE(c->bc_result));
 	if (!ret && !READ_ONCE(c->bc_result))
-		c->usb_sent_ma = ma;
+		c->usb_sent_seq = seq;
 }
 
 static int update_policy(struct charger *c, u32 epoch)
@@ -710,6 +724,8 @@ static void oneli_presence_work(struct work_struct *work)
 		if (usb >= 0 && (!c->usb_known || c->usb_online != !!usb)) {
 			c->usb_known = true;
 			c->usb_online = !!usb;
+			if (!usb)
+				c->usb_limit_ma = 0;
 		}
 		if (wls >= 0 && (!c->wls_known || c->wls_online != !!wls)) {
 			c->wls_known = true;
@@ -778,7 +794,7 @@ static ssize_t fcc_limit_ma_show(struct device *dev, struct device_attribute *at
 	return sysfs_emit(buf, "%u\n", READ_ONCE(c->fcc_limit_ma));
 }
 
-static ssize_t limit_store(struct device *dev, u32 *limit, u32 max,
+static ssize_t limit_store(struct device *dev, u32 *limit, u32 *seq, u32 max,
 			   const char *buf, size_t count)
 {
 	struct charger *c = dev_get_drvdata(dev);
@@ -790,9 +806,11 @@ static ssize_t limit_store(struct device *dev, u32 *limit, u32 max,
 		return ret;
 	if (ma > max)
 		return -ERANGE;
-	WRITE_ONCE(*limit, ma);
 	/* At once, as stock's thermal limit, not at the next heartbeat. */
 	spin_lock_irqsave(&c->lock, flags);
+	WRITE_ONCE(*limit, ma);
+	if (seq && !++*seq)
+		*seq = 1;
 	if (!c->stopping && c->online) {
 		c->kick_seq++;
 		mod_delayed_work(system_wq, &c->heartbeat, 0);
@@ -806,7 +824,7 @@ static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *a
 {
 	struct charger *c = dev_get_drvdata(dev);
 
-	return limit_store(dev, &c->fcc_limit_ma, FCC_INPUT_MAX_MA, buf, count);
+	return limit_store(dev, &c->fcc_limit_ma, NULL, FCC_INPUT_MAX_MA, buf, count);
 }
 static DEVICE_ATTR_RW(fcc_limit_ma);
 
@@ -823,7 +841,7 @@ static ssize_t usb_limit_ma_store(struct device *dev, struct device_attribute *a
 {
 	struct charger *c = dev_get_drvdata(dev);
 
-	return limit_store(dev, &c->usb_limit_ma, USB_LIMIT_MAX_MA, buf, count);
+	return limit_store(dev, &c->usb_limit_ma, &c->usb_seq, USB_LIMIT_MAX_MA, buf, count);
 }
 static DEVICE_ATTR_RW(usb_limit_ma);
 

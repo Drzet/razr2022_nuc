@@ -56,19 +56,46 @@ def port_current():
         udc = ROOT + '/sys/class/udc/%s/' % (read(g + '/UDC') or '-')
         if read(udc + 'state') == 'configured':
             most = 900 if read(udc + 'current_speed').startswith('super') else 500
-            return min([most] + [int(read(p) or 0) for p in glob.glob(g + '/configs/*/MaxPower')])
+            asked = [int(read(p) or 0) for p in glob.glob(g + '/configs/*/MaxPower')]
+            return min([most] + asked) if asked else 0
     return 0
 
 
-def tell_port(ma):
+def tell_port(ma, new=False):
+    """The driver forgets the value with the cable. new: another connection, say it again."""
     for path in glob.glob(ROOT + PORT_FILES):
-        if read(path) != str(ma):
+        if new or read(path) != str(ma):
             try:
                 with open(path, 'w') as f:
                     f.write('%d\n' % ma)
                 log('computer port: %s' % ('%d mA' % ma if ma else 'none'))
             except OSError as e:
                 log('cannot write %s: %s' % (path, e.strerror))
+
+
+class Port:
+    """The USB state. The kernel wakes us at each change, so no connection is missed."""
+    file = None
+
+    def update(self):
+        """Read it, which also arms the next wake-up. True if it was not watched before."""
+        new = False
+        try:
+            if not self.file:
+                path = next(iter(glob.glob(ROOT + '/sys/class/udc/*/state')), None)
+                self.file = open(path) if path else None
+                new = bool(path)
+            if self.file:
+                self.file.seek(0)
+                self.file.read()
+        except OSError:  # gone, for example with the dock
+            self.close()
+        return new
+
+    def close(self):
+        if self.file:
+            self.file.close()
+        self.file = None
 
 
 def board():
@@ -196,9 +223,13 @@ def plugged():
     return any(read(p) == '1' for p in glob.glob(ROOT + '/sys/class/power_supply/qcom-battmgr-*/online'))
 
 
-def supply_event(events, timeout):
+def supply_event(events, timeout, port=None):
     """Wait for a kernel event; True if it is about a power supply."""
-    if not select.select([events], [], [], timeout)[0]:
+    ready, _, changed = select.select([events], [], [port.file] if port and port.file else [], timeout)
+    if changed:
+        port.update()
+        tell_port(port_current(), new=True)
+    if not ready:
         return False
     try:
         return b'SUBSYSTEM=power_supply' in events.recv(16384)
@@ -209,7 +240,7 @@ def supply_event(events, timeout):
 def main():
     events = socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 15)  # kernel uevents
     events.bind((0, 1))
-    heat, was = Heat(Modem()), False
+    heat, port, was = Heat(Modem()), Port(), False
     log('started')
     while True:
         on = plugged()
@@ -218,15 +249,17 @@ def main():
             heat.reset()
             was = on
         if not on:
+            port.close()
             tell_port(0)
             while not supply_event(events, None):
                 pass
             continue
         end = time.monotonic() + PERIOD
-        tell_port(port_current())
+        new = port.update()
+        tell_port(port_current(), new)
         heat.cycle()
         while (left := end - time.monotonic()) > 0:
-            if supply_event(events, left) and not plugged():
+            if supply_event(events, left, port) and not plugged():
                 break
 
 
