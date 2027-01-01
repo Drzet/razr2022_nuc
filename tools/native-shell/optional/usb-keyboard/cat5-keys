@@ -1,0 +1,164 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""The phone as a USB keyboard for a PC without one, over the usual USB cable.
+Logs in on that PC's text console and lets SSH through its ufw on the cable (usb0), nothing else. Run on the phone: sudo python3 cat5-keys
+Everything on the phone is as before afterwards, or at the latest after a restart."""
+import getpass, os, signal, socket, struct, subprocess, sys, threading, time
+from pathlib import Path
+
+PC, PHONE = "172.16.42.2", "172.16.42.1"
+G = Path(os.environ.get("GADGET", "/sys/kernel/config/usb_gadget/oneli")); MNT = Path("/run/oneli-kbd")
+FUNC, LINK = G / "functions/ffs.kbd", G / "configs/c.1/ffs.kbd"
+DROP = Path("/run/systemd/network/10-usb0.network.d/cat5.conf")
+ALLOW = "ufw prepend allow in on usb0 to any port 22 proto tcp"
+
+REPORT = bytes.fromhex("05010906a101050719e029e71500250175019508810295017508810195057501050819012905910295017503910195067508150025650507190029658100c0")
+IFACE = struct.pack("<9B", 9, 4, 0, 0, 1, 3, 1, 1, 1)
+HID = struct.pack("<BBHBBBH", 9, 0x21, 0x111, 0, 1, 0x22, len(REPORT))
+def ep(interval): return struct.pack("<BBBBHB", 7, 5, 0x81, 3, 8, interval)
+
+KEYS = {c: (4 + i, 0) for i, c in enumerate("abcdefghijklmnopqrstuvwxyz")} | {c: (30 + i, 0) for i, c in enumerate("1234567890")}
+KEYS |= {c.upper(): (k, 2) for c, (k, _) in list(KEYS.items()) if c.isalpha()}
+KEYS |= {"\n": (40, 0), " ": (44, 0), "-": (45, 0), "_": (45, 2), "=": (46, 0), "+": (46, 2), "[": (47, 0), "{": (47, 2), "]": (48, 0), "}": (48, 2),
+         ";": (51, 0), ":": (51, 2), "'": (52, 0), "`": (53, 0), ",": (54, 0), "<": (54, 2), ".": (55, 0), ">": (55, 2), "/": (56, 0), "?": (56, 2),
+         "!": (30, 2), "$": (33, 2), "%": (34, 2), "^": (35, 2), "&": (36, 2), "*": (37, 2), "(": (38, 2), ")": (39, 2)}
+LAYOUT = {"us": {"@": (31, 2), "#": (32, 2), '"': (52, 2), "\\": (49, 0), "|": (49, 2), "~": (53, 2)},
+          "gb": {"@": (52, 2), "#": (50, 0), '"': (31, 2), "\\": (100, 0), "|": (100, 2), "~": (50, 2), "£": (32, 2)}}
+
+
+def halt(text): raise SystemExit("STOP: " + text)
+
+
+class Keyboard:
+    def __init__(self): self.ready = threading.Event(); self.udc = (G / "UDC").read_text().strip() or os.listdir("/sys/class/udc")[0]; self.ep0 = self.ep1 = None
+
+    def start(self):
+        subprocess.run(["modprobe", "-q", "usb_f_fs"]); FUNC.mkdir(exist_ok=True); MNT.mkdir(exist_ok=True)
+        subprocess.run(["mount", "-t", "functionfs", "kbd", MNT], check=True)
+        self.ep0 = os.open(MNT / "ep0", os.O_RDWR)
+        full, high = IFACE + HID + ep(10), IFACE + HID + ep(4); sup = high + struct.pack("<BBBBH", 6, 0x30, 0, 0, 8)
+        body = struct.pack("<III", 3, 3, 4) + full + high + sup
+        os.write(self.ep0, struct.pack("<III", 3, 12 + len(body), 1 | 2 | 4) + body)
+        os.write(self.ep0, struct.pack("<IIIIH", 2, 16 + 2 + 9, 1, 1, 0x409) + b"Keyboard\0")
+        self.ep1 = os.open(MNT / "ep1", os.O_RDWR)
+        threading.Thread(target=self.control, daemon=True).start()
+        (G / "UDC").write_text("\n"); LINK.symlink_to(FUNC); (G / "UDC").write_text(self.udc)
+
+    def control(self):
+        """Answers the PC's questions about the keyboard"""
+        while True:
+            try: data = os.read(self.ep0, 12 * 4)
+            except OSError: return
+            for i in range(0, len(data) - 11, 12):
+                if data[i + 8] == 2: self.ready.set()
+                if data[i + 8] in (1, 3): self.ready.clear()
+                if data[i + 8] != 4: continue
+                kind, ask, value, _, size = struct.unpack_from("<BBHHH", data, i)
+                try:
+                    if kind == 0x81 and ask == 6 and value >> 8 in (0x21, 0x22): os.write(self.ep0, (REPORT if value >> 8 == 0x22 else HID)[:size])
+                    elif kind == 0xA1 and ask == 1: os.write(self.ep0, bytes(8)[:size])
+                    elif kind == 0x21: os.read(self.ep0, size)
+                    elif kind & 0x80: os.read(self.ep0, 0)       # the other direction means: not supported
+                    else: os.write(self.ep0, b"")
+                except OSError: pass
+
+    def key(self, code, mod=0):
+        for r in (bytes([mod, 0, code, 0, 0, 0, 0, 0]), bytes(8)): os.write(self.ep1, r); time.sleep(0.015)
+
+    def type(self, text, layout):
+        for c in text: self.key(*(KEYS | LAYOUT[layout])[c])
+
+    def leave(self):
+        """Ctrl+C, Ctrl+D: a fresh login prompt, whoever was logged in there"""
+        self.key(6, 1); time.sleep(0.5); self.key(7, 1); time.sleep(3)
+
+    def bind(self):
+        try: (G / "UDC").write_text(self.udc)
+        except OSError: pass
+        return (G / "UDC").read_text().strip() == self.udc
+
+    def stop(self):
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            try: (G / "UDC").write_text("\n")
+            except OSError: pass
+            LINK.unlink(missing_ok=True)
+            for f in (self.ep1, self.ep0):
+                if f is not None: os.close(f)
+            subprocess.run(["umount", "-l", MNT], stderr=subprocess.DEVNULL); time.sleep(0.5)
+            FUNC.rmdir(); MNT.rmdir()
+        except OSError: pass
+        if not until(15, self.bind): halt("the phone's own USB connection did not come back. Please restart the phone")
+
+
+def network():
+    """The phone gives the PC its address, the PC forgets it at each connection"""
+    DROP.parent.mkdir(parents=True, exist_ok=True)
+    DROP.write_text("[Network]\nDHCPServer=yes\nIPMasquerade=ipv4\n[DHCPServer]\nPoolOffset=2\nPoolSize=1\nDNS=1.1.1.1\n")
+    for c in (["sysctl", "-qw", "net.ipv4.ip_forward=1"], ["networkctl", "reload"], ["networkctl", "reconfigure", "usb0"]): subprocess.run(c)
+
+
+def ssh_open():
+    try: socket.create_connection((PC, 22), 2).close(); return True
+    except OSError: return False
+
+
+def pinged(s, seconds):
+    """Did the PC ping the phone: shows that the login worked"""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        s.settimeout(max(0.1, end - time.monotonic()))
+        try: p, who = s.recvfrom(2048)
+        except OSError: break
+        if p[(p[0] & 15) * 4] == 8: return True
+    return False
+
+
+def until(seconds, what):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if what(): return True
+        time.sleep(1)
+    return False
+
+
+def main():
+    if os.geteuid(): halt("please run it with sudo")
+    if not (G / "UDC").exists(): halt("no USB connection of the usual kind on this phone")
+    me = os.environ.get("SUDO_USER") or "root"
+    user = input(f"User name on cat5 [{me}]: ").strip() or me; word = getpass.getpass("Its password (stays on this phone and the cable): ")
+    layout = "us"
+    if set(user + word) & set('@#"\\|~£'): layout = (input("Keyboard language set on cat5, gb or us [gb]: ").strip().lower() or "gb")
+    if layout not in LAYOUT: halt("only gb or us")
+    if not word or set(user + word) - set(KEYS | LAYOUT[layout]): halt("there is a character in it that this keyboard does not have")
+    s = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_ICMP); k = Keyboard(); good = False
+    try:
+        network(); k.start()
+        if not k.ready.wait(25): halt("cat5 does not see the keyboard. Is the cable in and cat5 on?")
+        print("cat5 sees the keyboard. Waiting for the connection"); time.sleep(3)
+        if not until(60, lambda: subprocess.run(["ping", "-c1", "-W1", PC], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0): print("no answer over the cable yet, going on")
+        for console in (61, 62):                                                  # Ctrl+Alt+F4, then F5
+            print("logging in"); k.key(0); k.key(console, 5); time.sleep(4); k.leave()
+            k.type(user + "\n", layout); time.sleep(3); k.type(word + "\n", layout); time.sleep(6)
+            while True:                                                           # old pings out
+                s.settimeout(0.01)
+                try: s.recv(2048)
+                except OSError: break
+            k.type(f" ping -c3 {PHONE}\n", layout)
+            if pinged(s, 10): break
+            k.leave()
+        else: halt("the login did not work. Name, password or keyboard language wrong?")
+        print("logged in, opening SSH on the cable"); time.sleep(3)
+        k.type(" stty -echo; read -r P; stty echo; sudo -S " + ALLOW + " <<<$P; unset P\n", layout); time.sleep(2); k.type(word + "\n", layout)
+        good = until(20, ssh_open); k.leave()
+        if not good: halt("logged in, but SSH is still closed")
+    finally: k.stop()
+    print("SSH is open. The cable connects again, one moment")
+    if not until(60, ssh_open): halt(f"SSH was open, but cat5 is not back yet. Try: ssh {user}@{PC}")
+    print(f"DONE. Now: ssh {user}@{PC}")
+
+
+if __name__ == "__main__":
+    try: main()
+    except KeyboardInterrupt: halt("ended with Ctrl+C")
+    except (OSError, subprocess.CalledProcessError) as e: halt(str(e))
