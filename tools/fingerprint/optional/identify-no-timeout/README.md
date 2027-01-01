@@ -47,10 +47,10 @@ Sources independently inspected:
 - #105 on-phone evidence: zero allocation failures since 30 Dec 17:38,
   39 tidies; 28 successful/4 unsuccessful finger steps. No allocator change.
 
-## Optional fix, deliberately not integrated
+## Optional fix and selected update path
 
 0001 is an OpenDuo post-stack patch, to be applied **after** the existing
-three project patches when the coordinator selects a new libfprint build.
+three project patches by the explicitly selected new libfprint build.
 Removes the host idle deadline for verify/identify using a named sentinel
 and LONG_MAX; on ARM64 this is effectively unbounded. Existing cancellation
 eventfd, bounded poll slices (60 s), touch/match/retry rules, enrolment
@@ -70,9 +70,72 @@ Unbounded idle listening may prolong existing locked-state power draw;
 do not select unless owner accepts. Roll back by restoring previous
 private libfprint, screen PAM module and configuration; retain the
 pre-update backup (fp-update can overwrite previous .old).
-No edits to production recipe, PAM config or live system. Exact patch
+The analysis delivery made no production or live change. Exact patch
 application/reverse checks on reconstructed source, shell syntax check,
 and compiled deadline arithmetic check; no full library/PAM build.
+
+## Normal userspace update · #105
+
+The coordinator approved only `0001-identify-until-cancelled.patch`.
+The saved battery comparison was 89.0 mA while listening and 89.4 mA
+after the reader stopped; no measurable difference in that pair.
+`0002` remains unselected, the screen PAM timeout is still one week.
+No change to the original build defaults or old `fp-update` commands.
+
+After review and release, on the **unlocked** phone from the repository root,
+as the normal desktop user:
+
+```sh
+tools/fingerprint/optional/identify-no-timeout/update
+```
+
+Way back, even if the build inputs or release marker are unavailable:
+
+```sh
+tools/fingerprint/optional/identify-no-timeout/update back
+```
+
+The existing Debian 13 ARM64 builder uses the same pinned upstream source,
+Debian tarball hashes, and existing three OpenDuo patches followed by
+`0001`. Two compilation jobs, low scheduling priority, build under the
+user's cache; requires at least 1 GiB free. It asks for sudo before checking
+the installed update and installs missing build dependencies together before
+downloading the source. It refreshes sudo during compilation; a completed
+library is retained if installation fails. The cat5 USB route is also
+available (Debian 13 ARM64), one command and one to go back:
+
+```sh
+tools/fingerprint/desktop/fp-update identify
+tools/fingerprint/desktop/fp-update identify-back
+```
+
+The build verifies ELF architecture and SONAME; the installer verifies the
+ELF header and resolved fprintd linkage (also SONAME if readelf is present)
+before stopping fprintd. It preserves the previous private library
+and both hashes under root-only `/var/lib/oneli-fingerprint-lib-update`,
+then atomically replaces just `/usr/local/lib/oneli-fingerprint/libfprint-2.so.2`
+and starts fprintd. The loaded mapping must match the installed inode.
+A failed start or mapping check restores the old library; on normal exit or
+catchable interruption between stop and start, the installer tries to start
+fprintd again. An interrupted update can be rolled back through the same
+retained record. Repeating the update checks the recorded installed hash
+before any build and verifies fprintd is running. Successful rollback
+archives the record rather than overwriting it. If a reader reinstall has
+replaced the library with a different hash, `back` archives the superseded
+record and leaves the reinstalled library intact, so another update is possible.
+The existing
+`.old` copies, enrolled fingers, secure application, identity, login modules,
+kernel and RPMB files stay untouched. There is no enrolment, verify or lock
+test, no phone reboot; restarting fprintd cancels any current fingerprint
+request, so run unlocked.
+
+The update is not released by this PR. `update recipe` prints the hash
+of the tracked build and installation inputs; a matching `released` file
+is required for either update route. Rollback does not require the release.
+Shell syntax and the exact tracked-input release gate checked offline; it rejected an absent release, a changed source input and an x86 build before downloads. The five review fixes were exercised in isolated temporary fixtures: missing tools installed in one simulated call, sudo before building, repeated update without build (local and cat5 routes), service restored after a simulated catchable interruption, and reinstalled library preserved while its old record is archived. These were mock commands, not a phone installation. This executor is x86_64,
+without ARM64 compiler or the Debian source/build dependencies; the native
+library build and actual fprintd start must be checked on the prepared ARM64
+system before claiming a successful installation.
 
 ## Loading failures and concurrent password
 

@@ -4,11 +4,16 @@
 # opens, and a lock screen that takes the finger for as long as it is locked. No restart.
 #   fp-update         builds the small login module and brings it to the phone
 #   fp-update back    the state before
+#   fp-update identify | identify-back   only the #105 idle-timeout library (cat5)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); X=/root/oneli-fp-update
 halt() { echo "STOP: $1" >&2; exit 1; }
 S() { { sudo nmcli device set usb0 managed no || true; sudo ip addr replace 172.16.42.2/24 dev usb0; sudo ip link set usb0 up; } </dev/null >/dev/null 2>&1 || true
   ssh -o ConnectTimeout=5 -o ServerAliveInterval=15 -o LogLevel=ERROR -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@172.16.42.1 "$@"; }
+case "${1:-}" in
+  identify) exec "$HERE/../optional/identify-no-timeout/update" cat5;;
+  identify-back) exec "$HERE/../optional/identify-no-timeout/update" back-cat5;;
+esac
 case "${1:-}" in ""|back) ;; *) sed -n '3,6p' "$0"; exit 2 ;; esac
 S true </dev/null || halt "phone not reachable on cat5 USB"
 W=$(mktemp -d); trap 'rm -r "${W:?}"' EXIT; cp "$HERE"/{phone-setup,prepare,oneli-finger-login} "$W/"; mode=update-back
