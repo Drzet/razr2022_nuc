@@ -68,6 +68,32 @@ class Files(unittest.TestCase):
                 h.ROOT = old
             self.assertEqual(limit.read_text(), '1500\n')
 
+    def test_computer_port(self):
+        with tempfile.TemporaryDirectory() as root:
+            def put(path, text):
+                p = Path(root, path); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text + '\n'); return p
+            g, u = 'sys/kernel/config/usb_gadget/g1/', 'sys/class/udc/a600000.usb/'
+            put(g + 'UDC', 'a600000.usb'); power = put(g + 'configs/c.1/MaxPower', '500')
+            state = put(u + 'state', 'not attached'); speed = put(u + 'current_speed', 'high-speed')
+            limit = put('sys/bus/platform/devices/oneli-main-chg/usb_limit_ma', '0')
+            old, h.ROOT = h.ROOT, root
+            try:
+                seen = []
+                for s, v, p in (('not attached', 'high-speed', 500), ('configured', 'high-speed', 500),
+                                ('configured', 'high-speed', 900), ('configured', 'super-speed', 900),
+                                ('configured', 'super-speed', 500), ('default', 'high-speed', 500)):
+                    state.write_text(s); speed.write_text(v); power.write_text(str(p))
+                    h.tell_port(h.port_current()); seen.append(int(limit.read_text()))
+                self.assertEqual(seen, [0, 500, 500, 900, 500, 0])
+                # the same value again is written for a new connection only
+                state.write_text('configured'); h.tell_port(h.port_current())
+                before = limit.stat().st_mtime_ns; h.tell_port(500); self.assertEqual(limit.stat().st_mtime_ns, before)
+                h.tell_port(500, new=True); self.assertNotEqual(limit.stat().st_mtime_ns, before)
+                port = h.Port(); self.assertEqual([port.update(), port.update()], [True, False]); port.close()
+                power.unlink(); self.assertEqual(h.port_current(), 0)
+            finally:
+                h.ROOT = old
+
     def test_missed_modem_answer_keeps_the_limit(self):
         with tempfile.TemporaryDirectory() as root:
             iio = Path(root, 'sys/bus/iio/devices/iio:device0'); iio.mkdir(parents=True)

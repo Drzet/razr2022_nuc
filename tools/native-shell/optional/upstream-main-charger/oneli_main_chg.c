@@ -76,6 +76,13 @@ struct oem_get_reply {
 #define BC_CHG_CTRL_LIM 10U
 #define BC_CHG_CTRL_LIM_MAX 11U /* stock's thermal level 0, no limit */
 
+/* A computer port, usb_psy_set_icl of the same file. */
+#define BC_USB_GET 0x32U
+#define BC_USB_SET 0x33U
+#define BC_USB_INPUT_LIM 5U
+#define BC_USB_ADAP_TYPE 7U
+#define USB_LIMIT_MAX_MA 900U
+
 struct bc_req {
 	struct pmic_glink_hdr hdr;
 	__le32 battery;
@@ -137,6 +144,9 @@ struct charger {
 	u32 bc_max_ua; /* worker only, 0: not read yet */
 	u32 bc_sent_ua; /* worker only, 0: nothing sent in this epoch */
 	bool bc_lowered;
+	/* Under lock. The request ends with the cable, each write is a new one. */
+	u32 usb_limit_ma, usb_seq; /* 0: no computer port */
+	u32 usb_sent_seq; /* worker only, 0: nothing sent */
 	u32 fcc_limit_ma; /* 0: no limit; single atomic read/write from heat-service sysfs */
 };
 
@@ -539,6 +549,7 @@ static void reset_cache(struct charger *c, u32 epoch)
 	c->cache[DISABLE] = 0;
 	c->cache_epoch = epoch;
 	c->bc_sent_ua = 0;
+	c->usb_sent_seq = 0;
 }
 
 static enum temp_zone oneli_next_zone(enum temp_zone prev, s32 temp)
@@ -567,6 +578,47 @@ static bool charger_in(struct charger *c)
 	return in;
 }
 
+/* The request for the cable that is in, 0: none. */
+static u32 usb_request(struct charger *c, u32 *seq)
+{
+	unsigned long flags;
+	u32 ma;
+
+	spin_lock_irqsave(&c->lock, flags);
+	ma = c->usb_known && c->usb_online ? c->usb_limit_ma : 0;
+	*seq = c->usb_seq;
+	spin_unlock_irqrestore(&c->lock, flags);
+	return ma;
+}
+
+/* What a computer allows after it has accepted the phone. Stock asks for the
+ * type first and sends it only for SDP, CDP and PD. Not for PD here: a power bank
+ * has that type too, and the request comes from outside the USB driver.
+ */
+static void set_usb_limit(struct charger *c)
+{
+	u32 ma, seq, now, type;
+	int ret;
+
+	ma = usb_request(c, &seq);
+	if (!ma || seq == c->usb_sent_seq)
+		return;
+	ret = bc_exchange(c, BC_USB_GET, BC_USB_ADAP_TYPE, 0);
+	type = READ_ONCE(c->bc_value);
+	if (ret || READ_ONCE(c->bc_result))
+		return;
+	if (type != POWER_SUPPLY_USB_TYPE_SDP && type != POWER_SUPPLY_USB_TYPE_CDP)
+		return;
+	/* Another cable or request while the chip was asked. */
+	if (!usb_request(c, &now) || now != seq)
+		return;
+	ret = bc_exchange(c, BC_USB_SET, BC_USB_INPUT_LIM, ma * 1000U);
+	pr_info(DIAG_NAME ": computer port type %u limit %u mA: %d, result %u\n",
+		type, ma, ret, ret ? 0 : READ_ONCE(c->bc_result));
+	if (!ret && !READ_ONCE(c->bc_result))
+		c->usb_sent_seq = seq;
+}
+
 static int update_policy(struct charger *c, u32 epoch)
 {
 	u32 fcc, limit;
@@ -578,6 +630,7 @@ static int update_policy(struct charger *c, u32 epoch)
 	/* Another driver in stock: it does not wait for anything below. */
 	limit = READ_ONCE(c->fcc_limit_ma);
 	set_thermal_limit(c, limit * 1000U);
+	set_usb_limit(c);
 	/* Without these stock's qti_charger_init ends and nothing else is sent. */
 	if (!boot_values())
 		return 0;
@@ -671,6 +724,8 @@ static void oneli_presence_work(struct work_struct *work)
 		if (usb >= 0 && (!c->usb_known || c->usb_online != !!usb)) {
 			c->usb_known = true;
 			c->usb_online = !!usb;
+			if (!usb)
+				c->usb_limit_ma = 0;
 		}
 		if (wls >= 0 && (!c->wls_known || c->wls_online != !!wls)) {
 			c->wls_known = true;
@@ -739,8 +794,8 @@ static ssize_t fcc_limit_ma_show(struct device *dev, struct device_attribute *at
 	return sysfs_emit(buf, "%u\n", READ_ONCE(c->fcc_limit_ma));
 }
 
-static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *attr,
-				  const char *buf, size_t count)
+static ssize_t limit_store(struct device *dev, u32 *limit, u32 *seq, u32 max,
+			   const char *buf, size_t count)
 {
 	struct charger *c = dev_get_drvdata(dev);
 	unsigned long flags;
@@ -749,11 +804,13 @@ static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *a
 
 	if (ret)
 		return ret;
-	if (ma > FCC_INPUT_MAX_MA)
+	if (ma > max)
 		return -ERANGE;
-	WRITE_ONCE(c->fcc_limit_ma, ma);
 	/* At once, as stock's thermal limit, not at the next heartbeat. */
 	spin_lock_irqsave(&c->lock, flags);
+	WRITE_ONCE(*limit, ma);
+	if (seq && !++*seq)
+		*seq = 1;
 	if (!c->stopping && c->online) {
 		c->kick_seq++;
 		mod_delayed_work(system_wq, &c->heartbeat, 0);
@@ -761,7 +818,32 @@ static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *a
 	spin_unlock_irqrestore(&c->lock, flags);
 	return count;
 }
+
+static ssize_t fcc_limit_ma_store(struct device *dev, struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct charger *c = dev_get_drvdata(dev);
+
+	return limit_store(dev, &c->fcc_limit_ma, NULL, FCC_INPUT_MAX_MA, buf, count);
+}
 static DEVICE_ATTR_RW(fcc_limit_ma);
+
+static ssize_t usb_limit_ma_show(struct device *dev, struct device_attribute *attr,
+				 char *buf)
+{
+	struct charger *c = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(c->usb_limit_ma));
+}
+
+static ssize_t usb_limit_ma_store(struct device *dev, struct device_attribute *attr,
+				  const char *buf, size_t count)
+{
+	struct charger *c = dev_get_drvdata(dev);
+
+	return limit_store(dev, &c->usb_limit_ma, &c->usb_seq, USB_LIMIT_MAX_MA, buf, count);
+}
+static DEVICE_ATTR_RW(usb_limit_ma);
 
 static int charger_probe(struct platform_device *pdev)
 {
@@ -796,8 +878,14 @@ static int charger_probe(struct platform_device *pdev)
 	ret = device_create_file(dev, &dev_attr_fcc_limit_ma);
 	if (ret)
 		return ret;
+	ret = device_create_file(dev, &dev_attr_usb_limit_ma);
+	if (ret) {
+		device_remove_file(dev, &dev_attr_fcc_limit_ma);
+		return ret;
+	}
 	ret = power_supply_reg_notifier(&c->supply_nb);
 	if (ret) {
+		device_remove_file(dev, &dev_attr_usb_limit_ma);
 		device_remove_file(dev, &dev_attr_fcc_limit_ma);
 		return ret;
 	}
@@ -814,6 +902,7 @@ static void charger_remove(struct platform_device *pdev)
 	u32 epoch;
 	int ret;
 
+	device_remove_file(&pdev->dev, &dev_attr_usb_limit_ma);
 	device_remove_file(&pdev->dev, &dev_attr_fcc_limit_ma);
 	spin_lock_irqsave(&c->lock, flags);
 	c->stopping = true;
