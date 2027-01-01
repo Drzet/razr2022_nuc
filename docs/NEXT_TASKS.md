@@ -38,6 +38,8 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 6. **Into the normal Linux kernel · `upstream`** ([#177](https://github.com/Drzet/razr2022_nuc/issues/177)). Offline, next to the other work. The step that prepares the phone's device tree ran in front of an unchanged Debian kernel, in an emulator, not on the phone. First the three device tree patches and the source by PR, then the small loader for the real phone. Nothing is sent to the kernel lists or started on the phone without the owner's own yes.
 7. **Clean-up · `housekeeping`** ([#179](https://github.com/Drzet/razr2022_nuc/issues/179), owner, 1 January). Every phone gets its own Bluetooth address, needed before a public release. Unused debug messages go: [patch for `oneli-dp`](../tools/native-shell/optional/dp-messages/0001-drm-msm-remove-oneli-dp-debug-messages.patch), unselected. Those for USB-C stay until #101 and #142 are closed.
 
+**Upstream review (#177):** [135-patch triage](evidence/upstream-patch-triage-2027-01-01.md) delivered for coordinator review. Select no code or mailing-list submission from it without separate review and owner approval.
+
 ## Waiting
 
 | What | Waits for |
