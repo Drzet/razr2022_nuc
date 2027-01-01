@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Private tracefs instance. Emit only counts, never trace text."""
 import bisect
+import fcntl
+import uuid
 import json
 import os
 import re
@@ -30,6 +32,7 @@ def stats(data):
     fields = dict(re.findall(r'^([\w ]+):\s*(\d+)$', data, re.M))
     for key in ('overrun', 'commit overrun', 'dropped events', 'read events'):
         require(fields.get(key) == '0', 'missing stats or buffer loss')
+    require('entries' in fields, 'Trace entry count is missing')
     return int(fields['entries'])
 
 
@@ -168,58 +171,141 @@ def workload_clear():
     return seen
 
 
-def quiet():
-    # Only endpoint evidence. Do not wake or change any device for this check.
-    def read(path):
-        return (SYS/path).read_text().strip()
+def inputs():
+    """Read every static input, even when currently connected or charging."""
+    def read(path, valid):
+        value = (SYS/path).read_text().strip()
+        require(value in valid, 'Unexpected value in ' + str(path))
+        return value
 
-    panels = sorted((SYS/'class/drm').glob('card*-DSI-*/dpms'))
-    if sorted(p.parent.name.split('-', 1)[1] for p in panels) != ['DSI-1', 'DSI-2']:
-        raise ValueError('panel inventory')
-    if any(p.read_text().strip() != 'Off' for p in panels):
-        return None
-    sid = locked()
-    if not sid or not workload_clear():
-        return None
     ps = 'class/power_supply/'
-    if (read('devices/system/cpu/online') != '0-7' or
-            read(ps+'qcom-battmgr-bat/present') != '1' or
-            read(ps+'qcom-battmgr-bat/status') != 'Discharging' or
-            any(read(ps+n+'/online') != '0' for n in SUPPLIES) or
-            read('class/udc/a600000.usb/state') != 'not attached' or
-            read('class/usb_role/a600000.usb-role-switch/role') not in ('device', 'none') or
-            any(re.match(r'\d+-\d', p.name) for p in (SYS/'bus/usb/devices').iterdir())):
-        return None
+    read('devices/system/cpu/online', ('0-7',))
+    read(ps+'qcom-battmgr-bat/present', ('1',))
+    status = read(ps+'qcom-battmgr-bat/status',
+                  ('Charging', 'Discharging', 'Not charging', 'Full', 'Unknown'))
+    power = [read(ps+n+'/online', ('0', '1')) for n in SUPPLIES]
+    udc = read('class/udc/a600000.usb/state', ('not attached', 'attached', 'powered',
+               'reconnecting', 'unauthenticated', 'default', 'addressed', 'configured', 'suspended'))
+    role = read('class/usb_role/a600000.usb-role-switch/role', ('none', 'device', 'host'))
+    downstream = any(re.match(r'\d+-\d', p.name) for p in (SYS/'bus/usb/devices').iterdir())
     ports = {p.name for p in (SYS/'class/typec').iterdir()}
-    if 'port0' not in ports or 'port0-partner' in ports:
-        return None
+    require('port0' in ports, 'Type-C port0 is missing')
     events = {}
     for p in (SYS/'class/wakeup').iterdir():
         key = (p/'name').read_text().strip()
         if key in SUPPLIES:
             value = (p/'event_count').read_text().strip()
-            require(value.isdecimal() and key not in events, 'charger counter')
+            require(value.isdecimal() and key not in events, 'Invalid charger event counter')
             events[key] = (p.name, value)
-    require(set(events) == set(SUPPLIES), 'charger counters missing')
-    wifi = {p.name: (p/'operstate').read_text().strip()
+    require(set(events) == set(SUPPLIES), 'Charger event counters missing')
+    wifi = {p.name: read(p/'operstate', ('unknown', 'notpresent', 'down', 'lowerlayerdown',
+                                         'testing', 'dormant', 'up'))
             for p in (SYS/'class/net').iterdir() if (p/'phy80211').exists()}
-    radios = sorted(tuple((p/key).read_text().strip() for key in ('type', 'soft', 'hard'))
+    radios = sorted(((p/'type').read_text().strip(), read(p/'soft', ('0', '1')),
+                     read(p/'hard', ('0', '1')))
                     for p in (SYS/'class/rfkill').iterdir() if p.name.startswith('rfkill'))
-    require(wifi and radios, 'radio inventory')
-    return sid, events, wifi, radios, read('bus/platform/devices/a600000.usb/power/control')
+    require(wifi and radios and all(re.fullmatch('[a-z0-9_-]+', r[0]) for r in radios),
+            'Missing or invalid Wi-Fi or radio state')
+    control = read('bus/platform/devices/a600000.usb/power/control', ('on', 'auto'))
+    reason = None
+    if '1' in power or 'port0-partner' in ports or downstream or role == 'host' or udc != 'not attached':
+        reason = 'Waiting for the cable, dock or external power to disconnect'
+    elif status != 'Discharging':
+        reason = 'Waiting for battery discharge'
+    return reason, (events, wifi, radios, control)
 
 
-def wait_quiet():
+def dark():
+    panels = sorted((SYS/'class/drm').glob('card*-DSI-*/dpms'))
+    require(sorted(p.parent.name.split('-', 1)[1] for p in panels) == ['DSI-1', 'DSI-2'],
+            'Expected two built-in displays')
+    return all(p.read_text().strip() == 'Off' for p in panels)
+
+
+def target(path, uid):
+    """Match session processes only. Never signal privileged monitors or daemons."""
+    if uid <= 0 or path.stat().st_uid != uid:
+        return None
+    scope = (path/'cgroup').read_text()
+    if not re.search(r'/(?:session-[\w-]+|app-[^/\n]+)\.scope$', scope):
+        return None
+    name = (path/'comm').read_text().strip()
+    exe = (path/'exe').readlink().name
+    argv = (path/'cmdline').read_bytes().split(b'\0')
+    if exe in ('sshd-session', 'sshd') and name in ('sshd', 'sshd-session'):
+        if re.fullmatch(rb'(?:sshd-session|sshd): [^ @]+@pts/\d+ *', argv[0]):
+            return 'SSH session'
+    # Only a plain interactive client. Forwarding, batch jobs and remote
+    # commands must finish independently rather than being interrupted.
+    if (exe == name == 'ssh' and len(argv) == 3 and argv[1] and not argv[1].startswith(b'-')
+            and re.fullmatch(r'/dev/pts/\d+', str((path/'fd/0').readlink()))):
+        return 'SSH client'
+    if exe == name == 'claude' or (exe in ('node', 'nodejs', 'bun') and len(argv) > 1 and
+                                   argv[1].endswith(b'/@anthropic-ai/claude-code/cli.js')):
+        return 'Claude'
+    return None
+
+
+def clear_sessions(uid, sent, note):
+    for path in PROC.iterdir():
+        if not path.name.isdecimal() or int(path.name) <= 1:
+            continue
+        try:
+            if (path/'comm').read_text().strip() not in (
+                    'ssh', 'sshd', 'sshd-session', 'claude', 'node', 'nodejs', 'bun'):
+                continue
+            fd = os.pidfd_open(int(path.name))
+            try:
+                kind = target(path, uid)
+                if kind and path.name not in sent:
+                    if not dark() or inputs()[0]:
+                        return
+                    note('Closing ' + kind)
+                    signal.pidfd_send_signal(fd, signal.SIGTERM)
+                    sent.add(path.name)
+            finally:
+                os.close(fd)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+
+
+def quiet(uid=None, sent=None, note=lambda message: None):
+    if not dark():
+        note('Waiting for both screens to turn off')
+        return None
+    reason, state = inputs()
+    if reason:
+        note(reason)
+        return None
+    if uid is not None and 'checked' not in sent:
+        clear_sessions(uid, sent, note)
+        sent.add('checked')  # a later reconnect blocks capture, never close it again
+    sid = locked()
+    if not sid:
+        note('Waiting for one locked local session and no remote login')
+        return None
+    if not workload_clear():
+        note('Waiting for SSH or an agent to finish')
+        return None
+    return sid, *state
+
+
+def wait_quiet(uid=None, note=lambda message: None):
+    sent = set()
     end = boot() + 1800
     settled = None
     while boot() < end:
-        current = quiet()
+        current = quiet(uid, sent, note)
         now = boot()
         if current is None:
             settled = None
         elif settled is None or current != settled[0] or now - settled[2] > 20:
+            if settled is not None:
+                note('Endpoint or sampling interval changed. Restarting the quiet wait')
+            note('Quiet now. Checking for 60 seconds of stable conditions')
             settled = current, now, now
         elif now - settled[1] >= 60 and now < end:
+            note("Quiet conditions confirmed")
             return current
         else:
             settled = current, settled[1], now
@@ -230,12 +316,16 @@ def wait_quiet():
 def cluster():
     path = SYS/'kernel/debug/pm_genpd'/DOMAIN/'idle_states'
     try:
-        rows = [row.split() for row in path.read_text().splitlines()[1:]]
+        lines = path.read_text().splitlines()
+        require(lines and lines[0].split() ==
+                'State Time(ms) Usage Rejected Above Below S2idle'.split(),
+                'Unexpected cluster idle_states column names')
+        rows = [row.split() for row in lines[1:]]
     except FileNotFoundError:
         return None
-    require([row[0] for row in rows] == ['S0', 'S1'] and
-            all(len(row) == 7 and all(v.isdecimal() for v in row[1:]) for row in rows),
-            'cluster format')
+    require(all(len(row) == 7 and all(v.isdecimal() for v in row[1:]) for row in rows)
+            and [row[0] for row in rows] == ['S0', 'S1'],
+            'Expected cluster idle_states rows S0 and S1 with six counters each')
     return [int(v) for row in rows for v in row[2:4]]
 
 
@@ -253,11 +343,47 @@ class Mixed(Exception):
 
 
 def guard(reference):
-    if reference is None or quiet() != reference:
-        raise Mixed()
+    reasons = []
+    if reference is None or quiet(note=reasons.append) != reference:
+        raise Mixed(reasons[-1] if reasons else 'Session, charger counters, radio or USB policy changed.')
 
 
-def capture(reference, root=ROOT):
+def formats(d):
+    # Read the kernel event schemas, never the global trace buffer.
+    for event in EVENTS:
+        data = (d/'events'/event/'format').read_text()
+        title = event.split('/')[1]
+        fmt = data.partition('print fmt:')[2]
+        require('name: ' + title in data and 'field:' in data and fmt.strip(),
+                'Missing trace format for ' + event)
+        if event == EVENTS[0]:
+            require('domain=%s ceiling=%d latency_ns=%lld window_ns=%lld result=%d' in fmt,
+                    'Unexpected cluster decision format')
+        if event.startswith('timer/'):
+            require('function=%ps' in fmt, 'Missing timer symbol in ' + event)
+        if title == 'timer_start':
+            require('expires=%lu [timeout=%ld] bucket_expiry=%lu' in fmt,
+                    'Unexpected timer bucket format')
+    for i in range(8):
+        require(stats((d/f'per_cpu/cpu{i}/stats').read_text()) == 0,
+                'New trace buffer was not empty')
+    require((d/'tracing_on').read_text().strip() == '0', 'Tracing must be off')
+    with (d/'trace').open() as stream:
+        require(all(line.startswith('#') or not line.strip() for line in stream),
+                'Unexpected data during preflight')
+
+
+def preflight():
+    inputs()
+    require(cluster() is not None, 'Cluster idle counters are missing')
+    require(hasattr(os, 'pidfd_open') and hasattr(signal, 'pidfd_send_signal'),
+            'Python lacks safe process handles')
+    for tool in ('/usr/bin/systemd-run', '/usr/bin/python3', '/usr/bin/loginctl'):
+        require(os.access(tool, os.X_OK), tool + ' is missing or not executable')
+    capture(None, ROOT, probe=True)
+
+
+def capture(reference, root=ROOT, *, probe=False, arm=None):
     d = root / 'instances' / NAME
     require((root / 'events' / EVENTS[0] / 'format').is_file(), 'decision event unavailable')
     enabled = []
@@ -284,8 +410,14 @@ def capture(reference, root=ROOT):
             write(path, 1)
             require(path.read_text().strip() == '1', 'event enable')
         (d/'trace').write_text('')
+        if probe:
+            formats(d)
+            return
         guard(reference)
         before = cluster()
+        if arm:
+            require(before is not None, 'Cluster counters disappeared')
+            arm()
         offset = boot() - time.monotonic()
         start = time.monotonic()
         signal.alarm(8)
@@ -296,7 +428,7 @@ def capture(reference, root=ROOT):
         elapsed = time.monotonic() - start
         require(3 <= elapsed <= 4 and (d/'tracing_on').read_text().strip() == '0', 'capture timing')
         if abs(boot() - time.monotonic() - offset) > 0.05:
-            raise Mixed()
+            raise Mixed('The boot and monotonic clocks diverged during recording.')
         counters = delta(before, cluster())
         guard(reference)
         for event in enabled:
@@ -306,7 +438,7 @@ def capture(reference, root=ROOT):
             return dict(cluster_delta=counters, seconds=round(elapsed, 4), **summary(stream, total))
     finally:
         if created:
-            signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
+            previous = signal.pthread_sigmask(signal.SIG_BLOCK, SIGNALS)
             signal.alarm(0)
             try:
                 for path in [d/'tracing_on', *reversed(enabled)]:
@@ -315,60 +447,194 @@ def capture(reference, root=ROOT):
                     except OSError:
                         pass
             finally:
-                d.rmdir()
-                require(not d.exists(), 'instance cleanup failed')
+                try:
+                    d.rmdir()
+                    require(not d.exists(), 'instance cleanup failed')
+                finally:
+                    signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def stop(*_):
     raise InterruptedError()
 
 
-def report(status, **data):
-    tmp = OUT/'pending'
-    tmp.write_text(json.dumps(dict(status=status, **data)) + '\n')
-    tmp.replace(OUT/'result.json')
+def why(exc):
+    if isinstance(exc, Mixed):
+        return (str(exc) or 'Quiet conditions changed.') + ' No usable sample.'
+    if isinstance(exc, FileExistsError):
+        return 'An earlier trace instance or recording marker already exists. Stop for review.'
+    if isinstance(exc, InterruptedError):
+        return 'Interrupted by a signal or the trace time limit.'
+    if isinstance(exc, TimeoutError):
+        return 'No stable quiet interval within 30 minutes. See the last wait reason.'
+    if isinstance(exc, subprocess.SubprocessError):
+        return 'The login or detached service command failed or timed out.'
+    if isinstance(exc, OSError):
+        return (exc.strerror or 'File operation failed') + ' at ' + str(exc.filename or 'system interface')
+    if isinstance(exc, ValueError) and not isinstance(exc, UnicodeError):
+        if str(exc).startswith(('invalid literal', 'dictionary update', 'not enough values')):
+            return 'Malformed numeric or session data.'
+        return str(exc)
+    if isinstance(exc, KeyError):
+        return 'Missing required field ' + str(exc)
+    if isinstance(exc, KeyboardInterrupt):
+        return 'Interrupted at the terminal.'
+    return 'Unexpected input or system error. Stop for review.'
 
 
-def worker():
+def save(path, data):
+    tmp = path.with_suffix('.tmp')
+    with tmp.open('w') as stream:
+        json.dump(data, stream)
+        stream.flush()
+        os.fsync(stream.fileno())
+    tmp.replace(path)
+
+
+def load(path):
+    return json.loads(path.read_text())
+
+
+def worker(folder, uid):
+    log = []
+    phase = 'waiting'
+
+    def report(status, **data):
+        save(folder/'result.json', dict(status=status, log=log, **data))
+
+    def note(message):
+        if not log or log[-1]['reason'] != message:
+            log.append(dict(utc=time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime()), reason=message))
+            del log[:-16]
+            report(phase)
+
+    def arm():
+        # Durable point of no return. Even a crash before tracing_on is ambiguous.
+        marker = OUT/'armed'
+        with marker.open('x') as stream:
+            stream.write(folder.name)
+            stream.flush()
+            os.fsync(stream.fileno())
+        fd = os.open(OUT, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
     for sig in SIGNALS:
         signal.signal(sig, stop)
-    phase = 'waiting'
     try:
-        report(phase)
-        reference = wait_quiet()
+        note('Checking for quiet conditions')
+        reference = wait_quiet(uid, note)
         phase = 'capture'
         report(phase)
-        result = capture(reference)
+        result = capture(reference, ROOT, arm=arm)
         report('complete', **result)
         return 0
     except Exception as exc:
-        report('mixed' if isinstance(exc, Mixed) else 'failed', phase=phase,
-               error=type(exc).__name__, instance_present=(ROOT/'instances'/NAME).exists())
+        report('mixed' if isinstance(exc, Mixed) and (OUT/'armed').exists() else 'failed',
+               phase=phase,
+               reason=why(exc), instance_present=(ROOT/'instances'/NAME).exists())
         return 1
 
 
-def main():
-    require(os.geteuid() == 0, 'root only')
-    os.umask(0o077)
-    script = OUT/'worker.py'
-    if sys.argv[1:] == ['--worker'] and Path(__file__).resolve() == script:
-        return worker()
-    require(len(sys.argv) == 1, 'no arguments')
-    require((ROOT/'events'/EVENTS[0]/'format').is_file(), 'diagnostic unavailable')
-    OUT.mkdir(mode=0o700)  # one attempt, never overwrite an earlier result
-    report('launching')
+def show():
+    pointer = OUT/'current.json'
+    if not pointer.exists():
+        print('Checking capture requirements.')
+        return None
+    current = load(pointer)
+    result = load(OUT/current['id']/'result.json')
+    print(json.dumps(result, indent=2))
+    return result
+
+
+def launch():
+    result = show()
+    if (OUT/'result.json').exists() or (OUT/'worker.py').exists():
+        if (OUT/'result.json').exists():
+            print(json.dumps(load(OUT/'result.json'), indent=2))
+        print('Earlier diagnostic files exist. No new capture until reviewed.')
+        return 1
+    if (OUT/'armed').exists() or result and result['status'] in ('complete', 'mixed'):
+        if result and result['status'] in ('waiting', 'capture', 'launching'):
+            print('The worker exited without a final report.')
+        if not result or result['status'] != 'complete':
+            print('Recording may have started. No second capture.')
+            return 1
+        return 0
+    if result is not None:
+        require(result['status'] in ('launching', 'waiting', 'capture', 'failed'),
+                'Unknown prior outcome. No second capture.')
+    if result and result['status'] == 'launching' and 0 <= time.time()-result['time'] < 30:
+        print('Waiting for the detached service to start.')
+        return 0
+    # The directory lock excludes a live worker. Invalidate any delayed start.
+    if result:
+        print('No recording started. Preserving that attempt and checking again.')
+        old = OUT/load(OUT/'current.json')['id']
+        if result['status'] in ('launching', 'waiting', 'capture'):
+            result.update(status='failed', reason='Service interrupted before recording.')
+            save(old/'result.json', result)
+    uid = int(os.environ.get('SUDO_UID', '0'))
+    require(uid > 0, 'Launch from the local user account through sudo.')
+    preflight()
+    key = uuid.uuid4().hex
+    folder = OUT/key
+    folder.mkdir(mode=0o700)
+    script = folder/'worker.py'
+    script.write_bytes(Path(__file__).read_bytes())
+    save(folder/'result.json', dict(status='launching', time=time.time()))
+    save(OUT/'current.json', dict(id=key))
+    print('Once unplugged with both screens dark, your Claude and interactive SSH sessions '
+          'will close. The SSH listener stays available. Lock the phone and leave it idle. '
+          'The same command shows progress or results.', flush=True)
     try:
-        script.write_bytes(Path(__file__).read_bytes())
-        subprocess.run(['/usr/bin/systemd-run', '--quiet', '--unit=oneli-cluster-decision',
+        subprocess.run(['/usr/bin/systemd-run', '--quiet', '--unit=oneli-cluster-'+key,
                         '--property=RuntimeMaxSec=1900', '--property=TimeoutStopSec=15',
                         '--property=Restart=no', '/usr/bin/python3', '-I', str(script),
-                        '--worker'], check=True)
-    except Exception:
-        report('failed', phase='launch')
+                        '--worker', str(uid)], check=True, timeout=15)
+    except BaseException:
+        save(folder/'result.json', dict(status='failed', reason='Detached launch interrupted or refused.'))
         raise
-    print('Detached. Result retained in', OUT/'result.json')
+    print('Detached. Up to 30 minutes for quiet conditions.')
     return 0
 
 
+def main():
+    require(os.geteuid() == 0, 'Administrator privileges required.')
+    for sig in SIGNALS:
+        signal.signal(sig, stop)
+    return dispatch()
+
+
+def dispatch():
+    os.umask(0o077)
+    child = len(sys.argv) == 3 and sys.argv[1] == '--worker'
+    require(child or len(sys.argv) == 1, 'No arguments expected.')
+    OUT.mkdir(mode=0o700, exist_ok=True)
+    require(not OUT.is_symlink() and OUT.stat().st_uid == os.geteuid() and
+            not OUT.stat().st_mode & 0o077, 'Private root-owned result directory required.')
+    fd = os.open(OUT, os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | (0 if child else fcntl.LOCK_NB))
+        except BlockingIOError:
+            print('Another launch or capture is active. No second start.')
+            show()
+            return 0
+        if not child:
+            return launch()
+        folder = OUT/load(OUT/'current.json')['id']
+        require(Path(__file__).resolve() == folder/'worker.py' and not (OUT/'armed').exists()
+                and load(folder/'result.json')['status'] == 'launching', 'Stale or duplicate worker.')
+        return worker(folder, int(sys.argv[2]))
+    finally:
+        os.close(fd)
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        sys.exit('Stopped. ' + why(exc))
