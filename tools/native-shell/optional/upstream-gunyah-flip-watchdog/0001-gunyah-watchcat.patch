@@ -1,0 +1,686 @@
+Subject: flip: replace spare-core watchdog with guarded Gunyah timer (#226)
+
+Source only against d5df204919b0b0b39c66866653577ba068ed6179.
+
+diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/oneli_watchcat.inc
+--- a/drivers/power/supply/oneli_watchcat.inc
++++ b/drivers/power/supply/oneli_watchcat.inc
+@@ -1,376 +1,346 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+- * A watchdog on one processor core that Linux gives up while it runs.
+- *
+- * The core leaves Linux by CPU hotplug and is started again by PSCI CPU_ON
+- * in a small loop of its own, without MMU, interrupts and stack. It watches
+- * a number that Linux has to change. If that stays the same for the timeout,
+- * it restarts the phone by PSCI SYSTEM_RESET. After a stop the core switches
+- * itself off and goes back to Linux.
+- *
+- * The Gunyah watchdog of this phone counts, but does not reset (issue 58).
+- * Idea: the countdown core in the loader of fotlim/xiaomi-thor-mainline, same
+- * chip. No code taken from there.
++ * Private Gunyah watchdog for the Oneli flip charger.
++ * ABI adapted from flip/watchdog.patch + split.patch (#58, #228).
++ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
++ * Original Gunyah driver: Hrishabh Rajput.
+  *
+- * Not covered: whatever stops this core as well, a stuck bus or a stuck
+- * hypervisor.
++ * The enclosing flip driver's lock serializes start, pet and stop. No
++ * watchdog device, autonomous feeder or bark handler is registered.
+  */
+-
+ #include <linux/arm-smccc.h>
++#include <linux/atomic.h>
+ #include <linux/cpu.h>
+-#include <linux/delay.h>
++#include <linux/cpuidle.h>
++#include <linux/device.h>
++#include <linux/errno.h>
++#include <linux/irqflags.h>
+ #include <linux/ktime.h>
+-#include <linux/mm.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
+-#include <linux/reboot.h>
+-#include <linux/smp.h>
+-#include <linux/suspend.h>
+-#include <linux/vmalloc.h>
++#include <linux/pm_qos.h>
++#include <linux/stop_machine.h>
++#include <linux/string.h>
+ #include <linux/watchdog.h>
+-#include <asm/arch_timer.h>
+-#include <asm/barrier.h>
+-#include <asm/cputype.h>
+-#include <uapi/linux/psci.h>
+ 
+-/* Offsets are used in the loop below */
+-struct shared {
+-	u64 beat;	/*  0, Linux: any change counts */
+-	u64 echo;	/*  8, core: the last beat it has seen */
+-	u64 alive;	/* 16, core: goes up in every round */
+-	u64 limit;	/* 24, Linux: timeout in ticks of the counter */
+-	u64 order;	/* 32, Linux: not 0 means stop */
+-	u64 state;	/* 40, core: 1 watches, 2 goes off, 3 could not go off */
+-};
++#define WDT_CALL(n) ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_32, \
++				       ARM_SMCCC_OWNER_VENDOR_HYP, (n))
++#define WDT_CONTROL WDT_CALL(5)
++#define WDT_STATUS  WDT_CALL(6)
++#define WDT_PET     WDT_CALL(7)
++#define WDT_TIME    WDT_CALL(8)
++#define WDT_ENABLE  3U
++#define WDT_DISABLE 2U
++#define WDT_BARK_MS 9000U
++#define WDT_BITE_MS 10000U
++#define ONELI_CORES 8U
+ 
+-/*
+- * x0 holds the physical address of the shared page. The loop only uses
+- * registers, that page and the counter. It compares the counter with itself,
+- * so an offset between cores does not matter. WFE wakes by the event stream
+- * of the timer, every few milliseconds.
++/* watching means possibly owned, not necessarily healthy. Never clear it
++ * until both disable and exact off status succeed. Keep the module and both
++ * guards alive until then, even if the I2C controller is removed.
+  */
+-#define CORE_LOOP(name, call)						\
+-asm(	".pushsection .rodata, \"a\"\n"					\
+-	".balign 8\n"							\
+-	#name "_start:\n"						\
+-	"	msr	daifset, #0xf\n"				\
+-	"	mov	x19, x0\n"					\
+-	"	mrs	x1, cntkctl_el1\n"				\
+-	"	bic	x1, x1, #0xf8\n"				\
+-	"	mov	x2, #0xf4\n"	/* bit 15, rising, enabled */	\
+-	"	orr	x1, x1, x2\n"					\
+-	"	msr	cntkctl_el1, x1\n"				\
+-	"	isb\n"							\
+-	"	mov	x23, #0\n"					\
+-	"	ldr	x21, [x19]\n"					\
+-	"	str	x21, [x19, #8]\n"				\
+-	"	mrs	x22, cntvct_el0\n"				\
+-	"	mov	x5, #1\n"					\
+-	"	str	x5, [x19, #40]\n"				\
+-	"1:	wfe\n"							\
+-	"	isb\n"							\
+-	"	mrs	x2, cntvct_el0\n"				\
+-	"	add	x23, x23, #1\n"					\
+-	"	str	x23, [x19, #16]\n"				\
+-	"	ldr	x3, [x19]\n"					\
+-	"	cmp	x3, x21\n"					\
+-	"	b.eq	2f\n"						\
+-	"	mov	x21, x3\n"					\
+-	"	mov	x22, x2\n"					\
+-	"	str	x3, [x19, #8]\n"				\
+-	"2:	ldr	x4, [x19, #32]\n"				\
+-	"	cbnz	x4, 4f\n"					\
+-	"	ldr	x20, [x19, #24]\n"				\
+-	"	sub	x5, x2, x22\n"					\
+-	"	cmp	x5, x20\n"					\
+-	"	b.lo	1b\n"						\
+-	"3:	mov	w0, #0x0009\n"	/* SYSTEM_RESET */		\
+-	"	movk	w0, #0x8400, lsl #16\n"				\
+-	"	mov	x1, #0\n"					\
+-	"	mov	x2, #0\n"					\
+-	"	mov	x3, #0\n"					\
+-	"	" call "	#0\n"					\
+-	"	mov	w0, #0x0012\n"	/* SYSTEM_RESET2, warm */	\
+-	"	movk	w0, #0xc400, lsl #16\n"				\
+-	"	mov	x1, #0\n"					\
+-	"	mov	x2, #0\n"					\
+-	"	mov	x3, #0\n"					\
+-	"	" call "	#0\n"					\
+-	"	b	3b\n"						\
+-	"4:	mov	x5, #2\n"					\
+-	"	str	x5, [x19, #40]\n"				\
+-	"	dsb	sy\n"						\
+-	"	mov	w0, #0x0002\n"	/* CPU_OFF */			\
+-	"	movk	w0, #0x8400, lsl #16\n"				\
+-	"	mov	x1, #0\n"					\
+-	"	mov	x2, #0\n"					\
+-	"	mov	x3, #0\n"					\
+-	"	" call "	#0\n"					\
+-	"	mov	x5, #3\n"					\
+-	"	str	x5, [x19, #40]\n"				\
+-	"5:	wfe\n"							\
+-	"	b	5b\n"						\
+-	#name "_end:\n"							\
+-	".popsection\n");						\
+-extern const char name##_start[], name##_end[]
+-
+-CORE_LOOP(core_smc, "smc");
+-CORE_LOOP(core_hvc, "hvc");
+-
+-static_assert(offsetof(struct shared, echo) == 8 && offsetof(struct shared, alive) == 16 &&
+-	      offsetof(struct shared, limit) == 24 && offsetof(struct shared, order) == 32 &&
+-	      offsetof(struct shared, state) == 40);
+-
+-static unsigned int cpu = 1;
+-
+-static bool use_hvc, watching, lost;
+-static struct page *code_page, *data_page;
+-static struct shared *sh;	/* mapped uncached, the core has no caches on */
+-static u64 mpidr, last_alive;
++static bool watching, healthy, guarded;
+ static ktime_t last_look;
++static struct pm_qos_request idle_request;
+ static struct watchdog_device wdd;
++static atomic_t watch_claimed = ATOMIC_INIT(0);
+ 
+-static long psci(u32 fn, u64 a, u64 b, u64 c)
++struct wdt_reply {
++	u32 a0, a1, a2;
++};
++
++static int wdt_call(unsigned long fn, u32 arg1, u32 arg2, u32 expected,
++		    struct wdt_reply *reply)
+ {
+-	struct arm_smccc_res res;
++	struct arm_smccc_res res = {};
+ 
+-	if (use_hvc)
+-		arm_smccc_hvc(fn, a, b, c, 0, 0, 0, 0, &res);
+-	else
+-		arm_smccc_smc(fn, a, b, c, 0, 0, 0, 0, &res);
+-	/* CPU_ON and AFFINITY_INFO return 32 bits with a sign */
+-	return (s32)res.a0;
++	arm_smccc_smc(fn, arg1, arg2, 0, 0, 0, 0, 0, &res);
++	reply->a0 = (u32)res.a0;
++	reply->a1 = (u32)res.a1;
++	reply->a2 = (u32)res.a2;
++	if ((s32)reply->a0 == -1)
++		return -EOPNOTSUPP;
++	if (reply->a0)
++		return -EINVAL;
++	if (fn == WDT_STATUS && reply->a1 != expected)
++		return -EBUSY;
++	return 0;
+ }
+ 
+-static void put(u64 *p, u64 v)
++static void wdt_error(const char *stage, int ret, const struct wdt_reply *r)
+ {
+-	WRITE_ONCE(*p, v);
+-	dsb(sy);
++	pr_err_ratelimited("oneli-wdt: %s failed %d a0=%08x a1=%08x a2=%08x\n",
++			   stage, ret, r->a0, r->a1, r->a2);
+ }
+ 
+-static void to_memory(void *p, size_t n)
++static bool all_cores_online(void)
+ {
+-	unsigned long a = (unsigned long)p, line = 4 << cpuid_feature_extract_unsigned_field(read_sysreg(ctr_el0), CTR_EL0_DminLine_SHIFT);
+-
+-	dsb(sy);
+-	for (; a < (unsigned long)p + n; a += line)
+-		asm volatile("dc civac, %0" : : "r" (a) : "memory");
+-	dsb(sy);
+-	asm volatile("ic ialluis" : : : "memory");
+-	dsb(sy);
+-	isb();
++	return num_possible_cpus() == ONELI_CORES &&
++	       num_present_cpus() == ONELI_CORES &&
++	       num_online_cpus() == ONELI_CORES &&
++	       cpumask_equal(cpu_online_mask, cpu_possible_mask) &&
++	       cpumask_equal(cpu_online_mask, cpu_present_mask);
+ }
+ 
+-static bool is_off(void)
++/* Release only if no enable was attempted or after checked disarm. The
++ * hotplug API is a reference count, not a task-owned lock: start/stop may
++ * happen in different poll/expiry/PM tasks.
++ */
++static void release_guards(void)
+ {
+-	return psci(PSCI_0_2_FN64_AFFINITY_INFO, mpidr, 0, 0) == PSCI_0_2_AFFINITY_LEVEL_OFF;
++	if (!guarded)
++		return;
++	cpu_latency_qos_remove_request(&idle_request);
++	cpu_hotplug_enable();
++	guarded = false;
++	module_put(THIS_MODULE);
+ }
+ 
+-static bool wait_off(void)
++static int acquire_guards(void)
+ {
+-	int i;
+-
+-	for (i = 0; i < 200; i++) {
+-		if (is_off())
+-			return true;
+-		usleep_range(5000, 6000);
++	if (guarded || !try_module_get(THIS_MODULE))
++		return -EBUSY;
++	cpu_hotplug_disable();
++	if (!all_cores_online()) {
++		cpu_hotplug_enable();
++		module_put(THIS_MODULE);
++		return -EBUSY;
+ 	}
+-	return is_off();
+-}
+-
+-/* The core has seen this very beat and goes on running: both directions work */
+-static bool sees_beat(void)
+-{
+-	u64 b = READ_ONCE(sh->beat) + 1, a = READ_ONCE(sh->alive);
+-	int i;
+-
+-	put(&sh->beat, b);
+-	for (i = 0; i < 100; i++) {
+-		if (READ_ONCE(sh->state) == 1 && READ_ONCE(sh->echo) == b && READ_ONCE(sh->alive) > a + 2)
+-			return true;
+-		usleep_range(5000, 6000);
++	cpu_latency_qos_add_request(&idle_request, 0);
++	if (!cpu_latency_qos_request_active(&idle_request)) {
++		cpu_hotplug_enable();
++		module_put(THIS_MODULE);
++		return -EIO;
+ 	}
+-	return false;
+-}
+-
+-/* Three in a row: the first can be the one that it reads at its start anyway */
+-static bool answers(void)
+-{
+-	return sees_beat() && sees_beat() && sees_beat();
++	guarded = true;
++	return 0;
+ }
+ 
+-static void set_limit(unsigned int s)
+-{
+-	put(&sh->limit, (u64)s * arch_timer_get_cntfrq());
+-}
++struct arm_context {
++	atomic_t checked, bad;
++	const char *stage;
++	struct wdt_reply reply;
++};
+ 
+-static void read_mpidr(void *p)
++/* Margay6 has the menu governor alone. Zero latency selects WFI index 0,
++ * not any PSCI suspend state. Check the actual per-CPU driver as well, so
++ * another driver or a zero-latency deeper state cannot silently pass.
++ */
++static bool idle_driver_ok(void)
+ {
+-	*(u64 *)p = read_cpuid_mpidr() & MPIDR_HWID_BITMASK;
+-}
++	struct cpuidle_driver *drv = cpuidle_get_driver();
++	int i;
+ 
+-/* Never give back memory that a core may still run from */
+-static int give_up(const char *why)
+-{
+-	if (!lost)
+-		__module_get(THIS_MODULE);
+-	lost = true;
+-	pr_crit("%s, CPU%u is lost until the next restart\n", why, cpu);
+-	return -EIO;
++	if (!drv || strcmp(drv->name, "psci_idle") || !drv->state_count ||
++	    strcmp(drv->states[0].name, "WFI"))
++		return false;
++	for (i = 1; i < drv->state_count; i++)
++		if (!drv->states[i].exit_latency_ns)
++			return false;
++	return true;
+ }
+ 
+-/* Out of its loop and back to Linux */
+-static int bring_back(void)
++/* The zero QoS request first wakes idle CPUs asynchronously. Rendezvous
++ * using stop_machine before trying to arm: every online CPU has left
++ * any old idle selection and has interrupts disabled. The last callback
++ * to publish its validation arms once. No spin barrier or sleep inside
++ * a callback, no stale asynchronous callback. The other stopper threads
++ * stay in stop_machine until this callback completes.
++ */
++static int arm_after_rendezvous(void *data)
+ {
++	struct arm_context *a = data;
++	ktime_t pet;
+ 	int ret;
+ 
+-	put(&sh->order, 1);
+-	if (!wait_off())
+-		return give_up(READ_ONCE(sh->state) == 3 ? "the core cannot switch itself off" : "the core does not answer");
+-	watching = false;
+-	ret = add_cpu(cpu);
++	if (!irqs_disabled() || !all_cores_online() || !idle_driver_ok())
++		atomic_inc(&a->bad);
++	if (atomic_inc_return(&a->checked) != ONELI_CORES)
++		return 0;
++	if (atomic_read(&a->bad)) {
++		a->stage = "idle driver/rendezvous";
++		return -EBUSY;
++	}
++
++	a->stage = "pre-start";
++	ret = wdt_call(WDT_STATUS, 0, 0, 0, &a->reply);
+ 	if (ret)
+-		pr_err("CPU%u is off, but does not come back to Linux: %d\n", cpu, ret);
++		return ret; /* Foreign or unclear timer: no writes. */
++	a->stage = "deadlines";
++	ret = wdt_call(WDT_TIME, WDT_BARK_MS, WDT_BITE_MS, 0, &a->reply);
++	if (ret)
++		return ret;
++
++	/* Even a refused enable may leave the timer running. Preserve
++	 * ownership, QoS and hotplug guard until the enclosing driver's
++	 * verified output inhibit permits a checked disarm.
++	 */
++	watching = true;
++	a->stage = "enable";
++	ret = wdt_call(WDT_CONTROL, WDT_ENABLE, 0, 0, &a->reply);
++	if (ret)
++		return ret;
++	a->stage = "first-pet";
++	pet = ktime_get();
++	ret = wdt_call(WDT_PET, 0, 0, 0, &a->reply);
++	if (ret)
++		return ret;
++	a->stage = "post-pet";
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &a->reply);
++	if (!ret) {
++		last_look = pet;
++		healthy = true;
++	}
+ 	return ret;
+ }
+ 
+ static int core_start(struct watchdog_device *w)
+ {
+-	long ret;
++	struct arm_context a = {
++		.checked = ATOMIC_INIT(0), .bad = ATOMIC_INIT(0),
++		.stage = "stop_machine",
++	};
++	int ret;
+ 
+-	if (lost)
+-		return -EIO;
+-	if (watching)
+-		return 0;
+-	if (!cpu || cpu >= nr_cpu_ids || !cpu_online(cpu) || num_online_cpus() < 3)
+-		return -EINVAL;
+-	ret = smp_call_function_single(cpu, read_mpidr, &mpidr, 1);
++	if (watching || w->timeout != 10)
++		return -EBUSY;
++	ret = acquire_guards();
+ 	if (ret)
+ 		return ret;
+-	ret = remove_cpu(cpu);
+-	if (ret)
+-		return ret < 0 ? ret : -EBUSY;
+-	if (!wait_off()) {
+-		pr_err("CPU%u did not go off\n", cpu);
+-		add_cpu(cpu);
+-		return -EIO;
+-	}
+ 
+-	put(&sh->order, 0);
+-	put(&sh->state, 0);
+-	put(&sh->alive, 0);
+-	put(&sh->echo, ~READ_ONCE(sh->beat));
+-	/* Generous until it has answered, so a slow start is no restart */
+-	set_limit(w->timeout + 10);
+-	ret = psci(PSCI_0_2_FN64_CPU_ON, mpidr, page_to_phys(code_page), page_to_phys(data_page));
++	/* Hotplug is disabled by the refcount, stop_machine takes its own
++	 * CPUs read lock. Do not nest the CPUs lock here.
++	 */
++	ret = stop_machine(arm_after_rendezvous, &a, cpu_online_mask);
++	if (!ret && (atomic_read(&a.checked) != ONELI_CORES || !healthy))
++		ret = -EIO;
+ 	if (ret) {
+-		pr_err("CPU%u was not started: %ld\n", cpu, ret);
+-		add_cpu(cpu);
+-		return -EIO;
+-	}
+-	watching = true;
+-	if (!answers()) {
+-		pr_err("the core does not run its loop, state %llu, rounds %llu\n",
+-		       READ_ONCE(sh->state), READ_ONCE(sh->alive));
+-		bring_back();
+-		return -EIO;
++		healthy = false;
++		wdt_error(a.stage, ret, &a.reply);
++		if (!watching)
++			release_guards();
++		return ret;
+ 	}
+-	set_limit(w->timeout);
+-	last_alive = READ_ONCE(sh->alive);
+-	WRITE_ONCE(last_look, ktime_get());
+-	pr_info("CPU%u watches, %u s\n", cpu, w->timeout);
++
++	pr_info("oneli-wdt: armed 9s bark/10s bite, eight CPUs, latency QoS 0\n");
+ 	return 0;
+ }
+ 
+ static int core_stop(struct watchdog_device *w)
+ {
+-	int ret;
++	struct wdt_reply disable = {}, status = {};
++	int ret, off;
+ 
+ 	if (!watching)
+ 		return 0;
+-	if (lost)
+-		return -EIO;
+-	ret = bring_back();
+-	if (!ret)
+-		pr_info("stopped, CPU%u is back\n", cpu);
+-	return watching ? ret : 0;
++
++	/* Called only after flip.c confirms CE and both paths inhibited.
++	 * Even on a disable error, ask status; both must succeed.
++	 */
++	healthy = false;
++	ret = wdt_call(WDT_CONTROL, WDT_DISABLE, 0, 0, &disable);
++	off = wdt_call(WDT_STATUS, 0, 0, 0, &status);
++	if (ret || off) {
++		if (ret)
++			wdt_error("disable", ret, &disable);
++		if (off)
++			wdt_error("off", off, &status);
++		return ret ?: off;
++	}
++
++	watching = false;
++	release_guards();
++	pr_info("oneli-wdt: off confirmed, latency/hotplug guards released\n");
++	return 0;
+ }
+ 
+ static int core_ping(struct watchdog_device *w)
+ {
+-	u64 a = READ_ONCE(sh->alive);
++	struct wdt_reply reply = {};
++	const char *stage = "pre-pet";
++	ktime_t pet;
++	int ret;
+ 
+-	put(&sh->beat, READ_ONCE(sh->beat) + 1);
+-	if (a == last_alive && ktime_ms_delta(ktime_get(), last_look) < 1000)
+-		return 0;
+-	/* Who watches the watchdog: a second without a single round */
+-	if (a == last_alive) {
+-		pr_crit_ratelimited("the core on CPU%u stands still, NOBODY WATCHES\n", cpu);
++	if (!watching || !healthy || !guarded || w->timeout != 10 ||
++	    !cpu_latency_qos_request_active(&idle_request) || !all_cores_online()) {
++		healthy = false;
+ 		return -EIO;
+ 	}
+-	last_alive = a;
+-	WRITE_ONCE(last_look, ktime_get());
++
++	/* A queued bite or lost watchdog is not healthy; don't rescue a late
++	 * session by blindly petting. Any failure makes the existing caller
++	 * inhibit and verify outputs before trying to disarm.
++	 */
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &reply);
++	if (ret)
++		goto failed;
++	stage = "pet";
++	pet = ktime_get();
++	ret = wdt_call(WDT_PET, 0, 0, 0, &reply);
++	if (ret)
++		goto failed;
++	stage = "post-pet";
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &reply);
++	if (ret)
++		goto failed;
++	last_look = pet;
+ 	return 0;
++failed:
++	healthy = false;
++	wdt_error(stage, ret, &reply);
++	return ret;
+ }
+ 
+-static int __init core_init(void)
++static s64 oneli_watchcat_age_ms(void)
+ {
+-	const char *from, *to, *method = NULL;
+-	struct device_node *np;
+-	int ret = -ENOMEM;
++	if (!watching || !healthy || !guarded || wdd.timeout != 10 ||
++	    !cpu_latency_qos_request_active(&idle_request) || !all_cores_online())
++		return -1;
++	return ktime_ms_delta(ktime_get(), last_look);
++}
+ 
+-	/* The second name is the emulator's board, for the tests */
+-	if (!of_machine_is_compatible("motorola,oneli") && !of_machine_is_compatible("linux,dummy-virt"))
+-		return -ENODEV;
+-	np = of_find_node_by_path("/psci");
+-	if (!np)
+-		return -ENODEV;
+-	if (!of_property_read_string(np, "method", &method))
+-		use_hvc = !strcmp(method, "hvc");
+-	if (!method || (!use_hvc && strcmp(method, "smc"))) {
+-		of_node_put(np);
+-		return -ENODEV;
+-	}
+-	of_node_put(np);
+-	from = use_hvc ? core_hvc_start : core_smc_start;
+-	to = use_hvc ? core_hvc_end : core_smc_end;
++/* Static backend belongs to one fixed DT device. A failed removal with
++ * unresolved timer ownership must not give it to another probe.
++ */
++static void release_watch_claim(void *unused)
++{
++	if (!watching && !guarded)
++		atomic_set(&watch_claimed, 0);
++}
+ 
+-	code_page = alloc_page(GFP_KERNEL | __GFP_ZERO);
+-	data_page = alloc_page(GFP_KERNEL | __GFP_ZERO);
+-	if (!code_page || !data_page)
+-		goto free;
+-	memcpy(page_address(code_page), from, to - from);
+-	to_memory(page_address(code_page), PAGE_SIZE);
+-	to_memory(page_address(data_page), PAGE_SIZE);
+-	sh = vmap(&data_page, 1, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+-	if (!sh)
+-		goto free;
++static int claim_watch(struct device *dev)
++{
++	if (atomic_cmpxchg(&watch_claimed, 0, 1))
++		return -EBUSY;
++	return devm_add_action_or_reset(dev, release_watch_claim, NULL);
++}
+ 
++static int __init core_init(void)
++{
++	if (!of_machine_is_compatible("motorola,oneli"))
++		return -ENODEV;
++
++	/* Margay6 uses menu exclusively; TEO has a sole-enabled-state
++	 * exception, forced idle injection bypasses governors. Refuse an
++	 * unreviewed configuration rather than claiming its QoS is enough.
++	 */
++	if (!IS_ENABLED(CONFIG_CPU_IDLE_GOV_MENU) ||
++	    IS_ENABLED(CONFIG_CPU_IDLE_GOV_TEO) ||
++	    IS_ENABLED(CONFIG_CPU_IDLE_GOV_LADDER) ||
++	    IS_ENABLED(CONFIG_CPU_IDLE_GOV_HALTPOLL) ||
++	    IS_ENABLED(CONFIG_IDLE_INJECT) ||
++	    !IS_ENABLED(CONFIG_ARM_PSCI_CPUIDLE) ||
++	    !IS_ENABLED(CONFIG_HOTPLUG_CPU) ||
++	    IS_ENABLED(CONFIG_GUNYAH_WATCHDOG))
++		return -EOPNOTSUPP;
+ 	wdd.timeout = 10;
+ 	return 0;
+-free:
+-	if (code_page)
+-		__free_page(code_page);
+-	if (data_page)
+-		__free_page(data_page);
+-	return ret;
+ }
+ 
+ static void core_exit(void)
+ {
+-	if (watching) {
+-		pr_crit("unloaded with a running core, its memory stays\n");
+-		return;
+-	}
+-	vunmap(sh);
+-	__free_page(code_page);
+-	__free_page(data_page);
+-}
+-
+-static s64 oneli_watchcat_age_ms(void)
+-{
+-	if (!READ_ONCE(watching) || READ_ONCE(sh->state) != 1 ||
+-	    READ_ONCE(wdd.timeout) != 10)
+-		return -1;
+-	return ktime_ms_delta(ktime_get(), READ_ONCE(last_look));
++	/* A possible timer pins the module. Never remove QoS or disable
++	 * hardware here; stop_outputs alone owns that ordering.
++	 */
++	WARN_ON(watching || guarded);
+ }
+diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
+--- a/drivers/power/supply/oneli_flip.c
++++ b/drivers/power/supply/oneli_flip.c
+@@ -468,14 +468,14 @@
+ 		}
+ 	}
+ 	if (f->cycle.mode == WALL && d.ma && !watching) {
+-		/* Hotplug may sleep. Take a fresh sample before any enable. */
++		/* Watchdog setup may sleep. Take a fresh sample before any enable. */
+ 		ret = core_start(&wdd);
+ 		if (ret) {
+ 			defer_sample(f, ret, "watch-start", &s, watch_age());
+ 			goto out;
+ 		}
+ 		f->fresh = false;
+-		/* Starting the core applied no settings. */
++		/* Arming the watchdog applied no charger settings. */
+ 		f->cycle.previous = 0;
+ 		f->cycle.policy.budget_ma = 0;
+ 		f->cycle.policy.deficit_until_ms = 0;
+@@ -952,6 +952,9 @@
+ 	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA |
+ 				     I2C_FUNC_SMBUS_READ_WORD_DATA))
+ 		return -EOPNOTSUPP;
++	ret = claim_watch(dev);
++	if (ret)
++		return ret;
+ 	f = devm_kzalloc(dev, sizeof(*f), GFP_KERNEL);
+ 	if (!f)
+ 		return -ENOMEM;
+@@ -1009,7 +1012,7 @@
+ 	if (ret)
+ 		return ret;
+ 	f->pm.notifier_call = sleep_event;
+-	f->pm.priority = 1; /* Release CPU1 before CPU hotplug is disabled. */
++	f->pm.priority = 1; /* Inhibit and disarm before CPU hotplug/sleep. */
+ 	ret = register_pm_notifier(&f->pm);
+ 	if (ret) {
+ 		power_supply_unreg_notifier(&f->nb);
