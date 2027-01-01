@@ -1,0 +1,30 @@
+Subject: [PATCH] usb: typec: ucsi: fix role selection when USB data flag is clear
+
+The USB4-implies-USB quirk should exempt a partner from the normal USB
+data flag check only when both the quirk and a USB4 generation flag
+are set. The current condition instead skips the check for every
+controller without the quirk, allowing a non-data partner to select a
+device or host role.
+
+Restore the normal guard and retain the USB4 exception. A source-level
+predicate test exercised 48 combinations of direction, USB flag,
+quirk and USB4 generation flags; eight incorrect cases are corrected.
+No claim of hardware validation is made.
+
+Fixes: 0c8ee850572b6 ("usb: typec: ucsi: Add UCSI_USB4_IMPLIES_USB quirk for X1E80100")
+
+---
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -1390,7 +1390,7 @@
+ 	}
+ 
+ 	if ((!UCSI_CONSTAT(con, PARTNER_FLAG_USB)) &&
+-	    ((con->ucsi->quirks & UCSI_USB4_IMPLIES_USB) &&
+-	     (!(UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN3) ||
+-		UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN4)))))
++	    (!(con->ucsi->quirks & UCSI_USB4_IMPLIES_USB) ||
++	     !(UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN3) ||
++	       UCSI_CONSTAT(con, PARTNER_FLAG_USB4_GEN4))))
+ 		u_role = USB_ROLE_NONE;
