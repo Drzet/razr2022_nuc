@@ -5,9 +5,9 @@ Source only against d5df204919b0b0b39c66866653577ba068ed6179; replaces unmerged 
 diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
 --- a/drivers/watchdog/Kconfig
 +++ b/drivers/watchdog/Kconfig
-@@ -156,6 +156,15 @@
- 
- endchoice
+@@ -2392,4 +2392,13 @@
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called gunyah_wdt.
  
 +config ONELI_GUNYAH_WATCHDOG
 +	bool "Oneli shared Gunyah watchdog"
@@ -18,9 +18,7 @@ diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
 +	  all-online-CPU checks and a private flip charger client. No bark IRQ
 +	  or generic watchdog device. Optional until reviewed and selected.
 +
- endif # WATCHDOG_PRETIMEOUT_GOV
- 
- #
+ endif # WATCHDOG
 diff --git a/drivers/watchdog/Makefile b/drivers/watchdog/Makefile
 --- a/drivers/watchdog/Makefile
 +++ b/drivers/watchdog/Makefile
@@ -525,7 +523,7 @@ diff --git a/drivers/watchdog/oneli_gunyah_watchdog.c b/drivers/watchdog/oneli_g
 new file mode 100644
 --- /dev/null
 +++ b/drivers/watchdog/oneli_gunyah_watchdog.c
-@@ -0,0 +1,816 @@
+@@ -0,0 +1,830 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Oneli: one Gunyah timer for the running Linux system and flip charger.
@@ -789,7 +787,7 @@ new file mode 100644
 +	return 0;
 +}
 +
-+static int arm_locked(void)
++static int arm_locked(ktime_t ack_start)
 +{
 +	ktime_t now;
 +	int ret;
@@ -808,6 +806,8 @@ new file mode 100644
 +	ret = wdt_call(TIME, BARK_MS, BITE_MS, 0, &arm_reply);
 +	if (ret)
 +		return ret;
++	if (ktime_ms_delta(ktime_get(), ack_start) >= ACK_MS)
++		return -ETIMEDOUT;
 +	owned = true; /* Even failed enable may have taken effect. */
 +	epoch++;
 +	arm_stage = "enable";
@@ -816,8 +816,9 @@ new file mode 100644
 +		goto failed;
 +	arm_stage = "first-pet";
 +	now = ktime_get();
-+	if (READ_ONCE(panicking)) {
-+		ret = -ESHUTDOWN;
++	if (READ_ONCE(panicking) ||
++	    ktime_ms_delta(now, ack_start) >= ACK_MS) {
++		ret = READ_ONCE(panicking) ? -ESHUTDOWN : -ETIMEDOUT;
 +		goto failed;
 +	}
 +	ret = wdt_call(PET, 0, 0, 0, &arm_reply);
@@ -839,7 +840,7 @@ new file mode 100644
 +	return ret;
 +}
 +
-+static int feed_locked(void)
++static int feed_locked(ktime_t ack_start)
 +{
 +	struct reply r = {};
 +	const char *stage = "pre-pet";
@@ -858,7 +859,8 @@ new file mode 100644
 +	if (ret)
 +		goto failed;
 +	/* Recheck the lease after the SMC, not only before collecting IPIs. */
-+	if (!flip_fresh_locked() || READ_ONCE(panicking)) {
++	if (!flip_fresh_locked() || READ_ONCE(panicking) ||
++	    ktime_ms_delta(ktime_get(), ack_start) >= ACK_MS) {
 +		healthy = false;
 +		return -ESTALE;
 +	}
@@ -883,7 +885,7 @@ new file mode 100644
 +	return ret;
 +}
 +
-+static int join_locked(void)
++static int join_locked(ktime_t ack_start)
 +{
 +	struct reply r = {};
 +	int ret;
@@ -898,6 +900,9 @@ new file mode 100644
 +		report_error("flip-join", ret, &r);
 +		return ret;
 +	}
++	if (!recent_locked() ||
++	    ktime_ms_delta(ktime_get(), ack_start) >= ACK_MS)
++		return -EAGAIN;
 +	if (lease_number == U64_MAX)
 +		return -EOVERFLOW;
 +	lease = ++lease_number;
@@ -934,9 +939,9 @@ new file mode 100644
 +		ret = -EAGAIN;
 +	if (!ret) {
 +		switch (op) {
-+		case ARM: ret = arm_locked(); break;
-+		case FEED: ret = feed_locked(); break;
-+		case JOIN: ret = join_locked(); break;
++		case ARM: ret = arm_locked(started); break;
++		case FEED: ret = feed_locked(started); break;
++		case JOIN: ret = join_locked(started); break;
 +		}
 +	} else if (op == FEED && before == epoch) {
 +		healthy = false;
@@ -1152,7 +1157,14 @@ new file mode 100644
 +			delay = msecs_to_jiffies(RETRY_MS);
 +		} else if (feed) {
 +			ret = run_round(FEED);
-+			delay = msecs_to_jiffies(ret ? RETRY_MS : PET_MS);
++			if (ret) {
++				delay = msecs_to_jiffies(RETRY_MS);
++			} else {
++				mutex_lock(&state_lock);
++				remaining = PET_MS - ktime_ms_delta(ktime_get(), last_pet);
++				mutex_unlock(&state_lock);
++				delay = remaining > 0 ? max_t(long, 1, msecs_to_jiffies(remaining)) : 1;
++			}
 +		}
 +		wait_event_interruptible_timeout(changed,
 +			kthread_should_stop() || atomic_read(&change_seq) != seq,
