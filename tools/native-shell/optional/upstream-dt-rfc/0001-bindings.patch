@@ -1,0 +1,19 @@
+From: Oneli RFC Draft <oneli-rfc@example.invalid>
+Subject: [RFC PATCH] dt-bindings: arm: qcom: Describe the Motorola razr 2022
+
+RFC for review only; human signoff not supplied.
+---
+diff --git a/Documentation/devicetree/bindings/arm/qcom.yaml b/Documentation/devicetree/bindings/arm/qcom.yaml
+--- a/Documentation/devicetree/bindings/arm/qcom.yaml
++++ b/Documentation/devicetree/bindings/arm/qcom.yaml
+@@ -1217,6 +1217,10 @@
+               - sony,pdx223
+               - sony,pdx224
+           - const: qcom,sm8450
++
++      - items:
++          - const: motorola,oneli
++          - const: qcom,sm8475
+ 
+       - items:
+           - enum:
