@@ -75,6 +75,7 @@ All run on cat5 with the phone on USB, unless noted. Each has a way back.
 | Rotation and its button | `tools/sensors/rotation-install go` |
 | Outer screen when folding | `tools/fold/fold-install go` |
 | Wi-Fi saving while the screen is locked | `bash tools/wifi-saving/wifi-lock-powersave install`, on the phone, as the desktop's user |
+| Bluetooth address of its own | `sudo tools/native-shell/optional/bt-address/oneli-bt-address install`, on the phone |
 | Clock | `tools/native-shell/optional/rtc/clock-service install`, on the phone, done by the installer |
 | Battery and heat logs | in `/var/log/oneli-flip`, by `oneli-flip-watch` and `oneli-heat-log`. Files in `tools/native-shell/optional/monitoring`. **Its old `install-monitoring --keep` and `--back` flash old kernels: do not use them** |
 | Fingerprint login | `tools/fingerprint/desktop/oneli-finger-login`, on the phone |
@@ -94,7 +95,7 @@ Used once, on 18 December. Repeating it has not been tried. **First have a secon
 
 1. Rescue image into RAM, then `debian-ram.sh` for `mkfs.ext4`.
 2. `deb-install` shows what it would do. With `WIPE=1` it formats `userdata` and unpacks a Debian archive.
-3. On the phone, in this order: `deb-setup`, `deb-ab`, `deb-bt-late`, `USERNAME=you deb-kde`, `deb-powerkey`, `deb-greeter-replug`, `deb-wifi-b`.
+3. On the phone, in this order: `deb-setup`, `deb-ab`, `deb-bt-late`, `USERNAME=you deb-kde`, `deb-powerkey`, `deb-greeter-replug`, `deb-wifi-b`. After a restart, `oneli-bt-address install` from the table above, before anything is paired.
 4. Put your SSH key into `/root/.ssh/authorized_keys`. There is no password login.
 
 **Do not use** `wifi-up`, it is old.
