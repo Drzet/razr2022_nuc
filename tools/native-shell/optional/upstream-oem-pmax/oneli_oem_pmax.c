@@ -59,6 +59,13 @@ static_assert(CHG_INFO_SIZE == 24);
 static_assert(sizeof(struct oem_get_req) == 20);
 static_assert(sizeof(struct oem_get_reply) == 84);
 
+struct pmax_reply {
+	u32 type, opcode, property, data_size;
+	u32 words[CHG_INFO_WORDS];
+	unsigned int callbacks, rejected;
+	bool received, sent;
+};
+
 struct pmax_state {
 	struct pmic_glink_client *client;
 	struct completion reply;
@@ -66,9 +73,7 @@ struct pmax_state {
 	bool online;
 	bool disconnected;
 	bool waiting;
-	u32 property;
-	u32 expected_size;
-	u32 values[CHG_INFO_WORDS];
+	struct pmax_reply result;
 	int status;
 };
 
@@ -89,27 +94,33 @@ static void pmax_rx(const void *data, size_t len, void *priv)
 	unsigned long flags;
 	unsigned int i;
 
-	/* A short frame without a property cannot be correlated. Ignore it. */
-	if (len < sizeof(struct pmic_glink_hdr) + sizeof(__le32))
-		return;
-	if (le32_to_cpu(r->hdr.owner) != OEM_OWNER ||
-	    le32_to_cpu(r->hdr.type) != PMIC_GLINK_REQ_RESP ||
-	    le32_to_cpu(r->hdr.opcode) != OEM_GET)
-		return;
-
 	spin_lock_irqsave(&s->lock, flags);
-	if (!s->waiting || !s->online || s->disconnected ||
-	    le32_to_cpu(r->property) != s->property)
+	if (!s->waiting || !s->online || s->disconnected)
 		goto out;
 
-	/* Even a matching property must have the complete vendor layout. */
-	if (len != sizeof(*r) || le32_to_cpu(r->data_size) != s->expected_size) {
+	s->result.callbacks++;
+	/* Match the stock owner/opcode, not an undocumented type/property echo. */
+	if (len < sizeof(struct pmic_glink_hdr) ||
+	    le32_to_cpu(r->hdr.owner) != OEM_OWNER ||
+	    le32_to_cpu(r->hdr.opcode) != OEM_GET) {
+		s->result.rejected++;
+		goto out;
+	}
+
+	/* No data_size or word access until the entire fixed frame is present. */
+	if (len != sizeof(*r)) {
+		s->result.rejected++;
 		pmax_finish(s, -EBADMSG);
 		goto out;
 	}
 
-	for (i = 0; i < s->expected_size / sizeof(__le32); i++)
-		s->values[i] = le32_to_cpu(r->words[i]);
+	s->result.type = le32_to_cpu(r->hdr.type);
+	s->result.opcode = le32_to_cpu(r->hdr.opcode);
+	s->result.property = le32_to_cpu(r->property);
+	s->result.data_size = le32_to_cpu(r->data_size);
+	for (i = 0; i < CHG_INFO_WORDS; i++)
+		s->result.words[i] = le32_to_cpu(r->words[i]);
+	s->result.received = true;
 	pmax_finish(s, 0);
 out:
 	spin_unlock_irqrestore(&s->lock, flags);
@@ -131,7 +142,7 @@ static void pmax_pdr(void *priv, int state)
 	spin_unlock_irqrestore(&s->lock, flags);
 }
 
-static int pmax_get(struct pmax_state *s, u32 property, u32 *values)
+static int pmax_get(struct pmax_state *s, u32 property, struct pmax_reply *reply)
 {
 	u32 size = property == CHG_INFO ? CHG_INFO_SIZE : sizeof(__le32);
 	struct oem_get_req req = {
@@ -146,14 +157,14 @@ static int pmax_get(struct pmax_state *s, u32 property, u32 *values)
 	unsigned long flags;
 	int ret;
 
+	memset(reply, 0, sizeof(*reply));
 	spin_lock_irqsave(&s->lock, flags);
 	if (!s->online || s->disconnected) {
 		spin_unlock_irqrestore(&s->lock, flags);
 		return -ENOTCONN;
 	}
 	reinit_completion(&s->reply);
-	s->property = property;
-	s->expected_size = size;
+	memset(&s->result, 0, sizeof(s->result));
 	s->waiting = true;
 	s->status = -ETIMEDOUT;
 	spin_unlock_irqrestore(&s->lock, flags);
@@ -166,15 +177,48 @@ static int pmax_get(struct pmax_state *s, u32 property, u32 *values)
 
 	spin_lock_irqsave(&s->lock, flags);
 	s->waiting = false;
+	s->result.sent = !ret;
+	*reply = s->result;
 	if (s->disconnected || !s->online)
 		ret = -ENOTCONN;
 	else if (!ret)
 		ret = s->status;
-	if (!ret)
-		memcpy(values, s->values, size);
 	spin_unlock_irqrestore(&s->lock, flags);
 
 	return ret;
+}
+
+/* Replies are correlated by order only; an echo is recorded, never trusted. */
+static void pmax_report(const char *name, u32 property, u32 size,
+			const struct pmax_reply *reply, int ret)
+{
+	if (reply->received) {
+		pr_info(DIAG_NAME ": %s request_property=%u request_size=%u "
+			"raw type=%u opcode=0x%x property=%u data_size=%u "
+			"words=%08x %08x %08x %08x %08x %08x "
+			"callbacks=%u rejected=%u (by request order only)\n",
+			name, property, size, reply->type, reply->opcode,
+			reply->property, reply->data_size,
+			reply->words[0], reply->words[1], reply->words[2],
+			reply->words[3], reply->words[4], reply->words[5],
+			reply->callbacks, reply->rejected);
+		if (reply->data_size != size)
+			pr_info(DIAG_NAME ": %s data_size %u differs from %u; raw only\n",
+				name, reply->data_size, size);
+	}
+	if (!ret)
+		return;
+
+	if (!reply->sent)
+		pr_info(DIAG_NAME ": %s GET not sent successfully: %d; callbacks=%u rejected=%u\n",
+			name, ret, reply->callbacks, reply->rejected);
+	else if (!reply->callbacks)
+		pr_info(DIAG_NAME ": %s unavailable: %d; no message for owner 32782\n",
+			name, ret);
+	else
+		pr_info(DIAG_NAME ": %s unavailable: %d; callback called %u, rejected %u, full reply %u\n",
+			name, ret, reply->callbacks, reply->rejected,
+			(unsigned int)reply->received);
 }
 
 static int pmax_probe(struct platform_device *pdev)
@@ -182,9 +226,8 @@ static int pmax_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct pmax_state *s;
 	unsigned int i;
-	u32 values[CHG_INFO_WORDS];
+	struct pmax_reply reply;
 	int ret, first_error = 0;
-	bool chg_info_ok;
 
 	/* The managed supplier link is installed before this driver is probed. */
 	if (pdev != diag_device || !dev->parent || !dev->parent->driver ||
@@ -209,47 +252,42 @@ static int pmax_probe(struct platform_device *pdev)
 	pmic_glink_client_register(s->client);
 
 	/* Stock reads five signed int fields and one bool with three padding bytes. */
-	ret = pmax_get(s, CHG_INFO, values);
-	chg_info_ok = !ret;
-	if (chg_info_ok) {
-		pr_info(DIAG_NAME ": CHG_INFO chrg_uv=%d chrg_ua=%d chrg_type=%d "
-			"chrg_pmax_mw=%d chrg_present=%d chrg_otg_enabled=%u (firmware reply)\n",
-			(s32)values[0], (s32)values[1], (s32)values[2],
-			(s32)values[3], (s32)values[4], values[5] & 0xff);
-	} else {
-		pr_info(DIAG_NAME ": CHG_INFO unavailable: %d\n", ret);
-		if (ret == -ENOTCONN || ret == -ECONNRESET) {
-			pr_err(DIAG_NAME ": disconnected; no more GETs\n");
-			return ret;
-		}
+	ret = pmax_get(s, CHG_INFO, &reply);
+	pmax_report("CHG_INFO", CHG_INFO, CHG_INFO_SIZE, &reply, ret);
+	if (!ret && reply.data_size == CHG_INFO_SIZE) {
+		pr_info(DIAG_NAME ": CHG_INFO candidate chrg_uv=%d chrg_ua=%d chrg_type=%d "
+			"chrg_pmax_mw=%d chrg_present=%d chrg_otg_enabled=%u\n",
+			(s32)reply.words[0], (s32)reply.words[1], (s32)reply.words[2],
+			(s32)reply.words[3], (s32)reply.words[4], reply.words[5] & 0xff);
+	}
+	if (ret) {
+		/* Without a property echo, a late answer could be the next reply. */
+		pr_info(DIAG_NAME ": CHG_INFO did not complete; no further GETs\n");
+		return ret;
 	}
 
 	for (i = 0; i < ARRAY_SIZE(pmax); i++) {
-		ret = pmax_get(s, pmax[i].id, values);
+		ret = pmax_get(s, pmax[i].id, &reply);
+		pmax_report(pmax[i].name, pmax[i].id, sizeof(__le32), &reply, ret);
 		if (!ret) {
-			pr_info(DIAG_NAME ": %s_PMAX=%u mW (firmware reply)\n",
-				pmax[i].name, values[0]);
+			if (reply.data_size == sizeof(__le32))
+				pr_info(DIAG_NAME ": %s_PMAX candidate=%u mW\n",
+					pmax[i].name, reply.words[0]);
 			continue;
 		}
 
-		pr_info(DIAG_NAME ": %s_PMAX unavailable: %d\n",
-		       pmax[i].name, ret);
-		if (!first_error)
-			first_error = ret;
-		if (ret == -ENOTCONN || ret == -ECONNRESET) {
-			pr_info(DIAG_NAME ": disconnected; no more GETs\n");
-			break;
-		}
-		/* Separate IDs: a late response for a prior property is ignored. */
+		first_error = ret;
+		/* One outstanding GET even across timeouts, not just normal replies. */
+		pr_info(DIAG_NAME ": %s GET did not complete; no further GETs\n",
+			pmax[i].name);
+		break;
 	}
-	if (chg_info_ok && first_error)
+	if (first_error)
 		pr_info(DIAG_NAME ": CHG_INFO answered; individual PMAX readings incomplete\n");
-	else if (first_error)
-		pr_err(DIAG_NAME ": incomplete diagnostic; no values changed\n");
 
-	/* A known CHG_INFO reply is useful even if the optional reads fail. */
+	/* A full CHG_INFO frame is useful even if the optional reads fail. */
 	/* Probe failure or driver unregister releases the client synchronously. */
-	return chg_info_ok ? 0 : first_error;
+	return 0;
 }
 
 static struct platform_driver pmax_driver = {
