@@ -1,10 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import os,re,struct,subprocess
 from pathlib import Path
+from template_alias import ensure_serial0
 dtc=os.environ['DTC']
 d=subprocess.check_output([dtc,'-I','dtb','-O','dts','virt.dtb'],text=True)
 d=d.replace('memory@40000000','memory@a0000000').replace('reg = <0x00 0x40000000 0x00 0x80000000>;','reg = <0 0 0 0>;')
-d=d.replace('serial0 = "/pl011@9000000";','serial0 = "/soc@0/geniqup@9c0000/serial@99c000";')
+try:
+    d=ensure_serial0(d)
+except ValueError as err:
+    raise SystemExit(str(err)) from err
 d=re.sub(r'\bchosen \{[^}]*\};','chosen { stdout-path = "serial0:115200n8"; };',d)
 d=d.replace("/ {","/ {\n shim-proof = \"selected-native-template\";",1)
 d=d[:d.rfind('};')]+'''reserved-memory { #address-cells = <2>; #size-cells = <2>; ranges;
