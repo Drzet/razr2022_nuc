@@ -29,9 +29,12 @@
 #define OEM_OWNER 32782U
 #define OEM_GET 0x10000U
 #define OEM_WORDS 16
+#define CHG_INFO 1U
+#define CHG_INFO_WORDS 6
+#define CHG_INFO_SIZE (CHG_INFO_WORDS * sizeof(__le32))
 #define REPLY_TIMEOUT_MS 5000
 
-/* The three fixed property IDs; no user-supplied property or command. */
+/* CHG_INFO first, then these three fixed IDs; no user-supplied command. */
 static const struct {
 	u32 id;
 	const char *name;
@@ -52,6 +55,7 @@ struct oem_get_reply {
 	__le32 data_size;
 };
 
+static_assert(CHG_INFO_SIZE == 24);
 static_assert(sizeof(struct oem_get_req) == 20);
 static_assert(sizeof(struct oem_get_reply) == 84);
 
@@ -63,7 +67,8 @@ struct pmax_state {
 	bool disconnected;
 	bool waiting;
 	u32 property;
-	u32 value;
+	u32 expected_size;
+	u32 values[CHG_INFO_WORDS];
 	int status;
 };
 
@@ -82,6 +87,7 @@ static void pmax_rx(const void *data, size_t len, void *priv)
 	const struct oem_get_reply *r = data;
 	struct pmax_state *s = priv;
 	unsigned long flags;
+	unsigned int i;
 
 	/* A short frame without a property cannot be correlated. Ignore it. */
 	if (len < sizeof(struct pmic_glink_hdr) + sizeof(__le32))
@@ -97,12 +103,13 @@ static void pmax_rx(const void *data, size_t len, void *priv)
 		goto out;
 
 	/* Even a matching property must have the complete vendor layout. */
-	if (len != sizeof(*r) || le32_to_cpu(r->data_size) != sizeof(__le32)) {
+	if (len != sizeof(*r) || le32_to_cpu(r->data_size) != s->expected_size) {
 		pmax_finish(s, -EBADMSG);
 		goto out;
 	}
 
-	s->value = le32_to_cpu(r->words[0]);
+	for (i = 0; i < s->expected_size / sizeof(__le32); i++)
+		s->values[i] = le32_to_cpu(r->words[i]);
 	pmax_finish(s, 0);
 out:
 	spin_unlock_irqrestore(&s->lock, flags);
@@ -124,8 +131,9 @@ static void pmax_pdr(void *priv, int state)
 	spin_unlock_irqrestore(&s->lock, flags);
 }
 
-static int pmax_get(struct pmax_state *s, u32 property, u32 *value)
+static int pmax_get(struct pmax_state *s, u32 property, u32 *values)
 {
+	u32 size = property == CHG_INFO ? CHG_INFO_SIZE : sizeof(__le32);
 	struct oem_get_req req = {
 		.hdr = {
 			.owner = cpu_to_le32(OEM_OWNER),
@@ -133,7 +141,7 @@ static int pmax_get(struct pmax_state *s, u32 property, u32 *value)
 			.opcode = cpu_to_le32(OEM_GET),
 		},
 		.property = cpu_to_le32(property),
-		.data_size = cpu_to_le32(sizeof(__le32)),
+		.data_size = cpu_to_le32(size),
 	};
 	unsigned long flags;
 	int ret;
@@ -145,6 +153,7 @@ static int pmax_get(struct pmax_state *s, u32 property, u32 *value)
 	}
 	reinit_completion(&s->reply);
 	s->property = property;
+	s->expected_size = size;
 	s->waiting = true;
 	s->status = -ETIMEDOUT;
 	spin_unlock_irqrestore(&s->lock, flags);
@@ -162,7 +171,7 @@ static int pmax_get(struct pmax_state *s, u32 property, u32 *value)
 	else if (!ret)
 		ret = s->status;
 	if (!ret)
-		*value = s->value;
+		memcpy(values, s->values, size);
 	spin_unlock_irqrestore(&s->lock, flags);
 
 	return ret;
@@ -173,8 +182,9 @@ static int pmax_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct pmax_state *s;
 	unsigned int i;
-	u32 value;
+	u32 values[CHG_INFO_WORDS];
 	int ret, first_error = 0;
+	bool chg_info_ok;
 
 	/* The managed supplier link is installed before this driver is probed. */
 	if (pdev != diag_device || !dev->parent || !dev->parent->driver ||
@@ -198,29 +208,48 @@ static int pmax_probe(struct platform_device *pdev)
 		return PTR_ERR(s->client);
 	pmic_glink_client_register(s->client);
 
+	/* Stock reads five signed int fields and one bool with three padding bytes. */
+	ret = pmax_get(s, CHG_INFO, values);
+	chg_info_ok = !ret;
+	if (chg_info_ok) {
+		pr_info(DIAG_NAME ": CHG_INFO chrg_uv=%d chrg_ua=%d chrg_type=%d "
+			"chrg_pmax_mw=%d chrg_present=%d chrg_otg_enabled=%u (firmware reply)\n",
+			(s32)values[0], (s32)values[1], (s32)values[2],
+			(s32)values[3], (s32)values[4], values[5] & 0xff);
+	} else {
+		pr_info(DIAG_NAME ": CHG_INFO unavailable: %d\n", ret);
+		if (ret == -ENOTCONN || ret == -ECONNRESET) {
+			pr_err(DIAG_NAME ": disconnected; no more GETs\n");
+			return ret;
+		}
+	}
+
 	for (i = 0; i < ARRAY_SIZE(pmax); i++) {
-		ret = pmax_get(s, pmax[i].id, &value);
+		ret = pmax_get(s, pmax[i].id, values);
 		if (!ret) {
 			pr_info(DIAG_NAME ": %s_PMAX=%u mW (firmware reply)\n",
-				pmax[i].name, value);
+				pmax[i].name, values[0]);
 			continue;
 		}
 
-		pr_err(DIAG_NAME ": %s_PMAX unavailable: %d\n",
+		pr_info(DIAG_NAME ": %s_PMAX unavailable: %d\n",
 		       pmax[i].name, ret);
 		if (!first_error)
 			first_error = ret;
 		if (ret == -ENOTCONN || ret == -ECONNRESET) {
-			pr_err(DIAG_NAME ": disconnected; no more GETs\n");
+			pr_info(DIAG_NAME ": disconnected; no more GETs\n");
 			break;
 		}
 		/* Separate IDs: a late response for a prior property is ignored. */
 	}
-	if (first_error)
+	if (chg_info_ok && first_error)
+		pr_info(DIAG_NAME ": CHG_INFO answered; individual PMAX readings incomplete\n");
+	else if (first_error)
 		pr_err(DIAG_NAME ": incomplete diagnostic; no values changed\n");
 
+	/* A known CHG_INFO reply is useful even if the optional reads fail. */
 	/* Probe failure or driver unregister releases the client synchronously. */
-	return first_error;
+	return chg_info_ok ? 0 : first_error;
 }
 
 static struct platform_driver pmax_driver = {
@@ -291,5 +320,5 @@ static void __exit pmax_exit(void)
 
 module_init(pmax_init);
 module_exit(pmax_exit);
-MODULE_DESCRIPTION("Oneli Margay6 one-shot read-only OEM BC/QC/PD power maxima");
+MODULE_DESCRIPTION("Oneli Margay6 one-shot read-only OEM charger info and power maxima");
 MODULE_LICENSE("GPL");
