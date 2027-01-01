@@ -4,10 +4,22 @@ For #70. Use Konsole on the open phone at 2x scale. Stay on the inner screen unt
 The installer checks the sensor and KWin before enabling a user service.
 It builds the helper locally with gcc and gio-2.0 development files.
 
-Install
+Update an existing #169 installation without changing the on/off setting
 
 ```sh
-(f=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/c07e964f31a1b974884041c1045370582cf693bf/tools/sensors/brightness/brightness.py -o "$f" && echo "f249ae513468edff694d42fdd2625bda1ede9c8230d65d0dc4c72162290c7566  $f" | sha256sum -c - && python3 "$f" install)
+(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/303a7fbea16fee521c9e563f067841fcdb94c6ef/tools/sensors/brightness/brightness.py -o "$f" && echo "2d069f78a8085b806c98c1134f67c3ec26bd6aa78029cb82fa25ec4e5525feef  $f" | sha256sum -c - && python3 "$f" update)
+```
+
+Restore the earlier controller after the update
+
+```sh
+python3 ~/.local/lib/oneli-brightness/brightness.py rollback
+```
+
+Fresh install
+
+```sh
+(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/303a7fbea16fee521c9e563f067841fcdb94c6ef/tools/sensors/brightness/brightness.py -o "$f" && echo "2d069f78a8085b806c98c1134f67c3ec26bd6aa78029cb82fa25ec4e5525feef  $f" | sha256sum -c - && python3 "$f" install)
 ```
 
 Use **Toggle automatic brightness** in the application menu. The setting survives login.
