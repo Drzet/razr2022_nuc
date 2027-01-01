@@ -91,6 +91,7 @@ static void check_poll(void)
 	im = sample_main_ma;
 	shown = charging() ? 100 : 0;
 	soc_f = 60;
+	f.poll.due = -1;
 	poll_pack(&f.poll.work);
 }
 static void check_seconds(int n)
@@ -221,6 +222,13 @@ static void weak_driver_tests(void)
 
 	/* Deficit and sag spend the same cable-session budget. Test the
 	 * 30 s boundary via valid active samples. */
+	sample_main_ma = -1;
+	check_seconds(10);
+	assert(charging() && f.cycle.policy.deficit_until_ms);
+	sample_main_ma = 500;
+	check_poll();
+	assert(charging() && !f.cycle.policy.deficit_until_ms &&
+	       f.cycle.policy.usb_stops == 1);
 	sample_main_ma = -1;
 	check_poll();
 	assert(charging());
