@@ -140,33 +140,142 @@ class Offline(unittest.TestCase):
             put('class/typec/port0-partner', '')
             self.assertIsNone(c.quiet())
             put(f'kernel/debug/pm_genpd/{c.DOMAIN}/idle_states',
-                'header\nS0 34 4 1 1 0 0\nS1 0 0 0 0 0 0\n')
+                'State Time(ms) Usage Rejected Above Below S2idle\nS0 34 4 1 1 0 0\nS1 0 0 0 0 0 0\n')
+            put('class/power_supply/qcom-battmgr-usb/online', '1')
+            put('class/rfkill/rfkill0/soft', 'oops')
+            with self.assertRaisesRegex(ValueError, 'rfkill'):
+                c.inputs()
             self.assertEqual(c.delta([0]*4, c.cluster())['S0_used'], 4)
             with self.assertRaises(ValueError):
                 c.delta(c.cluster(), [0]*4)
 
     def test_detached(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'OUT', Path(tmp)/'out'), \
-                patch.object(c, 'ROOT', Path(tmp)), patch.object(c.os, 'geteuid', return_value=0), \
-                patch.object(c.os, 'umask'), patch.object(c.sys, 'argv', ['capture.py']), \
-                patch.object(c.subprocess, 'run') as run, patch.object(c.signal, 'signal'):
-            path = c.ROOT/'events'/c.EVENTS[0]/'format'
-            path.parent.mkdir(parents=True)
-            path.touch()
-            with patch('builtins.print'):
-                self.assertEqual(c.main(), 0)
-            self.assertIn('--property=Restart=no', run.call_args.args[0])
-            with self.assertRaises(FileExistsError):
-                c.main()
-            run.assert_called_once()
-            with patch.object(c, 'wait_quiet', return_value='ok'), patch.object(c, 'capture',
-                    side_effect=c.Mixed()) as trace:
-                self.assertEqual(c.worker(), 1)
-                trace.assert_called_once()
-                self.assertEqual(c.json.loads((c.OUT/'result.json').read_text())['status'], 'mixed')
+        for mode in ('complete', 'mixed', 'interrupted', 'timeout', 'before', 'ambiguous'):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(c, 'OUT', Path(tmp)/'out'), patch.object(c, 'ROOT', Path(tmp)), \
+                    patch.object(c.os, 'umask'), patch.dict(c.os.environ, SUDO_UID='1000'), \
+                    patch.object(c.sys, 'argv', ['capture.py']), patch.object(c, 'preflight'), \
+                    patch.object(c.subprocess, 'run') as run, patch.object(c.signal, 'signal'), \
+                    patch('builtins.print') as output:
+                if mode == 'interrupted':
+                    run.side_effect = InterruptedError
+                    with self.assertRaises(InterruptedError):
+                        c.dispatch()
+                    run.side_effect = None
+                else:
+                    self.assertEqual(c.dispatch(), 0)
+                    c.dispatch()
+                run.assert_called_once()
+                self.assertIn('--property=Restart=no', run.call_args.args[0])
+                self.assertTrue(any('Claude' in str(x) for x in output.call_args_list))
+                folder = c.OUT/c.load(c.OUT/'current.json')['id']
+                fd = c.os.open(c.OUT, c.os.O_DIRECTORY)
+                try:
+                    c.fcntl.flock(fd, c.fcntl.LOCK_EX)
+                    c.dispatch()
+                    run.assert_called_once()
+                finally:
+                    c.os.close(fd)
+
+                def wait(uid, note):
+                    for i in range(24):
+                        note('Waiting for lock ' + str(i))
+                    if mode == 'timeout':
+                        raise TimeoutError
+                    return 'ready'
+
+                def trace(ref, root, arm):
+                    if mode == 'before':
+                        raise c.Mixed()
+                    arm()
+                    if mode == 'mixed':
+                        raise c.Mixed()
+                    if mode == 'ambiguous':
+                        raise InterruptedError()
+                    return dict(seconds=3)
+
+                if mode != 'interrupted':
+                    with patch.object(c, 'capture', trace), patch.object(c, 'wait_quiet', wait):
+                        c.worker(folder, 1000)
+                    record = c.load(folder/'result.json')
+                    self.assertEqual(len(record['log']), 16)
+                    self.assertIn('utc', record['log'][0])
+                    if mode == 'timeout':
+                        self.assertIn('30 minutes', record['reason'])
+                old = (folder/'result.json').read_bytes()
+                output.reset_mock()
+                c.dispatch()
+                self.assertEqual((folder/'result.json').read_bytes(), old)
+                if mode in ('interrupted', 'timeout', 'before'):
+                    self.assertEqual(run.call_count, 2)
+                    with patch.object(c.sys, 'argv', ['a', '--worker', '1000']), \
+                            patch.object(c, '__file__', str(folder/'worker.py')):
+                        with self.assertRaisesRegex(ValueError, 'Stale'):
+                            c.dispatch()
+                else:
+                    run.assert_called_once()
+                    self.assertIn('failed' if mode == 'ambiguous' else mode, str(output.call_args_list))
+
+    def test_shutdown_scope(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'PROC', Path(tmp)), \
+                patch.object(c.os, 'pidfd_open', side_effect=lambda n: n), patch.object(c.os, 'close'), \
+                patch.object(c.signal, 'pidfd_send_signal') as send, patch.object(c, 'dark') as dark, \
+                patch.object(c, 'inputs', return_value=(None, ())) as inputs:
+            for i, name in enumerate(('claude', 'ssh', 'sshd-session', 'sshd', 'codex',
+                                      'claude', 'ssh-agent', 'ssh', 'node', 'claude', 'ssh'), 10):
+                p = c.PROC/str(i)
+                (p/'fd').mkdir(parents=True)
+                (p/'comm').write_text(name)
+                (p/'exe').symlink_to('/usr/bin/'+('other' if i == 19 else name))
+                (p/'cgroup').write_text('0::/system.slice/job.service\n' if i == 15 else
+                                        '0::/user.slice/session-3.scope\n')
+                (p/'cmdline').write_bytes({11: b'ssh\0host\0', 20: b'ssh\0-N\0host\0', 12: b'sshd-session: user@pts/0\0',
+                                           13: b'sshd: /usr/sbin/sshd [listener]\0',
+                                           18: b'node\0/other/cli.js\0claude\0'}.get(i, name.encode()))
+                (p/'fd/0').symlink_to('/dev/null' if i == 17 else '/dev/pts/2')
+            uid = Path(tmp).stat().st_uid or 1000
+            real_stat = Path.stat
+            def owned(path, **kwargs):
+                info = real_stat(path, **kwargs)
+                return c.os.stat_result((*info[:4], uid, *info[5:]))
+            fake = patch.object(Path, 'stat', owned)
+            fake.start()
+            self.addCleanup(fake.stop)
+            sent = set()
+            dark.return_value = False
+            c.clear_sessions(uid, sent, lambda x: None)
+            dark.return_value = True
+            inputs.return_value = ('plugged in', ())
+            c.clear_sessions(uid, sent, lambda x: None)
+            inputs.return_value = (None, ())
+            c.clear_sessions(uid+1, sent, lambda x: None)
+            send.assert_not_called()
+            for _ in range(2):
+                c.clear_sessions(uid, sent, lambda x: None)
+            fake.stop()
+            self.assertEqual(sorted(call.args for call in send.call_args_list),
+                             [(pid, c.signal.SIGTERM) for pid in (10, 11, 12)])
+
+    def test_reconnection(self):
+        with patch.object(c, 'dark', return_value=True), patch.object(c, 'inputs', return_value=(None, ())), \
+                patch.object(c, 'locked', return_value=None), patch.object(c, 'clear_sessions') as close:
+            sent = set()
+            self.assertIsNone(c.quiet(1000, sent))
+            self.assertIsNone(c.quiet(1000, sent))
+            close.assert_called_once()
+
+    def test_preflight_inputs(self):
+        with patch.object(c, 'inputs') as read, patch.object(c, 'cluster', return_value=None), \
+                patch.object(c, 'dark') as dark, patch.object(c, 'locked') as locked, \
+                patch.object(c, 'workload_clear') as work, patch.object(c, 'capture') as trace:
+            with self.assertRaisesRegex(ValueError, 'Cluster'):
+                c.preflight()
+            read.assert_called_once()
+            for fn in (dark, locked, work, trace):
+                fn.assert_not_called()
 
     def test_session(self):
-        for mode in ('ok', 'collision', 'overflow', 'signal', 'missing', 'loss', 'mixed', 'busy'):
+        for mode in ('ok', 'collision', 'overflow', 'signal', 'missing', 'loss', 'mixed', 'busy', 'probe', 'bad-format'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 d = root/'instances'/c.NAME
@@ -184,6 +293,20 @@ class Offline(unittest.TestCase):
                         (d/'tracing_cpumask').write_text('ff')
                         for event in c.EVENTS[:-1] if mode == 'missing' else c.EVENTS:
                             (d/'events'/event).mkdir(parents=True)
+                            if mode in ('probe', 'bad-format'):
+                                fmt = 'domain=%s ceiling=%d latency_ns=%lld window_ns=%lld result=%d'
+                                if event.startswith('timer/'):
+                                    fmt = 'function=%ps expires=%lu [timeout=%ld] bucket_expiry=%lu'
+                                if mode == 'bad-format' and event == 'timer/timer_start':
+                                    fmt = 'function=%ps'
+                                (d/'events'/event/'format').write_text(
+                                    'name: '+event.split('/')[1]+'\\nfield: x\\nprint fmt: '+fmt)
+                        for i in range(8):
+                            stats = d/f'per_cpu/cpu{i}/stats'
+                            stats.parent.mkdir(parents=True)
+                            stats.write_text(STATS)
+                    if mode in ('probe', 'bad-format') and path.name == 'tracing_on':
+                        self.assertEqual(value, 0)
                     if path.name == 'trace_clock':
                         value = '[mono]'
                     if path.name == 'buffer_size_kb':
@@ -196,7 +319,7 @@ class Offline(unittest.TestCase):
                     (d/'trace').write_text(DATA)
                     for i in range(8):
                         p = d/f'per_cpu/cpu{i}/stats'
-                        p.parent.mkdir(parents=True)
+                        p.parent.mkdir(parents=True, exist_ok=True)
                         s = STATS if i else STATS.replace('entries: 0', 'entries: 4')
                         if i == 4 and mode == 'overflow':
                             s = s.replace('overrun: 0', 'overrun: 1')
@@ -215,7 +338,12 @@ class Offline(unittest.TestCase):
                         patch.object(c, 'boot', side_effect=[0, 3]), patch.object(c, 'cluster', return_value=None), \
                         patch.object(c, 'quiet', side_effect=[None if mode == 'busy' else 1,
                                                               None if mode == 'mixed' else 1]):
-                    if mode == 'ok':
+                    if mode == 'probe':
+                        c.capture(None, root, probe=True)
+                    elif mode == 'bad-format':
+                        with self.assertRaisesRegex(ValueError, 'bucket format'):
+                            c.capture(None, root, probe=True)
+                    elif mode == 'ok':
                         out = c.capture(1, root)
                         self.assertEqual(out['mon_within_1ms'], 1)
                         self.assertEqual(out['mon_bucket_ticks'][4], 1)
