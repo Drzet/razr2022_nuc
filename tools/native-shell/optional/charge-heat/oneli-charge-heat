@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""Charging current of the main pack by heat, as Motorola's thermal-engine does it.
+"""Charging current of both packs by heat, as Motorola's thermal-engine does it.
 
 Sleeps until a charger is plugged in. Then every 5 s it reads the sensors, picks the
 lowest current of the steps that hold and writes it to the driver's fcc_limit_ma.
-Without that file it only logs when the step changes.
+Without that file it only logs when the step changes. The flip driver gets the number
+of its step, if it has a file for it.
 """
 import glob, os, select, socket, struct, time
 
@@ -16,7 +17,11 @@ BOARD, PA = ('msm', 'schg', 'chg', 'wifi'), ('pa', 'pa_1')
 # (sensor, from in m°C, main pack at most in mA); a step ends 2 °C lower
 STEPS = (('schg', 36000, 4787), ('schg', 38000, 3000), ('schg', 40000, 2500),
          ('fuse', 38000, 1500), ('fuse', 46000, 1000))
+# Flip pack: 1 to 3 are 900, 600, 300 mA in its driver, which has limits of its own as well
+FLIP_STEPS = (('fuse', 36000, 1), ('fuse', 38000, 2), ('fuse', 40000, 3))
+FLIP_FILE = '/sys/class/power_supply/oneli-flip/surface_cooling_state'
 BACK, PERIOD = 2000, 5
+PA_KEPT = 60  # s, then the modem counts as gone and the other four sensors decide
 FREE = 0  # no step holds: no limit, what the driver starts with
 LIMIT_FILES = ('/sys/module/*/parameters/fcc_limit_ma', '/sys/class/power_supply/*/fcc_limit_ma',
                '/sys/bus/*/devices/*/fcc_limit_ma')
@@ -32,14 +37,26 @@ def estimate(t):
     return sum(WEIGHTS[k] * (t[k] + OFFSET.get(k, 0)) for k in keys) / div
 
 
-def decide(held, temps):
-    """(steps that hold, current). A sensor without a value leaves its steps as they are."""
+def holding(steps, held, temps):
+    """The steps that hold. A sensor without a value leaves its steps as they are."""
     now = set()
-    for i, (sensor, start, _) in enumerate(STEPS):
+    for i, (sensor, start, _) in enumerate(steps):
         v = temps.get(sensor)
         if v is not None and v >= start or i in held and (v is None or v > start - BACK):
             now.add(i)
+    return now
+
+
+def decide(held, temps):
+    """(steps that hold, current)"""
+    now = holding(STEPS, held, temps)
     return now, min((STEPS[i][2] for i in now), default=FREE)
+
+
+def decide_flip(held, temps):
+    """(steps that hold, state for the flip driver)"""
+    now = holding(FLIP_STEPS, held, temps)
+    return now, max((FLIP_STEPS[i][2] for i in now), default=0)
 
 
 def read(path):
@@ -193,30 +210,46 @@ class Heat:
         self.reset()
 
     def reset(self):
-        self.held, self.current, self.failed, self.pa = set(), None, False, {}
+        self.held, self.current, self.pa = set(), None, {}
+        self.flip_held, self.flip, self.failed = set(), 0, set()
+
+    def radio(self, now):
+        """A missed answer does not change the formula, a modem that is gone does."""
+        self.pa.update({k: (v, now) for k, v in self.modem.read().items()})
+        self.pa = {k: (v, at) for k, (v, at) in self.pa.items() if now - at <= PA_KEPT}
+        return {k: v for k, (v, _) in self.pa.items()}
+
+    def put(self, path, value):
+        if read(path) == str(value):
+            return
+        try:
+            with open(path, 'w') as f:
+                f.write('%d\n' % value)
+            self.failed.discard(path)
+        except OSError as e:
+            if path not in self.failed:
+                log('cannot write %s: %s' % (path, e.strerror))
+            self.failed.add(path)
 
     def cycle(self):
         t = board()
-        self.pa.update(self.modem.read())  # one missed answer does not change the formula
-        t.update(self.pa)
-        fuse = estimate(t)
-        self.held, current = decide(self.held, {'schg': t.get('schg'), 'fuse': fuse})
+        t.update(self.radio(time.monotonic()))
+        temps = {'schg': t.get('schg'), 'fuse': estimate(t)}
+        shown = ', '.join('%s %s' % (n, '-' if v is None else '%.1f' % (v / 1000)) for n, v in temps.items())
+        self.held, current = decide(self.held, temps)
+        self.flip_held, flip = decide_flip(self.flip_held, temps)
         path = next((p for pattern in LIMIT_FILES for p in sorted(glob.glob(ROOT + pattern))), None)
         if current != self.current:
-            shown = ['%s %s' % (n, '-' if v is None else '%.1f' % (v / 1000))
-                     for n, v in (('schg', t.get('schg')), ('fuse', fuse))]
-            log('main pack %s: %s, %s pa%s' % ('at most %d mA' % current if current else 'without a limit', ', '.join(shown),
+            log('main pack %s: %s, %s pa%s' % ('at most %d mA' % current if current else 'without a limit', shown,
                 'with' if all(k in t for k in PA) else 'without', '' if path else ', only logged'))
             self.current = current
-        if path and read(path) != str(current):
-            try:
-                with open(path, 'w') as f:
-                    f.write('%d\n' % current)
-                self.failed = False
-            except OSError as e:
-                if not self.failed:
-                    log('cannot write %s: %s' % (path, e.strerror))
-                self.failed = True
+        if path:
+            self.put(path, current)
+        if os.path.exists(ROOT + FLIP_FILE):
+            if flip != self.flip:
+                log('flip pack step %d: %s' % (flip, shown))
+                self.flip = flip
+            self.put(ROOT + FLIP_FILE, flip)
 
 
 def plugged():
