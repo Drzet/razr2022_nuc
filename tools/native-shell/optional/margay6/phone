@@ -14,7 +14,9 @@ done
 systemctl -q is-active oneli-flip-watch.service && systemctl -q is-active oneli-paired.service || no "flip services did not come up"
 P=/sys/class/power_supply
 s=$(cat "$P/oneli-flip/state") || no "flip pack state unavailable"
-case "$s" in fault*|off-unconfirmed*|out-of-range*|disabled*) no "flip pack reports a fault";; esac
+case "${s%% *}" in direct|resistor|charge-enabled|full|qualifying|paused|idle) ;; *) no "flip pack state is not healthy: ${s%% *}";; esac
+[[ " $s " == *" enabled=1 "* ]] || no "flip pack is not enabled"
+echo "flip-phase ${s%% *}"
 for f in qcom-battmgr-bat/capacity qcom-battmgr-bat/charge_full qcom-battmgr-bat/charge_full_design oneli-flip/capacity oneli-flip/charge_now oneli-flip/charge_full oneli-flip/charge_full_design; do
   v=$(cat "$P/$f") && [[ $v =~ ^[0-9]+$ ]] || no "$f unavailable"
   echo "gauge $f $v"
@@ -32,24 +34,40 @@ echo "memory-timer $timer"
 for _ in $(seq 48); do
   m=$(oneli-memory status) || no "memory status unavailable"
   if [ "$timer" = enabled ]; then
-    grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" && break
+    systemctl -q is-active oneli-memory.service && grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" && break
   else
-    grep -qx 'memory: held at full speed by the start requests' <<<"$m" && break
+    [ "$(systemctl is-active oneli-memory.service 2>/dev/null || true)" = inactive ] && grep -qx 'memory: held at full speed by the start requests' <<<"$m" && break
   fi
   sleep 5
 done
+memory_service=$(systemctl is-active oneli-memory.service 2>/dev/null || true)
+echo "memory-service $memory_service"
 if [ "$timer" = enabled ]; then
-  grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" || no "memory on demand did not come up"
+  [ "$memory_service" = active ] && grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" || no "memory on demand did not come up"
 else
-  grep -qx 'memory: held at full speed by the start requests' <<<"$m" || no "memory policy differs"
+  [ "$memory_service" = inactive ] && grep -qx 'memory: held at full speed by the start requests' <<<"$m" || no "memory policy differs"
 fi
 # If modem was allowed to start, wait for its normal start; leave radio and NM alone.
+modem_timer=$(systemctl is-enabled oneli-modem.timer 2>/dev/null || true)
+case "$modem_timer" in enabled|disabled) ;; *) no "unexpected modem timer state";; esac
+echo "modem-timer $modem_timer"
 for _ in $(seq 80); do
   m=$(oneli-modem status) || no "modem status unavailable"
-  case "$m" in on|failed*) break;; esac
-  [ "$(systemctl is-enabled oneli-modem.timer 2>/dev/null || true)" = enabled ] || break
+  modem_service=$(systemctl is-active oneli-modem.service 2>/dev/null || true)
+  case "$m" in failed*|"on, the SIM was refused") no "modem failure: $m";; esac
+  case "$modem_service" in failed|unknown|"") no "modem service is $modem_service";; esac
+  if [ "$modem_timer" = enabled ]; then
+    case "$m:$modem_service" in on:active|"on, no plan is switched on:active") break;; esac
+  elif [ "$m:$modem_service" = off:inactive ]; then
+    break
+  fi
   sleep 3
 done
+case "$modem_timer:$m:$modem_service" in
+  enabled:on:active|"enabled:on, no plan is switched on:active"|disabled:off:inactive) ;;
+  *) no "modem did not reach its expected state: $modem_timer, $m, $modem_service" ;;
+esac
+echo "modem-service $modem_service"
 echo "modem $m"
 if [ "$1" = margay6 ]; then
   l=$(dmesg) && [ -n "$l" ] || no "kernel log unavailable"

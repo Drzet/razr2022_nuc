@@ -14,10 +14,34 @@ snapshot() { P "bash -s -- '$1'" < "$D/phone" > "$2" || { cat "$2"; halt "read-o
 logs() { S 'journalctl -b -k -o short-monotonic --no-pager' > "$OUT/kernel.log" 2>/dev/null || true; }
 compare() {
   local d
-  d=$(diff <(grep -E '^(clock |memory-timer )' "$OUT/before") <(grep -E '^(clock |memory-timer )' "$1")) || { echo "$d"; halt "processor clocks or memory policy changed. $WAYBACK"; }
-  if grep -qx 'modem on' "$OUT/before"; then grep -qx 'modem on' "$1" || halt "modem did not return. $WAYBACK"; fi
+  d=$(diff <(grep -E '^(clock |memory-timer |memory-service |modem-timer |modem-service |modem )' "$OUT/before") <(grep -E '^(clock |memory-timer |memory-service |modem-timer |modem-service |modem )' "$1")) || { echo "$d"; halt "processor clocks, memory or modem service policy changed. $WAYBACK"; }
 }
-session() { [ "$(cat "$OUT/session" 2>/dev/null)" = "$recipe $I6" ] || halt "no session of this recipe"; }
+session() {
+  rollback_record
+  [ "$saved_recipe:$saved_i6:$saved_size" = "$recipe:$I6:$(stat -c%s "$IMG6")" ] || halt "no session of this recipe"
+}
+# The record is written and synced before the candidate's first side effect.
+# It is readable without the candidate build, its recipe or the current release files.
+rollback_record() {
+  [ -s "$OUT/session" ] || halt "no durable session record"
+  read -r saved_recipe saved_i6 saved_i5 saved_size saved_set extra < "$OUT/session" || halt "no durable session record"
+  [[ -z "$extra" && $saved_recipe =~ ^[0-9a-f]{64}$ && $saved_i6 =~ ^[0-9a-f]{64}$ &&
+     $saved_i5 == "$I5" && $saved_size =~ ^[1-9][0-9]{0,8}$ && $saved_set =~ ^[0-9a-f]{64}$ ]] &&
+     [ "$saved_size" -le 100663296 ] || halt "invalid rollback identity or wrong baseline"
+}
+record_session() {
+  cp "$SET6" "$OUT/rollback-set.json.tmp" || halt "cannot retain candidate set; nothing changed"
+  mv "$OUT/rollback-set.json.tmp" "$OUT/rollback-set.json"
+  printf '%s %s %s %s %s\n' "$recipe" "$I6" "$I5" "$(stat -c%s "$IMG6")" "$(sha256sum < "$OUT/rollback-set.json" | cut -c1-64)" > "$OUT/session.tmp"
+  mv "$OUT/session.tmp" "$OUT/session"; sync
+}
+candidate_boot_a() {
+  # Only read the recorded candidate's byte count, even if its local file is gone.
+  local h
+  h=$(S "bash -o pipefail -c 'head -c $saved_size /dev/disk/by-partlabel/boot_a | sha256sum'") || return 1
+  [ "${h%% *}" = "$saved_i6" ]
+}
+install_begun() { [ "$(cat "$OUT/installing" 2>/dev/null)" = "$saved_i6" ]; }
 identity() {
   local id
   id=$(boot_id); [[ $id =~ ^[a-f0-9-]{36}$ ]] || halt "cannot identify the running start"
@@ -40,7 +64,7 @@ ram() {
   [ ! -e "$OUT/session" ] || halt "a start is already prepared. Use result or back"
   snapshot margay5 "$OUT/before"
   [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on phone"
-  printf '%s %s\n' "$recipe" "$I6" > "$OUT/session"
+  record_session
   addr; "$C/camset" push "$SET6" $A > "$OUT/push.txt" 2>&1 || { tail -4 "$OUT/push.txt"; halt "new modules not copied. $WAYBACK"; }
   P "sh -s -- state '$R6'" < "$D/../margay2/late-start" > /dev/null || halt "late-driver order does not fit. $WAYBACK"
   one; $FB boot "$IMG6" || halt "RAM start failed. Restart without pressing keys. $WAYBACK"
@@ -62,7 +86,7 @@ install_() {
   grep -Fxq "recipe $recipe" "$D/released-boot_a" 2>/dev/null || halt "The coordinator has not released installation"
   [ ! -e "$OUT/installing" ] || halt "installation already began. Use finish or back"
   result; packs
-  printf '%s\n' "$I6" > "$OUT/installing"; sync
+  printf '%s\n' "$I6" > "$OUT/installing.tmp"; mv "$OUT/installing.tmp" "$OUT/installing"; sync
   flash "$IMG6" "$I6"
   finish
 }
@@ -75,31 +99,58 @@ finish() {
   snapshot margay6 "$OUT/installed.txt"; compare "$OUT/installed.txt"; logs
   echo "RESULT: margay6 installed; previous services and memory policy retained. $WAYBACK"
 }
-back() {
-  session
-  if ! reach 6; then
-    [ "$(cat "$OUT/installing" 2>/dev/null)" = "$I6" ] || halt "restart without pressing keys so margay5 comes back, then repeat"
-    flash "$IMG5" "$I5" now
-  else
-    debian || halt "Debian does not answer"
-    modules_here "$SET5" || halt "rollback modules incomplete"
-    if flashed "$IMG5" "$I5"; then
-      if ! runs "$R5"; then
-        runs "$R6" || halt "unknown running kernel, nothing changed"
-        S 'sync; systemctl reboot' || true
-        sleep "${FIRST:-40}"; reach 80 && debian || halt "Debian does not answer, repeat"
-      fi
-    else
-      [ "$(cat "$OUT/installing" 2>/dev/null)" = "$I6" ] && flashed "$IMG6" "$I6" || halt "unknown boot_a, no write"
-      flash "$IMG5" "$I5"
-    fi
-  fi
+rollback_done() {
   runs "$R5" && flashed "$IMG5" "$I5" && modules_here "$SET5" || halt "margay5 is not back"
-  addr; "$C/camset" unpush "$SET6" $A > "$OUT/unpush.txt" 2>&1 || { tail -4 "$OUT/unpush.txt"; halt "new module set was not removed"; }
-  rm -f "$OUT/session" "$OUT/pass" "$OUT/installing"
-  echo "RESULT: margay5 back; its services were never changed"
+  # Cleanup uses the independently retained record, not the current candidate.
+  # If evidence is damaged or the module stamp differs, do not delete anything.
+  if [ -s "$OUT/rollback-set.json" ] &&
+      [ "$(sha256sum < "$OUT/rollback-set.json" | cut -c1-64)" = "$saved_set" ] &&
+      python3 -I -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit((s["image_sha256"],s["release"])!=tuple(sys.argv[2:]))' "$OUT/rollback-set.json" "$saved_i6" "$R6" &&
+      { addr; "$C/camset" unpush "$OUT/rollback-set.json" $A > "$OUT/unpush.txt" 2>&1; }; then
+    rm -f "$OUT/session" "$OUT/pass" "$OUT/installing" "$OUT/rollback-set.json"
+    echo "RESULT: margay5 back; its services were never changed"
+  else
+    echo "RESULT: margay5 verified restored; candidate module cleanup deferred. Keep the rollback record; no new build until reviewed."
+  fi
+}
+back() {
+  rollback_record
+  if ! reach 6; then
+    if install_begun; then halt "phone not reachable after installation; enter fastboot on cat5 and use ./run back-fastboot"; fi
+    halt "restart without pressing keys so margay5 comes back, then repeat"
+  fi
+  debian || halt "Debian does not answer"
+  modules_here "$SET5" || halt "rollback modules incomplete"
+  if flashed "$IMG5" "$I5"; then
+    if ! runs "$R5"; then
+      runs "$R6" || halt "unknown running kernel, nothing changed"
+      S 'sync; systemctl reboot' || true
+      sleep "${FIRST:-40}"; reach 80 && debian || halt "Debian does not answer, repeat"
+    fi
+  else
+    install_begun || halt "unknown boot_a, no write"
+    candidate_boot_a || halt "boot_a is not the recorded candidate; if our interrupted installation caused this, enter fastboot and use ./run back-fastboot"
+    flash "$IMG5" "$I5"
+  fi
+  rollback_done
+}
+back_fastboot() {
+  rollback_record
+  install_begun || halt "no recorded interrupted installation, nothing written"
+  if reach 1; then halt "Debian still answers; use ./run back or deliberately enter fastboot for interrupted-install recovery"; fi
+  # The owner must have put this phone in fastboot and confirmed recovery
+  # of the specific interrupted installation. Never use on an unrelated image.
+  if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot
+  elif sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"
+  else halt "put the phone in fastboot on cat5 first"; fi
+  [ "$($FB devices | grep -cw fastboot)" = 1 ] || halt "not exactly one phone in fastboot"
+  ask "Restore verified margay5 over this interrupted margay6 installation? (yes/no)" || halt "owner declined; nothing written"
+  flash "$IMG5" "$I5" now
+  rollback_done
 }
 case "${1:-}" in
-  ram|result|install|finish|back) baseline_here; candidate_here; case "$1" in install) install_;; *) "$1";; esac;;
-  *) echo "usage: ./run build | ram | result | install | finish | back"; exit 2;;
+  ram|result|install|finish) baseline_here; candidate_here; case "$1" in install) install_;; *) "$1";; esac;;
+  back) baseline_here; back;;
+  back-fastboot) baseline_here; back_fastboot;;
+  *) echo "usage: ./run build | ram | result | install | finish | back | back-fastboot"; exit 2;;
 esac
