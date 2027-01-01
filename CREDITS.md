@@ -22,6 +22,10 @@ All others are written for this phone, by Claude and Drzet.
 
 **Without an author line in the file:** `iris/0002` to `0005` (after royka1), `cover-display/0001` (part by Simayon), `cover-touch/0001` and `0002`, `inner-display/0001` to `0005` (`0005` after Simayon), `inner-touch/0001` and `0002`, `audio/0001` and `0002`, `sound/0002` to `0004` and `0007`. Their text says what is taken from where. The clean kernel branch names royka1 for `iris/0002` and `0005` Simayon for `inner-display/0005`, and Vsevolod Nevorotov for `cover-touch/0002`, which is the same as upstream `f7d9c8c1bd77`.
 
+## CTL cleanup provenance review
+
+The installed command-mode cleanup adaptation written with Claude follows [030e3f15a7d6](https://github.com/nexphone-qcm6490/android_kernel_qcom_sm8350-modules/commit/030e3f15a7d6fbeeef9c7dabd1ceec3d5459011f), Veera Sundaram Sankaran's GPL-2.0-only downstream change I7f21ef46178ce3943ee85abdf29f7cdef93d7c52. [Xi Zhang's v2 series](https://lore.kernel.org/dri-devel/20261026-msm-dpu-res-clean-v2-3-3d864435186e@gmail.com/) already proposes overlapping cleanup; it is not ours to resubmit. The source review and host test in `tools/native-shell/optional/upstream-ctl-review` are by upstream with OpenAI assistance, GPL-2.0-or-later. No copied external patch or correspondence.
+
 ## Optional flip battery driver
 
 `flip` wrote the GPL-2.0-only implementation in `tools/native-shell/optional/flip-battery`. Policy and wiring references are [Motorola’s power drivers](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power) and [Oneli overlay](https://github.com/MotorolaMobilityLLC/kernel-devicetree/blob/90fa7be1db5bd47202673d4431408659149a7359/qcom/cape-oneli-common-overlay.dtsi). Register and timing references are SG Micro SGM41516D Rev A.2 and Texas Instruments BQ27426 SLUUBB0. No vendor code or firmware bundled.
