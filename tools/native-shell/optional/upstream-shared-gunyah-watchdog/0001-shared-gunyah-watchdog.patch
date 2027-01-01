@@ -561,10 +561,10 @@ new file mode 100644
 +
 +#define WDT_CALL(n) ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_32, \
 +				       ARM_SMCCC_OWNER_VENDOR_HYP, (n))
-+#define CONTROL WDT_CALL(5)
-+#define STATUS  WDT_CALL(6)
-+#define PET     WDT_CALL(7)
-+#define TIME    WDT_CALL(8)
++#define WDT_CONTROL WDT_CALL(5)
++#define WDT_STATUS  WDT_CALL(6)
++#define WDT_PET     WDT_CALL(7)
++#define WDT_TIME    WDT_CALL(8)
 +#define BARK_MS 16000U
 +#define BITE_MS 19000U
 +#define PET_MS 9360U
@@ -574,11 +574,11 @@ new file mode 100644
 +#define FLIP_MS 2500U
 +#define ONELI_CORES 8U
 +
-+enum phase { NONE, STARTING, ACTIVE, LEAVING };
-+enum operation { ARM, FEED, JOIN };
++enum phase { CLIENT_NONE, CLIENT_STARTING, CLIENT_ACTIVE, CLIENT_LEAVING };
++enum operation { OP_ARM, OP_FEED, OP_JOIN };
 +
-+struct reply { u32 a0, a1, a2; };
-+struct cpu_ack {
++struct oneli_wdt_reply { u32 a0, a1, a2; };
++struct oneli_cpu_ack {
 +	call_single_data_t csd;
 +	u64 seq, done;
 +	bool verify_idle, valid;
@@ -587,7 +587,7 @@ new file mode 100644
 +/* Built in: CSDs and their contexts have permanent lifetime, even if an IPI
 + * arrives after a failed round, disable, suspend or resume.
 + */
-+static DEFINE_PER_CPU(struct cpu_ack, acks);
++static DEFINE_PER_CPU(struct oneli_cpu_ack, acks);
 +static DEFINE_MUTEX(transition_lock);
 +static DEFINE_MUTEX(round_lock);
 +static DEFINE_MUTEX(state_lock);
@@ -601,7 +601,7 @@ new file mode 100644
 +static bool ready, wanted, owned, healthy, fatal, sleeping, shutting_down;
 +static bool client_bad, guards, panicking, round_broken, unowned_unclear;
 +static ktime_t last_pet, last_flip;
-+static struct reply arm_reply;
++static struct oneli_wdt_reply arm_reply;
 +static const char *arm_stage;
 +
 +static void wake_feeder(void)
@@ -611,7 +611,7 @@ new file mode 100644
 +}
 +
 +static int wdt_call(unsigned long fn, u32 a, u32 b, u32 expected,
-+		    struct reply *r)
++		    struct oneli_wdt_reply *r)
 +{
 +	struct arm_smccc_res res = {};
 +
@@ -623,12 +623,12 @@ new file mode 100644
 +		return -EOPNOTSUPP;
 +	if (r->a0)
 +		return -EINVAL;
-+	if (fn == STATUS && r->a1 != expected)
++	if (fn == WDT_STATUS && r->a1 != expected)
 +		return -EBUSY;
 +	return 0;
 +}
 +
-+static void report_error(const char *stage, int error, const struct reply *r)
++static void report_error(const char *stage, int error, const struct oneli_wdt_reply *r)
 +{
 +	pr_err_ratelimited("oneli-wdt: %s %d a0=%08x a1=%08x a2=%08x\n",
 +			   stage, error, r->a0, r->a1, r->a2);
@@ -670,7 +670,7 @@ new file mode 100644
 +
 +static void ack_cpu(void *arg)
 +{
-+	struct cpu_ack *a = arg;
++	struct oneli_cpu_ack *a = arg;
 +	u64 seq = READ_ONCE(a->seq);
 +
 +	WRITE_ONCE(a->valid, a == this_cpu_ptr(&acks) &&
@@ -695,7 +695,7 @@ new file mode 100644
 +	if (round_broken)
 +		return -EIO;
 +	for_each_online_cpu(cpu) {
-+		struct cpu_ack *a = per_cpu_ptr(&acks, cpu);
++		struct oneli_cpu_ack *a = per_cpu_ptr(&acks, cpu);
 +
 +		if (smp_load_acquire(&a->done) != READ_ONCE(a->seq))
 +			return -EAGAIN;
@@ -704,7 +704,7 @@ new file mode 100644
 +		return -EOVERFLOW;
 +	seq = ++round_seq;
 +	for_each_online_cpu(cpu) {
-+		struct cpu_ack *a = per_cpu_ptr(&acks, cpu);
++		struct oneli_cpu_ack *a = per_cpu_ptr(&acks, cpu);
 +		int err;
 +
 +		WRITE_ONCE(a->valid, false);
@@ -728,7 +728,7 @@ new file mode 100644
 +			return -ETIMEDOUT;
 +		complete = true;
 +		for_each_online_cpu(cpu) {
-+			struct cpu_ack *a = per_cpu_ptr(&acks, cpu);
++			struct oneli_cpu_ack *a = per_cpu_ptr(&acks, cpu);
 +
 +			if (smp_load_acquire(&a->done) != seq) {
 +				complete = false;
@@ -752,8 +752,8 @@ new file mode 100644
 +
 +static bool flip_fresh_locked(void)
 +{
-+	if (client != ACTIVE)
-+		return true; /* STARTING/LEAVING have confirmed isolated outputs. */
++	if (client != CLIENT_ACTIVE)
++		return true; /* CLIENT_STARTING/CLIENT_LEAVING have confirmed isolated outputs. */
 +	if (client_bad || !guards ||
 +	    ktime_ms_delta(ktime_get(), last_flip) >= FLIP_MS) {
 +		client_bad = true;
@@ -765,15 +765,15 @@ new file mode 100644
 +/* state_lock held. Only our own possible timer may be disabled. */
 +static int disable_locked(void)
 +{
-+	struct reply d = {}, s = {};
++	struct oneli_wdt_reply d = {}, s = {};
 +	int ret, off;
 +
 +	healthy = false;
 +	if (!owned)
 +		return 0;
 +	epoch++;
-+	ret = wdt_call(CONTROL, 2, 0, 0, &d);
-+	off = wdt_call(STATUS, 0, 0, 0, &s);
++	ret = wdt_call(WDT_CONTROL, 2, 0, 0, &d);
++	off = wdt_call(WDT_STATUS, 0, 0, 0, &s);
 +	if (ret || off) {
 +		fatal = true;
 +		if (ret)
@@ -793,17 +793,17 @@ new file mode 100644
 +	int ret;
 +
 +	if (!ready || !wanted || owned || fatal || sleeping ||
-+	    shutting_down || READ_ONCE(panicking) || client != NONE)
++	    shutting_down || READ_ONCE(panicking) || client != CLIENT_NONE)
 +		return -EBUSY;
 +	arm_stage = "pre-start";
-+	ret = wdt_call(STATUS, 0, 0, 0, &arm_reply);
++	ret = wdt_call(WDT_STATUS, 0, 0, 0, &arm_reply);
 +	if (ret) {
 +		unowned_unclear = true;
 +		return ret; /* Foreign or unknown ownership: no writes. */
 +	}
 +	unowned_unclear = false;
 +	arm_stage = "deadlines";
-+	ret = wdt_call(TIME, BARK_MS, BITE_MS, 0, &arm_reply);
++	ret = wdt_call(WDT_TIME, BARK_MS, BITE_MS, 0, &arm_reply);
 +	if (ret)
 +		return ret;
 +	if (ktime_ms_delta(ktime_get(), ack_start) >= ACK_MS)
@@ -811,7 +811,7 @@ new file mode 100644
 +	owned = true; /* Even failed enable may have taken effect. */
 +	epoch++;
 +	arm_stage = "enable";
-+	ret = wdt_call(CONTROL, 3, 0, 0, &arm_reply);
++	ret = wdt_call(WDT_CONTROL, 3, 0, 0, &arm_reply);
 +	if (ret)
 +		goto failed;
 +	arm_stage = "first-pet";
@@ -821,11 +821,11 @@ new file mode 100644
 +		ret = READ_ONCE(panicking) ? -ESHUTDOWN : -ETIMEDOUT;
 +		goto failed;
 +	}
-+	ret = wdt_call(PET, 0, 0, 0, &arm_reply);
++	ret = wdt_call(WDT_PET, 0, 0, 0, &arm_reply);
 +	if (ret)
 +		goto failed;
 +	arm_stage = "post-pet";
-+	ret = wdt_call(STATUS, 0, 0, 1, &arm_reply);
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &arm_reply);
 +	if (ret)
 +		goto failed;
 +	last_pet = now;
@@ -842,7 +842,7 @@ new file mode 100644
 +
 +static int feed_locked(ktime_t ack_start)
 +{
-+	struct reply r = {};
++	struct oneli_wdt_reply r = {};
 +	const char *stage = "pre-pet";
 +	ktime_t now;
 +	int ret;
@@ -850,12 +850,12 @@ new file mode 100644
 +	if (!wanted || !owned || fatal || sleeping || shutting_down ||
 +	    READ_ONCE(panicking))
 +		return -ESHUTDOWN;
-+	if (!flip_fresh_locked() || (client == ACTIVE && !all_eight())) {
++	if (!flip_fresh_locked() || (client == CLIENT_ACTIVE && !all_eight())) {
 +		client_bad = true;
 +		healthy = false;
 +		return -ESTALE;
 +	}
-+	ret = wdt_call(STATUS, 0, 0, 1, &r);
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &r);
 +	if (ret)
 +		goto failed;
 +	/* Recheck the lease after the SMC, not only before collecting IPIs. */
@@ -866,11 +866,11 @@ new file mode 100644
 +	}
 +	stage = "pet";
 +	now = ktime_get();
-+	ret = wdt_call(PET, 0, 0, 0, &r);
++	ret = wdt_call(WDT_PET, 0, 0, 0, &r);
 +	if (ret)
 +		goto failed;
 +	stage = "post-pet";
-+	ret = wdt_call(STATUS, 0, 0, 1, &r);
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &r);
 +	if (ret)
 +		goto failed;
 +	last_pet = now;
@@ -879,7 +879,7 @@ new file mode 100644
 +failed:
 +	healthy = false;
 +	fatal = true; /* No blind repeat of an unresolved SMC. */
-+	if (client == ACTIVE)
++	if (client == CLIENT_ACTIVE)
 +		client_bad = true;
 +	report_error(stage, ret, &r);
 +	return ret;
@@ -887,13 +887,13 @@ new file mode 100644
 +
 +static int join_locked(ktime_t ack_start)
 +{
-+	struct reply r = {};
++	struct oneli_wdt_reply r = {};
 +	int ret;
 +
-+	if (client != STARTING || !guards || !all_eight() ||
++	if (client != CLIENT_STARTING || !guards || !all_eight() ||
 +	    !recent_locked())
 +		return -EAGAIN;
-+	ret = wdt_call(STATUS, 0, 0, 1, &r);
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &r);
 +	if (ret) {
 +		healthy = false;
 +		fatal = true;
@@ -908,7 +908,7 @@ new file mode 100644
 +	lease = ++lease_number;
 +	last_flip = ktime_get(); /* confirmed isolation, not a charge sample */
 +	client_bad = false;
-+	client = ACTIVE;
++	client = CLIENT_ACTIVE;
 +	return 0;
 +}
 +
@@ -932,18 +932,18 @@ new file mode 100644
 +	before = epoch;
 +	mutex_unlock(&state_lock);
 +	started = ktime_get();
-+	ret = collect_acks(op == JOIN);
++	ret = collect_acks(op == OP_JOIN);
 +	mutex_lock(&state_lock);
 +	if (!ret && (before != epoch ||
 +	    ktime_ms_delta(ktime_get(), started) >= ACK_MS))
 +		ret = -EAGAIN;
 +	if (!ret) {
 +		switch (op) {
-+		case ARM: ret = arm_locked(started); break;
-+		case FEED: ret = feed_locked(started); break;
-+		case JOIN: ret = join_locked(started); break;
++		case OP_ARM: ret = arm_locked(started); break;
++		case OP_FEED: ret = feed_locked(started); break;
++		case OP_JOIN: ret = join_locked(started); break;
 +		}
-+	} else if (op == FEED && before == epoch) {
++	} else if (op == OP_FEED && before == epoch) {
 +		healthy = false;
 +		pr_warn_ratelimited("oneli-wdt: CPU round incomplete (%d), no pet\n", ret);
 +	}
@@ -961,7 +961,7 @@ new file mode 100644
 +	arm_stage = "CPU round";
 +	memset(&arm_reply, 0, sizeof(arm_reply));
 +	for (i = 0; i < 3; i++) {
-+		ret = run_round(ARM);
++		ret = run_round(OP_ARM);
 +		/* Only retry a pre-SMC liveness/lock miss, never an SMC. */
 +		if (!ret || strcmp(arm_stage, "CPU round") ||
 +		    (ret != -EAGAIN && ret != -ETIMEDOUT) || i == 2)
@@ -1003,9 +1003,9 @@ new file mode 100644
 +		return -EINVAL;
 +	mutex_lock(&transition_lock);
 +	mutex_lock(&state_lock);
-+	if (client != NONE || !recent_locked() || !idle_config_ok())
++	if (client != CLIENT_NONE || !recent_locked() || !idle_config_ok())
 +		goto out_state;
-+	client = STARTING;
++	client = CLIENT_STARTING;
 +	mutex_unlock(&state_lock);
 +
 +	cpu_hotplug_disable();
@@ -1025,7 +1025,7 @@ new file mode 100644
 +	 * including CPUs that had selected a deeper state before the request.
 +	 * IRQ-disabled PSCI idle selection cannot accept an IPI until exit.
 +	 */
-+	ret = run_round(JOIN);
++	ret = run_round(OP_JOIN);
 +	if (!ret) {
 +		mutex_lock(&state_lock);
 +		*token = lease;
@@ -1038,7 +1038,7 @@ new file mode 100644
 +	release_guards();
 +rollback:
 +	mutex_lock(&state_lock);
-+	client = NONE;
++	client = CLIENT_NONE;
 +out_state:
 +	mutex_unlock(&state_lock);
 +	mutex_unlock(&transition_lock);
@@ -1053,7 +1053,7 @@ new file mode 100644
 +
 +	if (!mutex_trylock(&state_lock))
 +		return -1;
-+	if (client == ACTIVE && token && token == lease &&
++	if (client == CLIENT_ACTIVE && token && token == lease &&
 +	    recent_locked() && flip_fresh_locked())
 +		age = ktime_ms_delta(ktime_get(), last_flip);
 +	mutex_unlock(&state_lock);
@@ -1063,18 +1063,18 @@ new file mode 100644
 +
 +int oneli_watchdog_flip_heartbeat(u64 token)
 +{
-+	struct reply r = {};
++	struct oneli_wdt_reply r = {};
 +	int ret = -ESTALE;
 +
 +	if (!mutex_trylock(&state_lock))
 +		return -EBUSY;
-+	if (client != ACTIVE || !token || token != lease)
++	if (client != CLIENT_ACTIVE || !token || token != lease)
 +		goto out;
 +	if (!recent_locked() || !flip_fresh_locked() || !all_eight()) {
 +		client_bad = true;
 +		goto out;
 +	}
-+	ret = wdt_call(STATUS, 0, 0, 1, &r);
++	ret = wdt_call(WDT_STATUS, 0, 0, 1, &r);
 +	if (ret) {
 +		client_bad = true;
 +		healthy = false;
@@ -1102,13 +1102,13 @@ new file mode 100644
 +
 +	mutex_lock(&transition_lock);
 +	mutex_lock(&state_lock);
-+	if (client != ACTIVE || !token || token != lease)
++	if (client != CLIENT_ACTIVE || !token || token != lease)
 +		goto out;
-+	client = LEAVING;
++	client = CLIENT_LEAVING;
 +	mutex_unlock(&state_lock);
 +	release_guards();
 +	mutex_lock(&state_lock);
-+	client = NONE;
++	client = CLIENT_NONE;
 +	lease = 0;
 +	client_bad = false;
 +	if (shutting_down)
@@ -1156,7 +1156,7 @@ new file mode 100644
 +			}
 +			delay = msecs_to_jiffies(RETRY_MS);
 +		} else if (feed) {
-+			ret = run_round(FEED);
++			ret = run_round(OP_FEED);
 +			if (ret) {
 +				delay = msecs_to_jiffies(RETRY_MS);
 +			} else {
@@ -1188,7 +1188,7 @@ new file mode 100644
 +	case PM_SUSPEND_PREPARE:
 +	case PM_HIBERNATION_PREPARE:
 +	case PM_RESTORE_PREPARE:
-+		if (client != NONE) {
++		if (client != CLIENT_NONE) {
 +			ret = -EBUSY;
 +			break;
 +		}
@@ -1219,7 +1219,7 @@ new file mode 100644
 +	/* Device shutdown callbacks run later. Never disarm with an active
 +	 * or unresolved lease; the flip's confirmed leave may disarm then.
 +	 */
-+	if (client == NONE)
++	if (client == CLIENT_NONE)
 +		disable_locked();
 +	mutex_unlock(&state_lock);
 +	mutex_unlock(&transition_lock);
@@ -1258,7 +1258,7 @@ new file mode 100644
 +static ssize_t enabled_store(struct kobject *k, struct kobj_attribute *a,
 +			     const char *buf, size_t count)
 +{
-+	struct reply r = {};
++	struct oneli_wdt_reply r = {};
 +	bool on, arm = false;
 +	int ret;
 +
@@ -1267,7 +1267,7 @@ new file mode 100644
 +		return ret;
 +	mutex_lock(&transition_lock);
 +	mutex_lock(&state_lock);
-+	if (!ready || client != NONE || sleeping || shutting_down ||
++	if (!ready || client != CLIENT_NONE || sleeping || shutting_down ||
 +	    READ_ONCE(panicking)) {
 +		ret = -EBUSY;
 +	} else if (!on) {
@@ -1275,7 +1275,7 @@ new file mode 100644
 +		if (owned) {
 +			ret = disable_locked();
 +		} else {
-+			ret = wdt_call(STATUS, 0, 0, 0, &r);
++			ret = wdt_call(WDT_STATUS, 0, 0, 0, &r);
 +			unowned_unclear = ret != 0;
 +		}
 +	} else if (owned) {
@@ -1301,7 +1301,7 @@ new file mode 100644
 +	if (!of_machine_is_compatible("motorola,oneli"))
 +		return 0;
 +	for_each_possible_cpu(cpu) {
-+		struct cpu_ack *a = per_cpu_ptr(&acks, cpu);
++		struct oneli_cpu_ack *a = per_cpu_ptr(&acks, cpu);
 +
 +		INIT_CSD(&a->csd, ack_cpu, a);
 +	}
