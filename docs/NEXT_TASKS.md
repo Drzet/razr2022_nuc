@@ -40,7 +40,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
    - **Device tree:** [three patches](../tools/native-shell/optional/upstream-dt-rfc/README.md) for review, they compile against Linux. The name of the pin controller is still open with its maintainers.
    - **Our 134 patches, [sorted](evidence/upstream-patch-triage-2027-01-01.md):** 12 nearly ready to send, 82 to be rewritten, 21 already in Linux or on a list, 19 only for this phone. What others wrote is theirs to send.
 7. **Clean-up · `housekeeping`** ([#179](https://github.com/Drzet/razr2022_nuc/issues/179), owner, 1 January). Every phone gets its own Bluetooth address, needed before a public release. Unused debug messages go: [patch for `oneli-dp`](../tools/native-shell/optional/dp-messages/0001-drm-msm-remove-oneli-dp-debug-messages.patch), unselected. Those for USB-C stay until #101 and #142 are closed.
-8. **A short patch series · `housekeeping`** ([#189](https://github.com/Drzet/razr2022_nuc/issues/189), owner, 1 January). The 134 patches of `margay5` folded into one commit for each subject, with the same source to the byte, as the start of the next kernel. Done before that kernel, its fixes come on top.
+8. **A short patch series · `housekeeping`** ([#189](https://github.com/Drzet/razr2022_nuc/issues/189), owner, 1 January). The 134 patches of `margay5` folded into one commit for each subject, with the same source to the byte, as the start of the next kernel. [The series](../tools/native-shell/optional/clean-branch/README.md) is made and proved. Left: push `oneli/margay5`, the build from a commit, then the fixes folded in as a second step.
 
 ## Waiting
 

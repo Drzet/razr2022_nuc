@@ -107,4 +107,4 @@ def main():
         if not p["named"]: print("  " + p["rel"] + (f"   author set here: {p['name']}" if p["set_here"] else ""))
 
 
-main()
+if __name__ == "__main__": main()
