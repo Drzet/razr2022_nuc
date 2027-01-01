@@ -41,6 +41,10 @@ All 100 commits carry the name Drzet. These are by others:
 | `b3052e29` | Joonhoe Kim |
 | `e228cf4b`, `cd1fcd6c`, `70e6574a`, `d502fef8` | Simayon, linux-perpetua |
 
+## Optional upstream FDT loader (emulator only)
+
+`tools/native-shell/optional/upstream-fdt-loader` is `upstream`'s GPL-2.0-or-later standalone ARM64 QEMU proof. It retains unchanged [Drzet/linux's adapter headers](https://github.com/Drzet/linux/tree/oneli/margay3/arch/arm64/kernel/pi) (GPL-2.0-or-later) and public [dtc v1.7.2 libfdt](https://github.com/dgibson/dtc/tree/2d10aa2afe35527728db30b35ec491ecb6959e5c/libfdt) (GPL-2.0-or-later OR BSD-2-Clause), with original notices. Independent source harness and synthetic test fixture only. No Motorola files, firmware or binaries included.
+
 ## Programs
 
 | Part | From | Licence |
