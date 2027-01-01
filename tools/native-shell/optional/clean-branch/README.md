@@ -34,20 +34,37 @@ tools/native-shell/optional/clean-branch/make-series COPY_OF_DRZET_LINUX
 
 **Not compiled by any kernel so far:** `sm8475-motorola-oneli-camera-front.dtsi`, commit 109. The phone's device tree does not include it since patch 52.
 
+## margay6: three repairs folded in · 1 January 2027
+
+`make-series COPY_OF_DRZET_LINUX margay6` makes the branch `oneli/margay6` beside `oneli/margay5`: 119 commits, tip `561277b1a4827ca6745666a9a46726bb6d1512a1`, tree `5562ee9f65864ca265576ec9110a0989be9cda39`. The list is [`series-margay6`](series-margay6).
+
+**Differences to `oneli/margay5`**, 8 files, 83 lines more and 57 fewer:
+
+| Repair | Where | Files |
+|---|---|---|
+| [No fixed Bluetooth address](../bt-address/README.md) (#184) | folded into commit 100, now "Bluetooth pins" | device tree of the phone, 10 lines fewer |
+| [Measured use before a full pack charges again](../flip-rearm/0001-rearm.patch) (#173) | folded into commit 89, the flip driver | `oneli_auto.h`, `oneli_flip.c`, `oneli_policy.h` |
+| [Without the 12 `oneli-dp` messages](../dp-messages/0001-drm-msm-remove-oneli-dp-debug-messages.patch) (#185) | **commit 119, of its own.** The messages are in the base `6ae44419`, in none of our 118 commits | `dpu_core_perf.c`, `dpu_encoder.c`, `dpu_encoder_phys_vid.c`, `dp_display.c` |
+
+- Commits 1 to 88 are the same commits in both branches. After that the numbers change, the content only in 89, 100 and 119. Commit 101 has the same lines with other lines around them.
+- **Proof:** the three patches put on `oneli/margay5` one by one, on real files, give the same tree.
+- **Compiled:** commits 89 to 119, as above, no warning. `flip-rearm/check` passes, and the flip driver in the branch is the one that it tests.
+- **Before this kernel is installed:** the Bluetooth service on the phone, otherwise it has no Bluetooth.
+
 ## On GitHub
 
 [`oneli/margay3`](https://github.com/Drzet/linux/tree/oneli/margay3), pushed by the owner on 27 December, tip `252b9e4b512f`. Compared with the output of `make-branch`: authors, dates, texts and every tree are the same. It contains the base `6ae44419`. A push starts nothing there: the only workflow in the base runs for `razr/boot`.
 
 ## Building from a commit · ready for the kernel after margay5, 1 January 2027
 
-The next kernel takes its source from one commit of the branch `oneli/margay5` ([#189](https://github.com/Drzet/razr2022_nuc/issues/189)), not from 134 patch files. Everything that `margay5` and older recipes hold stays as it is, so there are new files beside the old ones.
+The next kernel takes its source from one commit of the branch `oneli/margay6` ([#189](https://github.com/Drzet/razr2022_nuc/issues/189)), not from 134 patch files. Everything that `margay5` and older recipes hold stays as it is, so there are new files beside the old ones.
 
 - [`build-commit.sh`](../../build-commit.sh) takes the place of `build-combined.sh`. It fetches the commit, stops if its tree is not that of the recipe, and then calls the same `build-lynx.sh` with the same settings.
-- [`margay6/options.sh`](../margay6/options.sh) names commit and tree. Patches on top are only for work that is not in the branch yet, and the list is empty now.
-- [`margay6/check-recipe`](../margay6/check-recipe): `source` checks commit, tree, settings and scripts. `tree` compares every source file in the build folder with the recipe, in place of the list of 50 drivers. `build` compares the finished image with `margay5`. Today only the name may differ.
+- [`margay6/options.sh`](../margay6/options.sh) names commit and tree. Since the second step that is `oneli/margay6`. Patches on top are only for work that is not in the branch yet, and the list is empty now.
+- [`margay6/check-recipe`](../margay6/check-recipe): `source` checks commit, tree, settings and scripts. `tree` compares every source file in the build folder with the recipe, in place of the list of 50 drivers. `build` compares the finished image with `margay5`. Only the name and the Bluetooth address in the device tree may differ.
 
-**Before the first build:** `oneli/margay5` has to be on GitHub. `kernel` adds `build`, `run` and `phone` as for `margay5`, with the new script in `build`. The name `margay6` is a proposal.
+**Before the first build:** `oneli/margay6` has to be on GitHub. `kernel` adds `build`, `run` and `phone` as for `margay5`, with the new script in `build`. The name `margay6` is a proposal.
 
-**To prove the way once:** build it as it is. Same source, same settings, so `check-recipe build` must say PASS against `margay5`. The images will not be equal byte for byte.
+**To prove the way once:** build it as it is. The settings are the same, so `check-recipe build` must say PASS against `margay5`. It reads the image, not the changed drivers: for those there is `check-recipe tree`.
 
-**When fixes are folded in,** there is a new branch, and commit and tree change in `options.sh` and `check-recipe`. A pushed branch is never rewritten.
+**When more fixes are folded in,** there is a new branch, and commit and tree change in `options.sh` and `check-recipe`. A pushed branch is never rewritten.

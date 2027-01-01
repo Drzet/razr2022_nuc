@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """A recipe's patches as a short series: one commit for one subject, later corrections folded in, the same source.
 Works in a local copy of Drzet/linux that has the base. Pushes nothing, checks out nothing.
-  make-series COPY_OF_LINUX            makes the branch oneli/margay5 there, by the table series-margay5
-  make-series COPY_OF_LINUX --table    which patch went into which commit, as a table
+  make-series COPY_OF_LINUX                     makes the branch oneli/margay5 there, by the table series-margay5
+  make-series COPY_OF_LINUX --table             which patch went into which commit, as a table
+  make-series COPY_OF_LINUX margay6 [--table]   the same with the repairs of series-margay6 folded in, as oneli/margay6
 How: for every line of every file it is noted which patch put it there and which took it out. A commit is then all lines
 of the patches so far. So nothing is merged by guess, and the last commit has to be the recipe's tree. It stops if not,
 if a patch is missing or there twice, or if a commit would change a line that a later commit puts there."""
@@ -11,7 +12,7 @@ import importlib.machinery, importlib.util, re, subprocess, sys, tempfile
 from pathlib import Path
 H = Path(__file__).resolve().parent
 loader = importlib.machinery.SourceFileLoader("make_branch", str(H / "make-branch")); M = importlib.util.module_from_spec(importlib.util.spec_from_loader("make_branch", loader)); loader.exec_module(M)
-RECIPE = "margay5"; M.RECIPE, BRANCH, BASE, run = RECIPE, f"oneli/{RECIPE}", M.BASE, M.run
+RECIPE = "margay5"; M.RECIPE, BASE, run = RECIPE, M.BASE, M.run
 # The same for everybody, so that the commits get the same numbers wherever this runs
 SELF = {"GIT_COMMITTER_NAME": "Claude", "GIT_COMMITTER_EMAIL": "noreply@anthropic.com", "GIT_COMMITTER_DATE": "2027-01-01T12:00:00+0000"}
 TRAILER = re.compile(r"^(Signed-off-by|Co-developed-by|Co-authored-by|Reviewed-by|Acked-by|Tested-by|Reported-by|Suggested-by|Fixes|Link|Closes|Cc|Change-Id|Cherry-picked-from|Patch-file|Origin): ", re.I)
@@ -29,6 +30,19 @@ def table():
     return out
 
 
+def repairs(name, C, files):
+    """Patches after the recipe, each into the commit of the patch that it repairs, or as a commit of its own"""
+    first, *rest = [l for l in (H / f"series-{name}").read_text().splitlines() if l.strip() and l[0] != "#"]
+    if first != "from " + RECIPE: halt(f"series-{name} does not start from {RECIPE}")
+    for l in rest:
+        file, where, *title = (x.strip() for x in l.split("|")); files.append(file); n = len(files)
+        if where == "new": C.append(dict(title=".", mark="", parts=[(n, "")])); continue
+        at = [c for c in C if any(str(m) == where for m, _ in c["parts"])]
+        if len(at) != 1: halt(f"{file}: patch {where} is in {len(at)} commits, must be one")
+        at[0]["parts"].append((n, "")); at[0]["later"] = at[0].get("later", []) + [n]
+        if title: at[0]["title"] = title[0]
+
+
 def fits(f, what):
     tree, doc = f.startswith("arch/arm64/boot/dts/"), f.startswith("Documentation/devicetree/")
     return {"": True, "T": tree, "B": doc, "D": not tree and not doc}.get(what, what in f)
@@ -43,8 +57,8 @@ def named(p):
     return p
 
 
-def weave(L, trees):
-    """file -> lines [text, patch that put it there, patch that took it out], and mode"""
+def weave(L, trees, own):
+    """file -> lines [text, patch that put it there, patch that took it out], and mode. Patches after the first "own" are repairs"""
     W, mode = {}, {}
     for n in range(1, len(trees)):
         for r in run("git", "diff-tree", "-r", "--no-renames", trees[n - 1], trees[n], cwd=L).splitlines():
@@ -59,6 +73,13 @@ def weave(L, trees):
             # As git saw it, not guessed anew: the hunks of this step
             for h in re.finditer(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", run("git", "diff", "-U0", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", "--diff-algorithm=myers", "--indent-heuristic", trees[n - 1], trees[n], "--", f, cwd=L), re.M):
                 o, oc, p, pc = (int(x) if x else 1 for x in h.groups()); o = o - 1 if oc else o
+                if n > own and not pc:
+                    # A removed block may begin a line earlier or later when the lines at its ends are equal, as an empty one. Take the older patch's
+                    a = o; spots = [a]
+                    while a and live[a - 1][0] == live[a + oc - 1][0]: a -= 1; spots.append(a)
+                    a = o
+                    while a + oc < len(live) and live[a][0] == live[a + oc][0]: a += 1; spots.append(a)
+                    o = min(spots, key=lambda x: max(k[1] for k in live[x:x + oc]))
                 for k in live[o:o + oc]: k[2] = n
                 added[o + oc] = after[p - 1:p - 1 + pc] if pc else []
             seen = 0
@@ -90,7 +111,7 @@ def text(c, P):
         own = [x for x in end if not x.startswith("Patch-file: ")]; tail += [x for x in own if x not in tail]
         t = "\n".join(ls).strip("\n"); only = "" if what == [""] else ", only " + ", ".join({"T": "its device tree", "D": "its code", "B": "its binding"}.get(w, w) for w in what)
         if whole and not only: body.append(t)
-        else: body.append(f"From patch {n}{only}, by {p['name']}: {p['subject'] or '(no text in the patch file)'}" + ("\n\n" + t if t else ""))
+        else: body.append(f"From patch {n}{only}{', a repair folded in later' if n in c.get('later', []) else ''}, by {p['name']}: {p['subject'] or '(no text in the patch file)'}" + ("\n\n" + t if t else ""))
         names.append((p["name"], p["mail"]))
     who = names[0]; others = [x for x in dict.fromkeys(names) if x != who]
     note = {"=": "[Already in Linux by 1 January 2027, this way or equal in effect. It falls away at the next change of base.]", "~": "[On the kernel list, not in Linux on 1 January 2027. Track the authors' own version.]", "": ""}[c["mark"]]
@@ -100,15 +121,18 @@ def text(c, P):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[2:] not in ([], ["--table"]): sys.exit(__doc__)
-    L = Path(sys.argv[1]).resolve(); files = M.patches(); P = [named(M.read(p)) for p in files]; C = table()
+    name, *more = sys.argv[2:] if sys.argv[2:3] == ["margay6"] else [RECIPE, *sys.argv[2:]]
+    if len(sys.argv) < 2 or more not in ([], ["--table"]): sys.exit(__doc__)
+    L = Path(sys.argv[1]).resolve(); BRANCH = "oneli/" + name; files = M.patches(); C = table()
+    if name != RECIPE: repairs(name, C, files)
+    P = [named(M.read(p)) for p in files]
     run("git", "cat-file", "-e", BASE + "^{tree}", cwd=L)
-    if not sys.argv[2:] and subprocess.run(["git", "show-ref", "-q", "--verify", "refs/heads/" + BRANCH], cwd=L).returncode == 0: halt(f"{BRANCH} is there already. Nothing was changed")
+    if not more and subprocess.run(["git", "show-ref", "-q", "--verify", "refs/heads/" + BRANCH], cwd=L).returncode == 0: halt(f"{BRANCH} is there already. Nothing was changed")
     with tempfile.TemporaryDirectory() as d:
         ix = {"GIT_INDEX_FILE": d + "/index"}; run("git", "read-tree", BASE, cwd=L, env=ix); trees = [run("git", "rev-parse", BASE + "^{tree}", cwd=L).strip()]
         for p in P:
             run("git", "apply", "--cached", "--whitespace=nowarn", str(p["file"]), cwd=L, env=ix); trees.append(run("git", "write-tree", cwd=L, env=ix).strip())
-        W, mode = weave(L, trees); home = {}
+        W, mode = weave(L, trees, len(M.patches())); home = {}
         for n in range(1, len(trees)):
             for f in run("git", "diff-tree", "-r", "--name-only", "--no-renames", trees[n - 1], trees[n], cwd=L).split("\n")[:-1]:
                 at = [i for i, c in enumerate(C) if any(m == n and fits(f, w) for m, w in c["parts"])]
@@ -120,7 +144,7 @@ def main():
         late = {(f, home[k[2], f] + 1, home[k[1], f] + 1, k[2], k[1]) for f, ls in W.items() for k in ls if k[1] and k[2] and home[k[2], f] < home[k[1], f]}
         for f, a, b, x, y in sorted(late): print(f"order: commit {a} (patch {x}) changes a line that only commit {b} (patch {y}) brings, {f}")
         if late: halt("the order of the table does not work")
-        if sys.argv[2:]:
+        if more:
             for c in C: text(c, P)
             print("| Patch | File | Commit |\n|---|---|---|")
             for n, p in enumerate(P, 1):
