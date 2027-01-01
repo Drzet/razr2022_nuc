@@ -35,6 +35,9 @@
 #define BATT_WORDS 10
 #define BATT_SIZE (BATT_WORDS * sizeof(__le32))
 #define HEARTBEAT_MS 10000
+#define HEARTBEAT_IDLE_MS 100000
+#define PROFILE_INFO 2U
+#define PROFILE_WORDS 9
 #define FCC_MAX_MA 4000U
 #define FCC_INPUT_MAX_MA 4787U
 #define REPLY_TIMEOUT_MS 5000
@@ -69,6 +72,7 @@ static_assert(sizeof(struct oem_write_ack) == 16);
 static_assert(sizeof(struct oem_get_req) == 20);
 static_assert(sizeof(struct oem_get_reply) == 84);
 static_assert(BATT_SIZE == 40);
+static_assert(PROFILE_WORDS * sizeof(__le32) == 36);
 
 /* Property IDs from the public qti_glink_charger.h enum. */
 enum prop {
@@ -82,10 +86,13 @@ enum temp_zone { NORMAL, COLD, HOT };
 struct charger {
 	struct pmic_glink_client *client;
 	struct delayed_work heartbeat;
+	struct work_struct presence_work;
+	struct notifier_block supply_nb;
 	struct completion reply;
 	spinlock_t lock; /* callback/transport state, not policy */
 	bool online, stopping, waiting, blocked;
-	u32 epoch, expected_opcode;
+	u32 epoch, expected_opcode, kick_seq;
+	bool usb_known, usb_online, wls_known, wls_online;
 	int response;
 	u32 result[BATT_WORDS];
 	u32 ack;
@@ -93,7 +100,9 @@ struct charger {
 
 	/* Policy fields: worker only, then remove after cancel_work_sync. */
 	u32 cache_epoch, cache[PROP_COUNT];
-	bool valid[PROP_COUNT], have_batt, disabled_by_us;
+	bool valid[PROP_COUNT], have_batt, disabled_by_us, profile_sent;
+	bool have_log;
+	s32 last_log[4];
 	s32 batt[BATT_WORDS];
 	enum temp_zone zone;
 	u32 fcc_limit_ma; /* single atomic read/write from heat-service sysfs */
@@ -164,8 +173,11 @@ static void charger_pdr(void *priv, int state)
 		c->blocked = false;
 		if (c->waiting)
 			finish_locked(c, -ENOTCONN);
-		if (up && !c->stopping)
+		if (up && !c->stopping) {
+			c->kick_seq++;
+			schedule_work(&c->presence_work);
 			mod_delayed_work(system_wq, &c->heartbeat, 0);
+		}
 	}
 	spin_unlock_irqrestore(&c->lock, flags);
 }
@@ -244,11 +256,18 @@ static int read_battery(struct charger *c, u32 epoch)
 	for (i = 0; i < BATT_WORDS; i++)
 		c->batt[i] = (s32)result[i];
 	c->have_batt = true;
-	/* Public struct battery_info has temperature at word 3, FV/FCC 8/9. */
-	pr_info(DIAG_NAME ": BATT_INFO temp_centi_c=%d fv_uv=%d fcc_ua=%d "
-		"status=%d soc_centi_pct=%d batt_uv=%d batt_ua=%d\n",
-		c->batt[3], c->batt[8], c->batt[9], c->batt[4],
-		c->batt[2], c->batt[0], c->batt[1]);
+	/* Only the requested changes, whole degrees as in stock's conversion. */
+	if (!c->have_log || c->last_log[0] != c->batt[3] / 100 ||
+	    c->last_log[1] != c->batt[8] || c->last_log[2] != c->batt[9] ||
+	    c->last_log[3] != c->batt[4]) {
+		pr_info(DIAG_NAME ": BATT_INFO temp_c=%d fv_uv=%d fcc_ua=%d status=%d\n",
+			c->batt[3] / 100, c->batt[8], c->batt[9], c->batt[4]);
+		c->last_log[0] = c->batt[3] / 100;
+		c->last_log[1] = c->batt[8];
+		c->last_log[2] = c->batt[9];
+		c->last_log[3] = c->batt[4];
+		c->have_log = true;
+	}
 	return 0;
 }
 
@@ -275,6 +294,36 @@ static int write_value(struct charger *c, enum prop id, u32 value,
 	if (id == DISABLE)
 		c->disabled_by_us = !!value;
 	return 0;
+}
+
+/* qti_charger_write_profile sends this even when no profile-data exists. */
+static int write_profile(struct charger *c, u32 epoch)
+{
+	struct oem_write_req req = {};
+	static const u32 words[PROFILE_WORDS] = {
+		350000, 300000, 4400000, 4000000, 0, 4000000, 16, 0, 107000,
+	};
+	unsigned int i;
+	int ret;
+
+	if (c->profile_sent)
+		return 0;
+	req.hdr.owner = cpu_to_le32(OEM_OWNER);
+	req.hdr.type = cpu_to_le32(PMIC_GLINK_REQ_RESP);
+	req.hdr.opcode = cpu_to_le32(OEM_WRITE);
+	req.property = cpu_to_le32(PROFILE_INFO);
+	req.data_size = cpu_to_le32(sizeof(words));
+	for (i = 0; i < PROFILE_WORDS; i++)
+		req.words[i] = cpu_to_le32(words[i]);
+
+	ret = exchange(c, &req, sizeof(req), OEM_WRITE, epoch, false, NULL);
+	if (!ret) {
+		c->profile_sent = true;
+		pr_info(DIAG_NAME ": main charger profile 107000 acknowledged\n");
+	} else {
+		pr_err(DIAG_NAME ": main charger profile failed %d\n", ret);
+	}
+	return ret;
 }
 
 static int changed(struct charger *c, enum prop id, u32 value, u32 epoch)
@@ -304,7 +353,7 @@ static void reset_cache(struct charger *c, u32 epoch)
 	c->cache_epoch = epoch;
 }
 
-static enum temp_zone next_zone(enum temp_zone prev, s32 temp)
+static enum temp_zone oneli_next_zone(enum temp_zone prev, s32 temp)
 {
 	/* Compare the firmware's hundredths-of-a-degree directly. */
 	if (temp >= 6000)
@@ -326,14 +375,18 @@ static int update_policy(struct charger *c, u32 epoch)
 
 	if (c->cache_epoch != epoch)
 		reset_cache(c, epoch);
+	/* Stock profile setup precedes initial charger telemetry/constraints. */
+	ret = write_profile(c, epoch);
+	if (ret)
+		return ret;
 	ret = read_battery(c, epoch);
 	if (!ret)
-		c->zone = next_zone(c->zone, c->batt[3]);
+		c->zone = oneli_next_zone(c->zone, c->batt[3]);
 	else if (!c->have_batt || ret != -ENODATA)
 		return ret;
 	/* Stock retains the previous battery info on a read failure. A full
 	 * response with invalid data_size can use that prior valid temperature.
-	 * Never apply initial constraints before the required valid BATT_INFO.
+	 * Never apply initial runtime constraints before valid BATT_INFO.
 	 */
 	stop = c->zone != NORMAL;
 	/* Stock STEP_STOP uses target_fcc=-EINVAL, converted to microamps. */
@@ -365,15 +418,88 @@ static int update_policy(struct charger *c, u32 epoch)
 	return changed(c, FG_ITERM, 350, epoch);
 }
 
+/*
+ * Native battmgr emits USB/WLS property changes separately from battery
+ * telemetry. Check only those supplies and kick only on an ONLINE edge.
+ */
+static int oneli_supply_online(const char *name)
+{
+	struct power_supply *psy = power_supply_get_by_name(name);
+	union power_supply_propval val;
+	int ret;
+
+	if (!psy)
+		return -ENODEV;
+	ret = power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &val);
+	power_supply_put(psy);
+	return ret ? ret : !!val.intval;
+}
+
+static void oneli_presence_work(struct work_struct *work)
+{
+	struct charger *c = container_of(work, struct charger, presence_work);
+	unsigned long flags;
+	int usb, wls;
+	u32 epoch;
+	bool changed = false;
+
+	spin_lock_irqsave(&c->lock, flags);
+	epoch = c->epoch;
+	if (c->stopping) {
+		spin_unlock_irqrestore(&c->lock, flags);
+		return;
+	}
+	spin_unlock_irqrestore(&c->lock, flags);
+	usb = oneli_supply_online("qcom-battmgr-usb");
+	wls = oneli_supply_online("qcom-battmgr-wls");
+	spin_lock_irqsave(&c->lock, flags);
+	if (!c->stopping && c->epoch == epoch) {
+		if (usb >= 0 && (!c->usb_known || c->usb_online != !!usb)) {
+			c->usb_known = true;
+			c->usb_online = !!usb;
+			changed = true;
+		}
+		if (wls >= 0 && (!c->wls_known || c->wls_online != !!wls)) {
+			c->wls_known = true;
+			c->wls_online = !!wls;
+			changed = true;
+		}
+		if (changed) {
+			c->kick_seq++;
+			if (c->online && !c->blocked)
+				mod_delayed_work(system_wq, &c->heartbeat, 0);
+		}
+	}
+	spin_unlock_irqrestore(&c->lock, flags);
+}
+
+static int oneli_supply_notifier(struct notifier_block *nb, unsigned long event, void *data)
+{
+	struct charger *c = container_of(nb, struct charger, supply_nb);
+	struct power_supply *psy = data;
+	unsigned long flags;
+
+	if (event != PSY_EVENT_PROP_CHANGED || !psy || !psy->desc ||
+	    (strcmp(psy->desc->name, "qcom-battmgr-usb") &&
+	     strcmp(psy->desc->name, "qcom-battmgr-wls")))
+		return NOTIFY_DONE;
+	spin_lock_irqsave(&c->lock, flags);
+	if (!c->stopping)
+		schedule_work(&c->presence_work);
+	spin_unlock_irqrestore(&c->lock, flags);
+	return NOTIFY_OK;
+}
+
 static void heartbeat(struct work_struct *work)
 {
 	struct charger *c = container_of(to_delayed_work(work), struct charger, heartbeat);
 	unsigned long flags;
-	u32 epoch;
+	u32 epoch, kick, delay;
 	bool run;
 
 	spin_lock_irqsave(&c->lock, flags);
 	epoch = c->epoch;
+	kick = c->kick_seq;
 	run = c->online && !c->blocked && !c->stopping;
 	spin_unlock_irqrestore(&c->lock, flags);
 
@@ -381,9 +507,14 @@ static void heartbeat(struct work_struct *work)
 		update_policy(c, epoch);
 
 	spin_lock_irqsave(&c->lock, flags);
+	delay = ((c->usb_known && c->usb_online) ||
+		 (c->wls_known && c->wls_online)) &&
+		(!c->have_batt || c->batt[4] != POWER_SUPPLY_STATUS_FULL) ?
+		HEARTBEAT_MS : HEARTBEAT_IDLE_MS;
 	if (!c->stopping && c->online && !c->blocked)
 		mod_delayed_work(system_wq, &c->heartbeat,
-				 c->epoch == epoch ? msecs_to_jiffies(HEARTBEAT_MS) : 0);
+				 c->epoch == epoch && c->kick_seq == kick ?
+				 msecs_to_jiffies(delay) : 0);
 	else if (!c->stopping && c->blocked)
 		pr_err(DIAG_NAME ": unresolved exchange; no further sends until GLINK reconnect\n");
 	spin_unlock_irqrestore(&c->lock, flags);
@@ -430,6 +561,8 @@ static int charger_probe(struct platform_device *pdev)
 	spin_lock_init(&c->lock);
 	init_completion(&c->reply);
 	INIT_DELAYED_WORK(&c->heartbeat, heartbeat);
+	INIT_WORK(&c->presence_work, oneli_presence_work);
+	c->supply_nb.notifier_call = oneli_supply_notifier;
 	c->fcc_limit_ma = FCC_MAX_MA;
 	c->cache_epoch = U32_MAX;
 	platform_set_drvdata(pdev, c);
@@ -441,6 +574,11 @@ static int charger_probe(struct platform_device *pdev)
 	ret = device_create_file(dev, &dev_attr_fcc_limit_ma);
 	if (ret)
 		return ret;
+	ret = power_supply_reg_notifier(&c->supply_nb);
+	if (ret) {
+		device_remove_file(dev, &dev_attr_fcc_limit_ma);
+		return ret;
+	}
 	/* Nothing fallible after registration: initial UP schedules work. */
 	pmic_glink_client_register(c->client);
 	return 0;
@@ -457,6 +595,8 @@ static void charger_remove(struct platform_device *pdev)
 	spin_lock_irqsave(&c->lock, flags);
 	c->stopping = true;
 	spin_unlock_irqrestore(&c->lock, flags);
+	power_supply_unreg_notifier(&c->supply_nb);
+	cancel_work_sync(&c->presence_work);
 	cancel_delayed_work_sync(&c->heartbeat);
 
 	spin_lock_irqsave(&c->lock, flags);
