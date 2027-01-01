@@ -6,7 +6,7 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 
 **Goal (owner, 31 December): a working system, without tests that are not needed.** No public release until he asks.
 
-1. **Repair:** USB-A charger (#142) · fingerprint (#105) · reset when docking (#44) · cameras · DisplayPort sound from the desktop · vibration, flash. What needs a kernel is collected for one build.
+1. **Repair:** USB without a cable (#101) · fingerprint (#105) · reset when docking (#44) · cameras · DisplayPort sound from the desktop · vibration, flash. What needs a kernel is collected for one build.
 2. **Waits,** with a line in [STATUS](STATUS.md): suspend · inner camera · GPS, NFC · speaker protection · `ipcrouter` message (#43).
 
 ## Now
@@ -14,19 +14,27 @@ Agents are named by their ID, see [AGENTS](../AGENTS.md). The owner relays, merg
 **`margay6` is on the phone** (recipe `1aa09287ba6a`, [STATUS](STATUS.md)), installed on 1 January after a start from RAM. In normal use. The phone is free.
 
 - Way back: `./run back` in [`margay6`](../tools/native-shell/optional/margay6/README.md), to `margay5`. Needs cat5. Ask the owner first whether cat5 is at hand.
-- To see with it, in normal use: the USB-A charger with the log (#142), NordVPN's firewall (#151), the full flip pack (#58), later the standby measurement (#136).
+- To see with it, in normal use: cat5, chargers and dock with the USB hardware off while nothing is plugged in (#101), the service that loads the charging driver after a restart, NordVPN's firewall (#151), the full flip pack (#58), later the standby measurement (#136).
 
 1. **Flip battery · `flip`** ([#58](https://github.com/Drzet/razr2022_nuc/issues/58)). Charging works on `margay5`. The repair so that a full pack is not charged again every 19 s is in `margay6`. **Left: one percentage for both packs in the panel.**
 2. **Standby · `power`** ([#136](https://github.com/Drzet/razr2022_nuc/issues/136)), with `power-collapse` (#137), `power-suspend` (#139) and `on-phone` (#138). The audits and the reading tool are merged into `power/margay5` (PRs 140, 141), not main. **The quiet capture is done** ([#138](https://github.com/Drzet/razr2022_nuc/issues/138#issuecomment-8261765196)): about 85 mA, no deep state of the chip in 4 h, USB awake without a cable, about 200 timer interrupts a second. The USB trial of the same evening: USB goes to sleep without a cable and comes back, but the run stopped before the draw was measured, at the line `HS-PHY not in L2`. **No repeat is asked of the owner.** USB stays on for now. The Wi-Fi timer that may keep the chip awake is not changed, that could stall Wi-Fi. **Next: the measurement that shows what keeps the chip awake,** on `margay6`, when `power-collapse` has repaired the last three points ([#205](https://github.com/Drzet/razr2022_nuc/pull/205)). `suspend-session` is not released, no suspend.
-3. **USB-A charger is taken for a computer port, 100 mA · `kernel`** ([#142](https://github.com/Drzet/razr2022_nuc/issues/142)). A real fault in the connector driver is found and [repaired as a patch](../tools/native-shell/optional/usb-a-charger/README.md), whether it is the cause is not shown. `margay6` logs it: one plugging each of the USB-A charger, cat5 and the dock, then the decision for the next kernel. Until then USB-C to C.
+3. **Charging as in Android · `coordinator`** ([#217](https://github.com/Drzet/razr2022_nuc/issues/217)). In use since 1 January: [driver](../tools/native-shell/optional/upstream-main-charger/README.md), [heat steps](../tools/native-shell/optional/charge-heat/README.md), [every message of Android beside ours](../tools/native-shell/optional/upstream-main-charger/ANDROID.md), checked by Astra. Way back: `charge-heat back`. Open: why one power bank with PD stays at 5 V.
+4. **Watchdog as in Android · `upstream`** ([#226](https://github.com/Drzet/razr2022_nuc/issues/226)). One short module that freezes Linux for 30 s at most: does the hypervisor restart the phone? Then the spare core can go. Offline, the run needs review and the owner's yes.
 
 ### The other work
 
 1. **Cameras · `camera`.** +oneli7 installed. [Issue 57](https://github.com/Drzet/razr2022_nuc/issues/57) passed all five PipeWire captures. The owner confirmed both previews. **Suspended (owner, 28 December).** Autofocus is prepared for margay3 (PR 65), to be fitted to `margay5`. Keep +oneli6 for rollback. [Handoff](CAMERA.md).
 2. **Fingerprint** ([#105](https://github.com/Drzet/razr2022_nuc/issues/105)) **· `kernel`.** No failed loading since 30 December. The lock screen stops taking the finger after an hour: the limit is in our sensor driver. Listening costs no battery that can be seen. [The update of the library and the way back](../tools/fingerprint/optional/identify-no-timeout/README.md) are reviewed, **installed on 1 January**. Left: a lock longer than an hour, in normal use. `sudo` and admin windows wait three minutes for the finger, then ask for the password (#211, in place of [#175](https://github.com/Drzet/razr2022_nuc/issues/175)).
 3. **Automatic brightness of the inner screen · `camera`** ([#70](https://github.com/Drzet/razr2022_nuc/issues/70), owner, 1 January). The sensor behind the inner screen is read, and the light it gets from the screen itself is measured. [Desktop trial and removal](../tools/sensors/brightness/README.md) updated after repeated Konsole to Vivaldi switches progressively dimmed the phone. Check the correction in normal use. Autofocus stays paused.
-4. **The kernel after `margay6`:** nothing is planned or released. Candidates: the connector repair `0001` of #142 and the one of #101, after the log; whatever the standby measurement finds.
-5. **cat5 does not see the phone after the wall charger** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`.** Gap found in the connector driver and closed in the emulator, whether the phone falls into it is open. Next time it happens: [`usb-state`](../tools/native-shell/optional/usb-return/README.md), only reads. The patch is not in `margay6`, it goes into a later kernel after a B.
+4. **The kernel after `margay6`:** nothing is released. Collected:
+   - USB hardware off while nothing is plugged in, as the default (#101), if it holds in normal use. Dock included.
+   - Current of a computer port from the USB driver itself, and the heat limit, both in `qcom_battmgr`. Then the separate driver has less to do.
+   - Linux asks each charger for its offers (`GET_PDOS`), as Android does (#217). The debug window of `ucsi` asks for 24 bytes, this firmware allows 16.
+   - A wake-up every 70 s while charging and asleep, as Android has it.
+   - Flip pack: Motorola's heat steps, a longer wait after `usb-voltage`, fewer log lines (#58).
+   - After #226: the hypervisor's watchdog instead of the spare core.
+   - Connector repair `0001` of #142 and the one of #101: both treat a consequence, decide again.
+5. **cat5 does not see the phone** ([#101](https://github.com/Drzet/razr2022_nuc/issues/101)) **· `kernel`. Cause very likely found on 1 January:** our USB hardware stays on without a cable, and the charger firmware then takes cat5 for a charger. With `power/control` of `a600000.usb` on `auto` it was recognised at once. One good case so far. Set by hand, until the next restart.
 6. **Into the normal Linux kernel · `upstream`** ([#177](https://github.com/Drzet/razr2022_nuc/issues/177)). Offline, next to the other work. Nothing is sent to the kernel lists or started on the phone without the owner's own yes.
    - **Loader:** [phone loader source](../tools/native-shell/optional/upstream-phone-loader/README.md) merged in #192, unselected. The coordinator reproduced all 27 emulator cases. It rests; actual entry, backing, longer-image placement and phone reset conduit require separate owner-approved trial. No build or trial is being prepared.
    - **Device tree:** [mail-format RFC](../tools/native-shell/optional/upstream-submission/dt/README.md) for coordinator review. Both DTBs compile, but the existing TLMM binding still warns on the fallback. Ask maintainers only after owner approves posting.
