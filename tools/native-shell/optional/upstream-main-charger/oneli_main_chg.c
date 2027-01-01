@@ -185,8 +185,8 @@ static void charger_pdr(void *priv, int state)
 /*
  * One outstanding request. No property or nonce in the write ACK, and
  * actual GET replies have property=0. Only a complete reply lets us
- * proceed. If the exchange is unresolved, do not misattribute a late
- * response; wait for a new GLINK service epoch.
+ * proceed. An unresolved exchange ends the round; the next heartbeat sends
+ * again what is not in the cache, as stock does.
  */
 static int exchange(struct charger *c, void *request, size_t len, u32 opcode,
 		    u32 epoch, bool unloading, u32 *reply)
@@ -466,7 +466,7 @@ static void oneli_presence_work(struct work_struct *work)
 		}
 		if (changed) {
 			c->kick_seq++;
-			if (c->online && !c->blocked)
+			if (c->online)
 				mod_delayed_work(system_wq, &c->heartbeat, 0);
 		}
 	}
@@ -500,7 +500,9 @@ static void heartbeat(struct work_struct *work)
 	spin_lock_irqsave(&c->lock, flags);
 	epoch = c->epoch;
 	kick = c->kick_seq;
-	run = c->online && !c->blocked && !c->stopping;
+	/* As stock: an unresolved exchange ends only this round, never the next. */
+	c->blocked = false;
+	run = c->online && !c->stopping;
 	spin_unlock_irqrestore(&c->lock, flags);
 
 	if (run)
@@ -511,12 +513,10 @@ static void heartbeat(struct work_struct *work)
 		 (c->wls_known && c->wls_online)) &&
 		(!c->have_batt || c->batt[4] != POWER_SUPPLY_STATUS_FULL) ?
 		HEARTBEAT_MS : HEARTBEAT_IDLE_MS;
-	if (!c->stopping && c->online && !c->blocked)
+	if (!c->stopping && c->online)
 		mod_delayed_work(system_wq, &c->heartbeat,
 				 c->epoch == epoch && c->kick_seq == kick ?
 				 msecs_to_jiffies(delay) : 0);
-	else if (!c->stopping && c->blocked)
-		pr_err(DIAG_NAME ": unresolved exchange; no further sends until GLINK reconnect\n");
 	spin_unlock_irqrestore(&c->lock, flags);
 }
 
@@ -601,6 +601,7 @@ static void charger_remove(struct platform_device *pdev)
 
 	spin_lock_irqsave(&c->lock, flags);
 	epoch = c->epoch;
+	c->blocked = false;
 	spin_unlock_irqrestore(&c->lock, flags);
 
 	/* Owner requested defaults, not a proven readback of prior firmware. */
