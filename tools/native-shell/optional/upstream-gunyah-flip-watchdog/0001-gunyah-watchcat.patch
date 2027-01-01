@@ -671,7 +671,15 @@ diff --git a/drivers/power/supply/oneli_watchcat.inc b/drivers/power/supply/onel
 diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip.c
 --- a/drivers/power/supply/oneli_flip.c
 +++ b/drivers/power/supply/oneli_flip.c
-@@ -9,6 +9,7 @@
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /* Motorola Oneli flip pack. Offline normal kernel candidate. */
+ #include <linux/thermal.h>
++#include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/i2c.h>
+ #include <linux/interrupt.h>
+@@ -9,6 +10,7 @@
  #include <linux/mutex.h>
  #include <linux/of.h>
  #include <linux/power_supply.h>
@@ -679,7 +687,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  #include <linux/workqueue.h>
  
  #include "oneli_control.h"
-@@ -468,14 +469,30 @@
+@@ -468,14 +470,30 @@ static void poll_pack(struct work_struct *work)
  		}
  	}
  	if (f->cycle.mode == WALL && d.ma && !watching) {
@@ -712,7 +720,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  		f->cycle.previous = 0;
  		f->cycle.policy.budget_ma = 0;
  		f->cycle.policy.deficit_until_ms = 0;
-@@ -952,6 +969,9 @@
+@@ -952,6 +970,9 @@ static int probe_flip(struct i2c_client *client)
  	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE_DATA |
  				     I2C_FUNC_SMBUS_READ_WORD_DATA))
  		return -EOPNOTSUPP;
@@ -722,7 +730,7 @@ diff --git a/drivers/power/supply/oneli_flip.c b/drivers/power/supply/oneli_flip
  	f = devm_kzalloc(dev, sizeof(*f), GFP_KERNEL);
  	if (!f)
  		return -ENOMEM;
-@@ -1009,7 +1029,7 @@
+@@ -1009,7 +1030,7 @@ static int probe_flip(struct i2c_client *client)
  	if (ret)
  		return ret;
  	f->pm.notifier_call = sleep_event;
