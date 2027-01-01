@@ -51,7 +51,7 @@ def test(args):
         require(method==psci,"virtual platform PSCI conduit mismatch")
         size=struct.unpack_from("<Q",image.read_bytes()[:64],16)[0]
         c={"profile":"emulator","load_base":0xa8000000,"image_max_end":0xadfff000,
-           "fdt_allow_start":0x48200000,"fdt_allow_end":0x48400000,"kernel_pa_bits":48,
+           "fdt_allow_start":0xadfff000,"fdt_allow_end":0xb8000000,"kernel_pa_bits":48,
            "cma_alignment":0x200000,"entry_el":el,"psci":psci,
            "image_sha256":sha(image),"template_sha256":sha(cwd/"template.dtb"),
            "backing_assumption_acknowledged":True}
@@ -69,14 +69,16 @@ def test(args):
             wrapped=pref.ljust(2<<20,b"\0")+payload.ljust(size,b"\0")
             require(wrapped[2<<20:(2<<20)+len(payload)]==payload,"inner bytes changed")
             (out/"wrapped.Image").write_bytes(wrapped)
-            cases=["positive"] if cache!=1 else ["positive","wrong-board","bad-pointer","bad-args","collision"]
+            cases=["positive"] if cache!=1 else ["positive","wrong-board","bad-pointer","bad-args","collision",
+                     "positive-alt-tree","past-end-tree"]
             for case in cases:
                 trial=out/case; trial.mkdir()
+                source={"positive-alt-tree":0xb4000000,"past-end-tree":0xb7f00000}.get(case,0xb0000000)
                 raw=trial/"trampoline.Image"
                 obj=trial/"trampoline.o"
                 run([cross+"gcc","-c","-x","assembler-with-cpp",f"-DCACHE_ON={trampoline_cache}",
                      f"-DBAD_POINTER={int(case=='bad-pointer')}",f"-DBAD_ARGS={int(case=='bad-args')}",
-                     f"-DDROP_EL1={int(mode=='el1-smc')}",
+                     f"-DDROP_EL1={int(mode=='el1-smc')}",f"-DMOVE_FDT={source}",
                      HERE/"trampoline.S","-o",obj],env,cwd)
                 run([cross+"objcopy","-O","binary",obj,raw],env,cwd)
                 dtb=trial/"input.dtb"
@@ -102,10 +104,10 @@ def test(args):
                 shutdown=[e.get("data",{}).get("reason") for e in events if e.get("event")=="SHUTDOWN"]
                 serial=log.read_text(errors="replace") if log.exists() else ""
                 require(proc.returncode==0,"QEMU did not terminate normally")
-                if case=="positive":
+                if case.startswith("positive"):
                     for marker in ("INITRD REACHED","WITNESS TEMPLATE PASS","WITNESS CMA PASS",
                                    "reboot: Power down","CHOSEN: console=ttyAMA0 rdinit=/init nokaslr panic=-1","map non-reusable firmware@a8000000",
-                                   "map non-reusable firmware@48200000"):
+                                   f"map non-reusable firmware@{source:x}"):
                         require(marker in serial,f"virtual boot missing witness: {marker}")
                     require("guest-shutdown" in shutdown,"positive did not power down")
                 else:

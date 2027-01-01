@@ -13,6 +13,7 @@ import tempfile
 HERE=Path(__file__).resolve().parent
 PREFIX=2<<20
 PAGE=4096
+FDT_BACKING_SIZE=2<<20
 MAX_DTB=256<<10
 MAX_IMAGE=96<<20
 ADAPTER_HASHES={
@@ -71,9 +72,9 @@ def validate_contract(c,image,template):
     require(all(type(x) is int and 0<x<=1<<32 and not x%PAGE for x in v),
             "initial review supports low-RAM page-aligned bounds only")
     base,end,start,stop=v
-    require(not base%PREFIX and base<end and start<stop and stop-start<=2<<20,
+    require(not base%PREFIX and base<end and stop-start>=FDT_BACKING_SIZE,
             "invalid aligned wrapper or source window")
-    require(end<=start or stop<=base,"approved wrapper and source windows overlap")
+    require(end<=start,"approved wrapper and source windows overlap")
     size=image_size(image)
     require(size+PREFIX<=end-base,"entire serialized outer footprint exceeds review window")
     require(type(c["kernel_pa_bits"]) is int and 32<=c["kernel_pa_bits"]<=52,
@@ -85,12 +86,11 @@ def validate_contract(c,image,template):
             not(c["entry_el"]==2 and c["psci"]=="hvc"),"unsupported entry/PSCI contract")
     if profile=="phone-source":
         require(c["entry_el"]==1 and c["psci"]=="smc","phone source expects observed EL1/SMC")
-        # Historical coordinates already documented in #177; no default.
-        # Restrict the first experimental source profile to this evidence,
-        # not all /proc/iomem RAM or a dynamically discovered address.
+        # Qualcomm public ABL layout, as reviewed on #192; the actual
+        # Motorola version and physical backing remain conditional.
         require(base==0xa8000000 and end<=0xadfff000 and
-                0xb6b06000<=start<stop<=0xb6ba2000,
-                "phone-source window exceeds historical review boundaries")
+                start==end and stop==0xb8000000,
+                "phone-source requires reviewed ABL image-end to upper-bound window")
     require(digest(image)==c["image_sha256"] and digest(template)==c["template_sha256"],
             "local input hash mismatch")
     dtb_check(template)
@@ -122,6 +122,7 @@ def build(args):
     (out/"template.dtb").write_bytes(template.read_bytes())
     vals={"LOAD_BASE":c["load_base"],"IMAGE_MAX_END":c["image_max_end"],
           "FDT_ALLOW_START":c["fdt_allow_start"],"FDT_ALLOW_END":c["fdt_allow_end"],
+          "FDT_BACKING_SIZE":FDT_BACKING_SIZE,
           "ENTRY_EL":c["entry_el"]*4,"PSCI_HVC":int(c["psci"]=="hvc"),
           "KERNEL_PA_BITS":c["kernel_pa_bits"],"CMA_ALIGNMENT":c["cma_alignment"]}
     if args.expect_cache is not None: vals["TEST_EXPECT_C"]=args.expect_cache

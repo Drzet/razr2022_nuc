@@ -54,21 +54,20 @@ entry:
     ldr x9,=IMAGE_MAX_END
     cmp x8,x9
     b.hi reset
-    tst x20,#7
+    tst x20,#4095
     b.ne reset
     ldr x9,=FDT_ALLOW_START
     cmp x20,x9
     b.lo reset
-    ldr x10,=(FDT_ALLOW_END-40)
+    ldr x10,=(FDT_ALLOW_END-FDT_BACKING_SIZE)
     cmp x20,x10
     b.hi reset
 
-    // C=1,M=0 is allowed. Do not perform a whole-cache/set-way sweep.
+    // Clean/invalidate to PoC in BOTH C states. Do not sweep set/way.
     // The low-RAM contract covers full serialized wrapper and full input
-    // backing. Both bounds are page-aligned; cache lines may not exceed it.
+    // backing starting at x0. Both bounds are page-aligned; cache lines may not exceed it.
     // Firmware must already have quiesced DMA and made other boot data (e.g.
     // initrd) coherent. No unproven source or initrd address is probed.
-    tbz x5,#2,5f
     mrs x11,ctr_el0
     ubfx x11,x11,#16,#4
     mov x12,#4
@@ -80,12 +79,14 @@ entry:
     add x6,x6,x12
     cmp x6,x8
     b.lo 4b
-    ldr x10,=FDT_ALLOW_END
+    mov x9,x20
+    add x10,x20,#FDT_BACKING_SIZE
 4:  dc civac,x9
     add x9,x9,x12
     cmp x9,x10
     b.lo 4b
     dsb sy
+    tbz x5,#2,5f
     bic x5,x5,#4
     cmp x19,#8
     b.eq 6f

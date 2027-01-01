@@ -30,7 +30,9 @@ static u64 pa_limit(void)
     return 1ULL<<n;
 }
 
-static bool clean(void *p,size_t n)
+/* Cache is off. Pre-entry CIVAC made these exclusively backed areas clean;
+ * invalidate stale lines after noncached writes, not write back old data. */
+static bool invalidate_off(void *p,size_t n)
 {
     u64 ctr;
     asm volatile("mrs %0,ctr_el0":"=r"(ctr));
@@ -38,7 +40,7 @@ static bool clean(void *p,size_t n)
     if(!n || line>PAGE || (u64)p>~0ULL-n) return false;
     u64 a=(u64)p&~(line-1), e=(u64)p+n;
     asm volatile("dsb sy":::"memory");
-    for(;a<e;a+=line) asm volatile("dc cvac,%0"::"r"(a):"memory");
+    for(;a<e;a+=line) asm volatile("dc ivac,%0"::"r"(a):"memory");
     asm volatile("dsb sy":::"memory");
     return true;
 }
@@ -47,7 +49,7 @@ static void discard_output(void)
 {
     volatile u8 *v=output;
     for(size_t i=0;i<CAP;i++) v[i]=0;
-    (void)clean(output,CAP);
+    (void)invalidate_off(output,CAP);
 }
 
 static bool template_clean(size_t n)
@@ -115,16 +117,16 @@ void *phone_select(void *fdt)
     // The separately supplied backing contract is not inferred from FDT
     // contents, a null check, magic, MMU state, or previous boot's iomem.
     if(!limit || base!=LOAD_BASE || end<=base || end>IMAGE_MAX_END ||
-       end>limit || FDT_ALLOW_END>limit || !a || (a&7) ||
-       a<FDT_ALLOW_START || a>FDT_ALLOW_END-sizeof(struct fdt_header))
+       end>limit || FDT_ALLOW_END>limit || !a || (a&(PAGE-1)) ||
+       a<FDT_ALLOW_START || a>FDT_ALLOW_END-FDT_BACKING_SIZE)
         return 0;
-    // Only the 40-byte backed header has been authorised so far.
+    // The entire per-pointer ABL allocation was checked before any access.
     if(fdt_magic(fdt)!=FDT_MAGIC) return 0;
     size_t n=fdt_totalsize(fdt);
-    if(n<sizeof(struct fdt_header)||n>MAX_DT||n>FDT_ALLOW_END-a)
+    if(n<sizeof(struct fdt_header)||n>MAX_DT||n>FDT_BACKING_SIZE)
         return 0;
     struct placement p={.image={base,end},.limit=limit,.cma_align=CMA_ALIGNMENT};
-    if(!rounded((struct region){a,a+n},limit,&p.source) ||
+    if(!rounded((struct region){a,a+FDT_BACKING_SIZE},limit,&p.source) ||
        p.source.start<FDT_ALLOW_START || p.source.end>FDT_ALLOW_END ||
        overlap(p.image,p.source) || !template_clean(tn))
         return 0;
@@ -139,14 +141,14 @@ void *phone_select(void *fdt)
     if((u64)output<prefix.start|| (u64)output>prefix.end-CAP ||
        fdt_open_into(output,output,CAP)||!add_span(output,prefix,false)||
        fdt_pack(output)||!valid_tree((struct input){output,CAP},&outn)||!chosen_matches(fdt)||
-       !clean(scratch,CAP)||!clean(output,outn)) {
+       !invalidate_off(scratch,CAP)||!invalidate_off(output,CAP)) {
         discard_output();
         return 0;
     }
     // Only now is the output durable and checked. Old source remains a
     // normal reserved range. Writability must be granted by the contract.
     retire_seeds(fdt);
-    if(!seeds_retired(fdt)||!clean(fdt,n)) {
+    if(!seeds_retired(fdt)||!invalidate_off(fdt,n)) {
         discard_output();
         return 0;
     }

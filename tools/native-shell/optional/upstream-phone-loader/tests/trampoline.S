@@ -38,6 +38,20 @@ handoff:
  eret
 el1_handoff:
 #endif
+#if MOVE_FDT
+ // Test-only relocate QEMU's synthetic FDT, preserving its exact live data.
+ // QEMU supplied x0 and totalsize; destinations are backed fixture RAM.
+ ldr w5,[x0,#4]
+ rev w5,w5
+ ldr x6,=MOVE_FDT
+ mov x7,x0
+ mov x0,x6
+4: ldrb w8,[x7],#1
+ strb w8,[x6],#1
+ subs w5,w5,#1
+ b.ne 4b
+ dsb sy
+#endif
 #if BAD_POINTER
  movz x0,#0xdead,lsl #16
 #endif
@@ -59,3 +73,5 @@ el1_handoff:
 #endif
  movz x4,#0xa800,lsl #16
  br x4
+
+.ltorg
