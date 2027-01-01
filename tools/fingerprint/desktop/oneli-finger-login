@@ -9,7 +9,6 @@
 # login module does not ask for a finger. Fingers are saved and deleted in KDE.
 set -euo pipefail
 S=${ROOT:-}; M=oneli-finger-login; K=$S/etc/pam.d/kde-fingerprint; V=$S/usr/lib/pam.d/kde-fingerprint
-LINE="auth sufficient pam_fprintd.so max-tries=2 timeout=10 # $M"
 halt() { echo "STOP: $1" >&2; exit 1; }
 # Written beside and moved into place, so a half file can never be in use.
 put() { local t; t=$(mktemp "$S/etc/pam.d/.$M.XXXXXX"); cat > "$t"; chmod 644 "$t"; mv "$t" "$1"; }
@@ -19,6 +18,9 @@ ours() { grep -qsE "$M|oneli-fingerprint-trial" "$1"; }
 # the next lock. The sensor can wait as long as the screen is locked, as in Android. Our copy of
 # the module takes a longer time, a week here (issue 105, ../pam/README).
 WAIT=/usr/local/lib/oneli-fingerprint/pam_fprintd_wait.so; LONG="$WAIT timeout=604800"
+# sudo and admin windows: the finger first, for three minutes, then the password (owner, issue 175). Three wrong
+# touches lead to the password at once. Without our module Debian's, which knows at most two digits.
+LINE="auth sufficient pam_fprintd.so max-tries=3 timeout=99 # $M"; [ ! -s "$S$WAIT" ] || LINE="auth sufficient $WAIT max-tries=3 timeout=180 # $M"
 screen_on() {
   [ ! -e "$K" ] || ours "$K" || halt "$K is not ours, not changed"
   local mod=pam_fprintd.so; [ ! -s "$S$WAIT" ] || mod=$LONG
@@ -34,10 +36,10 @@ screen_off() {
 sudo_on() {
   local f; [ -n "$(sudo_files)" ] || halt "sudo has no settings file here"
   for f in $(sudo_files); do
-    grep -q "$M" "$f" && continue
-    ! grep -q '^[^#]*pam_fprintd' "$f" || halt "$f uses the finger already, not from us"
+    grep -qxF "$LINE" "$f" && continue
+    ! grep -v "$M" "$f" | grep -q '^[^#]*pam_fprintd' || halt "$f uses the finger already, not from us"
     # "sufficient" and first: a missing sensor or a wrong finger only leads on to the password.
-    awk -v l="$LINE" '!d && /^[[:space:]]*[^#[:space:]]/ { print l; d = 1 } { print }' "$f" | put "$f"
+    awk -v l="$LINE" '!d && /^[[:space:]]*[^#[:space:]]/ { print l; d = 1 } { print }' <(grep -v "$M" "$f") | put "$f"
     grep -qxF "$LINE" "$f" || halt "$f was not changed as expected"
   done
 }
@@ -45,7 +47,8 @@ sudo_off() { local f; for f in $(sudo_files); do ! grep -q "$M" "$f" || grep -v 
 # Debian ships this service in /usr/lib. A copy in /etc with our line takes its place.
 AE=$S/etc/pam.d/polkit-1; AV=$S/usr/lib/pam.d/polkit-1
 admin_on() {
-  ! grep -qs "$M" "$AE" || return 0
+  # Ours already, perhaps with an older line: only that line anew
+  if grep -qs "$M" "$AE"; then grep -qxF "$LINE" "$AE" || awk -v l="$LINE" -v m="# $M\$" '$0 ~ m && /^auth/ { print l; next } { print }' "$AE" | put "$AE"; return 0; fi
   if [ -e "$AE" ]; then
     ! grep -q '^[^#]*pam_fprintd' "$AE" || halt "$AE uses the finger already, not from us"
     awk -v l="$LINE" '!d && /^[[:space:]]*[^#[:space:]]/ { print l; d = 1 } { print }' "$AE" | put "$AE"
