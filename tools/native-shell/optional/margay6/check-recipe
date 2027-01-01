@@ -109,6 +109,48 @@ def source():
     return sha("\n".join([kernel, COMMIT, SCRIPT, *(sha((D / f).read_bytes()) for f in SCRIPTS)]).encode())
 
 
+# Toolchain observations, not selectable kernel features. These names are
+# derived from the pinned init/Kconfig, arch/{,arm64/}Kconfig and
+# lib/Kconfig.debug (compiler/assembler/linker probes and versions).
+# Never mask CC_OPTIMIZE_*, LTO, RUST, hardening, drivers, or tracing.
+TOOL_FIELDS = set("""
+    CC_VERSION_TEXT CC_IS_GCC CC_IS_CLANG GCC_VERSION CLANG_VERSION
+    AS_IS_GNU AS_IS_LLVM AS_VERSION LD_IS_BFD LD_IS_LLD LD_VERSION LLD_VERSION
+    RUSTC_VERSION RUSTC_VERSION_TEXT RUSTC_LLVM_VERSION RUSTC_LLVM_MAJOR_VERSION
+    RUST_IS_AVAILABLE RUSTC_CLANG_LLVM_COMPATIBLE RUSTC_HAS_SPAN_FILE
+    RUSTC_HAS_UNNECESSARY_TRANSMUTES RUSTC_HAS_FILE_WITH_NUL RUSTC_HAS_FILE_AS_C_STR
+    RUSTC_HAS_SUSPICIOUS_RUNTIME_SYMBOL_DEFINITIONS BINDGEN_VERSION_TEXT
+    CC_CAN_LINK GCC_ASM_GOTO_OUTPUT_BROKEN CC_HAS_ASM_GOTO_OUTPUT
+    CC_HAS_ASM_GOTO_TIED_OUTPUT CC_HAS_ASM_INLINE CC_HAS_ASSUME
+    CC_HAS_NO_PROFILE_FN_ATTR CC_HAS_COUNTED_BY CC_HAS_COUNTED_BY_PTR
+    CC_HAS_BROKEN_COUNTED_BY_REF CC_HAS_ALLOC_TOKEN CC_HAS_MULTIDIMENSIONAL_NONSTRING
+    CC_OPT_INLINE_MEMSET LD_CAN_USE_KEEP_IN_OVERLAY CC_HAS_INT128
+    CC_IMPLICIT_FALLTHROUGH CC_MS_EXTENSIONS CC_NO_ARRAY_BOUNDS
+    CC_NO_STRINGOP_OVERFLOW CC_STRINGOP_OVERFLOW LD_ORPHAN_WARN LD_ORPHAN_WARN_LEVEL
+    TOOLS_SUPPORT_RELR PAHOLE_VERSION PAHOLE_HAS_BTF_TAG PAHOLE_HAS_LANG_EXCLUDE
+    GCC_SUPPORTS_DYNAMIC_FTRACE_WITH_ARGS CLANG_SUPPORTS_DYNAMIC_FTRACE_WITH_ARGS
+    CC_HAVE_SHADOW_CALL_STACK CC_HAS_BRANCH_PROT_PAC_RET AS_HAS_CFI_NEGATE_RA_STATE
+    AS_HAS_ARMV8_5 CC_HAS_BRANCH_PROT_PAC_RET_BTI AS_HAS_MOPS AS_HAS_LSUI AS_HAS_SME
+    CC_HAVE_STACKPROTECTOR_SYSREG CC_HAS_MIN_FUNCTION_ALIGNMENT
+    CC_HAS_SANE_FUNCTION_ALIGNMENT CC_HAS_AUTO_VAR_INIT_PATTERN
+    CC_HAS_AUTO_VAR_INIT_ZERO_BARE CC_HAS_AUTO_VAR_INIT_ZERO CC_HAS_ZERO_CALL_USED_REGS
+    AS_HAS_NON_CONST_ULEB128 CC_HAS_KASAN_GENERIC CC_HAS_KASAN_SW_TAGS
+    CC_HAS_WORKING_NOSANITIZE_ADDRESS
+""".split())
+
+
+def tool_fields(old, new):
+    # RELR is a selectable option, but disappears if the linker cannot use
+    # it. Allow that specific dependency-driven change only, not a toggle
+    # of RELR when the tools support it on both sides.
+    fields = TOOL_FIELDS.copy()
+    if (old.get("TOOLS_SUPPORT_RELR", "n") != new.get("TOOLS_SUPPORT_RELR", "n")
+            and all(c.get("RELR", "n") == c.get("TOOLS_SUPPORT_RELR", "n")
+                    for c in (old, new))):
+        fields.add("RELR")
+    return fields
+
+
 def settings(c):
     c = dict(c)
     if c.pop("CONFIG_LOCALVERSION", None) != (NAME5, NAME6):
@@ -131,8 +173,14 @@ def config(path):
     errors = event.check(raw.decode())
     need(not errors, "#159 event config: " + ("unexpected: " + ", ".join(errors) if errors else "required events and no heavy tracers"))
     new = n.parse(raw)
-    n.report(old, new)
-    changes = n.validate(old, new, "-margay6")
+    fields = tool_fields(old, new)
+    # Keep the actual values for both embedded-configuration checks.
+    tool_delta = {k: v for k, v in n.delta(old, new).items() if k in fields}
+    print("Tool-derived delta (excluded from feature count):", tool_delta)
+    old_features, new_features = ({k: v for k, v in c.items() if k not in fields}
+                                  for c in (old, new))
+    n.report(old_features, new_features)
+    changes = n.validate(old_features, new_features, "-margay6")
     need(settings({"CONFIG_" + k: tuple(v) for k, v in changes.items()}),
          "exactly 45 network additions (five built-ins, 40 modules) and the event-only tracing closure, no loss")
     print("PASS: config matches the network and idle-event delta")
@@ -179,7 +227,8 @@ def build(old_image, digest, new_image, final_config):
     need(ci.image(new_image)["config"] == positive(new),
          "packed image configuration equals the checked final config")
     cel.p4.RELEASE, cel.RELEASE, cel.trees = RELEASE5, RELEASE6, trees
-    cel.settings = settings
+    fields = {"CONFIG_" + k for k in tool_fields(old, new)}
+    cel.settings = lambda c: settings({k: v for k, v in c.items() if k not in fields})
     with contextlib.redirect_stdout(io.StringIO()) as o:
         cel.build(old_image, digest, new_image)
     print(o.getvalue().replace("margay4-paired of cat5", "margay5 of cat5"), end="")

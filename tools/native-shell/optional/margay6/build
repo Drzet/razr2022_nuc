@@ -14,6 +14,7 @@ mkdir -p "$W6"
 LOG=$W6/build-margay6.log
 finished() { [ "$(cat "$W6/margay6.built" 2>/dev/null)" = "$kernel" ] && N=$(sed -n 's/^DONE: //p' "$LOG" | tail -1) && [ -s "${N:-/none}" ] && [ "$(sha256sum < "$N" | cut -c1-8)" = "$(basename "$N" .img | sed 's/.*-//')" ]; }
 if finished; then echo "finished build used again"; else
+  rm -f "$W6/margay6.recipe"
   : > "$W6/margay6.built"
   [ "$(df --output=avail -m "$HOME/oneli" | tail -1)" -gt "${MIN_FREE_MB:-12000}" ] || halt "less than the required free space on cat5"
   for f in gpufw/gmu_gen70000.bin btfw/hpbtfw21.tlv; do [ -s "$HOME/oneli/$f" ] || halt "$HOME/oneli/$f missing"; done
@@ -35,7 +36,24 @@ if finished; then echo "finished build used again"; else
   ( unset BASE KCOMMIT KTREE PATCHES TRIM RELEASE DEBIAN_TAR RD_COMP EXTRA_PATCHES EXTRA_CONFIG CROSS_COMPILE ARCH NAME LOCALVERSION KCONFIG_CONFIG KCONFIG_ALLCONFIG KBUILD_OUTPUT
     export HOME="$HOME6" ART="$cfg" JOBS="${JOBS:-$(nproc)}"
     source "$D/options.sh"
+    # The inherited, content-pinned builder invokes this exact make command
+    # after olddefconfig. Gate it without changing the shared builder or kernel
+    # inputs. The Bash function survives build-commit.sh's exec bash.
+    export M6_CHECK="$D/check-recipe" M6_SOURCE="$K6"
+    make() {
+      if [[ " $* " == *" Image "* ]]; then
+        [[ $# == 7 && $1 == -s && $2 == -C && $3 == "$M6_SOURCE" &&
+           $4 == O=out && $5 == -j* && $6 == Image && $7 == modules ]] ||
+          { echo "unexpected Image make invocation; refusing to build"; return 1; }
+        echo "== margay6 config preflight (before Image/modules)"
+        "$M6_CHECK" config "$M6_SOURCE/out/.config" || return 1
+        echo "== margay6 config preflight passed"
+      fi
+      command make "$@"
+    }
+    export -f make
     bash "$T/build-commit.sh" ) > "$LOG" 2>&1 || { tail -20 "$LOG"; halt "build failed"; }
+  grep -qx '== margay6 config preflight passed' "$LOG" || halt "missing pre-compile config gate"
   printf '%s\n' "$kernel" > "$W6/margay6.built"
   finished || halt "no finished image"
 fi
@@ -67,7 +85,10 @@ c=$(git -C "$T" rev-parse HEAD)
 "$C/camset" record "$W6" "$LOG" "$c" "$c" > "$OUT/set.txt" 2>&1 || { tail -3 "$OUT/set.txt"; halt "image and modules do not belong together"; }
 set6=$(sed -n 's/^SET //p' "$OUT/set.txt")
 "$C/camset" check "$set6" --baseline "$IMG5" "$I5" >> "$OUT/set.txt" 2>&1 || { tail -4 "$OUT/set.txt"; halt "start program or firmware differ"; }
-printf '%s\n' "$N" > "$W6/margay6.image"; printf '%s\n' "$recipe" > "$W6/margay6.recipe"; printf '%s\n' "$set6" > "$W6/margay6.set"
+printf '%s\n' "$N" > "$W6/margay6.image"; printf '%s\n' "$set6" > "$W6/margay6.set"
 (cd "$W6" && sha256sum "$(basename "$N")" "modules-$R6.tar" "modules-$R6.id" > margay6.sha256)
 cp "$LOG" "$dtb" "$OUT/"
+# Only record a checked build after all checks and the checksum manifest.
+printf '%s\n' "$recipe" > "$W6/margay6.recipe.tmp"
+mv "$W6/margay6.recipe.tmp" "$W6/margay6.recipe"; sync
 echo "RESULT: PASS, built and checked. Nothing on the phone has changed"

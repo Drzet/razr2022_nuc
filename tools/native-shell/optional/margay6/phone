@@ -13,13 +13,33 @@ for _ in $(seq 80); do
 done
 systemctl -q is-active oneli-flip-watch.service && systemctl -q is-active oneli-paired.service || no "flip services did not come up"
 P=/sys/class/power_supply
-s=$(cat "$P/oneli-flip/state") || no "flip pack state unavailable"
-case "${s%% *}" in direct|resistor|charge-enabled|full|qualifying|paused|idle) ;; *) no "flip pack state is not healthy: ${s%% *}";; esac
-[[ " $s " == *" enabled=1 "* ]] || no "flip pack is not enabled"
-echo "flip-phase ${s%% *}"
-for f in qcom-battmgr-bat/capacity qcom-battmgr-bat/charge_full qcom-battmgr-bat/charge_full_design oneli-flip/capacity oneli-flip/charge_now oneli-flip/charge_full oneli-flip/charge_full_design; do
-  v=$(cat "$P/$f") && [[ $v =~ ^[0-9]+$ ]] || no "$f unavailable"
-  echo "gauge $f $v"
+# Gauges and enable state can become readable after the services start.
+# A real fault must stop immediately; other states get up to 60 seconds.
+deadline=$((SECONDS + 60))
+while :; do
+  s=$(cat "$P/oneli-flip/state" 2>/dev/null) || s=unavailable
+  case "${s%% *}" in fault|off-unconfirmed) no "flip pack state: ${s%% *}";; esac
+  ready=0
+  case "${s%% *}" in direct|resistor|charge-enabled|full|qualifying|paused|idle)
+    [[ " $s " == *" enabled=1 "* ]] && ready=1;;
+  esac
+  gauges=()
+  if [ "$ready" = 1 ]; then
+    for f in qcom-battmgr-bat/capacity qcom-battmgr-bat/charge_full qcom-battmgr-bat/charge_full_design oneli-flip/capacity oneli-flip/charge_now oneli-flip/charge_full oneli-flip/charge_full_design; do
+      if v=$(cat "$P/$f" 2>/dev/null) && [[ $v =~ ^[0-9]+$ ]]; then
+        gauges+=("gauge $f $v")
+      else
+        ready=0; break
+      fi
+    done
+  fi
+  if [ "$ready" = 1 ]; then
+    echo "flip-phase ${s%% *}"
+    printf '%s\n' "${gauges[@]}"
+    break
+  fi
+  [ "$SECONDS" -lt "$deadline" ] || no "flip state or gauges unavailable after 60 seconds: ${s%% *}"
+  sleep 1
 done
 for p in 0 4 7; do
   d=/sys/devices/system/cpu/cpufreq/policy$p
@@ -32,7 +52,7 @@ timer=$(systemctl is-enabled oneli-memory.timer 2>/dev/null || true)
 case "$timer" in enabled|disabled) ;; *) no "unexpected memory timer state";; esac
 echo "memory-timer $timer"
 for _ in $(seq 48); do
-  m=$(oneli-memory status) || no "memory status unavailable"
+  m=$(/usr/local/sbin/oneli-memory status) || no "memory status unavailable"
   if [ "$timer" = enabled ]; then
     systemctl -q is-active oneli-memory.service && grep -qx 'memory: on demand' <<<"$m" && grep -qx 'all parts ask for their speed' <<<"$m" && break
   else
@@ -47,28 +67,19 @@ if [ "$timer" = enabled ]; then
 else
   [ "$memory_service" = inactive ] && grep -qx 'memory: held at full speed by the start requests' <<<"$m" || no "memory policy differs"
 fi
-# If modem was allowed to start, wait for its normal start; leave radio and NM alone.
+# The owner may have switched the modem off, have no plan, or hit the heat
+# limit. Record the observed state; compare only NEW failures in run.
 modem_timer=$(systemctl is-enabled oneli-modem.timer 2>/dev/null || true)
-case "$modem_timer" in enabled|disabled) ;; *) no "unexpected modem timer state";; esac
-echo "modem-timer $modem_timer"
-for _ in $(seq 80); do
-  m=$(oneli-modem status) || no "modem status unavailable"
+echo "modem-timer ${modem_timer:-unknown}"
+for _ in $(seq 20); do
+  m=$(/usr/local/sbin/oneli-modem status) || m=unknown
   modem_service=$(systemctl is-active oneli-modem.service 2>/dev/null || true)
-  case "$m" in failed*|"on, the SIM was refused") no "modem failure: $m";; esac
-  case "$modem_service" in failed|unknown|"") no "modem service is $modem_service";; esac
-  if [ "$modem_timer" = enabled ]; then
-    case "$m:$modem_service" in on:active|"on, no plan is switched on:active") break;; esac
-  elif [ "$m:$modem_service" = off:inactive ]; then
-    break
-  fi
-  sleep 3
+  case "$m:$modem_service" in starting*:*|*:activating) sleep 3;; *) break;; esac
 done
-case "$modem_timer:$m:$modem_service" in
-  enabled:on:active|"enabled:on, no plan is switched on:active"|disabled:off:inactive) ;;
-  *) no "modem did not reach its expected state: $modem_timer, $m, $modem_service" ;;
-esac
-echo "modem-service $modem_service"
+echo "modem-service ${modem_service:-unknown}"
 echo "modem $m"
+# An informational report only; no service start or Bluetooth address change.
+systemctl show -p ActiveState -p SubState -p Result oneli-bt-address.service 2>/dev/null || true
 if [ "$1" = margay6 ]; then
   l=$(dmesg) && [ -n "$l" ] || no "kernel log unavailable"
   ! grep -qE '(^|[^a-z])Oops:|BUG:|Kernel panic|Internal error|SError|EXT4-fs.*error|failed to update OPP' <<<"$l" || no "kernel log contains a fault"

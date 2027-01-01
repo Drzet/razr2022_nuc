@@ -24,7 +24,10 @@ baseline_here() {
 }
 candidate_here() {
   source_id
-  [ "$(cat "$W6/margay6.recipe" 2>/dev/null)" = "$recipe" ] || halt "no checked margay6 for this recipe. First: ./run build"
+  # A checked build belongs to the kernel inputs, not to the trial scripts.
+  [ "$(cat "$W6/margay6.built" 2>/dev/null)" = "$kernel" ] &&
+    [[ $(cat "$W6/margay6.recipe" 2>/dev/null) =~ ^[0-9a-f]{64}$ ]] ||
+    halt "no checked margay6 for this kernel. First: ./run build"
   IMG6=$(cat "$W6/margay6.image") && SET6=$(cat "$W6/margay6.set") && I6=$(sha256sum < "$IMG6" | cut -c1-64) || halt "margay6 image or set missing"
   (cd "$W6" && sha256sum --quiet -c margay6.sha256) > /dev/null 2>&1 || halt "margay6 changed since the build"
   "$C/camset" boot "$SET6" --baseline "$IMG5" "$I5" > "$OUT/candidate.txt" 2>&1 || { tail -4 "$OUT/candidate.txt"; halt "candidate image/modules failed verification"; }

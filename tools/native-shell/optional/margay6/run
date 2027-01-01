@@ -8,31 +8,42 @@ umask 077
 case "${1:-}" in build) exec "$D/build";; esac
 exec 9>"$OUT/lock"; flock -n 9 || halt "another run is working"
 WAYBACK="Way back: ./run back"
+FASTBACK="If Debian does not start, hold Volume Down while restarting, attach to cat5, then ./run back-fastboot"
 debian() { local i; for i in $(seq 80); do if S 'test -d /run/systemd/system' 2>/dev/null; then settle; return 0; fi; sleep "${STEP:-3}"; done; return 1; }
 one() { fb "${1:-}"; [ "$($FB devices | grep -cw fastboot)" = 1 ] || halt "not exactly one phone in fastboot"; }
 snapshot() { P "bash -s -- '$1'" < "$D/phone" > "$2" || { cat "$2"; halt "read-only check did not pass. $WAYBACK"; }; }
 logs() { S 'journalctl -b -k -o short-monotonic --no-pager' > "$OUT/kernel.log" 2>/dev/null || true; }
 compare() {
-  local d
-  d=$(diff <(grep -E '^(clock |memory-timer |memory-service |modem-timer |modem-service |modem )' "$OUT/before") <(grep -E '^(clock |memory-timer |memory-service |modem-timer |modem-service |modem )' "$1")) || { echo "$d"; halt "processor clocks, memory or modem service policy changed. $WAYBACK"; }
+  local d old new
+  d=$(diff <(grep -E '^(clock |memory-timer |memory-service )' "$OUT/before") <(grep -E '^(clock |memory-timer |memory-service )' "$1")) || { echo "$d"; halt "processor clocks or memory service policy changed. $WAYBACK"; }
+  old=$(grep -E '^modem(-timer|-service)? ' "$OUT/before")
+  new=$(grep -E '^modem(-timer|-service)? ' "$1")
+  if [ "$old" != "$new" ]; then printf 'Modem before:\n%s\nModem now:\n%s\n' "$old" "$new"; fi
+  # The modem may be off by choice, thermal policy or lack of a plan.
+  if grep -q '^modem-service failed$' <<<"$new" && ! grep -q '^modem-service failed$' <<<"$old"; then
+    halt "new failed modem service. $WAYBACK"
+  fi
+  if grep -q '^modem failed' <<<"$new" && ! grep -q '^modem failed' <<<"$old"; then
+    halt "new failed modem status. $WAYBACK"
+  fi
 }
 session() {
   rollback_record
-  [ "$saved_recipe:$saved_i6:$saved_size" = "$recipe:$I6:$(stat -c%s "$IMG6")" ] || halt "no session of this recipe"
+  [ "$saved_kernel:$saved_i6:$saved_size" = "$kernel:$I6:$(stat -c%s "$IMG6")" ] || halt "no session of this kernel and image"
 }
 # The record is written and synced before the candidate's first side effect.
 # It is readable without the candidate build, its recipe or the current release files.
 rollback_record() {
   [ -s "$OUT/session" ] || halt "no durable session record"
-  read -r saved_recipe saved_i6 saved_i5 saved_size saved_set extra < "$OUT/session" || halt "no durable session record"
-  [[ -z "$extra" && $saved_recipe =~ ^[0-9a-f]{64}$ && $saved_i6 =~ ^[0-9a-f]{64}$ &&
+  read -r saved_kernel saved_i6 saved_i5 saved_size saved_set extra < "$OUT/session" || halt "no durable session record"
+  [[ -z "$extra" && $saved_kernel =~ ^[0-9a-f]{64}$ && $saved_i6 =~ ^[0-9a-f]{64}$ &&
      $saved_i5 == "$I5" && $saved_size =~ ^[1-9][0-9]{0,8}$ && $saved_set =~ ^[0-9a-f]{64}$ ]] &&
      [ "$saved_size" -le 100663296 ] || halt "invalid rollback identity or wrong baseline"
 }
 record_session() {
   cp "$SET6" "$OUT/rollback-set.json.tmp" || halt "cannot retain candidate set; nothing changed"
   mv "$OUT/rollback-set.json.tmp" "$OUT/rollback-set.json"
-  printf '%s %s %s %s %s\n' "$recipe" "$I6" "$I5" "$(stat -c%s "$IMG6")" "$(sha256sum < "$OUT/rollback-set.json" | cut -c1-64)" > "$OUT/session.tmp"
+  printf '%s %s %s %s %s\n' "$kernel" "$I6" "$I5" "$(stat -c%s "$IMG6")" "$(sha256sum < "$OUT/rollback-set.json" | cut -c1-64)" > "$OUT/session.tmp"
   mv "$OUT/session.tmp" "$OUT/session"; sync
 }
 candidate_boot_a() {
@@ -47,54 +58,99 @@ identity() {
   id=$(boot_id); [[ $id =~ ^[a-f0-9-]{36}$ ]] || halt "cannot identify the running start"
   printf '%s %s %s\n' "$recipe" "$I6" "$id"
 }
+passed() {
+  local r i id extra
+  [ -s "$OUT/pass" ] && read -r r i id extra < "$OUT/pass" &&
+    [[ $r == "$recipe" && $i == "$I6" && $id =~ ^[a-f0-9-]{36}$ && -z $extra ]]
+}
 flash() {
   # Only called with the approved candidate, or the checked margay5 for rollback.
   one "${3:-}"
   [ "$(sha256sum < "$1" | cut -c1-64)" = "$2" ] || halt "image changed, nothing written"
-  $FB flash boot_a "$1" || halt "boot_a not written, leave the phone in fastboot. $WAYBACK"
+  if [ "${4:-}" = install ]; then
+    # Fastboot has answered and the verified image is ready. A failed
+    # flash may be partial, so keep the marker from this point.
+    printf '%s\n' "$I6" > "$OUT/installing.tmp"
+    mv "$OUT/installing.tmp" "$OUT/installing"; sync
+  fi
+  $FB flash boot_a "$1" || halt "boot_a flash failed or interrupted. $FASTBACK"
   $FB reboot; sleep "${FIRST:-30}"
-  reach 80 && debian || halt "Debian does not answer. $WAYBACK"
+  reach 80 && debian || halt "Debian does not answer. $FASTBACK"
+}
+ram_checks() {
+  # A failed check is retryable without another boot. Never keep a stale
+  # success if the owner asks for a fresh read-only check.
+  rm -f "$OUT/pass"
+  runs "$R6" && flashed "$IMG5" "$I5" || halt "not the RAM kernel with unchanged boot_a. $WAYBACK"
+  modules_here "$SET6" && modules_here "$SET5" || halt "candidate or rollback modules incomplete. $WAYBACK"
+  snapshot margay6 "$OUT/ram.txt"; compare "$OUT/ram.txt"; logs
+  identity > "$OUT/pass.tmp"
+  mv "$OUT/pass.tmp" "$OUT/pass"; sync
+  echo "RESULT: RAM start and read-only checks passed. boot_a unchanged. Normal use only."
 }
 ram() {
-  grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "The coordinator has not released this RAM start"
   [ ! -e "$OUT/installing" ] || halt "installation already began. Use finish or back"
+  if [ -e "$OUT/session" ]; then
+    session
+    reach 5 && debian || halt "Debian does not answer. $FASTBACK"
+    if runs "$R6"; then ram_checks; return; fi
+    runs "$R5" && flashed "$IMG5" "$I5" || halt "unknown running kernel or boot_a. $WAYBACK"
+    if passed; then result; return; fi
+    # A previous attempt has no current pass. Keep the original baseline
+    # record and permit another released RAM start.
+  fi
+  grep -Fxq "ram $recipe" "$D/released-starts" 2>/dev/null || halt "The coordinator has not released this RAM start"
   reach 5 && debian && runs "$R5" && flashed "$IMG5" "$I5" || halt "margay5 is not running from its recorded boot_a"
   modules_here "$SET5" || halt "margay5 modules incomplete, no way back"
   packs
-  [ ! -e "$OUT/session" ] || halt "a start is already prepared. Use result or back"
-  snapshot margay5 "$OUT/before"
-  [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on phone"
-  record_session
-  addr; "$C/camset" push "$SET6" $A > "$OUT/push.txt" 2>&1 || { tail -4 "$OUT/push.txt"; halt "new modules not copied. $WAYBACK"; }
+  if [ ! -e "$OUT/session" ]; then
+    snapshot margay5 "$OUT/before"
+    [ "$(S 'df --output=avail -m / | tail -1')" -gt 1200 ] || halt "less than 1200 MB free on phone"
+    record_session
+  fi
+  rm -f "$OUT/pass"
+  # A repeated start after normal reboot need not copy an intact set again.
+  if ! modules_here "$SET6"; then
+    addr; "$C/camset" push "$SET6" $A > "$OUT/push.txt" 2>&1 || { tail -4 "$OUT/push.txt"; halt "new modules not copied. $WAYBACK"; }
+  fi
   P "sh -s -- state '$R6'" < "$D/../margay2/late-start" > /dev/null || halt "late-driver order does not fit. $WAYBACK"
-  one; $FB boot "$IMG6" || halt "RAM start failed. Restart without pressing keys. $WAYBACK"
-  sleep "${FIRST:-25}"; reach 80 && debian && runs "$R6" || halt "margay6 did not come up. Restart without pressing keys. $WAYBACK"
-  flashed "$IMG5" "$I5" && modules_here "$SET6" || halt "RAM kernel or module set differs. $WAYBACK"
-  snapshot margay6 "$OUT/ram.txt"; compare "$OUT/ram.txt"; logs
-  identity > "$OUT/pass"
-  echo "RESULT: RAM start and read-only checks passed. boot_a unchanged. Normal use only; no drain, no downloads. ./run result"
+  one; $FB boot "$IMG6" || halt "RAM start failed. $FASTBACK"
+  sleep "${FIRST:-25}"; reach 80 && debian && runs "$R6" || halt "margay6 did not come up. $FASTBACK"
+  ram_checks
 }
 result() {
+  [ ! -e "$OUT/installing" ] || halt "installation already began. Use finish or back"
   session
-  reach 5 && runs "$R6" && flashed "$IMG5" "$I5" || halt "not the same RAM session. $WAYBACK"
-  [ "$(cat "$OUT/pass" 2>/dev/null)" = "$(identity)" ] || halt "no pass from this exact start. $WAYBACK"
+  reach 5 && debian && flashed "$IMG5" "$I5" || halt "not the recorded RAM session or baseline. $FASTBACK"
+  if runs "$R6"; then ram_checks; return; fi
+  runs "$R5" || halt "unknown running kernel. $WAYBACK"
+  passed || halt "no pass for this recipe and image. Use ./run ram"
   modules_here "$SET6" && modules_here "$SET5" || halt "candidate or rollback modules incomplete. $WAYBACK"
   cat "$OUT/ram.txt"
-  echo "RESULT: same checked RAM start, boot_a unchanged"
+  echo "RESULT: prior checked RAM start, margay5 running normally, boot_a unchanged"
 }
 install_() {
   grep -Fxq "recipe $recipe" "$D/released-boot_a" 2>/dev/null || halt "The coordinator has not released installation"
   [ ! -e "$OUT/installing" ] || halt "installation already began. Use finish or back"
-  result; packs
-  printf '%s\n' "$I6" > "$OUT/installing.tmp"; mv "$OUT/installing.tmp" "$OUT/installing"; sync
-  flash "$IMG6" "$I6"
+  session
+  passed || halt "no RAM pass for this recipe and image. Use ./run ram or result"
+  reach 5 && debian && flashed "$IMG5" "$I5" || halt "recorded baseline boot_a not verified. $FASTBACK"
+  { runs "$R5" || runs "$R6"; } || halt "unknown running kernel. $WAYBACK"
+  modules_here "$SET6" && modules_here "$SET5" || halt "candidate or rollback modules incomplete. $WAYBACK"
+  packs
+  flash "$IMG6" "$I6" "" install
   finish
 }
 finish() {
   session
   [ "$(cat "$OUT/installing" 2>/dev/null)" = "$I6" ] || halt "no installation of this image was begun"
-  reach 5 && debian && runs "$R6" && flashed "$IMG6" "$I6" || halt "margay6 is not installed. $WAYBACK"
-  [ "$(identity)" != "$(cat "$OUT/pass")" ] || halt "still the RAM start; restart normally"
+  reach 5 && debian && runs "$R6" && flashed "$IMG6" "$I6" || halt "margay6 is not installed. $FASTBACK"
+  # boot_a can be updated while a RAM start was running; verify the
+  # installed start is a different boot, without requiring the old recipe.
+  local r i id extra now
+  read -r r i id extra < "$OUT/pass" || halt "missing RAM pass record"
+  now=$(boot_id)
+  [[ $i == "$I6" && $id =~ ^[a-f0-9-]{36}$ && $now =~ ^[a-f0-9-]{36}$ && -z $extra && $now != "$id" ]] || halt "still the RAM start or invalid start record; restart normally"
   modules_here "$SET6" && modules_here "$SET5" || halt "candidate or rollback modules incomplete. $WAYBACK"
   snapshot margay6 "$OUT/installed.txt"; compare "$OUT/installed.txt"; logs
   echo "RESULT: margay6 installed; previous services and memory policy retained. $WAYBACK"
@@ -115,17 +171,13 @@ rollback_done() {
 }
 back() {
   rollback_record
-  if ! reach 6; then
-    if install_begun; then halt "phone not reachable after installation; enter fastboot on cat5 and use ./run back-fastboot"; fi
-    halt "restart without pressing keys so margay5 comes back, then repeat"
-  fi
-  debian || halt "Debian does not answer"
+  reach 6 && debian || halt "Debian does not answer. $FASTBACK"
   modules_here "$SET5" || halt "rollback modules incomplete"
   if flashed "$IMG5" "$I5"; then
     if ! runs "$R5"; then
       runs "$R6" || halt "unknown running kernel, nothing changed"
       S 'sync; systemctl reboot' || true
-      sleep "${FIRST:-40}"; reach 80 && debian || halt "Debian does not answer, repeat"
+      sleep "${FIRST:-40}"; reach 80 && debian || halt "Debian does not answer. $FASTBACK"
     fi
   else
     install_begun || halt "unknown boot_a, no write"
@@ -136,16 +188,22 @@ back() {
 }
 back_fastboot() {
   rollback_record
-  install_begun || halt "no recorded interrupted installation, nothing written"
-  if reach 1; then halt "Debian still answers; use ./run back or deliberately enter fastboot for interrupted-install recovery"; fi
-  # The owner must have put this phone in fastboot and confirmed recovery
-  # of the specific interrupted installation. Never use on an unrelated image.
+  if S 'test -d /run/systemd/system' 2>/dev/null; then halt "Debian still answers; use ./run back"; fi
+  # Only the owner deliberately entering fastboot may run this recovery.
   if fastboot devices 2>/dev/null | grep -qw fastboot; then FB=fastboot
   elif sudo -n fastboot devices 2>/dev/null | grep -qw fastboot; then FB="sudo fastboot"
   else halt "put the phone in fastboot on cat5 first"; fi
   [ "$($FB devices | grep -cw fastboot)" = 1 ] || halt "not exactly one phone in fastboot"
-  ask "Restore verified margay5 over this interrupted margay6 installation? (yes/no)" || halt "owner declined; nothing written"
-  flash "$IMG5" "$I5" now
+  if [ -e "$OUT/installing" ]; then
+    install_begun || halt "invalid installation marker; nothing written"
+    ask "Restore verified margay5 over this interrupted margay6 installation? (yes/no)" || halt "owner declined; nothing written"
+    flash "$IMG5" "$I5" now
+  else
+    # A RAM start did not write boot_a. Reboot without flashing anything,
+    # then verify the baseline and retained modules before cleanup.
+    $FB reboot; sleep "${FIRST:-30}"
+    reach 80 && debian || halt "Debian does not answer. $FASTBACK"
+  fi
   rollback_done
 }
 case "${1:-}" in
