@@ -13,6 +13,7 @@ from pathlib import Path
 H = Path(__file__).resolve().parent
 loader = importlib.machinery.SourceFileLoader("make_branch", str(H / "make-branch")); M = importlib.util.module_from_spec(importlib.util.spec_from_loader("make_branch", loader)); loader.exec_module(M)
 RECIPE = "margay5"; M.RECIPE, BASE, run = RECIPE, M.BASE, M.run
+GONE = {}      # a patch that replaces an older one: its number -> the older one's
 # The same for everybody, so that the commits get the same numbers wherever this runs
 SELF = {"GIT_COMMITTER_NAME": "Claude", "GIT_COMMITTER_EMAIL": "noreply@anthropic.com", "GIT_COMMITTER_DATE": "2027-01-01T12:00:00+0000"}
 TRAILER = re.compile(r"^(Signed-off-by|Co-developed-by|Co-authored-by|Reviewed-by|Acked-by|Tested-by|Reported-by|Suggested-by|Fixes|Link|Closes|Cc|Change-Id|Cherry-picked-from|Patch-file|Origin): ", re.I)
@@ -35,11 +36,12 @@ def repairs(name, C, files):
     first, *rest = [l for l in (H / f"series-{name}").read_text().splitlines() if l.strip() and l[0] != "#"]
     if first != "from " + RECIPE: halt(f"series-{name} does not start from {RECIPE}")
     for l in rest:
-        file, where, *title = (x.strip() for x in l.split("|")); files.append(file); n = len(files)
+        file, where, *title = (x.strip() for x in l.split("|")); files.append(file); n = len(files); out = where.startswith("replaces "); where = where.split()[-1]
         if where == "new": C.append(dict(title=".", mark="", parts=[(n, "")])); continue
         at = [c for c in C if any(str(m) == where for m, _ in c["parts"])]
         if len(at) != 1: halt(f"{file}: patch {where} is in {len(at)} commits, must be one")
         at[0]["parts"].append((n, "")); at[0]["later"] = at[0].get("later", []) + [n]
+        if out: GONE[n] = int(where)
         if title: at[0]["title"] = title[0]
 
 
@@ -54,6 +56,9 @@ def named(p):
     for x in re.findall(r"^Origin: .+$", raw.split("\ndiff --git")[0], re.M):
         if x not in p["text"]: p["text"] = p["text"].rstrip("\n") + "\n" + x + "\n"
     if m: p["name"], p["mail"] = m[1].strip(), ""
+    if p["mail"].endswith(".invalid"):     # a draft with a stand-in for its author. Who added the file is named
+        sha, who = run("git", "log", "--diff-filter=A", "--format=%H|%an <%ae>", "--", p["rel"], cwd=M.R).strip().split("\n")[-1].split("|"); p["name"], p["mail"] = re.match(r"(.+) <(.*)>", who).groups()
+        p["text"] += f"[No author line in the patch file. It names a stand-in, the name above is who added it to razr2022_nuc, {sha[:12]}.]\n"
     return p
 
 
@@ -109,9 +114,11 @@ def text(c, P):
         if not p["mail"]: said.append("[The patch file gives no address of the author.]")
         if said: ls += ["", *said]
         own = [x for x in end if not x.startswith("Patch-file: ")]; tail += [x for x in own if x not in tail]
+        if n in GONE.values():    # Its content is not in the result. Who wrote it, its sign-offs and its file stay
+            body.append(f"The first version, patch {n}, by {p['name']}: {p['subject']}"); names.append((p["name"], p["mail"])); continue
         t = "\n".join(ls).strip("\n"); only = "" if what == [""] else ", only " + ", ".join({"T": "its device tree", "D": "its code", "B": "its binding"}.get(w, w) for w in what)
         if whole and not only: body.append(t)
-        else: body.append(f"From patch {n}{only}{', a repair folded in later' if n in c.get('later', []) else ''}, by {p['name']}: {p['subject'] or '(no text in the patch file)'}" + ("\n\n" + t if t else ""))
+        else: body.append(f"From patch {n}{only}{f', in place of patch {GONE[n]}' if n in GONE else ', a repair folded in later' if n in c.get('later', []) else ''}, by {p['name']}: {p['subject'] or '(no text in the patch file)'}" + ("\n\n" + t if t else ""))
         names.append((p["name"], p["mail"]))
     who = names[0]; others = [x for x in dict.fromkeys(names) if x != who]
     note = {"=": "[Already in Linux by 1 January 2027, this way or equal in effect. It falls away at the next change of base.]", "~": "[On the kernel list, not in Linux on 1 January 2027. Track the authors' own version.]", "": ""}[c["mark"]]
@@ -130,7 +137,8 @@ def main():
     if not more and subprocess.run(["git", "show-ref", "-q", "--verify", "refs/heads/" + BRANCH], cwd=L).returncode == 0: halt(f"{BRANCH} is there already. Nothing was changed")
     with tempfile.TemporaryDirectory() as d:
         ix = {"GIT_INDEX_FILE": d + "/index"}; run("git", "read-tree", BASE, cwd=L, env=ix); trees = [run("git", "rev-parse", BASE + "^{tree}", cwd=L).strip()]
-        for p in P:
+        for n, p in enumerate(P, 1):
+            if n in GONE: run("git", "apply", "-R", "--cached", "--whitespace=nowarn", str(P[GONE[n] - 1]["file"]), cwd=L, env=ix)
             run("git", "apply", "--cached", "--whitespace=nowarn", str(p["file"]), cwd=L, env=ix); trees.append(run("git", "write-tree", cwd=L, env=ix).strip())
         W, mode = weave(L, trees, len(M.patches())); home = {}
         for n in range(1, len(trees)):

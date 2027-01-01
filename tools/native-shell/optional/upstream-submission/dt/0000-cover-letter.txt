@@ -1,0 +1,33 @@
+Subject: [RFC PATCH 0/3] arm64: dts: qcom: initial Motorola razr 2022 support
+
+This series proposes the board compatible, a reduced SM8475 base, and
+a minimal Motorola razr 2022 (oneli) device tree. It reuses SM8450
+descriptions where applicable and keeps unqualified peripherals off.
+
+The TLMM binding is the open question. The daily-running downstream
+kernel uses "qcom,sm8475-tlmm", "qcom,sm8450-tlmm", so the existing
+SM8450 driver can match. The SM8450 binding does not yet accept this
+pair. Esteban Urrutia's v2 series proposed a separate compatible;
+review discussion indicated a duplicate driver was unnecessary for
+the GPIO98 mux difference. No new pinctrl driver is proposed here.
+Would the maintainers prefer documenting this fallback in the
+existing binding, or another treatment in that existing discussion?
+
+Link: https://lore.kernel.org/r/20260802-sm8475-tlmm-v2-0-a93e1d1cb53b@proton.me
+Link: https://lore-kernel.gnuweeb.org/linux-arm-msm/CAMRc=McCz40maTP_MqWEdXS8OMJCM1vJrGSpa9mB5htJhcqQqw@mail.gmail.com/T/
+
+The board/QRD DTs compile; the board binding validates. The remaining
+Oneli schema diagnostics concern the TLMM fallback. This is an RFC,
+not a schema-clean merge candidate. No hardware boot of this reduced
+tree is asserted. Firmware handoff, additional devices, real memory
+backing and UFS enablement are separate work.
+
+The original BSD-3-Clause SM8475 description by Danila Tikhonov and
+the project Margay3 board tree were reduced with OpenAI coding
+assistance, cross-checking the public board DTS and PVT overlay.
+The assistance covered source comparison, reduction, patch prose,
+maintainer identification and offline Kbuild/schema validation.
+The human submitter must review these results and provide a DCO
+sign-off before any posting.
+
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4

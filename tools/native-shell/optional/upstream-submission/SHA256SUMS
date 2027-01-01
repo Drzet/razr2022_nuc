@@ -1,0 +1,9 @@
+01467baee0233f94bb6e1ebca2d16558b577df019dae917e202fb16debe6fa2d  ./README.md
+4528ff86c43237846e9b7c3ec652f557629d1c9031770563febc443a4957a3fd  ./adc/0001-adc7-conversion-timeout.patch
+763e2b71ff4a1e0e4a1df8003507a577f5e3436a9884ea35d5d0d4e0ab2abb61  ./adc/README.md
+02ee8c2b8b6d3e488231bcb8860f76d619148abafeaea1b9c7d4b9cc60954a00  ./adc/test-conversion.py
+21d4a0759f271c633a0fdffee33d27c2b9676820de249e51df33765d57c8cb96  ./dt/0000-cover-letter.txt
+0d15f8757e7afd59af5bc9e8df3db024a60709baf65beedb1e536d24a0fbeb18  ./dt/0001-dt-bindings-arm-qcom-Add-Motorola-razr-2022.patch
+086eace38bb0bd5349354493a613db5879504a970cf1dbb6977efdab912611b0  ./dt/0002-arm64-dts-qcom-Describe-the-SM8475-base-platform.patch
+52866f91d93fa9b458ab1c5852ad7b06b1b86fab6da4065773ec68e0dabe5ca6  ./dt/0003-arm64-dts-qcom-Add-the-Motorola-razr-2022-board.patch
+7b91be41958173b0973c2044dc1cf0228ba286e25c638ce96e0e1a891538c886  ./dt/README.md

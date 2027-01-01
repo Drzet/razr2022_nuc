@@ -1,7 +1,9 @@
 # oneli/margay6: the series of margay5 with the waiting repairs inside. One line for one repair: patch file | where | new title
 # "where" is a patch number of margay5: the repair goes into the commit that holds it. "new": a commit of its own, at the end.
+# "replaces": the patch is for the source without the older one, so that one goes out and this one in.
 from margay5
 ../optional/bt-address/0001-oneli-no-fixed-bluetooth-address.patch | 9 | arm64: dts: qcom: oneli: Bluetooth pins
 ../optional/flip-rearm/0001-rearm.patch | 108
+../optional/upstream-submission/adc/0001-adc7-conversion-timeout.patch | replaces 25 | iio: adc: qcom-spmi-adc5: handle ADC7 conversion timeout
 # The messages are in the base, in no commit of the series
 ../optional/dp-messages/0001-drm-msm-remove-oneli-dp-debug-messages.patch | new

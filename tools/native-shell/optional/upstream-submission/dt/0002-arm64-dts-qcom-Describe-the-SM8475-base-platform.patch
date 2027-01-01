@@ -1,0 +1,66 @@
+From c87aeca4a5fc3d87cdf4d3bf6401219d549cabca Mon Sep 17 00:00:00 2001
+From: Oneli RFC Draft <oneli-rfc@example.invalid>
+Date: Fri, 1 Jan 2027 11:44:50 +0000
+Subject: [RFC PATCH 2/3] arm64: dts: qcom: Describe the SM8475 base platform
+
+SM8475 shares most of its SoC description with SM8450. Reuse
+sm8450.dtsi and describe the clock-controller and UFS PHY
+variants. Keep UFS disabled pending board-specific integration.
+
+Retain the SM8450 TLMM fallback used by the existing Oneli
+kernel. Its binding is unresolved; request guidance in the
+existing SM8475 TLMM discussion instead of adding another driver.
+
+Reduced with OpenAI coding assistance from Danila Tikhonov's
+BSD-3-Clause SM8475 source; retain the copyright and licence.
+Link: https://github.com/sm8450-mainline/linux/blob/bf1d29fced6e156dd6090a9b6600a8c44259c114/arch/arm64/boot/dts/qcom/sm8475.dtsi
+Link: https://lore.kernel.org/r/20260802-sm8475-tlmm-v2-0-a93e1d1cb53b@proton.me
+---
+ arch/arm64/boot/dts/qcom/sm8475.dtsi | 38 ++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+ create mode 100644 arch/arm64/boot/dts/qcom/sm8475.dtsi
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475.dtsi b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+new file mode 100644
+index 000000000..f46c1fb74
+--- /dev/null
++++ b/arch/arm64/boot/dts/qcom/sm8475.dtsi
+@@ -0,0 +1,38 @@
++// SPDX-License-Identifier: BSD-3-Clause
++/*
++ * Copyright (c) 2024, Danila Tikhonov <danila@jiaxyga.com>
++ */
++
++#include "sm8450.dtsi"
++
++/delete-node/ &ufs_mem_phy;
++
++&gcc {
++	compatible = "qcom,sm8475-gcc";
++};
++
++&soc {
++	ufs_mem_phy: phy@1d80000 {
++		compatible = "qcom,sm8475-qmp-ufs-phy";
++		reg = <0x0 0x01d80000 0x0 0x2000>;
++
++		clocks = <&rpmhcc RPMH_CXO_CLK>,
++			 <&gcc GCC_UFS_PHY_PHY_AUX_CLK>,
++			 <&gcc GCC_UFS_0_CLKREF_EN>;
++		clock-names = "ref", "ref_aux", "qref";
++
++		power-domains = <&gcc UFS_PHY_GDSC>;
++
++		resets = <&ufs_mem_hc 0>;
++		reset-names = "ufsphy";
++
++		#clock-cells = <1>;
++		#phy-cells = <0>;
++
++		status = "disabled";
++	};
++};
++
++&tlmm {
++	compatible = "qcom,sm8475-tlmm", "qcom,sm8450-tlmm";
++};
