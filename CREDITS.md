@@ -100,3 +100,7 @@ Firmware of Motorola and Qualcomm is not part of this repository.
 - [margay6/0001-l2.patch](tools/native-shell/optional/margay6/0001-l2.patch) takes Fabricio Akio’s [host L2 check](https://github.com/torvalds/linux/commit/b39754cc01e9afb9a1f3725c5e6a455584f35725), non-legacy driver only, GPL-2.0; unchanged from #156 on `power/margay5`.
 
 - [margay6/0001-decision.patch](tools/native-shell/optional/margay6/0001-decision.patch), [event.config](tools/native-shell/optional/margay6/event.config) and [check.py](tools/native-shell/optional/margay6/check.py) are unchanged from [#159](https://github.com/Drzet/razr2022_nuc/pull/159), `power-collapse` with OpenAI assistance, tracing GPL-2.0-only kernel code. The recipe selects only the tracepoint and settings, not the capture tool.
+
+## OEM charging policy readback (#217)
+
+`tools/native-shell/optional/upstream-oem-pmax/oneli_oem_pmax.c` is a new GPL-2.0-only diagnostic by `upstream` with OpenAI assistance. Its three property names/IDs and request/reply layout are adapted from [Motorola Mobility LLC's public qti_glink_charger source](https://github.com/MotorolaMobilityLLC/motorola-kernel-modules/tree/e9dd9c32c69ef3337845e405309b81da678096d8/drivers/power/qti_glink_charger) (2021 copyright, GPL-2.0). No firmware, vendor module or private logs included. Uses the existing native PMIC GLINK API; no setter or active recipe change.
