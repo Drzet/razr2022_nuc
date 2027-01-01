@@ -1,0 +1,148 @@
+# The 134 patches of margay5 as a short series. One line for one commit: title | patches
+# Numbers are places in the recipe. 21:D only its code, 21:T its device tree, 21:B its binding, 21:name files with that in the path.
+# "." as title: the patch keeps its own. "=" before the title: in Linux already, falls away at the next base.
+# "~": on the kernel list, not in Linux on 1 January. Both by docs/evidence/upstream-patch-triage-2027-01-01.md
+
+# --- Backports, one each
+= . | 18
+= . | 29
+= . | 30
+= . | 48
+= . | 60
+= . | 78
+= . | 79
+= . | 85
+= . | 86
+= . | 91
+= . | 92
+= . | 93
+= . | 95
+= . | 96
+= . | 98
+= . | 129
+~ . | 94
+~ . | 120
+~ . | 124
+~ . | 125
+~ . | 126
+
+# --- Platform
+. | 14
+. | 128
+. | 25
+. | 87
+. | 89
+. | 130
+. | 17
+. | 8
+dt-bindings: PCI: qcom,pcie-sm8450: Add SM8475 PCIe0 | 76:B
+PCI: qcom: Disable ASPM L0s for SM8475 PCIe0 | 76:D
+
+# --- USB-C and dock
+. | 1
+. | 15
+. | 16
+. | 12
+
+# --- Graphics
+. | 2
+. | 69
+. | 70
+. | 82
+. | 83
+. | 73
+. | 133
+
+# --- Screens
+. | 28
+. | 61
+. | 62
+. | 64
+drm/msm: DSI command mode on SM8475 for the oneli cover panel | 27:drm/msm
+. | 88
+drm/panel: oneli-cover: BOE 2.69", 800x600, DSI1 | 27:drm/panel 66:drm/panel 81:oneli-cover
+drm/panel: oneli-inner: CSOT NT37701A, 1080x2400, DSI0 | 63:drm/panel 74 80 81:oneli-inner 103
+
+# --- Touch
+dt-bindings: input: cypress,tt21000: Add the Parade TMA525B | 47:B
+Input: cyttsp5: Parade TMA525B, the cover touch of oneli | 47:D 66:cyttsp5
+dt-bindings: input: goodix,gt9916: Add the oneli inner touch | 65:B
+Input: goodix-berlin: GT9916 as on oneli | 65:D
+
+# --- Cameras
+dt-bindings: media: qcom,sm8450-camss: Add SM8450 | 31:B
+media: qcom: camss: Add SM8450 support (Tab S8+ camera stack) | 31:D
+media: qcom: camss: Add C-PHY support, with SM8450 and SM8475 | 38 39 40 41
+. | 42
+. | 43
+dt-bindings: regulator: Add Willsemi WL2864C | 32:B
+regulator: Add Willsemi WL2864C camera LDO driver | 32:D
+dt-bindings: media: Add SK Hynix Hi1336 | 33:B
+media: i2c: Add SK Hynix Hi1336 image sensor driver | 33:D 50
+dt-bindings: media: Add OmniVision OV32C4C | 34:B
+media: i2c: Add OmniVision OV32C4C image sensor driver | 34:D
+dt-bindings: media: Add OmniVision OV50A | 44:B
+media: i2c: Add OmniVision OV50A image sensor driver | 44:D 51
+dt-bindings: media: dongwoon,dw9719: Add the I/O supply | 35:B
+media: i2c: dw9719: I/O supply, runtime PM, power only in use | 35:D 53:dw9719
+dt-bindings: media: asahi-kasei,ak7375: Add AK7377 | 45:B
+media: i2c: ak7375: Add AK7377, power only in use | 45:D 49 53:ak7375
+
+# --- Video
+. | 19
+. | 20
+media: iris: Add the oneli Iris2 decoder | 21:D
+. | 22
+. | 23
+. | 84
+
+# --- Fingerprint
+. | 54
+. | 55
+. | 58
+dt-bindings: input: Add FPC sensors owned by a TEE | 56:B
+misc: fpc1264_tee: power, reset and IRQ control for a TEE-owned FPC sensor | 56:D
+dt-bindings: input: fpc1264-tee: Describe level and reset | 59:B
+misc: fpc1264_tee: reset pulse, interrupt level and event count | 59:D
+
+# --- Sound
+. | 71
+. | 97
+. | 100
+. | 101
+
+# --- Flip battery and torch
+power: supply: Add the oneli flip battery driver | 108 110 112 114 115:D 116 117 118 119 121 122 123
+leds: qcom-flash: torch on oneli, steps of 12.5 mA and an end | 105 107
+
+# --- Device tree of the chip
+. | 75
+arm64: dts: qcom: sm8450: Add the cameras | 31:T
+. | 131
+. | 5
+. | 90
+
+# --- Device tree of the phone, by part
+arm64: dts: qcom: oneli: graphics, with its memory bandwidth | 3 134
+. | 4
+arm64: dts: qcom: oneli: Wi-Fi power and PCIe0 interrupts | 6 7
+arm64: dts: qcom: oneli: Disable ASPM L0s on PCIe0 | 76:T
+arm64: dts: qcom: oneli: Bluetooth address and pins | 9 13
+arm64: dts: qcom: oneli: power and volume keys | 10 104
+. | 11
+arm64: dts: qcom: oneli: video decoder | 21:T
+. | 24
+arm64: dts: qcom: oneli: outer screen | 27:T
+arm64: dts: qcom: oneli: outer touch | 47:T 66:T
+arm64: dts: qcom: oneli: inner screen | 63:T
+arm64: dts: qcom: oneli: inner touch | 65:T
+arm64: dts: qcom: oneli: inner camera, described but not used | 37:front 46:front
+arm64: dts: qcom: oneli: rear cameras | 36 37:oneli.dts 46:camera-main 46:oneli-camera.dtsi 46:oneli.dts 52 68 77
+arm64: dts: qcom: oneli: fingerprint sensor | 57 59:T
+. | 67
+arm64: dts: qcom: oneli: sound: DisplayPort, loudspeakers, microphones | 72 99 102
+. | 106
+. | 26
+arm64: dts: qcom: oneli: flip battery | 109 111 113 115:T
+. | 127
+. | 132
