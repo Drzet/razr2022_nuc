@@ -26,8 +26,8 @@ DRM = Path("/sys/class/drm")
 RUN = ROOT / "brightness.py"
 # #70 full panel readings, with the black floor removed.
 WHITE = [(35,5.14),(176,6.73),(351,8.95),(879,36.77),(1758,141.41),(2636,293.69),(3515,575.95)]
-# Initial comfort choices, in lux and backlight units. No automatic extremes.
-CURVE = [(0,106),(5,176),(25,352),(125,703),(500,1230),(2000,2109),(10000,3164)]
+# Owner chose 1407 after the 407-level reading (#70). The lux band is provisional.
+CURVE = [(0,352),(5,703),(20,1407),(125,1407),(500,1933),(2000,2461),(10000,3164)]
 LUX = re.compile(rb'([0-9]+(?:\.[0-9]+)?)\s*lux\b', re.I)
 
 
@@ -258,7 +258,8 @@ def toggle():
 
 ORIGINAL = "f249ae513468edff694d42fdd2625bda1ede9c8230d65d0dc4c72162290c7566"
 SWITCH_FIX = "2d069f78a8085b806c98c1134f67c3ec26bd6aa78029cb82fa25ec4e5525feef"
-BACKUP = ROOT / "before-sensor-only.py"
+SENSOR_ONLY = "a5a25528b83616719241b2ec5fc7163a1f4182e095c93dede1781f718cc189f5"
+BACKUP = ROOT / "before-room-curve.py"
 
 
 def replace_script(data):
@@ -270,8 +271,8 @@ def replace_script(data):
 def update(undo=False):
     old = RUN.read_bytes()
     new = (BACKUP if undo else Path(__file__)).read_bytes()
-    if hashlib.sha256(new if undo else old).hexdigest() not in (ORIGINAL,SWITCH_FIX):
-        raise RuntimeError("Expected #169 or #172. Nothing changed")
+    if hashlib.sha256(new if undo else old).hexdigest() not in (ORIGINAL,SWITCH_FIX,SENSOR_ONLY):
+        raise RuntimeError("Expected #169, #172 or the first #244. Nothing changed")
     if undo and old!=Path(__file__).read_bytes():
         raise RuntimeError("Use the installed copy for rollback")
     compile(new,str(RUN),"exec")
@@ -300,7 +301,7 @@ def remove():
         f.unlink(missing_ok=True)
     system("daemon-reload")
     call("kbuildsycoca6",timeout=30)
-    for f in (ROOT/"probe.c",ROOT/"probe",ROOT/"before-switch-fix.py",BACKUP,RUN):
+    for f in (ROOT/"probe.c",ROOT/"probe",ROOT/"before-switch-fix.py",ROOT/"before-sensor-only.py",BACKUP,RUN):
         f.unlink(missing_ok=True)
     ROOT.rmdir()
     print("Removed automatic brightness. Manual brightness stays at its current level.")
