@@ -21,8 +21,28 @@ class TestBrightness(unittest.TestCase):
 
     def test_lagged_app_switch(self):
         c=b.Control()
-        self.assertIsNone(c.target(0,703,90))
-        self.assertIsNone(c.target(6,703,125))
+        self.assertIsNone(c.target(0,1407,90))
+        self.assertIsNone(c.target(6,1407,125))
+
+    def test_reported_room(self):
+        # Stress each reported raw value for a full dwell. This replays
+        # inputs, not a prediction of light at a different panel setting.
+        for level in (1407,1477):
+            c=b.Control()
+            for i,raw in enumerate([102.5,55.5,44.5,123,220.8,51.2,40.7,40.5]):
+                for delay in (0,6):
+                    self.assertIsNone(c.target(10*i+delay,level,raw))
+
+    def test_recover_from_407(self):
+        c=b.Control()
+        self.assertIsNone(c.target(0,407,40.5))
+        self.assertGreater(c.target(2,407,40.5),407)
+
+    def test_leave_room(self):
+        for raw,direction in [(4,-1),(500,1)]:
+            c=b.Control()
+            self.assertIsNone(c.target(0,1407,raw))
+            self.assertGreater(direction*(c.target(6,1407,raw)-1407),0)
 
     def test_dwell(self):
         c=b.Control()
@@ -31,12 +51,12 @@ class TestBrightness(unittest.TestCase):
         self.assertEqual(c.target(2,703,5000),984)
         self.assertIsNone(c.target(3,1758,141))
         self.assertIsNone(c.target(7,1758,141))
-        self.assertEqual(c.target(8,1758,141),1258)
+        self.assertEqual(c.target(8,1758,141),1429)
 
     def test_uncertain_direction(self):
         c=b.Control()
         for t in (0,6,12):
-            self.assertIsNone(c.target(t,703,140))
+            self.assertIsNone(c.target(t,1407,220))
 
     def replay(self, events, times, levels, on=True):
         writes=[]
@@ -51,10 +71,10 @@ class TestBrightness(unittest.TestCase):
         self.assertEqual(self.replay([5000,None],[0,2,2],[703]*3)[1],[984])
 
     def test_quiet_dim(self):
-        self.assertEqual(self.replay([5,None],[0,5,5],[703]*3)[1],[422])
+        self.assertEqual(self.replay([0,None],[0,5,5],[703]*3)[1],[422])
 
     def test_no_stale_step(self):
-        self.assertEqual(self.replay([5000,None,325,None],[0,2,2,4,10],
+        self.assertEqual(self.replay([5000,None,11,None],[0,2,2,4,10],
                                     [703]*3+[984]*2)[1],[984])
 
     def test_slider_during_write(self):
