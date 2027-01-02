@@ -1,0 +1,612 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-2.0-only
+"""One session of light suspend (s2idle) on the phone, with the clock's alarm as the way back. NOT RELEASED by itself.
+  sudo suspend-session check      only reads: may a session start, and what would the release line be
+  sudo suspend-session run        the session, needs a release line for exactly these files, this kernel and this stage
+  sudo suspend-session result     how the last session ended, also after a restart
+  suspend-session line 1|2        for the coordinator, anywhere: the release line up to this stage
+Stage 1: 30 s with the alarm, then one that the owner ends with the power key. Stage 2: then 600 s. After the sleeps the wall charger.
+Good is called RETURNED: it came back and both packs charge. That is not "everything works", see what the last line leaves out.
+It ends at the first thing that is not as before. It never uses deep, unmasks nothing and leaves no setting behind.
+If the phone does not come back: press the power key once, wait a minute, then hold it until the phone restarts."""
+import fcntl, glob, hashlib, importlib.machinery, importlib.util, json, os, re, signal, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("power_snapshot", os.path.join(HERE, "power-snapshot"))
+ps = importlib.util.module_from_spec(importlib.util.spec_from_loader("power_snapshot", loader))
+loader.exec_module(ps)
+
+R = ps.R
+OUT = R + "/var/lib/oneli-suspend"
+LOG, RELEASED = OUT + "/session.jsonl", os.path.join(HERE, "released-session")
+ALARM, KERNEL = "/sys/class/rtc/rtc0/wakealarm", "7.3.0-rc6-margay6"
+STAGES = {1: [("alarm", 30), ("key", 120)], 2: [("alarm", 600)]}       # key: the alarm is only the way back
+RESTING, BAD = ("disabled", "direct", "resistor", "qualifying", "paused", "idle", "full"), ("fault", "off-unconfirmed", "out-of-range")
+HOT, LOW = 430, 30      # 0.1 degrees, percent
+FRESH = 10              # s, how old the last look may be when the phone goes to sleep
+WATCH = "oneli-flip-watch.service"
+SERVICES = (WATCH, "oneli-paired.service", "NetworkManager.service", "oneli-charge-heat.service", "oneli-fold.service", "oneli-sensors.service", "bluetooth.service")
+MODEM = ("oneli-modem.service", "ModemManager.service")     # told, no fault of sleep: see modem_now()
+DOGS = ("oneli_core_wdt", "oneli_wdt_stop", "gunyah_wdt")
+CHARGER = "/sys/bus/platform/devices/oneli-main-chg"
+TROUBLE = re.compile(r"\bOops\b|\bBUG:|\bWARNING:|Internal error|hung task|soft lockup|hard LOCKUP|rcu.*stall|PM: .*(failed|error)|failed to (suspend|resume)|timed out waiting|gmu.*timed out|crash detected|fatal error received", re.I)
+sleep, rd, maybe = time.sleep, ps.rd, ps.maybe
+
+
+class Stop(Exception):
+    """Not started, or ended without a fault of suspend."""
+
+
+class Fail(Exception):
+    """Suspend or what comes back from it is not right."""
+
+
+def need(ok, why, kind=Stop):
+    if not ok:
+        raise kind(why)
+
+
+def run(*cmd, secs=30):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=secs)
+
+
+def say(text):
+    try:
+        print(text, flush=True)
+    except OSError:
+        pass            # the connection went away in sleep, the record is on the phone
+
+
+def note(what, **more):
+    """One line of the record, on the disk before anything goes on."""
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"what": what, "boot": rd("/proc/sys/kernel/random/boot_id"), **ps.clocks(), **more}) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def record():
+    try:
+        with open(LOG) as f:
+            return [json.loads(x) for x in f if x.endswith("\n")]
+    except FileNotFoundError:
+        return []
+
+
+def digest():
+    h = hashlib.sha256()
+    for n in ("power-snapshot", "suspend-session"):
+        with open(os.path.join(HERE, n), "rb") as f:
+            h.update(hashlib.sha256(f.read()).digest())
+    return h.hexdigest()
+
+
+def line(stage, kernel=None):
+    """Without anything that only the phone knows, so the coordinator can write it."""
+    return f"session {digest()} kernel {kernel or rd('/proc/sys/kernel/osrelease')} stage {stage}"
+
+
+def released():
+    try:
+        with open(RELEASED) as f:
+            have = {x.strip() for x in f}
+    except FileNotFoundError:
+        return 0
+    return max((n for n in STAGES if line(n) in have), default=0)
+
+
+def kernel_log():
+    r = run("dmesg", "--color=never")
+    need(r.returncode == 0, "the kernel's log cannot be read")
+    return r.stdout.split("\n")
+
+
+def alarms():
+    return sum(n for who, n in ps.interrupts().values() if "pm8xxx_rtc_alarm" in who)
+
+
+def failed_units():
+    r = run("systemctl", "list-units", "--state=failed", "--plain", "--no-legend", "--no-pager")
+    need(r.returncode == 0, "systemd does not answer")
+    return {x.split()[0] for x in r.stdout.split("\n") if x.strip()}
+
+
+def packs():
+    """Both packs with every value that a decision here rests on. A missing one is never taken for a good one."""
+    m, f = ps.main_pack(), ps.flip_pack()
+    for n, d in (("main", m), ("flip", f)):
+        need(d["valid"], f"the {n} pack gives no valid reading: " + ", ".join(d["bad"]))
+    return m, f
+
+
+def plugged():
+    return any(v == "1" for v in ps.cables().values())      # an error if one of the two cannot be read
+
+
+def wifi():
+    """Every connected Wi-Fi, and whether its router answers. Connected alone says little after sleep."""
+    out = {}
+    for p in glob.glob(R + "/sys/class/net/*/phy80211"):
+        n = p.split("/")[-2]
+        if maybe(p[len(R):-8] + "operstate") == "up":
+            m = re.search(r"\bvia (\S+)", run("ip", "-4", "route", "show", "default", "dev", n).stdout)
+            out[n] = bool(m) and run("ping", "-n", "-c", "1", "-W", "2", "-I", n, m[1]).returncode == 0
+    return out
+
+
+def active(unit):
+    return run("systemctl", "is-active", unit).stdout.strip() == "active"
+
+
+def inputs():
+    """Those of the phone itself. A Bluetooth keyboard goes to sleep and comes back when it likes."""
+    return sorted(maybe(p[len(R):]) or "" for p in glob.glob(R + "/sys/class/input/input*/name") if "/uhid/" not in os.path.realpath(p))
+
+
+def bluetooth():
+    return sorted(ps.names("/sys/class/bluetooth")) if os.path.isdir(R + "/sys/class/bluetooth") else []
+
+
+def modem_now():
+    """Its state and whether mobile data is connected."""
+    state = ps.dsps().get("modem")
+    r = run("nmcli", "-t", "-f", "TYPE,STATE", "device") if state == "running" else None
+    return state, bool(r and re.search(r"^gsm:connected$", r.stdout, re.M))
+
+
+def moved(a, b):
+    """Interrupts of which one may end a sleep, and how often each came. Names only."""
+    out = {who: n - a[i][1] for i, (who, n) in b.items() if i in a and n > a[i][1]}
+    return {w: n for w, n in out.items() if re.search(r"pwrkey|resin|rtc_alarm|ipa|smp2p|q6v5|gpio-keys|Volume", w)}
+
+
+def battery_messages():
+    """How often the charger's firmware reported something. Every one would end a sleep if it were allowed to."""
+    return sum(n or 0 for who, n, *_ in ps.wakeups().values() if (who or "").startswith("qcom-battmgr"))
+
+
+def prerequisites(inside=False):
+    """Everything that has to hold before every single sleep. Each: what, does it hold, what was seen."""
+    out = []
+
+    def ask(what, test):
+        try:
+            seen = test()
+            out.append((what, True, seen if isinstance(seen, str) else ""))
+        except (Stop, OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+            out.append((what, False, str(e)))
+
+    def kernel():
+        k = rd("/proc/sys/kernel/osrelease")
+        need(k == KERNEL, f"{k} is not margay6")
+        return k
+
+    def light():
+        need("freeze" in rd("/sys/power/state").split(), "the kernel does not offer s2idle")
+        need((maybe("/sys/power/pm_test") or "[none]").startswith("[none]"), "pm_test is on")
+        need(all((ps.suspend().get(k) or "").isdecimal() for k in ("success", "fail")), "the kernel's count of sleeps cannot be read")
+
+    def clock():
+        need(rd("/sys/class/rtc/rtc0/device/power/wakeup") == "enabled", "the clock may not wake the phone")
+        need(not rd(ALARM), "another alarm is set")
+        need(any("pm8xxx_rtc_alarm" in who for who, _ in ps.interrupts().values()), "the alarm has no interrupt")
+
+    def key():
+        need(any("pwrkey" in who for who, _ in ps.interrupts().values()), "the power key has no interrupt")
+
+    def dogs():
+        # No such folder is an error too: then nobody knows
+        on = [n for n in ps.names("/sys/class/watchdog") if maybe(f"/sys/class/watchdog/{n}/state") != "inactive"]
+        need(not on, "a watchdog runs, or its state cannot be read: " + " ".join(on))
+        on = [n for n in DOGS if os.path.isdir(R + "/sys/module/" + n)]
+        need(not on, "a watchdog module is loaded: " + " ".join(on))
+
+    def battery():
+        m, f = packs()
+        need(m["capacity"] >= LOW, f"the main pack has {m['capacity']} %, needed are {LOW}")
+        need(m["temp"] < HOT and f["temp"] < HOT, "a pack is warmer than 43 degrees")
+        need(f["state"] in RESTING, f"the flip pack is {f['state']}")
+        need(f["fresh"], "the flip pack has no fresh reading")
+        need(f["settings"].get("watch") == "0" and f["settings"].get("fcc_ma") == "0", "the flip pack is set to charge")
+        return f"main {m['capacity']} %, flip {f['state']}"
+
+    def cable():
+        need(not plugged(), "unplug the charger, the dock and cat5")
+
+    def modem():
+        m = ps.dsps().get("modem")
+        need(m in ("running", "offline"), f"the modem is {m or 'not readable'}")
+        return {"running": "on. If mobile data is gone afterwards, a restart brings it back", "offline": "off"}[m]
+
+    def nobody():
+        r = run("systemd-inhibit", "--list", "--no-legend", "--no-pager")
+        need(r.returncode == 0, "who forbids sleep cannot be read")
+        bad = [x.split()[0] for x in r.stdout.split("\n") if re.search(r"\bblock\b", x) and re.search(r"(?<![-\w])sleep(?![-\w])", x)]
+        need(not bad, "sleep is forbidden by " + ", ".join(bad))
+
+    def masks():
+        have = ps.suspend()["masked"]
+        need(set(have) >= {"sleep", "suspend"}, "the sleep targets are not masked, something else could suspend")
+
+    def services():
+        need(active(WATCH), f"{WATCH} does not run, nobody watches the packs")
+
+    def open_end():
+        need(inside or ended(record())[0] != "open", "the last session has no end. Look at it with: suspend-session result")
+
+    for what, test in (("kernel", kernel), ("s2idle offered", light), ("clock alarm", clock), ("power key", key), ("no watchdog", dogs),
+                       ("batteries", battery), ("no cable", cable), ("modem", modem), ("nobody forbids sleep", nobody), ("battery monitor runs", services),
+                       ("sleep targets masked", masks), ("last session closed", open_end)):
+        ask(what, test)
+    return out
+
+
+def ended(lines):
+    """How a session in the record ended. A sleep without a return is a failure of suspend, whatever came later."""
+    if not lines:
+        return "none", "no session on this phone"
+    start = max((i for i, x in enumerate(lines) if x["what"] == "begin"), default=0)
+    now = lines[start:]
+    if now[-1]["what"] == "end":
+        return now[-1]["how"], now[-1]["why"]
+    if now[-1]["what"] == "acknowledged":
+        return "FAIL", now[-1]["why"]
+    deep = [x["what"] for x in now if x["what"] in ("sleep", "back")][-1:] == ["sleep"]
+    return "open", "the phone went to sleep and did not come back by itself" if deep else "it was cut off while awake"
+
+
+def write_once(path, value):
+    """One write, never repeated by a buffer: a second "freeze" would be a second sleep without an alarm."""
+    fd = os.open(R + path, os.O_WRONLY | os.O_TRUNC)
+    try:
+        need(os.write(fd, value.encode()) == len(value), f"{path} did not take all of it")
+    finally:
+        os.close(fd)
+
+
+def ready(stage):
+    """Once more, everything, directly before a sleep. What was true a minute ago does not count."""
+    need(released() >= stage, "the release is gone or no longer fits")
+    bad = [f"{what}: {seen}" for what, ok, seen in prerequisites(inside=True) if not ok]
+    need(not bad, "no longer ready. " + "; ".join(bad))
+
+
+def clock_now():
+    return int(rd("/sys/class/rtc/rtc0/since_epoch"))
+
+
+class Alarm:
+    """The clock has one alarm for everybody. Set only when free, cleared only if it still reads as set here.
+    Not exclusive: another program can change it between the look and the clearing, or between ahead() and the sleep.
+    The kernel offers no lock against that. It would show as an early wake or as an alarm that did not wake."""
+
+    def __init__(self, secs):
+        self.secs, self.at = secs, None
+
+    def __enter__(self):
+        need(not rd(ALARM), "another alarm is set")
+        self.fired, a = alarms(), clock_now()
+        wrote = False
+        try:
+            try:
+                write_once(ALARM, f"+{self.secs}")      # the kernel refuses this if somebody was faster
+                wrote = True
+            except OSError:
+                raise
+            except BaseException:       # Ctrl-C: perhaps before the write, perhaps after
+                wrote = True
+                raise
+            finally:
+                seen = rd(ALARM)
+                if wrote and seen.isdecimal() and a + self.secs <= int(seen) <= clock_now() + self.secs:
+                    self.at = seen
+            need(self.at, "the clock did not take the alarm, or took another one")
+            return self
+        except BaseException:           # without this nobody clears it: a failed entry has no exit
+            self.clear()
+            raise
+
+    def ahead(self):
+        """Still set, still ours, not fired, and nearly all of the time left."""
+        need(rd(ALARM) == self.at and alarms() == self.fired, "the alarm fired or was changed before the sleep")
+        need(int(self.at) - clock_now() >= self.secs - 2, "it took too long between alarm and sleep")
+
+    def __exit__(self, *_):
+        self.clear()
+
+    def clear(self):
+        if self.at is not None and rd(ALARM) == self.at:
+            write_once(ALARM, "0")
+            if rd(ALARM):
+                raise Stop("the alarm could not be cleared")
+
+
+class OnlyReport:
+    """In a long light sleep one core handles all messages while the others stand still. By the source the lockup detector
+    takes that for a hang once these moments add up to 12 s, and restarts the phone. For every sleep longer than the first it only writes a line."""
+    path = "/proc/sys/kernel/hardlockup_panic"
+
+    def __init__(self, secs):
+        self.secs, self.was = secs, None
+
+    def __enter__(self):
+        was = maybe(self.path)
+        if self.secs > 30 and was not in (None, "0"):
+            self.was = was
+            write_once(self.path, "0")
+
+    def __exit__(self, *_):
+        if self.was is not None:
+            write_once(self.path, self.was)
+
+
+def alarm_works():
+    """Awake first: an alarm that does not even fire now would never wake the phone."""
+    with Alarm(5) as a:
+        for _ in range(12):
+            sleep(1)
+            if alarms() > a.fired:
+                return
+    raise Stop("the clock's alarm does not fire. Not suspended")
+
+
+def freeze():
+    write_once("/sys/power/state", "freeze")
+
+
+def others():
+    return {n: s for n, s in ps.dsps().items() if n != "modem"}
+
+
+def before():
+    return {"wifi": wifi(), "inputs": inputs(), "units": failed_units(), "dsps": others(), "bluetooth": bluetooth(), "charger": os.path.exists(R + CHARGER), "modem": modem_now(), "screens": set(ps.screens()), "services": [u for u in SERVICES if active(u)]}
+
+
+def wait_for(test, secs, why):
+    for _ in range(secs):
+        if test():
+            return
+        sleep(1)
+    raise Fail(why)
+
+
+def came_back(b, old_log):
+    wait_for(lambda: all(w.get(n, False) >= ok and n in w for w in (wifi(),) for n, ok in b["wifi"].items()), 90, "Wi-Fi does not come back within 90 s, or its router no longer answers")
+    wait_for(lambda: all(map(active, b["services"])), 30, "a service that ran before does not run: " + " ".join(b["services"]))
+
+    def flip():
+        f = ps.flip_pack()
+        need(f["state"] not in BAD, f"the flip pack is {f['state']}", Fail)
+        return f["fresh"] and f["state"] in RESTING
+    wait_for(flip, 120, "the flip pack does not come back within 120 s")
+    try:
+        m, f = packs()
+    except Stop as e:
+        raise Fail(str(e)) from None
+    need(m["temp"] < HOT and f["temp"] < HOT, "a pack is warmer than 43 degrees", Fail)
+    need(others() == b["dsps"], "a processor in the chip is no longer in the state it had", Fail)
+    need(inputs() == b["inputs"], "an input device is missing or new", Fail)
+    need(set(ps.screens()) == b["screens"], "a screen is missing", Fail)
+    need(bluetooth() == b["bluetooth"], "Bluetooth's controller is gone", Fail)
+    need(os.path.exists(R + CHARGER) >= b["charger"], "the charging driver is gone", Fail)
+    more = failed_units() - b["units"] - set(MODEM)
+    need(not more, "services failed: " + " ".join(sorted(more)), Fail)
+    log = kernel_log()
+    # The log is a ring. If the last old line is gone, all of it is looked at
+    at = len(log) - 1 - log[::-1].index(old_log) + 1 if old_log in log else 0
+    bad = [x for x in log[at:] if TROUBLE.search(x)]
+    if bad:
+        note("log", lines=bad[:40])
+        raise Fail(f"{len(bad)} errors in the kernel's log, the first: " + ps.clean(bad[0], True))
+
+
+def cycle(n, how, secs, stage):
+    b = before()
+    old_log = [x for x in kernel_log() if x][-1]
+    a = ps.take()
+    ps.save(a, f"{OUT}/{n:02d}-before.json")
+    had = ps.suspend()
+    if how == "key":
+        say(f"Sleep {n} is for the power key: wait until the screens are dark, count slowly to ten, then press it once, short.\n"
+            "If the screen goes dark again, press once more and unlock. Then this asks for the wall charger or goes on.")
+        sleep(5)
+    os.sync()                   # slow at times, so before the alarm
+    note("sleep", cycle=n, secs=secs, how=how)   # onto the disk first, that can be slow too
+    looked = ps.clocks()["boot"]
+    irqs, told = ps.interrupts(), battery_messages()
+    ready(stage)
+    with OnlyReport(secs), Alarm(secs) as alarm:
+        alarm.ahead()
+        t = ps.clocks()
+        need(t["boot"] - looked <= FRESH, "the last look at everything took too long and is old by now")
+        try:
+            freeze()
+            error = None
+        except OSError as e:
+            error = e.strerror
+        u = ps.clocks()
+    # Away: until it was back. Slept: of that, all processors stopped. The first tells an early wake, the second how deep it was
+    away = u["boot"] - t["boot"]
+    slept = away - (u["mono"] - t["mono"])
+    irqs, told = moved(irqs, ps.interrupts()), battery_messages() - told
+    note("back", cycle=n, away=away, slept=slept, error=error, interrupts=irqs, battery_messages=told)
+    c = ps.take()
+    ps.save(c, f"{OUT}/{n:02d}-after.json")
+    now = ps.suspend()
+    if error or int(now["fail"] or 0) != int(had["fail"] or 0):
+        raise Fail(f"the kernel refused: {error or 'counted as failed'}, last at {now.get('last_failed_step') or '?'}, {now.get('last_failed_dev') or 'no device named'}")
+    need(int(now["success"] or 0) == int(had["success"] or 0) + 1, "the kernel does not count this sleep as good", Fail)
+    # Arming, freezing and waking take a moment, so a little less than asked is right
+    need(slept >= 1, "the processors never stopped, this was no sleep", Fail)
+    full, key = away >= secs - 2, any("pwrkey" in w for w in irqs)
+    need(not full or alarms() > alarm.fired, "it woke at the time of the alarm, but not by it", Fail)
+    came_back(b, old_log)
+    # Waking too early is a finding about who wakes it, not a phone that does not come back
+    if how == "key":
+        found = "the power key woke it" if key and not full else "the power key did not wake it, or nobody pressed it" if full else "something else woke it before the power key"
+    else:
+        found = "" if full else "the power key was pressed" if key else f"woke after {away:.0f} of {secs} s"
+    if not full and not key:
+        found += ". Interrupts: " + (", ".join(f"{ps.clean(w, True)} {c}" for w, c in sorted(irqs.items())) or "none that may end a sleep")
+    summary = ps.text(ps.compare(a, c), public=True)
+    with open(f"{OUT}/{n:02d}-summary.txt", "w") as out:
+        out.write(summary + "\n")
+    m = b["modem"]
+    if m[0] == "running":
+        sleep(15)           # its service looks every 10 s, and stops the modem if it only finds old temperatures
+        m2 = modem_now()
+        if m2[0] != "running":
+            found += ("; " if found else "") + "the modem was switched off after waking"
+        elif m[1] and not m2[1]:
+            found += ("; " if found else "") + "mobile data did not come back by itself"
+    note("good", cycle=n, found=found)
+    say(f"Sleep {n}: came back after {away:.0f} s, processors stopped for {slept:.0f} s of them, {100 * slept / away:.0f} %. Messages of the charger's firmware: {told}" + (f". {found}" if found else ""))
+    need(slept >= away / 2, f"it came back, but the processors ran for more than half of the time ({100 * slept / away:.0f} % stopped). That is no usable sleep")
+    return 100 * slept / away, [w for w, ok in b["wifi"].items() if not ok], found
+
+
+def charging():
+    """After sleep both packs have to charge as before. The driver decides, this only looks."""
+    say("Now plug in the wall charger, not the dock and not cat5. Five minutes time.")
+    for _ in range(300):
+        if plugged():
+            break
+        sleep(1)
+    else:
+        raise Stop("no charger was plugged in, so charging after sleep is not shown")
+
+    for i in range(180):
+        m, f, both = together()
+        if both:
+            break
+        sleep(1)
+    else:
+        need(m["current_now"] > 0, "the main pack did not charge together with the flip pack within three minutes", Fail)
+        raise Stop(f"the sleeps are good, but the flip pack did not charge together with the main pack within three minutes. Its driver may have a reason: {f['state']}")
+    say(f"Charging: main {m['current_now'] // 1000} mA, flip {f['current_now'] // 1000} mA")
+
+
+def together():
+    """One look at both packs: do both take current now, the flip pack with its watchdog?"""
+    m, f = packs()
+    need(plugged(), "the charger was unplugged too early")
+    need(f["state"] not in BAD, f"the flip pack is {f['state']}", Fail)
+    need(f["state"] != "charge-enabled" or f["settings"].get("watch") == "1", "the flip pack charges without its watchdog", Fail)
+    need(m["status"] != "Full", "the main pack is full, so its charging is not shown")
+    need(f["state"] not in ("full", "disabled"), f"the flip pack is {f['state']}, so its charging is not shown")
+    return m, f, m["current_now"] > 0 and f["state"] == "charge-enabled" and f["current_now"] > 0
+
+
+def owner():
+    """No register proves a picture. Asked once, at the end."""
+    try:
+        a = input("Is the picture right and does touch work? y or n, Enter if you did not look: ").strip().lower()
+    except (EOFError, OSError):
+        a = ""
+    note("owner", answer=a)
+    need(a not in ("n", "no"), "the owner says picture or touch is wrong", Fail)
+    return "confirmed by the owner" if a in ("y", "yes") else "not looked at"
+
+
+def show(checks):
+    for what, ok, seen in checks:
+        say(f"  {'yes' if ok else 'NO '} {what}" + (f": {seen}" if seen else ""))
+
+
+def check():
+    checks = prerequisites()
+    show(checks)
+    say(f"Released: {('stage ' + str(released())) if released() else 'nothing'}")
+    return 0 if all(ok for _, ok, _ in checks) else 1
+
+
+def session():
+    top = released()
+    need(top, "not released for these files and this kernel")
+    checks = prerequisites()
+    if not all(ok for _, ok, _ in checks):
+        show(checks)
+        raise Stop("not everything is ready")
+    plan = [s for n in range(1, top + 1) for s in STAGES[n]]
+    whole = sum(secs for _, secs in plan)
+    say(f"{len(plan)} sleeps, {whole // 60 + 1 + len(plan)} to {whole // 60 + 1 + 4 * len(plan)} minutes, then the wall charger. Save your work. Touch the phone only when this asks for it.\n"
+        "If it stays dark much longer: press the power key once, wait a minute, then hold it until the phone restarts.\n"
+        "Stop with Ctrl-C within 15 seconds.")
+    sleep(15)
+    for old in glob.glob(OUT + "/[0-9][0-9]-*"):
+        os.unlink(old)
+    note("begin", stage=top, digest=digest())
+    how, why, got = "STOP", "ended without a reason", []
+    try:
+        alarm_works()
+        for n, (kind, secs) in enumerate(plan, 1):
+            got.append(cycle(n, kind, secs, top))
+        charging()
+        seen = owner()
+        m, f, both = together()         # the question can take minutes. What counts is now
+        note("charging", main_ma=m["current_now"] // 1000, flip_ma=f["current_now"] // 1000, flip=f["state"])
+        need(both, f"at the end the packs no longer charge together: main {m['current_now'] // 1000} mA, flip {f['current_now'] // 1000} mA, {f['state']}")
+        silent = " Wi-Fi's router did not answer before either, so data is not tested." if any(g[1] for g in got) else ""
+        how, why = "RETURNED", (f"stage {top}: back from {len(plan)} sleeps, processors stopped {min(g[0] for g in got):.0f} to {max(g[0] for g in got):.0f} %, both packs charge at the end, main {m['current_now'] // 1000} and flip {f['current_now'] // 1000} mA. "
+                                f"Picture and touch: {seen}.{silent}" + "".join(f" Sleep {n}: {g[2]}." for n, g in enumerate(got, 1) if g[2]) + " Not tested: Bluetooth devices, sound, cameras, dock, calls")
+    except Fail as e:
+        how, why = "FAIL", str(e)
+    except KeyboardInterrupt:
+        why = "stopped by hand"
+    except (Stop, ps.Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as e:
+        why = str(e)
+    finally:
+        note("end", how=how, why=why)
+    say(f"{how}: {why}")
+    return 0 if how == "RETURNED" else 1
+
+
+def result():
+    lines = record()
+    how, why = ended(lines)
+    if how == "open":
+        same = lines[-1]["boot"] == rd("/proc/sys/kernel/random/boot_id")
+        why += ", in this start of the phone" if same else ", the phone was restarted since"
+        note("acknowledged", why=why)
+        how = "FAIL"
+    for x in lines:
+        if x["what"] == "back":
+            say(f"Sleep {x['cycle']}: {x['away']:.1f} s away, processors stopped for {x['slept']:.1f} s" + (f", refused: {x['error']}" if x["error"] else ""))
+    say(f"{how}: {why}")
+    for p in sorted(glob.glob(OUT + "/*-summary.txt"))[-1:]:
+        with open(p) as f:
+            say("Last good sleep, without names:\n" + f.read())
+    return 0 if how in ("RETURNED", "none") else 1
+
+
+def main(args):
+    if args[:1] == ["line"] and args[1:] in [[str(n)] for n in STAGES]:
+        print(line(int(args[1]), KERNEL))
+        return 0
+    if args not in (["check"], ["run"], ["result"]):
+        print(__doc__, file=sys.stderr)
+        return 2
+    need(os.geteuid() == 0 or R, "start it with sudo")
+    if args == ["check"]:
+        return check()
+    os.makedirs(OUT, mode=0o700, exist_ok=True)
+    os.umask(0o077)
+    with open(OUT + "/lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Stop("a session is running") from None
+        if args == ["result"]:
+            return result()
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        return session()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Stop as e:
+        sys.exit(f"NOT STARTED: {e}")
+    except KeyboardInterrupt:
+        sys.exit("Stopped, nothing was changed")

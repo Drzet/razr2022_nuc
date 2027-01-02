@@ -45,8 +45,8 @@ First line: what happened. Second line: what to do. [guess] marks what was concl
   One call for each.
 - **Switched off with a charger or dock attached, the phone starts again** into charging mode.
   That is not a crash. The power key goes on to Linux.
-- **Suspend never wakes up.**
-  Its targets are masked. Leave them so.
+- **Deep sleep did not wake up** (one night before 19 December). Light sleep came back once, 30 s on 28 December.
+  The sleep targets are masked. Leave them so until the [light sleep](evidence/light-sleep-daily.md) is released.
 - **ramoops gives nothing back on this phone.**
   Save the journal every second when hunting a reset.
 - **From `margay4` a kernel that has stopped for good restarts after 5 s,** until then such a phone stays frozen. The crash
