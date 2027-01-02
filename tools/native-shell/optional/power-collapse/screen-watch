@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""What lights the screen up again? Switches the screens off as KDE does, then says for 60 s
+when a screen changes and which input device moved. Names only, no keys and no positions.
+As root, from an SSH window or the desktop. Changes nothing else."""
+import glob, os, pwd, select, subprocess, sys, time
+
+SECONDS = 60
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return "?"
+
+
+def screens():
+    return {p.split("/")[4].split("-", 1)[1]: read(p) for p in sorted(glob.glob("/sys/class/drm/card*-DSI-*/dpms"))}
+
+
+def off():
+    user = pwd.getpwuid(int(os.environ.get("SUDO_UID", "1000")))
+    run = "/run/user/%d" % user.pw_uid
+    sock = [os.path.basename(p) for p in sorted(glob.glob(run + "/wayland-*")) if not p.endswith(".lock")]
+    subprocess.run(["runuser", "-u", user.pw_name, "--", "env", "XDG_RUNTIME_DIR=" + run, "QT_QPA_PLATFORM=wayland",
+                    "WAYLAND_DISPLAY=" + (sock or ["wayland-0"])[0], "kscreen-doctor", "--dpms", "off"],
+                   stdout=subprocess.DEVNULL, timeout=15)
+
+
+def main():
+    if os.geteuid():
+        sys.exit("with sudo, please")
+    names = {os.open(p, os.O_RDONLY | os.O_NONBLOCK): read("/sys/class/input/%s/device/name" % os.path.basename(p))
+             for p in glob.glob("/dev/input/event*")}
+    start, seen, count = time.monotonic(), screens(), {}
+    say = lambda text: print("%5.1f s  %s" % (time.monotonic() - start, text), flush=True)
+    say("before: " + str(seen))
+    off()
+    say("switched off")
+    while time.monotonic() - start < SECONDS:
+        for fd in select.select(list(names), [], [], 0.1)[0]:
+            try:
+                os.read(fd, 24 * 64)
+            except OSError:
+                del names[fd]  # the device went away
+                continue
+            if names[fd] not in count:
+                say("first input from: " + names[fd])
+            count[names[fd]] = count.get(names[fd], 0) + 1
+        now = screens()
+        if now != seen:
+            say("screens: " + str(now))
+            seen = now
+    say("end, screens: %s, input: %s" % (seen, count or "none"))
+
+
+if __name__ == "__main__":
+    main()

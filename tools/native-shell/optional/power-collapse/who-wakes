@@ -1,0 +1,48 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
+# Who wakes the processor cores while the screens are dark? Counts for 10 s, by name.
+# Waits until both screens are off and 20 s more. Changes no setting, closes nothing.
+# Own trace instance, removed at the end. Result also in /var/log/oneli-who-wakes.txt
+set -u
+SEC=10 T=/sys/kernel/tracing I=/sys/kernel/tracing/instances/oneli_who_wakes OUT=/var/log/oneli-who-wakes.txt
+
+count() {	# trace text on stdin; only lines from a core that was idle
+	LC_ALL=C awk -v s="$SEC" '
+	# The process a thread belongs to; for a script its file name
+	function owner(t,   f, l, g, a, n) {
+		if (t in own) return own[t]
+		f = "/proc/" t "/status"; while ((getline l < f) > 0) if (l ~ /^Tgid:/) { g = l; sub(/.*[ \t]/, "", g) }
+		close(f); if (!g) return own[t] = ""
+		f = "/proc/" g "/comm"; getline n < f; close(f)
+		f = "tr \"\\000\" \"\\n\" < /proc/" g "/cmdline | grep -v ^- | sed -n 2p"
+		if (n ~ /^(python|bash|sh|node)/ && (f | getline a) > 0) { sub(/.*\//, "", a); if (a !~ /[ =]/) n = n " " a }
+		close(f); return own[t] = (n ? " (" n " " g ")" : "") }
+	/: sched_waking: / && /<idle>-0/ { n = $0; sub(/.*: comm=/, "", n); p = n; sub(/ pid=[0-9]+ prio=.*/, "", n)
+		sub(/.* pid=/, "", p); sub(/ .*/, "", p); gsub(/[0-9]+/, "N", n); c["program " n owner(p)]++ }
+	/: workqueue_execute_start: / { n = $0; sub(/.*function[= ]/, "", n); sub(/[ \t].*/, "", n); c["work " n]++ }
+	/: hrtimer_expire_entry: / && /<idle>-0/ { n = $0; sub(/.*function=/, "", n); sub(/[ \t].*/, "", n); c["hrtimer " n]++ }
+	/: timer_expire_entry: / && /<idle>-0/ { n = $0; sub(/.*function=/, "", n); sub(/[ \t].*/, "", n); c["timer " n]++ }
+	/: irq_handler_entry: / && /<idle>-0/ { n = $0; sub(/.*name=/, "", n); c["irq " n]++ }
+	END { for (k in c) printf "%7.1f/s  %s\n", c[k] / s, k }' | sort -rn | awk '{ if (n[$2]++ < 20) print }'
+}
+
+[ "${1:-}" = count ] && { count; exit; }
+[ "$(id -u)" = 0 ] || { echo "with sudo, please"; exit 1; }
+[ -d "$I" ] && rmdir "$I" 2>/dev/null
+mkdir "$I" || exit 1
+trap 'echo 0 > "$I/tracing_on"; echo 0 > "$I/events/enable"; rmdir "$I"' EXIT
+trap 'exit 1' INT TERM HUP
+echo 0 > "$I/tracing_on"; echo 2048 > "$I/buffer_size_kb"
+for e in sched/sched_waking workqueue/workqueue_execute_start timer/hrtimer_expire_entry timer/timer_expire_entry irq/irq_handler_entry; do
+	echo 1 > "$I/events/$e/enable" || echo "not counted: $e"
+done
+dark() { ! cat /sys/class/drm/card*-DSI-*/dpms | grep -qv Off; }
+echo "Lock oneli and leave it for a minute. This window stays open."
+until dark && sleep 20 && dark; do sleep 3; done
+echo 1 > "$I/tracing_on"; sleep "$SEC"; echo 0 > "$I/tracing_on"
+{
+	date '+%F %T'; dark || echo "a screen came on meanwhile"
+	lost=$(cat "$I"/per_cpu/cpu*/stats | awk '/overrun|dropped/ { n += $NF } END { print n + 0 }')
+	[ "$lost" = 0 ] || echo "$lost records lost, the numbers are too low"
+	count < "$I/trace"
+} | tee "$OUT"
