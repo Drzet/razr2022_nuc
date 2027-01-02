@@ -1,0 +1,1000 @@
+Subject: [PATCH] usb: oneli: qualify USB2 repeater role and shared rail before PHY reinit
+
+Optional replacement for #232; base d5df204919b0b0b39c66866653577ba068ed6179.
+Oneli only: keep the external repeater in reset for the fallback DEVICE
+controller role until the existing role switch supplies a real data role.
+For a staged role, retain the native PHY init sequence and repeat it when
+activating a previously gated awake PHY. Restore the board's shared L2B
+constraint to the stock repeater range. No charging/current changes.
+See README.md for source provenance, limitations and verification.
+AI-assisted local candidate; not an upstream signed submission.
+
+diff --git a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+--- a/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
++++ b/arch/arm64/boot/dts/qcom/sm8475-motorola-oneli.dts
+@@ -253,7 +253,10 @@
+ 
+ 		oneli_l2b: ldo2 {
+ 			regulator-name = "oneli-l2b-usb-dp";
+-			regulator-min-microvolt = <2700000>;
++			/* Shared with the always-voted SBU mux; keep PTN reset
++			 * supply within the Motorola repeater profile.
++			 */
++			regulator-min-microvolt = <3075000>;
+ 			regulator-max-microvolt = <3300000>;
+ 			regulator-initial-mode = <RPMH_REGULATOR_MODE_HPM>;
+ 		};
+diff --git a/drivers/phy/phy-nxp-ptn3222.c b/drivers/phy/phy-nxp-ptn3222.c
+--- a/drivers/phy/phy-nxp-ptn3222.c
++++ b/drivers/phy/phy-nxp-ptn3222.c
+@@ -31,6 +31,7 @@
+ 	struct regmap *regmap;
+ 	enum phy_mode mode;
+ 	bool oneli_profile;
++	bool oneli_phy_live;
+ 	bool initialized;
+ 	bool faulted;
+ 	bool enabled[NUM_SUPPLIES];
+@@ -179,7 +180,7 @@
+ 		dev_err(&ptn3222->client->dev, "final power cleanup failed: %d\n", ret);
+ }
+ 
+-static int ptn3222_init(struct phy *phy)
++static int ptn3222_power_up(struct phy *phy)
+ {
+ 	struct ptn3222 *ptn3222 = phy_get_drvdata(phy);
+ 	int ret;
+@@ -224,12 +225,38 @@
+ 	return ret;
+ }
+ 
++/*
++ * Oneli's DWC3 role switch may initialize the generic PHY before the PPM
++ * knows the partner. Keep the PHY-core lifetime separate from repeater
++ * power: PHY_MODE_INVALID is a local disconnected-state contract.
++ */
++static int ptn3222_init(struct phy *phy)
++{
++	struct ptn3222 *ptn3222 = phy_get_drvdata(phy);
++	int ret;
++
++	if (ptn3222->oneli_profile && ptn3222->mode == PHY_MODE_INVALID)
++		ret = ptn3222_oneli_shutdown(ptn3222);
++	else
++		ret = ptn3222_power_up(phy);
++
++	if (!ret && ptn3222->oneli_profile)
++		ptn3222->oneli_phy_live = true;
++
++	return ret;
++}
++
+ static int ptn3222_exit(struct phy *phy)
+ {
+ 	struct ptn3222 *ptn3222 = phy_get_drvdata(phy);
++	int ret;
+ 
+-	if (ptn3222->oneli_profile)
+-		return ptn3222_oneli_shutdown(ptn3222);
++	if (ptn3222->oneli_profile) {
++		ret = ptn3222_oneli_shutdown(ptn3222);
++		if (!ret)
++			ptn3222->oneli_phy_live = false;
++		return ret;
++	}
+ 
+ 	gpiod_set_value_cansleep(ptn3222->reset_gpio, 1);
+ 	ptn3222->initialized = false;
+@@ -239,13 +266,27 @@
+ static int ptn3222_set_mode(struct phy *phy, enum phy_mode mode, int submode)
+ {
+ 	struct ptn3222 *ptn3222 = phy_get_drvdata(phy);
++	enum phy_mode old_mode = ptn3222->mode;
+ 	int ret, rollback;
+ 
+ 	if (!ptn3222->oneli_profile)
+ 		return 0;
++	if (mode == PHY_MODE_INVALID) {
++		ptn3222->mode = PHY_MODE_INVALID;
++		return ptn3222_oneli_shutdown(ptn3222);
++	}
+ 	if (mode != PHY_MODE_USB_HOST && mode != PHY_MODE_USB_DEVICE &&
+ 	    mode != PHY_MODE_USB_OTG)
+ 		return -EINVAL;
++
++	if (ptn3222->oneli_phy_live && !ptn3222->initialized) {
++		/* The init reference is already held, but the repeater is off. */
++		ptn3222->mode = mode;
++		ret = ptn3222_power_up(phy);
++		if (ret)
++			ptn3222->mode = old_mode;
++		return ret;
++	}
+ 	if (ptn3222->faulted)
+ 		return -EIO;
+ 	if (ptn3222->initialized && mode != ptn3222->mode) {
+diff --git a/drivers/phy/phy-snps-eusb2.c b/drivers/phy/phy-snps-eusb2.c
+--- a/drivers/phy/phy-snps-eusb2.c
++++ b/drivers/phy/phy-snps-eusb2.c
+@@ -7,6 +7,7 @@
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/iopoll.h>
++#include <linux/of.h>
+ #include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
+ #include <linux/regulator/consumer.h>
+@@ -173,19 +174,12 @@
+ 
+ 	struct phy *repeater;
+ 	bool repeater_initialized;
++	bool oneli_role_gate;
++	bool initialized;
+ 
+ 	const struct snps_eusb2_phy_drvdata *data;
+ };
+ 
+-static int snps_eusb2_hsphy_set_mode(struct phy *p, enum phy_mode mode, int submode)
+-{
+-	struct snps_eusb2_hsphy *phy = phy_get_drvdata(p);
+-
+-	phy->mode = mode;
+-
+-	return phy_set_mode_ext(phy->repeater, mode, submode);
+-}
+-
+ static void snps_eusb2_hsphy_write_mask(void __iomem *base, u32 offset,
+ 					u32 mask, u32 val)
+ {
+@@ -469,6 +463,99 @@
+ 	return ret;
+ }
+ 
++/* Replay only the existing reset and PHY init sequence, not new tuning. */
++static int snps_eusb2_reset_and_init(struct snps_eusb2_hsphy *phy, struct phy *p)
++{
++	int ret;
++
++	ret = reset_control_assert(phy->phy_reset);
++	if (ret) {
++		dev_err(&p->dev, "failed to assert phy_reset: %d\n", ret);
++		return ret;
++	}
++
++	usleep_range(100, 150);
++
++	ret = reset_control_deassert(phy->phy_reset);
++	if (ret) {
++		dev_err(&p->dev, "failed to de-assert phy_reset: %d\n", ret);
++		return ret;
++	}
++
++	return phy->data->phy_init(p);
++}
++
++static int snps_eusb2_hsphy_set_mode(struct phy *p, enum phy_mode mode, int submode)
++{
++	struct snps_eusb2_hsphy *phy = phy_get_drvdata(p);
++	int ret, cleanup;
++
++	/* The Oneli DWC3 role gate opts in with an initial INVALID request. */
++	if (mode == PHY_MODE_INVALID && phy->repeater &&
++	    of_machine_is_compatible("motorola,oneli"))
++		phy->oneli_role_gate = true;
++
++	if (!phy->oneli_role_gate) {
++		phy->mode = mode;
++		return phy_set_mode_ext(phy->repeater, mode, submode);
++	}
++
++	if (mode == PHY_MODE_INVALID) {
++		phy->mode = mode;
++		return phy_set_mode_ext(phy->repeater, mode, submode);
++	}
++
++	if (mode != PHY_MODE_USB_DEVICE && mode != PHY_MODE_USB_HOST)
++		return -EINVAL;
++
++	/* The next full init stages the repeater mode after deferred cleanup
++	 * and rail enable, so reset/profile precede internal PHY init.
++	 */
++	if (!phy->initialized) {
++		phy->mode = mode;
++		return 0;
++	}
++
++	if (phy->mode == mode)
++		return 0;
++
++	/* The controller must quiesce the old frontend and close the gate
++	 * before changing a live data role.
++	 */
++	if (phy->mode != PHY_MODE_INVALID)
++		return -EBUSY;
++
++	/* Active but gated-off: the reference clock and rails are already
++	 * prepared. The caller has stopped the gadget/host frontend.
++	 * Release and configure the repeater before the same PHY reset/init
++	 * used on a cold init. This ordering also applies after a wake.
++	 */
++	ret = phy_set_mode_ext(phy->repeater, mode, submode);
++	if (ret)
++		goto close_gate;
++
++	ret = snps_eusb2_reset_and_init(phy, p);
++	if (ret) {
++		cleanup = reset_control_assert(phy->phy_reset);
++		if (cleanup)
++			dev_err(&p->dev, "failed to assert PHY reset: %d\n", cleanup);
++		goto close_gate;
++	}
++
++	phy->mode = mode;
++	return 0;
++
++close_gate:
++	cleanup = phy_set_mode_ext(phy->repeater, PHY_MODE_INVALID, 0);
++	if (cleanup)
++		dev_err(&p->dev, "failed to restore repeater gate: %d\n", cleanup);
++	phy->mode = PHY_MODE_INVALID;
++	/* The PHY-core reference is still held; do not drop clocks/rails
++	 * behind it. No frontend is started; a fresh role may retry.
++	 */
++	return ret;
++}
++
+ static int snps_eusb2_hsphy_init(struct phy *p)
+ {
+ 	struct snps_eusb2_hsphy *phy = phy_get_drvdata(p);
+@@ -483,6 +570,12 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (phy->oneli_role_gate) {
++		ret = phy_set_mode_ext(phy->repeater, phy->mode, 0);
++		if (ret)
++			goto disable_vreg;
++	}
++
+ 	ret = phy_init(phy->repeater);
+ 	if (ret) {
+ 		dev_err(&p->dev, "repeater init failed: %d\n", ret);
+@@ -496,27 +589,21 @@
+ 		goto exit_repeater;
+ 	}
+ 
+-	ret = reset_control_assert(phy->phy_reset);
+-	if (ret) {
+-		dev_err(&p->dev, "failed to assert phy_reset: %d\n", ret);
+-		goto disable_clks;
+-	}
+-
+-	usleep_range(100, 150);
+-
+-	ret = reset_control_deassert(phy->phy_reset);
+-	if (ret) {
+-		dev_err(&p->dev, "failed to de-assert phy_reset: %d\n", ret);
+-		goto disable_clks;
+-	}
+-
+-	ret = phy->data->phy_init(p);
++	ret = snps_eusb2_reset_and_init(phy, p);
+ 	if (ret)
+ 		goto disable_clks;
+ 
++	phy->initialized = true;
+ 	return 0;
+ 
+ disable_clks:
++	if (phy->oneli_role_gate) {
++		int reset_ret = reset_control_assert(phy->phy_reset);
++
++		if (reset_ret)
++			dev_err(&p->dev, "failed to reassert phy_reset: %d\n",
++				reset_ret);
++	}
+ 	clk_bulk_disable_unprepare(phy->data->num_clks, phy->clks);
+ exit_repeater:
+ 	snps_eusb2_repeater_exit(phy);
+@@ -530,6 +617,7 @@
+ {
+ 	struct snps_eusb2_hsphy *phy = phy_get_drvdata(p);
+ 
++	phy->initialized = false;
+ 	clk_bulk_disable_unprepare(phy->data->num_clks, phy->clks);
+ 
+ 	regulator_bulk_disable(ARRAY_SIZE(phy->vregs), phy->vregs);
+diff --git a/drivers/usb/dwc3/core.c b/drivers/usb/dwc3/core.c
+--- a/drivers/usb/dwc3/core.c
++++ b/drivers/usb/dwc3/core.c
+@@ -162,6 +162,100 @@
+ }
+ EXPORT_SYMBOL_GPL(dwc3_set_prtcap);
+ 
++/* An explicit role callback is distinct from the fallback PRTCAP mode. */
++static bool dwc3_oneli_role_current(struct dwc3 *dwc, enum usb_role role)
++{
++	return READ_ONCE(dwc->oneli_requested_role) == role;
++}
++
++static enum phy_mode dwc3_oneli_phy_mode(enum usb_role role)
++{
++	if (role == USB_ROLE_DEVICE)
++		return PHY_MODE_USB_DEVICE;
++	if (role == USB_ROLE_HOST)
++		return PHY_MODE_USB_HOST;
++	return PHY_MODE_INVALID;
++}
++
++/* INVALID forwards to repeater reset, without internal PHY MMIO. */
++static int dwc3_oneli_gate_close(struct dwc3 *dwc)
++{
++	int ret;
++
++	WRITE_ONCE(dwc->oneli_active_role, USB_ROLE_NONE);
++	ret = phy_set_mode(dwc->usb2_generic_phy[0], PHY_MODE_INVALID);
++	if (ret)
++		dev_err(dwc->dev, "oneli-usb-gate close failed: %d\n", ret);
++	return ret;
++}
++
++/* Caller holds controller PM reference and old frontend is stopped. */
++static int dwc3_oneli_gate_open(struct dwc3 *dwc, enum usb_role role)
++{
++	u32 reg;
++	bool susphy;
++	int ret;
++
++	if (!dwc3_oneli_role_current(dwc, role))
++		return -EAGAIN;
++	if (role == USB_ROLE_NONE)
++		return 0;
++
++	/* Same P0 requirement as dwc3_phy_init(); do not change SS settings. */
++	reg = dwc3_readl(dwc, DWC3_GUSB2PHYCFG(0));
++	susphy = !!(reg & DWC3_GUSB2PHYCFG_SUSPHY);
++	if (susphy)
++		dwc3_writel(dwc, DWC3_GUSB2PHYCFG(0),
++			    reg & ~DWC3_GUSB2PHYCFG_SUSPHY);
++
++	ret = phy_set_mode(dwc->usb2_generic_phy[0], dwc3_oneli_phy_mode(role));
++
++	if (susphy) {
++		reg = dwc3_readl(dwc, DWC3_GUSB2PHYCFG(0));
++		dwc3_writel(dwc, DWC3_GUSB2PHYCFG(0),
++			    reg | DWC3_GUSB2PHYCFG_SUSPHY);
++	}
++
++	if (ret || !dwc3_oneli_role_current(dwc, role)) {
++		dwc3_oneli_gate_close(dwc);
++		dwc3_pre_set_role(dwc, USB_ROLE_NONE);
++		return ret ?: -EAGAIN;
++	}
++
++	WRITE_ONCE(dwc->oneli_active_role, role);
++	dwc3_pre_set_role(dwc, role);
++	return 0;
++}
++
++/* Same DEVICE PRTCAP: retain the registered UDC and its configfs binding. */
++static int dwc3_oneli_device_role_change(struct dwc3 *dwc, enum usb_role role)
++{
++	int ret;
++
++	if (!dwc->gadget)
++		return -ENODEV;
++
++	ret = dwc3_gadget_gate_quiesce(dwc);
++	if (ret)
++		return ret;
++
++	ret = dwc3_oneli_gate_open(dwc, role);
++	if (ret || role == USB_ROLE_NONE)
++		return ret;
++
++	ret = dwc3_gadget_gate_reconnect(dwc);
++	if (ret || !dwc3_oneli_role_current(dwc, role)) {
++		dwc3_oneli_gate_close(dwc);
++		dwc3_pre_set_role(dwc, USB_ROLE_NONE);
++		if (dwc3_gadget_gate_quiesce(dwc))
++			dev_err(dwc->dev, "oneli-usb-gate gadget stop failed\n");
++		if (!ret)
++			ret = -EAGAIN;
++	}
++
++	return ret;
++}
++
+ static void __dwc3_set_mode(struct work_struct *work)
+ {
+ 	struct dwc3 *dwc = work_to_dwc(work);
+@@ -169,27 +263,65 @@
+ 	int ret;
+ 	u32 reg;
+ 	u32 desired_dr_role;
++	enum usb_role requested_role;
++	bool role_changed;
++	int close_ret = 0;
+ 	int i;
+ 
+ 	mutex_lock(&dwc->mutex);
+ 	spin_lock_irqsave(&dwc->lock, flags);
+ 	desired_dr_role = dwc->desired_dr_role;
++	requested_role = dwc->oneli_requested_role;
+ 	spin_unlock_irqrestore(&dwc->lock, flags);
+ 
++	role_changed = dwc->oneli_role_gate &&
++		       requested_role != READ_ONCE(dwc->oneli_active_role);
++
++	/* Never let a full runtime resume reopen the old repeater role. */
++	if (dwc->oneli_role_gate &&
++	    (role_changed || requested_role == USB_ROLE_NONE))
++		close_ret = dwc3_oneli_gate_close(dwc);
++
+ 	dev_dbg(dwc->dev, "oneli-ucsi dwc3-work desired=%u current=%u\n",
+ 		desired_dr_role, dwc->current_dr_role);
+ 	ret = pm_runtime_get_sync(dwc->dev);
+ 	dev_dbg(dwc->dev, "oneli-ucsi dwc3-runtime ret=%d\n", ret);
+ 
++	if (dwc->oneli_role_gate) {
++		if (ret < 0) {
++			pm_runtime_put_noidle(dwc->dev);
++			goto unlock;
++		}
++
++		if (role_changed || requested_role == USB_ROLE_NONE)
++			dwc3_pre_set_role(dwc, USB_ROLE_NONE);
++		if (close_ret || !dwc3_oneli_role_current(dwc, requested_role))
++			goto out;
++
++		/* A concurrent full resume may have closed a stale gate. */
++		role_changed |= requested_role != READ_ONCE(dwc->oneli_active_role);
++	}
++
+ 	if (dwc->current_dr_role == DWC3_GCTL_PRTCAP_OTG)
+ 		dwc3_otg_update(dwc, 0);
+ 
+ 	if (!desired_dr_role)
+ 		goto out;
+ 
+-	if (desired_dr_role == dwc->current_dr_role)
+-		goto out;
++	if (desired_dr_role == dwc->current_dr_role) {
++		if (!role_changed)
++			goto out;
+ 
++		if (desired_dr_role == DWC3_GCTL_PRTCAP_DEVICE) {
++			ret = dwc3_oneli_device_role_change(dwc, requested_role);
++			if (ret)
++				dev_err(dwc->dev, "oneli-usb-gate device transition: %d\n",
++					ret);
++			goto out;
++		}
++		/* HOST retry with old role gated: stop and recreate xHCI. */
++	}
++
+ 	if (desired_dr_role == DWC3_GCTL_PRTCAP_OTG && dwc->edev)
+ 		goto out;
+ 
+@@ -199,6 +331,8 @@
+ 		break;
+ 	case DWC3_GCTL_PRTCAP_DEVICE:
+ 		dwc3_gadget_exit(dwc);
++		if (dwc->oneli_role_gate)
++			dwc->gadget = NULL;
+ 		dwc3_event_buffers_cleanup(dwc);
+ 		break;
+ 	case DWC3_GCTL_PRTCAP_OTG:
+@@ -242,18 +376,29 @@
+ 
+ 	spin_unlock_irqrestore(&dwc->lock, flags);
+ 
++	if (dwc->oneli_role_gate) {
++		ret = dwc3_oneli_gate_open(dwc, requested_role);
++		if (ret)
++			goto gate_init_failed;
++	}
++
+ 	switch (desired_dr_role) {
+ 	case DWC3_GCTL_PRTCAP_HOST:
+ 		ret = dwc3_host_init(dwc);
+ 		dev_dbg(dwc->dev, "oneli-ucsi dwc3-host-init ret=%d\n", ret);
+ 		if (ret) {
+ 			dev_err(dwc->dev, "failed to initialize host\n");
++			if (dwc->oneli_role_gate) {
++				dwc->xhci = NULL;
++				goto gate_init_failed;
++			}
+ 		} else {
+ 			if (dwc->usb2_phy)
+ 				otg_set_vbus(dwc->usb2_phy->otg, true);
+ 
+-			for (i = 0; i < dwc->num_usb2_ports; i++)
+-				phy_set_mode(dwc->usb2_generic_phy[i], PHY_MODE_USB_HOST);
++			if (!dwc->oneli_role_gate)
++				for (i = 0; i < dwc->num_usb2_ports; i++)
++					phy_set_mode(dwc->usb2_generic_phy[i], PHY_MODE_USB_HOST);
+ 			for (i = 0; i < dwc->num_usb3_ports; i++)
+ 				phy_set_mode(dwc->usb3_generic_phy[i], PHY_MODE_USB_HOST);
+ 
+@@ -265,19 +410,29 @@
+ 		}
+ 		break;
+ 	case DWC3_GCTL_PRTCAP_DEVICE:
+-		dwc3_core_soft_reset(dwc);
++		ret = dwc3_core_soft_reset(dwc);
++		if (ret && dwc->oneli_role_gate)
++			goto gate_init_failed;
+ 
+-		dwc3_event_buffers_setup(dwc);
++		ret = dwc3_event_buffers_setup(dwc);
++		if (ret && dwc->oneli_role_gate)
++			goto gate_init_failed;
+ 
+ 		if (dwc->usb2_phy)
+ 			otg_set_vbus(dwc->usb2_phy->otg, false);
+-		phy_set_mode(dwc->usb2_generic_phy[0], PHY_MODE_USB_DEVICE);
++		if (!dwc->oneli_role_gate)
++			phy_set_mode(dwc->usb2_generic_phy[0], PHY_MODE_USB_DEVICE);
+ 		phy_set_mode(dwc->usb3_generic_phy[0], PHY_MODE_USB_DEVICE);
+ 
+ 		ret = dwc3_gadget_init(dwc);
+ 		dev_dbg(dwc->dev, "oneli-ucsi dwc3-gadget-init ret=%d\n", ret);
+-		if (ret)
++		if (ret) {
+ 			dev_err(dwc->dev, "failed to initialize peripheral\n");
++			if (dwc->oneli_role_gate) {
++				dwc3_event_buffers_cleanup(dwc);
++				goto gate_init_failed;
++			}
++		}
+ 		break;
+ 	case DWC3_GCTL_PRTCAP_OTG:
+ 		dwc3_otg_init(dwc);
+@@ -286,15 +441,30 @@
+ 	default:
+ 		break;
+ 	}
++	if (dwc->oneli_role_gate &&
++	    !dwc3_oneli_role_current(dwc, requested_role)) {
++		dwc3_oneli_gate_close(dwc);
++		dwc3_pre_set_role(dwc, USB_ROLE_NONE);
++	}
++	goto out;
+ 
++gate_init_failed:
++	dev_err(dwc->dev, "oneli-usb-gate frontend initialization: %d\n", ret);
++	dwc3_oneli_gate_close(dwc);
++	dwc3_pre_set_role(dwc, USB_ROLE_NONE);
++	/* No live frontend. A later real role callback must retry creation. */
++	WRITE_ONCE(dwc->current_dr_role, 0);
++
+ out:
+ 	dev_dbg(dwc->dev, "oneli-ucsi dwc3-work-end desired=%u current=%u\n",
+ 		desired_dr_role, dwc->current_dr_role);
+ 	pm_runtime_put_autosuspend(dwc->dev);
++unlock:
+ 	mutex_unlock(&dwc->mutex);
+ }
+ 
+-void dwc3_set_mode(struct dwc3 *dwc, u32 mode)
++static void dwc3_queue_mode(struct dwc3 *dwc, u32 mode,
++			    bool notified, enum usb_role role)
+ {
+ 	unsigned long flags;
+ 	bool queued;
+@@ -306,12 +476,24 @@
+ 
+ 	spin_lock_irqsave(&dwc->lock, flags);
+ 	dwc->desired_dr_role = mode;
++	if (notified)
++		WRITE_ONCE(dwc->oneli_requested_role, role);
+ 	spin_unlock_irqrestore(&dwc->lock, flags);
+ 
+ 	queued = queue_work(system_freezable_wq, &dwc->drd_work);
+ 	dev_dbg(dwc->dev, "oneli-ucsi dwc3-queue mode=%u queued=%d\n", mode, queued);
+ }
+ 
++void dwc3_set_mode(struct dwc3 *dwc, u32 mode)
++{
++	dwc3_queue_mode(dwc, mode, false, USB_ROLE_NONE);
++}
++
++void dwc3_set_mode_role(struct dwc3 *dwc, u32 mode, enum usb_role role)
++{
++	dwc3_queue_mode(dwc, mode, true, role);
++}
++
+ u32 dwc3_core_fifo_space(struct dwc3_ep *dep, u8 type)
+ {
+ 	struct dwc3		*dwc = dep->dwc;
+@@ -1391,10 +1573,36 @@
+ 		dwc->phys_ready = true;
+ 	}
+ 
++	if (dwc->oneli_role_gate) {
++		enum usb_role role = READ_ONCE(dwc->oneli_active_role);
++
++		if (dwc->num_usb2_ports != 1 || !dwc->usb2_generic_phy[0]) {
++			ret = -EINVAL;
++			goto err_exit_ulpi;
++		}
++
++		if (!dwc3_oneli_role_current(dwc, role))
++			role = USB_ROLE_NONE;
++		if (role == USB_ROLE_NONE)
++			ret = dwc3_oneli_gate_close(dwc);
++		else
++			ret = phy_set_mode(dwc->usb2_generic_phy[0],
++					   dwc3_oneli_phy_mode(role));
++		if (ret)
++			goto err_exit_ulpi;
++	}
++
+ 	ret = dwc3_phy_init(dwc);
+ 	if (ret)
+ 		goto err_exit_ulpi;
+ 
++	if (dwc->oneli_role_gate &&
++	    !dwc3_oneli_role_current(dwc, READ_ONCE(dwc->oneli_active_role))) {
++		ret = dwc3_oneli_gate_close(dwc);
++		if (ret)
++			goto err_exit_phy;
++	}
++
+ 	ret = dwc3_core_soft_reset(dwc);
+ 	if (ret)
+ 		goto err_exit_phy;
+@@ -2411,6 +2619,11 @@
+ 	if (ret)
+ 		goto err_free_event_buffers;
+ 
++	if (dwc->oneli_role_gate && dwc->dr_mode != USB_DR_MODE_OTG) {
++		ret = -EINVAL;
++		goto err_free_event_buffers;
++	}
++
+ 	ret = dwc3_core_init(dwc);
+ 	if (ret) {
+ 		dev_err_probe(dev, ret, "failed to initialize core\n");
+@@ -2557,6 +2770,10 @@
+ 	int i;
+ 	int ret;
+ 
++	/* A failed role transition has no frontend to suspend or resume. */
++	if (dwc->oneli_role_gate && !dwc->current_dr_role)
++		return -EBUSY;
++
+ 	if (!pm_runtime_suspended(dwc->dev) && !PMSG_IS_AUTO(msg)) {
+ 		dwc->susphy_state = (dwc3_readl(dwc, DWC3_GUSB2PHYCFG(0)) &
+ 				    DWC3_GUSB2PHYCFG_SUSPHY) ||
+@@ -2704,6 +2921,12 @@
+ 
+ static int dwc3_runtime_checks(struct dwc3 *dwc)
+ {
++	/* A failed role creation has no frontend to resume. Keep the
++	 * controller reachable for the next role-switch callback.
++	 */
++	if (dwc->oneli_role_gate && !dwc->current_dr_role)
++		return -EBUSY;
++
+ 	switch (dwc->current_dr_role) {
+ 	case DWC3_GCTL_PRTCAP_DEVICE:
+ 		if (dwc->connected)
+diff --git a/drivers/usb/dwc3/core.h b/drivers/usb/dwc3/core.h
+--- a/drivers/usb/dwc3/core.h
++++ b/drivers/usb/dwc3/core.h
+@@ -1261,6 +1261,9 @@
+ 	enum usb_dr_mode	dr_mode;
+ 	u32			current_dr_role;
+ 	u32			desired_dr_role;
++	bool			oneli_role_gate;
++	enum usb_role		oneli_requested_role;
++	enum usb_role		oneli_active_role;
+ 	struct extcon_dev	*edev;
+ 	struct notifier_block	edev_nb;
+ 	enum usb_phy_interface	hsphy_mode;
+@@ -1614,6 +1617,7 @@
+ /* prototypes */
+ void dwc3_set_prtcap(struct dwc3 *dwc, u32 mode, bool ignore_susphy);
+ void dwc3_set_mode(struct dwc3 *dwc, u32 mode);
++void dwc3_set_mode_role(struct dwc3 *dwc, u32 mode, enum usb_role role);
+ u32 dwc3_core_fifo_space(struct dwc3_ep *dep, u8 type);
+ 
+ #define DWC3_IP_IS(_ip)							\
+@@ -1745,6 +1749,8 @@
+ #if !IS_ENABLED(CONFIG_USB_DWC3_HOST)
+ int dwc3_gadget_suspend(struct dwc3 *dwc);
+ int dwc3_gadget_resume(struct dwc3 *dwc);
++int dwc3_gadget_gate_quiesce(struct dwc3 *dwc);
++int dwc3_gadget_gate_reconnect(struct dwc3 *dwc);
+ #else
+ static inline int dwc3_gadget_suspend(struct dwc3 *dwc)
+ {
+@@ -1756,6 +1762,11 @@
+ 	return 0;
+ }
+ 
++static inline int dwc3_gadget_gate_quiesce(struct dwc3 *dwc)
++{ return -EOPNOTSUPP; }
++static inline int dwc3_gadget_gate_reconnect(struct dwc3 *dwc)
++{ return -EOPNOTSUPP; }
++
+ #endif /* !IS_ENABLED(CONFIG_USB_DWC3_HOST) */
+ 
+ #if IS_ENABLED(CONFIG_USB_DWC3_ULPI)
+diff --git a/drivers/usb/dwc3/drd.c b/drivers/usb/dwc3/drd.c
+--- a/drivers/usb/dwc3/drd.c
++++ b/drivers/usb/dwc3/drd.c
+@@ -469,8 +469,13 @@
+ 	}
+ 
+ 	dev_dbg(dwc->dev, "oneli-ucsi dwc3-role role=%d mode=%u\n", role, mode);
+-	dwc3_pre_set_role(dwc, role);
+-	dwc3_set_mode(dwc, mode);
++	if (dwc->oneli_role_gate) {
++		/* The worker orders the hardware and glue notification. */
++		dwc3_set_mode_role(dwc, mode, role);
++	} else {
++		dwc3_pre_set_role(dwc, role);
++		dwc3_set_mode(dwc, mode);
++	}
+ 	return 0;
+ }
+ 
+@@ -480,6 +485,9 @@
+ 	unsigned long flags;
+ 	enum usb_role role;
+ 
++	if (dwc->oneli_role_gate)
++		return READ_ONCE(dwc->oneli_active_role);
++
+ 	spin_lock_irqsave(&dwc->lock, flags);
+ 	switch (dwc->current_dr_role) {
+ 	case DWC3_GCTL_PRTCAP_HOST:
+diff --git a/drivers/usb/dwc3/dwc3-qcom.c b/drivers/usb/dwc3/dwc3-qcom.c
+--- a/drivers/usb/dwc3/dwc3-qcom.c
++++ b/drivers/usb/dwc3/dwc3-qcom.c
+@@ -85,6 +85,7 @@
+ 	struct icc_path		*icc_path_apps;
+ 
+ 	enum usb_role		current_role;
++	spinlock_t		oneli_role_lock;
+ };
+ 
+ #define to_dwc3_qcom(d) container_of((d), struct dwc3_qcom, dwc)
+@@ -128,6 +129,25 @@
+ 	}
+ }
+ 
++/* Oneli's role worker, PM resume and gadget run/stop may all touch
++ * QSCRATCH; serialize the role update and these read-modify-writes.
++ */
++static void dwc3_qcom_oneli_session(struct dwc3_qcom *qcom,
++				   enum usb_role role, bool update_role)
++{
++	unsigned long flags;
++	bool enable;
++
++	spin_lock_irqsave(&qcom->oneli_role_lock, flags);
++	if (update_role)
++		qcom->current_role = role;
++	enable = qcom->current_role == USB_ROLE_DEVICE &&
++		 READ_ONCE(qcom->dwc.oneli_active_role) == USB_ROLE_DEVICE &&
++		 READ_ONCE(qcom->dwc.oneli_requested_role) == USB_ROLE_DEVICE;
++	dwc3_qcom_vbus_override_enable(qcom, enable);
++	spin_unlock_irqrestore(&qcom->oneli_role_lock, flags);
++}
++
+ static int dwc3_qcom_interconnect_enable(struct dwc3_qcom *qcom)
+ {
+ 	int ret;
+@@ -562,7 +582,7 @@
+ {
+ 	struct dwc3_qcom *qcom = to_dwc3_qcom(dwc);
+ 
+-	if (qcom->current_role == next_role)
++	if (!dwc->oneli_role_gate && qcom->current_role == next_role)
+ 		return;
+ 
+ 	if (pm_runtime_resume_and_get(qcom->dev)) {
+@@ -570,19 +590,20 @@
+ 		return;
+ 	}
+ 
+-	if (qcom->current_role == USB_ROLE_DEVICE)
+-		dwc3_qcom_vbus_override_enable(qcom, false);
+-	else if (qcom->current_role != USB_ROLE_DEVICE)
+-		dwc3_qcom_vbus_override_enable(qcom, true);
++	if (dwc->oneli_role_gate) {
++		dwc3_qcom_oneli_session(qcom, next_role, true);
++	} else {
++		if (qcom->current_role == USB_ROLE_DEVICE)
++			dwc3_qcom_vbus_override_enable(qcom, false);
++		else if (qcom->current_role != USB_ROLE_DEVICE)
++			dwc3_qcom_vbus_override_enable(qcom, true);
+ 
++	}
++
+ 	pm_runtime_mark_last_busy(qcom->dev);
+ 	pm_runtime_put_sync(qcom->dev);
+-
+-	/*
+-	 * Current role changes via usb_role_switch_set_role callback protected
+-	 * internally by mutex lock.
+-	 */
+-	qcom->current_role = next_role;
++	if (!dwc->oneli_role_gate)
++		qcom->current_role = next_role;
+ }
+ 
+ static void dwc3_qcom_run_stop_notifier(struct dwc3 *dwc, bool is_on)
+@@ -598,7 +619,10 @@
+ 	if (!is_on)
+ 		return;
+ 
+-	dwc3_qcom_vbus_override_enable(qcom, true);
++	if (dwc->oneli_role_gate)
++		dwc3_qcom_oneli_session(qcom, USB_ROLE_NONE, false);
++	else
++		dwc3_qcom_vbus_override_enable(qcom, true);
+ 	pm_runtime_mark_last_busy(qcom->dev);
+ }
+ 
+@@ -698,6 +722,20 @@
+ 			qcom->current_role = USB_ROLE_DEVICE;
+ 	}
+ 
++	/* Fixed-mode rescue and host-default profiles retain their original
++	 * behaviour. The role-gated Oneli DT defaults to peripheral.
++	 */
++	if (IS_ENABLED(CONFIG_USB_DWC3_DUAL_ROLE) &&
++	    of_machine_is_compatible("motorola,oneli") &&
++	    (qcom->mode == USB_DR_MODE_UNKNOWN ||
++	     qcom->mode == USB_DR_MODE_OTG) &&
++	    device_property_read_bool(dev, "usb-role-switch") &&
++	    usb_get_role_switch_default_mode(dev) != USB_DR_MODE_HOST) {
++		spin_lock_init(&qcom->oneli_role_lock);
++		qcom->dwc.oneli_role_gate = true;
++		dwc3_qcom_oneli_session(qcom, USB_ROLE_NONE, true);
++	}
++
+ 	qcom->dwc.glue_ops = &dwc3_qcom_glue_ops;
+ 
+ 	qcom->dwc.dev = dev;
+@@ -778,6 +816,9 @@
+ 
+ 	qcom->pm_suspended = false;
+ 
++	if (dwc->oneli_role_gate)
++		dwc3_qcom_oneli_session(qcom, USB_ROLE_NONE, false);
++
+ 	ret = dwc3_pm_resume(&qcom->dwc);
+ 	if (ret)
+ 		return ret;
+@@ -822,6 +863,9 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (dwc->oneli_role_gate)
++		dwc3_qcom_oneli_session(qcom, USB_ROLE_NONE, false);
++
+ 	return dwc3_runtime_resume(&qcom->dwc);
+ }
+ 
+diff --git a/drivers/usb/dwc3/gadget.c b/drivers/usb/dwc3/gadget.c
+--- a/drivers/usb/dwc3/gadget.c
++++ b/drivers/usb/dwc3/gadget.c
+@@ -2798,10 +2798,21 @@
+ 	return ret;
+ }
+ 
++static bool dwc3_gadget_role_allowed(struct dwc3 *dwc)
++{
++	return !dwc->oneli_role_gate ||
++	       (READ_ONCE(dwc->oneli_active_role) == USB_ROLE_DEVICE &&
++		READ_ONCE(dwc->oneli_requested_role) == USB_ROLE_DEVICE);
++}
++
+ static int dwc3_gadget_soft_connect(struct dwc3 *dwc)
+ {
+ 	int ret;
+ 
++	/* Remember the UDC bind, but do not start a detached data session. */
++	if (!dwc3_gadget_role_allowed(dwc))
++		return 0;
++
+ 	/*
+ 	 * In the Synopsys DWC_usb31 1.90a programming guide section
+ 	 * 4.1.9, it specifies that for a reconnect after a
+@@ -2825,6 +2836,8 @@
+ 	is_on = !!is_on;
+ 
+ 	dwc->softconnect = is_on;
++	if (is_on && !dwc3_gadget_role_allowed(dwc))
++		return 0;
+ 
+ 	/*
+ 	 * Avoid issuing a runtime resume if the device is already in the
+@@ -2859,7 +2872,9 @@
+ 
+ 	/* Serialize against dwc3_err_recovery_work() */
+ 	mutex_lock(&dwc->connect_mutex);
+-	if (!is_on)
++	if (dwc->oneli_role_gate && dwc->pullups_connected == is_on)
++		ret = 0;
++	else if (!is_on)
+ 		ret = dwc3_gadget_soft_disconnect(dwc);
+ 	else
+ 		ret = dwc3_gadget_soft_connect(dwc);
+@@ -5015,3 +5030,32 @@
+ 
+ 	return dwc3_gadget_soft_connect(dwc);
+ }
++
++/* No UDC unregistration: serialize with pullup/error recovery. Do not
++ * hold connect_mutex over the gadget driver's disconnect callback.
++ */
++int dwc3_gadget_gate_quiesce(struct dwc3 *dwc)
++{
++	int ret;
++
++	synchronize_irq(dwc->irq_gadget);
++	mutex_lock(&dwc->connect_mutex);
++	ret = dwc3_gadget_soft_disconnect(dwc);
++	mutex_unlock(&dwc->connect_mutex);
++	if (!ret)
++		dwc3_disconnect_gadget_sleepable(dwc);
++
++	return ret;
++}
++
++int dwc3_gadget_gate_reconnect(struct dwc3 *dwc)
++{
++	int ret = 0;
++
++	mutex_lock(&dwc->connect_mutex);
++	if (!dwc->pullups_connected)
++		ret = dwc3_gadget_resume(dwc);
++	mutex_unlock(&dwc->connect_mutex);
++
++	return ret;
++}
+diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
+--- a/drivers/usb/typec/ucsi/ucsi.c
++++ b/drivers/usb/typec/ucsi/ucsi.c
+@@ -10,6 +10,7 @@
+ #include <linux/property.h>
+ #include <linux/device.h>
+ #include <linux/module.h>
++#include <linux/of.h>
+ #include <linux/delay.h>
+ #include <linux/slab.h>
+ #include <linux/usb/typec_dp.h>
+@@ -380,6 +381,11 @@
+ 
+ 	if (!con->oneli_host_pending)
+ 		return 0;
++	if (of_machine_is_compatible("motorola,oneli") &&
++	    !UCSI_CONSTAT(con, CONNECTED)) {
++		con->oneli_host_pending = false;
++		return usb_role_switch_set_role(con->usb_role_sw, USB_ROLE_NONE);
++	}
+ 	if (!UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE) &&
+ 	    time_before(jiffies, con->oneli_host_deadline))
+ 		return -EBUSY;
+@@ -393,6 +399,14 @@
+ 
+ static int ucsi_oneli_set_role(struct ucsi_connector *con, enum usb_role role)
+ {
++	/* A stale partner type must not reopen an explicitly detached port.
++	 * Preserve the existing delayed host/DP policy.
++	 */
++	if (of_machine_is_compatible("motorola,oneli") &&
++	    (!UCSI_CONSTAT(con, CONNECTED) ||
++	     (role == USB_ROLE_DEVICE && !UCSI_CONSTAT(con, PARTNER_FLAG_USB))))
++		role = USB_ROLE_NONE;
++
+ 	if (role == USB_ROLE_HOST && con->partner &&
+ 	    !UCSI_CONSTAT(con, PARTNER_FLAG_ALT_MODE)) {
+ 		/* a pending start long past its deadline was lost: re-arm */
