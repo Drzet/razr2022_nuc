@@ -21,8 +21,8 @@
 
 **The false alarm.** In light sleep a message of the firmware wakes one core for a moment. The clock runs on in these moments, the other cores stand still. The detector asks every 4 s of that clock whether the neighbour core has moved, and calls it a hang after the third time (`watchdog_buddy.c`, `is_hardlockup`, `tick_freeze`). So about 12 s of such moments in one sleep could restart oneli, if the neighbour is not woken in between. That the clock runs on is known from laptops, where it ends services with a watchdog after waking ([Debian 1107785](https://lists.debian.org/debian-kernel/2025/07/msg00215.html)). A case like ours was not found. So:
 
-- Sleeps of 30 s and 2 minutes: the detector stays as it is.
-- The one of 600 s: the runner sets `kernel.hardlockup_panic` to 0 for that time and back again. A false alarm is then a line in the log and no restart.
+- The first sleep, 30 s: the detector stays as it is.
+- The one for the power key, up to 2 minutes, and the one of 600 s: on 28 December the processors were awake for up to 8 of 30 s, entering and leaving included, so 12 s are not out of reach. The runner sets `kernel.hardlockup_panic` to 0 for that time and back again. A false alarm is then a line in the log and no restart.
 - Daily use: the same setting until the next kernel, if the 600 s show that it is needed.
 
 **Left open:** if a driver hangs while going to sleep or waking, nothing but the detector and a long press of the power key helps. It was the same on 28 December.
@@ -40,7 +40,7 @@
 
 | | Today, by the source | Missing |
 |---|---|---|
-| **Power key** | yes, the interrupt is armed for it | KDE gets the press as well. If the key were set to "sleep", oneli would go back to sleep at once, [known in Plasma](https://discuss.kde.org/t/powerdevil-suspends-immediately-after-hibernate-when-woken-through-docks-power-button/50923). If it is set to "screen off", the screen may go dark again |
+| **Power key** | yes, the interrupt is armed for it | KDE gets the press as well. If the key were set to "sleep", oneli would go back to sleep at once, [known in Plasma](https://discuss.kde.org/t/powerdevil-suspends-immediately-after-hibernate-when-woken-through-docks-power-button/50923). On oneli it is set to "screen off" with locking before (`PowerButtonAction=64`), so the screen may go dark and lock: press once more |
 | Volume up | yes, `wakeup-source`. Volume down: no | as in Android for volume up |
 | **Alarm** | yes, seen on 28 December. Alarms of KDE's clock come over the same chip | |
 | **Hinge** | no. `oneli-fold` looks at the line 4 times a second and is frozen. After waking it sees the change and switches the screens | the line is an output of the sensor processor. Asking Linux for an interrupt on it makes it an input (`msm_gpio_irq_reqres`) and would stop that output. The wake-up controller knows the pin (GPIO115, number 95), so it can work, but only with its own change in `pinctrl`. **Later** |

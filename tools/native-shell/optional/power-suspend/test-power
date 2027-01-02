@@ -1022,6 +1022,7 @@ class Session(Case):
         self.assertEqual(self.p.frozen, 2)
         self.assertHow("RETURNED", "back from 2 sleeps, processors stopped 90 to 90 %")
         self.assertIn("Sleep 2: the power key woke it.", ss.record()[-1]["why"])
+        self.assertLess(self.out.index("press once more and unlock"), self.out.index("Sleep 2: came back"))
         self.assertIn("confirmed by the owner", ss.record()[-1]["why"])
         self.assertIn("Not tested: Bluetooth devices", ss.record()[-1]["why"])
         self.assertEqual(self.go("result")[0], 0)
@@ -1237,13 +1238,13 @@ class Session(Case):
         self.charger()
         self.assertEqual(self.go()[0], 0, ss.record()[-1])
 
-    def test_lockup_detector_only_reports_in_the_long_sleep(self):
+    def test_lockup_detector_only_reports_after_the_first_sleep(self):
         seen = []
         self.p.on_sleep = lambda n: seen.append(ps.rd(ss.OnlyReport.path))
         self.release(2)
         self.charger(700)
         self.assertEqual(self.go()[0], 0, ss.record()[-1])
-        self.assertEqual((seen, ps.rd(ss.OnlyReport.path)), (["1", "1", "0"], "1"))
+        self.assertEqual((seen, ps.rd(ss.OnlyReport.path)), (["1", "0", "0"], "1"))
         self.setUp()
         self.p.on_sleep = lambda n: n == 3 and setattr(self.p, "refuse", True) or n == 3 and (_ for _ in ()).throw(OSError(16, "busy"))
         self.failing("the kernel refused", stage=2, frozen=3)

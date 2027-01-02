@@ -56,11 +56,12 @@ sudo python3 -IB /usr/local/lib/oneli-suspend/suspend-session result
 - **Before:** unplug everything, save your work, end remote access. It asks for the wall charger at the end, five minutes time. Wi-Fi and SSH are cut in every sleep.
 - **Release, for the coordinator:** `./suspend-session line 1` prints the line for stage 1, anywhere and without the phone. It goes into `released-session` in this folder. It holds for exactly these two files and this kernel. Line 2 includes stage 1. Without the file the command above ends with an error of `curl`.
 - **It does not start** with another kernel, a cable, a running watchdog, a flip pack that charges, a missing value of either pack, below 30 %, from 43 °C, if something forbids sleep, if the battery monitor does not run, or if the last session has no end. It names everything that is in the way. **All of it is checked again directly before each sleep.**
+- **After the power key** the screen may go dark and lock again, because KDE gets the same press and the key is set to "screen off". Press once more and unlock.
 - **The modem may be on.** Its loss after a sleep is told and is no fault of the sleep: our own service can switch it off, see [light sleep](../../../../docs/evidence/light-sleep-daily.md#4-what-comes-back). A restart brings it back.
 - **The alarm** is tried awake first. It is set only if the clock has none and cleared only if it still reads the same.
 - **After each sleep** it compares: kernel's counters and log, Wi-Fi with an answer from the router, processors, touch and keys, screens, services (flip, charging, fold, sensors, Bluetooth), both packs. The first difference ends the session.
 - **Woken too early** ends nothing. The result names the interrupts that may have done it.
 - `RETURNED` it came back and both packs charge at the same moment. The line says what was seen and what was not tested · `FAIL` sleep or something after it was wrong · `STOP` ended for another reason, for example no charger, a full pack, or processors that ran for more than half of the time. A phone that did not come back is a `FAIL` in `result`.
-- **In the sleep of 600 s** `kernel.hardlockup_panic` is 0, and then as before. After a restart it is back by itself. Otherwise no setting is touched. Never deep, the sleep targets stay masked.
+- **In every sleep but the first** `kernel.hardlockup_panic` is 0, and then as before. After a restart it is back by itself. Otherwise no setting is touched. Never deep, the sleep targets stay masked.
 - **If it stays dark:** power key once, wait a minute, then hold it until oneli restarts.
 - Records: `/var/lib/oneli-suspend`, private. The `…-summary.txt` files are without names.
