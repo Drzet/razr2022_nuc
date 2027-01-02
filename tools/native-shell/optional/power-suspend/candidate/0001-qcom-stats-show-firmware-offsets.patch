@@ -1,0 +1,76 @@
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 10:30:00 +0000
+Subject: [PATCH] soc: qcom: stats: show where the firmware says its tables are
+
+The offsets of the RPMh tables (0x48 and 0xb8) are fixed in this driver.
+Qualcomm's own driver takes both from two words in the same memory, at 0x4
+and 0x1c (soc_sleep_stats.c in Motorola's kernel-msm 9511d6b2, used by the
+SM8475 device tree cape.dtsi). Show the fixed and the reported value in
+debugfs, qcom_stats/layout. Qualcomm's driver joins the word to the start of the
+region with a plain OR, without a mask. So 0x48 and 0xc3f0048 mean the same
+place. The number is shown as it is read. If they agree, a count of zero in aosd, cxsd and
+ddr comes from the table the firmware means.
+
+Observation only: two more reads of memory this driver already maps.
+
+Compiled as a single file on 6ae444199945 with the margay5 patches.
+Not tested on hardware. Not submitted upstream.
+---
+diff --git a/drivers/soc/qcom/qcom_stats.c b/drivers/soc/qcom/qcom_stats.c
+index 06923408b..d65c4e53d 100644
+--- a/drivers/soc/qcom/qcom_stats.c
++++ b/drivers/soc/qcom/qcom_stats.c
+@@ -26,6 +26,10 @@
+ #define DDR_STATS_NUM_MODES_ADDR	0x4
+ #define DDR_STATS_ENTRY_START_ADDR	0x8
+ 
++/* Where the firmware of RPMh SoCs says its two tables are */
++#define RPMH_STATS_POINTER_ADDR		0x4
++#define RPMH_DDR_POINTER_ADDR		0x1c
++
+ #define DDR_STATS_CP_IDX(data)		FIELD_GET(GENMASK(4, 0), data)
+ #define DDR_STATS_LPM_NAME(data)	FIELD_GET(GENMASK(7, 0), data)
+ #define DDR_STATS_TYPE(data)		FIELD_GET(GENMASK(15, 8), data)
+@@ -66,6 +70,8 @@ struct stats_config {
+ 	bool subsystem_stats_in_smem;
+ };
+ 
++static const struct stats_config rpmh_data;
++
+ struct ddr_stats_entry {
+ 	u32 name;
+ 	u32 count;
+@@ -217,6 +223,23 @@ static int qcom_ddr_stats_show(struct seq_file *s, void *d)
+ 	return 0;
+ }
+ 
++/*
++ * The offsets of rpmh_data are fixed in this driver. Qualcomm's own driver
++ * takes them from two words in the same memory. Show both, change nothing.
++ */
++static int qcom_stats_layout_show(struct seq_file *s, void *unused)
++{
++	void __iomem *reg = (void __iomem *)s->private;
++
++	seq_printf(s, "records: driver %#zx firmware %#x\n", rpmh_data.stats_offset,
++		   readl(reg + RPMH_STATS_POINTER_ADDR));
++	seq_printf(s, "ddr_stats: driver %#zx firmware %#x\n", rpmh_data.ddr_stats_offset,
++		   readl(reg + RPMH_DDR_POINTER_ADDR));
++
++	return 0;
++}
++
++DEFINE_SHOW_ATTRIBUTE(qcom_stats_layout);
+ DEFINE_SHOW_ATTRIBUTE(qcom_soc_sleep_stats);
+ DEFINE_SHOW_ATTRIBUTE(qcom_subsystem_sleep_stats);
+ DEFINE_SHOW_ATTRIBUTE(qcom_ddr_stats);
+@@ -339,6 +362,9 @@ static int qcom_stats_probe(struct platform_device *pdev)
+ 	qcom_create_subsystem_stat_files(root, config);
+ 	qcom_create_soc_sleep_stat_files(root, reg, d, config);
+ 	qcom_create_ddr_stat_files(root, reg, config);
++	if (config == &rpmh_data)
++		debugfs_create_file("layout", 0400, root, (__force void *)reg,
++				    &qcom_stats_layout_fops);
+ 
+ 	platform_set_drvdata(pdev, root);
+ 
