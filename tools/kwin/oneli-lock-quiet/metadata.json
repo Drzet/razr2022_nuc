@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "KWin/Script",
+    "KPlugin": {
+        "Id": "oneli-lock-quiet",
+        "Name": "oneli: windows rest while locked",
+        "Description": "Minimises the windows when the screen locks and brings them back when it unlocks",
+        "License": "GPL-2.0-only",
+        "Version": "1"
+    },
+    "X-Plasma-API": "javascript",
+    "X-Plasma-MainScript": "code/main.js"
+}
