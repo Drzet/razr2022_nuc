@@ -2,11 +2,15 @@
 
 Use Konsole on the open phone. The front light sensor is enough. KWin screenshots timed out repeatedly on the owner's phone.
 
-Update from #169 or #172. The command keeps the current service on/off setting and saves the previous controller. Its unused screenshot helper and desktop entry remain available for rollback.
+The original curve reproduced all seven reported steps and the final hold at 407. The owner chose 1407. [INFERRED] Use 1407 across 20 to 125 estimated lux. The other levels are provisional. All eight reported raw readings hold at 1407 in offline replay.
+
+Update from #169, #172 or the first #244. The command keeps the current service on/off setting and saves the previous controller. Its unused screenshot helper and desktop entry remain available for rollback.
 
 ```sh
-(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/d5fee852d49e6dd26ee57b37c4649826cc3727e6/tools/sensors/brightness/brightness.py -o "$f" && echo "a5a25528b83616719241b2ec5fc7163a1f4182e095c93dede1781f718cc189f5  $f" | sha256sum -c - && python3 "$f" update)
+(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/f4aba05e3027e1cfe5bbc2e5f60ac445e95ff4ac/tools/sensors/brightness/brightness.py -o "$f" && echo "90fe480a4f6a86a2cdf6ee6854cec1af997fb5bc7a9592a24b66feb1915a2bf0  $f" | sha256sum -c - && python3 "$f" update)
 ```
+
+For a one-session trial after disabling the service, run `systemctl --user start oneli-brightness.service`. Use `systemctl --user stop oneli-brightness.service` to end the trial.
 
 Return to the previous controller after an update
 
@@ -17,7 +21,7 @@ python3 ~/.local/lib/oneli-brightness/brightness.py rollback
 Fresh installation only
 
 ```sh
-(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/d5fee852d49e6dd26ee57b37c4649826cc3727e6/tools/sensors/brightness/brightness.py -o "$f" && echo "a5a25528b83616719241b2ec5fc7163a1f4182e095c93dede1781f718cc189f5  $f" | sha256sum -c - && python3 "$f" install)
+(f=$(mktemp) || exit 1; trap 'rm -f "$f"' EXIT; curl -fsSL https://raw.githubusercontent.com/Drzet/razr2022_nuc/f4aba05e3027e1cfe5bbc2e5f60ac445e95ff4ac/tools/sensors/brightness/brightness.py -o "$f" && echo "90fe480a4f6a86a2cdf6ee6854cec1af997fb5bc7a9592a24b66feb1915a2bf0  $f" | sha256sum -c - && python3 "$f" install)
 ```
 
 **Toggle automatic brightness** in the application menu turns the service off and on. A slider change holds the chosen level in similar light. Automation resumes if the estimated ambient range moves well beyond the previous one, or after a detected screen-off cycle. Other brightness writers can also trigger a hold.
