@@ -10,6 +10,7 @@
 |---|---|---|
 | Start, storage, Debian | works. After power-off with a charger attached the phone starts in charging mode, the power key then starts Linux | 18 Dec |
 | Inner screen | works, 60 Hz. Thin lines through text are gone | in1, lines `margay3` |
+| Inner screen automatic brightness | Owner reports satisfactory normal use after the [sensor-only update](https://github.com/Drzet/razr2022_nuc/pull/244) at `834c29eb`. [Controls and removal](../tools/sensors/brightness/README.md) | 2 Jan 2027 |
 | Outer screen | works. Came on with a monitor although the phone was open, repaired 27 Dec, to be watched ([#42](https://github.com/Drzet/razr2022_nuc/issues/42)) | iris3-cover2 |
 | Touch, both screens | works. Once two seconds without touch on the inner one (24 Dec) | in1 |
 | Folding | works: closing locks and changes to the outer screen, opening goes back in about 3 s. `oneli-fold off` switches it off | 25 Dec |
