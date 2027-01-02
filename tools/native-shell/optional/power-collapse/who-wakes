@@ -8,13 +8,22 @@ SEC=10 T=/sys/kernel/tracing I=/sys/kernel/tracing/instances/oneli_who_wakes OUT
 
 count() {	# trace text on stdin; only lines from a core that was idle
 	LC_ALL=C awk -v s="$SEC" '
-	/: sched_waking: / && /<idle>-0/ { n = $0; sub(/.*: comm=/, "", n); sub(/ pid=[0-9]+ prio=.*/, "", n)
-		gsub(/[0-9]+/, "N", n); c["program " n]++ }
+	# The process a thread belongs to; for a script its file name
+	function owner(t,   f, l, g, a, n) {
+		if (t in own) return own[t]
+		f = "/proc/" t "/status"; while ((getline l < f) > 0) if (l ~ /^Tgid:/) { g = l; sub(/.*[ \t]/, "", g) }
+		close(f); if (!g) return own[t] = ""
+		f = "/proc/" g "/comm"; getline n < f; close(f)
+		f = "tr \"\\000\" \"\\n\" < /proc/" g "/cmdline | grep -v ^- | sed -n 2p"
+		if (n ~ /^(python|bash|sh|node)/ && (f | getline a) > 0) { sub(/.*\//, "", a); if (a !~ /[ =]/) n = n " " a }
+		close(f); return own[t] = (n ? " (" n " " g ")" : "") }
+	/: sched_waking: / && /<idle>-0/ { n = $0; sub(/.*: comm=/, "", n); p = n; sub(/ pid=[0-9]+ prio=.*/, "", n)
+		sub(/.* pid=/, "", p); sub(/ .*/, "", p); gsub(/[0-9]+/, "N", n); c["program " n owner(p)]++ }
 	/: workqueue_execute_start: / { n = $0; sub(/.*function[= ]/, "", n); sub(/[ \t].*/, "", n); c["work " n]++ }
 	/: hrtimer_expire_entry: / && /<idle>-0/ { n = $0; sub(/.*function=/, "", n); sub(/[ \t].*/, "", n); c["hrtimer " n]++ }
 	/: timer_expire_entry: / && /<idle>-0/ { n = $0; sub(/.*function=/, "", n); sub(/[ \t].*/, "", n); c["timer " n]++ }
 	/: irq_handler_entry: / && /<idle>-0/ { n = $0; sub(/.*name=/, "", n); c["irq " n]++ }
-	END { for (k in c) printf "%7.1f/s  %s\n", c[k] / s, k }' | sort -rn | awk '{ if (n[$2]++ < 12) print }'
+	END { for (k in c) printf "%7.1f/s  %s\n", c[k] / s, k }' | sort -rn | awk '{ if (n[$2]++ < 20) print }'
 }
 
 [ "${1:-}" = count ] && { count; exit; }
