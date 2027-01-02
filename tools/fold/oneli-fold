@@ -142,6 +142,12 @@ class Desk:
     def locked(self):
         return "true" in self.do("busctl", "--user", "--timeout=2", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive").stdout
 
+    def used(self):
+        """Screens switched on by command stay on: KDE has turned them off once at the lock and
+        counts from the next input, which never comes [source: KWin IdleDetector, PowerDevil dpms].
+        So say that there was one. Then they go dark after KDE's own time."""
+        self.do("busctl", "--user", "--timeout=2", "call", "org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "SimulateUserActivity")
+
     def lock(self):
         """Not a second time: KDE then signals its lock screen, and if that one is just not
         running, the signal goes to KWin's own group."""
@@ -242,6 +248,7 @@ def opened(d, why="open"):
         d.set(f"{COVER}.disable")
     ok = d.wait(COVER, False)
     put_back(d)
+    d.used()
     log(f"{why}: inner screen on, cover " + ("off" if ok else "WRONG, still on") + f". Request {n}, {time.monotonic() - begin:.1f} s")
 
 
@@ -266,6 +273,7 @@ def closed(d, lock=True):
         log("closed: WRONG, not as it should be")
         return opened(d, "closed, back")
     touch("inner", False)
+    d.used()
     log("closed: cover on, inner screen and its touch off")
 
 
